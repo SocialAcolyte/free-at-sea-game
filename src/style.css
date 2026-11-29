@@ -1,0 +1,86 @@
+/* Tessellate.styles.ts from the Free at Sea lab, as plain CSS. */
+:root {
+	--paper: oklch(0.965 0.008 85);
+	--ocean: oklch(0.18 0.035 240);
+	--sans: "Proxima Nova", system-ui, sans-serif;
+}
+
+* {
+	box-sizing: border-box;
+	margin: 0;
+}
+
+html,
+body {
+	height: 100%;
+	overflow: hidden;
+	background: var(--ocean);
+	color: var(--paper);
+	font-family: var(--sans);
+}
+
+/* First paint, and the whole show without WebGL. */
+.ground {
+	position: fixed;
+	inset: 0;
+	z-index: 0;
+	background-image: linear-gradient(
+		oklch(0.5 0.07 250),
+		oklch(0.82 0.03 235) 44%,
+		oklch(0.32 0.06 245) 46%,
+		var(--ocean)
+	);
+}
+
+canvas {
+	position: fixed;
+	inset: 0;
+	z-index: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	transition: opacity 1.2s;
+}
+
+canvas[data-live] {
+	opacity: 1;
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		translate: 0 0.5rem;
+	}
+}
+
+.tally {
+	position: fixed;
+	right: 1rem;
+	bottom: 0.875rem;
+	z-index: 2;
+	display: grid;
+	justify-items: end;
+	gap: 0.25rem;
+	font-size: 0.6875rem;
+	letter-spacing: 0.08em;
+	font-variant-numeric: tabular-nums;
+	color: color-mix(in oklab, var(--paper) 85%, transparent);
+	text-shadow: 0 0 0.75em oklch(0.15 0.04 250);
+	opacity: var(--tally, 0);
+	pointer-events: none;
+	animation: rise 0.8s;
+}
+
+.tally-label {
+	font-size: 0.625rem;
+	letter-spacing: 0.18em;
+	text-transform: uppercase;
+	color: color-mix(in oklab, var(--paper) 65%, transparent);
+}
+
+@media (min-width: 48rem) {
+	.tally {
+		right: 2.5rem;
+		bottom: 1.5rem;
+	}
+}
