@@ -87,9 +87,31 @@ export const thinOut = (scene: TessellateScene) => {
 	const { plan, cells } = scene;
 	const shape = cells.getAttribute("aShape") as THREE.InstancedBufferAttribute;
 	for (let i = 0; i < plan.count; i++) {
-		if (plan.kind[i] === KIND.building || (plan.timing[i * 2] ?? 0) < 0 || hash(i * 3 + 1) < KEPT) continue;
+		// The lab's own blocks never show: the game stands its own houses on the decks.
+		if (plan.kind[i] === KIND.building) {
+			shape.setX(i, 0);
+			continue;
+		}
+		if ((plan.timing[i * 2] ?? 0) < 0 || hash(i * 3 + 1) < KEPT) continue;
 		shape.setX(i, 0);
-		if (plan.kind[i + 1] === KIND.building) shape.setX(i + 1, 0);
+	}
+	shape.needsUpdate = true;
+};
+
+const thinned = new WeakMap<object, Float32Array>();
+/** Takes loose pontoons off any water a place has put land on, and puts back the ones it hasn't. Call before a game starts. */
+export const clearWater = (scene: TessellateScene, blocked: (x: number, z: number) => boolean) => {
+	const { plan, cells } = scene;
+	const shape = cells.getAttribute("aShape") as THREE.InstancedBufferAttribute;
+	const home = cells.getAttribute("aHome") as THREE.InstancedBufferAttribute;
+	let base = thinned.get(scene);
+	if (!base) {
+		base = Float32Array.from({ length: plan.count }, (_, i) => shape.getX(i));
+		thinned.set(scene, base);
+	}
+	for (let i = 0; i < plan.count; i++) {
+		const first = (plan.timing[i * 2] ?? 0) < 0 || (plan.kind[i] === KIND.building && (plan.timing[(i - 1) * 2] ?? 0) < 0);
+		shape.setX(i, !first && blocked(home.getX(i) * SPREAD, home.getY(i) * SPREAD) ? 0 : (base[i] ?? 0));
 	}
 	shape.needsUpdate = true;
 };

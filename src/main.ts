@@ -6,7 +6,8 @@ import "@fontsource/anton";
 import { onFrame, reducedMotion } from "@/lab/lib/motion";
 import { createAudio } from "./game/audio";
 import { face, type Mood, scribble } from "./game/faces";
-import { thinOut } from "./game/raft";
+import { clearWater, thinOut } from "./game/raft";
+import { createScenery, PLACES } from "./game/scenery";
 import { clearSave, createGame, type Game, loadSave, SUPPLIER, type Ui } from "./game/game";
 import {
 	BUILDS,
@@ -31,7 +32,7 @@ const body = document.body;
 
 const prefs = (() => {
 	try {
-		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; mode?: string; muted?: boolean; toured?: boolean };
+		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; place?: string; mode?: string; muted?: boolean; toured?: boolean };
 	} catch {
 		return {};
 	}
@@ -320,6 +321,14 @@ const start = async () => {
 		remember();
 		audio.setSea(map.calm);
 	});
+	const scenery = createScenery(scene);
+	const settle = (place: string) => clearWater(scene, scenery.show(place));
+	const places = chooser($("[data-places]"), PLACES, prefs.place, (place) => {
+		prefs.place = place.id;
+		remember();
+		settle(place.id);
+	});
+	settle(places.get().id);
 	const modes = chooser($("[data-modes]"), MODES, prefs.mode, (mode) => {
 		prefs.mode = mode.id;
 		remember();
@@ -366,13 +375,15 @@ const start = async () => {
 		const from = resume ? usable : null;
 		const map = MAPS.find((m) => m.id === from?.map) ?? maps.get();
 		const mode = MODES.find((m) => m.id === from?.mode) ?? modes.get();
+		const place = from?.place ?? places.get().id;
+		settle(place);
 		if (!from) clearSave();
 		audio.setSea(map.calm);
 		audio.rise();
 		// The raft is laid out from the lab's opening shot: draw it once more in case no frame has run yet.
 		scene.resize();
 		scene.frame(clock, 0, undefined, look);
-		game = createGame({ scene, compact, map, mode, audio, ui, save: from });
+		game = createGame({ scene, place, compact, map, mode, audio, ui, save: from });
 		body.dataset.screen = "play";
 		loop.redraw();
 		if (!prefs.toured && !from) tour.start();

@@ -841,3 +841,8 @@ canvas[data-live] {
 .talk {
 	bottom: 6.2rem;
 }
+
+.choices {
+	gap: 1.1rem;
+	bottom: 6svh;
+}

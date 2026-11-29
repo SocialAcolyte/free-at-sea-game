@@ -36,7 +36,7 @@ import {
 
 /** `?slot=name` keeps a separate save, for testing beside a real game. */
 const QUERY = new URLSearchParams(location.search);
-const SAVE_KEY = `free-at-sea:save:4${QUERY.get("slot") ?? ""}`;
+const SAVE_KEY = `free-at-sea:save:5${QUERY.get("slot") ?? ""}`;
 /** One splash of water brings a crop this much closer to ripe. */
 const WATERING = 0.18;
 const WATER_EVERY = 2.5;
@@ -55,6 +55,7 @@ type Use = BuildId | "bare";
 
 export interface Save {
 	map: string;
+	place: string;
 	mode: string;
 	compact: boolean;
 	credits: number;
@@ -131,6 +132,7 @@ export interface Ui {
 
 interface Start {
 	scene: TessellateScene;
+	place: string;
 	compact: boolean;
 	map: MapSpec;
 	mode: ModeSpec;
@@ -151,7 +153,7 @@ const SUPPLIER_CARD = { id: SUPPLIER, name: "Otto Quay", job: "Supplier" };
 
 const BERTH_PRISM: Prism[] = [[0, 0, 0.84, 0.06, -FREEBOARD + 0.03, FINISH.berth]];
 
-export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start) => {
+export const createGame = ({ scene, place, compact, map, mode, audio, ui, save }: Start) => {
 	const grow = scene.cells.getAttribute("aGrow") as THREE.InstancedBufferAttribute;
 	const structures = createStructures(scene);
 	const models = createModels(scene);
@@ -618,6 +620,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 		const moored = (i: number) => raft.state(i) === "moored";
 		const data: Save = {
 			map: map.id,
+			place,
 			mode: mode.id,
 			compact,
 			credits,

@@ -78,3 +78,18 @@ export const gable = (w: number, h: number, d: number, x: number, y: number, z =
 
 export const WINDOW: Rgb = [0.12, 0.2, 1.5];
 export const LAMP: Rgb = [1.6, 1.3, 0.6];
+
+/** For land: stays where it is put. */
+export const STILL = `
+attribute vec3 aTint;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	vec4 w = modelMatrix * vec4(position, 1.);
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(modelMatrix) * normal);
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
