@@ -1056,3 +1056,53 @@ canvas[data-live] {
 .incident {
 	top: 8.6rem;
 }
+
+/* The start screen as steps: one question at a time. */
+.choices {
+	bottom: 8svh;
+	gap: 1.1rem;
+}
+
+.step {
+	display: none;
+	gap: 0.9rem;
+	justify-items: center;
+}
+
+.step-name {
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.22em;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+	min-height: 1em;
+}
+
+[data-step="0"] [data-step-of="0"],
+[data-step="1"] [data-step-of="1"],
+[data-step="2"] [data-step-of="2"],
+[data-step="3"] [data-step-of="3"],
+[data-step="4"] [data-step-of="4"] {
+	display: grid;
+}
+
+.nav {
+	align-items: baseline;
+	gap: 0.4rem 2.6rem;
+	margin-top: 0.4rem;
+}
+
+.nav button {
+	opacity: 0.85;
+}
+
+.nav .start {
+	font-size: clamp(2rem, 6vw, 3.2rem);
+	animation: bob 3.2s ease-in-out infinite;
+}
+
+[data-step="0"] .nav,
+[data-step="4"] [data-next],
+.menu:not([data-step="4"]) .nav [data-start] {
+	display: none;
+}

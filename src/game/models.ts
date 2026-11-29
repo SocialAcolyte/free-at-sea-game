@@ -445,18 +445,33 @@ const factory = (level: number): Part[] => {
 	return parts;
 };
 
-const street = (level: number): Part[] => {
-	// A paved square: lamps, a bench, then planters and a kiosk as it is done up.
+const street = (): Part[] => {
+	// The hub of a causeway: a small paved float with a lamp. The roads to its neighbours are laid as links.
 	const PAVING: Rgb = [0.3, 0.31, 0.33];
-	const parts = [
-		p(new THREE.CylinderGeometry(0.8, 0.8, 0.02, 6).rotateY(Math.PI / 6).translate(0, 0.012, 0), PAVING),
-		p(new THREE.CylinderGeometry(0.2, 0.2, 0.024, 12).translate(0, 0.014, 0), STONE),
-		...lampPost(corner(0)[0] * 0.85, corner(0)[1] * 0.85, 0.36),
-		...lampPost(corner(3)[0] * 0.85, corner(3)[1] * 0.85, 0.36),
+	return [
+		p(new THREE.CylinderGeometry(0.4, 0.4, 0.03, 6).rotateY(Math.PI / 6).translate(0, 0.016, 0), PAVING),
+		p(new THREE.CylinderGeometry(0.12, 0.12, 0.034, 10).translate(0, 0.018, 0), STONE),
+		...lampPost(0.24, 0.14, 0.38),
 	];
-	if (level >= 2) parts.push(p(box(0.2, 0.03, 0.06, 0.3, 0.07, 0.36), WOOD), p(box(0.14, 0.08, 0.14, -0.4, 0.05, 0.3), STONE), bush(-0.4, 0.3, 1.1), ...lampPost(corner(2)[0] * 0.85, corner(2)[1] * 0.85, 0.36));
-	if (level >= 3) parts.push(p(box(0.22, 0.2, 0.18, 0.36, 0.11, -0.36), RED), p(box(0.3, 0.03, 0.26, 0.36, 0.225, -0.36), WHITE), p(post(0.1, 0.03, 0, 0.04, 0, 12), WATER), p(post(0.02, 0.14, 0, 0.09, 0, 6), STONE));
-	return parts;
+};
+
+const dock = (): Part[] => {
+	// A timber pier on piles, lower than the decks: bollards, a ladder, crates, and a dinghy tied alongside.
+	const [low, PLANK]: [number, Rgb] = [-0.14, [0.6, 0.44, 0.27]];
+	return [
+		p(new THREE.CylinderGeometry(0.92, 0.92, 0.06, 6).rotateY(Math.PI / 6).translate(0, low, 0), PLANK),
+		...[-0.5, -0.17, 0.17, 0.5].map((z) => p(box(1.5, 0.008, 0.02, 0, low + 0.034, z), TRUNK)),
+		...CORNER.map(([x, z]) => p(post(0.05, 0.9, x * 1.1, low - 0.4, z * 1.1, 6), TRUNK)),
+		...[0, 2, 4].map((n) => p(post(0.04, 0.12, corner(n)[0] * 1.05, low + 0.09, corner(n)[1] * 1.05, 6), DARK)),
+		p(box(0.03, 0.5, 0.16, 0.86, low - 0.2, 0), STEEL),
+		crate(-0.3, low + 0.095, 0.3, ORANGE, 0.22),
+		crate(-0.3, low + 0.225, 0.3, TEAL, 0.18),
+		p(post(0.07, 0.1, 0.25, low + 0.08, -0.35, 8), WOOD),
+		...lampPost(-0.5, -0.3, 0.44).map((g) => g.translate(0, low, 0)),
+		// The dinghy.
+		p(new THREE.BoxGeometry(0.5, 0.1, 0.2).rotateY(0.3).translate(0.2, -0.3, 1.02), WHITE),
+		p(new THREE.BoxGeometry(0.4, 0.04, 0.14).rotateY(0.3).translate(0.2, -0.25, 1.02), BLUE),
+	];
 };
 
 /** One drone: a body, four rotors, a light. */
@@ -471,7 +486,7 @@ const droneParts = (): Part[] => [
 	p(ball(0.018, 0, -0.025, 0), LAMP),
 ];
 
-const MAKERS: Record<BuildId, (level: number) => Part[]> = { house, grass, fish, farm, mine, port, comms, drones, hall, school, clinic, solar, factory, street };
+const MAKERS: Record<BuildId, (level: number) => Part[]> = { house, grass, fish, farm, mine, port, comms, drones, hall, school, clinic, solar, factory, street, dock };
 const RISE = 0.8;
 
 /** What joins two neighbouring decks: lawn between parks, road between streets, a path from a street to a door. */
@@ -479,8 +494,9 @@ export type LinkKind = "lawn" | "road" | "path";
 const LINKS: Record<LinkKind, () => Part[]> = {
 	// Laid along x, centred between the two decks.
 	lawn: () => [p(box(0.62, 0.035, 0.86, 0, 0.018), [0.26, 0.42, 0.18]), ...[-0.3, 0.3].map((z) => p(box(0.5, 0.07, 0.06, 0, 0.05, z), LEAF)), p(box(0.62, 0.012, 0.12, 0, 0.042), [0.72, 0.66, 0.5])],
-	road: () => [p(box(1.74, 0.03, 0.36, 0, 0.016), [0.3, 0.31, 0.33]), ...[-0.6, -0.2, 0.2, 0.6].map((x) => p(box(0.2, 0.006, 0.03, x, 0.034), WHITE))],
-	path: () => [p(box(1.3, 0.03, 0.2, 0, 0.016), [0.36, 0.37, 0.39])],
+	// A causeway rides on its own floats: the road deck, its centre line, kerbs, and the pontoons under it.
+	road: () => [p(box(1.74, 0.05, 0.4, 0, 0.005), [0.3, 0.31, 0.33]), ...[-0.6, -0.2, 0.2, 0.6].map((x) => p(box(0.2, 0.006, 0.03, x, 0.034), WHITE)), ...[-0.2, 0.2].map((z) => p(box(1.74, 0.04, 0.03, 0, 0.04, z), STONE)), ...[-0.45, 0.45].map((x) => p(box(0.5, 0.34, 0.34, x, -0.2), [0.62, 0.64, 0.66]))],
+	path: () => [p(box(1.4, 0.05, 0.3, 0, 0.005), [0.36, 0.37, 0.39]), ...[-0.15, 0.15].map((z) => p(box(1.4, 0.04, 0.025, 0, 0.04, z), STONE)), p(box(0.6, 0.34, 0.26, 0, -0.2), [0.62, 0.64, 0.66])],
 };
 
 export const createModels = (scene: TessellateScene) => {

@@ -23,6 +23,8 @@ import {
 	MODES,
 	mixLook,
 	pips,
+	type PlatformId,
+	PLATFORMS,
 	type Site,
 	surveySites,
 	TAX_STEP,
@@ -37,7 +39,7 @@ const body = document.body;
 
 const prefs = (() => {
 	try {
-		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; place?: string; mode?: string; rule?: string; muted?: boolean; toured?: boolean };
+		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; place?: string; mode?: string; rule?: string; play?: string; muted?: boolean; toured?: boolean };
 	} catch {
 		return {};
 	}
@@ -79,7 +81,7 @@ const chooser = <T extends { id: string; label: string }>(row: HTMLElement, item
 const tour = (() => {
 	const STEPS = [
 		{ wait: "look", text: "Drag to look around. Scroll or pinch to zoom." },
-		{ wait: "shop", text: "Call the Supplier and pick Platform." },
+		{ wait: "shop", text: "Call the Supplier and pick Flotation: a deck to build on." },
 		{ wait: "order", text: "Tap a glowing berth. The yard builds a platform and a tug tows it in." },
 		{ wait: "moor", text: "Queue as many as you like: the tugs work through them." },
 		{ wait: "build", text: "Pick a House from the list and tap a bare deck." },
@@ -370,6 +372,26 @@ const start = async () => {
 		prefs.rule = rule.id;
 		remember();
 	});
+	const PLAYS = [
+		{ id: "mayor", label: "Mayor" },
+		{ id: "colonist", label: "Colonist" },
+	] as const;
+	const plays = chooser($("[data-plays]"), PLAYS, prefs.play, (play) => {
+		prefs.play = play.id;
+		remember();
+	});
+	// The start screen asks one thing at a time.
+	const menu = $("[data-menu]");
+	const STEPS = ["", "The world", "Government", "Difficulty", "How you play"];
+	const step = (to: number) => {
+		const n = Math.min(STEPS.length - 1, Math.max(0, to));
+		menu.dataset.step = String(n);
+		$("[data-step-name]").textContent = STEPS[n] ?? "";
+		audio.start().then(() => audio.ui());
+	};
+	$("[data-new]").addEventListener("click", () => step(1));
+	$("[data-next]").addEventListener("click", () => step(Number(menu.dataset.step) + 1));
+	$("[data-back]").addEventListener("click", () => step(Number(menu.dataset.step) - 1));
 	const modes = chooser($("[data-modes]"), MODES, prefs.mode, (mode) => {
 		prefs.mode = mode.id;
 		remember();
@@ -417,6 +439,8 @@ const start = async () => {
 	const eye = () => game?.camera ?? scouting?.camera ?? null;
 
 	const found = (site: Site, government: string, place: string, from: ReturnType<typeof loadSave>) => {
+		const play = from?.play ?? plays.get().id;
+		body.dataset.play = play;
 		const map = MAPS.find((m) => m.id === from?.map) ?? maps.get();
 		const mode = MODES.find((m) => m.id === from?.mode) ?? modes.get();
 		audio.setSea(map.calm);
@@ -424,7 +448,7 @@ const start = async () => {
 		// The lab's opening shot gives the camera its heading: draw it once more in case no frame has run yet.
 		scene.resize();
 		scene.frame(clock, 0, undefined, look);
-		game = createGame({ scene, place, site, government, compact, map, mode, audio, ui, save: from });
+		game = createGame({ scene, place, site, government, play, compact, map, mode, audio, ui, save: from });
 		scouting = null;
 		body.dataset.screen = "play";
 		loop.redraw();
@@ -584,7 +608,7 @@ const start = async () => {
 		}
 	};
 	supplier.addEventListener("click", () => shop(!body.hasAttribute("data-shop")));
-	const tools: { id: BuildId | "clear" | "upgrade" | "platform"; label: string }[] = [{ id: "platform", label: "Platform" }, ...BUILDS, { id: "upgrade", label: "Upgrade" }, { id: "clear", label: "Clear" }];
+	const tools: { id: BuildId | PlatformId | "clear" | "upgrade"; label: string }[] = [...PLATFORMS, ...BUILDS, { id: "upgrade", label: "Upgrade" }, { id: "clear", label: "Clear" }];
 	for (const { id, label } of tools) {
 		const button = document.createElement("button");
 		button.type = "button";

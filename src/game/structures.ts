@@ -12,7 +12,7 @@ const NEVER = 2;
 const RISE = 0.9;
 
 /** Prism finishes in hex.frag. */
-export const FINISH = { house: 0, steel: 1, foliage: 2, beacon: 3, container: 4, puck: 5, drone: 6, berth: 7 } as const;
+export const FINISH = { house: 0, steel: 1, foliage: 2, beacon: 3, container: 4, puck: 5, drone: 6, berth: 7, ordered: 8 } as const;
 /** Deck patterns in hex.frag. */
 export const DECK = { lab: 0, pool: 1, ore: 2, quay: 3, pad: 4 } as const;
 

@@ -31,7 +31,9 @@ import {
 	phaseAt,
 	SHIFT,
 	BUILD_TIME,
-	PLATFORM,
+	FIXED,
+	type PlatformId,
+	PLATFORMS,
 	RANKS,
 	type Site,
 	TAX_MAX,
@@ -40,7 +42,7 @@ import {
 
 /** `?slot=name` keeps a separate save, for testing beside a real game. */
 const QUERY = new URLSearchParams(location.search);
-const SAVE_KEY = `free-at-sea:save:6${QUERY.get("slot") ?? ""}`;
+const SAVE_KEY = `free-at-sea:save:7${QUERY.get("slot") ?? ""}`;
 /** One splash of water brings a crop this much closer to ripe. */
 const WATERING = 0.18;
 const WATER_EVERY = 2.5;
@@ -70,6 +72,8 @@ export interface Save {
 	fishTax: number;
 	mineTax: number;
 	site: Site;
+	/** Mayor: run the town from above. Colonist: live in it. */
+	play: string;
 	government: string;
 	laws: string[];
 	berths: Berth[];
@@ -152,6 +156,7 @@ interface Start {
 	place: string;
 	site: Site;
 	government: string;
+	play: string;
 	compact: boolean;
 	map: MapSpec;
 	mode: ModeSpec;
@@ -171,8 +176,10 @@ export const moodOf = (value: number): Mood => (value >= 0.6 ? "happy" : value >
 const SUPPLIER_CARD = { id: SUPPLIER, name: "Otto Quay", job: "Supplier" };
 
 const BERTH_PRISM: Prism[] = [[0, 0, 0.84, 0.06, -FREEBOARD + 0.03, FINISH.berth]];
+const ORDERED_PRISM: Prism[] = [[0, 0, 0.84, 0.06, -FREEBOARD + 0.03, FINISH.ordered]];
+const isPlatform = (tool: unknown): tool is PlatformId => PLATFORMS.some((kind) => kind.id === tool);
 
-export const createGame = ({ scene, place, site, government: chosen, compact, map: climate, mode, audio, ui, save }: Start) => {
+export const createGame = ({ scene, place, site, government: chosen, play, compact, map: climate, mode, audio, ui, save }: Start) => {
 	// The site sets what the water here is good for, on top of the climate.
 	const map = { ...climate, fish: climate.fish * site.fish, mine: climate.mine * site.ore, crops: climate.crops * site.soil, calm: climate.calm * site.calm };
 	const grow = scene.cells.getAttribute("aGrow") as THREE.InstancedBufferAttribute;
@@ -205,7 +212,7 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 	let rank = 0;
 	let residents = 0;
 	let jobs = 0;
-	let tool: BuildId | "clear" | "upgrade" | "platform" | null = null;
+	let tool: BuildId | PlatformId | "clear" | "upgrade" | null = null;
 	let time = 0;
 	let dirty = true;
 	let lastSave = 0;
@@ -214,7 +221,7 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 	let lastDrone = 0;
 	let size = { width: 1, height: 1 };
 	/** Platforms on order: each pontoon the yard is building or has ready, and when it was ordered. */
-	const orders = new Map<number, number>();
+	const orders = new Map<number, { since: number; kind: PlatformId }>();
 	let markers = 0;
 	let weather: Weather = QUERY.get("weather") === "storm" ? "Storm" : "Clear";
 	let weatherUntil = 50;
@@ -244,14 +251,14 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 	};
 	for (let n = 0; n < (save?.tugs ?? 1); n++) addTug();
 
-	const spec = (id: Use) => BUILDS.find((b) => b.id === id);
+	const spec = (id: Use) => BUILDS.find((b) => b.id === id) ?? FIXED.find((b) => b.id === id);
 	const rule = () => GOVERNMENTS.find((g) => g.id === government) ?? (GOVERNMENTS[0] as (typeof GOVERNMENTS)[number]);
 	const passed = () => LAWS.filter((law) => laws.has(law.id));
 	const price = (b: BuildSpec) => Math.round(b.cost * mode.prices * rule().prices);
 	const count = (id: Use) => [...uses.values()].filter((u) => u === id).length;
 	/** Factories build platforms cheaper and faster. */
 	const works = () => Math.min(5, weight("factory"));
-	const platformCost = () => (mode.creative ? 0 : Math.round(PLATFORM * mode.prices * rule().prices * (1 - 0.1 * works())));
+	const platformCost = (kind: PlatformId) => (mode.creative ? 0 : Math.round((PLATFORMS.find((k) => k.id === kind)?.cost ?? 0) * mode.prices * rule().prices * (1 - 0.1 * works())));
 	const buildTime = () => BUILD_TIME / (1 + 0.5 * works());
 	const rateFor = (use: Use) => (use === "fish" ? fishTax : use === "mine" ? mineTax : tax);
 
@@ -296,7 +303,9 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 		for (const j of raft.around(i)) {
 			const b = uses.get(j) ?? "bare";
 			const built = (use: Use) => use !== "bare" && use !== "grass" && use !== "street";
-			const kind = a === "grass" && b === "grass" ? "lawn" : a === "street" && b === "street" ? "road" : (a === "street" && built(b)) || (b === "street" && built(a)) ? "path" : null;
+			// A street is a causeway: road to the next street, a path onto anything else it touches.
+			void built;
+			const kind = a === "grass" && b === "grass" ? "lawn" : a === "street" && b === "street" ? "road" : a === "street" || b === "street" ? "path" : null;
 			models.link(`${Math.min(i, j)}-${Math.max(i, j)}`, kind, raft.spot(i), raft.spot(j));
 		}
 	};
@@ -334,6 +343,8 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 		);
 		// The lab's own block never shows: every house is one of the game's.
 		raft.showBuilding(i, false);
+		// A street rides on a small float of its own; a dock is all pier, with no float drawn under it.
+		raft.setGirth(i, use === "street" ? 0.42 : use === "dock" ? 0 : 0.955);
 		if (use !== "bare") models.put(i, raft.spot(i), use, to, time, instant);
 		if (use === "farm") sow(i, growth);
 		if (raft.state(i) === "moored") relink(i);
@@ -389,10 +400,11 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 		},
 		onMoored: (i) => {
 			for (const tug of tugs) if (tug.job === i) tug.job = -1;
+			const kind = orders.get(i)?.kind ?? "flotation";
 			orders.delete(i);
 			const before = residents;
-			fit(i, "bare");
-			if (tool === "platform") mark();
+			fit(i, kind === "flotation" ? "bare" : kind);
+			mark();
 			census();
 			if (residents > before) {
 				const p = at(i);
@@ -581,12 +593,16 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 		}
 	};
 
-	/** Marks every open berth on the water while a platform is being placed. */
+	/** Marks the berths: amber where a platform is on its way, and cyan for every open one while placing. */
 	const mark = () => {
 		for (let n = 0; n < markers; n++) structures.clear(MARKER - n);
 		markers = 0;
-		if (tool !== "platform") return;
-		for (const slot of raft.openBerths()) structures.raise(MARKER - markers++, slot, BERTH_PRISM, time, true);
+		const pending = raft.pending();
+		for (const slot of pending) structures.raise(MARKER - markers++, slot, ORDERED_PRISM, time, true);
+		if (!isPlatform(tool)) return;
+		for (const slot of raft.openBerths()) {
+			if (!pending.some((p) => Math.hypot(p.x - slot.x, p.z - slot.z) < 0.1)) structures.raise(MARKER - markers++, slot, BERTH_PRISM, time, true);
+		}
 	};
 
 	const sail = (dt: number) => {
@@ -597,14 +613,22 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			const d = Math.hypot(dx, dz) || 1;
 			return { x: p.x + (dx / d) * by, z: p.z + (dz / d) * by };
 		};
+		const docks = [...uses].filter(([i, use]) => use === "dock" && raft.state(i) === "moored").map(([i]) => i);
 		tugs.forEach((tug, n) => {
 			// Idle tugs lie off the raft, spaced round it.
 			const berth = 0.4 + n * 0.8;
 			let goal = { x: b.x + (b.radius + 1.6) * Math.cos(berth), z: b.z + (b.radius + 1.6) * Math.sin(berth) };
+			// With docks, tugs tie up off them instead.
+			const pier = docks[n % Math.max(1, docks.length)];
+			if (pier !== undefined) {
+				const at = raft.spot(pier);
+				const d = Math.hypot(at.x - b.x, at.z - b.z) || 1;
+				goal = { x: at.x + ((at.x - b.x) / d) * 1.7, z: at.z + ((at.z - b.z) / d) * 1.7 };
+			}
 			let direct = false;
 			if (tug.job < 0) {
 				// An idle tug takes the oldest platform the yard has ready that no other tug is on.
-				for (const [i, since] of orders) {
+				for (const [i, { since }] of orders) {
 					if (time - since < buildTime() || tugs.some((other) => other.job === i)) continue;
 					tug.job = i;
 					audio.horn();
@@ -645,6 +669,8 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 				tug.x += (dx / d) * step;
 				tug.z += (dz / d) * step;
 			}
+			// Whatever it is doing, a tug never sails over a deck.
+			Object.assign(tug, raft.clearOfDecks(tug.x, tug.z));
 			tug.boat.moveTo(tug.x, tug.z, dt);
 			// The line shows once the tug is up with its pontoon.
 			const p = job >= 0 ? raft.afloat(job) : null;
@@ -803,7 +829,7 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			return { label: mode.creative ? `Upgrade ${b.label}` : `Upgrade ${b.label} · ${upgradeCost(i)}`, dim: !mode.creative && credits < upgradeCost(i) };
 		}
 		if (use === "bare") {
-			const b = tool && tool !== "platform" ? spec(tool) : null;
+			const b = tool && !isPlatform(tool) ? spec(tool) : null;
 			if (!b) return { label: "Bare deck", dim: true };
 			return { label: mode.creative ? b.label : `${b.label} · ${price(b)}`, dim: !mode.creative && credits < price(b) };
 		}
@@ -834,6 +860,7 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			fishTax,
 			mineTax,
 			site,
+			play,
 			government,
 			laws: [...laws],
 			berths: raft.berths().filter(([i]) => moored(i)),
@@ -936,7 +963,7 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 				next: RANKS[rank + 1]?.at ?? 0,
 				orders: orders.size,
 			});
-			ui.prices({ ...costs(), platform: platformCost() }, mode.creative ? null : credits);
+			ui.prices({ ...costs(), ...Object.fromEntries(PLATFORMS.map((kind) => [kind.id, platformCost(kind.id)])) }, mode.creative ? null : credits);
 			if (dirty && now - lastSave > 3) {
 				lastSave = now;
 				dirty = false;
@@ -945,7 +972,7 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			return { view: follow.update(raft.bounds(), dt), look };
 		},
 		/** Picks what the next tap on a bare deck builds; "clear" strips a deck; null puts the tools away. */
-		setTool(next: BuildId | "clear" | "upgrade" | "platform" | null) {
+		setTool(next: BuildId | PlatformId | "clear" | "upgrade" | null) {
 			tool = next;
 			mark();
 		},
@@ -953,18 +980,19 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			if (lost) return;
 			dirty = true;
 			// Ordering a platform: a tap on an open berth has the yard build one for it.
-			if (tool === "platform") {
+			if (isPlatform(tool)) {
+				const kind = tool;
 				const slot = raft.pickBerth(x, y, size.width, size.height);
 				if (!slot) return;
 				if (!raft.stock()) return ui.say("Yard is out of hulls", x, y);
-				if (!spend(platformCost(), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
+				if (!spend(platformCost(kind), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
 				// It takes shape on the water by the quay, and waits there for a tug.
 				const yard = raft.spot(quay);
 				const b = raft.bounds();
 				const a = Math.atan2(yard.z - b.z, yard.x - b.x) + 0.5 + 0.45 * orders.size;
 				const i = raft.launch({ x: b.x + (b.radius + 2.4) * Math.cos(a), z: b.z + (b.radius + 2.4) * Math.sin(a) });
 				if (i >= 0 && raft.moorAt(i, slot.q, slot.r)) {
-					orders.set(i, time);
+					orders.set(i, { since: time, kind });
 					audio.plant();
 					ui.did("order");
 				}
@@ -976,14 +1004,15 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			if (raft.state(i) !== "moored") return;
 			const use = uses.get(i) ?? "bare";
 			if (tool === "clear") {
-				if (use === "bare" || i === quay) return audio.deny();
+				// Streets and docks are platforms in themselves: there is nothing on them to clear.
+				if (use === "bare" || use === "street" || use === "dock" || i === quay) return audio.deny();
 				fit(i, "bare");
 				census();
 				audio.castOff();
 				return;
 			}
 			if (tool === "upgrade") {
-				if (use === "bare" || level(i) >= MAX_LEVEL) return audio.deny();
+				if (use === "bare" || use === "street" || use === "dock" || level(i) >= MAX_LEVEL) return audio.deny();
 				if (!spend(upgradeCost(i), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
 				const before = residents;
 				fit(i, use, false, crops.get(i)?.growth ?? 0, level(i) + 1);
@@ -1041,10 +1070,11 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			} else audio.ui();
 		},
 		hover(x: number, y: number) {
-			if (tool === "platform") {
+			if (isPlatform(tool)) {
 				const open = raft.pickBerth(x, y, size.width, size.height) !== null;
-				const cost = platformCost();
-				ui.tip(open ? (cost ? `Platform · ${cost}` : "Platform") : null, x, y, !mode.creative && credits < cost);
+				const cost = platformCost(tool);
+				const name = PLATFORMS.find((kind) => kind.id === tool)?.label ?? "";
+				ui.tip(open ? (cost ? `${name} · ${cost}` : name) : null, x, y, !mode.creative && credits < cost);
 				return open;
 			}
 			const i = raft.pick(x, y, size.width, size.height);

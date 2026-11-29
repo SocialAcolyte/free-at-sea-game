@@ -102,7 +102,7 @@ export const MODES: readonly ModeSpec[] = [
 	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true },
 ];
 
-export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic" | "solar" | "factory" | "street";
+export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic" | "solar" | "factory" | "street" | "dock";
 
 export interface BuildSpec {
 	id: BuildId;
@@ -116,7 +116,6 @@ export interface BuildSpec {
 
 /** What can go on a bare deck. */
 export const BUILDS: readonly BuildSpec[] = [
-	{ id: "street", label: "Street", cost: 6, jobs: 0, pay: 0 },
 	{ id: "grass", label: "Park", cost: 8, jobs: 0, pay: 0 },
 	{ id: "house", label: "House", cost: 20, jobs: 0, pay: 0 },
 	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 10 },
@@ -136,8 +135,19 @@ export const BUILDS: readonly BuildSpec[] = [
 export const SHIFT = 5;
 /** What a harvested farm is worth before tax, and what the tug charges for a tow. */
 export const HARVEST = 30;
-/** A new platform from the yard, and how long the yard takes to build one, in seconds. */
-export const PLATFORM = 30;
+/** What the yard builds: a flotation is a full deck to build on, a street a narrow causeway, a dock a pier for boats. */
+export const PLATFORMS = [
+	{ id: "flotation", label: "Flotation", cost: 30 },
+	{ id: "street", label: "Street", cost: 12 },
+	{ id: "dock", label: "Dock", cost: 18 },
+] as const;
+export type PlatformId = (typeof PLATFORMS)[number]["id"];
+/** Streets and docks, for the things that ask what a deck is. */
+export const FIXED: readonly BuildSpec[] = [
+	{ id: "street", label: "Street", cost: 0, jobs: 0, pay: 0 },
+	{ id: "dock", label: "Dock", cost: 0, jobs: 0, pay: 0 },
+];
+/** How long the yard takes to build one, in seconds. */
 export const BUILD_TIME = 7;
 
 /** Real seconds in one day. */

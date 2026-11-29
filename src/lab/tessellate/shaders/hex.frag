@@ -67,8 +67,10 @@ void main() {
 		} else {
 			// An open berth, marked on the water.
 			float edge = smoothstep(.62, .9, hd);
-			albedo = vec3(.3, .75, .85);
-			glow = vec3(.25, .7, .8) * (.25 + .75 * edge) * (.65 + .35 * sin(uTime * 3.4));
+			// Open berths are cyan; ones already on order are amber.
+			vec3 berth = vStyle > 7.5 ? vec3(1., .62, .15) : vec3(.3, .75, .85);
+			albedo = berth;
+			glow = berth * (.25 + .75 * edge) * (vStyle > 7.5 ? .7 : .65 + .35 * sin(uTime * 3.4));
 		}
 	} else if (building > .5) {
 		albedo = mix(vec3(.86, .85, .82), vec3(.8, .82, .84), vRand.z);

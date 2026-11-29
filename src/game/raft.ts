@@ -561,6 +561,30 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			}
 			return found;
 		},
+		/** A point on the water moved clear of every moored deck: boats go round platforms, never through. */
+		clearOfDecks(x: number, z: number, room = 1.45) {
+			for (let pass = 0; pass < 3; pass++) {
+				for (const { q, r } of settled()) {
+					const slot = slotAt(q, r);
+					const [dx, dz] = [x - slot.x, z - slot.z];
+					const d = Math.hypot(dx, dz);
+					if (d >= room) continue;
+					const [ux, uz] = d > 1e-3 ? [dx / d, dz / d] : [1, 0];
+					x = slot.x + ux * room;
+					z = slot.z + uz * room;
+				}
+			}
+			return { x, z };
+		},
+		/** Berths spoken for by a platform still on its way. */
+		pending() {
+			return [...berth].filter(([i]) => state.get(i) !== "moored").map(([, slot]) => slotAt(slot.q, slot.r));
+		},
+		/** How wide pontoon `i`'s own float is drawn: a full deck, a causeway's small float, or nothing under a pier. */
+		setGirth(i: number, radius: number) {
+			shape.setX(i, radius);
+			shape.needsUpdate = true;
+		},
 		/** How many platforms the yard can still build. */
 		stock: () => pool.length,
 		/** Floats a newly built pontoon at a point on the water; returns it, or -1 if there are none left to build. */
