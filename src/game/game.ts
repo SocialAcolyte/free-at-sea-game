@@ -502,15 +502,22 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 
 	const sail = (dt: number) => {
 		const b = raft.bounds();
-		let goal = { x: b.x + b.radius + 1.3, z: b.z };
+		let goal = { x: b.x + b.radius + 1.6, z: b.z };
 		const lead = (i: number, by: number) => {
 			const p = raft.afloat(i);
 			const [dx, dz] = [b.x - p.x, b.z - p.z];
 			const d = Math.hypot(dx, dz) || 1;
 			return { x: p.x + (dx / d) * by, z: p.z + (dz / d) * by };
 		};
-		if (towing >= 0) goal = lead(towing, 1.5);
-		else if (hooked >= 0) goal = lead(hooked, 1.5);
+		if (towing >= 0) {
+			// Under tow the tug runs ahead of the pontoon along its way round; after letting go it stands off.
+			const way = raft.heading(towing);
+			const p = raft.afloat(towing);
+			goal = way ? { x: p.x + way.x * 1.7, z: p.z + way.z * 1.7 } : lead(towing, -2.2);
+		} else if (hooked >= 0) goal = lead(hooked, 1.6);
+		// Round the raft, never across it.
+		if (tug.placed && !(towing >= 0 && raft.heading(towing))) goal = raft.route(tug, goal)[0] ?? goal;
+		raft.makeWay(tug.x, tug.z, 1.7, towing >= 0 ? towing : hooked);
 		if (!tug.placed) {
 			tug.placed = true;
 			tug.x = goal.x;
@@ -527,7 +534,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 		tug.boat.moveTo(tug.x, tug.z, dt);
 		// The line shows while a pontoon is hooked or under tow.
 		const on = towing >= 0 ? towing : hooked;
-		line.visible = on >= 0 && d < 1;
+		line.visible = on >= 0 && Math.hypot(raft.afloat(on).x - tug.x, raft.afloat(on).z - tug.z) < 3.2;
 		if (on >= 0) {
 			const p = raft.afloat(on);
 			const from = tug.boat.stern();

@@ -29,6 +29,12 @@ const GLIDE = 2.8;
 /** Share of the glide spent travelling; the building rises over the rest. */
 const TRAVEL = 0.7;
 const NEVER = 2;
+/** How fast the tug tows, and how wide it swings round the raft, in metres. */
+const TOW_SPEED = 7.5;
+const BERTH = 1.3;
+const CLEARANCE = 2.6;
+/** Share of the lab's loose pontoons kept on the water. */
+const KEPT = 0.36;
 const SIDES = [
 	[1, 0],
 	[1, -1],
@@ -38,7 +44,7 @@ const SIDES = [
 	[0, 1],
 ] as const;
 
-type State = "adrift" | "gliding" | "moored" | "leaving" | "gone";
+type State = "adrift" | "towed" | "gliding" | "moored" | "leaving" | "gone";
 interface Vec {
 	x: number;
 	z: number;
@@ -74,6 +80,18 @@ const hash = (i: number) => {
 	return x - Math.floor(x);
 };
 
+/** Takes most of the lab's loose pontoons off the water, the same ones every time. Call once, before anything is drawn. */
+export const thinOut = (scene: TessellateScene) => {
+	const { plan, cells } = scene;
+	const shape = cells.getAttribute("aShape") as THREE.InstancedBufferAttribute;
+	for (let i = 0; i < plan.count; i++) {
+		if (plan.kind[i] === KIND.building || (plan.timing[i * 2] ?? 0) < 0 || hash(i * 3 + 1) < KEPT) continue;
+		shape.setX(i, 0);
+		if (plan.kind[i + 1] === KIND.building) shape.setX(i + 1, 0);
+	}
+	shape.needsUpdate = true;
+};
+
 /** Call after one `scene.frame()`, so the camera is where the opening shot puts it. */
 export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	const { camera, plan, cells } = scene;
@@ -97,6 +115,8 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	const state = new Map<number, State>();
 	const glides = new Map<number, { start: number; length: number; docked: boolean; from: Vec; to: Vec }>();
 	const leaving = new Map<number, number>();
+	/** Pontoons on the tug's line: the way round to their berth, and where they are along it. */
+	const tows = new Map<number, { path: Vec[]; at: Vec; heading: Vec; to: Vec; last: number }>();
 	/** Pontoon → its shove: where its drift centre started and ends, and when. */
 	const shoves = new Map<number, { from: Vec; to: Vec; start: number }>();
 	const taken = new Set<string>();
@@ -141,7 +161,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		const h = home(i);
 		if ((plan.timing[i * 2] ?? 0) < 0) {
 			first = i;
-		} else if (Math.hypot(h.x * SPREAD - origin.x, h.z * SPREAD - origin.z) < CLEAR) {
+		} else if (shape.getX(i) === 0 || Math.hypot(h.x * SPREAD - origin.x, h.z * SPREAD - origin.z) < CLEAR) {
 			state.set(i, "gone");
 			shape.setX(i, 0);
 		} else {
@@ -182,6 +202,42 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			const out = clearOf(h.x * SPREAD, h.z * SPREAD);
 			shoves.set(i, { from: home(i), to: { x: out.x / SPREAD, z: out.z / SPREAD }, start: at });
 		}
+	};
+
+	/** Loose pontoons near a moving boat or tow drift aside for it. */
+	const makeWay = (x: number, z: number, room: number, at: number, except = -1) => {
+		for (const i of pontoons) {
+			if (i === except || state.get(i) !== "adrift") continue;
+			const h = shoves.get(i)?.to ?? home(i);
+			const [dx, dz] = [h.x * SPREAD - x, h.z * SPREAD - z];
+			const d = Math.hypot(dx, dz);
+			if (d >= room) continue;
+			const [ux, uz] = d > 1e-3 ? [dx / d, dz / d] : [1, 0];
+			const out = clearOf(x + ux * (room + 0.8), z + uz * (room + 0.8));
+			shoves.set(i, { from: home(i), to: { x: out.x / SPREAD, z: out.z / SPREAD }, start: at });
+		}
+	};
+
+	/** The way from one point on the water to another that goes round the raft, not through it. */
+	const route = (from: Vec, to: Vec): Vec[] => {
+		const b = bounds();
+		const ring = b.radius + CLEARANCE;
+		const [ax, az, bx, bz] = [from.x - b.x, from.z - b.z, to.x - b.x, to.z - b.z];
+		// Nearest the straight line comes to the raft's middle.
+		const [dx, dz] = [bx - ax, bz - az];
+		const along = Math.min(1, Math.max(0, -(ax * dx + az * dz) / (dx * dx + dz * dz || 1)));
+		if (Math.hypot(ax + dx * along, az + dz * along) >= ring - 0.05) return [to];
+		const start = Math.atan2(az, ax);
+		let sweep = Math.atan2(bz, bx) - start;
+		sweep = Math.atan2(Math.sin(sweep), Math.cos(sweep));
+		const path: Vec[] = [];
+		const steps = Math.max(1, Math.ceil(Math.abs(sweep) / 0.3));
+		for (let n = Math.hypot(ax, az) > ring + 0.5 ? 0 : 1; n <= steps; n++) {
+			const a = start + (sweep * n) / steps;
+			path.push({ x: b.x + ring * Math.cos(a), z: b.z + ring * Math.sin(a) });
+		}
+		path.push(to);
+		return path;
 	};
 
 	/** Moors `i` at a slot at once: the start of a game, or a saved one. */
@@ -338,6 +394,33 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 				setHome(i, { x: from.x + (to.x - from.x) * u, z: from.z + (to.z - from.z) * u });
 				if (u >= 1) shoves.delete(i);
 			}
+			for (const [i, tow] of tows) {
+				let left = TOW_SPEED * Math.min(now - tow.last, 0.1);
+				tow.last = now;
+				while (left > 0 && tow.path.length) {
+					const next = tow.path[0] as Vec;
+					const [dx, dz] = [next.x - tow.at.x, next.z - tow.at.z];
+					const d = Math.hypot(dx, dz);
+					if (d > 1e-4) tow.heading = { x: dx / d, z: dz / d };
+					if (d <= left) {
+						tow.at = next;
+						tow.path.shift();
+						left -= d;
+					} else {
+						tow.at = { x: tow.at.x + (dx / d) * left, z: tow.at.z + (dz / d) * left };
+						left = 0;
+					}
+				}
+				setHome(i, { x: tow.at.x / SPREAD, z: tow.at.z / SPREAD });
+				makeWay(tow.at.x, tow.at.z, 2.5, now, i);
+				if (!tow.path.length) {
+					// Alongside: let go of the line and slide into the berth.
+					tows.delete(i);
+					aim(i, tow.to);
+					state.set(i, "gliding");
+					glides.set(i, { start: now, length: 1.6, docked: false, from: tow.at, to: tow.to });
+				}
+			}
 			if (!glides.size && !leaving.size) return;
 			for (const [i, glide] of glides) {
 				const e = clamp((now - glide.start) / glide.length);
@@ -407,31 +490,42 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		},
 		/** Where a pontoon is on the water now: adrift, under tow or moored. */
 		afloat(i: number) {
+			const tow = tows.get(i);
+			if (tow) return tow.at;
 			const glide = glides.get(i);
 			if (!glide) {
 				const at = where(i);
 				return { x: at.x, z: at.z };
 			}
 			const e = clamp((time - glide.start) / glide.length);
-			const travel = smoothstep(0, 1, e / TRAVEL);
-			const lock = smoothstep(0, 1, travel);
+			const lock = smoothstep(0, 1, smoothstep(0, 1, e / TRAVEL));
 			return { x: glide.from.x + (glide.to.x - glide.from.x) * lock, z: glide.from.z + (glide.to.z - glide.from.z) * lock };
 		},
-		/** Tows pontoon `i` to the open berth `q`, `r`; returns how long it will take, or 0 if it can't. */
+		/** Which way a pontoon under tow is heading, as a unit vector; null if it isn't. */
+		heading: (i: number) => tows.get(i)?.heading ?? null,
+		route,
+		/** Loose pontoons within `room` of a point drift aside. */
+		makeWay: (x: number, z: number, room: number, except = -1) => makeWay(x, z, room, time, except),
+		/** Has the tug tow pontoon `i` round to the open berth `q`, `r`; false if it can't. */
 		moorAt(i: number, q: number, r: number) {
-			if (state.get(i) !== "adrift" || taken.has(`${q},${r}`)) return 0;
+			if (state.get(i) !== "adrift" || taken.has(`${q},${r}`)) return false;
 			const from = where(i);
 			const to = slotAt(q, r);
+			// It comes alongside just off the berth, on the open-water side.
+			const b = bounds();
+			const [dx, dz] = [to.x - b.x, to.z - b.z];
+			const d = Math.hypot(dx, dz) || 1;
+			const off = { x: to.x + (dx / d) * BERTH, z: to.z + (dz / d) * BERTH };
+			const at = { x: from.x, z: from.z };
+			const path = route(at, off);
 			taken.add(`${q},${r}`);
 			berth.set(i, { q, r });
 			order.push(i);
-			aim(i, to);
-			state.set(i, "gliding");
-			// A tug's pace: farther pontoons take longer.
-			const length = clamp(Math.hypot(to.x - from.x, to.z - from.z) / 9, GLIDE, 9);
-			glides.set(i, { start: time, length, docked: false, from: { x: from.x, z: from.z }, to });
+			shoves.delete(i);
+			state.set(i, "towed");
+			tows.set(i, { path, at, heading: { x: 0, z: 0 }, to, last: time });
 			shoveFrom(to, time);
-			return length;
+			return true;
 		},
 		/** Lets the newest platform go; returns it, or -1 if only the first ones are left. */
 		castOff() {

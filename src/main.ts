@@ -6,6 +6,7 @@ import "@fontsource/anton";
 import { onFrame, reducedMotion } from "@/lab/lib/motion";
 import { createAudio } from "./game/audio";
 import { face, type Mood, scribble } from "./game/faces";
+import { thinOut } from "./game/raft";
 import { clearSave, createGame, type Game, loadSave, SUPPLIER, type Ui } from "./game/game";
 import {
 	BUILDS,
@@ -269,6 +270,7 @@ const start = async () => {
 	const { createScene } = await import("@/lab/tessellate/scene");
 	const compact = matchMedia("(max-width: 47.99rem)").matches;
 	const scene = createScene(canvas, { compact });
+	thinOut(scene);
 	const still = reducedMotion();
 	const save = loadSave();
 	const usable = save && save.compact === compact ? save : null;

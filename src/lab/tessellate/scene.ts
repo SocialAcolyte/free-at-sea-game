@@ -385,6 +385,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 			sunCamera.matrixWorldInverse,
 		);
 		sky.visible = sea.visible = false;
+		const shown = extras.map((extra) => extra.visible);
 		for (const extra of extras) extra.visible = false;
 		scene.overrideMaterial = depth;
 		renderer.setRenderTarget(shadowTarget);
@@ -393,7 +394,9 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		renderer.setRenderTarget(null);
 		scene.overrideMaterial = null;
 		sky.visible = sea.visible = true;
-		for (const extra of extras) extra.visible = true;
+		extras.forEach((extra, n) => {
+			extra.visible = shown[n] ?? true;
+		});
 
 		renderer.render(scene, camera);
 	};
