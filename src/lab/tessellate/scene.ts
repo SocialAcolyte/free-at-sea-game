@@ -85,6 +85,8 @@ const SUN_AZIMUTH = 3.55;
 const SPREAD = 1.9;
 const SUN_DISTANCE = 500;
 const FOV = 40;
+/** Game: spare prism instances. */
+const SPARE = 1200;
 const TIERS = { top: 0, bevel: 1, base: 2 } as const;
 const PARTS = { deck: 0, chamfer: 1, wall: 2 } as const;
 /** Deck inset: the chamfer runs from here out to the full radius. */
@@ -96,7 +98,14 @@ const mix3 = (a: Rgb, b: Rgb, t: number): Rgb => [
 	lerp(a[2], b[2], t),
 ];
 
-const lightAt = (p: number): Omit<Light, "at"> => {
+/** Game: one moment's light, and the look a frame can be given in place of the scroll's. */
+export type Sky = Omit<Light, "at">;
+export interface Look {
+	light: Sky;
+	calm: number;
+}
+
+export const lightAt = (p: number): Sky => {
 	const next = DAY.findIndex((k) => k.at >= p);
 	const b = DAY[Math.max(next, 0)] ?? DAY[0];
 	const a = DAY[Math.max(next - 1, 0)] ?? b;
@@ -220,7 +229,23 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	let ratio = Math.min(devicePixelRatio, maxRatio);
 	renderer.setPixelRatio(ratio);
 
-	const plan = buildPlan(compact ? 25 : 37);
+	const lab = buildPlan(compact ? 25 : 37);
+	// Game: hidden spare prisms after the lab's cells, for whatever the player builds on a deck.
+	const grown = (data: Float32Array, size: number) => {
+		const out = new Float32Array(data.length + SPARE * size);
+		out.set(data);
+		return out;
+	};
+	const plan = {
+		...lab,
+		home: grown(lab.home, 2),
+		seed: grown(lab.seed, 2),
+		timing: grown(lab.timing, 2).fill(2, lab.count * 2),
+		shape: grown(lab.shape, 3),
+		kind: grown(lab.kind, 1).fill(4, lab.count),
+		rand: grown(lab.rand, 4),
+	};
+	for (let i = lab.count * 4; i < plan.rand.length; i++) plan.rand[i] = Math.random();
 	const shadowSize = compact ? 1024 : 2048;
 	const shadowTarget = new THREE.WebGLRenderTarget(shadowSize, shadowSize, {
 		depthTexture: new THREE.DepthTexture(shadowSize, shadowSize),
@@ -265,7 +290,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	);
 
 	const hexes = hexPrism();
-	hexes.instanceCount = plan.count;
+	hexes.instanceCount = plan.count + SPARE;
 	const instanced = (name: string, data: Float32Array, size: number) =>
 		hexes.setAttribute(name, new THREE.InstancedBufferAttribute(data, size));
 	instanced("aHome", plan.home, 2);
@@ -274,6 +299,10 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	instanced("aShape", plan.shape, 3);
 	instanced("aKind", plan.kind, 1);
 	instanced("aRand", plan.rand, 4);
+	// Game: crop growth per deck; below zero is the lab's plain garden bed.
+	instanced("aGrow", new Float32Array(plan.count + SPARE).fill(-1), 1);
+	// Game: which of the game's own deck patterns or prism finishes a cell wears; 0 is the lab's.
+	instanced("aStyle", new Float32Array(plan.count + SPARE), 1);
 	const city = new THREE.Mesh(hexes, material(hexVert, hexFrag, { side: THREE.DoubleSide }));
 	const depth = new THREE.ShaderMaterial({
 		uniforms,
@@ -291,13 +320,18 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	const up = new THREE.Vector3();
 
 	/** `view`, from the game, may move the camera after the lab places it. */
-	const frame = (time: number, progress: number, view?: (camera: THREE.PerspectiveCamera) => void) => {
+	const frame = (
+		time: number,
+		progress: number,
+		view?: (camera: THREE.PerspectiveCamera) => void,
+		look?: Look,
+	) => {
 		const p = clamp(progress);
 		uniforms.uTime.value = time;
 		uniforms.uProgress.value = p;
-		uniforms.uCalm.value = lerp(1, 0.55, smoothstep(0.45, 0.85, p));
+		uniforms.uCalm.value = look?.calm ?? lerp(1, 0.55, smoothstep(0.45, 0.85, p));
 
-		const light = lightAt(p);
+		const light = look?.light ?? lightAt(p);
 		const el = (light.elevation * Math.PI) / 180;
 		uniforms.uSunDir.value.set(
 			Math.cos(el) * Math.cos(SUN_AZIMUTH),
@@ -371,6 +405,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		camera,
 		plan,
 		cells: hexes,
+		spare: { start: plan.count, count: SPARE },
 		frame,
 		resize,
 		total: plan.locks.length,

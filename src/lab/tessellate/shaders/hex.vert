@@ -6,6 +6,8 @@ attribute vec2 aTiming;
 attribute vec3 aShape;
 attribute float aKind;
 attribute vec4 aRand;
+attribute float aGrow;
+attribute float aStyle;
 
 uniform float uProgress;
 uniform float uSpread;
@@ -19,6 +21,8 @@ varying float vKind;
 varying float vLock;
 varying float vHeight;
 varying vec4 vRand;
+varying float vGrow;
+varying float vStyle;
 
 void main() {
 	float lock = smoothstep(aTiming.x, aTiming.x + .07, uProgress);
@@ -29,6 +33,10 @@ void main() {
 	vec2 c = aSeed * spread + (aHome - aSeed) * mix(spread, 1., lock);
 	vec2 adrift = (aRand.xy - .5) * .9 + .32 * vec2(sin(uTime * .21 + aRand.x * 40.), cos(uTime * .17 + aRand.y * 40.));
 	c += adrift * (1. - lock);
+	// Game: a drone circles its pad.
+	float drone = step(5.5, aStyle) * building;
+	float da = uTime * (.9 + .5 * aRand.x) + aRand.y * 6.2831853;
+	c += drone * (.5 + .45 * aRand.z) * vec2(cos(da), sin(da));
 	float yaw = ((aRand.z - .5) * 1.1 + .14 * sin(uTime * .12 + aRand.w * 30.)) * (1. - lock);
 
 	vec3 w = swell(c, 1. - lock);
@@ -36,6 +44,8 @@ void main() {
 
 	float height = aShape.y * mix(1., smoothstep(aTiming.x + .04, aTiming.x + .2, uProgress), building);
 	float y = aShape.z + (aTier < 1.5 ? height - (aTier > .5 ? min(.055, height) : 0.) : 0.);
+
+	y += drone * (1. + .5 * aRand.w + .07 * sin(uTime * 3. + aRand.x * 9.));
 
 	float cy = cos(yaw), sy = sin(yaw);
 	mat2 turn = mat2(cy, sy, -sy, cy);
@@ -56,5 +66,7 @@ void main() {
 	vLock = lock;
 	vHeight = aShape.y;
 	vRand = aRand;
+	vGrow = aGrow;
+	vStyle = aStyle;
 	gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
 }

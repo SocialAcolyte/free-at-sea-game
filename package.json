@@ -2,7 +2,18 @@
   "name": "free-at-sea-game",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "preview": "vite preview" },
-  "dependencies": { "three": "^0.187.0" },
-  "devDependencies": { "@types/three": "^0.187.0", "typescript": "^5.9.3", "vite": "^7.2.4" }
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource/anton": "^5.3.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.4"
+  }
 }

@@ -1,9 +1,9 @@
 /**
- * Keeps the raft in the lab's opening shot as it grows: same heading, the camera's offset from the raft scaled up
- * with the raft so it pulls back and rises, and the view tipping down onto the raft as it does.
+ * The player's camera: it orbits the raft, starting on the lab's opening heading, and backs away as the raft grows.
+ * Drag turns and tilts it, a second button or finger slides it over the water, the wheel or a pinch zooms.
  */
 import * as THREE from "three";
-import { damp, smoothstep } from "@/lab/lib/motion";
+import { clamp, damp } from "@/lab/lib/motion";
 
 interface Bounds {
 	x: number;
@@ -11,34 +11,71 @@ interface Bounds {
 	radius: number;
 }
 
-/** Raft reach the opening shot frames as it is; past it the camera backs off in proportion. */
-const FRAMED = 2.6;
-/** How far the view tips from the lab's heading toward the raft once it has grown: keeps its near edge in frame. */
-const TIP = 0.6;
+/** Raft reach framed at the starting distance; past it the camera backs off in proportion. */
+const FRAMED = 3.6;
 const MAX_SCALE = 7;
 const SETTLE = 1.6;
+/** Starting distance from the raft, and tilt down onto it (radians). */
+const DISTANCE = 13;
+const PITCH = 0.36;
+/** How far the view may slide from the raft's middle, in raft reaches. */
+const ROAM = 14;
 
 /** Call after one `scene.frame()`, while the camera is still on the lab's opening shot of `start`. */
 export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => {
-	const offset = camera.position.clone().sub(new THREE.Vector3(start.x, 0, start.z));
-	const forward = camera.getWorldDirection(new THREE.Vector3());
 	const centre = new THREE.Vector3(start.x, 0, start.z);
-	const look = new THREE.Vector3();
+	const slide = new THREE.Vector3();
+	const target = new THREE.Vector3();
+	const goal = { yaw: Math.atan2(camera.position.z - start.z, camera.position.x - start.x), pitch: PITCH, zoom: 1 };
+	const now = { ...goal };
 	let scale = 1;
+	let reach = start.radius;
 
 	return {
+		/** Wheel or pinch: `factor` above 1 backs away. */
+		zoomBy(factor: number) {
+			goal.zoom = clamp(goal.zoom * factor, 0.3, 4);
+		},
+		/** A drag of `dx`, `dy` pixels turns and tilts the view. */
+		turnBy(dx: number, dy: number) {
+			goal.yaw += dx * 0.006;
+			goal.pitch = clamp(goal.pitch + dy * 0.005, 0.07, 1.5);
+		},
+		/** Slides the view over the water by screen pixels: right and down are positive. */
+		slideBy(dx: number, dy: number) {
+			const metres = (DISTANCE * scale * now.zoom) / 600;
+			const [sin, cos] = [Math.sin(now.yaw), Math.cos(now.yaw)];
+			// Like dragging the water itself: it follows the pointer.
+			slide.x += (-sin * dx - cos * dy) * metres;
+			slide.z += (cos * dx - sin * dy) * metres;
+			slide.clampLength(0, ROAM * Math.max(reach, FRAMED));
+		},
+		/** Back to the raft, at the starting tilt and distance. */
+		home() {
+			slide.set(0, 0, 0);
+			goal.pitch = PITCH;
+			goal.zoom = 1;
+		},
 		/** Eases toward the raft's `bounds` over `dt` seconds; pass the result to `scene.frame()` as its view. */
 		update(bounds: Bounds, dt: number) {
-			const goal = Math.min(Math.max(1, bounds.radius / FRAMED), MAX_SCALE);
-			scale = damp(scale, goal, SETTLE, dt);
+			reach = bounds.radius;
+			scale = damp(scale, clamp(bounds.radius / FRAMED, 1, MAX_SCALE), SETTLE, dt);
 			centre.x = damp(centre.x, bounds.x, SETTLE, dt);
 			centre.z = damp(centre.z, bounds.z, SETTLE, dt);
+			now.yaw = damp(now.yaw, goal.yaw, 12, dt);
+			now.pitch = damp(now.pitch, goal.pitch, 12, dt);
+			now.zoom = damp(now.zoom, goal.zoom, 8, dt);
 			return (cam: THREE.PerspectiveCamera) => {
-				cam.position.copy(offset).multiplyScalar(scale).add(centre);
+				const distance = DISTANCE * scale * now.zoom;
+				target.copy(centre).add(slide);
+				target.y = 0.6;
+				cam.position.set(
+					target.x + distance * Math.cos(now.pitch) * Math.cos(now.yaw),
+					target.y + distance * Math.sin(now.pitch),
+					target.z + distance * Math.cos(now.pitch) * Math.sin(now.yaw),
+				);
 				cam.up.set(0, 1, 0);
-				const toRaft = look.copy(centre).sub(cam.position).normalize();
-				toRaft.lerp(forward, 1 - TIP * smoothstep(1, 2, scale)).normalize();
-				cam.lookAt(toRaft.add(cam.position));
+				cam.lookAt(target);
 			};
 		},
 	};

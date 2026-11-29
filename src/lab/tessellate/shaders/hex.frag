@@ -7,6 +7,8 @@ varying float vKind;
 varying float vLock;
 varying float vHeight;
 varying vec4 vRand;
+varying float vGrow;
+varying float vStyle;
 
 const vec3 CONCRETE = vec3(.74, .75, .73);
 const vec3 LAMP = vec3(1., .66, .34);
@@ -31,7 +33,39 @@ void main() {
 	vec3 glow = vec3(0.);
 	float ao = 1.;
 
-	if (building > .5) {
+	if (building > .5 && vStyle > .5) {
+		// Game: finishes for what the player builds.
+		if (vStyle < 1.5) {
+			// Steel: towers, masts, cranes.
+			albedo = vec3(.3, .33, .37) * (.9 + .2 * vRand.w);
+			if (wall > .5) {
+				albedo *= mix(.7, 1., step(.5, fract(vUv.y * max(2., floor(vHeight / .14)))));
+				ao = mix(.75, 1., smoothstep(0., .4, vUv.y));
+			}
+			gloss = .25;
+		} else if (vStyle < 2.5) {
+			// Foliage.
+			float leafy = vnoise(vWorld.xz * 7. + vWorld.y * 5.);
+			albedo = mix(vec3(.13, .3, .12), vec3(.4, .54, .2), leafy) * (wall > .5 ? .82 : 1.1);
+		} else if (vStyle < 3.5) {
+			// Beacon: red and white, lit after dark.
+			float band = step(.5, fract(vUv.y * 3.));
+			albedo = wall > .5 ? mix(vec3(.85, .12, .1), vec3(.92), band) : vec3(.9, .15, .1);
+			glow = vec3(1., .2, .12) * uNight * (top > .5 ? 3. : .5 * (1. - band)) * (.6 + .4 * sin(uTime * 2.5 + vRand.x * 6.));
+		} else if (vStyle < 4.5) {
+			// Shipping containers.
+			vec3 paint = vRand.x < .33 ? vec3(.85, .4, .12) : vRand.x < .66 ? vec3(.12, .45, .5) : vec3(.75, .16, .14);
+			albedo = paint * (wall > .5 ? .8 + .2 * step(.5, fract(vUv.x * 5.)) : 1.05);
+		} else if (vStyle < 5.5) {
+			// Landing puck.
+			albedo = vec3(.2, .22, .25);
+			if (top > .5) albedo = mix(albedo, vec3(.95, .78, .15), smoothstep(.07, .04, abs(hd - .7)));
+		} else {
+			// Drone.
+			albedo = vec3(.12, .13, .15);
+			glow = vec3(.2, 1., .4) * (top > .5 ? .25 + .75 * uNight : 0.);
+		}
+	} else if (building > .5) {
 		albedo = mix(vec3(.86, .85, .82), vec3(.8, .82, .84), vRand.z);
 		if (wall > .5) {
 			float rows = max(1., floor(vHeight / .26));
@@ -69,13 +103,73 @@ void main() {
 			float n = vnoise(vWorld.xz * 3.1) * .6 + vnoise(vWorld.xz * 9.) * .4;
 			vec3 green = mix(vec3(.17, .29, .14), vec3(.36, .44, .2), n);
 			float bed = smoothstep(.72, .72 - px * 1.5, hd);
-			albedo = mix(albedo, green, bed);
+			if (vGrow < -.5) {
+				albedo = mix(albedo, green, bed);
+			} else {
+				// Game: a tilled bed. Sprouts swell into leaves with vGrow; at 1 they carry fruit.
+				float grow = clamp(vGrow, 0., 1.);
+				float ripe = step(1., vGrow);
+				vec3 soil = mix(vec3(.16, .11, .07), vec3(.28, .2, .12), n);
+				vec2 g = vLocal * vec2(4.6, 5.4);
+				soil *= .8 + .2 * (.5 + .5 * cos(g.y * 6.2831853));
+				g.x += .5 * mod(floor(g.y), 2.);
+				vec2 id = floor(g);
+				vec2 f = fract(g) - .5;
+				float h = hash21(id + floor(vRand.xy * 97.));
+				f += (vec2(h, fract(h * 7.3)) - .5) * .16;
+				float aa = length(fwidth(vLocal)) * 4.;
+				float size = (.1 + .32 * grow) * (.8 + .4 * h);
+				float leaf = smoothstep(size + aa, size - aa, length(f));
+				vec3 leafCol = mix(vec3(.18, .4, .13), vec3(.46, .64, .2), h);
+				vec3 crop = vRand.z < .34 ? vec3(.88, .15, .1) : vRand.z < .67 ? vec3(.96, .5, .07) : vec3(.97, .8, .18);
+				crop *= 1. + .2 * sin(uTime * 3.2 + h * 6.);
+				float fruit = ripe * smoothstep(size * .55 + aa, size * .55 - aa, length(f - vec2(.05, -.04)));
+				vec3 plot = mix(mix(soil, leafCol, leaf), crop, fruit);
+				vec3 mean = mix(soil, mix(leafCol, crop, ripe * .4), min(3.1 * size * size, 1.));
+				plot = mix(plot, mean, smoothstep(.2, .55, aa));
+				albedo = mix(albedo, plot, bed);
+			}
 		} else if (vKind > 2.5) {
 			float r = length(vLocal);
 			float pr = fwidth(r);
 			float ring = smoothstep(pr * 1.5, 0., abs(r - .26)) + smoothstep(pr * 1.5, 0., abs(r - .2));
 			albedo *= 1. - .3 * min(ring, 1.);
 			albedo = mix(albedo, albedo * .88, smoothstep(.2, .2 - pr, r));
+		}
+
+		// Game: decks the player has fitted out.
+		if (vStyle > .5 && vStyle < 1.5) {
+			// Fish pen: a pool with fish going round.
+			float pool = smoothstep(.7, .7 - px * 1.5, hd);
+			float pr2 = length(vLocal);
+			vec3 w = mix(vec3(.03, .2, .3), vec3(.07, .4, .5), .5 + .5 * sin(pr2 * 26. - uTime * 1.6));
+			for (int k = 0; k < 3; k++) {
+				float fk = float(k);
+				float fa = uTime * (.55 + .17 * fk) * (mod(fk, 2.) < .5 ? 1. : -1.) + fk * 2.1 + vRand.x * 6.;
+				vec2 fp = (.2 + .14 * fk) * vec2(cos(fa), sin(fa));
+				w = mix(w, vec3(1., .5, .12), smoothstep(.075, .045, length(vLocal - fp)));
+			}
+			albedo = mix(albedo, w, pool);
+			gloss = pool * .8;
+		} else if (vStyle > 1.5 && vStyle < 2.5) {
+			// Mine head: broken rock with ore in it.
+			float pit = smoothstep(.74, .74 - px * 1.5, hd);
+			vec3 ore = mix(vec3(.16, .15, .15), vec3(.34, .31, .27), vnoise(vWorld.xz * 11.));
+			ore = mix(ore, vec3(.95, .7, .2), step(.93, hash21(floor(vLocal * 14.) + floor(vRand.xy * 31.))));
+			albedo = mix(albedo, ore, pit);
+		} else if (vStyle > 2.5 && vStyle < 3.5) {
+			// Port: a hazard-striped quay edge.
+			float quay = smoothstep(.8, .78, hd) * smoothstep(.62, .64, hd);
+			float qa = atan(vLocal.y, vLocal.x);
+			albedo = mix(albedo, mix(vec3(.12), vec3(.95, .78, .15), step(.5, fract(qa * 3.8197))), quay);
+		} else if (vStyle > 3.5 && vStyle < 4.5) {
+			// Drone pad.
+			float dr = length(vLocal);
+			vec3 pad = vec3(.2, .22, .25);
+			pad = mix(pad, vec3(.95, .78, .15), smoothstep(.035, .015, abs(dr - .52)));
+			float hbar = max(step(abs(abs(vLocal.x) - .14), .035) * step(abs(vLocal.y), .22), step(abs(vLocal.y), .035) * step(abs(vLocal.x), .14));
+			pad = mix(pad, vec3(.95), hbar);
+			albedo = mix(albedo, pad, smoothstep(.64, .62, dr));
 		}
 
 		// Mooring lamps on some locked decks.

@@ -1,5 +1,5 @@
 /**
- * The player's raft: tap a pontoon adrift and it glides in and moors to the platform.
+ * The player's raft: pontoons adrift glide in and moor to the platform, and can be cast off again.
  *
  * Drives Tessellate's own per-cell attributes instead of its scroll script. A cell drifts around `aHome * uSpread`
  * and moors at `aSeed * uSpread + aHome - aSeed` (its raft never joins the city, so spread stays put). Keeping
@@ -22,7 +22,7 @@ const CLEAR = 4.5;
 const ROOM = 2.9;
 const SHOVE = 1.4;
 /** Where along the line from the camera to the centre the raft sits: near enough to watch it grow. */
-const NEAR = 0.68;
+const NEAR = 0.66;
 /** How many metres of distance one more neighbour is worth when choosing where a pontoon moors. */
 const ENCLOSED = 8;
 const GLIDE = 2.8;
@@ -38,23 +38,44 @@ const SIDES = [
 	[0, 1],
 ] as const;
 
-type State = "adrift" | "gliding" | "moored" | "gone";
+type State = "adrift" | "gliding" | "moored" | "leaving" | "gone";
 interface Vec {
 	x: number;
 	z: number;
 }
 
-/** The lab's `swell()` height at calm 1, full chop: where a loose pontoon's deck sits. */
-const swell = (x: number, z: number, t: number) => {
+/** One moored cell, as saved: instance, slot q and r, deck kind. */
+export type Berth = readonly [i: number, q: number, r: number, kind: number];
+
+export interface RaftOptions {
+	/** Swell height against the lab's sea, as the scene is drawing it. */
+	calm: () => number;
+	/** Share of loose plain decks that drift in as gardens. */
+	gardens: number;
+	/** A saved raft to rebuild in place of the starting three. */
+	restore?: readonly Berth[];
+	/** A pontoon has touched the raft. */
+	onDock?: (i: number) => void;
+	/** It is locked, and its building is up. */
+	onMoored?: (i: number) => void;
+}
+
+/** The lab's `swell()` height; loose decks ride all three trains, moored ones not the shortest. */
+const swell = (x: number, z: number, t: number, chop: number) => {
 	const train = (dx: number, dz: number, length: number, a: number, speed: number) => {
 		const l = Math.hypot(dx, dz);
 		return a * Math.sin(((2 * Math.PI) / length) * ((dx / l) * x + (dz / l) * z) - speed * t);
 	};
-	return train(1, 0.35, 46, 0.5, 0.52) + train(0.8, -0.6, 24, 0.22, 0.78) + train(-0.2, 1, 13, 0.085, 1.1);
+	return train(1, 0.35, 46, 0.5, 0.52) + train(0.8, -0.6, 24, 0.22, 0.78) + chop * train(-0.2, 1, 13, 0.085, 1.1);
+};
+
+const hash = (i: number) => {
+	const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+	return x - Math.floor(x);
 };
 
 /** Call after one `scene.frame()`, so the camera is where the opening shot puts it. */
-export const createRaft = (scene: TessellateScene) => {
+export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	const { camera, plan, cells } = scene;
 	const origin = { x: camera.position.x * NEAR, z: camera.position.z * NEAR };
 	const slotAt = (q: number, r: number) => ({ x: origin.x + SQRT3 * (q + r / 2), z: origin.z + 1.5 * r });
@@ -62,6 +83,7 @@ export const createRaft = (scene: TessellateScene) => {
 	const seed = cells.getAttribute("aSeed") as THREE.InstancedBufferAttribute;
 	const shape = cells.getAttribute("aShape") as THREE.InstancedBufferAttribute;
 	const homes = cells.getAttribute("aHome") as THREE.InstancedBufferAttribute;
+	const kinds = cells.getAttribute("aKind") as THREE.InstancedBufferAttribute;
 
 	/** Pontoon instance → its building instance, which plan.ts places right after it. */
 	const building = new Map<number, number>();
@@ -73,10 +95,17 @@ export const createRaft = (scene: TessellateScene) => {
 	}
 
 	const state = new Map<number, State>();
-	const glides = new Map<number, number>();
+	const glides = new Map<number, { start: number; docked: boolean }>();
+	const leaving = new Map<number, number>();
 	/** Pontoon → its shove: where its drift centre started and ends, and when. */
 	const shoves = new Map<number, { from: Vec; to: Vec; start: number }>();
 	const taken = new Set<string>();
+	/** Moored pontoons, oldest first, and where each sits. */
+	const order: number[] = [];
+	const berth = new Map<number, { q: number; r: number }>();
+	/** The first platforms are never cast off. */
+	let keep = 1;
+
 	const home = (i: number): Vec => ({ x: homes.getX(i), z: homes.getY(i) });
 	const both = (i: number) => [i, ...(building.has(i) ? [building.get(i) as number] : [])];
 	const setHome = (i: number, { x, z }: Vec) => {
@@ -89,49 +118,125 @@ export const createRaft = (scene: TessellateScene) => {
 		for (const j of both(i)) seed.setXY(j, (slot.x - h.x) / (SPREAD - 1), (slot.z - h.z) / (SPREAD - 1));
 		seed.needsUpdate = true;
 	};
+	const setKind = (i: number, kind: number) => {
+		kinds.setX(i, kind);
+		kinds.needsUpdate = true;
+	};
 
+	let first = -1;
 	for (const i of pontoons) {
 		for (const j of both(i)) timing.setY(j, NEVER);
 		const h = home(i);
 		if ((plan.timing[i * 2] ?? 0) < 0) {
-			// The lab's first cell, already locked: the raft starts with it.
-			state.set(i, "moored");
-			taken.add("0,0");
-			aim(i, slotAt(0, 0));
+			first = i;
 		} else if (Math.hypot(h.x * SPREAD - origin.x, h.z * SPREAD - origin.z) < CLEAR) {
 			state.set(i, "gone");
 			for (const j of both(i)) shape.setX(j, 0);
 		} else {
 			state.set(i, "adrift");
 			for (const j of both(i)) timing.setX(j, NEVER);
+			if (kinds.getX(i) === KIND.plain && !building.has(i) && hash(i) < options.gardens) setKind(i, KIND.garden);
 		}
 	}
 	timing.needsUpdate = shape.needsUpdate = true;
 
-	const total = [...state.values()].filter((s) => s !== "gone").length;
+	const total = [...state.values()].filter((s) => s !== "gone").length + 1;
 	let time = 0;
 
-	/** Where pontoon `i` floats now: the lab's drift, worked out on the CPU. */
-	const afloat = (i: number) => {
+	/** A point moved straight out from the raft's middle until it is clear of every berth. */
+	const clearOf = (x: number, z: number) => {
+		const slots = [...taken].map((key) => {
+			const [q, r] = key.split(",").map(Number) as [number, number];
+			return slotAt(q, r);
+		});
+		const cx = slots.reduce((sum, p) => sum + p.x, 0) / slots.length;
+		const cz = slots.reduce((sum, p) => sum + p.z, 0) / slots.length;
+		let [ux, uz] = [x - cx, z - cz];
+		const d = Math.hypot(ux, uz);
+		[ux, uz] = d > 1e-3 ? [ux / d, uz / d] : [1, 0];
+		for (let n = 0; n < 80 && slots.some((p) => Math.hypot(p.x - x, p.z - z) < ROOM); n++) {
+			x += ux * 0.6;
+			z += uz * 0.6;
+		}
+		return { x, z };
+	};
+
+	/** Loose pontoons in the way of a new berth drift out past the raft, by moving the centre they drift around. */
+	const shoveFrom = (slot: Vec, at: number) => {
+		for (const i of pontoons) {
+			if (state.get(i) !== "adrift") continue;
+			const h = shoves.get(i)?.to ?? home(i);
+			if (Math.hypot(h.x * SPREAD - slot.x, h.z * SPREAD - slot.z) >= ROOM) continue;
+			const out = clearOf(h.x * SPREAD, h.z * SPREAD);
+			shoves.set(i, { from: home(i), to: { x: out.x / SPREAD, z: out.z / SPREAD }, start: at });
+		}
+	};
+
+	/** Moors `i` at a slot at once: the start of a game, or a saved one. */
+	const place = (i: number, q: number, r: number, kind?: number) => {
+		if (taken.has(`${q},${r}`) || state.get(i) === "moored" || state.get(i) === "gone") return;
+		taken.add(`${q},${r}`);
+		berth.set(i, { q, r });
+		order.push(i);
+		state.set(i, "moored");
+		aim(i, slotAt(q, r));
+		for (const j of both(i)) timing.setX(j, -1);
+		timing.needsUpdate = true;
+		if (kind !== undefined) setKind(i, kind);
+		shoveFrom(slotAt(q, r), -Infinity);
+	};
+
+	if (options.restore?.length) {
+		for (const [i, q, r, kind] of options.restore) place(i, q, r, kind);
+		keep = Math.min(3, order.length);
+	} else {
+		// A home, a garden already coming up, and a bare deck to plant.
+		place(first, 0, 0);
+		const bare = pontoons
+			.filter((i) => state.get(i) === "adrift" && !building.has(i))
+			.sort((a, b) => {
+				const d = (i: number) => Math.hypot(home(i).x * SPREAD - origin.x, home(i).z * SPREAD - origin.z);
+				return d(a) - d(b);
+			});
+		if (bare[0] !== undefined) place(bare[0], 1, 0, KIND.garden);
+		if (bare[1] !== undefined) place(bare[1], 0, 1, KIND.plain);
+		keep = order.length;
+	}
+
+	/** Where pontoon `i`'s deck centre is now: the lab's placement, worked out on the CPU. */
+	const where = (i: number) => {
+		const calm = options.calm();
+		const slot = berth.get(i);
+		if (slot && state.get(i) === "moored") {
+			const { x, z } = slotAt(slot.q, slot.r);
+			return new THREE.Vector3(x, calm * swell(x, z, time, 0) + FREEBOARD, z);
+		}
 		const h = home(i);
 		const rx = plan.rand[i * 4] ?? 0;
 		const ry = plan.rand[i * 4 + 1] ?? 0;
 		const x = h.x * SPREAD + (rx - 0.5) * 0.9 + 0.32 * Math.sin(time * 0.21 + rx * 40);
 		const z = h.z * SPREAD + (ry - 0.5) * 0.9 + 0.32 * Math.cos(time * 0.17 + ry * 40);
-		return new THREE.Vector3(x, swell(x, z, time) + FREEBOARD, z);
+		return new THREE.Vector3(x, calm * swell(x, z, time, 1) + FREEBOARD, z);
+	};
+
+	const roof = (i: number) => {
+		const b = building.get(i);
+		return b === undefined ? 0 : shape.getY(b);
 	};
 
 	const point = new THREE.Vector3();
-	/** The pontoon adrift under a screen point, nearest the camera if several overlap. */
+	/** The pontoon, adrift or moored, under a screen point: nearest the camera if several overlap. */
 	const pick = (clientX: number, clientY: number, width: number, height: number) => {
 		const focal = height / 2 / Math.tan((camera.fov * Math.PI) / 360);
 		let best = -1;
 		let bestDistance = Infinity;
 		for (const i of pontoons) {
-			if (state.get(i) !== "adrift") continue;
-			const at = afloat(i);
+			const s = state.get(i);
+			if (s !== "adrift" && s !== "moored") continue;
+			const at = where(i);
 			const distance = at.distanceTo(camera.position);
-			point.copy(at).project(camera);
+			if (distance > 420) continue;
+			point.set(at.x, at.y + (s === "moored" ? roof(i) : 0), at.z).project(camera);
 			if (point.z > 1) continue;
 			const sx = ((point.x + 1) / 2) * width;
 			const top = ((1 - point.y) / 2) * height;
@@ -173,46 +278,35 @@ export const createRaft = (scene: TessellateScene) => {
 		return best;
 	};
 
-	const moor = (i: number) => {
-		const slot = nearestSlot(afloat(i));
-		if (!slot) return false;
-		taken.add(`${slot.q},${slot.r}`);
-		const to = slotAt(slot.q, slot.r);
-		aim(i, to);
-		state.set(i, "gliding");
-		glides.set(i, time);
-		shoveFrom(to);
-		return true;
-	};
-
-	/** Loose pontoons in the way of a new slot drift aside, by moving the centre they drift around. */
-	const shoveFrom = (slot: Vec) => {
-		for (const i of pontoons) {
-			if (state.get(i) !== "adrift") continue;
-			const h = shoves.get(i)?.to ?? home(i);
-			const [dx, dz] = [h.x * SPREAD - slot.x, h.z * SPREAD - slot.z];
-			const d = Math.hypot(dx, dz);
-			if (d >= ROOM) continue;
-			const [ux, uz] = d > 1e-3 ? [dx / d, dz / d] : [1, 0];
-			const to = { x: (slot.x + ux * ROOM) / SPREAD, z: (slot.z + uz * ROOM) / SPREAD };
-			shoves.set(i, { from: home(i), to, start: time });
-		}
+	const bounds = () => {
+		const slots = [...taken].map((key) => {
+			const [q, r] = key.split(",").map(Number) as [number, number];
+			return slotAt(q, r);
+		});
+		const x = slots.reduce((sum, p) => sum + p.x, 0) / slots.length;
+		const z = slots.reduce((sum, p) => sum + p.z, 0) / slots.length;
+		const radius = Math.max(...slots.map((p) => Math.hypot(p.x - x, p.z - z))) + 1;
+		return { x, z, radius };
 	};
 
 	return {
 		total,
 		moored: () => taken.size,
+		/** Moored pontoons, oldest first. */
+		list: () => order as readonly number[],
+		berths: (): Berth[] =>
+			order.map((i) => {
+				const slot = berth.get(i) ?? { q: 0, r: 0 };
+				return [i, slot.q, slot.r, kinds.getX(i)] as const;
+			}),
+		state: (i: number) => state.get(i),
+		kind: (i: number) => kinds.getX(i),
+		setKind,
+		hasBuilding: (i: number) => building.has(i),
+		/** People a pontoon's building houses, by its height; 0 without one. */
+		residents: (i: number) => (building.has(i) ? 2 + Math.round(roof(i) * 3) : 0),
 		/** Centre of the raft's slots and the reach of its farthest deck edge from it. */
-		bounds: () => {
-			const slots = [...taken].map((key) => {
-				const [q, r] = key.split(",").map(Number) as [number, number];
-				return slotAt(q, r);
-			});
-			const x = slots.reduce((sum, p) => sum + p.x, 0) / slots.length;
-			const z = slots.reduce((sum, p) => sum + p.z, 0) / slots.length;
-			const radius = Math.max(...slots.map((p) => Math.hypot(p.x - x, p.z - z))) + 1;
-			return { x, z, radius };
-		},
+		bounds,
 		/** Call each frame with the scene's time and progress, before `frame()`. */
 		tick(now: number, progress: number) {
 			time = now;
@@ -221,29 +315,86 @@ export const createRaft = (scene: TessellateScene) => {
 				setHome(i, { x: from.x + (to.x - from.x) * u, z: from.z + (to.z - from.z) * u });
 				if (u >= 1) shoves.delete(i);
 			}
-			if (!glides.size) return;
-			for (const [i, start] of glides) {
-				const e = clamp((now - start) / GLIDE);
+			if (!glides.size && !leaving.size) return;
+			for (const [i, glide] of glides) {
+				const e = clamp((now - glide.start) / GLIDE);
 				const travel = 0.07 * smoothstep(0, 1, e / TRAVEL);
 				const rise = e < TRAVEL ? travel : 0.07 + 0.13 * smoothstep(TRAVEL, 1, e);
 				const done = e >= 1;
 				timing.setX(i, done ? -1 : progress - travel);
 				const b = building.get(i);
 				if (b !== undefined) timing.setX(b, done ? -1 : progress - rise);
+				if (e >= TRAVEL && !glide.docked) {
+					glide.docked = true;
+					options.onDock?.(i);
+				}
 				if (done) {
 					glides.delete(i);
 					state.set(i, "moored");
+					options.onMoored?.(i);
+				}
+			}
+			for (const [i, start] of leaving) {
+				const e = clamp((now - start) / GLIDE);
+				const u = 1 - smoothstep(0, 1, e);
+				timing.setX(i, e >= 1 ? NEVER : progress - 0.07 * u);
+				const b = building.get(i);
+				if (b !== undefined) timing.setX(b, e >= 1 ? NEVER : progress - 0.2 * u);
+				if (e >= 1) {
+					leaving.delete(i);
+					state.set(i, "adrift");
 				}
 			}
 			timing.needsUpdate = true;
 		},
-		/** Moors whatever pontoon is under the point; true if one was. */
-		tap(clientX: number, clientY: number, width: number, height: number) {
-			const i = pick(clientX, clientY, width, height);
-			return i >= 0 && moor(i);
+		pick,
+		/** Starts pontoon `i` gliding to the raft; false if there is nowhere for it. */
+		moor(i: number) {
+			if (state.get(i) !== "adrift") return false;
+			const slot = nearestSlot(where(i));
+			if (!slot) return false;
+			taken.add(`${slot.q},${slot.r}`);
+			berth.set(i, slot);
+			order.push(i);
+			const to = slotAt(slot.q, slot.r);
+			aim(i, to);
+			state.set(i, "gliding");
+			glides.set(i, { start: time, docked: false });
+			shoveFrom(to, time);
+			return true;
 		},
-		/** Whether a pontoon adrift is under the point. */
-		over: (clientX: number, clientY: number, width: number, height: number) =>
-			pick(clientX, clientY, width, height) >= 0,
+		/** Lets the newest platform go; returns it, or -1 if only the first ones are left. */
+		castOff() {
+			const i = order[order.length - 1];
+			if (i === undefined || order.length <= keep || state.get(i) !== "moored") return -1;
+			order.pop();
+			const slot = berth.get(i);
+			if (!slot) return -1;
+			// It drifts off to open water past the raft's edge, not back under it.
+			const at = slotAt(slot.q, slot.r);
+			const b = bounds();
+			const [dx, dz] = [at.x - b.x, at.z - b.z];
+			const d = Math.hypot(dx, dz) || 1;
+			setHome(i, { x: (b.x + (dx / d) * (b.radius + 5)) / SPREAD, z: (b.z + (dz / d) * (b.radius + 5)) / SPREAD });
+			aim(i, at);
+			taken.delete(`${slot.q},${slot.r}`);
+			berth.delete(i);
+			state.set(i, "leaving");
+			leaving.set(i, time);
+			return i;
+		},
+		/** Where moored pontoon `i` sits on the water. */
+		spot(i: number) {
+			const slot = berth.get(i) ?? { q: 0, r: 0 };
+			return slotAt(slot.q, slot.r);
+		},
+		/** Where pontoon `i` is on a canvas of the given size, in its pixels. */
+		screen(i: number, width: number, height: number) {
+			const at = where(i);
+			point.set(at.x, at.y + roof(i), at.z).project(camera);
+			return { x: ((point.x + 1) / 2) * width, y: ((1 - point.y) / 2) * height };
+		},
 	};
 };
+
+export type Raft = ReturnType<typeof createRaft>;

@@ -1,8 +1,12 @@
-/* Tessellate.styles.ts from the Free at Sea lab, as plain CSS. */
+/* Type, colour and layering follow Tessellate.styles.ts from the Free at Sea lab. */
 :root {
 	--paper: oklch(0.965 0.008 85);
 	--ocean: oklch(0.18 0.035 240);
 	--sans: "Proxima Nova", system-ui, sans-serif;
+	--hero: "Anton", Impact, sans-serif;
+	--glow: 0 0 0.75em oklch(0.15 0.04 250 / 0.9), 0 0 2em oklch(0.15 0.04 250 / 0.5);
+	--good: oklch(0.9 0.14 135);
+	--bad: oklch(0.78 0.15 30);
 }
 
 * {
@@ -17,6 +21,25 @@ body {
 	background: var(--ocean);
 	color: var(--paper);
 	font-family: var(--sans);
+	-webkit-tap-highlight-color: transparent;
+	user-select: none;
+}
+
+button {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	letter-spacing: inherit;
+	text-transform: inherit;
+	text-shadow: inherit;
+	cursor: pointer;
+}
+
+button:focus-visible {
+	outline: 1px solid var(--paper);
+	outline-offset: 0.35em;
 }
 
 /* First paint, and the whole show without WebGL. */
@@ -40,10 +63,331 @@ canvas {
 	height: 100%;
 	opacity: 0;
 	transition: opacity 1.2s;
+	touch-action: none;
 }
 
 canvas[data-live] {
 	opacity: 1;
+}
+
+/* Start screen: the title in the sky, the choices on the water. */
+.menu {
+	position: fixed;
+	inset: 0;
+	z-index: 3;
+	text-align: center;
+	pointer-events: none;
+	transition:
+		opacity 0.9s,
+		visibility 0.9s;
+}
+
+.title {
+	position: absolute;
+	inset-inline: 0;
+	top: 14svh;
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: min(13.3vw, 15.4svh);
+	line-height: 1;
+	white-space: nowrap;
+	text-transform: uppercase;
+	opacity: 0.92;
+	text-shadow: 0 0.02em 0.5em oklch(0.3 0.06 250 / 0.35);
+	animation: rise 1.6s both;
+}
+
+.choices {
+	position: absolute;
+	inset-inline: 0;
+	bottom: 9svh;
+	display: grid;
+	gap: 1.6rem;
+	justify-items: center;
+	pointer-events: auto;
+	transition: opacity 1s 0.3s;
+}
+
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.4rem 2.2rem;
+	padding-inline: 1rem;
+	font-family: var(--hero);
+	font-size: clamp(1.25rem, 3.4vw, 1.9rem);
+	line-height: 1.1;
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+	text-shadow: var(--glow);
+}
+
+.row button {
+	opacity: 0.55;
+	transition:
+		opacity 0.25s,
+		translate 0.25s;
+}
+
+.row button:hover {
+	opacity: 0.75;
+}
+
+.row button[aria-checked="true"] {
+	opacity: 1;
+	translate: 0 -0.08em;
+}
+
+.go {
+	margin-top: 0.8rem;
+	gap: 0.4rem 3rem;
+	font-size: clamp(2rem, 6vw, 3.4rem);
+}
+
+.go .start {
+	opacity: 0.95;
+	animation: bob 3.2s ease-in-out infinite;
+}
+
+.go .start + .start {
+	animation-delay: -1.1s;
+}
+
+.go .start:hover {
+	opacity: 1;
+	scale: 1.04;
+}
+
+[data-screen="loading"] .choices {
+	opacity: 0;
+	pointer-events: none;
+}
+
+[data-screen="play"] .menu {
+	opacity: 0;
+	visibility: hidden;
+}
+
+[data-screen="play"] .choices {
+	pointer-events: none;
+}
+
+/* In play: a line of readouts on the water, two words in the corner. */
+.hud,
+.corner {
+	position: fixed;
+	z-index: 2;
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	color: var(--paper);
+	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
+	opacity: 0;
+	visibility: hidden;
+	transition:
+		opacity 1s 0.6s,
+		visibility 1s 0.6s;
+}
+
+[data-screen="play"] :is(.hud, .corner) {
+	opacity: 1;
+	visibility: visible;
+}
+
+.hud {
+	left: 1.25rem;
+	right: 9rem;
+	top: 0.75rem;
+	gap: 0.3rem 1.75rem;
+	align-items: baseline;
+	pointer-events: none;
+}
+
+.hud span {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.5em;
+	transition: color 0.3s;
+}
+
+.hud b {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1.5rem;
+	letter-spacing: 0.02em;
+	color: var(--paper);
+	font-variant-numeric: tabular-nums;
+}
+
+.hud i {
+	font-style: normal;
+}
+
+.hud [hidden] {
+	display: none;
+}
+
+.hud [data-short] b {
+	color: var(--bad);
+}
+
+.hud .bump b {
+	animation: bump 0.45s;
+}
+
+.corner {
+	top: 1rem;
+	right: 1.25rem;
+	gap: 1.5rem;
+}
+
+.corner button {
+	padding-block: 0.4rem;
+	opacity: 0.8;
+}
+
+.corner button:hover {
+	opacity: 1;
+}
+
+.corner button[aria-pressed="false"] {
+	opacity: 0.4;
+	text-decoration: line-through;
+}
+
+/* The builder: a row of words along the bottom; the chosen one is what a tap on a bare deck builds. */
+.build {
+	position: fixed;
+	z-index: 2;
+	inset-inline: 0;
+	bottom: 0.9rem;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.2rem 1.6rem;
+	padding-inline: 1rem;
+	font-family: var(--hero);
+	font-size: clamp(1rem, 2.4vw, 1.35rem);
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
+	opacity: 0;
+	visibility: hidden;
+	transition:
+		opacity 1s 0.6s,
+		visibility 1s 0.6s;
+}
+
+[data-screen="play"] .build {
+	opacity: 1;
+	visibility: visible;
+}
+
+.build button {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.4em;
+	padding-block: 0.3rem;
+	opacity: 0.62;
+	transition:
+		opacity 0.2s,
+		translate 0.2s,
+		color 0.2s;
+}
+
+.build button:hover {
+	opacity: 0.9;
+}
+
+.build button[aria-pressed="true"] {
+	opacity: 1;
+	translate: 0 -0.3em;
+	color: var(--good);
+}
+
+.build b {
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.1em;
+	font-variant-numeric: tabular-nums;
+	color: var(--paper);
+}
+
+.build [data-dear] b {
+	color: var(--bad);
+}
+
+.tip {
+	position: fixed;
+	left: 0;
+	top: 0;
+	z-index: 4;
+	font-size: 0.6875rem;
+	letter-spacing: 0.18em;
+	text-transform: uppercase;
+	font-weight: 600;
+	white-space: nowrap;
+	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity 0.15s;
+}
+
+.tip[data-on] {
+	opacity: 1;
+}
+
+.tip[data-dim] {
+	color: color-mix(in oklab, var(--paper) 55%, transparent);
+}
+
+.floats {
+	position: fixed;
+	inset: 0;
+	z-index: 4;
+	pointer-events: none;
+}
+
+.floats span {
+	position: absolute;
+	translate: -50% -100%;
+	font-family: var(--hero);
+	font-size: 1.5rem;
+	text-shadow: var(--glow);
+	animation: float 1.1s ease-out forwards;
+}
+
+.floats .good {
+	color: var(--good);
+}
+
+.floats .bad {
+	color: var(--bad);
+	animation-name: shake;
+	animation-duration: 0.6s;
+}
+
+.banner {
+	position: fixed;
+	inset-inline: 0;
+	top: 20svh;
+	z-index: 4;
+	text-align: center;
+	font-family: var(--hero);
+	font-size: min(16vw, 9rem);
+	line-height: 1;
+	text-transform: uppercase;
+	text-shadow: 0 0 1.5em oklch(0.12 0.03 250);
+	pointer-events: none;
+	opacity: 0;
+}
+
+.banner[data-on] {
+	animation: banner 6s both;
 }
 
 @keyframes rise {
@@ -53,34 +397,72 @@ canvas[data-live] {
 	}
 }
 
-.tally {
-	position: fixed;
-	right: 1rem;
-	bottom: 0.875rem;
-	z-index: 2;
-	display: grid;
-	justify-items: end;
-	gap: 0.25rem;
-	font-size: 0.6875rem;
-	letter-spacing: 0.08em;
-	font-variant-numeric: tabular-nums;
-	color: color-mix(in oklab, var(--paper) 85%, transparent);
-	text-shadow: 0 0 0.75em oklch(0.15 0.04 250);
-	opacity: var(--tally, 0);
-	pointer-events: none;
-	animation: rise 0.8s;
+@keyframes bob {
+	50% {
+		translate: 0 -0.12em;
+	}
 }
 
-.tally-label {
-	font-size: 0.625rem;
-	letter-spacing: 0.18em;
-	text-transform: uppercase;
-	color: color-mix(in oklab, var(--paper) 65%, transparent);
+@keyframes bump {
+	35% {
+		scale: 1.35;
+	}
 }
 
-@media (min-width: 48rem) {
-	.tally {
-		right: 2.5rem;
-		bottom: 1.5rem;
+@keyframes float {
+	0% {
+		opacity: 0;
+		scale: 0.6;
+	}
+	18% {
+		opacity: 1;
+		scale: 1.15;
+	}
+	100% {
+		opacity: 0;
+		translate: -50% calc(-100% - 3.2rem);
+	}
+}
+
+@keyframes shake {
+	0%,
+	100% {
+		opacity: 0;
+	}
+	15%,
+	70% {
+		opacity: 1;
+	}
+	25%,
+	55% {
+		translate: calc(-50% - 0.3rem) -100%;
+	}
+	40%,
+	70% {
+		translate: calc(-50% + 0.3rem) -100%;
+	}
+}
+
+@keyframes banner {
+	0% {
+		opacity: 0;
+		scale: 0.9;
+		letter-spacing: 0.2em;
+	}
+	12%,
+	70% {
+		opacity: 0.95;
+		scale: 1;
+		letter-spacing: 0.02em;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.go .start,
+	.title {
+		animation: none;
 	}
 }

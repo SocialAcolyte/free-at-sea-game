@@ -1,43 +1,166 @@
 /**
- * The lab's Tessellate page script, with the scene held at its opening (morning, pontoons adrift) and the player
- * mooring pontoons to their raft by tapping them. Scene, plan and shaders are the lab files under `src/lab/tessellate`.
+ * Free at Sea, the game. The world is the lab's Tessellate scene (`src/lab/tessellate`); this file is its page
+ * script grown into a start screen and a game loop.
  */
+import "@fontsource/anton";
 import { onFrame, reducedMotion } from "@/lab/lib/motion";
-import { createFollow } from "./game/follow";
-import { createRaft } from "./game/raft";
+import { createAudio } from "./game/audio";
+import { clearSave, createGame, type Game, loadSave, type Ui } from "./game/game";
+import { BUILDS, type BuildId, lookFor, MAPS, MODES, mixLook } from "./game/world";
 
-const canvas = document.querySelector<HTMLCanvasElement>("canvas[data-tessellate]");
-const tally = document.querySelector<HTMLElement>("[data-tally]");
-const count = tally?.querySelector<HTMLElement>("[data-tally-count]");
-
+const PREFS_KEY = "free-at-sea:prefs:1";
 const SLOW_FRAME = 1 / 38;
-const PROGRESS = 0;
-const number = new Intl.NumberFormat("en-GB");
 
-const start = async (canvas: HTMLCanvasElement) => {
+const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector) as T;
+const canvas = $<HTMLCanvasElement>("canvas[data-tessellate]");
+const body = document.body;
+
+const prefs = (() => {
+	try {
+		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; mode?: string; muted?: boolean };
+	} catch {
+		return {};
+	}
+})();
+const remember = () => {
+	try {
+		localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+	} catch {}
+};
+
+const audio = createAudio();
+audio.setMuted(prefs.muted ?? false);
+
+/** A row of words, one chosen. */
+const chooser = <T extends { id: string; label: string }>(row: HTMLElement, items: readonly T[], initial: string | undefined, onPick: (item: T) => void) => {
+	let chosen = items.find((item) => item.id === initial) ?? (items[0] as T);
+	const buttons = items.map((item) => {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.role = "radio";
+		button.textContent = item.label;
+		button.addEventListener("click", () => {
+			chosen = item;
+			paint();
+			audio.start().then(() => audio.choose());
+			onPick(item);
+		});
+		row.append(button);
+		return button;
+	});
+	const paint = () => buttons.forEach((button, i) => button.setAttribute("aria-checked", String(items[i] === chosen)));
+	paint();
+	return { get: () => chosen };
+};
+
+const ui: Ui = (() => {
+	const el = {
+		credits: $("[data-credits]"),
+		creditsRow: $("[data-hud-credits]"),
+		jobs: $("[data-jobs]"),
+		residents: $("[data-residents]"),
+		residentsRow: $("[data-hud-residents]"),
+		platforms: $("[data-platforms]"),
+		day: $("[data-day]"),
+		phase: $("[data-phase]"),
+		tip: $("[data-tip]"),
+		floats: $("[data-floats]"),
+		banner: $("[data-banner]"),
+	};
+	let last = "";
+	let priced = "?";
+	return {
+		hud({ credits, residents, jobs, goal, platforms, day, phase }) {
+			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}`;
+			if (key === last) return;
+			last = key;
+			el.creditsRow.hidden = credits === null;
+			el.credits.textContent = String(credits ?? "");
+			el.jobs.textContent = String(jobs);
+			el.jobs.parentElement?.toggleAttribute("data-short", jobs > residents);
+			el.residents.textContent = goal ? `${residents} / ${goal}` : String(residents);
+			el.platforms.textContent = String(platforms);
+			el.day.textContent = String(day);
+			el.phase.textContent = phase;
+		},
+		float(text, x, y, tone) {
+			const box = canvas.getBoundingClientRect();
+			const span = document.createElement("span");
+			span.textContent = text;
+			if (tone) span.className = tone;
+			span.style.left = `${box.left + x}px`;
+			span.style.top = `${box.top + y}px`;
+			span.addEventListener("animationend", () => span.remove());
+			el.floats.append(span);
+		},
+		tip(text, x = 0, y = 0, dim = false) {
+			el.tip.toggleAttribute("data-on", text !== null);
+			if (text === null) return;
+			el.tip.textContent = text;
+			el.tip.toggleAttribute("data-dim", dim);
+			const box = canvas.getBoundingClientRect();
+			el.tip.style.translate = `${box.left + x + 16}px ${box.top + y + 18}px`;
+		},
+		prices(costs, credits) {
+			const key = `${credits}`;
+			if (key === priced) return;
+			priced = key;
+			for (const button of document.querySelectorAll<HTMLButtonElement>("[data-build] button[data-id]")) {
+				const cost = costs[button.dataset.id as BuildId];
+				const tag = button.querySelector("b");
+				if (tag) tag.textContent = credits === null || cost === undefined ? "" : String(cost);
+				button.toggleAttribute("data-dear", credits !== null && cost !== undefined && cost > credits);
+			}
+		},
+		banner(text) {
+			el.banner.textContent = text;
+			el.banner.removeAttribute("data-on");
+			void el.banner.offsetWidth;
+			el.banner.setAttribute("data-on", "");
+		},
+		bump(which) {
+			const row = which === "credits" ? el.creditsRow : el.residentsRow;
+			row.classList.remove("bump");
+			void row.offsetWidth;
+			row.classList.add("bump");
+		},
+	};
+})();
+
+const start = async () => {
 	const { createScene } = await import("@/lab/tessellate/scene");
-	const scene = createScene(canvas, { compact: matchMedia("(max-width: 47.99rem)").matches });
-	scene.frame(0, PROGRESS);
-	const raft = createRaft(scene);
-	const follow = createFollow(scene.camera, raft.bounds());
+	const compact = matchMedia("(max-width: 47.99rem)").matches;
+	const scene = createScene(canvas, { compact });
 	const still = reducedMotion();
-	const total = number.format(raft.total);
+	const save = loadSave();
+	const usable = save && save.compact === compact ? save : null;
 
+	const maps = chooser($("[data-maps]"), MAPS, prefs.map, (map) => {
+		prefs.map = map.id;
+		remember();
+		audio.setSea(map.calm);
+	});
+	const modes = chooser($("[data-modes]"), MODES, prefs.mode, (mode) => {
+		prefs.mode = mode.id;
+		remember();
+	});
+
+	let game: Game | null = null;
+	let look = lookFor(maps.get(), maps.get().opens);
 	let slow = 0;
-	let shown = -1;
+	let clock = 0;
 
 	const loop = onFrame(canvas, (time, dt) => {
 		const t = still ? 12 : time;
-		raft.tick(t, PROGRESS);
-		scene.frame(t, PROGRESS, follow.update(raft.bounds(), dt));
+		clock = t;
+		const box = canvas.getBoundingClientRect();
+		steer(dt);
+		const step = game?.tick(t, dt, box.width, box.height);
+		// On the start screen the sea wears whichever map is chosen.
+		const target = step?.look ?? lookFor(maps.get(), maps.get().opens);
+		look = mixLook(look, target, 1 - Math.exp(-(game ? 6 : 2.2) * dt));
+		scene.frame(t, 0, step?.view, look);
 		canvas.setAttribute("data-live", "");
-
-		const now = raft.moored();
-		if (now !== shown && count && tally) {
-			shown = now;
-			count.textContent = `${number.format(now).padStart(total.length, "0")} / ${total}`;
-			tally.style.setProperty("--tally", now > 1 ? "1" : "0");
-		}
 
 		slow = dt > SLOW_FRAME ? slow + 1 : Math.max(slow - 1, 0);
 		if (slow > 45) {
@@ -46,23 +169,156 @@ const start = async (canvas: HTMLCanvasElement) => {
 		}
 	});
 
+	const play = async (resume: boolean) => {
+		if (game) return;
+		await audio.start();
+		const from = resume ? usable : null;
+		const map = MAPS.find((m) => m.id === from?.map) ?? maps.get();
+		const mode = MODES.find((m) => m.id === from?.mode) ?? modes.get();
+		if (!from) clearSave();
+		audio.setSea(map.calm);
+		audio.rise();
+		// The raft is laid out from the lab's opening shot: draw it once more in case no frame has run yet.
+		scene.resize();
+		scene.frame(clock, 0, undefined, look);
+		game = createGame({ scene, compact, map, mode, audio, ui, save: from });
+		body.dataset.screen = "play";
+		loop.redraw();
+	};
+
+	$("[data-start]").addEventListener("click", () => play(false));
+	const resume = $<HTMLButtonElement>("[data-continue]");
+	resume.hidden = !usable;
+	resume.addEventListener("click", () => play(true));
+
 	const local = (event: MouseEvent) => {
 		const box = canvas.getBoundingClientRect();
-		return [event.clientX - box.left, event.clientY - box.top, box.width, box.height] as const;
+		return [event.clientX - box.left, event.clientY - box.top] as const;
 	};
-	canvas.addEventListener("click", (event) => {
-		if (raft.tap(...local(event))) loop.redraw();
+	// A press that travels is a camera move, not a tap.
+	const pointers = new Map<number, { x: number; y: number }>();
+	let travelled = 0;
+	let spread = 0;
+	const gap = () => {
+		const [a, b] = [...pointers.values()];
+		return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+	};
+	canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+	canvas.addEventListener("pointerdown", (event) => {
+		if (pointers.size === 0) travelled = 0;
+		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		spread = gap();
+		try {
+			canvas.setPointerCapture(event.pointerId);
+		} catch {}
 	});
 	canvas.addEventListener("pointermove", (event) => {
-		if (event.pointerType !== "mouse") return;
-		canvas.style.cursor = raft.over(...local(event)) ? "pointer" : "";
+		const last = pointers.get(event.pointerId);
+		if (!last) {
+			if (event.pointerType === "mouse" && game) canvas.style.cursor = game.hover(...local(event)) ? "pointer" : "";
+			return;
+		}
+		const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
+		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		travelled += Math.hypot(dx, dy);
+		if (!game || travelled < 6) return;
+		ui.tip(null);
+		if (pointers.size >= 2) {
+			// Two fingers: pinch to zoom, move together to slide.
+			const now = gap();
+			if (spread && now) game.camera.zoomBy(spread / now);
+			spread = now;
+			game.camera.slideBy(dx / 2, dy / 2);
+		} else if (event.buttons & 2 || event.buttons & 4 || event.shiftKey) {
+			game.camera.slideBy(dx, dy);
+		} else {
+			game.camera.turnBy(dx, dy);
+		}
+		loop.redraw();
 	});
+	for (const end of ["pointerup", "pointercancel"] as const) {
+		canvas.addEventListener(end, (event) => {
+			pointers.delete(event.pointerId);
+			spread = 0;
+		});
+	}
+	canvas.addEventListener("click", (event) => {
+		if (travelled >= 6) return;
+		game?.tap(...local(event));
+		loop.redraw();
+	});
+	canvas.addEventListener("pointerleave", () => ui.tip(null));
+	canvas.addEventListener(
+		"wheel",
+		(event) => {
+			event.preventDefault();
+			game?.camera.zoomBy(Math.exp(event.deltaY * 0.0015));
+		},
+		{ passive: false },
+	);
+	// W A S D or the arrows slide the view while held; Home goes back to the raft.
+	const held = new Set<string>();
+	addEventListener("keydown", (event) => {
+		if (event.key === "Home") game?.camera.home();
+		held.add(event.key.toLowerCase());
+	});
+	addEventListener("keyup", (event) => held.delete(event.key.toLowerCase()));
+	addEventListener("blur", () => held.clear());
+	const steer = (dt: number) => {
+		if (!game || !held.size) return;
+		const x = Number(held.has("d") || held.has("arrowright")) - Number(held.has("a") || held.has("arrowleft"));
+		const y = Number(held.has("s") || held.has("arrowdown")) - Number(held.has("w") || held.has("arrowup"));
+		if (x || y) game.camera.slideBy(-x * 520 * dt, -y * 520 * dt);
+	};
+
+	// The builder: pick what the next tap on a bare deck puts there.
+	const build = $("[data-build]");
+	const tools: { id: BuildId | "clear"; label: string }[] = [...BUILDS, { id: "clear", label: "Clear" }];
+	for (const { id, label } of tools) {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.dataset.id = id;
+		button.setAttribute("aria-pressed", "false");
+		button.append(label, document.createElement("b"));
+		button.addEventListener("click", () => {
+			const on = button.getAttribute("aria-pressed") !== "true";
+			for (const other of build.querySelectorAll("button")) other.setAttribute("aria-pressed", "false");
+			button.setAttribute("aria-pressed", String(on));
+			game?.setTool(on ? id : null);
+			audio.ui();
+		});
+		build.append(button);
+	}
+	addEventListener("keydown", (event) => {
+		if (event.key !== "Escape") return;
+		for (const other of build.querySelectorAll("button")) other.setAttribute("aria-pressed", "false");
+		game?.setTool(null);
+	});
+
+	const sound = $<HTMLButtonElement>("[data-sound]");
+	sound.setAttribute("aria-pressed", String(!audio.muted));
+	sound.addEventListener("click", () => {
+		audio.setMuted(!audio.muted);
+		prefs.muted = audio.muted;
+		remember();
+		sound.setAttribute("aria-pressed", String(!audio.muted));
+		audio.ui();
+	});
+	$("[data-quit]").addEventListener("click", () => {
+		game?.save();
+		location.reload();
+	});
+	addEventListener("pagehide", () => game?.save());
 
 	new ResizeObserver(() => {
 		scene.resize();
 		loop.redraw();
 	}).observe(canvas);
 	canvas.addEventListener("webglcontextlost", () => canvas.removeAttribute("data-live"));
+
+	body.dataset.screen = "menu";
+	// For checking from the console that sound is running.
+	Object.assign(window, { __audio: audio });
 };
 
-if (canvas) start(canvas).catch((error) => console.warn("Tessellate: no WebGL scene", error));
+start().catch((error) => console.warn("Tessellate: no WebGL scene", error));
