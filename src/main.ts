@@ -679,7 +679,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __audio: audio });
+	Object.assign(window, { __audio: audio, __game: () => game });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

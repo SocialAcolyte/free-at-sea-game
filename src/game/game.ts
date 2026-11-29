@@ -55,6 +55,8 @@ const DRONE_EVERY = 2;
 /** Seconds for a mood to come most of the way to what the town deserves. */
 const MOOD_LAG = 12;
 const TUG_SPEED = 2.3 * HURRY;
+/** A colonist's eye level above the deck: they stand about 0.14 tall. */
+const EYE = 0.13;
 /** Keys the structures pool files berth markers under. */
 const MARKER = -1000;
 /** The supplier's face. */
@@ -354,6 +356,18 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 		}
 	};
 	const at = (i: number) => raft.screen(i, size.width, size.height);
+	const sight = new THREE.Raycaster();
+	/** The pontoon under a point on screen. Up close, as a colonist is, the deck underfoot fills the view and has no outline to hit: there the ray is followed down to deck level instead. */
+	const pickAt = (x: number, y: number) => {
+		const i = raft.pick(x, y, size.width, size.height);
+		if (i >= 0) return i;
+		sight.setFromCamera(new THREE.Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), scene.camera);
+		const { origin, direction } = sight.ray;
+		if (direction.y >= -0.01) return -1;
+		const t = (FREEBOARD - origin.y) / direction.y;
+		const deck = raft.nearestDeck(origin.x + direction.x * t, origin.z + direction.z * t);
+		return deck.d < 0.98 ? deck.i : -1;
+	};
 
 	/** Fits pontoon `i` out as `use` at a level: its deck, what stands on it, its crop, who lives or works there. */
 	const fit = (i: number, use: Use, instant = false, growth = 0, to = 1) => {
@@ -950,12 +964,12 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 		me.moving = time;
 		const tug = tugs[me.aboard];
 		if (tug) {
-			const pace = (me.towing >= 0 ? 2.6 : 4.2) * dt;
+			const pace = (me.towing >= 0 ? 1.3 : 2.2) * dt;
 			Object.assign(tug, raft.clearOfDecks(tug.x + dx * pace, tug.z + dz * pace), { hx: dx, hz: dz });
 			return;
 		}
 		// On foot: only where there is deck underfoot, sliding along an edge rather than stopping dead.
-		const pace = 1.5 * dt;
+		const pace = 0.55 * dt;
 		const ok = (x: number, z: number) => raft.nearestDeck(x, z).d < 1.02;
 		if (ok(me.x + dx * pace, me.z + dz * pace)) Object.assign(me, { x: me.x + dx * pace, z: me.z + dz * pace });
 		else if (ok(me.x + dx * pace, me.z)) me.x += dx * pace;
@@ -1010,7 +1024,7 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 			// They come in by boat, look round for a while, and make up their mind.
 			const visitor = models.figure([0.3 + 0.6 * hash(id, 1), 0.3 + 0.5 * hash(id, 2), 0.4 + 0.5 * hash(id, 3)]);
 			const quayAt = raft.spot(quay);
-			visitor.position.set(quayAt.x - 0.4, FREEBOARD, quayAt.z + 0.3);
+			visitor.position.set(quayAt.x - 0.2, FREEBOARD, quayAt.z + 0.5);
 			guests.push({ mesh: visitor, until: time + 25 });
 			ui.news(`${who.name} is visiting`, "good");
 			window.setTimeout(() => {
@@ -1043,7 +1057,7 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 		if (me.mesh) {
 			// Seen through their own eyes, the colonist never sees themself.
 			me.mesh.visible = false;
-			const stride = time - me.moving < 0.15 ? Math.abs(Math.sin(time * 11)) * 0.03 : 0;
+			const stride = time - me.moving < 0.15 ? Math.abs(Math.sin(time * 11)) * 0.008 : 0;
 			me.mesh.position.set(me.x, FREEBOARD + stride, me.z);
 		}
 		if (tug && me.towing >= 0) raft.haul(me.towing, tug.x - tug.hx * 2, tug.z - tug.hz * 2);
@@ -1167,7 +1181,7 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 			if (colonist) {
 				// Through the colonist's eyes: standing on a deck, or up in the tug's wheelhouse.
 				const tug = tugs[me.aboard];
-				const eye = tug ? { x: tug.x, y: raft.heightAt(tug.x, tug.z, 1) + 0.86, z: tug.z } : { x: me.x, y: raft.heightAt(me.x, me.z, 0) + FREEBOARD + 0.46, z: me.z };
+				const eye = tug ? { x: tug.x + tug.hx * 0.32, y: raft.heightAt(tug.x, tug.z, 1) + 0.62, z: tug.z + tug.hz * 0.32 } : { x: me.x, y: raft.heightAt(me.x, me.z, 0) + FREEBOARD + EYE, z: me.z };
 				return { view: follow.update(raft.bounds(), dt, eye), look };
 			}
 			return { view: follow.update(raft.bounds(), dt), look };
@@ -1184,7 +1198,7 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 			if (isSeabed(tool)) {
 				const kind = tool;
 				if (kind === "foundation") {
-					const deck = raft.pick(x, y, size.width, size.height);
+					const deck = pickAt(x, y);
 					if (deck < 0 || raft.state(deck) !== "moored" || sunk.some((b) => b.deck === deck)) return audio.deny();
 					if (!spend(sunkCost(kind), x, y)) return;
 					const spot = raft.spot(deck);
@@ -1232,7 +1246,7 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 				mark();
 				return;
 			}
-			const i = raft.pick(x, y, size.width, size.height);
+			const i = pickAt(x, y);
 			if (i < 0) return;
 			if (raft.state(i) !== "moored") return;
 			const use = uses.get(i) ?? "bare";
@@ -1302,6 +1316,29 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 				ui.talk(person(owner, mood));
 			} else audio.ui();
 		},
+		/** For tests: where things are and what is going on. */
+		debug: () => ({ me: { x: me.x, z: me.z, aboard: me.aboard, towing: me.towing }, tugs: tugs.map((t) => ({ x: t.x, z: t.z, job: t.job })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), orders: [...orders.keys()].map((i) => ({ i, ...raft.afloat(i), state: raft.state(i) })), berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time }),
+		/** For tests: order a platform for the first open berth, and fit the first bare deck out. */
+		testOrder(kind: PlatformId = "flotation") {
+			const slot = raft.openBerths()[0];
+			if (!slot) return -1;
+			const b = raft.bounds();
+			const i = raft.launch({ x: b.x + b.radius + 2.4, z: b.z + 1 });
+			if (i >= 0 && raft.moorAt(i, slot.q, slot.r)) orders.set(i, { since: time, kind });
+			mark();
+			return i;
+		},
+		testBuild(use: BuildId) {
+			const deck = [...uses].find(([i, u]) => u === "bare" && raft.state(i) === "moored")?.[0];
+			if (deck === undefined) return false;
+			fit(deck, use);
+			census();
+			return true;
+		},
+		/** For tests: bring the next friend's call on now. */
+		hurryCall() {
+			nextCall = 0;
+		},
 		/** Whether the player lives in the town: then the keys move them, not the camera. */
 		colonist,
 		walk,
@@ -1324,7 +1361,7 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 				ui.tip(open ? (cost ? `${name} · ${cost}` : name) : null, x, y, !mode.creative && credits < cost);
 				return open;
 			}
-			const i = raft.pick(x, y, size.width, size.height);
+			const i = pickAt(x, y);
 			const o = i >= 0 ? offer(i) : null;
 			ui.tip(o?.label ?? null, x, y, o?.dim);
 			return o !== null;

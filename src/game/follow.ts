@@ -74,7 +74,7 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 				return (cam: THREE.PerspectiveCamera) => {
 					if (cam.fov !== 68) {
 						cam.fov = 68;
-						cam.near = 0.06;
+						cam.near = 0.025;
 						cam.updateProjectionMatrix();
 					}
 					cam.position.set(eye.x, eye.y, eye.z);

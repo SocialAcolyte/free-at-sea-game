@@ -529,7 +529,8 @@ export const createModels = (scene: TessellateScene) => {
 		/** A person to stand on the decks: the colonist in yellow, visitors in other colours. */
 		figure(tint: Rgb = [0.95, 0.72, 0.1]) {
 			const mesh = scene.adopt(new THREE.Mesh(mergeGeometries(figureParts(tint)), material));
-			mesh.scale.setScalar(1.5);
+			// Small against the town: a cottage is about four people high, a deck fourteen across.
+			mesh.scale.setScalar(0.42);
 			return mesh;
 		},
 		drop: (mesh: THREE.Mesh) => scene.drop(mesh),
