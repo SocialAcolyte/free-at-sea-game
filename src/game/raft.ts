@@ -576,6 +576,64 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			}
 			return { x, z };
 		},
+		/** How high the water stands at a point just now: decks ride the long swell, loose things the chop too. */
+		heightAt: (x: number, z: number, chop: number) => options.calm() * swell(x, z, time, chop),
+		/** The moored deck whose centre is nearest a point, and how far off it is. */
+		nearestDeck(x: number, z: number) {
+			let best = { i: -1, d: Infinity, x: 0, z: 0 };
+			for (const [i, slot] of berth) {
+				if (state.get(i) !== "moored") continue;
+				const at = slotAt(slot.q, slot.r);
+				const d = Math.hypot(at.x - x, at.z - z);
+				if (d < best.d) best = { i, d, ...at };
+			}
+			return best;
+		},
+		/** The nearest platform waiting for a tow within `reach` of a point, or -1. */
+		waitingNear(x: number, z: number, reach: number) {
+			let best = -1;
+			let bestD = reach;
+			for (const [i, tow] of tows) {
+				const d = Math.hypot(tow.at.x - x, tow.at.z - z);
+				if (tow.held && d < bestD) {
+					bestD = d;
+					best = i;
+				}
+			}
+			return best;
+		},
+		/** Drags a waiting platform to a point: a tug with a line on it, steered by hand. */
+		haul(i: number, x: number, z: number) {
+			const tow = tows.get(i);
+			if (!tow?.held) return;
+			tow.at = { x, z };
+			setHome(i, { x: x / SPREAD, z: z / SPREAD });
+			makeWay(x, z, 2.2, time, i);
+		},
+		/** Lets a hauled platform go: it slides into the nearest free berth within reach, its own or another. False if none is near. */
+		drop(i: number) {
+			const tow = tows.get(i);
+			const own = berth.get(i);
+			if (!tow || !own) return false;
+			let best = { ...own, ...slotAt(own.q, own.r) };
+			let bestD = Math.hypot(best.x - tow.at.x, best.z - tow.at.z);
+			for (const slot of this.openBerths()) {
+				const d = Math.hypot(slot.x - tow.at.x, slot.z - tow.at.z);
+				if (d < bestD) {
+					bestD = d;
+					best = slot;
+				}
+			}
+			if (bestD > 4.2) return false;
+			taken.delete(`${own.q},${own.r}`);
+			taken.add(`${best.q},${best.r}`);
+			berth.set(i, { q: best.q, r: best.r });
+			tows.delete(i);
+			aim(i, best);
+			state.set(i, "gliding");
+			glides.set(i, { start: time, length: 1.8, docked: false, from: tow.at, to: { x: best.x, z: best.z } });
+			return true;
+		},
 		/** Berths spoken for by a platform still on its way. */
 		pending() {
 			return [...berth].filter(([i]) => state.get(i) !== "moored").map(([, slot]) => slotAt(slot.q, slot.r));

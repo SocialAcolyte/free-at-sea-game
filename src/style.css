@@ -1106,3 +1106,28 @@ canvas[data-live] {
 .menu:not([data-step="4"]) .nav [data-start] {
 	display: none;
 }
+
+/* Looking below swaps the supplier's list for what can be built on the seabed. */
+body:not([data-below]) .build [data-layer="deep"],
+body[data-below] .build [data-layer="top"] {
+	display: none;
+}
+
+/* Colonist: what the keys do just now. */
+.prompt {
+	position: fixed;
+	z-index: 3;
+	inset-inline: 1rem;
+	bottom: 4.6rem;
+	text-align: center;
+	font-family: var(--hero);
+	font-size: 1.25rem;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
+	pointer-events: none;
+}
+
+[data-screen]:not([data-screen="play"]) .prompt {
+	display: none;
+}

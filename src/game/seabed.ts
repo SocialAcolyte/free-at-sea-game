@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { box, cone, FRAGMENT, painted, type Rgb, STILL } from "./shapes";
+import { ball, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, STILL, taper } from "./shapes";
 import { fishAt, oreAt } from "./world";
 
 const SAND: Rgb = [0.5, 0.56, 0.5];
@@ -31,6 +31,64 @@ const hashed = (n: number) => {
 	return v - Math.floor(v);
 };
 const floor = (x: number, z: number) => DEPTH + 2.2 * Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05) + 1.2 * Math.sin((x + z) * 0.11) + 2.4 * oreAt(x, z);
+
+/** What can be built under the water. */
+export const SEABED = [
+	{ id: "kelp", label: "Kelp Farm", cost: 35 },
+	{ id: "habitat", label: "Fish Habitat", cost: 50 },
+	{ id: "rig", label: "Oil Rig", cost: 260 },
+	{ id: "foundation", label: "Foundation", cost: 70 },
+] as const;
+export type SeabedId = (typeof SEABED)[number]["id"];
+
+const STEEL: Rgb = [0.4, 0.44, 0.48];
+const CONCRETE: Rgb = [0.6, 0.62, 0.62];
+const BUOY: Rgb = [0.96, 0.7, 0.12];
+
+/** Each build as parts standing on the seabed at height `y`, reaching up toward the surface at 0. */
+const MAKERS: Record<SeabedId, (y: number) => THREE.BufferGeometry[]> = {
+	// Lines of kelp grown on ropes between anchor blocks and marker buoys.
+	kelp: (y) =>
+		[-1.5, -0.5, 0.5, 1.5].flatMap((x) => [
+			painted(box(0.3, 0.3, 0.3, x, y + 0.15, -1.6), CONCRETE),
+			painted(box(0.3, 0.3, 0.3, x, y + 0.15, 1.6), CONCRETE),
+			painted(box(0.04, 0.04, 3.2, x, -1.2, 0), STEEL),
+			painted(ball(0.16, x, -0.15, -1.6), BUOY),
+			painted(ball(0.16, x, -0.15, 1.6), BUOY),
+			...[-1.2, -0.6, 0, 0.6, 1.2].map((z, n) => painted(box(0.1, 3.2 + (n % 2), 0.34, x, -1.2 - (3.2 + (n % 2)) / 2, z), KELP)),
+		]),
+	// Reef domes for fish to shelter in, with coral started on them.
+	habitat: (y) =>
+		[
+			[0, 0, 0.9],
+			[1.5, 0.5, 0.7],
+			[-1.3, 0.9, 0.6],
+			[0.4, -1.5, 0.75],
+			[-1, -1.1, 0.55],
+		].flatMap(([x, z, r], n) => [
+			painted(new THREE.SphereGeometry(r as number, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(x as number, y, z as number), CONCRETE),
+			painted(cone(0.24, 0.6, (x as number) + 0.2, y + (r as number) + 0.2, z as number, 5), CORALS[n % CORALS.length] as Rgb),
+			painted(ball(0.2, (x as number) - 0.3, y + (r as number) * 0.8, (z as number) + 0.2), CORALS[(n + 1) % CORALS.length] as Rgb),
+		]),
+	// A steel jacket from the seabed to a deck above the waves, a derrick and a flare.
+	rig: (y) => [
+		...[-1, 1].flatMap((x) => [-1, 1].map((z) => painted(taper(0.14, 0.2, 2.4 - y, x * 1.1, (2.4 + y) / 2, z * 1.1, 6), STEEL))),
+		...[y + 2, y + 5, -1].map((h) => painted(box(2.5, 0.12, 2.5, 0, h, 0), STEEL)),
+		painted(box(3.2, 0.4, 3.2, 0, 2.5, 0), [0.9, 0.7, 0.12]),
+		painted(box(1.2, 0.8, 1, -0.8, 3.1, -0.8), [0.92, 0.92, 0.9]),
+		painted(taper(0.08, 0.5, 3, 0.7, 4.2, 0.5, 4), STEEL),
+		painted(post(0.05, 2.4, -1.5, 3.9, 1.5, 5), STEEL),
+		painted(ball(0.26, -1.5, 5.2, 1.5), LAMP),
+		painted(post(0.06, 2.4 - y, 0.7, (2.4 + y) / 2, 0.5, 6), [0.14, 0.15, 0.17]),
+	],
+	// Piles driven into the seabed and tied to the deck above: it will not be moved.
+	foundation: (y) => [
+		painted(post(0.34, -0.5 - y, 0, (y - 0.5) / 2, 0, 8), CONCRETE),
+		...[0, 1, 2].map((n) => painted(post(0.12, -0.5 - y, 0.62 * Math.cos(n * 2.09), (y - 0.5) / 2, 0.62 * Math.sin(n * 2.09), 6), STEEL)),
+		painted(post(1, 0.5, 0, y + 0.25, 0, 8), CONCRETE),
+		painted(post(0.8, 0.14, 0, -0.62, 0, 8), STEEL),
+	],
+};
 
 export const createSeabed = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
@@ -99,7 +157,35 @@ export const createSeabed = (scene: TessellateScene) => {
 		shoals.push({ mesh, spin: 0.25 + hashed(n + 2.2) * 0.4 });
 	}
 
+	const built = new Map<string, THREE.Mesh>();
+	const key = (x: number, z: number) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
+	const ray = new THREE.Raycaster();
+
 	return {
+		/** Stands a seabed build at a point. */
+		place(kind: SeabedId, x: number, z: number) {
+			const y = floor(x, z);
+			const mesh = scene.adopt(new THREE.Mesh(mergeGeometries(MAKERS[kind](y)), material));
+			mesh.position.set(x, 0, z);
+			built.set(key(x, z), mesh);
+		},
+		remove(x: number, z: number) {
+			const mesh = built.get(key(x, z));
+			if (!mesh) return;
+			scene.drop(mesh);
+			mesh.geometry.dispose();
+			built.delete(key(x, z));
+		},
+		/** The point on the seabed under a place on screen (-1 to 1 each way), snapped to a coarse grid. */
+		pick(camera: THREE.Camera, nx: number, ny: number) {
+			ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
+			const { origin, direction } = ray.ray;
+			if (direction.y >= -0.02) return null;
+			const t = (DEPTH - origin.y) / direction.y;
+			const [x, z] = [origin.x + direction.x * t, origin.z + direction.z * t];
+			if (Math.hypot(x, z) > REACH - 6) return null;
+			return { x: Math.round(x / 2) * 2, z: Math.round(z / 2) * 2 };
+		},
 		tick(dt: number) {
 			for (const { mesh, spin } of shoals) mesh.rotation.y += spin * dt;
 		},

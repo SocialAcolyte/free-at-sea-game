@@ -12,6 +12,8 @@ import { type Choice, COLLAPSE, type Effect, INCIDENTS, type Incident, odds } fr
 import { createFollow } from "./follow";
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createModels } from "./models";
+import type { createSeabed, SeabedId } from "./seabed";
+import { SEABED } from "./seabed";
 import { createStructures, DECK, FINISH, type Prism } from "./structures";
 import {
 	BUILDS,
@@ -25,7 +27,9 @@ import {
 	MAX_LEVEL,
 	RENT,
 	LAWS,
+	fishAt,
 	lookFor,
+	oreAt,
 	type MapSpec,
 	type ModeSpec,
 	phaseAt,
@@ -86,6 +90,10 @@ export interface Save {
 	owners: [number, number][];
 	levels: [number, number][];
 	tugs: number;
+	/** What stands on the seabed: its kind, where, and for a foundation the deck it holds. */
+	seabed: [SeabedId, number, number, number][];
+	/** Colonist: how many have come to live here. */
+	settlers: number;
 }
 
 export const loadSave = (): Save | null => {
@@ -143,6 +151,8 @@ export interface Ui {
 	did(step: "order" | "moor" | "build" | "talk"): void;
 	/** Someone from outside wants an answer: their card, what they say, and the choices. */
 	incident(card: { who: Incident["who"]; says: string; choices: { label: string; note: string; dim: boolean }[] } | null, pick?: (n: number) => void): void;
+	/** What the colonist can do just now, as a line of keys; null for nothing. */
+	prompt(text: string | null): void;
 	/** A line of news across the top for a few seconds. */
 	news(text: string, tone?: "good" | "bad"): void;
 	/** A short word by the pointer for a moment: why something can't be done. */
@@ -153,6 +163,7 @@ export interface Ui {
 
 interface Start {
 	scene: TessellateScene;
+	seabed: ReturnType<typeof createSeabed>;
 	place: string;
 	site: Site;
 	government: string;
@@ -178,8 +189,9 @@ const SUPPLIER_CARD = { id: SUPPLIER, name: "Otto Quay", job: "Supplier" };
 const BERTH_PRISM: Prism[] = [[0, 0, 0.84, 0.06, -FREEBOARD + 0.03, FINISH.berth]];
 const ORDERED_PRISM: Prism[] = [[0, 0, 0.84, 0.06, -FREEBOARD + 0.03, FINISH.ordered]];
 const isPlatform = (tool: unknown): tool is PlatformId => PLATFORMS.some((kind) => kind.id === tool);
+const isSeabed = (tool: unknown): tool is SeabedId => SEABED.some((kind) => kind.id === tool);
 
-export const createGame = ({ scene, place, site, government: chosen, play, compact, map: climate, mode, audio, ui, save }: Start) => {
+export const createGame = ({ scene, seabed, place, site, government: chosen, play, compact, map: climate, mode, audio, ui, save }: Start) => {
 	// The site sets what the water here is good for, on top of the climate.
 	const map = { ...climate, fish: climate.fish * site.fish, mine: climate.mine * site.ore, crops: climate.crops * site.soil, calm: climate.calm * site.calm };
 	const grow = scene.cells.getAttribute("aGrow") as THREE.InstancedBufferAttribute;
@@ -212,7 +224,12 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 	let rank = 0;
 	let residents = 0;
 	let jobs = 0;
-	let tool: BuildId | PlatformId | "clear" | "upgrade" | null = null;
+	let tool: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | null = null;
+	/** What has been built on the seabed. */
+	const sunk: { kind: SeabedId; x: number; z: number; deck: number }[] = (save?.seabed ?? []).map(([kind, x, z, deck]) => ({ kind, x, z, deck }));
+	for (const b of sunk) seabed.place(b.kind, b.x, b.z);
+	const sunken = (kind: SeabedId) => sunk.filter((b) => b.kind === kind);
+	const sunkCost = (kind: SeabedId) => (mode.creative ? 0 : Math.round((SEABED.find((k) => k.id === kind)?.cost ?? 0) * mode.prices));
 	let time = 0;
 	let dirty = true;
 	let lastSave = 0;
@@ -236,9 +253,16 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 	let nextIncident = QUERY.get("events") ? 6 : 90;
 	let nextDisaster = QUERY.get("events") ? 25 : 200;
 	let surge = 0;
+	let below = false;
 	const boats: { boat: ReturnType<typeof createBoat>; x: number; z: number; ux: number; uz: number; start: number }[] = [];
 	/** The fleet: each tug, the pontoon it is working (-1 when idle) and its tow line. */
-	const tugs: { x: number; z: number; placed: boolean; job: number; boat: ReturnType<typeof createBoat>; line: THREE.Line }[] = [];
+	const tugs: { x: number; z: number; placed: boolean; job: number; boat: ReturnType<typeof createBoat>; line: THREE.Line; hx: number; hz: number }[] = [];
+	/** Colonist: living in the town. The player is a figure on the decks, the first tug is theirs to drive, and people come because they are asked. */
+	const colonist = play === "colonist";
+	const me = { x: 0, z: 0, aboard: -1, towing: -1, moving: 0, mesh: null as THREE.Mesh | null };
+	let settlers = save?.settlers ?? 1;
+	let nextCall = 35;
+	const guests: { mesh: THREE.Mesh; until: number }[] = [];
 	const addTug = () => {
 		const line = scene.adopt(
 			new THREE.Line(
@@ -247,7 +271,7 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 			),
 		);
 		line.visible = false;
-		tugs.push({ x: 0, z: 0, placed: false, job: -1, boat: createBoat(scene, "tug"), line });
+		tugs.push({ x: 0, z: 0, placed: false, job: -1, boat: createBoat(scene, "tug"), line, hx: 1, hz: 0 });
 	};
 	for (let n = 0; n < (save?.tugs ?? 1); n++) addTug();
 
@@ -322,6 +346,11 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 			const use = uses.get(i) ?? "bare";
 			if (use === "house") residents += holds(i);
 			jobs += (spec(use)?.jobs ?? 0) * level(i);
+		}
+		// A colonist's town holds only who has come: the houses are room, not people.
+		if (colonist) {
+			settlers = Math.max(1, Math.min(settlers, Math.max(1, residents)));
+			residents = Math.min(residents, settlers);
 		}
 	};
 	const at = (i: number) => raft.screen(i, size.width, size.height);
@@ -487,7 +516,7 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 			const made =
 				(use === "house"
 					? holds(i) * RENT
-					: (spec(use)?.pay ?? 0) * worth(i) * (use === "fish" ? map.fish * hanging.reduce((m, e) => m * (e.fish ?? 1), 1) : use === "mine" ? map.mine : use === "solar" ? sun : 1) * (spec(use)?.jobs ? staffed : 1)) *
+					: (spec(use)?.pay ?? 0) * worth(i) * (use === "fish" ? map.fish * hanging.reduce((m, e) => m * (e.fish ?? 1), 1) * Math.min(1.6, 1 + 0.06 * sunken("habitat").length) : use === "mine" ? map.mine : use === "solar" ? sun : 1) * (spec(use)?.jobs ? staffed : 1)) *
 				lift *
 				rateFor(use) *
 				(onStreet.has(i) ? (use === "house" ? 1.25 : 1.15) : 1);
@@ -499,6 +528,15 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 				earn(whole, i);
 				paid = true;
 			}
+		}
+		// Under the water: kelp pays a little where the sea is rich, a rig a lot where the ground is.
+		const deep = sunken("kelp").reduce((sum, b) => sum + 5 * (0.5 + fishAt(b.x, b.z)) * fishTax, 0) + sunken("rig").reduce((sum, b) => sum + 34 * (0.5 + oreAt(b.x, b.z)) * mineTax, 0);
+		const dueDeep = (owed.get(-1) ?? 0) + deep * lift * mode.wages;
+		owed.set(-1, dueDeep - Math.floor(dueDeep));
+		if (Math.floor(dueDeep) > 0) {
+			credits += Math.floor(dueDeep);
+			ui.bump("credits");
+			paid = true;
 		}
 		if (paid) audio.coin();
 		const upkeep = passed().reduce((sum, law) => sum + law.upkeep, 0);
@@ -520,6 +558,7 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 			"No work": residents > jobs ? -0.22 * (1 - jobs / Math.max(1, residents)) : 0,
 			[map.mood < 0 ? "Cold" : "Climate"]: map.mood,
 			Storm: weather === "Storm" ? -0.07 : 0,
+			Oil: -Math.min(0.12, 0.03 * sunken("rig").length),
 			...Object.fromEntries(hanging.filter((e) => e.mood).map((e) => [e.label, e.mood ?? 0])),
 			Rules: rule().mood + passed().reduce((sum, law) => sum + law.mood, 0),
 			Green: Math.min(0.25, (0.1 * greenery()) / houses),
@@ -626,10 +665,12 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 				goal = { x: at.x + ((at.x - b.x) / d) * 1.7, z: at.z + ((at.z - b.z) / d) * 1.7 };
 			}
 			let direct = false;
-			if (tug.job < 0) {
+			// The colonist's own tug does nothing by itself.
+			const mine = colonist && n === 0;
+			if (tug.job < 0 && !mine) {
 				// An idle tug takes the oldest platform the yard has ready that no other tug is on.
 				for (const [i, { since }] of orders) {
-					if (time - since < buildTime() || tugs.some((other) => other.job === i)) continue;
+					if (time - since < buildTime() || i === me.towing || tugs.some((other) => other.job === i)) continue;
 					tug.job = i;
 					audio.horn();
 					break;
@@ -658,6 +699,19 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 				tug.x = goal.x;
 				tug.z = goal.z;
 				tug.boat.moveTo(tug.x, tug.z);
+			}
+			if (mine) {
+				tug.boat.moveTo(tug.x, tug.z, dt);
+				const hauled = me.towing >= 0 ? raft.afloat(me.towing) : null;
+				tug.line.visible = hauled !== null;
+				if (hauled) {
+					const from = tug.boat.stern();
+					const ends = tug.line.geometry.getAttribute("position") as THREE.BufferAttribute;
+					ends.setXYZ(0, from.x, from.y, from.z);
+					ends.setXYZ(1, hauled.x, FREEBOARD + 0.05, hauled.z);
+					ends.needsUpdate = true;
+				}
+				return;
 			}
 			// Round the raft, never across it.
 			if (!direct) goal = raft.route(tug, goal)[0] ?? goal;
@@ -759,7 +813,7 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 	/** The sea's own doing: a tidal wave over the outer decks, or the fishing giving out. */
 	const disaster = () => {
 		nextDisaster = time + 240 + Math.random() * 200;
-		const strain = weight("fish") + 2 * weight("mine") - greenery();
+		const strain = weight("fish") + 2 * weight("mine") + 5 * sunken("rig").length - greenery() - 2 * sunken("habitat").length - sunken("kelp").length;
 		if (strain > 5 && Math.random() < 0.55) {
 			audio.hungry();
 			ui.banner("Ecosystem collapse");
@@ -775,6 +829,8 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 			let lost = 0;
 			for (const [i, use] of [...uses]) {
 				if (use === "bare" || i === quay || raft.state(i) !== "moored" || raft.around(i).length >= 4) continue;
+				// A deck on a foundation rides it out.
+				if (sunk.some((b) => b.kind === "foundation" && b.deck === i)) continue;
 				if (Math.random() > (warned ? 0.1 : 0.28)) continue;
 				if (level(i) > 1) fit(i, use, false, 0, level(i) - 1);
 				else fit(i, "bare");
@@ -829,7 +885,7 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 			return { label: mode.creative ? `Upgrade ${b.label}` : `Upgrade ${b.label} · ${upgradeCost(i)}`, dim: !mode.creative && credits < upgradeCost(i) };
 		}
 		if (use === "bare") {
-			const b = tool && !isPlatform(tool) ? spec(tool) : null;
+			const b = tool && !isPlatform(tool) && !isSeabed(tool) ? spec(tool) : null;
 			if (!b) return { label: "Bare deck", dim: true };
 			return { label: mode.creative ? b.label : `${b.label} · ${price(b)}`, dim: !mode.creative && credits < price(b) };
 		}
@@ -868,12 +924,150 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 			crops: [...crops].map(([i, crop]) => [i, Math.round(crop.growth * 100) / 100]),
 			homes: [...homes].map(([i, home]) => [i, Math.round(home.mood * 100) / 100, Math.round(home.sad)]),
 			owners: [...owners],
+			seabed: sunk.map((b) => [b.kind, b.x, b.z, b.deck]),
+			settlers,
 			levels: [...levels],
 			tugs: tugs.length,
 		};
 		try {
 			localStorage.setItem(SAVE_KEY, JSON.stringify(data));
 		} catch {}
+	};
+
+	// The colonist starts on the quay, looking at their town from close by.
+	if (colonist) {
+		const home = raft.spot(quay);
+		me.x = home.x + 0.45;
+		me.z = home.z + 0.45;
+		me.mesh = models.figure();
+	}
+	/** Moves the colonist, or the tug they are on, across the screen: `ix` right, `iy` up. */
+	const walk = (ix: number, iy: number, dt: number) => {
+		if (!colonist || (!ix && !iy)) return;
+		const yaw = follow.yaw();
+		const n = Math.hypot(ix, iy);
+		const [dx, dz] = [(-Math.cos(yaw) * iy + Math.sin(yaw) * ix) / n, (-Math.sin(yaw) * iy - Math.cos(yaw) * ix) / n];
+		me.moving = time;
+		const tug = tugs[me.aboard];
+		if (tug) {
+			const pace = (me.towing >= 0 ? 2.6 : 4.2) * dt;
+			Object.assign(tug, raft.clearOfDecks(tug.x + dx * pace, tug.z + dz * pace), { hx: dx, hz: dz });
+			return;
+		}
+		// On foot: only where there is deck underfoot, sliding along an edge rather than stopping dead.
+		const pace = 1.5 * dt;
+		const ok = (x: number, z: number) => raft.nearestDeck(x, z).d < 1.02;
+		if (ok(me.x + dx * pace, me.z + dz * pace)) Object.assign(me, { x: me.x + dx * pace, z: me.z + dz * pace });
+		else if (ok(me.x + dx * pace, me.z)) me.x += dx * pace;
+		else if (ok(me.x, me.z + dz * pace)) me.z += dz * pace;
+		if (me.mesh) me.mesh.rotation.y = Math.atan2(dx, dz);
+	};
+	/** E boards the tug or steps off it; Space takes a waiting platform in tow or lets it go by a berth. */
+	const act = (what: "use" | "hook") => {
+		if (!colonist || lost) return;
+		const tug = tugs[me.aboard];
+		if (what === "use") {
+			if (tug) {
+				const deck = raft.nearestDeck(tug.x, tug.z);
+				if (deck.d > 3 || me.towing >= 0) return audio.deny();
+				const d = deck.d || 1;
+				Object.assign(me, { x: deck.x + ((tug.x - deck.x) / d) * 0.6, z: deck.z + ((tug.z - deck.z) / d) * 0.6, aboard: -1 });
+				audio.dock();
+			} else {
+				const own = tugs[0];
+				if (!own || Math.hypot(own.x - me.x, own.z - me.z) > 3.4) return audio.deny();
+				me.aboard = 0;
+				audio.horn();
+			}
+			return;
+		}
+		if (!tug) return;
+		if (me.towing < 0) {
+			const i = raft.waitingNear(tug.x, tug.z, 3.4);
+			if (i < 0 || time - (orders.get(i)?.since ?? 0) < buildTime()) return audio.deny();
+			me.towing = i;
+			audio.tow();
+		} else if (raft.drop(me.towing)) {
+			me.towing = -1;
+			audio.dock();
+		} else {
+			audio.deny();
+			ui.news("No berth near enough", "bad");
+		}
+	};
+	/** A friend rings: ask them over, and if they like what they find they stay, and their family follows. */
+	const ring = () => {
+		nextCall = time + 45 + Math.random() * 40;
+		const room = [...uses].reduce((sum, [i, use]) => sum + (use === "house" && raft.state(i) === "moored" ? holds(i) : 0), 0);
+		if (asking || room <= settlers) return;
+		const id = 8000 + Math.floor(Math.random() * 900);
+		const who = { id, name: nameOf(id), job: callingOf(id), mood: "happy" as Mood };
+		audio.babble("happy");
+		ui.incident({ who, says: "I hear you've moved out to sea. Can I come and look?", choices: [{ label: "Come over", note: "", dim: false }, { label: "Not now", note: "", dim: false }] }, (n) => {
+			ui.incident(null);
+			if (n !== 0) return;
+			audio.choose();
+			// They come in by boat, look round for a while, and make up their mind.
+			const visitor = models.figure([0.3 + 0.6 * hash(id, 1), 0.3 + 0.5 * hash(id, 2), 0.4 + 0.5 * hash(id, 3)]);
+			const quayAt = raft.spot(quay);
+			visitor.position.set(quayAt.x - 0.4, FREEBOARD, quayAt.z + 0.3);
+			guests.push({ mesh: visitor, until: time + 25 });
+			ui.news(`${who.name} is visiting`, "good");
+			window.setTimeout(() => {
+				const liked = happy() || [...homes.values()].every((home) => moodOf(home.mood) !== "sad");
+				if (liked && !lost) {
+					settlers += 1;
+					census();
+					ui.news(`${who.name} is staying`, "good");
+					audio.rise();
+					settle();
+					window.setTimeout(() => {
+						if (lost) return;
+						settlers += 2 + Math.floor(Math.random() * 3);
+						census();
+						ui.news(`${who.name}'s family has come`, "good");
+						audio.rise();
+						settle();
+					}, 40000 / HURRY);
+				} else {
+					ui.news(`${who.name} went home`, "bad");
+					audio.hungry();
+				}
+			}, 25000 / HURRY);
+		});
+	};
+	/** Each frame of a colonist's life: where they stand, what they are towing, who has come, what they can do. */
+	const live = (dt: number) => {
+		void dt;
+		const tug = tugs[me.aboard];
+		if (me.mesh) {
+			// Seen through their own eyes, the colonist never sees themself.
+			me.mesh.visible = false;
+			const stride = time - me.moving < 0.15 ? Math.abs(Math.sin(time * 11)) * 0.03 : 0;
+			me.mesh.position.set(me.x, FREEBOARD + stride, me.z);
+		}
+		if (tug && me.towing >= 0) raft.haul(me.towing, tug.x - tug.hx * 2, tug.z - tug.hz * 2);
+		if (me.towing >= 0 && raft.state(me.towing) !== "towed") me.towing = -1;
+		for (const guest of [...guests]) {
+			if (time < guest.until) continue;
+			models.drop(guest.mesh);
+			guests.splice(guests.indexOf(guest), 1);
+		}
+		if (!lost && time > nextCall) ring();
+		const own = tugs[0];
+		ui.prompt(
+			tug
+				? me.towing >= 0
+					? "Space · let go by a berth"
+					: raft.waitingNear(tug.x, tug.z, 3.4) >= 0
+						? "Space · take in tow"
+						: raft.nearestDeck(tug.x, tug.z).d < 3
+							? "E · step off"
+							: "W A S D · steer   Drag · look"
+				: own && Math.hypot(own.x - me.x, own.z - me.z) < 3.4
+					? "E · board the tug"
+					: "W A S D · walk   Drag · look",
+		);
 	};
 
 	let wasNight = lookFor(map, cycle).light.night > 0.5;
@@ -963,22 +1157,61 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 				next: RANKS[rank + 1]?.at ?? 0,
 				orders: orders.size,
 			});
-			ui.prices({ ...costs(), ...Object.fromEntries(PLATFORMS.map((kind) => [kind.id, platformCost(kind.id)])) }, mode.creative ? null : credits);
+			ui.prices({ ...costs(), ...Object.fromEntries(PLATFORMS.map((kind) => [kind.id, platformCost(kind.id)])), ...Object.fromEntries(SEABED.map((kind) => [kind.id, sunkCost(kind.id)])) }, mode.creative ? null : credits);
 			if (dirty && now - lastSave > 3) {
 				lastSave = now;
 				dirty = false;
 				persist();
 			}
+			if (colonist) live(dt);
+			if (colonist) {
+				// Through the colonist's eyes: standing on a deck, or up in the tug's wheelhouse.
+				const tug = tugs[me.aboard];
+				const eye = tug ? { x: tug.x, y: raft.heightAt(tug.x, tug.z, 1) + 0.86, z: tug.z } : { x: me.x, y: raft.heightAt(me.x, me.z, 0) + FREEBOARD + 0.46, z: me.z };
+				return { view: follow.update(raft.bounds(), dt, eye), look };
+			}
 			return { view: follow.update(raft.bounds(), dt), look };
 		},
 		/** Picks what the next tap on a bare deck builds; "clear" strips a deck; null puts the tools away. */
-		setTool(next: BuildId | PlatformId | "clear" | "upgrade" | null) {
+		setTool(next: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | null) {
 			tool = next;
 			mark();
 		},
 		tap(x: number, y: number) {
 			if (lost) return;
 			dirty = true;
+			// Building on the seabed: a foundation goes under a deck, anything else where the tap lands on the bottom.
+			if (isSeabed(tool)) {
+				const kind = tool;
+				if (kind === "foundation") {
+					const deck = raft.pick(x, y, size.width, size.height);
+					if (deck < 0 || raft.state(deck) !== "moored" || sunk.some((b) => b.deck === deck)) return audio.deny();
+					if (!spend(sunkCost(kind), x, y)) return;
+					const spot = raft.spot(deck);
+					sunk.push({ kind, x: spot.x, z: spot.z, deck });
+					seabed.place(kind, spot.x, spot.z);
+				} else {
+					const point = seabed.pick(scene.camera, (x / size.width) * 2 - 1, 1 - (y / size.height) * 2);
+					if (!point) return;
+					if (sunk.some((b) => Math.hypot(b.x - point.x, b.z - point.z) < 4)) return ui.say("Too close", x, y);
+					if (!spend(sunkCost(kind), x, y)) return;
+					sunk.push({ kind, ...point, deck: -1 });
+					seabed.place(kind, point.x, point.z);
+				}
+				audio.rise();
+				return;
+			}
+			// Clearing the seabed: the nearest thing built there goes.
+			if (tool === "clear" && below) {
+				const point = seabed.pick(scene.camera, (x / size.width) * 2 - 1, 1 - (y / size.height) * 2);
+				const n = point ? sunk.findIndex((b) => Math.hypot(b.x - point.x, b.z - point.z) < 3) : -1;
+				const gone = sunk[n];
+				if (!gone) return audio.deny();
+				seabed.remove(gone.x, gone.z);
+				sunk.splice(n, 1);
+				audio.castOff();
+				return;
+			}
 			// Ordering a platform: a tap on an open berth has the yard build one for it.
 			if (isPlatform(tool)) {
 				const kind = tool;
@@ -1028,7 +1261,7 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 				return;
 			}
 			if (use === "bare") {
-				const b = tool ? spec(tool) : null;
+				const b = tool && !isSeabed(tool) ? spec(tool) : null;
 				if (!b) return audio.deny();
 				if (!spend(price(b), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
 				fit(i, b.id);
@@ -1069,7 +1302,21 @@ export const createGame = ({ scene, place, site, government: chosen, play, compa
 				ui.talk(person(owner, mood));
 			} else audio.ui();
 		},
+		/** Whether the player lives in the town: then the keys move them, not the camera. */
+		colonist,
+		walk,
+		act,
+		/** Whether the player is looking below: taps then land on the seabed. */
+		setBelow(on: boolean) {
+			below = on;
+		},
 		hover(x: number, y: number) {
+			if (isSeabed(tool)) {
+				const cost = sunkCost(tool);
+				const name = SEABED.find((kind) => kind.id === tool)?.label ?? "";
+				ui.tip(cost ? `${name} · ${cost}` : name, x, y, !mode.creative && credits < cost);
+				return true;
+			}
 			if (isPlatform(tool)) {
 				const open = raft.pickBerth(x, y, size.width, size.height) !== null;
 				const cost = platformCost(tool);

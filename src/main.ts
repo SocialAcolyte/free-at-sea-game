@@ -8,7 +8,7 @@ import { createAudio } from "./game/audio";
 import { face, type Mood, scribble } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
 import { createScenery, PLACES } from "./game/scenery";
-import { createSeabed } from "./game/seabed";
+import { createSeabed, SEABED, type SeabedId } from "./game/seabed";
 import { createFollow } from "./game/follow";
 import { clearSave, createGame, type Game, loadSave, SUPPLIER, type Ui } from "./game/game";
 import { createSurvey } from "./game/survey";
@@ -249,6 +249,10 @@ const ui: Ui = (() => {
 				if (button) pick?.(Number(button.dataset.answer));
 			};
 		},
+		prompt(text) {
+			const el = $("[data-prompt]");
+			if (el.textContent !== (text ?? "")) el.textContent = text ?? "";
+		},
 		news(text, tone) {
 			const el = $("[data-news]");
 			el.textContent = text;
@@ -354,9 +358,13 @@ const start = async () => {
 	const seabed = createSeabed(scene);
 	// Looking below: the surface thins to glass so the seabed, the ore in it and the fish show.
 	let below = false;
+	let putAway: (() => void) | null = null;
 	const lookBelow = (on: boolean) => {
 		below = on;
 		scene.seeBelow(on ? 0.22 : 1);
+		body.toggleAttribute("data-below", on);
+		game?.setBelow(on);
+		putAway?.();
 		for (const button of document.querySelectorAll("[data-below]")) button.setAttribute("aria-pressed", String(on));
 		loop.redraw();
 	};
@@ -407,6 +415,14 @@ const start = async () => {
 		if (!eye() || !held.size) return;
 		const x = Number(held.has("d") || held.has("arrowright")) - Number(held.has("a") || held.has("arrowleft"));
 		const y = Number(held.has("s") || held.has("arrowdown")) - Number(held.has("w") || held.has("arrowup"));
+		// A colonist's keys move them; a mayor's slide the view.
+		if (game?.colonist) {
+			// W A S D walk; the left and right arrows turn the head.
+			const turn = Number(held.has("arrowright")) - Number(held.has("arrowleft"));
+			if (turn) game.camera.turnBy(turn * 260 * dt, 0);
+			const [sx, sy] = [Number(held.has("d")) - Number(held.has("a")), Number(held.has("w") || held.has("arrowup")) - Number(held.has("s") || held.has("arrowdown"))];
+			return game.walk(sx, sy, dt);
+		}
 		if (x || y) {
 			eye()?.slideBy(-x * 520 * dt, -y * 520 * dt);
 			tour.did("look");
@@ -448,7 +464,7 @@ const start = async () => {
 		// The lab's opening shot gives the camera its heading: draw it once more in case no frame has run yet.
 		scene.resize();
 		scene.frame(clock, 0, undefined, look);
-		game = createGame({ scene, place, site, government, play, compact, map, mode, audio, ui, save: from });
+		game = createGame({ scene, seabed, place, site, government, play, compact, map, mode, audio, ui, save: from });
 		scouting = null;
 		body.dataset.screen = "play";
 		loop.redraw();
@@ -592,7 +608,7 @@ const start = async () => {
 	const build = $("[data-build]");
 	const supplier = $<HTMLButtonElement>("[data-supplier]");
 	$("[data-supplier-face]").innerHTML = face(SUPPLIER, "fine");
-	const putAway = () => {
+	putAway = () => {
 		for (const other of build.querySelectorAll("button")) other.setAttribute("aria-pressed", "false");
 		game?.setTool(null);
 	};
@@ -603,21 +619,23 @@ const start = async () => {
 			audio.babble("fine");
 			if (game) ui.talk(game.supplier("fine"));
 		} else {
-			putAway();
+			putAway?.();
 			ui.talk(null);
 		}
 	};
 	supplier.addEventListener("click", () => shop(!body.hasAttribute("data-shop")));
-	const tools: { id: BuildId | PlatformId | "clear" | "upgrade"; label: string }[] = [...PLATFORMS, ...BUILDS, { id: "upgrade", label: "Upgrade" }, { id: "clear", label: "Clear" }];
-	for (const { id, label } of tools) {
+	const tools: { id: BuildId | PlatformId | SeabedId | "clear" | "upgrade"; label: string; deep?: boolean }[] = [...PLATFORMS, ...BUILDS, { id: "upgrade", label: "Upgrade" }, ...SEABED.map((kind) => ({ ...kind, deep: true })), { id: "clear", label: "Clear" }];
+	for (const { id, label, deep } of tools) {
 		const button = document.createElement("button");
 		button.type = "button";
 		button.dataset.id = id;
+		// Seabed builds show while looking below, everything else while looking above; Clear does both.
+		if (id !== "clear") button.dataset.layer = deep ? "deep" : "top";
 		button.setAttribute("aria-pressed", "false");
 		button.append(label, document.createElement("b"));
 		button.addEventListener("click", () => {
 			const on = button.getAttribute("aria-pressed") !== "true";
-			putAway();
+			putAway?.();
 			button.setAttribute("aria-pressed", String(on));
 			game?.setTool(on ? id : null);
 			audio.ui();
@@ -626,8 +644,15 @@ const start = async () => {
 		build.append(button);
 	}
 	addEventListener("keydown", (event) => {
-		if (event.key === "Escape") putAway();
+		if (event.key === "Escape") putAway?.();
 		if (event.key === "Home") eye()?.home();
+		if (game?.colonist && !event.repeat) {
+			if (event.key.toLowerCase() === "e") game.act("use");
+			if (event.key === " ") {
+				event.preventDefault();
+				game.act("hook");
+			}
+		}
 		held.add(event.key.toLowerCase());
 	});
 

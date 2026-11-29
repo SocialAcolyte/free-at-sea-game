@@ -30,8 +30,12 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 	const now = { ...goal };
 	let scale = 1;
 	let reach = start.radius;
+	let eyes = false;
+	const ahead = new THREE.Vector3();
 
 	return {
+		/** The heading the camera looks along, as an angle on the water. */
+		yaw: () => now.yaw,
 		/** Wheel or pinch: `factor` above 1 backs away. */
 		zoomBy(factor: number) {
 			goal.zoom = clamp(goal.zoom * factor, 0.3, 4);
@@ -39,7 +43,8 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 		/** A drag of `dx`, `dy` pixels turns and tilts the view. */
 		turnBy(dx: number, dy: number) {
 			goal.yaw += dx * 0.006;
-			goal.pitch = clamp(goal.pitch + dy * 0.005, 0.07, 1.5);
+			// Through someone's eyes the view can tip up at the sky as well as down.
+			goal.pitch = clamp(goal.pitch + dy * 0.005, eyes ? -0.9 : 0.07, eyes ? 1.2 : 1.5);
 		},
 		/** Slides the view over the water by screen pixels: right and down are positive. */
 		slideBy(dx: number, dy: number) {
@@ -57,7 +62,27 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 			goal.zoom = 1;
 		},
 		/** Eases toward the raft's `bounds` over `dt` seconds; pass the result to `scene.frame()` as its view. */
-		update(bounds: Bounds, dt: number) {
+		update(bounds: Bounds, dt: number, eye?: { x: number; y: number; z: number }) {
+			if (eye) {
+				// First person: the camera is where the eyes are, looking where the drag has turned it.
+				if (!eyes) {
+					eyes = true;
+					goal.pitch = 0.05;
+				}
+				now.yaw = damp(now.yaw, goal.yaw, 18, dt);
+				now.pitch = damp(now.pitch, goal.pitch, 18, dt);
+				return (cam: THREE.PerspectiveCamera) => {
+					if (cam.fov !== 68) {
+						cam.fov = 68;
+						cam.near = 0.06;
+						cam.updateProjectionMatrix();
+					}
+					cam.position.set(eye.x, eye.y, eye.z);
+					cam.up.set(0, 1, 0);
+					ahead.set(-Math.cos(now.pitch) * Math.cos(now.yaw), -Math.sin(now.pitch), -Math.cos(now.pitch) * Math.sin(now.yaw));
+					cam.lookAt(ahead.add(cam.position));
+				};
+			}
 			reach = bounds.radius;
 			scale = damp(scale, clamp(bounds.radius / FRAMED, 1, MAX_SCALE), SETTLE, dt);
 			centre.x = damp(centre.x, bounds.x, SETTLE, dt);

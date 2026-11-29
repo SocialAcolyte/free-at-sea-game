@@ -513,7 +513,26 @@ export const createModels = (scene: TessellateScene) => {
 	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; seed: number }>();
 	const joined = new Map<string, THREE.Mesh>();
 
+	/** A person, small against a deck: boots, a jacket, a head and a cap. */
+	const figureParts = (jacket: Rgb): Part[] => [
+		p(box(0.035, 0.1, 0.04, -0.025, 0.05, 0), DARK),
+		p(box(0.035, 0.1, 0.04, 0.025, 0.05, 0), DARK),
+		p(box(0.1, 0.12, 0.06, 0, 0.16, 0), jacket),
+		p(box(0.025, 0.1, 0.03, -0.065, 0.16, 0), jacket),
+		p(box(0.025, 0.1, 0.03, 0.065, 0.16, 0), jacket),
+		p(ball(0.045, 0, 0.265, 0), [0.88, 0.7, 0.55]),
+		p(new THREE.CylinderGeometry(0.048, 0.048, 0.025, 8).translate(0, 0.3, 0), jacket),
+		p(box(0.05, 0.008, 0.04, 0, 0.292, 0.05), jacket),
+	];
+
 	return {
+		/** A person to stand on the decks: the colonist in yellow, visitors in other colours. */
+		figure(tint: Rgb = [0.95, 0.72, 0.1]) {
+			const mesh = scene.adopt(new THREE.Mesh(mergeGeometries(figureParts(tint)), material));
+			mesh.scale.setScalar(1.5);
+			return mesh;
+		},
+		drop: (mesh: THREE.Mesh) => scene.drop(mesh),
 		/** Stands a build of the given level on deck `owner`, centred at `at`; it rises unless `instant`. */
 		put(owner: number, at: { x: number; z: number }, build: BuildId, level: number, now: number, instant = false) {
 			this.clear(owner);
