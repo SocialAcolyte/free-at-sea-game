@@ -42,3 +42,13 @@ export const scribble = (words = 7) => {
 	}
 	return `<svg viewBox="0 0 240 ${y + 12}" aria-hidden="true"><path d="${d}" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 };
+
+const FIRST = ["Mara", "Otis", "Lena", "Kofi", "Ines", "Tavi", "Noor", "Emil", "Suki", "Bram", "Zola", "Idris", "Wren", "Paz", "Yuki", "Anders"];
+const LAST = ["Voss", "Okoro", "Lind", "Mare", "Castell", "Brine", "Tanaka", "Reyes", "Holm", "Achebe", "Quay", "Moreau", "Sato", "Fenn", "Darrow", "Salt"];
+/** Trades for households that run a business, by what it is. */
+export const TRADES: Record<string, string> = { fish: "Fisher", farm: "Farmer", mine: "Miner", port: "Docker", comms: "Radio Operator", drones: "Drone Pilot" };
+/** And for those that don't. */
+const CALLINGS = ["Teacher", "Doctor", "Cook", "Carpenter", "Sailor", "Musician", "Baker", "Diver", "Welder", "Tailor"];
+
+export const nameOf = (id: number) => `${pick(FIRST, frac(Math.sin(id * 5.31) * 7919.3))} ${pick(LAST, frac(Math.sin(id * 9.77) * 3571.9))}`;
+export const callingOf = (id: number) => pick(CALLINGS, frac(Math.sin(id * 2.13) * 6131.7));

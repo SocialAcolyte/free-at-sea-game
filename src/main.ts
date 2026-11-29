@@ -149,8 +149,8 @@ const ui: Ui = (() => {
 		el.floats.append(node);
 	};
 	return {
-		hud({ credits, residents, jobs, goal, platforms, day, phase, weather, mood, sad }) {
-			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}`;
+		hud({ credits, residents, jobs, goal, platforms, day, phase, weather, mood, sad, tugs, tugsFree }) {
+			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}`;
 			if (mood !== mooded) {
 				mooded = mood;
 				el.mood.innerHTML = face(7, mood);
@@ -163,6 +163,7 @@ const ui: Ui = (() => {
 			el.jobs.parentElement?.toggleAttribute("data-short", jobs > residents);
 			el.residents.textContent = goal ? `${residents} / ${goal}` : String(residents);
 			el.platforms.textContent = String(platforms);
+			$("[data-tugs]").textContent = `${tugsFree} / ${tugs}`;
 			el.day.textContent = String(day);
 			el.phase.textContent = weather === "Clear" ? phase : `${phase} · ${weather}`;
 			el.sad.textContent = sad ? `${sad} sad` : "";
@@ -172,7 +173,7 @@ const ui: Ui = (() => {
 			if (key === priced) return;
 			priced = key;
 			for (const button of document.querySelectorAll<HTMLButtonElement>("[data-build] button[data-id]")) {
-				const cost = costs[button.dataset.id as BuildId];
+				const cost = costs[button.dataset.id ?? ""];
 				const tag = button.querySelector("b");
 				if (tag) tag.textContent = credits === null || cost === undefined ? "" : String(cost);
 				button.toggleAttribute("data-dear", credits !== null && cost !== undefined && cost > credits);
@@ -216,15 +217,21 @@ const ui: Ui = (() => {
 			if (!person) return;
 			el.talkFace.innerHTML = face(person.id, person.mood);
 			el.talkWords.innerHTML = scribble(person.id === SUPPLIER ? 5 : 8);
-			el.talkLabel.textContent = person.label;
+			$("[data-talk-name]").textContent = person.name;
+			$("[data-talk-job]").textContent = person.job;
+			el.talkLabel.textContent = person.label || { happy: "Happy", fine: "Fine", sad: "Sad" }[person.mood];
 			el.talk.dataset.mood = person.mood;
 			// The supplier stays on the line while the shop is open; anyone else says their piece and goes.
 			quiet = window.setTimeout(() => {
-				if (body.hasAttribute("data-shop")) ui.talk({ id: SUPPLIER, mood: "fine", label: "Supplier" });
+				if (body.hasAttribute("data-shop") && game) ui.talk(game.supplier("fine"));
 				else el.talk.removeAttribute("data-on");
 			}, 5200);
 		},
 		did: (step) => tour.did(step),
+		say(text, x, y) {
+			ui.tip(text, x, y);
+			window.setTimeout(() => ui.tip(null), 1400);
+		},
 		lost(day) {
 			$("[data-over-day]").textContent = `Day ${day}`;
 			$("[data-over]").hidden = false;
@@ -258,6 +265,8 @@ const hall = (() => {
 	});
 	open.addEventListener("click", () => {
 		el.hidden = !el.hidden;
+		$("[data-sea]").hidden = true;
+		$("[data-sea-open]").setAttribute("aria-expanded", "false");
 		open.setAttribute("aria-expanded", String(!el.hidden));
 		audio.ui();
 		paint();
@@ -265,6 +274,37 @@ const hall = (() => {
 	});
 })();
 void hall;
+
+/** The sea: how high the waves run, and the weather. */
+(() => {
+	const el = $("[data-sea]");
+	const open = $<HTMLButtonElement>("[data-sea-open]");
+	const KINDS = [null, "Clear", "Windy", "Storm"] as const;
+	const paint = () => {
+		if (!game) return;
+		const sea = game.sea();
+		el.innerHTML = `
+			<div class="tax"><span>Waves</span><button type="button" data-waves="-1" aria-label="Lower waves">−</button><b>${Math.round(sea.waves * 100)}%</b><button type="button" data-waves="1" aria-label="Raise waves">+</button></div>
+			<div class="set">${KINDS.map((kind) => `<button type="button" data-weather="${kind ?? "auto"}" aria-pressed="${sea.weather === kind}">${kind ?? "As it comes"}</button>`).join("")}</div>`;
+	};
+	el.addEventListener("click", (event) => {
+		const button = (event.target as Element).closest<HTMLButtonElement>("button");
+		if (!button || !game) return;
+		const { waves, weather } = button.dataset;
+		if (waves) game.setWaves(game.sea().waves + Number(waves) * 0.25);
+		if (weather) game.setWeather(weather === "auto" ? null : (weather as "Clear" | "Windy" | "Storm"));
+		audio.ui();
+		paint();
+	});
+	open.addEventListener("click", () => {
+		el.hidden = !el.hidden;
+		$("[data-hall]").hidden = true;
+		$("[data-hall-open]").setAttribute("aria-expanded", "false");
+		open.setAttribute("aria-expanded", String(!el.hidden));
+		audio.ui();
+		paint();
+	});
+})();
 
 const start = async () => {
 	const { createScene } = await import("@/lab/tessellate/scene");
@@ -428,14 +468,14 @@ const start = async () => {
 		supplier.setAttribute("aria-expanded", String(open));
 		if (open) {
 			audio.babble("fine");
-			ui.talk({ id: SUPPLIER, mood: "fine", label: "Supplier" });
+			if (game) ui.talk(game.supplier("fine"));
 		} else {
 			putAway();
 			ui.talk(null);
 		}
 	};
 	supplier.addEventListener("click", () => shop(!body.hasAttribute("data-shop")));
-	const tools: { id: BuildId | "clear"; label: string }[] = [...BUILDS, { id: "clear", label: "Clear" }];
+	const tools: { id: BuildId | "clear" | "upgrade"; label: string }[] = [...BUILDS, { id: "upgrade", label: "Upgrade" }, { id: "clear", label: "Clear" }];
 	for (const { id, label } of tools) {
 		const button = document.createElement("button");
 		button.type = "button";

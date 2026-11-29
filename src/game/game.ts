@@ -7,9 +7,10 @@ import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
 import type { GameAudio } from "./audio";
 import { createBoat } from "./boat";
-import type { Mood } from "./faces";
+import { callingOf, type Mood, nameOf, TRADES } from "./faces";
 import { createFollow } from "./follow";
-import { type Berth, createRaft } from "./raft";
+import { type Berth, createRaft, HURRY } from "./raft";
+import { createModels } from "./models";
 import { createStructures, DECK, FINISH, type Prism } from "./structures";
 import {
 	BUILDS,
@@ -18,6 +19,10 @@ import {
 	DAY_SECONDS,
 	GOVERNMENTS,
 	HARVEST,
+	HOUSE_HOLDS,
+	LEVEL_WORTH,
+	MAX_LEVEL,
+	RENT,
 	LAWS,
 	lookFor,
 	type MapSpec,
@@ -31,7 +36,7 @@ import {
 
 /** `?slot=name` keeps a separate save, for testing beside a real game. */
 const QUERY = new URLSearchParams(location.search);
-const SAVE_KEY = `free-at-sea:save:3${QUERY.get("slot") ?? ""}`;
+const SAVE_KEY = `free-at-sea:save:4${QUERY.get("slot") ?? ""}`;
 /** One splash of water brings a crop this much closer to ripe. */
 const WATERING = 0.18;
 const WATER_EVERY = 2.5;
@@ -39,7 +44,7 @@ const WATER_EVERY = 2.5;
 const DRONE_EVERY = 2;
 /** Seconds for a mood to come most of the way to what the town deserves. */
 const MOOD_LAG = 12;
-const TUG_SPEED = 13;
+const TUG_SPEED = 3.4 * HURRY;
 /** Keys the structures pool files berth markers under. */
 const MARKER = -1000;
 /** The supplier's face. */
@@ -67,6 +72,8 @@ export interface Save {
 	homes: [number, number, number][];
 	/** Workplace → the house of the household that runs it. */
 	owners: [number, number][];
+	levels: [number, number][];
+	tugs: number;
 }
 
 export const loadSave = (): Save | null => {
@@ -97,9 +104,11 @@ export interface Ui {
 		weather: Weather;
 		mood: Mood;
 		sad: number;
+		tugs: number;
+		tugsFree: number;
 	}): void;
 	/** Which builds the credits stretch to. */
-	prices(costs: Record<BuildId, number>, credits: number | null): void;
+	prices(costs: Record<string, number>, credits: number | null): void;
 	/** A number that floats up from a point on the canvas and fades. */
 	float(text: string, x: number, y: number, tone?: "good" | "bad"): void;
 	/** A face that floats up from a point on the canvas and fades. */
@@ -111,9 +120,11 @@ export interface Ui {
 	/** Nudges a readout when it changes. */
 	bump(which: "credits" | "residents"): void;
 	/** Somebody speaks: their face, a scribble, a word for what's on their mind. */
-	talk(person: { id: number; mood: Mood; label: string } | null): void;
+	talk(person: { id: number; mood: Mood; label: string; name: string; job: string } | null): void;
 	/** Something the tour is waiting for has happened. */
 	did(step: "hook" | "moor" | "build" | "talk"): void;
+	/** A short word by the pointer for a moment: why something can't be done. */
+	say(text: string, x: number, y: number): void;
 	/** Everyone has gone. */
 	lost(day: number): void;
 }
@@ -133,70 +144,19 @@ const hash = (i: number, salt: number) => {
 	return x - Math.floor(x);
 };
 
-/** How many a built house holds; its height shows it. */
-const houseHolds = (i: number) => 4 + Math.floor(hash(i, 2) * 5);
-
 export const moodOf = (value: number): Mood => (value >= 0.6 ? "happy" : value >= 0.38 ? "fine" : "sad");
 
-const BERTH_PRISM: Prism[] = [[0, 0, 0.84, 0.06, -FREEBOARD + 0.03, FINISH.berth]];
+/** The supplier and the people who can be spoken to by name. */
+const SUPPLIER_CARD = { id: SUPPLIER, name: "Otto Quay", job: "Supplier" };
 
-/** The prisms for each build on pontoon `i`. */
-const prismsFor = (use: Use, i: number): Prism[] => {
-	const [a, b] = [hash(i, 1), hash(i, 2)];
-	switch (use) {
-		case "house": {
-			const [r, h] = [0.5 + 0.14 * a, 0.5 + 0.2 * Math.floor(b * 5)];
-			return [
-				[0, 0, r, h, 0, FINISH.house],
-				[0, 0, r * 0.62, 0.26, h, FINISH.house],
-			];
-		}
-		case "grass":
-			return [
-				[-0.36, 0.18, 0.2, 0.36 + 0.2 * a, 0, FINISH.foliage],
-				[0.3, -0.24, 0.25, 0.48 + 0.2 * b, 0, FINISH.foliage],
-				[0.14, 0.42, 0.15, 0.26, 0, FINISH.foliage],
-			];
-		case "fish":
-			return [[0, -0.8, 0.12, 0.16, 0, FINISH.container]];
-		case "farm":
-			return [[0, -0.82, 0.13, 0.2, 0, FINISH.house]];
-		case "mine":
-			return [
-				[0, 0, 0.42, 0.28, 0, FINISH.steel],
-				[0, 0, 0.17, 1.5, 0.28, FINISH.steel],
-				[0, 0, 0.07, 0.22, 1.78, FINISH.beacon],
-			];
-		case "port":
-			return [
-				[-0.3, 0.12, 0.2, 0.2, 0, FINISH.container],
-				[0.08, 0.3, 0.2, 0.2, 0, FINISH.container],
-				[-0.1, 0.2, 0.2, 0.2, 0.2, FINISH.container],
-				[0.32, -0.26, 0.09, 1.1, 0, FINISH.steel],
-				[0.32, -0.26, 0.27, 0.1, 1.1, FINISH.steel],
-				[0.32, -0.26, 0.05, 0.16, 1.2, FINISH.beacon],
-			];
-		case "comms":
-			return [
-				[0, 0, 0.07, 2.1, 0, FINISH.steel],
-				[0, 0, 0.32, 0.07, 1.3, FINISH.steel],
-				[0, 0, 0.2, 0.06, 1.72, FINISH.steel],
-				[0, 0, 0.05, 0.2, 2.1, FINISH.beacon],
-			];
-		case "drones":
-			return [
-				[0, 0, 0.1, 0.05, 0, FINISH.drone],
-				[0, 0, 0.1, 0.05, 0, FINISH.drone],
-				[0, 0, 0.1, 0.05, 0, FINISH.drone],
-			];
-		default:
-			return [];
-	}
-};
+const BERTH_PRISM: Prism[] = [[0, 0, 0.84, 0.06, -FREEBOARD + 0.03, FINISH.berth]];
 
 export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start) => {
 	const grow = scene.cells.getAttribute("aGrow") as THREE.InstancedBufferAttribute;
 	const structures = createStructures(scene);
+	const models = createModels(scene);
+	/** Deck → its level, 1 to 3. */
+	const levels = new Map<number, number>(save?.levels ?? []);
 	const uses = new Map<number, Use>();
 	/** Farm pontoon → growth (0 seed → 1 ripe) and when it was last watered. */
 	const crops = new Map<number, { growth: number; watered: number; rung: boolean }>();
@@ -219,7 +179,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 	let government = save?.government ?? "meeting";
 	let residents = 0;
 	let jobs = 0;
-	let tool: BuildId | "clear" | null = null;
+	let tool: BuildId | "clear" | "upgrade" | null = null;
 	let time = 0;
 	let dirty = true;
 	let lastSave = 0;
@@ -229,20 +189,27 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 	let size = { width: 1, height: 1 };
 	/** The pontoon the tug has a line on, waiting for a berth; and the one it is towing in. */
 	let hooked = -1;
-	let towing = -1;
 	let markers = 0;
 	let weather: Weather = QUERY.get("weather") === "storm" ? "Storm" : "Clear";
 	let weatherUntil = 50;
 	let calm = map.calm;
-	const tug = { x: 0, z: 0, placed: false, boat: createBoat(scene, "tug") };
+	/** The player's own hand on the sea: wave height against the climate's, and a weather they've asked for. */
+	let waves = 1;
+	let forced: Weather | null = null;
 	const boats: { boat: ReturnType<typeof createBoat>; x: number; z: number; ux: number; uz: number; start: number }[] = [];
-	// The tow line, from the tug's post to the pontoon on it.
-	const line = scene.adopt(
-		new THREE.Line(
-			new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3)),
-			new THREE.LineBasicMaterial({ color: 0x1a1c20 }),
-		),
-	);
+	/** The fleet: each tug, the pontoon it is working (-1 when idle) and its tow line. */
+	const tugs: { x: number; z: number; placed: boolean; job: number; boat: ReturnType<typeof createBoat>; line: THREE.Line }[] = [];
+	const addTug = () => {
+		const line = scene.adopt(
+			new THREE.Line(
+				new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3)),
+				new THREE.LineBasicMaterial({ color: 0x1a1c20 }),
+			),
+		);
+		line.visible = false;
+		tugs.push({ x: 0, z: 0, placed: false, job: -1, boat: createBoat(scene, "tug"), line });
+	};
+	for (let n = 0; n < (save?.tugs ?? 1); n++) addTug();
 
 	const spec = (id: Use) => BUILDS.find((b) => b.id === id);
 	const rule = () => GOVERNMENTS.find((g) => g.id === government) ?? (GOVERNMENTS[0] as (typeof GOVERNMENTS)[number]);
@@ -256,35 +223,43 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 		grow.setX(i, growth);
 		grow.needsUpdate = true;
 	};
-	const holds = (i: number) => (raft.hasBuilding(i) ? raft.residents(i) : houseHolds(i));
+	const level = (i: number) => levels.get(i) ?? 1;
+	const worth = (i: number) => LEVEL_WORTH[level(i) - 1] ?? 1;
+	const holds = (i: number) => (HOUSE_HOLDS[level(i) - 1] ?? 5) + Math.floor(hash(i, 2) * 2);
+	/** Every deck of a kind, counted by level: two level-2 parks are worth four. */
+	const weight = (id: Use) => [...uses].reduce((sum, [i, use]) => sum + (use === id ? level(i) : 0), 0);
 	const census = () => {
 		residents = 0;
 		jobs = 0;
+		// Every port, by level, keeps a tug.
+		while (tugs.length < weight("port")) addTug();
 		for (const i of raft.list()) {
 			if (raft.state(i) !== "moored") continue;
 			const use = uses.get(i) ?? "bare";
 			if (use === "house") residents += holds(i);
-			jobs += spec(use)?.jobs ?? 0;
+			jobs += (spec(use)?.jobs ?? 0) * level(i);
 		}
 	};
 	const at = (i: number) => raft.screen(i, size.width, size.height);
 
-	/** Fits pontoon `i` out as `use`: its deck, what stands on it, its crop, who lives or works there. */
-	const fit = (i: number, use: Use, instant = false, growth = 0) => {
-		structures.clear(i);
+	/** Fits pontoon `i` out as `use` at a level: its deck, what stands on it, its crop, who lives or works there. */
+	const fit = (i: number, use: Use, instant = false, growth = 0, to = 1) => {
+		models.clear(i);
 		crops.delete(i);
 		owed.delete(i);
 		grow.setX(i, -1);
 		grow.needsUpdate = true;
 		uses.set(i, use);
+		if (use === "bare" || to === 1) levels.delete(i);
+		else levels.set(i, to);
 		raft.setKind(i, use === "farm" || use === "grass" ? KIND.garden : use === "comms" ? KIND.hatch : KIND.plain);
 		structures.deck(
 			i,
 			use === "fish" ? DECK.pool : use === "mine" ? DECK.ore : use === "port" ? DECK.quay : use === "drones" ? DECK.pad : DECK.lab,
 		);
-		// A house the lab built came with its pontoon; it only shows while the deck is a house.
-		raft.showBuilding(i, use === "house");
-		if (!(raft.hasBuilding(i) && use === "house")) structures.raise(i, raft.spot(i), prismsFor(use, i), time, instant);
+		// The lab's own block never shows: every house is one of the game's.
+		raft.showBuilding(i, false);
+		if (use !== "bare") models.put(i, raft.spot(i), use, to, time, instant);
 		if (use === "farm") sow(i, growth);
 
 		if (use === "house") {
@@ -292,19 +267,21 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 		} else {
 			homes.delete(i);
 		}
-		if (spec(use)?.jobs && !instant) {
-			// The household with the fewest businesses takes this one on.
-			let best = -1;
-			let fewest = Infinity;
-			for (const house of homes.keys()) {
-				const n = [...owners.values()].filter((h) => h === house).length;
-				if (n < fewest) {
-					fewest = n;
-					best = house;
+		if (spec(use)?.jobs) {
+			// The household with the fewest businesses takes a new one on.
+			if (!instant && !(owners.has(i) && homes.has(owners.get(i) ?? -1))) {
+				let best = -1;
+				let fewest = Infinity;
+				for (const house of homes.keys()) {
+					const n = [...owners.values()].filter((h) => h === house).length;
+					if (n < fewest) {
+						fewest = n;
+						best = house;
+					}
 				}
+				if (best >= 0) owners.set(i, best);
 			}
-			if (best >= 0) owners.set(i, best);
-		} else if (!spec(use)?.jobs) {
+		} else {
 			owners.delete(i);
 		}
 	};
@@ -329,7 +306,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 			if (raft.hasBuilding(i)) setTimeout(() => audio.rise(), 380);
 		},
 		onMoored: (i) => {
-			if (towing === i) towing = -1;
+			for (const tug of tugs) if (tug.job === i) tug.job = -1;
 			const before = residents;
 			fit(i, found(i), false, 0.35);
 			census();
@@ -349,7 +326,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 	const OPENING: Use[] = ["port", "house", "farm", "bare"];
 	const savedUses = new Map(save?.uses ?? []);
 	const savedCrops = new Map(save?.crops ?? []);
-	raft.list().forEach((i, n) => fit(i, savedUses.get(i) ?? OPENING[n] ?? found(i), true, savedCrops.get(i) ?? 0.7));
+	raft.list().forEach((i, n) => fit(i, savedUses.get(i) ?? OPENING[n] ?? found(i), true, savedCrops.get(i) ?? 0.7, level(i)));
 	const quay = raft.list()[0] ?? -1;
 	census();
 	// Workplaces nobody runs yet go to the first household.
@@ -358,9 +335,9 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 
 	/** Communications lift what the town takes; so, a little, does each patch of grass. */
 	const bonus = () => {
-		const comms = count("comms");
+		const comms = weight("comms");
 		const policy = passed().reduce((m, law) => m * law.income, rule().income);
-		return policy * (1 + (comms ? 0.25 + 0.1 * (comms - 1) : 0) + Math.min(0.3, 0.02 * count("grass")));
+		return policy * (1 + (comms ? 0.25 + 0.1 * (comms - 1) : 0) + Math.min(0.3, 0.02 * weight("grass")));
 	};
 
 	const earn = (amount: number, i: number) => {
@@ -394,7 +371,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 		grow.needsUpdate = true;
 		if (byDrone) audio.ripe();
 		else audio.harvest();
-		earn(Math.round(((HARVEST * mode.wages * tax) / 100) * bonus()), i);
+		earn(Math.round(((HARVEST * worth(i) * mode.wages * tax) / 100) * bonus()), i);
 	};
 
 	const payday = () => {
@@ -403,9 +380,14 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 		const lift = (bonus() * tax) / 100;
 		let paid = false;
 		for (const [i, use] of uses) {
-			const made = (spec(use)?.pay ?? 0) * (use === "fish" ? map.fish : use === "mine" ? map.mine : 1);
-			if (!made || raft.state(i) !== "moored") continue;
-			const due = (owed.get(i) ?? 0) + made * mode.wages * staffed * lift;
+			if (raft.state(i) !== "moored") continue;
+			// A workplace makes what its staff can; a house pays in for everyone under its roof.
+			const made =
+				use === "house"
+					? holds(i) * RENT * lift
+					: (spec(use)?.pay ?? 0) * worth(i) * (use === "fish" ? map.fish : use === "mine" ? map.mine : 1) * staffed * lift;
+			if (!made) continue;
+			const due = (owed.get(i) ?? 0) + made * mode.wages;
 			const whole = Math.floor(due);
 			owed.set(i, due - whole);
 			if (whole > 0) {
@@ -427,8 +409,13 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 			[map.mood < 0 ? "Cold" : "Climate"]: map.mood,
 			Storm: weather === "Storm" ? -0.07 : 0,
 			Rules: rule().mood + passed().reduce((sum, law) => sum + law.mood, 0),
-			Green: Math.min(0.18, (0.12 * count("grass")) / houses),
-			Signal: count("comms") ? 0.04 : 0,
+			Green: Math.min(0.2, (0.1 * weight("grass")) / houses),
+			Groceries: Math.min(0.1, 0.03 * weight("drones")),
+			Services: Math.min(0.1, 0.025 * (weight("school") + weight("clinic"))),
+			// Past 250 people a town needs a hall for every 250 and a school or clinic for every 125.
+			"No town hall": weight("hall") < Math.floor(residents / 250) ? -0.18 : 0,
+			"No services": weight("school") + weight("clinic") < Math.floor(residents / 125) && residents >= 250 ? -0.15 : 0,
+			Signal: Math.min(0.08, 0.03 * weight("comms")),
 		};
 	};
 	const deserved = (house: number) => {
@@ -502,51 +489,68 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 
 	const sail = (dt: number) => {
 		const b = raft.bounds();
-		let goal = { x: b.x + b.radius + 1.6, z: b.z };
 		const lead = (i: number, by: number) => {
 			const p = raft.afloat(i);
 			const [dx, dz] = [b.x - p.x, b.z - p.z];
 			const d = Math.hypot(dx, dz) || 1;
 			return { x: p.x + (dx / d) * by, z: p.z + (dz / d) * by };
 		};
-		if (towing >= 0) {
-			// Under tow the tug runs ahead of the pontoon along its way round; after letting go it stands off.
-			const way = raft.heading(towing);
-			const p = raft.afloat(towing);
-			goal = way ? { x: p.x + way.x * 1.7, z: p.z + way.z * 1.7 } : lead(towing, -2.2);
-		} else if (hooked >= 0) goal = lead(hooked, 1.6);
-		// Round the raft, never across it.
-		if (tug.placed && !(towing >= 0 && raft.heading(towing))) goal = raft.route(tug, goal)[0] ?? goal;
-		raft.makeWay(tug.x, tug.z, 1.7, towing >= 0 ? towing : hooked);
-		if (!tug.placed) {
-			tug.placed = true;
-			tug.x = goal.x;
-			tug.z = goal.z;
-			tug.boat.moveTo(tug.x, tug.z);
-		}
-		const [dx, dz] = [goal.x - tug.x, goal.z - tug.z];
-		const d = Math.hypot(dx, dz);
-		const step = Math.min(d, TUG_SPEED * dt);
-		if (d > 1e-3) {
-			tug.x += (dx / d) * step;
-			tug.z += (dz / d) * step;
-		}
-		tug.boat.moveTo(tug.x, tug.z, dt);
-		// The line shows while a pontoon is hooked or under tow.
-		const on = towing >= 0 ? towing : hooked;
-		line.visible = on >= 0 && Math.hypot(raft.afloat(on).x - tug.x, raft.afloat(on).z - tug.z) < 3.2;
-		if (on >= 0) {
-			const p = raft.afloat(on);
-			const from = tug.boat.stern();
-			const ends = line.geometry.getAttribute("position") as THREE.BufferAttribute;
-			ends.setXYZ(0, from.x, from.y, from.z);
-			ends.setXYZ(1, p.x, FREEBOARD + 0.05, p.z);
-			ends.needsUpdate = true;
-		}
+		tugs.forEach((tug, n) => {
+			// Idle tugs lie off the raft, spaced round it.
+			const berth = 0.4 + n * 0.8;
+			let goal = { x: b.x + (b.radius + 1.6) * Math.cos(berth), z: b.z + (b.radius + 1.6) * Math.sin(berth) };
+			let direct = false;
+			const job = tug.job;
+			const state = job >= 0 ? raft.state(job) : undefined;
+			if (state === "adrift") goal = lead(job, 1.6);
+			else if (state === "towed") {
+				const p = raft.afloat(job);
+				if (raft.waiting(job)) {
+					// Come up to it, then take up the tow.
+					goal = lead(job, 1.6);
+					if (Math.hypot(p.x - tug.x, p.z - tug.z) < 2.4) raft.go(job);
+				} else {
+					const way = raft.heading(job);
+					if (way) {
+						goal = { x: p.x + way.x * 1.7, z: p.z + way.z * 1.7 };
+						direct = true;
+					}
+				}
+			} else if (state === "gliding") goal = lead(job, -2.2);
+			else if (job >= 0) tug.job = -1;
+
+			if (!tug.placed) {
+				tug.placed = true;
+				tug.x = goal.x;
+				tug.z = goal.z;
+				tug.boat.moveTo(tug.x, tug.z);
+			}
+			// Round the raft, never across it.
+			if (!direct) goal = raft.route(tug, goal)[0] ?? goal;
+			raft.makeWay(tug.x, tug.z, 1.7, job);
+			const [dx, dz] = [goal.x - tug.x, goal.z - tug.z];
+			const d = Math.hypot(dx, dz);
+			const step = Math.min(d, TUG_SPEED * dt);
+			if (d > 1e-3) {
+				tug.x += (dx / d) * step;
+				tug.z += (dz / d) * step;
+			}
+			tug.boat.moveTo(tug.x, tug.z, dt);
+			// The line shows once the tug is up with its pontoon.
+			const p = job >= 0 ? raft.afloat(job) : null;
+			tug.line.visible = p !== null && state !== "moored" && Math.hypot(p.x - tug.x, p.z - tug.z) < 3.2;
+			if (p && tug.line.visible) {
+				const from = tug.boat.stern();
+				const ends = tug.line.geometry.getAttribute("position") as THREE.BufferAttribute;
+				ends.setXYZ(0, from.x, from.y, from.z);
+				ends.setXYZ(1, p.x, FREEBOARD + 0.05, p.z);
+				ends.needsUpdate = true;
+			}
+		});
 		for (const boat of [...boats]) {
 			const age = time - boat.start;
-			boat.boat.moveTo(boat.x + boat.ux * age * 2.4, boat.z + boat.uz * age * 2.4);
-			if (age > 60) {
+			boat.boat.moveTo(boat.x + boat.ux * age * 1.6, boat.z + boat.uz * age * 1.6);
+			if (age > 90) {
 				boat.boat.remove();
 				boats.splice(boats.indexOf(boat), 1);
 			}
@@ -555,14 +559,14 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 
 	const forecast = () => {
 		const r = Math.random();
-		weather = r < map.storms ? "Storm" : r < map.storms + 0.3 ? "Windy" : "Clear";
+		weather = forced ?? (r < map.storms ? "Storm" : r < map.storms + 0.3 ? "Windy" : "Clear");
 		weatherUntil = time + (weather === "Storm" ? 25 + Math.random() * 25 : 40 + Math.random() * 50);
 		audio.setRain(weather === "Storm" ? 1 : weather === "Windy" ? 0.12 : 0);
 	};
 	const under = (look: Look): Look => {
 		const [rough, dim] = weather === "Storm" ? [2, 0.55] : weather === "Windy" ? [1.35, 0.9] : [1, 1];
 		const shade = (c: readonly [number, number, number], by: number) => [c[0] * by, c[1] * by, c[2] * by] as const;
-		calm = map.calm * rough;
+		calm = map.calm * rough * waves;
 		return {
 			calm,
 			light: {
@@ -574,6 +578,13 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 		};
 	};
 
+	const upgradeCost = (i: number) => Math.round((spec(uses.get(i) ?? "bare")?.cost ?? 0) * (level(i) === 1 ? 1.5 : 3) * mode.prices * rule().prices);
+	/** Who lives at a house, for their card. */
+	const person = (house: number, mood: Mood) => {
+		const trade = [...owners].find(([, owner]) => owner === house)?.[0];
+		return { id: house, mood, label: grumble(mood), name: nameOf(house), job: (trade !== undefined && TRADES[uses.get(trade) ?? ""]) || callingOf(house) };
+	};
+
 	/** What a tap at this pontoon would do, as the label says it. */
 	const offer = (i: number): { label: string; dim?: boolean } | null => {
 		const state = raft.state(i);
@@ -581,19 +592,25 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 		if (state !== "moored") return null;
 		const use = uses.get(i) ?? "bare";
 		if (tool === "clear") return use === "bare" || i === quay ? null : { label: `Clear ${spec(use)?.label ?? ""}` };
+		if (tool === "upgrade") {
+			const b = spec(use);
+			if (!b) return null;
+			if (level(i) >= MAX_LEVEL) return { label: `${b.label} · Top level`, dim: true };
+			return { label: mode.creative ? `Upgrade ${b.label}` : `Upgrade ${b.label} · ${upgradeCost(i)}`, dim: !mode.creative && credits < upgradeCost(i) };
+		}
 		if (use === "bare") {
-			const b = tool && spec(tool);
+			const b = tool ? spec(tool) : null;
 			if (!b) return { label: "Bare deck", dim: true };
 			return { label: mode.creative ? b.label : `${b.label} · ${price(b)}`, dim: !mode.creative && credits < price(b) };
 		}
-		if (use === "house") return { label: `House · ${holds(i)}` };
+		if (use === "house") return { label: `House ${level(i)} · ${holds(i)}` };
 		const crop = crops.get(i);
 		if (crop) {
 			if (crop.growth >= 1) return { label: "Harvest" };
 			return { label: "Water", dim: time - crop.watered < WATER_EVERY };
 		}
 		const b = spec(use);
-		return b ? { label: b.jobs ? `${b.label} · ${b.jobs} jobs` : b.label } : null;
+		return b ? { label: b.jobs ? `${b.label} ${level(i)} · ${b.jobs * level(i)} jobs` : `${b.label} ${level(i)}` } : null;
 	};
 
 	const persist = () => {
@@ -615,6 +632,8 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 			crops: [...crops].map(([i, crop]) => [i, Math.round(crop.growth * 100) / 100]),
 			homes: [...homes].map(([i, home]) => [i, Math.round(home.mood * 100) / 100, Math.round(home.sad)]),
 			owners: [...owners],
+			levels: [...levels],
+			tugs: tugs.length,
 		};
 		try {
 			localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -631,6 +650,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 			size = { width, height };
 			raft.tick(now, 0);
 			structures.tick(now);
+			models.tick(now);
 			sail(dt);
 
 			cycle += dt / DAY_SECONDS;
@@ -672,7 +692,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 					dirty = true;
 				}
 				// Each drone pad brings in one ripe farm at a time.
-				const pads = count("drones");
+				const pads = weight("drones");
 				if (pads && now - lastDrone >= DRONE_EVERY / pads) {
 					lastDrone = now;
 					for (const [i, crop] of crops) {
@@ -697,6 +717,8 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 				weather,
 				mood: moodOf(moods.length ? moods.reduce((sum, m) => sum + m, 0) / moods.length : 0.7),
 				sad: moods.filter((m) => moodOf(m) === "sad").length,
+				tugs: tugs.length,
+				tugsFree: tugs.filter((tug) => tug.job < 0).length,
 			});
 			ui.prices(costs(), mode.creative ? null : credits);
 			if (dirty && now - lastSave > 3) {
@@ -707,7 +729,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 			return { view: follow.update(raft.bounds(), dt), look };
 		},
 		/** Picks what the next tap on a bare deck builds; "clear" strips a deck; null puts the tools away. */
-		setTool(next: BuildId | "clear" | null) {
+		setTool(next: BuildId | "clear" | "upgrade" | null) {
 			tool = next;
 		},
 		tap(x: number, y: number) {
@@ -721,24 +743,30 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 					const i = hooked;
 					hooked = -1;
 					mark();
-					if (raft.moorAt(i, slot.q, slot.r)) {
-						towing = i;
-						audio.tow();
-					}
+					if (raft.moorAt(i, slot.q, slot.r)) audio.tow();
 					return;
 				}
 			}
 			const i = raft.pick(x, y, size.width, size.height);
 			if (i < 0 || raft.state(i) === "adrift") {
-				const next = i >= 0 && i !== hooked && towing < 0 ? i : -1;
-				if (next !== hooked) {
-					hooked = next;
-					mark();
-					if (hooked >= 0) {
+				// Let go of whatever was on the line, then send the nearest idle tug for the new one.
+				for (const tug of tugs) if (tug.job === hooked && hooked >= 0) tug.job = -1;
+				const wanted = i >= 0 && i !== hooked ? i : -1;
+				hooked = -1;
+				if (wanted >= 0) {
+					const p = raft.afloat(wanted);
+					const idle = tugs.filter((tug) => tug.job < 0).sort((a, c) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(c.x - p.x, c.z - p.z))[0];
+					if (idle) {
+						idle.job = wanted;
+						hooked = wanted;
 						audio.horn();
 						ui.did("hook");
+					} else {
+						audio.deny();
+						ui.say("Tugs busy", x, y);
 					}
 				}
+				mark();
 				return;
 			}
 			if (raft.state(i) !== "moored") return;
@@ -750,20 +778,36 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 				audio.castOff();
 				return;
 			}
+			if (tool === "upgrade") {
+				if (use === "bare" || level(i) >= MAX_LEVEL) return audio.deny();
+				if (!spend(upgradeCost(i), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
+				const before = residents;
+				fit(i, use, false, crops.get(i)?.growth ?? 0, level(i) + 1);
+				census();
+				audio.rise();
+				if (residents > before) {
+					const p = at(i);
+					ui.float(`+${residents - before}`, p.x, p.y - 30, "good");
+					ui.bump("residents");
+				}
+				ui.talk({ ...SUPPLIER_CARD, mood: "happy", label: "" });
+				settle();
+				return;
+			}
 			if (use === "bare") {
 				const b = tool && spec(tool);
 				if (!b) return audio.deny();
-				if (!spend(price(b), x, y)) return ui.talk({ id: SUPPLIER, mood: "sad", label: "Supplier" });
+				if (!spend(price(b), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
 				fit(i, b.id);
 				census();
 				audio.plant();
 				if (b.id !== "grass" && b.id !== "farm" && b.id !== "fish") setTimeout(() => audio.rise(), 200);
 				if (b.id === "house") {
 					const p = at(i);
-					ui.float(`+${houseHolds(i)}`, p.x, p.y - 30, "good");
+					ui.float(`+${holds(i)}`, p.x, p.y - 30, "good");
 					ui.bump("residents");
 				}
-				ui.talk({ id: SUPPLIER, mood: "happy", label: "Supplier" });
+				ui.talk({ ...SUPPLIER_CARD, mood: "happy", label: "" });
 				ui.did("build");
 				settle();
 				return;
@@ -771,7 +815,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 			if (use === "house") {
 				const mood = moodOf(homes.get(i)?.mood ?? 0.7);
 				audio.babble(mood);
-				ui.talk({ id: i, mood, label: grumble(mood) });
+				ui.talk(person(i, mood));
 				ui.did("talk");
 				return;
 			}
@@ -789,7 +833,7 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 			if (owner !== undefined && homes.has(owner)) {
 				const mood = moodOf(homes.get(owner)?.mood ?? 0.7);
 				audio.babble(mood);
-				ui.talk({ id: owner, mood, label: grumble(mood) });
+				ui.talk(person(owner, mood));
 			} else audio.ui();
 		},
 		hover(x: number, y: number) {
@@ -805,6 +849,17 @@ export const createGame = ({ scene, compact, map, mode, audio, ui, save }: Start
 		},
 		/** The town's settings, for the town hall. */
 		town: () => ({ tax, government, laws: [...laws] }),
+		/** The supplier's card. */
+		supplier: (mood: Mood) => ({ ...SUPPLIER_CARD, mood, label: "" }),
+		/** The player's hand on the sea. */
+		sea: () => ({ waves, weather: forced }),
+		setWaves(value: number) {
+			waves = Math.min(3, Math.max(0, value));
+		},
+		setWeather(kind: Weather | null) {
+			forced = kind;
+			weatherUntil = 0;
+		},
 		setTax(value: number) {
 			tax = Math.min(TAX_MAX, Math.max(0, value));
 			dirty = true;

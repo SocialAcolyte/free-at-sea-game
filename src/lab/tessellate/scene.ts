@@ -385,17 +385,27 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 			sunCamera.matrixWorldInverse,
 		);
 		sky.visible = sea.visible = false;
-		const shown = extras.map((extra) => extra.visible);
-		for (const extra of extras) extra.visible = false;
-		scene.overrideMaterial = depth;
+		// Game: its own meshes cast shadows too, through a depth twin of their material; anything without one sits out.
+		const lit = extras.map((extra) => [extra.visible, (extra as THREE.Mesh).material] as const);
+		for (const extra of extras) {
+			const twin = ((extra as THREE.Mesh).material as THREE.Material | undefined)?.userData.depth as THREE.Material | undefined;
+			if (twin && extra.visible) (extra as THREE.Mesh).material = twin;
+			else extra.visible = false;
+		}
+		sky.visible = sea.visible = false;
+		const cityLit = city.material;
+		city.material = depth;
 		renderer.setRenderTarget(shadowTarget);
 		renderer.clear();
 		renderer.render(scene, sunCamera);
 		renderer.setRenderTarget(null);
-		scene.overrideMaterial = null;
+		city.material = cityLit;
 		sky.visible = sea.visible = true;
 		extras.forEach((extra, n) => {
-			extra.visible = shown[n] ?? true;
+			const was = lit[n];
+			if (!was) return;
+			extra.visible = was[0];
+			if (was[1]) (extra as THREE.Mesh).material = was[1];
 		});
 
 		renderer.render(scene, camera);
@@ -415,9 +425,20 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		plan,
 		cells: hexes,
 		spare: { start: plan.count, count: spare },
+		/** A material lit by the lab's sun and sky, with the depth twin that lets what wears it cast shadows. */
+		shader(vertex: string, fragment: string) {
+			const made = material(vertex, fragment, { side: THREE.DoubleSide });
+			made.userData.depth = new THREE.ShaderMaterial({
+				uniforms,
+				vertexShader: `${common}\n${vertex}`,
+				fragmentShader: "void main(){gl_FragColor=vec4(1.);}",
+				side: THREE.DoubleSide,
+			});
+			return made;
+		},
 		/** A mesh of the game's own, lit by the lab's sun and sky. */
 		extra(geometry: THREE.BufferGeometry, vertex: string, fragment: string) {
-			const mesh = new THREE.Mesh(geometry, material(vertex, fragment, { side: THREE.DoubleSide }));
+			const mesh = new THREE.Mesh(geometry, this.shader(vertex, fragment));
 			mesh.frustumCulled = false;
 			extras.push(mesh);
 			scene.add(mesh);

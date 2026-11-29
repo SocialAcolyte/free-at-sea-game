@@ -1,0 +1,80 @@
+/** Building blocks for the game's own models: painted primitives, and the shaders that light them like the lab's hexes. */
+import * as THREE from "three";
+
+export type Rgb = readonly [number, number, number];
+
+/**
+ * Shared fragment shader. Vertex tint is the paint; two tints are signals rather than colours:
+ * red above 1.2 is a lamp, blue above 1.2 is a window pane (dark glass by day, lit after dark).
+ */
+export const FRAGMENT = `
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	vec3 N = normalize(vNormal);
+	float lit = sunlit(vWorld, N);
+	float sun = max(dot(N, uSunDir), 0.) * lit;
+	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5);
+	float lamp = step(1.2, vTint.r);
+	float pane = step(1.2, vTint.b) * (1. - lamp);
+	vec3 paint = mix(min(vTint, 1.), vec3(.1, .16, .22), pane);
+	vec3 col = paint * (uSunCol * sun * .66 + ambient * .7);
+	col += lamp * vec3(1., .72, .36) * (.25 + 1.6 * uNight);
+	// Most windows light up at night, not all.
+	float home = step(.3, hash21(floor(vWorld.xz * 7.) + floor(vWorld.y * 6.)));
+	col += pane * home * vec3(1., .66, .34) * uNight * 1.5;
+	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);
+}`;
+
+/** Rides the swell under its own middle. `CHOP` and `LEAN` set how lively: a loose boat, or something on a moored deck. */
+export const vertex = (chop: number, lean: number) => `
+attribute vec3 aTint;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	vec4 w = modelMatrix * vec4(position, 1.);
+	vec3 mid = modelMatrix[3].xyz;
+	vec3 s = swell(mid.xz, ${chop.toFixed(1)});
+	vec2 slope = s.yz * ${lean.toFixed(2)};
+	w.y += s.x + dot(slope, w.xz - mid.xz);
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(modelMatrix) * normal + vec3(-slope.x, 0., -slope.y));
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+export const painted = (geometry: THREE.BufferGeometry, [r, g, b]: Rgb) => {
+	const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+	const count = flat.getAttribute("position").count;
+	const tint = new Float32Array(count * 3);
+	for (let i = 0; i < count; i++) tint.set([r, g, b], i * 3);
+	flat.setAttribute("aTint", new THREE.BufferAttribute(tint, 3));
+	flat.deleteAttribute("uv");
+	return flat;
+};
+
+/** Centred on x, z; `y` is its middle. */
+export const box = (w: number, h: number, d: number, x: number, y: number, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+export const post = (r: number, h: number, x: number, y: number, z = 0, sides = 10) =>
+	new THREE.CylinderGeometry(r, r, h, sides).translate(x, y, z);
+/** A cylinder that narrows: `sides` 4 makes a pylon. */
+export const taper = (top: number, bottom: number, h: number, x: number, y: number, z = 0, sides = 10) =>
+	new THREE.CylinderGeometry(top, bottom, h, sides).translate(x, y, z);
+export const cone = (r: number, h: number, x: number, y: number, z = 0, sides = 10) => new THREE.ConeGeometry(r, h, sides).translate(x, y, z);
+export const ball = (r: number, x: number, y: number, z = 0) => new THREE.SphereGeometry(r, 10, 8).translate(x, y, z);
+/** A pitched roof: `w` across the gable, ridge running along z for `d`, sitting on height `y`. */
+export const gable = (w: number, h: number, d: number, x: number, y: number, z = 0) => {
+	const shape = new THREE.Shape();
+	shape.moveTo(-w / 2, 0);
+	shape.lineTo(w / 2, 0);
+	shape.lineTo(0, h);
+	shape.closePath();
+	return new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false }).translate(x, y, z - d / 2);
+};
+
+export const WINDOW: Rgb = [0.12, 0.2, 1.5];
+export const LAMP: Rgb = [1.6, 1.3, 0.6];

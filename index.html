@@ -29,24 +29,28 @@
 			<span>Jobs <b data-jobs></b></span>
 			<span>Mood <span class="mini" data-mood></span><b data-sad></b></span>
 			<span>Platforms <b data-platforms></b></span>
+			<span>Tugs <b data-tugs></b></span>
 			<span>Day <b data-day></b> <i data-phase></i></span>
 		</p>
 		<nav class="corner">
 			<button type="button" data-hall-open aria-expanded="false">Town Hall</button>
+			<button type="button" data-sea-open aria-expanded="false">Sea</button>
 			<button type="button" data-tour-open>Tour</button>
 			<button type="button" data-sound aria-pressed="true">Sound</button>
 			<button type="button" data-quit>Menu</button>
 		</nav>
 
 		<section class="hall" data-hall aria-label="Town Hall" hidden></section>
+		<section class="hall" data-sea aria-label="Sea" hidden></section>
 
 		<p class="tour" data-tour hidden><span data-tour-text></span> <button type="button" data-tour-skip>Skip</button></p>
 
 		<aside class="talk" data-talk aria-live="polite">
 			<span class="who" data-talk-face></span>
 			<span class="said">
+				<strong data-talk-name></strong>
+				<span class="job"><span data-talk-job></span><em data-talk-label></em></span>
 				<span data-talk-words></span>
-				<em data-talk-label></em>
 			</span>
 		</aside>
 		<button type="button" class="supplier" data-supplier aria-expanded="false"><span class="mini" data-supplier-face></span>Supplier</button>

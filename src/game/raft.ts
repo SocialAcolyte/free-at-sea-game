@@ -30,7 +30,9 @@ const GLIDE = 2.8;
 const TRAVEL = 0.7;
 const NEVER = 2;
 /** How fast the tug tows, and how wide it swings round the raft, in metres. */
-const TOW_SPEED = 7.5;
+/** `?fast=10` hurries the boats, for testing. */
+export const HURRY = Number(new URLSearchParams(location.search).get("fast")) || 1;
+const TOW_SPEED = 2.2 * HURRY;
 const BERTH = 1.3;
 const CLEARANCE = 2.6;
 /** Share of the lab's loose pontoons kept on the water. */
@@ -116,7 +118,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	const glides = new Map<number, { start: number; length: number; docked: boolean; from: Vec; to: Vec }>();
 	const leaving = new Map<number, number>();
 	/** Pontoons on the tug's line: the way round to their berth, and where they are along it. */
-	const tows = new Map<number, { path: Vec[]; at: Vec; heading: Vec; to: Vec; last: number }>();
+	const tows = new Map<number, { path: Vec[]; at: Vec; heading: Vec; to: Vec; last: number; held: boolean }>();
 	/** Pontoon → its shove: where its drift centre started and ends, and when. */
 	const shoves = new Map<number, { from: Vec; to: Vec; start: number }>();
 	const taken = new Set<string>();
@@ -395,8 +397,9 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 				if (u >= 1) shoves.delete(i);
 			}
 			for (const [i, tow] of tows) {
-				let left = TOW_SPEED * Math.min(now - tow.last, 0.1);
+				let left = tow.held ? 0 : TOW_SPEED * Math.min(now - tow.last, 0.1);
 				tow.last = now;
+				if (tow.held) continue;
 				while (left > 0 && tow.path.length) {
 					const next = tow.path[0] as Vec;
 					const [dx, dz] = [next.x - tow.at.x, next.z - tow.at.z];
@@ -432,7 +435,6 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 				if (b !== undefined) timing.setX(b, done ? -1 : progress - rise);
 				if (e >= TRAVEL && !glide.docked) {
 					glide.docked = true;
-					showBuilding(i, true);
 					options.onDock?.(i);
 				}
 				if (done) {
@@ -502,7 +504,13 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			return { x: glide.from.x + (glide.to.x - glide.from.x) * lock, z: glide.from.z + (glide.to.z - glide.from.z) * lock };
 		},
 		/** Which way a pontoon under tow is heading, as a unit vector; null if it isn't. */
-		heading: (i: number) => tows.get(i)?.heading ?? null,
+		heading: (i: number) => (tows.get(i)?.held ? null : (tows.get(i)?.heading ?? null)),
+		/** Whether a pontoon with a berth is still waiting for its tug; and the tug taking up the tow. */
+		waiting: (i: number) => tows.get(i)?.held ?? false,
+		go(i: number) {
+			const tow = tows.get(i);
+			if (tow) tow.held = false;
+		},
 		route,
 		/** Loose pontoons within `room` of a point drift aside. */
 		makeWay: (x: number, z: number, room: number, except = -1) => makeWay(x, z, room, time, except),
@@ -523,7 +531,8 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			order.push(i);
 			shoves.delete(i);
 			state.set(i, "towed");
-			tows.set(i, { path, at, heading: { x: 0, z: 0 }, to, last: time });
+			// It waits where it is until a tug has its line on it.
+			tows.set(i, { path, at, heading: { x: 0, z: 0 }, to, last: time, held: true });
 			shoveFrom(to, time);
 			return true;
 		},

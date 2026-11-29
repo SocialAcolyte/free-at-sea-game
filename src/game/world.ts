@@ -102,7 +102,7 @@ export const MODES: readonly ModeSpec[] = [
 	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true },
 ];
 
-export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones";
+export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic";
 
 export interface BuildSpec {
 	id: BuildId;
@@ -121,9 +121,12 @@ export const BUILDS: readonly BuildSpec[] = [
 	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 10 },
 	{ id: "farm", label: "Farm", cost: 15, jobs: 1, pay: 0 },
 	{ id: "mine", label: "Mining", cost: 80, jobs: 4, pay: 35 },
-	{ id: "port", label: "Port", cost: 60, jobs: 3, pay: 15 },
+	{ id: "port", label: "Port", cost: 320, jobs: 3, pay: 15 },
 	{ id: "comms", label: "Communications", cost: 50, jobs: 1, pay: 0 },
 	{ id: "drones", label: "Drones", cost: 70, jobs: 2, pay: 0 },
+	{ id: "school", label: "School", cost: 120, jobs: 3, pay: 0 },
+	{ id: "clinic", label: "Clinic", cost: 140, jobs: 3, pay: 0 },
+	{ id: "hall", label: "Town Hall", cost: 250, jobs: 4, pay: 0 },
 ];
 
 /** Seconds between paydays. */
@@ -232,3 +235,10 @@ export const TAX_STEP = 5;
 export const TAX_MAX = 60;
 
 export type Weather = "Clear" | "Windy" | "Storm";
+
+/** What each level of a build is worth against the first, and how many a house of each level holds. */
+export const LEVEL_WORTH = [1, 1.8, 3] as const;
+export const HOUSE_HOLDS = [5, 9, 16] as const;
+export const MAX_LEVEL = 3;
+/** What each resident's household pays in before tax, each shift. */
+export const RENT = 0.6;
