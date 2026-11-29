@@ -14,7 +14,7 @@
 		<main class="menu" data-menu>
 			<h1 class="title">Free at Sea</h1>
 			<div class="choices">
-				<div class="row" role="radiogroup" aria-label="Map" data-maps></div>
+				<div class="row" role="radiogroup" aria-label="Climate" data-maps></div>
 				<div class="row" role="radiogroup" aria-label="Mode" data-modes></div>
 				<div class="row go">
 					<button type="button" class="start" data-start>Start</button>
@@ -27,17 +27,39 @@
 			<span data-hud-credits>Credits <b data-credits></b></span>
 			<span data-hud-residents>Residents <b data-residents></b></span>
 			<span>Jobs <b data-jobs></b></span>
+			<span>Mood <span class="mini" data-mood></span><b data-sad></b></span>
 			<span>Platforms <b data-platforms></b></span>
 			<span>Day <b data-day></b> <i data-phase></i></span>
 		</p>
-		<nav class="build" data-build aria-label="Build"></nav>
 		<nav class="corner">
+			<button type="button" data-hall-open aria-expanded="false">Town Hall</button>
+			<button type="button" data-tour-open>Tour</button>
 			<button type="button" data-sound aria-pressed="true">Sound</button>
 			<button type="button" data-quit>Menu</button>
 		</nav>
+
+		<section class="hall" data-hall aria-label="Town Hall" hidden></section>
+
+		<p class="tour" data-tour hidden><span data-tour-text></span> <button type="button" data-tour-skip>Skip</button></p>
+
+		<aside class="talk" data-talk aria-live="polite">
+			<span class="who" data-talk-face></span>
+			<span class="said">
+				<span data-talk-words></span>
+				<em data-talk-label></em>
+			</span>
+		</aside>
+		<button type="button" class="supplier" data-supplier aria-expanded="false"><span class="mini" data-supplier-face></span>Supplier</button>
+		<nav class="build" data-build aria-label="Build"></nav>
+
 		<p class="tip" data-tip aria-hidden="true"></p>
 		<div class="floats" data-floats aria-hidden="true"></div>
 		<p class="banner" data-banner role="status"></p>
+		<section class="over" data-over hidden>
+			<h2>Deserted</h2>
+			<p data-over-day></p>
+			<button type="button" data-over-again>Start over</button>
+		</section>
 
 		<script type="module" src="/src/main.ts"></script>
 	</body>

@@ -44,6 +44,7 @@ export const createAudio = () => {
 	let echo: GainNode | null = null;
 	let sea: GainNode | null = null;
 	let seaFilter: BiquadFilterNode | null = null;
+	let rain: GainNode | null = null;
 	let noise: AudioBuffer | null = null;
 	let analyser: AnalyserNode | null = null;
 	let muted = false;
@@ -221,6 +222,17 @@ export const createAudio = () => {
 		source.start();
 		lfo.start();
 
+		const drops = context.createBufferSource();
+		drops.buffer = noise;
+		drops.loop = true;
+		const hiss = context.createBiquadFilter();
+		hiss.type = "highpass";
+		hiss.frequency.value = 3200;
+		rain = context.createGain();
+		rain.gain.value = 0;
+		drops.connect(hiss).connect(rain).connect(master);
+		drops.start();
+
 		nextStep = context.currentTime + 0.3;
 		timer = window.setInterval(schedule, 90);
 		schedule();
@@ -254,6 +266,10 @@ export const createAudio = () => {
 		setNight(value: number) {
 			night = value;
 			if (ctx && music) music.gain.setTargetAtTime(0.85 - 0.25 * value, ctx.currentTime, 1);
+		},
+		/** Rain on the water, 0 to 1. */
+		setRain(amount: number) {
+			if (ctx && rain) rain.gain.setTargetAtTime(0.05 * amount, ctx.currentTime, 1.5);
 		},
 		/** Louder, brighter water on a rougher map. */
 		setSea(calm: number) {
@@ -320,6 +336,26 @@ export const createAudio = () => {
 				note(d, t, 320, { gain: 0.14, decay: 0.07, slide: 760 });
 				kalimba(d, t + 0.05, hz(SCALE[5 + combo] ?? 0), 0.1);
 				kalimba(d, t + 0.13, hz(SCALE[Math.min(7 + combo, SCALE.length - 1)] ?? 4), 0.1);
+			}),
+		/** Somebody talking: a run of blips, brighter when they're happy, low and slow when they're not. */
+		babble: (mood: "happy" | "fine" | "sad") =>
+			play((d, t) => {
+				const [base, gap, range] = mood === "happy" ? [7, 0.075, 9] : mood === "sad" ? [-9, 0.13, 4] : [0, 0.095, 6];
+				let at = t;
+				for (let n = 0; n < 9; n++) {
+					note(d, at, hz(base + Math.round(Math.random() * range)), { type: "triangle", gain: 0.07, decay: 0.07 });
+					at += gap * (n % 3 === 2 ? 1.9 : 1);
+				}
+			}),
+		/** The tug's horn. */
+		horn: () =>
+			play((d, t) => {
+				note(d, t, 196, { type: "sawtooth", gain: 0.05, attack: 0.04, decay: 0.35 });
+				note(d, t, 247, { type: "sawtooth", gain: 0.04, attack: 0.04, decay: 0.35 });
+			}),
+		lose: () =>
+			play((d, t) => {
+				[7, 4, 0, -5, -12].forEach((s2, i) => note(d, t + i * 0.28, hz(s2 - 12), { type: "triangle", gain: 0.11, decay: 0.6 }));
 			}),
 		/** Payday. */
 		coin: () =>

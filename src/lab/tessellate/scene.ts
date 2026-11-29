@@ -85,8 +85,8 @@ const SUN_AZIMUTH = 3.55;
 const SPREAD = 1.9;
 const SUN_DISTANCE = 500;
 const FOV = 40;
-/** Game: spare prism instances. */
-const SPARE = 1200;
+/** Game: spare prism instances, enough to build on every pontoon the lab makes. */
+const SPARE = 9000;
 const TIERS = { top: 0, bevel: 1, base: 2 } as const;
 const PARTS = { deck: 0, chamfer: 1, wall: 2 } as const;
 /** Deck inset: the chamfer runs from here out to the full radius. */
@@ -229,10 +229,11 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	let ratio = Math.min(devicePixelRatio, maxRatio);
 	renderer.setPixelRatio(ratio);
 
+	const spare = compact ? SPARE / 2 : SPARE;
 	const lab = buildPlan(compact ? 25 : 37);
 	// Game: hidden spare prisms after the lab's cells, for whatever the player builds on a deck.
 	const grown = (data: Float32Array, size: number) => {
-		const out = new Float32Array(data.length + SPARE * size);
+		const out = new Float32Array(data.length + spare * size);
 		out.set(data);
 		return out;
 	};
@@ -290,7 +291,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	);
 
 	const hexes = hexPrism();
-	hexes.instanceCount = plan.count + SPARE;
+	hexes.instanceCount = plan.count + spare;
 	const instanced = (name: string, data: Float32Array, size: number) =>
 		hexes.setAttribute(name, new THREE.InstancedBufferAttribute(data, size));
 	instanced("aHome", plan.home, 2);
@@ -300,9 +301,9 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	instanced("aKind", plan.kind, 1);
 	instanced("aRand", plan.rand, 4);
 	// Game: crop growth per deck; below zero is the lab's plain garden bed.
-	instanced("aGrow", new Float32Array(plan.count + SPARE).fill(-1), 1);
+	instanced("aGrow", new Float32Array(plan.count + spare).fill(-1), 1);
 	// Game: which of the game's own deck patterns or prism finishes a cell wears; 0 is the lab's.
-	instanced("aStyle", new Float32Array(plan.count + SPARE), 1);
+	instanced("aStyle", new Float32Array(plan.count + spare), 1);
 	const city = new THREE.Mesh(hexes, material(hexVert, hexFrag, { side: THREE.DoubleSide }));
 	const depth = new THREE.ShaderMaterial({
 		uniforms,
@@ -315,6 +316,9 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		mesh.frustumCulled = false;
 		scene.add(mesh);
 	}
+
+	/** Game: meshes of its own, drawn with the lab's light but kept out of the hexes' shadow pass. */
+	const extras: THREE.Object3D[] = [];
 
 	const target = new THREE.Vector3();
 	const up = new THREE.Vector3();
@@ -381,6 +385,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 			sunCamera.matrixWorldInverse,
 		);
 		sky.visible = sea.visible = false;
+		for (const extra of extras) extra.visible = false;
 		scene.overrideMaterial = depth;
 		renderer.setRenderTarget(shadowTarget);
 		renderer.clear();
@@ -388,6 +393,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		renderer.setRenderTarget(null);
 		scene.overrideMaterial = null;
 		sky.visible = sea.visible = true;
+		for (const extra of extras) extra.visible = true;
 
 		renderer.render(scene, camera);
 	};
@@ -405,7 +411,26 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		camera,
 		plan,
 		cells: hexes,
-		spare: { start: plan.count, count: SPARE },
+		spare: { start: plan.count, count: spare },
+		/** A mesh of the game's own, lit by the lab's sun and sky. */
+		extra(geometry: THREE.BufferGeometry, vertex: string, fragment: string) {
+			const mesh = new THREE.Mesh(geometry, material(vertex, fragment, { side: THREE.DoubleSide }));
+			mesh.frustumCulled = false;
+			extras.push(mesh);
+			scene.add(mesh);
+			return mesh;
+		},
+		/** Any other object of the game's: a line, say. */
+		adopt<T extends THREE.Object3D>(object: T) {
+			object.frustumCulled = false;
+			extras.push(object);
+			scene.add(object);
+			return object;
+		},
+		drop(object: THREE.Object3D) {
+			scene.remove(object);
+			extras.splice(extras.indexOf(object), 1);
+		},
 		frame,
 		resize,
 		total: plan.locks.length,

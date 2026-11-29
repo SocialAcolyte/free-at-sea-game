@@ -34,7 +34,7 @@ void main() {
 	vec2 adrift = (aRand.xy - .5) * .9 + .32 * vec2(sin(uTime * .21 + aRand.x * 40.), cos(uTime * .17 + aRand.y * 40.));
 	c += adrift * (1. - lock);
 	// Game: a drone circles its pad.
-	float drone = step(5.5, aStyle) * building;
+	float drone = step(5.5, aStyle) * step(aStyle, 6.5) * building;
 	float da = uTime * (.9 + .5 * aRand.x) + aRand.y * 6.2831853;
 	c += drone * (.5 + .45 * aRand.z) * vec2(cos(da), sin(da));
 	float yaw = ((aRand.z - .5) * 1.1 + .14 * sin(uTime * .12 + aRand.w * 30.)) * (1. - lock);

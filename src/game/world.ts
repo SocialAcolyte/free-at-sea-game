@@ -17,12 +17,18 @@ export interface MapSpec {
 	gardens: number;
 	/** Where in the day a new game opens (0 dawn → 1 next dawn). */
 	opens: number;
+	/** Climate: what the water yields, how fast crops come up, how hard it is to live here, how often it storms. */
+	fish: number;
+	mine: number;
+	crops: number;
+	mood: number;
+	storms: number;
 }
 
 export const MAPS: readonly MapSpec[] = [
 	{
 		id: "lagoon",
-		label: "Lagoon",
+		label: "Tropics",
 		calm: 0.4,
 		zenith: [0.9, 1.08, 1.05],
 		horizon: [1.02, 1.06, 1],
@@ -30,6 +36,11 @@ export const MAPS: readonly MapSpec[] = [
 		deep: [0.7, 1.9, 1.5],
 		gardens: 0.14,
 		opens: 0.04,
+		fish: 0.8,
+		mine: 0.8,
+		crops: 1.4,
+		mood: 0.06,
+		storms: 0.15,
 	},
 	{
 		id: "high-seas",
@@ -41,17 +52,27 @@ export const MAPS: readonly MapSpec[] = [
 		deep: [1, 1, 1],
 		gardens: 0.05,
 		opens: 0,
+		fish: 1,
+		mine: 1,
+		crops: 1,
+		mood: 0,
+		storms: 0.25,
 	},
 	{
 		id: "north-swell",
-		label: "North Swell",
+		label: "Arctic",
 		calm: 1.55,
 		zenith: [0.62, 0.7, 0.74],
 		horizon: [0.8, 0.84, 0.86],
 		sun: [0.78, 0.84, 0.95],
 		deep: [0.75, 0.95, 0.8],
 		gardens: 0,
-		opens: 0.5,
+		opens: 0.3,
+		fish: 1.6,
+		mine: 1.7,
+		crops: 0.6,
+		mood: -0.14,
+		storms: 0.45,
 	},
 ];
 
@@ -68,14 +89,17 @@ export interface ModeSpec {
 	grow: number;
 	/** Residents to settle; 0 for none. */
 	goal: number;
+	/** Added to everyone's mood, and how many seconds a household stays unhappy before it leaves. */
+	mood: number;
+	patience: number;
 	creative: boolean;
 }
 
 export const MODES: readonly ModeSpec[] = [
-	{ id: "easy", label: "Easy", credits: 80, prices: 0.7, wages: 1.3, grow: 20, goal: 40, creative: false },
-	{ id: "medium", label: "Medium", credits: 50, prices: 1, wages: 1, grow: 28, goal: 70, creative: false },
-	{ id: "hard", label: "Hard", credits: 30, prices: 1.4, wages: 0.8, grow: 38, goal: 100, creative: false },
-	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, creative: true },
+	{ id: "easy", label: "Easy", credits: 80, prices: 0.7, wages: 1.3, grow: 20, goal: 40, mood: 0.1, patience: 120, creative: false },
+	{ id: "medium", label: "Medium", credits: 50, prices: 1, wages: 1, grow: 28, goal: 70, mood: 0, patience: 80, creative: false },
+	{ id: "hard", label: "Hard", credits: 30, prices: 1.4, wages: 0.8, grow: 38, goal: 100, mood: -0.08, patience: 55, creative: false },
+	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true },
 ];
 
 export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones";
@@ -86,7 +110,7 @@ export interface BuildSpec {
 	cost: number;
 	/** Residents it needs to run. */
 	jobs: number;
-	/** Credits a fully staffed one earns each shift. */
+	/** What a fully staffed one makes each shift; the town takes its tax from this. */
 	pay: number;
 }
 
@@ -94,18 +118,18 @@ export interface BuildSpec {
 export const BUILDS: readonly BuildSpec[] = [
 	{ id: "grass", label: "Grass", cost: 5, jobs: 0, pay: 0 },
 	{ id: "house", label: "House", cost: 20, jobs: 0, pay: 0 },
-	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 2 },
+	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 10 },
 	{ id: "farm", label: "Farm", cost: 15, jobs: 1, pay: 0 },
-	{ id: "mine", label: "Mining", cost: 80, jobs: 4, pay: 7 },
-	{ id: "port", label: "Port", cost: 60, jobs: 3, pay: 3 },
+	{ id: "mine", label: "Mining", cost: 80, jobs: 4, pay: 35 },
+	{ id: "port", label: "Port", cost: 60, jobs: 3, pay: 15 },
 	{ id: "comms", label: "Communications", cost: 50, jobs: 1, pay: 0 },
 	{ id: "drones", label: "Drones", cost: 70, jobs: 2, pay: 0 },
 ];
 
 /** Seconds between paydays. */
 export const SHIFT = 5;
-/** Credits for a harvested farm, and to tow a pontoon in without a port. */
-export const HARVEST = 6;
+/** What a harvested farm is worth before tax, and what the tug charges for a tow. */
+export const HARVEST = 30;
 export const TOW = 5;
 
 /** Real seconds in one day. */
@@ -161,3 +185,50 @@ export const phaseAt = (cycle: number) => {
 	if (c < 0.92) return "Night";
 	return "Dawn";
 };
+
+export interface Policy {
+	id: string;
+	label: string;
+	/** Multiplies what the town takes in. */
+	income: number;
+	/** Added to everyone's mood. */
+	mood: number;
+	/** Multiplies build prices. */
+	prices: number;
+	/** Credits it costs each shift. */
+	upkeep: number;
+}
+
+/** How the town is run: one at a time. */
+export const GOVERNMENTS: readonly Policy[] = [
+	{ id: "meeting", label: "Town Meeting", income: 1, mood: 0.06, prices: 1.1, upkeep: 0 },
+	{ id: "coop", label: "Co-op", income: 0.8, mood: 0.15, prices: 1, upkeep: 0 },
+	{ id: "company", label: "Company Town", income: 1.3, mood: -0.15, prices: 1, upkeep: 0 },
+	{ id: "freeport", label: "Free Port", income: 0.9, mood: 0, prices: 0.8, upkeep: 0 },
+];
+
+/** Laws: any number at once. */
+export const LAWS: readonly Policy[] = [
+	{ id: "rest", label: "Day of Rest", income: 0.85, mood: 0.1, prices: 1, upkeep: 0 },
+	{ id: "clinic", label: "Free Clinic", income: 1, mood: 0.12, prices: 1, upkeep: 2 },
+	{ id: "school", label: "Free School", income: 1.05, mood: 0.06, prices: 1, upkeep: 3 },
+	{ id: "curfew", label: "Curfew", income: 1.1, mood: -0.1, prices: 1, upkeep: 0 },
+];
+
+/** What a policy does, as a short label. */
+export const effects = (p: Policy) => {
+	const pct = (v: number) => `${v > 1 ? "+" : "−"}${Math.round(Math.abs(v - 1) * 100)}%`;
+	return [
+		p.income !== 1 && `Income ${pct(p.income)}`,
+		p.mood !== 0 && `Mood ${p.mood > 0 ? "+" : "−"}${Math.round(Math.abs(p.mood) * 100)}`,
+		p.prices !== 1 && `Prices ${pct(p.prices)}`,
+		p.upkeep > 0 && `Costs ${p.upkeep}`,
+	]
+		.filter(Boolean)
+		.join(" · ");
+};
+
+export const TAX_STEP = 5;
+export const TAX_MAX = 60;
+
+export type Weather = "Clear" | "Windy" | "Storm";

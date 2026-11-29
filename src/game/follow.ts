@@ -13,7 +13,7 @@ interface Bounds {
 
 /** Raft reach framed at the starting distance; past it the camera backs off in proportion. */
 const FRAMED = 3.6;
-const MAX_SCALE = 7;
+const MAX_SCALE = 60;
 const SETTLE = 1.6;
 /** Starting distance from the raft, and tilt down onto it (radians). */
 const DISTANCE = 13;

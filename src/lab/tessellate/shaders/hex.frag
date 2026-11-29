@@ -60,10 +60,15 @@ void main() {
 			// Landing puck.
 			albedo = vec3(.2, .22, .25);
 			if (top > .5) albedo = mix(albedo, vec3(.95, .78, .15), smoothstep(.07, .04, abs(hd - .7)));
-		} else {
+		} else if (vStyle < 6.5) {
 			// Drone.
 			albedo = vec3(.12, .13, .15);
 			glow = vec3(.2, 1., .4) * (top > .5 ? .25 + .75 * uNight : 0.);
+		} else {
+			// An open berth, marked on the water.
+			float edge = smoothstep(.62, .9, hd);
+			albedo = vec3(.3, .75, .85);
+			glow = vec3(.25, .7, .8) * (.25 + .75 * edge) * (.65 + .35 * sin(uTime * 3.4));
 		}
 	} else if (building > .5) {
 		albedo = mix(vec3(.86, .85, .82), vec3(.8, .82, .84), vRand.z);
