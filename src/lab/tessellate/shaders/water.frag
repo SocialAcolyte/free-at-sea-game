@@ -1,3 +1,4 @@
+uniform float uSeaAlpha;
 varying vec3 vWorld;
 
 void main() {
@@ -28,5 +29,6 @@ void main() {
 	float s = max(dot(R, uSunDir), 0.);
 	col += uSunCol * (pow(s, 380.) * 2.2 + pow(s, 40.) * .06) * fres * 6. * lit;
 
-	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);
+	// Game: the surface thins to glass when looking below.
+	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), uSeaAlpha);
 }

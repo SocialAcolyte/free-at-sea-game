@@ -8,6 +8,7 @@ import { createAudio } from "./game/audio";
 import { face, type Mood, scribble } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
 import { createScenery, PLACES } from "./game/scenery";
+import { createSeabed } from "./game/seabed";
 import { createFollow } from "./game/follow";
 import { clearSave, createGame, type Game, loadSave, SUPPLIER, type Ui } from "./game/game";
 import { createSurvey } from "./game/survey";
@@ -154,8 +155,8 @@ const ui: Ui = (() => {
 		el.floats.append(node);
 	};
 	return {
-		hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, next, orders }) {
-			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}`;
+		hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, next, orders, effects: hanging }) {
+			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}|${hanging.join()}`;
 			if (mood !== mooded) {
 				mooded = mood;
 				el.mood.innerHTML = face(7, mood);
@@ -169,6 +170,7 @@ const ui: Ui = (() => {
 			el.residents.textContent = next ? `${residents} / ${next}` : String(residents);
 			$("[data-rank]").textContent = rank;
 			$("[data-orders]").textContent = orders ? `${orders} on order` : "";
+			$("[data-effects]").textContent = hanging.join(" · ");
 			el.platforms.textContent = String(platforms);
 			$("[data-tugs]").textContent = `${tugsFree} / ${tugs}`;
 			el.day.textContent = String(day);
@@ -235,6 +237,24 @@ const ui: Ui = (() => {
 			}, 5200);
 		},
 		did: (step) => tour.did(step),
+		incident(card, pick) {
+			const el = $("[data-incident]");
+			el.hidden = card === null;
+			if (!card) return;
+			el.innerHTML = `<span class="who">${face(card.who.id, card.who.mood)}</span><span class="said"><strong>${card.who.name}</strong><span class="job"><span>${card.who.job}</span></span><p>${card.says}</p><span class="answers">${card.choices.map((choice, n) => `<button type="button" data-answer="${n}" ${choice.dim ? "data-dear" : ""}>${choice.label}<small>${choice.note}</small></button>`).join("")}</span></span>`;
+			el.onclick = (event) => {
+				const button = (event.target as Element).closest<HTMLButtonElement>("[data-answer]");
+				if (button) pick?.(Number(button.dataset.answer));
+			};
+		},
+		news(text, tone) {
+			const el = $("[data-news]");
+			el.textContent = text;
+			el.dataset.tone = tone ?? "";
+			el.removeAttribute("data-on");
+			void el.offsetWidth;
+			el.setAttribute("data-on", "");
+		},
 		say(text, x, y) {
 			ui.tip(text, x, y);
 			window.setTimeout(() => ui.tip(null), 1400);
@@ -329,6 +349,16 @@ const start = async () => {
 		audio.setSea(map.calm);
 	});
 	const scenery = createScenery(scene);
+	const seabed = createSeabed(scene);
+	// Looking below: the surface thins to glass so the seabed, the ore in it and the fish show.
+	let below = false;
+	const lookBelow = (on: boolean) => {
+		below = on;
+		scene.seeBelow(on ? 0.22 : 1);
+		for (const button of document.querySelectorAll("[data-below]")) button.setAttribute("aria-pressed", String(on));
+		loop.redraw();
+	};
+	for (const button of document.querySelectorAll("[data-below]")) button.addEventListener("click", () => lookBelow(!below));
 	const settle = (place: string) => clearWater(scene, scenery.show(place));
 	const places = chooser($("[data-places]"), PLACES, prefs.place, (place) => {
 		prefs.place = place.id;
@@ -366,6 +396,8 @@ const start = async () => {
 		clock = t;
 		const box = canvas.getBoundingClientRect();
 		steer(dt);
+		seabed.tick(dt);
+		if (game) seabed.thin(game.fishLeft());
 		const step = game?.tick(t, dt, box.width, box.height) ?? scouting?.step(dt);
 		// On the start screen the sea wears whichever climate is chosen.
 		const target = step?.look ?? lookFor(maps.get(), maps.get().opens);

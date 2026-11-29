@@ -474,6 +474,15 @@ const droneParts = (): Part[] => [
 const MAKERS: Record<BuildId, (level: number) => Part[]> = { house, grass, fish, farm, mine, port, comms, drones, hall, school, clinic, solar, factory, street };
 const RISE = 0.8;
 
+/** What joins two neighbouring decks: lawn between parks, road between streets, a path from a street to a door. */
+export type LinkKind = "lawn" | "road" | "path";
+const LINKS: Record<LinkKind, () => Part[]> = {
+	// Laid along x, centred between the two decks.
+	lawn: () => [p(box(0.62, 0.035, 0.86, 0, 0.018), [0.26, 0.42, 0.18]), ...[-0.3, 0.3].map((z) => p(box(0.5, 0.07, 0.06, 0, 0.05, z), LEAF)), p(box(0.62, 0.012, 0.12, 0, 0.042), [0.72, 0.66, 0.5])],
+	road: () => [p(box(1.74, 0.03, 0.36, 0, 0.016), [0.3, 0.31, 0.33]), ...[-0.6, -0.2, 0.2, 0.6].map((x) => p(box(0.2, 0.006, 0.03, x, 0.034), WHITE))],
+	path: () => [p(box(1.3, 0.03, 0.2, 0, 0.016), [0.36, 0.37, 0.39])],
+};
+
 export const createModels = (scene: TessellateScene) => {
 	const material = scene.shader(vertex(0, 0.15), FRAGMENT);
 	const shared = new Map<string, THREE.BufferGeometry>();
@@ -486,6 +495,7 @@ export const createModels = (scene: TessellateScene) => {
 		return made;
 	};
 	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; seed: number }>();
+	const joined = new Map<string, THREE.Mesh>();
 
 	return {
 		/** Stands a build of the given level on deck `owner`, centred at `at`; it rises unless `instant`. */
@@ -505,6 +515,17 @@ export const createModels = (scene: TessellateScene) => {
 						})
 					: [];
 			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, seed: owner * 1.37 });
+		},
+		/** Lays a link of a kind between two deck centres, replacing whatever was filed under `key`; null lifts it. */
+		link(key: string, kind: LinkKind | null, a?: { x: number; z: number }, b?: { x: number; z: number }) {
+			const old = joined.get(key);
+			if (old) scene.drop(old);
+			joined.delete(key);
+			if (!kind || !a || !b) return;
+			const mesh = scene.adopt(new THREE.Mesh(geometryFor(`link-${kind}`, LINKS[kind]), material));
+			mesh.position.set((a.x + b.x) / 2, FREEBOARD, (a.z + b.z) / 2);
+			mesh.rotation.y = Math.atan2(-(b.z - a.z), b.x - a.x);
+			joined.set(key, mesh);
 		},
 		clear(owner: number) {
 			const there = standing.get(owner);

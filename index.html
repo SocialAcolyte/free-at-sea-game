@@ -27,6 +27,7 @@
 
 		<section class="survey" data-survey>
 			<div class="sites" data-sites></div>
+			<button type="button" class="below" data-below aria-pressed="false">Look below</button>
 			<button type="button" class="start" data-establish>Establish</button>
 		</section>
 
@@ -39,9 +40,11 @@
 			<span>Platforms <b data-platforms></b></span>
 			<span>Tugs <b data-tugs></b> <i data-orders></i></span>
 			<span>Day <b data-day></b> <i data-phase></i></span>
+			<span class="hanging" data-effects></span>
 		</p>
 		<nav class="corner">
 			<button type="button" data-hall-open aria-expanded="false">Town Hall</button>
+			<button type="button" data-below aria-pressed="false">Below</button>
 			<button type="button" data-sea-open aria-expanded="false">Sea</button>
 			<button type="button" data-tour-open>Tour</button>
 			<button type="button" data-sound aria-pressed="true">Sound</button>
@@ -64,6 +67,8 @@
 		<button type="button" class="supplier" data-supplier aria-expanded="false"><span class="mini" data-supplier-face></span>Supplier</button>
 		<nav class="build" data-build aria-label="Build"></nav>
 
+		<aside class="talk incident" data-incident aria-live="assertive" hidden></aside>
+		<p class="news" data-news role="status"></p>
 		<p class="tip" data-tip aria-hidden="true"></p>
 		<div class="floats" data-floats aria-hidden="true"></div>
 		<p class="banner" data-banner role="status"></p>

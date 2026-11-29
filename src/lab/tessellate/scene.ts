@@ -257,6 +257,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		uProgress: { value: 0 },
 		uSpread: { value: SPREAD },
 		uCalm: { value: 1 },
+		uSeaAlpha: { value: 1 },
 		uNight: { value: 0 },
 		uSunDir: { value: new THREE.Vector3() },
 		uSunCol: { value: new THREE.Vector3() },
@@ -425,6 +426,15 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		plan,
 		cells: hexes,
 		spare: { start: plan.count, count: spare },
+		/** Game: thins the sea's surface so what is under it shows; 1 is the lab's opaque water. */
+		seeBelow(alpha: number) {
+			uniforms.uSeaAlpha.value = alpha;
+			const water = sea.material as THREE.ShaderMaterial;
+			water.transparent = alpha < 1;
+			water.depthWrite = alpha >= 1;
+			sea.renderOrder = alpha < 1 ? 5 : 0;
+			water.needsUpdate = true;
+		},
 		/** A material lit by the lab's sun and sky, with the depth twin that lets what wears it cast shadows. */
 		shader(vertex: string, fragment: string) {
 			const made = material(vertex, fragment, { side: THREE.DoubleSide });

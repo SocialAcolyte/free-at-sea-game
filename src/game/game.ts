@@ -8,6 +8,7 @@ import type { Look, TessellateScene } from "@/lab/tessellate/scene";
 import type { GameAudio } from "./audio";
 import { createBoat } from "./boat";
 import { callingOf, type Mood, nameOf, TRADES } from "./faces";
+import { type Choice, COLLAPSE, type Effect, INCIDENTS, type Incident, odds } from "./incidents";
 import { createFollow } from "./follow";
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createModels } from "./models";
@@ -113,6 +114,8 @@ export interface Ui {
 		sad: number;
 		tugs: number;
 		tugsFree: number;
+		/** What hangs over the town just now. */
+		effects: string[];
 		rank: string;
 		/** Residents the next rank takes; 0 at the top. */
 		next: number;
@@ -134,6 +137,10 @@ export interface Ui {
 	talk(person: { id: number; mood: Mood; label: string; name: string; job: string } | null): void;
 	/** Something the tour is waiting for has happened. */
 	did(step: "order" | "moor" | "build" | "talk"): void;
+	/** Someone from outside wants an answer: their card, what they say, and the choices. */
+	incident(card: { who: Incident["who"]; says: string; choices: { label: string; note: string; dim: boolean }[] } | null, pick?: (n: number) => void): void;
+	/** A line of news across the top for a few seconds. */
+	news(text: string, tone?: "good" | "bad"): void;
 	/** A short word by the pointer for a moment: why something can't be done. */
 	say(text: string, x: number, y: number): void;
 	/** Everyone has gone. */
@@ -215,6 +222,13 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 	/** The player's own hand on the sea: wave height against the climate's, and a weather they've asked for. */
 	let waves = 1;
 	let forced: Weather | null = null;
+	/** What hangs over the town, each until a time; the visitor waiting for an answer; and when the next things come. */
+	const hanging: (Effect & { until: number })[] = [];
+	let asking: Incident | null = null;
+	// `?events=1` brings the first visitor and the first disaster on at once, for testing.
+	let nextIncident = QUERY.get("events") ? 6 : 90;
+	let nextDisaster = QUERY.get("events") ? 25 : 200;
+	let surge = 0;
 	const boats: { boat: ReturnType<typeof createBoat>; x: number; z: number; ux: number; uz: number; start: number }[] = [];
 	/** The fleet: each tug, the pontoon it is working (-1 when idle) and its tow line. */
 	const tugs: { x: number; z: number; placed: boolean; job: number; boat: ReturnType<typeof createBoat>; line: THREE.Line }[] = [];
@@ -251,9 +265,47 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 	const holds = (i: number) => (HOUSE_HOLDS[level(i) - 1] ?? 5) + Math.floor(hash(i, 2) * 2);
 	/** Every deck of a kind, counted by level: two level-2 parks are worth four. */
 	const weight = (id: Use) => [...uses].reduce((sum, [i, use]) => sum + (use === id ? level(i) : 0), 0);
+	/** Each park's worth, multiplied by how many parks it is joined to; and the decks that front a street. */
+	const parkBoost = new Map<number, number>();
+	const onStreet = new Set<number>();
+	const neighbourhoods = () => {
+		parkBoost.clear();
+		onStreet.clear();
+		const seen = new Set<number>();
+		for (const [i, use] of uses) {
+			if (raft.state(i) !== "moored") continue;
+			if (use === "street") for (const j of raft.around(i)) onStreet.add(j);
+			if (use !== "grass" || seen.has(i)) continue;
+			// Parks that touch are one park: every one in it is worth more for each of the others.
+			const patch = [i];
+			seen.add(i);
+			for (const k of patch) {
+				for (const j of raft.around(k)) {
+					if (uses.get(j) === "grass" && !seen.has(j)) {
+						seen.add(j);
+						patch.push(j);
+					}
+				}
+			}
+			for (const k of patch) parkBoost.set(k, Math.min(3, 1 + 0.25 * (patch.length - 1)));
+		}
+	};
+	/** Lays or lifts what joins deck `i` to each neighbour. */
+	const relink = (i: number) => {
+		const a = uses.get(i) ?? "bare";
+		for (const j of raft.around(i)) {
+			const b = uses.get(j) ?? "bare";
+			const built = (use: Use) => use !== "bare" && use !== "grass" && use !== "street";
+			const kind = a === "grass" && b === "grass" ? "lawn" : a === "street" && b === "street" ? "road" : (a === "street" && built(b)) || (b === "street" && built(a)) ? "path" : null;
+			models.link(`${Math.min(i, j)}-${Math.max(i, j)}`, kind, raft.spot(i), raft.spot(j));
+		}
+	};
+	const greenery = () => [...uses].reduce((sum, [i, use]) => sum + (use === "grass" ? level(i) * (parkBoost.get(i) ?? 1) : 0), 0);
+
 	const census = () => {
 		residents = 0;
 		jobs = 0;
+		neighbourhoods();
 		// Every port, by level, keeps a tug.
 		while (tugs.length < weight("port")) addTug();
 		for (const i of raft.list()) {
@@ -284,6 +336,7 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 		raft.showBuilding(i, false);
 		if (use !== "bare") models.put(i, raft.spot(i), use, to, time, instant);
 		if (use === "farm") sow(i, growth);
+		if (raft.state(i) === "moored") relink(i);
 
 		if (use === "house") {
 			if (!homes.has(i)) homes.set(i, { mood: 0.72, sad: 0, cried: time });
@@ -370,8 +423,8 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 	/** Communications lift what the town takes; so, a little, does each patch of grass. */
 	const bonus = () => {
 		const comms = weight("comms");
-		const policy = passed().reduce((m, law) => m * law.income, rule().income);
-		return policy * (1 + (comms ? 0.25 + 0.1 * (comms - 1) : 0) + Math.min(0.3, 0.02 * weight("grass")));
+		const policy = hanging.reduce((m, e) => m * (e.income ?? 1), passed().reduce((m, law) => m * law.income, rule().income));
+		return policy * (1 + (comms ? 0.25 + 0.1 * (comms - 1) : 0) + Math.min(0.4, 0.02 * greenery()));
 	};
 
 	const earn = (amount: number, i: number) => {
@@ -422,9 +475,10 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			const made =
 				(use === "house"
 					? holds(i) * RENT
-					: (spec(use)?.pay ?? 0) * worth(i) * (use === "fish" ? map.fish : use === "mine" ? map.mine : use === "solar" ? sun : 1) * (spec(use)?.jobs ? staffed : 1)) *
+					: (spec(use)?.pay ?? 0) * worth(i) * (use === "fish" ? map.fish * hanging.reduce((m, e) => m * (e.fish ?? 1), 1) : use === "mine" ? map.mine : use === "solar" ? sun : 1) * (spec(use)?.jobs ? staffed : 1)) *
 				lift *
-				rateFor(use);
+				rateFor(use) *
+				(onStreet.has(i) ? (use === "house" ? 1.25 : 1.15) : 1);
 			if (!made) continue;
 			const due = (owed.get(i) ?? 0) + made * mode.wages;
 			const whole = Math.floor(due);
@@ -454,8 +508,10 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			"No work": residents > jobs ? -0.22 * (1 - jobs / Math.max(1, residents)) : 0,
 			[map.mood < 0 ? "Cold" : "Climate"]: map.mood,
 			Storm: weather === "Storm" ? -0.07 : 0,
+			...Object.fromEntries(hanging.filter((e) => e.mood).map((e) => [e.label, e.mood ?? 0])),
 			Rules: rule().mood + passed().reduce((sum, law) => sum + law.mood, 0),
-			Green: Math.min(0.2, (0.1 * weight("grass")) / houses),
+			Green: Math.min(0.25, (0.1 * greenery()) / houses),
+			Streets: 0.08 * ([...homes.keys()].filter((house) => onStreet.has(house)).length / houses),
 			Groceries: Math.min(0.1, 0.03 * weight("drones")),
 			Services: Math.min(0.1, 0.025 * (weight("school") + weight("clinic"))),
 			// Past 250 people a town needs a hall for every 250 and a school or clinic for every 125.
@@ -611,6 +667,101 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 		}
 	};
 
+	const hang = (effect: Effect | undefined) => {
+		if (!effect) return;
+		hanging.push({ ...effect, until: time + effect.seconds });
+		ui.news(effect.label, (effect.mood ?? 0) < 0 || (effect.income ?? 1) < 1 || (effect.fish ?? 1) < 1 ? "bad" : "good");
+	};
+	/** How many households follow a trade, bigger houses counting for more. */
+	const skilled = (trade: string) => [...homes.keys()].reduce((sum, house) => sum + (callingOf(house) === trade ? level(house) : 0), 0);
+	const happy = () => {
+		const moods = [...homes.values()].map((home) => home.mood);
+		return moods.length > 0 && moodOf(moods.reduce((sum, m) => sum + m, 0) / moods.length) === "happy";
+	};
+	const priceOf = (choice: Choice) => Math.max(choice.cost ?? 0, Math.round(credits * (choice.share ?? 0)));
+
+	const answer = (n: number) => {
+		const incident = asking;
+		const choice = incident?.choices[n];
+		if (!incident || !choice) return;
+		const cost = mode.creative ? 0 : priceOf(choice);
+		if (cost > credits) return audio.deny();
+		credits -= cost;
+		asking = null;
+		ui.incident(null);
+		// A trade's answer works by its numbers; showing people round works if they are happy; anything else just happens.
+		const worked = choice.needs ? Math.random() < odds(skilled(choice.needs)) : choice.ifHappy ? happy() : true;
+		if (worked) {
+			audio.choose();
+			hang(choice.won);
+			if (!choice.won) ui.news("Settled", "good");
+		} else {
+			audio.hungry();
+			hang(choice.failed);
+		}
+		nextIncident = time + 100 + Math.random() * 70;
+		dirty = true;
+	};
+
+	const visit = () => {
+		const open = INCIDENTS.filter((incident) => residents >= incident.from);
+		const incident = open[Math.floor(Math.random() * open.length)];
+		if (!incident) {
+			nextIncident = time + 30;
+			return;
+		}
+		asking = incident;
+		audio.babble(incident.who.mood);
+		ui.incident(
+			{
+				who: incident.who,
+				says: incident.says,
+				choices: incident.choices.map((choice) => {
+					const cost = mode.creative ? 0 : priceOf(choice);
+					const have = choice.needs ? skilled(choice.needs) : 0;
+					return {
+						label: choice.label,
+						note: [choice.needs && `${have} ${choice.needs}${have === 1 ? "" : "s"} · ${Math.round(odds(have) * 100)}%`, cost > 0 && `${cost} credits`].filter(Boolean).join(" · "),
+						dim: cost > credits,
+					};
+				}),
+			},
+			answer,
+		);
+	};
+
+	/** The sea's own doing: a tidal wave over the outer decks, or the fishing giving out. */
+	const disaster = () => {
+		nextDisaster = time + 240 + Math.random() * 200;
+		const strain = weight("fish") + 2 * weight("mine") - greenery();
+		if (strain > 5 && Math.random() < 0.55) {
+			audio.hungry();
+			ui.banner("Ecosystem collapse");
+			hang(COLLAPSE);
+			return;
+		}
+		audio.horn();
+		ui.banner("Tidal wave");
+		surge = time + 16;
+		// When it has passed, some of what stood on the outer decks is gone: fewer with a mast to give warning.
+		const warned = weight("comms") > 0;
+		window.setTimeout(() => {
+			let lost = 0;
+			for (const [i, use] of [...uses]) {
+				if (use === "bare" || i === quay || raft.state(i) !== "moored" || raft.around(i).length >= 4) continue;
+				if (Math.random() > (warned ? 0.1 : 0.28)) continue;
+				if (level(i) > 1) fit(i, use, false, 0, level(i) - 1);
+				else fit(i, "bare");
+				lost++;
+			}
+			census();
+			if (lost) {
+				audio.castOff();
+				ui.news(`${lost} lost to the wave`, "bad");
+			} else ui.news("The wave passed", "good");
+		}, 16000 / HURRY);
+	};
+
 	const forecast = () => {
 		const r = Math.random();
 		weather = forced ?? (r < map.storms ? "Storm" : r < map.storms + 0.3 ? "Windy" : "Clear");
@@ -620,7 +771,7 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 	const under = (look: Look): Look => {
 		const [rough, dim] = weather === "Storm" ? [2, 0.55] : weather === "Windy" ? [1.35, 0.9] : [1, 1];
 		const shade = (c: readonly [number, number, number], by: number) => [c[0] * by, c[1] * by, c[2] * by] as const;
-		calm = map.calm * rough * waves;
+		calm = map.calm * rough * waves * (time < surge ? 3.4 : 1);
 		return {
 			calm,
 			light: {
@@ -656,7 +807,8 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			if (!b) return { label: "Bare deck", dim: true };
 			return { label: mode.creative ? b.label : `${b.label} · ${price(b)}`, dim: !mode.creative && credits < price(b) };
 		}
-		if (use === "house") return { label: `House ${level(i)} · ${holds(i)}` };
+		if (use === "house") return { label: `House ${level(i)} · ${holds(i)}${onStreet.has(i) ? " · on a street" : ""}` };
+		if (use === "grass") return { label: `Park ${level(i)}${(parkBoost.get(i) ?? 1) > 1 ? ` · ×${parkBoost.get(i)}` : ""}` };
 		const crop = crops.get(i);
 		if (crop) {
 			if (crop.growth >= 1) return { label: "Harvest" };
@@ -718,6 +870,9 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 				dirty = true;
 			}
 			if (now > weatherUntil) forecast();
+			for (let n = hanging.length - 1; n >= 0; n--) if (now > (hanging[n]?.until ?? 0)) hanging.splice(n, 1);
+			if (!lost && !asking && now > nextIncident) visit();
+			if (!lost && rank >= 1 && now > nextDisaster) disaster();
 			const look = under(lookFor(map, cycle));
 			const night = look.light.night > 0.5;
 			if (night && !wasNight) audio.dusk();
@@ -776,6 +931,7 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 				sad: moods.filter((m) => moodOf(m) === "sad").length,
 				tugs: tugs.length,
 				tugsFree: tugs.filter((tug) => tug.job < 0).length,
+				effects: hanging.map((e) => e.label),
 				rank: RANKS[rank]?.label ?? "",
 				next: RANKS[rank + 1]?.at ?? 0,
 				orders: orders.size,
@@ -921,6 +1077,8 @@ export const createGame = ({ scene, place, site, government: chosen, compact, ma
 			if (!laws.delete(id)) laws.add(id);
 			dirty = true;
 		},
+		/** The share of fish left in the water, for the view below. */
+		fishLeft: () => hanging.reduce((m, e) => m * (e.fish ?? 1), 1),
 		camera: follow,
 		save: persist,
 	};

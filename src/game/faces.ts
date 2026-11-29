@@ -48,7 +48,7 @@ const LAST = ["Voss", "Okoro", "Lind", "Mare", "Castell", "Brine", "Tanaka", "Re
 /** Trades for households that run a business, by what it is. */
 export const TRADES: Record<string, string> = { fish: "Fisher", farm: "Farmer", mine: "Miner", port: "Docker", comms: "Radio Operator", drones: "Drone Pilot" };
 /** And for those that don't. */
-const CALLINGS = ["Teacher", "Doctor", "Cook", "Carpenter", "Sailor", "Musician", "Baker", "Diver", "Welder", "Tailor"];
+const CALLINGS = ["Teacher", "Doctor", "Lawyer", "Engineer", "Scientist", "Journalist", "Diplomat", "Cook", "Carpenter", "Sailor", "Musician", "Baker"];
 
 export const nameOf = (id: number) => `${pick(FIRST, frac(Math.sin(id * 5.31) * 7919.3))} ${pick(LAST, frac(Math.sin(id * 9.77) * 3571.9))}`;
 export const callingOf = (id: number) => pick(CALLINGS, frac(Math.sin(id * 2.13) * 6131.7));

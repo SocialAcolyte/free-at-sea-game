@@ -253,7 +253,7 @@ canvas[data-live] {
 	opacity: 1;
 }
 
-.corner button[aria-pressed="false"] {
+.corner [data-sound][aria-pressed="false"] {
 	opacity: 0.4;
 	text-decoration: line-through;
 }
@@ -923,4 +923,136 @@ canvas[data-live] {
 
 .hall .tax span {
 	font-size: 0.95rem;
+}
+
+/* A visitor's card: what they say and what can be answered. */
+.incident {
+	left: 50%;
+	bottom: auto;
+	top: 5.5rem;
+	translate: -50% 0;
+	opacity: 1;
+	rotate: 0.6deg;
+	pointer-events: auto;
+	align-items: flex-start;
+	z-index: 5;
+}
+
+.incident[hidden] {
+	display: none;
+}
+
+.incident .said {
+	width: min(24rem, 70vw);
+}
+
+.incident p {
+	margin-top: 0.4rem;
+	font-size: 1rem;
+	line-height: 1.35;
+}
+
+.answers {
+	display: grid;
+	gap: 0.35rem;
+	margin-top: 0.7rem;
+	justify-items: start;
+}
+
+.answers button {
+	display: grid;
+	justify-items: start;
+	font-family: var(--hero);
+	font-size: 1.05rem;
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+	text-align: left;
+	color: oklch(0.36 0.12 250);
+}
+
+.answers button:hover {
+	color: oklch(0.5 0.17 250);
+}
+
+.answers small {
+	font-family: var(--sans);
+	font-size: 0.625rem;
+	font-weight: 600;
+	letter-spacing: 0.12em;
+	color: oklch(0.45 0.03 250);
+}
+
+.answers [data-dear] {
+	opacity: 0.45;
+}
+
+.news {
+	position: fixed;
+	z-index: 4;
+	inset-inline: 1rem;
+	top: 3.4rem;
+	text-align: center;
+	font-family: var(--hero);
+	font-size: 1.4rem;
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
+	pointer-events: none;
+	opacity: 0;
+}
+
+.news[data-on] {
+	animation: banner 4.5s both;
+}
+
+.news[data-tone="good"] {
+	color: var(--good);
+}
+
+.news[data-tone="bad"] {
+	color: var(--bad);
+}
+
+.hud .hanging {
+	color: var(--bad);
+}
+
+.corner button[aria-pressed="true"] {
+	color: var(--good);
+	opacity: 1;
+	text-decoration: none;
+}
+
+.survey .below {
+	justify-self: start;
+	font-family: var(--sans);
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+}
+
+.survey .below[aria-pressed="true"] {
+	color: var(--good);
+}
+
+/* The corner words sit on the top line; the readouts take the line under them. */
+.corner {
+	top: 0.4rem;
+}
+
+.hud {
+	top: 2.5rem;
+	right: 1.25rem;
+}
+
+.hall {
+	top: 6.4rem;
+}
+
+.news {
+	top: 6.2rem;
+}
+
+.incident {
+	top: 8.6rem;
 }

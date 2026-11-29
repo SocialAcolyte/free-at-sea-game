@@ -550,6 +550,17 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			shoveFrom(to, time);
 			return true;
 		},
+		/** The moored pontoons on the six sides of moored pontoon `i`. */
+		around(i: number) {
+			const slot = berth.get(i);
+			if (!slot) return [];
+			const found: number[] = [];
+			for (const [j, other] of berth) {
+				if (j === i || state.get(j) !== "moored") continue;
+				if (SIDES.some(([dq, dr]) => other.q === slot.q + dq && other.r === slot.r + dr)) found.push(j);
+			}
+			return found;
+		},
 		/** How many platforms the yard can still build. */
 		stock: () => pool.length,
 		/** Floats a newly built pontoon at a point on the water; returns it, or -1 if there are none left to build. */
