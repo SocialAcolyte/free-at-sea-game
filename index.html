@@ -16,6 +16,7 @@
 			<div class="choices">
 				<div class="row" role="radiogroup" aria-label="Place" data-places></div>
 				<div class="row" role="radiogroup" aria-label="Climate" data-maps></div>
+				<div class="row small" role="radiogroup" aria-label="Government" data-rules></div>
 				<div class="row" role="radiogroup" aria-label="Mode" data-modes></div>
 				<div class="row go">
 					<button type="button" class="start" data-start>Start</button>
@@ -24,13 +25,19 @@
 			</div>
 		</main>
 
+		<section class="survey" data-survey>
+			<div class="sites" data-sites></div>
+			<button type="button" class="start" data-establish>Establish</button>
+		</section>
+
 		<p class="hud" data-hud>
+			<span><b data-rank></b></span>
 			<span data-hud-credits>Credits <b data-credits></b></span>
 			<span data-hud-residents>Residents <b data-residents></b></span>
 			<span>Jobs <b data-jobs></b></span>
 			<span>Mood <span class="mini" data-mood></span><b data-sad></b></span>
 			<span>Platforms <b data-platforms></b></span>
-			<span>Tugs <b data-tugs></b></span>
+			<span>Tugs <b data-tugs></b> <i data-orders></i></span>
 			<span>Day <b data-day></b> <i data-phase></i></span>
 		</p>
 		<nav class="corner">

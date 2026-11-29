@@ -400,6 +400,65 @@ const clinic = (level: number): Part[] => {
 	return parts;
 };
 
+const solar = (level: number): Part[] => {
+	// Rows of panels tilted at the sun; more rows, then a battery house, as it grows.
+	const PANEL: Rgb = [0.08, 0.14, 0.34];
+	const row = (z: number, w: number): Part[] => [
+		p(new THREE.BoxGeometry(w, 0.025, 0.26).rotateX(-0.5).translate(0, 0.2, z), PANEL),
+		p(new THREE.BoxGeometry(w + 0.03, 0.012, 0.29).rotateX(-0.5).translate(0, 0.19, z), STEEL),
+		p(post(0.012, 0.2, -w / 2 + 0.06, 0.1, z, 4), DARK),
+		p(post(0.012, 0.2, w / 2 - 0.06, 0.1, z, 4), DARK),
+	];
+	const rows = level === 1 ? [[-0.2, 0.9], [0.2, 0.9]] : [[-0.45, 0.7], [-0.15, 1.05], [0.15, 1.05], [0.45, 0.7]];
+	const parts = rows.flatMap(([z, w]) => row(z as number, w as number));
+	if (level >= 3) parts.push(p(box(0.2, 0.2, 0.16, corner(1)[0], 0.1, corner(1)[1]), WHITE), p(box(0.24, 0.03, 0.2, corner(1)[0], 0.215, corner(1)[1]), TEAL), ...lampPost(corner(4)[0], corner(4)[1], 0.34));
+	return parts;
+};
+
+const factory = (level: number): Part[] => {
+	// A works with a saw-tooth roof and a chimney, and a pontoon taking shape on the slip beside it.
+	const bays = level + 1;
+	const w = 0.26;
+	const parts: Part[] = [];
+	for (let n = 0; n < bays; n++) {
+		const x = -0.45 + n * w + w / 2;
+		parts.push(p(box(w, 0.28, 0.56, x, 0.14, -0.12), WALL2));
+		const tooth = new THREE.Shape();
+		tooth.moveTo(-w / 2, 0);
+		tooth.lineTo(w / 2, 0);
+		tooth.lineTo(-w / 2, 0.14);
+		tooth.closePath();
+		parts.push(p(new THREE.ExtrudeGeometry(tooth, { depth: 0.56, bevelEnabled: false }).translate(x, 0.28, -0.4), SLATE));
+		parts.push(p(box(0.02, 0.1, 0.5, x - w / 2 + 0.004, 0.34, -0.12), WINDOW));
+	}
+	parts.push(
+		p(taper(0.045, 0.06, 0.7, -0.5, 0.35, 0.3, 8), BRICK),
+		p(post(0.05, 0.05, -0.5, 0.72, 0.3, 8), DARK),
+		p(box(0.16, 0.2, 0.02, -0.2, 0.1, 0.166), DARK),
+		// The slip, with a hull on it.
+		p(box(0.5, 0.03, 0.26, 0.38, 0.015, 0.42), STONE),
+		p(post(0.2, 0.08, 0.38, 0.07, 0.42, 6), STEEL),
+		...lampPost(0.7, 0.2, 0.36),
+	);
+	if (level >= 2) parts.push(crate(-0.3, 0.065, 0.46, ORANGE, 0.2), crate(-0.3, 0.195, 0.46, BLUE, 0.2));
+	if (level >= 3) parts.push(p(taper(0.045, 0.06, 0.85, -0.66, 0.42, 0.1, 8), BRICK), p(post(0.09, 0.26, 0.05, 0.13, 0.5, 10), WHITE));
+	return parts;
+};
+
+const street = (level: number): Part[] => {
+	// A paved square: lamps, a bench, then planters and a kiosk as it is done up.
+	const PAVING: Rgb = [0.3, 0.31, 0.33];
+	const parts = [
+		p(new THREE.CylinderGeometry(0.8, 0.8, 0.02, 6).rotateY(Math.PI / 6).translate(0, 0.012, 0), PAVING),
+		p(new THREE.CylinderGeometry(0.2, 0.2, 0.024, 12).translate(0, 0.014, 0), STONE),
+		...lampPost(corner(0)[0] * 0.85, corner(0)[1] * 0.85, 0.36),
+		...lampPost(corner(3)[0] * 0.85, corner(3)[1] * 0.85, 0.36),
+	];
+	if (level >= 2) parts.push(p(box(0.2, 0.03, 0.06, 0.3, 0.07, 0.36), WOOD), p(box(0.14, 0.08, 0.14, -0.4, 0.05, 0.3), STONE), bush(-0.4, 0.3, 1.1), ...lampPost(corner(2)[0] * 0.85, corner(2)[1] * 0.85, 0.36));
+	if (level >= 3) parts.push(p(box(0.22, 0.2, 0.18, 0.36, 0.11, -0.36), RED), p(box(0.3, 0.03, 0.26, 0.36, 0.225, -0.36), WHITE), p(post(0.1, 0.03, 0, 0.04, 0, 12), WATER), p(post(0.02, 0.14, 0, 0.09, 0, 6), STONE));
+	return parts;
+};
+
 /** One drone: a body, four rotors, a light. */
 const droneParts = (): Part[] => [
 	p(box(0.1, 0.035, 0.1, 0, 0, 0), DARK),
@@ -412,7 +471,7 @@ const droneParts = (): Part[] => [
 	p(ball(0.018, 0, -0.025, 0), LAMP),
 ];
 
-const MAKERS: Record<BuildId, (level: number) => Part[]> = { house, grass, fish, farm, mine, port, comms, drones, hall, school, clinic };
+const MAKERS: Record<BuildId, (level: number) => Part[]> = { house, grass, fish, farm, mine, port, comms, drones, hall, school, clinic, solar, factory, street };
 const RISE = 0.8;
 
 export const createModels = (scene: TessellateScene) => {

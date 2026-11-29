@@ -8,7 +8,9 @@ import { createAudio } from "./game/audio";
 import { face, type Mood, scribble } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
 import { createScenery, PLACES } from "./game/scenery";
+import { createFollow } from "./game/follow";
 import { clearSave, createGame, type Game, loadSave, SUPPLIER, type Ui } from "./game/game";
+import { createSurvey } from "./game/survey";
 import {
 	BUILDS,
 	type BuildId,
@@ -19,7 +21,9 @@ import {
 	MAPS,
 	MODES,
 	mixLook,
-	TAX_MAX,
+	pips,
+	type Site,
+	surveySites,
 	TAX_STEP,
 } from "./game/world";
 
@@ -32,7 +36,7 @@ const body = document.body;
 
 const prefs = (() => {
 	try {
-		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; place?: string; mode?: string; muted?: boolean; toured?: boolean };
+		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; place?: string; mode?: string; rule?: string; muted?: boolean; toured?: boolean };
 	} catch {
 		return {};
 	}
@@ -74,13 +78,13 @@ const chooser = <T extends { id: string; label: string }>(row: HTMLElement, item
 const tour = (() => {
 	const STEPS = [
 		{ wait: "look", text: "Drag to look around. Scroll or pinch to zoom." },
-		{ wait: "hook", text: "Tap a drifting platform to put the tug's line on it." },
-		{ wait: "moor", text: "Now tap a glowing berth. The tug tows it in." },
-		{ wait: "shop", text: "Call the Supplier and pick something to build." },
-		{ wait: "build", text: "Tap a bare deck to build it there." },
+		{ wait: "shop", text: "Call the Supplier and pick Platform." },
+		{ wait: "order", text: "Tap a glowing berth. The yard builds a platform and a tug tows it in." },
+		{ wait: "moor", text: "Queue as many as you like: the tugs work through them." },
+		{ wait: "build", text: "Pick a House from the list and tap a bare deck." },
 		{ wait: "talk", text: "Tap a house to ask how they are. Sad for too long, and they leave." },
 		{ wait: "hall", text: "Open Town Hall. Tax is what pays you; too much makes people sad." },
-		{ wait: "end", text: "Keep them happy and the town grows. If everyone leaves, it's over." },
+		{ wait: "end", text: "Grow from a Base to a Country. If everyone leaves, it's over." },
 	] as const;
 	const el = $("[data-tour]");
 	const text = $("[data-tour-text]");
@@ -150,8 +154,8 @@ const ui: Ui = (() => {
 		el.floats.append(node);
 	};
 	return {
-		hud({ credits, residents, jobs, goal, platforms, day, phase, weather, mood, sad, tugs, tugsFree }) {
-			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}`;
+		hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, next, orders }) {
+			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}`;
 			if (mood !== mooded) {
 				mooded = mood;
 				el.mood.innerHTML = face(7, mood);
@@ -162,7 +166,9 @@ const ui: Ui = (() => {
 			el.credits.textContent = String(credits ?? "");
 			el.jobs.textContent = String(jobs);
 			el.jobs.parentElement?.toggleAttribute("data-short", jobs > residents);
-			el.residents.textContent = goal ? `${residents} / ${goal}` : String(residents);
+			el.residents.textContent = next ? `${residents} / ${next}` : String(residents);
+			$("[data-rank]").textContent = rank;
+			$("[data-orders]").textContent = orders ? `${orders} on order` : "";
 			el.platforms.textContent = String(platforms);
 			$("[data-tugs]").textContent = `${tugsFree} / ${tugs}`;
 			el.day.textContent = String(day);
@@ -247,19 +253,20 @@ const hall = (() => {
 	const paint = () => {
 		if (!game) return;
 		const town = game.town();
-		const option = (p: (typeof GOVERNMENTS)[number], on: boolean, kind: string) =>
-			`<button type="button" data-${kind}="${p.id}" aria-pressed="${on}">${p.label}<small>${effects(p)}</small></button>`;
+		const rate = (label: string, key: string, value: number) =>
+			`<div class="tax"><span>${label}</span><button type="button" data-tax="${key}" data-by="-1" aria-label="Lower ${label}">−</button><b>${value}%</b><button type="button" data-tax="${key}" data-by="1" aria-label="Raise ${label}">+</button></div>`;
+		const rule = GOVERNMENTS.find((g) => g.id === town.government);
 		el.innerHTML = `
-			<div class="tax"><span>Tax</span><button type="button" data-tax="-1" aria-label="Lower tax">−</button><b>${town.tax}%</b><button type="button" data-tax="1" aria-label="Raise tax">+</button></div>
-			<div class="set">${GOVERNMENTS.map((g) => option(g, g.id === town.government, "gov")).join("")}</div>
-			<div class="set">${LAWS.map((law) => option(law, town.laws.includes(law.id), "law")).join("")}</div>`;
+			<div class="set"><button type="button" aria-pressed="true" disabled>${rule?.label ?? ""}<small>${rule ? effects(rule) : ""}</small></button></div>
+			${rate("Tax", "tax", town.tax)}${rate("Fish tax", "fishTax", town.fishTax)}${rate("Mining tax", "mineTax", town.mineTax)}
+			<div class="set">${town.lawless ? "" : LAWS.map((law) => `<button type="button" data-law="${law.id}" aria-pressed="${town.laws.includes(law.id)}">${law.label}<small>${effects(law)}</small></button>`).join("")}</div>`;
 	};
 	el.addEventListener("click", (event) => {
 		const button = (event.target as Element).closest<HTMLButtonElement>("button");
 		if (!button || !game) return;
-		const { tax, gov, law } = button.dataset;
-		if (tax) game.setTax(Math.min(TAX_MAX, game.town().tax + Number(tax) * TAX_STEP));
-		if (gov) game.setGovernment(gov);
+		const { tax, by, law } = button.dataset;
+		const town = game.town();
+		if (tax === "tax" || tax === "fishTax" || tax === "mineTax") game.setTax(tax, town[tax] + Number(by) * TAX_STEP);
 		if (law) game.toggleLaw(law);
 		audio.ui();
 		paint();
@@ -329,6 +336,10 @@ const start = async () => {
 		settle(place.id);
 	});
 	settle(places.get().id);
+	const rules = chooser($("[data-rules]"), GOVERNMENTS, prefs.rule, (rule) => {
+		prefs.rule = rule.id;
+		remember();
+	});
 	const modes = chooser($("[data-modes]"), MODES, prefs.mode, (mode) => {
 		prefs.mode = mode.id;
 		remember();
@@ -341,11 +352,11 @@ const start = async () => {
 	// W A S D or the arrows slide the view while held; Home goes back to the raft.
 	const held = new Set<string>();
 	const steer = (dt: number) => {
-		if (!game || !held.size) return;
+		if (!eye() || !held.size) return;
 		const x = Number(held.has("d") || held.has("arrowright")) - Number(held.has("a") || held.has("arrowleft"));
 		const y = Number(held.has("s") || held.has("arrowdown")) - Number(held.has("w") || held.has("arrowup"));
 		if (x || y) {
-			game.camera.slideBy(-x * 520 * dt, -y * 520 * dt);
+			eye()?.slideBy(-x * 520 * dt, -y * 520 * dt);
 			tour.did("look");
 		}
 	};
@@ -355,7 +366,7 @@ const start = async () => {
 		clock = t;
 		const box = canvas.getBoundingClientRect();
 		steer(dt);
-		const step = game?.tick(t, dt, box.width, box.height);
+		const step = game?.tick(t, dt, box.width, box.height) ?? scouting?.step(dt);
 		// On the start screen the sea wears whichever climate is chosen.
 		const target = step?.look ?? lookFor(maps.get(), maps.get().opens);
 		look = mixLook(look, target, 1 - Math.exp(-(game ? 3 : 2.2) * dt));
@@ -369,24 +380,78 @@ const start = async () => {
 		}
 	});
 
-	const play = async (resume: boolean) => {
-		if (game) return;
-		await audio.start();
-		const from = resume ? usable : null;
+	/** The survey before founding: fly between candidate sites, then establish on one. */
+	let scouting: { camera: ReturnType<typeof createFollow>; step: (dt: number) => { view: (cam: import("three").PerspectiveCamera) => void; look: typeof look } } | null = null;
+	const eye = () => game?.camera ?? scouting?.camera ?? null;
+
+	const found = (site: Site, government: string, place: string, from: ReturnType<typeof loadSave>) => {
 		const map = MAPS.find((m) => m.id === from?.map) ?? maps.get();
 		const mode = MODES.find((m) => m.id === from?.mode) ?? modes.get();
-		const place = from?.place ?? places.get().id;
-		settle(place);
-		if (!from) clearSave();
 		audio.setSea(map.calm);
 		audio.rise();
-		// The raft is laid out from the lab's opening shot: draw it once more in case no frame has run yet.
+		// The lab's opening shot gives the camera its heading: draw it once more in case no frame has run yet.
 		scene.resize();
 		scene.frame(clock, 0, undefined, look);
-		game = createGame({ scene, place, compact, map, mode, audio, ui, save: from });
+		game = createGame({ scene, place, site, government, compact, map, mode, audio, ui, save: from });
+		scouting = null;
 		body.dataset.screen = "play";
 		loop.redraw();
 		if (!prefs.toured && !from) tour.start();
+	};
+
+	const play = async (resume: boolean) => {
+		if (game || scouting) return;
+		await audio.start();
+		const from = resume ? usable : null;
+		const place = from?.place ?? places.get().id;
+		const blocked = scenery.show(place);
+		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
+		clearWater(scene, blocked, true);
+		if (from) return found(from.site, from.government, place, from);
+		clearSave();
+
+		const sites = surveySites(blocked);
+		const survey = createSurvey(scene, sites);
+		scene.resize();
+		scene.frame(clock, 0, undefined, look);
+		const camera = createFollow(scene.camera, { x: 0, z: 0, radius: 30 });
+		camera.turnBy(0, 70);
+		let chosen = 0;
+		const map = maps.get();
+		scouting = {
+			camera,
+			step: (dt) => {
+				const site = sites[chosen] ?? { x: 0, z: 0 };
+				return { view: camera.update({ x: site.x, z: site.z, radius: 24 }, dt), look: lookFor(map, map.opens) };
+			},
+		};
+		const list = $("[data-sites]");
+		const dots = (n: number) => "●".repeat(n) + "○".repeat(5 - n);
+		list.innerHTML = sites
+			.map(
+				(site, n) =>
+					`<button type="button" data-site="${n}" aria-pressed="${n === 0}">Site ${n + 1}<small>Fish ${dots(pips(site.fish, 0.5, 1.8))} · Ore ${dots(pips(site.ore, 0.45, 2.1))} · Soil ${dots(pips(site.soil, 0.65, 1.65))} · Shelter ${dots(pips(-site.calm, -1.3, -0.6))}</small></button>`,
+			)
+			.join("");
+		survey.select(0);
+		list.onclick = (event) => {
+			const button = (event.target as Element).closest<HTMLButtonElement>("[data-site]");
+			if (!button) return;
+			chosen = Number(button.dataset.site);
+			for (const other of list.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
+			survey.select(chosen);
+			camera.home();
+			camera.turnBy(0, 70);
+			audio.choose();
+		};
+		$("[data-establish]").onclick = () => {
+			const site = sites[chosen];
+			if (!site) return;
+			survey.remove();
+			found(site, rules.get().id, place, null);
+		};
+		body.dataset.screen = "survey";
+		loop.redraw();
 	};
 
 	$("[data-start]").addEventListener("click", () => play(false));
@@ -426,18 +491,19 @@ const start = async () => {
 		const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		travelled += Math.hypot(dx, dy);
-		if (!game || travelled < 6) return;
+		const cam = eye();
+		if (!cam || travelled < 6) return;
 		ui.tip(null);
 		if (pointers.size >= 2) {
 			// Two fingers: pinch to zoom, move together to slide.
 			const now = gap();
-			if (spread && now) game.camera.zoomBy(spread / now);
+			if (spread && now) cam.zoomBy(spread / now);
 			spread = now;
-			game.camera.slideBy(dx / 2, dy / 2);
+			cam.slideBy(dx / 2, dy / 2);
 		} else if (event.buttons & 2 || event.buttons & 4 || event.shiftKey) {
-			game.camera.slideBy(dx, dy);
+			cam.slideBy(dx, dy);
 		} else {
-			game.camera.turnBy(dx, dy);
+			cam.turnBy(dx, dy);
 		}
 		tour.did("look");
 		loop.redraw();
@@ -458,7 +524,7 @@ const start = async () => {
 		"wheel",
 		(event) => {
 			event.preventDefault();
-			game?.camera.zoomBy(Math.exp(event.deltaY * 0.0015));
+			eye()?.zoomBy(Math.exp(event.deltaY * 0.0015));
 			tour.did("look");
 		},
 		{ passive: false },
@@ -486,7 +552,7 @@ const start = async () => {
 		}
 	};
 	supplier.addEventListener("click", () => shop(!body.hasAttribute("data-shop")));
-	const tools: { id: BuildId | "clear" | "upgrade"; label: string }[] = [...BUILDS, { id: "upgrade", label: "Upgrade" }, { id: "clear", label: "Clear" }];
+	const tools: { id: BuildId | "clear" | "upgrade" | "platform"; label: string }[] = [{ id: "platform", label: "Platform" }, ...BUILDS, { id: "upgrade", label: "Upgrade" }, { id: "clear", label: "Clear" }];
 	for (const { id, label } of tools) {
 		const button = document.createElement("button");
 		button.type = "button";
@@ -505,7 +571,7 @@ const start = async () => {
 	}
 	addEventListener("keydown", (event) => {
 		if (event.key === "Escape") putAway();
-		if (event.key === "Home") game?.camera.home();
+		if (event.key === "Home") eye()?.home();
 		held.add(event.key.toLowerCase());
 	});
 

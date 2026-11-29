@@ -96,13 +96,13 @@ export interface ModeSpec {
 }
 
 export const MODES: readonly ModeSpec[] = [
-	{ id: "easy", label: "Easy", credits: 80, prices: 0.7, wages: 1.3, grow: 20, goal: 40, mood: 0.1, patience: 120, creative: false },
-	{ id: "medium", label: "Medium", credits: 50, prices: 1, wages: 1, grow: 28, goal: 70, mood: 0, patience: 80, creative: false },
-	{ id: "hard", label: "Hard", credits: 30, prices: 1.4, wages: 0.8, grow: 38, goal: 100, mood: -0.08, patience: 55, creative: false },
+	{ id: "easy", label: "Easy", credits: 450, prices: 0.7, wages: 1.3, grow: 20, goal: 40, mood: 0.1, patience: 120, creative: false },
+	{ id: "medium", label: "Medium", credits: 320, prices: 1, wages: 1, grow: 28, goal: 70, mood: 0, patience: 80, creative: false },
+	{ id: "hard", label: "Hard", credits: 240, prices: 1.4, wages: 0.8, grow: 38, goal: 100, mood: -0.08, patience: 55, creative: false },
 	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true },
 ];
 
-export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic";
+export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic" | "solar" | "factory" | "street";
 
 export interface BuildSpec {
 	id: BuildId;
@@ -116,11 +116,14 @@ export interface BuildSpec {
 
 /** What can go on a bare deck. */
 export const BUILDS: readonly BuildSpec[] = [
-	{ id: "grass", label: "Grass", cost: 5, jobs: 0, pay: 0 },
+	{ id: "street", label: "Street", cost: 6, jobs: 0, pay: 0 },
+	{ id: "grass", label: "Park", cost: 8, jobs: 0, pay: 0 },
 	{ id: "house", label: "House", cost: 20, jobs: 0, pay: 0 },
 	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 10 },
 	{ id: "farm", label: "Farm", cost: 15, jobs: 1, pay: 0 },
 	{ id: "mine", label: "Mining", cost: 80, jobs: 4, pay: 35 },
+	{ id: "solar", label: "Solar", cost: 45, jobs: 0, pay: 7 },
+	{ id: "factory", label: "Factory", cost: 160, jobs: 4, pay: 22 },
 	{ id: "port", label: "Port", cost: 320, jobs: 3, pay: 15 },
 	{ id: "comms", label: "Communications", cost: 50, jobs: 1, pay: 0 },
 	{ id: "drones", label: "Drones", cost: 70, jobs: 2, pay: 0 },
@@ -133,7 +136,9 @@ export const BUILDS: readonly BuildSpec[] = [
 export const SHIFT = 5;
 /** What a harvested farm is worth before tax, and what the tug charges for a tow. */
 export const HARVEST = 30;
-export const TOW = 5;
+/** A new platform from the yard, and how long the yard takes to build one, in seconds. */
+export const PLATFORM = 30;
+export const BUILD_TIME = 7;
 
 /** Real seconds in one day. */
 export const DAY_SECONDS = 210;
@@ -202,12 +207,14 @@ export interface Policy {
 	upkeep: number;
 }
 
-/** How the town is run: one at a time. */
-export const GOVERNMENTS: readonly Policy[] = [
-	{ id: "meeting", label: "Town Meeting", income: 1, mood: 0.06, prices: 1.1, upkeep: 0 },
-	{ id: "coop", label: "Co-op", income: 0.8, mood: 0.15, prices: 1, upkeep: 0 },
-	{ id: "company", label: "Company Town", income: 1.3, mood: -0.15, prices: 1, upkeep: 0 },
-	{ id: "freeport", label: "Free Port", income: 0.9, mood: 0, prices: 0.8, upkeep: 0 },
+/** How the town is run: chosen at the founding. `sting` is how hard taxes land on people; `lawless` allows no laws. */
+export const GOVERNMENTS: readonly (Policy & { sting: number; lawless?: boolean })[] = [
+	{ id: "republic", label: "Representative Democracy", income: 1, mood: 0.05, prices: 1, upkeep: 0, sting: 1 },
+	{ id: "social", label: "Social Democracy", income: 0.85, mood: 0.14, prices: 1, upkeep: 0, sting: 0.7 },
+	{ id: "libertarian", label: "Libertarian", income: 1.2, mood: -0.02, prices: 0.9, upkeep: 0, sting: 2 },
+	{ id: "anarchy", label: "Anarchy", income: 0.6, mood: 0.09, prices: 0.8, upkeep: 0, sting: 1.5, lawless: true },
+	{ id: "communist", label: "Communist", income: 1.25, mood: -0.12, prices: 1, upkeep: 0, sting: 0.3 },
+	{ id: "monarchy", label: "Monarchy", income: 1.1, mood: -0.06, prices: 1, upkeep: 0, sting: 1.2 },
 ];
 
 /** Laws: any number at once. */
@@ -242,3 +249,65 @@ export const HOUSE_HOLDS = [5, 9, 16] as const;
 export const MAX_LEVEL = 3;
 /** What each resident's household pays in before tax, each shift. */
 export const RENT = 0.6;
+
+/** What a town is called as it grows, by residents. The last is the goal. */
+export const RANKS = [
+	{ at: 0, label: "Base" },
+	{ at: 20, label: "Colony" },
+	{ at: 60, label: "Settlement" },
+	{ at: 150, label: "Town" },
+	{ at: 400, label: "City" },
+	{ at: 1000, label: "Country" },
+] as const;
+
+/** A place to found the town: where it is and what the water there is good for (1 is ordinary). */
+export interface Site {
+	x: number;
+	z: number;
+	fish: number;
+	ore: number;
+	soil: number;
+	/** Wave height against the climate's: under 1 is sheltered. */
+	calm: number;
+}
+
+const grain = (ix: number, iz: number, seed: number) => {
+	const v = Math.sin(ix * 127.1 + iz * 311.7 + seed * 74.7) * 43758.5453;
+	return v - Math.floor(v);
+};
+/** Smooth noise, 0 to 1. */
+const drift = (x: number, z: number, seed: number) => {
+	const [ix, iz] = [Math.floor(x), Math.floor(z)];
+	const [fx, fz] = [x - ix, z - iz];
+	const [ux, uz] = [fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)];
+	return lerp(lerp(grain(ix, iz, seed), grain(ix + 1, iz, seed), ux), lerp(grain(ix, iz + 1, seed), grain(ix + 1, iz + 1, seed), ux), uz);
+};
+/** How rich the water is in fish, and the seabed in ore, at a point: 0 to 1. */
+export const fishAt = (x: number, z: number) => smoothstep(0.2, 0.8, drift(x / 34, z / 34, 11));
+export const oreAt = (x: number, z: number) => smoothstep(0.25, 0.85, drift(x / 26, z / 26, 47));
+
+/** Six candidate sites clear of any land, spread over the water. */
+export const surveySites = (blocked: (x: number, z: number) => boolean): Site[] => {
+	const sites: Site[] = [];
+	for (let n = 0; n < 400 && sites.length < 6; n++) {
+		const a = grain(n, 3, 5) * Math.PI * 2;
+		const d = 18 + grain(n, 9, 2) * 62;
+		const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
+		const near = (r: number) => [0, 1, 2, 3, 4, 5, 6, 7].some((k) => blocked(x + r * Math.cos(k * 0.785), z + r * Math.sin(k * 0.785)));
+		if (blocked(x, z) || near(12) || sites.some((s) => Math.hypot(s.x - x, s.z - z) < 30)) continue;
+		// Land close by breaks the swell, and washes soil and ore into the shallows.
+		const lee = near(38);
+		sites.push({
+			x,
+			z,
+			fish: 0.5 + 1.3 * fishAt(x, z),
+			ore: 0.45 + 1.4 * oreAt(x, z) + (lee ? 0.25 : 0),
+			soil: 0.65 + 0.7 * drift(x / 40, z / 40, 83) + (lee ? 0.3 : 0),
+			calm: lee ? 0.6 : 0.9 + 0.4 * drift(x / 50, z / 50, 29),
+		});
+	}
+	return sites;
+};
+
+/** A rating out of five for a site's multiplier, between the worst and best there can be. */
+export const pips = (value: number, worst: number, best: number) => Math.max(1, Math.min(5, Math.round(1 + (4 * (value - worst)) / (best - worst))));

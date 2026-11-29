@@ -32,7 +32,7 @@ const NEVER = 2;
 /** How fast the tug tows, and how wide it swings round the raft, in metres. */
 /** `?fast=10` hurries the boats, for testing. */
 export const HURRY = Number(new URLSearchParams(location.search).get("fast")) || 1;
-const TOW_SPEED = 2.2 * HURRY;
+const TOW_SPEED = 1.5 * HURRY;
 const BERTH = 1.3;
 const CLEARANCE = 2.6;
 /** Share of the lab's loose pontoons kept on the water. */
@@ -60,6 +60,8 @@ export interface RaftOptions {
 	calm: () => number;
 	/** Share of loose plain decks that drift in as gardens. */
 	gardens: number;
+	/** Where on the water the raft is founded; by default, in front of the lab's opening shot. */
+	origin?: { x: number; z: number };
 	/** A saved raft to rebuild in place of the starting three. */
 	restore?: readonly Berth[];
 	/** A pontoon has touched the raft. */
@@ -100,7 +102,7 @@ export const thinOut = (scene: TessellateScene) => {
 
 const thinned = new WeakMap<object, Float32Array>();
 /** Takes loose pontoons off any water a place has put land on, and puts back the ones it hasn't. Call before a game starts. */
-export const clearWater = (scene: TessellateScene, blocked: (x: number, z: number) => boolean) => {
+export const clearWater = (scene: TessellateScene, blocked: (x: number, z: number) => boolean, every = false) => {
 	const { plan, cells } = scene;
 	const shape = cells.getAttribute("aShape") as THREE.InstancedBufferAttribute;
 	const home = cells.getAttribute("aHome") as THREE.InstancedBufferAttribute;
@@ -111,7 +113,7 @@ export const clearWater = (scene: TessellateScene, blocked: (x: number, z: numbe
 	}
 	for (let i = 0; i < plan.count; i++) {
 		const first = (plan.timing[i * 2] ?? 0) < 0 || (plan.kind[i] === KIND.building && (plan.timing[(i - 1) * 2] ?? 0) < 0);
-		shape.setX(i, !first && blocked(home.getX(i) * SPREAD, home.getY(i) * SPREAD) ? 0 : (base[i] ?? 0));
+		shape.setX(i, every || (!first && blocked(home.getX(i) * SPREAD, home.getY(i) * SPREAD)) ? 0 : (base[i] ?? 0));
 	}
 	shape.needsUpdate = true;
 };
@@ -119,7 +121,7 @@ export const clearWater = (scene: TessellateScene, blocked: (x: number, z: numbe
 /** Call after one `scene.frame()`, so the camera is where the opening shot puts it. */
 export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	const { camera, plan, cells } = scene;
-	const origin = { x: camera.position.x * NEAR, z: camera.position.z * NEAR };
+	const origin = options.origin ?? { x: camera.position.x * NEAR, z: camera.position.z * NEAR };
 	const slotAt = (q: number, r: number) => ({ x: origin.x + SQRT3 * (q + r / 2), z: origin.z + 1.5 * r });
 	const timing = cells.getAttribute("aTiming") as THREE.InstancedBufferAttribute;
 	const seed = cells.getAttribute("aSeed") as THREE.InstancedBufferAttribute;
@@ -180,23 +182,27 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		girth.set(b, shape.getX(b));
 		shape.setX(b, 0);
 	}
+	/** Pontoons not on the water yet: the yard builds from these. */
+	const pool: number[] = [];
 	for (const i of pontoons) {
-		for (const j of both(i)) timing.setY(j, NEVER);
-		const h = home(i);
+		for (const j of both(i)) timing.setXY(j, NEVER, NEVER);
 		if ((plan.timing[i * 2] ?? 0) < 0) {
 			first = i;
-		} else if (shape.getX(i) === 0 || Math.hypot(h.x * SPREAD - origin.x, h.z * SPREAD - origin.z) < CLEAR) {
-			state.set(i, "gone");
-			shape.setX(i, 0);
-		} else {
-			state.set(i, "adrift");
-			for (const j of both(i)) timing.setX(j, NEVER);
-			if (kinds.getX(i) === KIND.plain && !building.has(i) && hash(i) < options.gardens) setKind(i, KIND.garden);
+			continue;
 		}
+		state.set(i, "gone");
+		shape.setX(i, 0);
+		pool.push(i);
 	}
 	timing.needsUpdate = shape.needsUpdate = true;
+	const revive = (i: number) => {
+		shape.setX(i, 0.955);
+		shape.needsUpdate = true;
+		const n = pool.indexOf(i);
+		if (n >= 0) pool.splice(n, 1);
+	};
 
-	const total = [...state.values()].filter((s) => s !== "gone").length + 1;
+	const total = pontoons.length;
 	let time = 0;
 
 	/** A point moved straight out from the raft's middle until it is clear of every berth. */
@@ -266,7 +272,8 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 
 	/** Moors `i` at a slot at once: the start of a game, or a saved one. */
 	const place = (i: number, q: number, r: number, kind?: number) => {
-		if (taken.has(`${q},${r}`) || state.get(i) === "moored" || state.get(i) === "gone") return;
+		if (taken.has(`${q},${r}`) || state.get(i) === "moored") return;
+		revive(i);
 		taken.add(`${q},${r}`);
 		berth.set(i, { q, r });
 		order.push(i);
@@ -282,23 +289,10 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		for (const [i, q, r, kind] of options.restore) place(i, q, r, kind);
 		keep = Math.min(3, order.length);
 	} else {
-		// The home quay and three decks beside it.
+		// The home quay and one bare deck beside it.
 		place(first, 0, 0);
-		const bare = pontoons
-			.filter((i) => state.get(i) === "adrift" && !building.has(i))
-			.sort((a, b) => {
-				const d = (i: number) => Math.hypot(home(i).x * SPREAD - origin.x, home(i).z * SPREAD - origin.z);
-				return d(a) - d(b);
-			});
-		const around = [
-			[1, 0],
-			[0, 1],
-			[1, -1],
-		] as const;
-		around.forEach(([q, r], n) => {
-			const i = bare[n];
-			if (i !== undefined) place(i, q, r, KIND.plain);
-		});
+		const second = pool[pool.length - 1];
+		if (second !== undefined) place(second, 1, 0, KIND.plain);
 		keep = order.length;
 	}
 
@@ -377,11 +371,10 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		return best;
 	};
 
+	/** Berths with a platform actually moored in them, not ones only spoken for. */
+	const settled = () => [...berth].filter(([i]) => state.get(i) === "moored").map(([, slot]) => slot);
 	const bounds = () => {
-		const slots = [...taken].map((key) => {
-			const [q, r] = key.split(",").map(Number) as [number, number];
-			return slotAt(q, r);
-		});
+		const slots = settled().map(({ q, r }) => slotAt(q, r));
 		const x = slots.reduce((sum, p) => sum + p.x, 0) / slots.length;
 		const z = slots.reduce((sum, p) => sum + p.z, 0) / slots.length;
 		const radius = Math.max(...slots.map((p) => Math.hypot(p.x - x, p.z - z))) + 1;
@@ -390,7 +383,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 
 	return {
 		total,
-		moored: () => taken.size,
+		moored: () => settled().length,
 		/** Moored pontoons, oldest first. */
 		list: () => order as readonly number[],
 		berths: (): Berth[] =>
@@ -482,8 +475,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		/** Open berths on the raft's edge: where a pontoon can be towed to. */
 		openBerths() {
 			const open = new Map<string, { q: number; r: number; x: number; z: number }>();
-			for (const key of taken) {
-				const [q, r] = key.split(",").map(Number) as [number, number];
+			for (const { q, r } of settled()) {
 				for (const [dq, dr] of SIDES) {
 					const [nq, nr] = [q + dq, r + dr];
 					const k = `${nq},${nr}`;
@@ -557,6 +549,21 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			tows.set(i, { path, at, heading: { x: 0, z: 0 }, to, last: time, held: true });
 			shoveFrom(to, time);
 			return true;
+		},
+		/** How many platforms the yard can still build. */
+		stock: () => pool.length,
+		/** Floats a newly built pontoon at a point on the water; returns it, or -1 if there are none left to build. */
+		launch(at: { x: number; z: number }) {
+			const i = pool.pop();
+			if (i === undefined) return -1;
+			revive(i);
+			const out = clearOf(at.x, at.z);
+			setHome(i, { x: out.x / SPREAD, z: out.z / SPREAD });
+			for (const j of both(i)) timing.setX(j, NEVER);
+			timing.needsUpdate = true;
+			setKind(i, KIND.plain);
+			state.set(i, "adrift");
+			return i;
 		},
 		/** Lets the newest platform go; returns it, or -1 if only the first ones are left. */
 		castOff() {
