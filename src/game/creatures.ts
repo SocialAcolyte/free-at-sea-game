@@ -357,8 +357,8 @@ const whale = (): Design => {
 
 const shark = (): Design => {
 	const [BACK, BELLY]: [Rgb, Rgb] = [
-		[0.24, 0.29, 0.35],
-		[0.93, 0.93, 0.91],
+		[0.17, 0.22, 0.29],
+		[0.96, 0.96, 0.93],
 	];
 	const body = turned(
 		[
@@ -421,7 +421,8 @@ const shark = (): Design => {
 			tinted(blade(DORSAL, 0.02).translate(0.07, 0.1, 0), BACK),
 			tinted(blade(SMALL, 0.012).translate(-0.24, 0.056, 0), BACK),
 			tinted(blade(SMALL.map(([x, y]) => [x, -y] as const).reverse(), 0.012).translate(-0.22, -0.054, 0), BELLY),
-			...pair((s) => tinted(flat(PECTORAL.map(([x, z]) => [x, z * s] as const), 0.016).rotateX(0.5 * s).translate(0.2, -0.06, 0.07 * s), (_x, y) => (y > -0.09 ? BACK : BELLY))),
+			// Grey above and white beneath, like the body: laid over in a roll, the white of fin and belly shows together.
+			...pair((s) => tinted(flat(PECTORAL.map(([x, z]) => [x, z * s] as const), 0.016), (_x, y) => (y > 0 ? BACK : BELLY)).rotateX(0.5 * s).translate(0.2, -0.06, 0.07 * s)),
 			...pair((s) => tinted(flat(SMALL.map(([x, z]) => [x, z * 1.6 * s] as const), 0.01).rotateX(0.7 * s).translate(-0.08, -0.08, 0.04 * s), BELLY)),
 			// Gill slits, the eye and the mouth.
 			...[0, 1, 2, 3, 4].flatMap((n) => pair((s) => tinted(orb(0.03, 0.26 - n * 0.02, 0.0, 0.079 * s, 0.07, 1, 0.12), [0.16, 0.19, 0.22]))),
@@ -1019,10 +1020,11 @@ export const createZoo = (scene: TessellateScene) => {
 	return {
 		animals,
 		width: x,
-		tick(time: number, turn = 0) {
+		/** `roll` lays every animal over on its side by that much, to look at what a roll shows. */
+		tick(time: number, turn = 0, roll = 0) {
 			animals.forEach((animal, n) => {
 				animal.group.visible = true;
-				pose(animal, time, (spots[n] ?? 0) - x / 2, 1.2, 0, turn);
+				pose(animal, time, (spots[n] ?? 0) - x / 2, 1.2, 0, turn, 0, roll);
 			});
 		},
 	};

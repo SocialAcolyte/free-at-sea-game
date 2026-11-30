@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { prop, STERN_LADDER_AT } from "./props";
-import { beam, blob, box, FRAGMENT, LAMP, painted, post, type Rgb, ring, shade, vertex, WINDOW } from "./shapes";
+import { beam, blob, box, FRAGMENT, LAMP, painted, post, type Rgb, ring, shade, tinted, vertex, wheel, WINDOW } from "./shapes";
 
 const VERTEX = vertex(1, 1);
 
@@ -25,6 +25,21 @@ const slab = (shape: THREE.Shape, bottom: number, height: number) => {
 	g.translate(0, bottom, 0);
 	return g;
 };
+/** One outline with another cut out of it: a bulwark, a rail. */
+const ring_ = (outer: THREE.Shape, inner: THREE.Shape) => {
+	outer.holes.push(new THREE.Path(inner.getPoints(6)));
+	return outer;
+};
+/** A bulwark's sheer: forward of the house it rises toward the stem. */
+const sheered = (g: THREE.BufferGeometry) => {
+	const at = g.getAttribute("position");
+	for (let i = 0; i < at.count; i++) {
+		const t = Math.min(1, Math.max(0, (at.getX(i) - 0.25) / 0.62));
+		at.setY(i, at.getY(i) + 0.05 * t * t * (3 - 2 * t));
+	}
+	g.computeVertexNormals();
+	return g;
+};
 /** Against a pontoon two metres across. */
 const SCALE = 0.7;
 
@@ -32,6 +47,7 @@ const HULLS: Record<"tug" | "mover" | "cargo", Rgb> = { tug: [0.72, 0.16, 0.12],
 const WHITE: Rgb = [0.93, 0.93, 0.9];
 const DARK: Rgb = [0.1, 0.11, 0.13];
 const WOOD: Rgb = [0.7, 0.55, 0.36];
+const ROPE: Rgb = [0.82, 0.72, 0.52];
 const BRASS: Rgb = [0.9, 0.72, 0.25];
 const p = painted;
 
@@ -44,15 +60,41 @@ const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 		p(slab(plan(1.75, 0.725), 0.075, 0.03), WHITE),
 		p(slab(plan(1.74, 0.72), 0.1, 0.18), hull),
 		p(slab(plan(1.8, 0.76), 0.26, 0.035), DARK),
-		p(slab(plan(1.6, 0.6), 0.28, 0.03), WOOD),
-		...[-1, 1].flatMap((side) => [p(box(1.02, 0.07, 0.022, -0.3, 0.33, side * 0.335), hull), p(beam([0.21, 0.35, side * 0.34], [0.74, 0.38, side * 0.12], 0.03), hull), p(box(1.04, 0.012, 0.03, -0.3, 0.37, side * 0.335), WHITE)]),
-		p(box(0.022, 0.07, 0.56, -0.81, 0.33, 0), hull),
+		// The deck, planked fore and aft, a king plank down the middle and a hatch on the foredeck.
+		tinted(slab(plan(1.66, 0.64), 0.28, 0.03), (_x, y, z) => (y < 0.3 ? shade(WOOD, 0.8) : Math.abs(z) < 0.02 ? shade(WOOD, 0.82) : Math.floor((z + 2) / 0.055) % 2 ? WOOD : shade(WOOD, 0.92))),
+		p(box(0.16, 0.03, 0.18, 0.5, 0.325, 0), shade(hull, 0.8)),
+		p(box(0.18, 0.012, 0.2, 0.5, 0.345, 0), WHITE),
+		// The bulwark, following the hull right round from the stern to the stem, sheered up at the bow, under a white rail.
+		p(sheered(slab(ring_(plan(1.74, 0.72), plan(1.67, 0.655)), 0.305, 0.07)), hull),
+		p(sheered(slab(ring_(plan(1.76, 0.74), plan(1.65, 0.635)), 0.375, 0.012)), WHITE),
+		// Freeing ports along the bulwark's foot, a fairlead each side of the stem, and a coil of line on the foredeck.
+		...[-0.6, -0.35, -0.1].flatMap((x) => [-1, 1].map((side) => p(box(0.07, 0.016, 0.006, x, 0.322, side * (0.3075 + (x + 0.87) * 0.057)), DARK))),
+		...[-1, 1].map((side) => p(box(0.05, 0.02, 0.03, 0.7, 0.42, side * 0.12), DARK)),
+		p(ring(0.04, 0.014, 0, 0, 0, 8).rotateX(Math.PI / 2).translate(0.36, 0.322, -0.17), ROPE),
+		p(ring(0.026, 0.012, 0, 0, 0, 8).rotateX(Math.PI / 2).translate(0.36, 0.336, -0.17), ROPE),
+		// The anchor, stowed on the bow.
+		p(box(0.1, 0.014, 0.014, 0.66, 0.325, 0.02), DARK),
+		p(box(0.014, 0.014, 0.09, 0.71, 0.325, 0.02), DARK),
+		p(ring(0.012, 0.005, 0.605, 0.325, 0.02, 6).rotateX(0), DARK),
 		// The wheelhouse: a band of windows between corner posts, a door aft, and its roof with a visor.
 		p(box(0.5, 0.36, 0.38, 0.12, 0.49), WHITE),
 		p(box(0.52, 0.13, 0.4, 0.12, 0.55), WINDOW),
 		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.035, 0.14, 0.035, 0.12 + sx * 0.245, 0.55, sz * 0.185), WHITE))),
 		...[-0.07, 0.31].map((x) => p(box(0.02, 0.14, 0.41, x, 0.55, 0), WHITE)),
-		p(box(0.012, 0.24, 0.12, -0.134, 0.44, 0.08), shade(hull, 0.8)),
+		// The door aft: a frame, the door with its round light and handle, a step, and a grab rail beside it.
+		p(box(0.012, 0.27, 0.15, -0.133, 0.445, 0.08), WHITE),
+		p(box(0.014, 0.24, 0.12, -0.136, 0.44, 0.08), shade(hull, 0.8)),
+		p(wheel(0.028, 0.006, 0, 0, 0, 8).rotateY(Math.PI / 2).translate(-0.144, 0.5, 0.08), WINDOW),
+		p(box(0.012, 0.014, 0.03, -0.146, 0.43, 0.035), BRASS),
+		p(box(0.06, 0.02, 0.14, -0.16, 0.32, 0.08), DARK),
+		p(box(0.008, 0.16, 0.008, -0.138, 0.46, -0.1), BRASS),
+		// A skirting round the foot of the house, a rail round its roof, and the horn.
+		p(box(0.515, 0.03, 0.395, 0.12, 0.325, 0), shade(hull, 0.8)),
+		...[-1, 1].flatMap((side) => [p(box(0.5, 0.008, 0.008, 0.12, 0.775, side * 0.185), DARK), ...[-0.1, 0.12, 0.34].map((x) => p(box(0.008, 0.045, 0.008, x, 0.752, side * 0.185), DARK))]),
+		p(wheel(0.016, 0.07, 0, 0, 0, 6).rotateY(Math.PI / 2).translate(0.3, 0.75, -0.1), BRASS),
+		p(wheel(0.026, 0.012, 0, 0, 0, 6).rotateY(Math.PI / 2).translate(0.34, 0.75, -0.1), BRASS),
+		// The wheel, seen through the forward windows, and a wiper's worth of frame down the middle of them.
+		p(box(0.022, 0.14, 0.02, 0.385, 0.55, 0), WHITE),
 		p(box(0.64, 0.04, 0.48, 0.14, 0.69), hull),
 		p(box(0.56, 0.02, 0.4, 0.12, 0.72), WHITE),
 		// Tyre fenders along the sides, and one on the bow.

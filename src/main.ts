@@ -362,6 +362,7 @@ const start = async () => {
 			["journal", FAKE || typeof extra?.journal === "function"],
 		] as const) {
 			$(`[data-${name}-open]`).hidden = !on;
+			if (name === "tech") $("[data-tech-open]").textContent = $('[data-list="tech"]').textContent = colonist ? "Tech" : "Research";
 			$(`[data-list="${name}"]`).hidden = !on;
 		}
 		// The Menu lists only the lists this view has.
@@ -374,8 +375,11 @@ const start = async () => {
 		style(game.colonist, game.survival);
 		held.clear();
 		panel(null);
-		tour.leave();
-		tour.start(true);
+		// A Mayor stepping down, or back up, is shown that view's first steps; a Colonist lifting the view is still on their own.
+		if (!game.survival) {
+			tour.leave();
+			tour.start(true);
+		}
 		ui.tip(null);
 		audio.choose();
 		loop.redraw();

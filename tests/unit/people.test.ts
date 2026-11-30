@@ -11,7 +11,30 @@ const JOBS = [...new Set([...Object.values(TRADES), ...Array.from({ length: 4000
 const BUILD_IDS = [...BUILDS, ...SEABED].map((b) => b.id as string);
 const ITEM_IDS = Object.keys(ITEMS);
 /** What the game says weighs on a household (`pressures` in game.ts), and things that hang over a town. */
-const LABELS = ["Content", "Unhappy", "Hungry", "No power", "Off the grid", "Taxes", "Tax changes", "Congestion", "Neighbours", "No work", "Fouled water", "Oil", "Cold", "Climate", "Storm", "Rules", "No town hall", "No services", "Blockade", "Bad press", "Fever", "Something nobody mapped"];
+const LABELS = [
+	"Content",
+	"Unhappy",
+	"Hungry",
+	"No power",
+	"Off the grid",
+	"Taxes",
+	"Tax changes",
+	"Congestion",
+	"Neighbours",
+	"No work",
+	"Fouled water",
+	"Oil",
+	"Cold",
+	"Climate",
+	"Storm",
+	"Rules",
+	"No town hall",
+	"No services",
+	"Blockade",
+	"Bad press",
+	"Fever",
+	"Something nobody mapped",
+];
 const nothing = (play: "survival" | "mayor"): FavourView => ({ play, builds: {}, items: {}, level: 0, residents: 0, tax: 50, parkNear: false });
 const everything = (play: "survival" | "mayor"): FavourView => ({ play, builds: Object.fromEntries(BUILD_IDS.map((id) => [id, 9])), items: Object.fromEntries(ITEM_IDS.map((id) => [id, 99])), level: 100, residents: 2000, tax: 0, parkNear: true });
 

@@ -46,21 +46,30 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 		waitDom: (expr, { timeout = 10000, what = expr } = {}) => until(() => dom(expr), { timeout, what }),
 		/** An element's text, on one line; "" if it is not there. */
 		text: (selector) => dom(`(document.querySelector(${js(selector)})?.innerText ?? "").replace(/\\s*\\n+\\s*/g, " | ").trim()`),
+		/** An element's words whether or not it is showing, with a space between its parts. */
+		words: (selector) => dom(`[...(document.querySelector(${js(selector)})?.childNodes ?? [])].map((node) => node.textContent.trim()).filter(Boolean).join(" ")`),
 		/** Waits for an element's text to match, and returns the text: the readouts are redrawn a few times a second. */
 		waitText: (selector, pattern, opts = {}) =>
 			until(
 				async () => {
 					const text = await game.text(selector);
-					return pattern.test(text) ? text : (lastText = text) && false;
+					lastText = text;
+					// Wrapped, so that matching an empty readout counts as an answer.
+					return pattern.test(text) ? [text] : false;
 				},
 				{ what: `${selector} to read ${pattern}`, ...opts },
-			).catch((error) => {
-				throw new Error(`${error.message}; it reads "${lastText}"`);
-			}),
+			).then(
+				([text]) => text,
+				(error) => {
+					throw new Error(`${error.message}; it reads "${lastText}"`);
+				},
+			),
 		exists: (selector) => dom(`!!document.querySelector(${js(selector)})`),
 		/** Whether an element is there and can be seen: laid out, not hidden, not transparent. */
 		visible: (selector) =>
-			dom(`(() => { const el = document.querySelector(${js(selector)}); if (!el) return false; const box = el.getBoundingClientRect(); const style = getComputedStyle(el); return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0.05; })()`),
+			dom(
+				`(() => { const el = document.querySelector(${js(selector)}); if (!el) return false; const box = el.getBoundingClientRect(); const style = getComputedStyle(el); return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0.05; })()`,
+			),
 		waitVisible: (selector, opts = {}) => until(() => game.visible(selector), { what: `${selector} to show`, ...opts }),
 		waitHidden: (selector, opts = {}) => until(async () => !(await game.visible(selector)), { what: `${selector} to go`, ...opts }),
 		/**
@@ -90,7 +99,9 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 		},
 		/** Picks an option, by its label, in one of the start screen's rows (`[data-places]`, `[data-modes]`…). */
 		async choose(group, label) {
-			const done = await dom(`(() => { const row = document.querySelector('[data-${group}]'); const b = [...(row?.querySelectorAll("button") ?? [])].find((b) => b.firstChild?.textContent?.trim().toLowerCase() === ${js(label)}.toLowerCase() || b.textContent.trim().toLowerCase() === ${js(label)}.toLowerCase()); if (!b) return [...(row?.querySelectorAll("button") ?? [])].map((b) => b.textContent.trim()); b.click(); return true; })()`);
+			const done = await dom(
+				`(() => { const row = document.querySelector('[data-${group}]'); const b = [...(row?.querySelectorAll("button") ?? [])].find((b) => b.firstChild?.textContent?.trim().toLowerCase() === ${js(label)}.toLowerCase() || b.textContent.trim().toLowerCase() === ${js(label)}.toLowerCase()); if (!b) return [...(row?.querySelectorAll("button") ?? [])].map((b) => b.textContent.trim()); b.click(); return true; })()`,
+			);
 			if (done !== true) throw new Error(`No "${label}" among [data-${group}]: there is ${js(done)}`);
 		},
 		/** Loads the page fresh and waits for the start screen. */
@@ -143,9 +154,18 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			const t0 = await call("g.debug().time");
 			await until(async () => (await call("g.debug().time")) > t0, { what: "the game's clock to run" });
 		},
-		/** Answers whatever card is up (a story beat or a visitor) with choice `n`, and waits for it to go. */
-		async answer(n = 0) {
-			await call(`g.testAnswer(${n})`);
+		/** The card that is up, if one is: a story beat's or a visitor's id. */
+		card: () => g(`d.story.telling ?? d.story.asking ?? d.saga?.telling ?? null`),
+		/**
+		 * Waits for a card to come up (a new town's first comes a second or two in), answers it with choice `n`,
+		 * and returns its id. With `{ click: true }` the answer is a click on the card's own button.
+		 */
+		async answer(n = 0, { timeout = 15000, click = false } = {}) {
+			const id = await until(() => game.card(), { timeout, what: "a card to come up" });
+			if (click) await game.click(`[data-incident] button:nth-of-type(${n + 1})`, { dom: true });
+			else await call(`g.testAnswer(${n})`);
+			await until(async () => (await game.card()) !== id, { what: `the ${id} card to be put away` });
+			return id;
 		},
 		/** Runs `n` shifts now. */
 		async shifts(n = 1) {
@@ -157,7 +177,7 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 		 */
 		async order(n = 1, kind = "flotation", { timeout = 60000 } = {}) {
 			// The town has only so many open berths at a time: order what there is room for, wait, and go again.
-			for (let left = n; left > 0; ) {
+			for (let left = n; left > 0;) {
 				const before = await g("d.areas.length");
 				let placed = 0;
 				while (placed < left && (await call(`g.testOrder(${js(kind)})`)) >= 0) placed++;
@@ -166,6 +186,19 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 				left -= placed;
 			}
 			return g(`d.areas.filter((a) => a.use === "bare").map((a) => a.i)`);
+		},
+		/**
+		 * Taps a deck (or any point of the canvas): with the pointer when the canvas is what is under it there, and
+		 * straight into the game when a panel is in the way, as a player would have to move the view to do.
+		 */
+		async tap(x, y) {
+			const clear = await dom(`document.elementFromPoint(${x}, ${y})?.tagName === "CANVAS"`);
+			if (clear) await page.click(x, y);
+			else await call(`g.tap(${x}, ${y}, g.debug().camera.below)`);
+		},
+		async tapDeck(i) {
+			const at = await call(`g.testScreen(${i})`);
+			await game.tap(at.x, at.y);
 		},
 		/** Where a moored deck is on the screen. */
 		deckAt: (i) => call(`g.testScreen(${i})`),

@@ -21,7 +21,8 @@ void main() {
 	float pane = step(1.2, vTint.b) * (1. - lamp);
 	vec3 paint = mix(min(vTint, 1.), vec3(.1, .16, .22), pane);
 	vec3 col = paint * (uSunCol * sun * .66 + ambient * .7);
-	col += lamp * vec3(1., .72, .36) * (.25 + 1.6 * uNight);
+	// A lamp glows in its own colour: the standard lamp tint comes out the warm white it always was, a flame stays a flame.
+	col += lamp * min(vTint, 1.) * vec3(1., .72, .6) * (.25 + 1.6 * uNight);
 	// Most windows light up at night, not all.
 	float home = step(.3, hash21(floor(vWorld.xz * 7.) + floor(vWorld.y * 6.)));
 	col += pane * home * vec3(1., .66, .34) * uNight * 1.5;

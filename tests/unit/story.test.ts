@@ -49,7 +49,7 @@ const playthroughs = () => {
 			told.add(beat.id);
 			const choice = beat.choices[Math.floor(next() * beat.choices.length)];
 			const fails = (choice?.needs !== undefined || choice?.ifHappy === true) && next() < 0.5;
-			Object.assign(choices, fails ? choice?.failSet : choice?.set);
+			Object.assign(choices, fails ? choice.failSet : choice?.set);
 			states.set(JSON.stringify(Object.entries(choices).sort()), { ...choices });
 		}
 		finals.push({ ...choices });
@@ -253,7 +253,11 @@ describe("visitors", () => {
 	});
 
 	it("always leave an answer that costs nothing and calls on nobody", () => {
-		for (const incident of INCIDENTS) expect(incident.choices.some((c) => !c.needs && !c.cost && !c.share && !c.ifHappy), incident.id).toBe(true);
+		for (const incident of INCIDENTS)
+			expect(
+				incident.choices.some((c) => !c.needs && !c.cost && !c.share && !c.ifHappy),
+				incident.id,
+			).toBe(true);
 	});
 
 	it("charge a share of the purse between none and all of it", () => {
@@ -275,7 +279,10 @@ describe("visitors", () => {
 	});
 
 	it("lend a hand where the story went that way", () => {
-		const help = (id: string, label: string, choices: Choices) => INCIDENTS.find((i) => i.id === id)?.choices.find((c) => c.label === label)?.help?.(choices);
+		const help = (id: string, label: string, choices: Choices) =>
+			INCIDENTS.find((i) => i.id === id)
+				?.choices.find((c) => c.label === label)
+				?.help?.(choices);
 		expect(help("tribute", "Cite the law of the sea", { path: "law" })).toBe(2);
 		expect(help("tribute", "Cite the law of the sea", { path: "treaty" })).toBe(0);
 		expect(help("tribute", "Talk them down", { path: "treaty" })).toBe(2);

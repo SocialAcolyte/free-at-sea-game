@@ -14,13 +14,15 @@ export const watchLayout = () => {
 	const measure = () => {
 		const end = Math.round(status.getBoundingClientRect().bottom);
 		const wide = Math.round(corner.getBoundingClientRect().width);
+		const tall = Math.round(corner.getBoundingClientRect().bottom);
 		const shop = Math.round(innerHeight - build.getBoundingClientRect().top);
 		const word = Math.round(low.getBoundingClientRect().height);
-		const key = `${end}|${wide}|${shop}|${word}`;
+		const key = `${end}|${wide}|${tall}|${shop}|${word}`;
 		if (key === last) return;
 		last = key;
 		root.style.setProperty("--hud-end", `${end}px`);
 		root.style.setProperty("--corner-w", `${wide}px`);
+		root.style.setProperty("--corner-end", `${tall}px`);
 		root.style.setProperty("--shop-top", `${shop}px`);
 		root.style.setProperty("--word-h", `${word}px`);
 	};

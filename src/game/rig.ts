@@ -25,7 +25,7 @@
  * `createHand` is the right forearm and hand in the camera's space (x right, y up, -z forward), made to be seen
  * through a 68 degree camera whose near plane is 0.025. Keep its group on the camera: either `camera.add(hand.group)`
  * with the camera in the scene, or adopt the group into the scene and call `hand.follow(camera)` each frame. It is
- * a little over true scale (the hand is 0.02 long) and rests with the wrist at (0.026, -0.023, -0.052); its own material draws
+ * a little over true scale (the hand is 0.017 long) and rests low in the right-hand corner with the wrist at (0.03, -0.0275, -0.054); its own material draws
  * it in front of everything else whatever it is near.
  *
  * Materials: both wear a material of their own unless handed one (`createBody(tint, material)`,
@@ -51,8 +51,26 @@ export const HURT_SECONDS = 0.5;
 type Part = THREE.BufferGeometry;
 type Tint = readonly [number, number, number];
 const p = painted;
-const SKIN: Rgb = [0.96, 0.7, 0.52];
-const HAIR: Rgb = [0.27, 0.18, 0.11];
+/** Skins and hair a person may be born with: which, follows from their colour, so each resident keeps their own. */
+const SKINS: readonly Rgb[] = [
+	[0.95, 0.68, 0.5],
+	[0.86, 0.57, 0.4],
+	[0.68, 0.43, 0.29],
+	[0.47, 0.3, 0.2],
+];
+const HAIRS: readonly Rgb[] = [
+	[0.27, 0.18, 0.11],
+	[0.1, 0.09, 0.09],
+	[0.78, 0.6, 0.3],
+	[0.55, 0.24, 0.12],
+	[0.62, 0.62, 0.6],
+];
+const SKIN = SKINS[0] as Rgb;
+/** A number from 0 to 1 that is a colour's own. */
+const lot = ([r, g, b]: Tint, n: number) => {
+	const v = Math.sin(r * 12.9898 + g * 78.233 + b * 37.719 + n * 4.13) * 43758.5453;
+	return v - Math.floor(v);
+};
 const TROUSERS: Rgb = [0.15, 0.17, 0.22];
 const SHOE: Rgb = [0.38, 0.26, 0.16];
 const SOLE: Rgb = [0.1, 0.1, 0.11];
@@ -97,6 +115,8 @@ void main() {
 	float lamp = step(1.2, vTint.r);
 	vec3 paint = min(vTint, 1.) * (1. - .22 * uSoak);
 	vec3 ambient = mix(uHorizon * .3, mix(uHorizon, uZenith, .55), N.y * .5 + .5);
+	// Light comes back up off the deck and the sand: what faces down and away is not left blue.
+	ambient += vec3(.11, .085, .06) * (1. - .85 * uNight) * (1. - .5 * (N.y * .5 + .5));
 	vec3 col = paint * (uSunCol * max(dot(N, uSun), 0.) * .66 + ambient * .7);
 	// Seen from this close, a thing needs its form: faces turned from the eye fall off a little.
 	col *= 1. - uForm * .42 * (1. - pow(max(dot(N, normalize(cameraPosition - vWorld)), 0.), .7));
@@ -108,7 +128,7 @@ void main() {
 	col = mix(col, col * vec3(.42, .78, .95) + vec3(0., .012, .03) * (1. - uNight), uUnder);
 	col = pow(1. - exp(-col * 1.25), vec3(1. / 2.2));
 	// A lamp or a flame shows as itself, whatever the hour.
-	gl_FragColor = vec4(mix(col, min(vTint * vec3(.6, .5, .42), 1.) * (1. - .7 * uUnder), lamp), 1.);
+	gl_FragColor = vec4(mix(col, mix(min(vTint, 1.), vec3(1., .8, .45), .3) * (1. - .7 * uUnder), lamp), 1.);
 }`;
 
 /** The scene's light at a moment, as `lightAt` gives it: only these three are read. */
@@ -182,7 +202,7 @@ const { ankle: ANKLE, shin: SHIN, thigh: THIGH, upper: UPPER, fore: FORE } = FRA
 const STAND = ANKLE + SHIN + THIGH - FRAME.hipY;
 
 /** What a body wears, by joint: once in its clothes and once in a wetsuit. */
-const dressed = (tint: Rgb, suit: boolean): Record<"pelvis" | "torso" | "head" | "upper" | "fore" | "thigh" | "shin" | "foot", Part[]> => {
+const dressed = (tint: Rgb, suit: boolean, SKIN: Rgb): Record<"pelvis" | "torso" | "head" | "upper" | "fore" | "thigh" | "shin" | "foot", Part[]> => {
 	const cloth = suit ? NEOPRENE : tint;
 	const legs = suit ? NEOPRENE : TROUSERS;
 	/** A wetsuit carries its owner's colour in a panel down each side. */
@@ -230,7 +250,13 @@ const dressed = (tint: Rgb, suit: boolean): Record<"pelvis" | "torso" | "head" |
 		head: [
 			p(post(0.0052, 0.009, 0, 0.0035, 0, 6), SKIN),
 			p(blob(FRAME.skull, 0, FRAME.head, 0, [0.96, 1, 0.98], 8, 6), SKIN),
-			...[-1, 1].map((side) => p(box(0.0036, 0.0048, 0.002, side * 0.0062, FRAME.head + 0.0018, 0.0151), EYE)),
+			// Eyes: a white with a dark pupil set in it; brows over them; a mouth.
+			...[-1, 1].flatMap((side) => [
+				p(box(0.0046, 0.0052, 0.002, side * 0.0062, FRAME.head + 0.0018, 0.0149), [0.96, 0.96, 0.94]),
+				p(box(0.0026, 0.0036, 0.002, side * 0.0058, FRAME.head + 0.0014, 0.0156), EYE),
+				p(box(0.005, 0.0012, 0.002, side * 0.0062, FRAME.head + 0.0054, 0.0152), shade(SKIN, 0.55)),
+			]),
+			p(box(0.0052, 0.0012, 0.002, 0, FRAME.head - 0.0068, 0.0143), shade(SKIN, 0.5)),
 			p(box(0.003, 0.004, 0.003, 0, FRAME.head - 0.0022, 0.016), shade(SKIN, 0.9)),
 			...[-1, 1].map((side) => p(blob(0.0034, side * 0.0158, FRAME.head, 0.0005, [0.6, 1, 0.9], 5, 3), shade(SKIN, 0.94))),
 		],
@@ -255,7 +281,9 @@ const dressed = (tint: Rgb, suit: boolean): Record<"pelvis" | "torso" | "head" |
 	};
 };
 /** What goes on the head when nothing harder does: the cap, with its band and peak, or a wetsuit's hood. */
-const capParts = (tint: Rgb): Part[] => [
+const capParts = (tint: Rgb, HAIR: Rgb, long: boolean): Part[] => [
+	// Hair under the cap: cropped at the nape, or gathered into a tail.
+	...(long ? [p(blob(0.0062, 0, FRAME.head - 0.004, -0.0165, [1, 1, 0.8], 6, 4), HAIR), p(blob(0.0048, 0, FRAME.head - 0.0135, -0.0185, [0.9, 1.7, 0.8], 6, 4), HAIR)] : []),
 	p(arc(0.0166, 0.011, Math.PI / 2 + 0.25, Math.PI - 0.5, 0, FRAME.head - 0.003, 0, 5), HAIR),
 	p(taper(0.0152, 0.0172, 0.0092, 0, FRAME.head + 0.0122, 0, 8), tint),
 	p(post(0.0152, 0.0012, 0, FRAME.head + 0.0172, 0, 8), tint),
@@ -606,7 +634,12 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	const own = material ? null : makeSkin(false);
 	const skin = material ?? (own as ReturnType<typeof makeSkin>).material;
 	const mesh = (parts: Part[]) => meshOf(parts, skin);
-	const [clothes, suit] = [dressed(tint, false), dressed(tint, true)];
+	// The colonist (the default yellow) is always the same person; everyone else is whoever their colour makes them.
+	const own_ = tint[0] === 0.95 && tint[1] === 0.72 && tint[2] === 0.1;
+	const complexion = own_ ? (SKINS[0] as Rgb) : (SKINS[Math.floor(lot(tint, 1) * SKINS.length)] as Rgb);
+	const hair = own_ ? (HAIRS[0] as Rgb) : (HAIRS[Math.floor(lot(tint, 2) * HAIRS.length)] as Rgb);
+	const long = !own_ && lot(tint, 3) > 0.5;
+	const [clothes, suit] = [dressed(tint, false, complexion), dressed(tint, true, complexion)];
 	/** A joint that wears either its clothes or its wetsuit. */
 	const both: [THREE.Mesh, THREE.Mesh][] = [];
 	const wearing = (part: keyof typeof clothes) => {
@@ -621,7 +654,7 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	pelvis.rotation.order = "XYZ";
 	const spine = jointAt(pelvis, 0, FRAME.waist, 0, ...wearing("torso"));
 	const neck = jointAt(spine, 0, FRAME.neck, 0, mesh(clothes.head));
-	const cap = mesh(capParts(tint));
+	const cap = mesh(capParts(tint, hair, long));
 	const hood = mesh(hoodParts());
 	neck.add(cap, hood);
 
@@ -798,12 +831,12 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 // The hand, through their own eyes
 // ---------------------------------------------------------------------------------------------------------------
 
-/** The arm is drawn in metres of a real one and brought to the colonist's scale by this: a 0.18 hand is 0.02 of the world. */
-const ARM = 0.11;
+/** The arm is drawn in metres of a real one and brought to the colonist's scale by this: a 0.18 hand is 0.0166 of the world. */
+const ARM = 0.092;
 /** Elbow to wrist, in the arm's own metres. */
 const FOREARM = 0.26;
 /** Where the wrist rests in the camera's space, and how the forearm lies: turned in, raised, rolled so the palm faces in and a little down. */
-export const HAND_REST = { x: 0.026, y: -0.023, z: -0.052, yaw: 0.42, pitch: 0.4, roll: 0.35 } as const;
+export const HAND_REST = { x: 0.03, y: -0.0275, z: -0.054, yaw: 0.34, pitch: 0.62, roll: 0.4 } as const;
 
 interface Grasp {
 	x: number;
@@ -927,15 +960,18 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	const CREASE: Rgb = [0.74, 0.46, 0.32];
 	const fleshed = (g: Part) => tinted(g, (x) => (x < -0.006 ? mix(FLESH, CREASE, 0.45) : FLESH));
 	const digit = (wide: number, long: number) => {
-		// A finger's bone: square, its top and bottom faces (where it lies against its neighbours) in shadow.
-		const g = box(wide, wide, long, 0, 0, -long / 2).toNonIndexed();
+		// A finger's bone: round, narrowing a little to its end; the sides that lie against its neighbours, and the pad, a shade deeper.
+		const g = new THREE.CylinderGeometry(wide * 0.45, wide * 0.52, long, 6).rotateX(-Math.PI / 2).rotateZ(Math.PI / 6).scale(1.04, 0.98, 1).translate(0, 0, -long / 2).toNonIndexed();
+		g.computeVertexNormals();
 		const normal = g.getAttribute("normal");
 		const tint = new Float32Array(normal.count * 3);
-		for (let i = 0; i < normal.count; i++) tint.set(Math.abs(normal.getY(i)) > 0.5 ? CREASE : normal.getX(i) < -0.5 ? mix(FLESH, CREASE, 0.4) : FLESH, i * 3);
+		for (let i = 0; i < normal.count; i++) tint.set(Math.abs(normal.getY(i)) > 0.8 ? mix(FLESH, CREASE, 0.7) : normal.getX(i) < -0.3 ? mix(FLESH, CREASE, 0.4) : FLESH, i * 3);
 		g.setAttribute("aTint", new THREE.BufferAttribute(tint, 3));
 		g.deleteAttribute("uv");
 		return g;
 	};
+	/** The sleeve's cloth: the jacket's colour, quieter, so the corner of the view is not all yellow. */
+	const CLOTH = mix(shade(tint, 0.8), [0.42, 0.4, 0.36], 0.22);
 
 	const group = new THREE.Group();
 	// The forearm, from the elbow (its origin, out of sight) down -z to the wrist: a sleeve to its cuff, then the bare wrist.
@@ -946,16 +982,16 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			p(new THREE.CylinderGeometry(0.049, 0.049, 0.032, 8).rotateX(-Math.PI / 2).scale(1, 0.92, 1).translate(0, 0, -0.222), cuff),
 			p(new THREE.CylinderGeometry(0.031, 0.038, 0.05, 8).rotateX(-Math.PI / 2).scale(0.78, 1, 1).translate(0, 0, -0.245), FLESH),
 		]);
-	const jacket = sleeve(tint, shade(tint, 0.76));
+	const jacket = sleeve(CLOTH, shade(CLOTH, 0.74));
 	const neoprene = sleeve(NEOPRENE, tint);
 	neoprene.visible = false;
 	const arm = jointAt(group, 0, 0, 0, jacket, neoprene);
 	// The upper arm, from the elbow back to a shoulder that stays below and behind the eye: a unit long, stretched to fit.
 	const upperOf = (cloth: Rgb) => mesh([p(new THREE.CylinderGeometry(0.074, 0.058, 1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5), cloth)]);
-	const uppers = [upperOf(tint), upperOf(NEOPRENE)] as const;
+	const uppers = [upperOf(CLOTH), upperOf(NEOPRENE)] as const;
 	uppers[1].visible = false;
 	group.add(...uppers);
-	const SHOULDER = new THREE.Vector3(0.04, -0.056, 0.012);
+	const SHOULDER = new THREE.Vector3(0.042, -0.062, 0.012);
 	const AHEAD = new THREE.Vector3(0, 0, 1);
 	arm.scale.setScalar(ARM);
 	arm.rotation.order = "YXZ";
@@ -966,7 +1002,9 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		0,
 		-FOREARM,
 		mesh([
-			fleshed(box(0.027, 0.086, 0.094, 0, 0, -0.049)),
+			// The palm and the back of the hand: a rounded slab.
+			fleshed(blob(0.05, 0, 0, -0.05, [0.3, 0.88, 0.98], 8, 5)),
+			fleshed(box(0.022, 0.078, 0.05, 0, 0, -0.07)),
 			// The knuckles, standing a little proud of the back of the hand.
 			...[0.0315, 0.0105, -0.0105, -0.0305].map((y) => p(blob(0.0125, 0.006, y, -0.094, [1, 0.85, 1], 5, 3), FLESH)),
 			// The ball of the thumb, and the heel of the hand.

@@ -54,7 +54,7 @@ const show = (node: TechNode | undefined, all: TechNode[]) => {
 	detail.innerHTML = `<h3>${esc(node.name)}</h3>
 		<p class="note">${node.gives.map((line) => `<span>${esc(line)}</span>`).join("")}</p>
 		<p class="note"><span>${esc(stateLine(node))}</span>${names.length ? `<span>Needs ${esc(names.join(", "))}</span>` : ""}${node.why && node.state !== "owned" ? `<span class="warn">${esc(node.why)}</span>` : ""}</p>
-		${node.state === "owned" ? "" : `<button type="button" data-learn="${esc(node.id)}" ${node.can ? "" : 'aria-disabled="true" data-dear'}>Learn</button>`}`;
+		${node.state === "owned" ? "" : `<button type="button" data-learn="${esc(node.id)}" ${node.can ? "" : 'aria-disabled="true" data-dear'}>${app.game?.colonist ? "Learn" : "Begin"}</button>`}`;
 };
 
 const paint = () => {
@@ -120,6 +120,9 @@ let timer = 0;
 onSheet("tech", (open) => {
 	clearInterval(timer);
 	if (!open) return;
+	// A Mayor's tree is research, paid for and waited on; a Colonist's is what their hands have learned.
+	const title = el.querySelector("h2");
+	if (title) title.textContent = app.game?.colonist ? "Tech" : "Research";
 	built = "";
 	paint();
 	timer = window.setInterval(paint, 500);

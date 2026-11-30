@@ -200,24 +200,32 @@ $("[data-settings]").addEventListener("click", (event) => {
 		["Tap", "Build what is in hand, ask a house, collect, cast a net"],
 	];
 	const COLONIST: [string, string][] = [
-		["W S", "Ahead, astern"],
-		["A D", "Step aside; on the tug, the rudder"],
+		["W A S D", "Walk; in the water, swim where you look"],
+		["Shift", "Run, sprint-swim; at the helm, full ahead"],
 		["Arrows", "Turn"],
-		["Shift", "Full ahead"],
 		["Drag", "Look"],
 		["E", "Use: board, climb, call the tug"],
-		["F", "Fish, take what is in reach"],
+		["F", "Take or work what the hand is on; fish"],
 		["J", "Jump, vault the rail"],
 		["C", "Dive, down"],
-		["Space", "Up in the water; on the tug, tow and moor"],
+		["Space", "Up in the water; counter a shark as the ring closes; at the helm, tow and moor"],
+		["Click", "Counter, while the ring is up"],
+		["Q", "Next tool in hand"],
+		["L", "Light the torch"],
+		["V", "Ashore: lay or feed a fire"],
+		["Z", "Sleep at the bunk, from late afternoon"],
+		["K", "At the workbench: make what you can"],
 		["H", "Hold a dolphin, let go"],
-		["G", "Feed it a fish"],
+		["G", "Feed a dolphin; on deck, fill the lamp with a fish"],
+		["N", "In the water, the horn; at the helm, the trawl"],
+		["X", "At the helm: arm"],
 		["R", "Eat"],
 		["T", "Stow the bag at the harbour"],
-		["B", "Bag"],
+		["B", "Bag and kit"],
 		["1 2 3", "Answer a card"],
 		["Escape", "Close a list"],
 	];
+
 	const COLONIST_TOUCH: [string, string][] = [
 		["Stick", "Walk; on the tug, the wheel and throttle"],
 		["Drag", "Look"],
@@ -231,14 +239,12 @@ $("[data-settings]").addEventListener("click", (event) => {
 		const extra = game as unknown as Record<string, unknown> | null;
 		const more: [string, string][] = [];
 		if (FAKE || typeof extra?.chart === "function") more.push(["M", "Map"]);
-		if (FAKE || typeof extra?.tech === "function") more.push(["K, Tab", "Tech"]);
-		if (FAKE || typeof extra?.journal === "function") more.push(["L", "Journal"]);
-		if (colonist && (FAKE || typeof extra?.kit === "function")) more.push(["Q", "Next tool"]);
-		if (colonist) more.push(["Space, click", "Counter, as the ring closes on a shark"]);
+		if (FAKE || typeof extra?.tech === "function") more.push(["Tab", colonist ? "Tech" : "Research"]);
+		if (FAKE || typeof extra?.journal === "function") more.push(["U", "Journal"]);
 		more.push(["?", "This list"], ["P", "Menu"]);
 		const keys = touch() ? (colonist ? COLONIST_TOUCH : MAYOR_TOUCH) : [...(colonist ? COLONIST : MAYOR), ...more];
 		$("[data-help-view]").textContent = colonist ? "On foot" : "From above";
 		$("[data-help-keys]").innerHTML = keys.map(([key, does]) => `<div><dt>${key}</dt><dd>${does}</dd></div>`).join("");
-		$("[data-help-notes]").innerHTML = (colonist ? ["The line under your readouts points at the nearest find", "Half of what is carried is lost with a life; the store is safe"] : TOWN).map((line) => `<span>${line}</span>`).join("");
+		$("[data-help-notes]").innerHTML = (colonist ? ["The hand takes what you look at: the mark turns over it and the list names it", "Half of what is carried is lost with a life; the store is safe", "A lit torch keeps the island's night off; it burns out", "Sleep in the bunk brings the morning"] : TOWN).map((line) => `<span>${line}</span>`).join("");
 	});
 })();

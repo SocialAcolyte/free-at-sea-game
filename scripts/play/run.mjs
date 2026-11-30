@@ -39,7 +39,9 @@ const wanted = args.filter((arg, n) => !arg.startsWith("--") && !VALUED.includes
 /** Every scenario in scenarios/, in file order: `{ name, about, run, timeout?, query? }`. */
 const discover = async () => {
 	const all = [];
-	for (const file of readdirSync(join(HERE, "scenarios")).filter((name) => name.endsWith(".mjs")).sort()) {
+	for (const file of readdirSync(join(HERE, "scenarios"))
+		.filter((name) => name.endsWith(".mjs"))
+		.sort()) {
 		const module = await import(pathToFileURL(join(HERE, "scenarios", file)).href);
 		const group = file.replace(/^\d+-/, "").replace(/\.mjs$/, "");
 		for (const scenario of module.default) all.push({ ...scenario, name: `${group}/${scenario.name}` });

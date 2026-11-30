@@ -9,6 +9,7 @@
  * state for all of them, `own` gives it its own material, `t` holds the clock still).
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import { createScene, lightAt } from "@/lab/tessellate/scene";
 import { createBoat } from "./game/boat";
@@ -18,7 +19,7 @@ import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } fr
 import { createModels, type LinkKind, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createBody, createHand, type Gait, type GearId, type HandAction, type ToolId } from "./game/rig";
 import { createScenery } from "./game/scenery";
-import { createSeabed, SEABED } from "./game/seabed";
+import { createSeabed, floorAt, SEABED } from "./game/seabed";
 import { FRAGMENT, painted, STILL, vertex } from "./game/shapes";
 import { createSurvey } from "./game/survey";
 import type { BuildId } from "./game/world";
@@ -58,7 +59,7 @@ const zoo = query.has("zoo") ? createZoo(scene) : null;
 Object.assign(window, { __zoo: zoo });
 // `dress` lays out a small town to walk through, `upper` shows the upper decks, `water` puts boats and splashes on open sea.
 const special = zoo || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet"].some((key) => query.has(key));
-const builds = special ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
+const builds = special && !query.has("sheet") ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
 const GAP = 2.5;
 const deck = painted(new THREE.CylinderGeometry(0.955, 0.955, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
 const float = painted(new THREE.CylinderGeometry(0.42, 0.42, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
@@ -123,6 +124,20 @@ if (query.has("dress")) {
 			models.link(`${key}>${dq},${dr}`, kind, at, spot(q + dq, r + dr));
 		});
 	});
+	// As the game does: a gangway across every seam between two decks (`nogang` leaves them off).
+	if (!query.has("nogang")) {
+		const afloat = scene.shader(vertex(0, 0.15), FRAGMENT);
+		Object.keys(town).forEach((key) => {
+			const [q, r] = key.split(",").map(Number) as [number, number];
+			AROUND.slice(0, 3).forEach(([dq, dr]) => {
+				if (!town[`${q + dq},${r + dr}`]) return;
+				const [a, b] = [spot(q, r), spot(q + dq, r + dr)];
+				const mesh = scene.adopt(new THREE.Mesh(gear("gangway"), afloat));
+				mesh.position.set((a.x + b.x) / 2, FREEBOARD + 0.004, (a.z + b.z) / 2);
+				mesh.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+			});
+		});
+	}
 	// People, for scale.
 	[[0.2, 0.1, 0.4], [-1.9, -0.12, 2], [1.75, 0.2, -1], [5.1, 0.1, 1.2], [-1.5, 1.6, 0.3]].forEach(([x, z, turn], n) => {
 		const who = models.figure(n ? [0.2 + 0.2 * n, 0.5, 0.75 - 0.15 * n] : undefined);
@@ -257,9 +272,10 @@ const sunOf = (p: number) => {
 	const el = (lightAt(p).elevation * Math.PI) / 180;
 	return new THREE.Vector3(Math.cos(el) * Math.cos(3.55), Math.sin(el), Math.cos(el) * Math.sin(3.55));
 };
-const stage = (w: number, d: number, tint: [number, number, number] = [0.74, 0.75, 0.74]) => scene.adopt(new THREE.Mesh(painted(new THREE.BoxGeometry(w, 1, d).translate(0, GROUND - 0.5, 0), tint), scene.shader(STILL, FRAGMENT)));
-const standBody = (x: number, z: number, gait: Gait, at = 0, tint?: [number, number, number], y = GROUND) => {
-	const body = createBody(tint);
+const stage = (w: number, d: number, tint: [number, number, number] = [0.74, 0.75, 0.74], x = 0, z = 0) => scene.adopt(new THREE.Mesh(painted(new THREE.BoxGeometry(w, 1, d).translate(x, GROUND - 0.5, z), tint), scene.shader(STILL, FRAGMENT)));
+const standBody = (x: number, z: number, gait: Gait, at = 1, tint?: [number, number, number], y = GROUND) => {
+	// `mat` dresses the bodies in the scene's own material instead of theirs.
+	const body = createBody(tint, query.has("mat") ? scene.shader(STILL, FRAGMENT) : undefined);
 	body.group.position.set(x, y, z);
 	body.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));
 	scene.adopt(body.group);
@@ -276,7 +292,7 @@ if (query.has("rig")) {
 			const z = strip > 1 ? (row - (list.length - 1) / 2) * 0.3 : 0;
 			// Water gaits are held up where they can be seen, as if the stage's top were the surface.
 			const lift = gait === "swim" || gait === "tread" ? 0.07 : gait === "dive" ? 0.06 : gait === "sleep" ? 0 : 0;
-			const body = standBody(x, z, gait, num("t", 0) + k * num("dt", 0.08), row % 2 ? [0.3, 0.5, 0.8] : undefined, GROUND + lift);
+			const body = standBody(x, z, gait, num("t", 0) + k * num("dt", 0.08), ([undefined, [0.3, 0.5, 0.8], [0.8, 0.3, 0.3], [0.3, 0.6, 0.4], [0.6, 0.4, 0.7], [0.9, 0.5, 0.2]] as const)[query.has("folk") ? row % 6 : row % 2] as [number, number, number] | undefined, GROUND + lift);
 			body.group.rotation.y = num("face", 0);
 			for (const id of query.get("wear")?.split(",") ?? []) body.wear(id as GearId, true);
 			if (query.get("hold")) body.hold(query.get("hold") as ToolId);
@@ -284,6 +300,17 @@ if (query.has("rig")) {
 			if (gait === "climb") scene.adopt(new THREE.Mesh(prop("ladder"), scene.shader(STILL, FRAGMENT))).position.set(x, GROUND + 0.3, z + 0.02 + 0.024);
 		}
 	});
+	const triangles = (root: THREE.Object3D, seen: boolean) => {
+		let sum = 0;
+		root.traverse((node) => {
+			const mesh = node as THREE.Mesh;
+			if (mesh.isMesh && (mesh.visible || !seen)) sum += mesh.geometry.getAttribute("position").count / 3;
+		});
+		return sum;
+	};
+	if (bodies[0]) tally.push(`body: ${triangles(bodies[0].body.group, true)} shown, ${triangles(bodies[0].body.group, false)} with all its gear`);
+	const spare = createHand();
+	tally.push(`hand: ${triangles(spare.group, true)} shown`);
 	if (query.has("old")) {
 		const who = models.figure();
 		who.material = scene.shader(STILL, FRAGMENT);
@@ -319,7 +346,7 @@ if (hand) {
 // `gear` lays out what `gear.ts` makes: `gear=all` the tools, the worn gear and the home pod's fittings on a stage with
 // people among them; `gear=boat` the tug with its crane, net and lamp (`net=out` shoots the net; `slew`, `lift`,
 // `knuckle`, `drop` pose the crane); `gear=join` two decks with a gangway and a coupling between them; `gear=wreck`.
-let craneArm: ReturnType<typeof createBoatArm> | null = null;
+let craneArm: ReturnType<typeof createBoatArm> | undefined;
 if (query.has("gear")) {
 	const what = query.get("gear") || "all";
 	const land = scene.shader(STILL, FRAGMENT);
@@ -330,22 +357,34 @@ if (query.has("gear")) {
 		tally.push(`${id}: ${gear(id).getAttribute("position").count / 3}`);
 		return mesh;
 	};
-	if (what === "all") {
+	if (what === "sizes") {
+		// Every piece measured, to check `GEAR_SIZE` against: reach across the ground from the origin, top and bottom.
+		for (const id of ["knife", "spear", "torch", "net", "lamp", "hammer", "mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots", "bunk", "workbench", "campfire", "torchPost", "boatArm", "boatNet", "boatNetOut", "boatLamp", "gangway", "coupling", "wreck", "crate"] as (ToolId | GearId | FitId)[]) {
+			const at = gear(id).getAttribute("position");
+			let [reach, top, bottom] = [0, -9, 9];
+			for (let i = 0; i < at.count; i++) {
+				reach = Math.max(reach, Math.hypot(at.getX(i), at.getZ(i)));
+				top = Math.max(top, at.getY(i));
+				bottom = Math.min(bottom, at.getY(i));
+			}
+			tally.push(`${id}: r ${reach.toFixed(3)} top ${top.toFixed(3)} bottom ${bottom.toFixed(3)} tris ${at.count / 3}\n`);
+		}
+	} else if (what === "all") {
 		stage(3, 1.6, [0.74, 0.75, 0.74]);
 		(["knife", "spear", "torch", "net", "lamp", "hammer"] as ToolId[]).forEach((id, n) => lay(id, (n - 2.5) * 0.13, 0.42));
 		(["mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots"] as GearId[]).forEach((id, n) => lay(id, (n - 3.5) * 0.13, 0.24));
 		standBody(-0.56, 0.3, "idle");
 		lay("bunk", -0.55, -0.15);
-		const sleeper = standBody(-0.55 + BUNK_SLEEP.x, -0.15 + BUNK_SLEEP.z, "sleep", 0, [0.3, 0.5, 0.8], GROUND + BUNK_SLEEP.y);
+		const sleeper = standBody(-0.55 + BUNK_SLEEP.x, -0.15 + BUNK_SLEEP.z, "sleep", 1, [0.3, 0.5, 0.8], GROUND + BUNK_SLEEP.y);
 		sleeper.group.rotation.y = BUNK_SLEEP.turn;
 		lay("workbench", -0.1, -0.2);
-		standBody(-0.1, -0.1, "idle", 0, [0.8, 0.3, 0.3]).group.rotation.y = Math.PI;
+		standBody(-0.1, -0.1, "idle", 1, [0.8, 0.3, 0.3]).group.rotation.y = Math.PI;
 		lay("campfire", 0.3, -0.1);
-		const sitter = standBody(0.3, -0.02, "sit", 0, [0.3, 0.6, 0.4]);
-		sitter.group.rotation.y = Math.PI;
+		const sitter = standBody(0.39, -0.1, "sit", 1, [0.3, 0.6, 0.4]);
+		sitter.group.rotation.y = -Math.PI / 2;
 		void FLAME_AT;
 		lay("torchPost", 0.5, -0.2);
-		standBody(0.56, -0.12, "idle", 0, [0.6, 0.4, 0.7]).hold("torch");
+		standBody(0.56, -0.12, "idle", 1, [0.6, 0.4, 0.7]).hold("torch");
 		lay("crate", 0.72, -0.15, 0.3);
 		lay("crate", 0.81, -0.13, -0.2);
 		lay("crate", 0.76, -0.14, 0.9, GROUND + 0.07);
@@ -377,9 +416,9 @@ if (query.has("gear")) {
 		if (!query.has("bare")) {
 			const afloat = scene.shader(vertex(0, 0.15), FRAGMENT);
 			[[0, 0, 0], [-0.433, 0.75, -Math.PI / 3], [0.433, 0.75, (-2 * Math.PI) / 3]].forEach(([x, z, turn]) => {
-				for (const id of ["gangway", "coupling"] as FitId[]) {
+				for (const id of (query.has("loose") ? ["gangway", "coupling"] : ["gangway"]) as FitId[]) {
 					const mesh = scene.adopt(new THREE.Mesh(gear(id), afloat));
-					mesh.position.set(x as number, FREEBOARD, z as number);
+					mesh.position.set(x as number, FREEBOARD + 0.004, z as number);
 					mesh.rotation.y = turn as number;
 				}
 			});
@@ -391,6 +430,121 @@ if (query.has("gear")) {
 		lay(what as FitId, 0, 0);
 		standBody(0, 1.6, "idle");
 	}
+}
+// `sheet` is the contact sheet: every model in the game in one scene, by family, each with someone beside it for scale.
+// Row by row going toward +z: every build at its three levels (z -2.5 to 2.5); decks dressed as they are for walking,
+// with the links between them, an upper deck and a boarding ladder (z 6); the tug with its fittings, the other boats
+// and the ending's vessels (z 10.5); on a stage (z 15) the things to pick up, the tools, the gear, the home pod's
+// fittings, the body in every gait and the Gaunt; the seabed builds stood on a stage of their own (z 19); the wreck
+// (z 25); and the sea animals in a line (z 31). Aim the camera at a family with `cx`, `cz`, `d`.
+const sheetZoo = query.has("sheet") ? createZoo(scene) : null;
+if (query.has("sheet")) {
+	const land = scene.shader(STILL, FRAGMENT);
+	const afloat = scene.shader(vertex(0, 0.15), FRAGMENT);
+	const lit = (body: ReturnType<typeof createBody>) => body;
+	// Decks dressed for walking: a house, a bare deck, a park and a promenade hub in a cluster, linked as the game links them.
+	const AROUND = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const;
+	const cluster: Record<string, readonly [string, number]> = { "0,0": ["street", 1], "1,0": ["street", 1], "0,-1": ["house", 1], "1,-1": ["bare", 1], "-1,0": ["grass", 1], "-1,1": ["grass", 2], "0,1": ["clinic", 1], "2,-1": ["house", 3], "2,0": ["dock", 1] };
+	const spot = (q: number, r: number) => ({ x: Math.sqrt(3) * (q + r / 2) - 8, z: 1.5 * r + 6.5 });
+	Object.entries(cluster).forEach(([key, [use, level]], n) => {
+		const [q, r] = key.split(",").map(Number) as [number, number];
+		const at = spot(q, r);
+		if (use !== "dock") scene.adopt(new THREE.Mesh(deck, still)).position.set(at.x, 0, at.z);
+		if (use !== "bare") models.put(5000 + n, at, use as BuildId, level, 0, true);
+		models.dress(5000 + n, at, use, AROUND.map(([dq, dr]): Side => {
+			const there = cluster[`${q + dq},${r + dr}`]?.[0];
+			return !there ? "water" : there === "street" ? "street" : there === "grass" ? "park" : "deck";
+		}));
+		AROUND.slice(0, 3).forEach(([dq, dr]) => {
+			const there = cluster[`${q + dq},${r + dr}`]?.[0];
+			if (!there) return;
+			const kind: LinkKind | null = use === "grass" && there === "grass" ? "lawn" : use === "street" && there === "street" ? "road" : use === "street" || there === "street" ? "path" : null;
+			const b = spot(q + dq, r + dr);
+			if (kind) models.link(`sheet${key}>${dq},${dr}`, kind, at, b);
+			else {
+				const mesh = scene.adopt(new THREE.Mesh(gear("gangway"), afloat));
+				mesh.position.set((at.x + b.x) / 2, FREEBOARD + 0.004, (at.z + b.z) / 2);
+				mesh.rotation.y = -Math.atan2(b.z - at.z, b.x - at.x);
+			}
+		});
+	});
+	scene.adopt(new THREE.Mesh(prop("ladder"), afloat)).position.set(spot(1, -1).x + 0.827 * Math.cos(-Math.PI / 3), FREEBOARD, spot(1, -1).z + 0.827 * Math.sin(-Math.PI / 3));
+	standBody(spot(1, -1).x, spot(1, -1).z, "idle", 1, undefined, FREEBOARD);
+	standBody(spot(0, 0).x + 0.2, spot(0, 0).z, "walk", 1, [0.3, 0.5, 0.8], FREEBOARD + 0.03);
+	// Upper decks, each level, over a deck with a house on it.
+	[1, 2, 3].forEach((level) => {
+		const at = { x: level * 2.3 - 1.5, z: 6.5 };
+		scene.adopt(new THREE.Mesh(deck, still)).position.set(at.x, 0, at.z);
+		const mesh = scene.adopt(new THREE.Mesh(mergeGeometries(upperDeck(level).map((g) => (g.index ? g.toNonIndexed() : g))), afloat));
+		mesh.position.set(at.x, FREEBOARD, at.z);
+		models.put(5100 + level, at, "house", 1, 0, true);
+		models.dress(5100 + level, at, "house", ["water", "water", "water", "water", "water", "water"]);
+		standBody(at.x + 0.735, at.z + 0.36, "idle", 1, undefined, FREEBOARD);
+		standBody(at.x - 0.1, at.z + 0.45, "idle", 1, [0.3, 0.5, 0.8], FREEBOARD + UPPER_HEIGHT);
+	});
+	// Boats: the tug fitted out, the mover, a lane boat, and the ending's vessels.
+	const tug = createBoat(scene, "tug");
+	tug.moveTo(-8, 10.5);
+	const riding = scene.shader(vertex(1, 1), FRAGMENT);
+	for (const [id, at] of [["boatNet", BOAT_NET_AT], ["boatLamp", BOAT_LAMP_AT], ["boatArm", BOAT_ARM_AT]] as const) scene.adopt(new THREE.Mesh(gear(id), riding)).position.set(-8 + at.x, at.y, 10.5 + at.z);
+	standBody(-8.36, 10.4, "idle", 1, undefined, 0.217);
+	const tug2 = createBoat(scene, "tug");
+	tug2.moveTo(-5.6, 10.5);
+	scene.adopt(new THREE.Mesh(gear("boatNetOut"), riding)).position.set(-5.6 + BOAT_NET_AT.x, BOAT_NET_AT.y, 10.5);
+	createBoat(scene, "mover").moveTo(-3.2, 10.5);
+	createBoat(scene, "cargo").moveTo(-1, 10.5);
+	(["newsBoat", "seaplane", "ship"] as PropId[]).forEach((id, n) => scene.adopt(new THREE.Mesh(prop(id), scene.shader(vertex(1, id === "ship" ? 0.4 : 1), FRAGMENT))).position.set([1.2, 3, 6.5][n] as number, 0, 10.5));
+	// The stage: what is picked up, held, worn and lived with, the body in every gait, and the Gaunt.
+	stage(14, 3, [0.8, 0.71, 0.55], 0, 15);
+	const lay = (geometry: THREE.BufferGeometry, x: number, z: number, turn = 0) => {
+		const mesh = scene.adopt(new THREE.Mesh(geometry, land));
+		mesh.position.set(x, GROUND, 15 + z);
+		mesh.rotation.y = turn;
+	};
+	(["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"] as PropId[]).forEach((id, n) => lay(prop(id), -6.5 + n * 0.28, 1));
+	standBody(-6.8, 16, "idle");
+	(["knife", "spear", "torch", "net", "lamp", "hammer"] as ToolId[]).forEach((id, n) => lay(gear(id), -3.6 + n * 0.22, 1));
+	(["mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots"] as GearId[]).forEach((id, n) => lay(gear(id), -2 + n * 0.2, 1));
+	const diver = standBody(-0.3, 16, "idle", 1, [0.8, 0.3, 0.3]);
+	for (const id of ["mask", "fins", "tank", "wetsuit"] as GearId[]) diver.wear(id, true);
+	diver.hold("spear");
+	const guard = standBody(-0.05, 16, "idle", 1, [0.3, 0.6, 0.4]);
+	for (const id of ["vest", "helmet", "greaves", "boots"] as GearId[]) guard.wear(id, true);
+	guard.hold("torch");
+	lay(gear("bunk"), 0.8, 0.9);
+	const asleep = standBody(0.8 + BUNK_SLEEP.x, 15.9 + BUNK_SLEEP.z, "sleep", 1, [0.3, 0.5, 0.8], GROUND + BUNK_SLEEP.y);
+	asleep.group.rotation.y = BUNK_SLEEP.turn;
+	lay(gear("workbench"), 1.4, 0.9);
+	lay(gear("campfire"), 1.9, 1);
+	standBody(2.02, 16, "sit", 1, [0.6, 0.4, 0.7]).group.rotation.y = -Math.PI / 2;
+	lay(gear("torchPost"), 2.3, 0.9);
+	lay(gear("crate"), 2.6, 0.95, 0.3);
+	GAITS.forEach((gait, n) => lit(standBody(-6 + n * 0.3, 14.3, gait, 0.4 + n * 0.07, n % 2 ? [0.3, 0.5, 0.8] : undefined, GROUND + (gait === "swim" || gait === "tread" || gait === "dive" ? 0.07 : 0))));
+	(["watching", "stalking", "chasing", "fleeing"] as LurkerState[]).forEach((state, n) => {
+		const made = createLurker(land);
+		made.group.position.set(3.4 + n * 0.4, GROUND, 15);
+		scene.adopt(made.group);
+		lurkers.push({ made, state });
+	});
+	standBody(3.1, 15, "idle");
+	// Seabed builds, lifted from the bottom onto a stage of their own.
+	stage(46, 4, [0.5, 0.56, 0.5], 0, 19.5);
+	const seabed = createSeabed(scene);
+	SEABED.forEach((kind, n) => {
+		const [x, z] = [(n - 2.5) * 7, 19.5];
+		let last: THREE.Object3D | null = null;
+		const keep = scene.adopt.bind(scene);
+		scene.adopt = ((object: THREE.Object3D) => (last = keep(object))) as typeof scene.adopt;
+		seabed.place(kind.id, x, z);
+		scene.adopt = keep;
+		(last as THREE.Object3D | null)?.position.setY(GROUND - floorAt(x, z));
+		standBody(x + 1, z + 1.5, "idle");
+	});
+	// The wreck.
+	stage(8, 5, [0.5, 0.56, 0.5], 0, 25.5);
+	lay(gear("wreck"), 0, 10.5);
+	lay(gear("crate"), 1.2, 12.2);
+	standBody(0, 27.4, "idle");
 }
 // `place` shows a place's land on its own, dressed for `climate` (a map's id). `eye=x,z` stands the camera on the land there
 // at a settler's eye height, looking along `yaw` (radians) and tipped by `pitch`; `night` is how dark, as the game's lurkers see it.
@@ -423,7 +577,12 @@ const draw = (time: number) => {
 		scene.ripple(4 + 2.2 * Math.cos(n * 2.4), 1.5 * Math.sin(n * 1.7) - 1, 0.5 + (n % 3) * 0.7);
 		splashed += 0.9;
 	}
-	zoo?.tick(time, num("turn", 0));
+	zoo?.tick(time, num("turn", 0), num("roll", 0));
+	if (sheetZoo) {
+		// The animals pose themselves along z = 0: moved down the sheet to their own row once they have.
+		sheetZoo.tick(time, num("turn", 0));
+		for (const animal of sheetZoo.animals) animal.group.position.z += 31;
+	}
 	for (const one of bodies) {
 		const speed = query.has("speed") ? num("speed", 0) : (SPEEDS[one.gait] ?? 0);
 		if (query.has("t")) {

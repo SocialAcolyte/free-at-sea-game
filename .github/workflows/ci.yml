@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      play:
+        description: Run the browser suite as well
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npx vite build
+      - name: Bundle size
+        run: du -ah dist | sort -h | tail -20
+
+  # The browser suite plays the game in headless Chrome. It is off by default: a hosted runner has no GPU, so
+  # the game is drawn in software, which is slow. Switch it on for every push by setting the repository
+  # variable PLAY_SUITE to "true", or run it once from the Actions tab with "Run the browser suite as well".
+  play:
+    name: Browser suite
+    if: ${{ vars.PLAY_SUITE == 'true' || inputs.play }}
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - id: chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+      - name: Play the game
+        run: npm run test:play -- --gpu swiftshader --retries 1
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - name: Keep the screenshots of what failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results
+          retention-days: 7

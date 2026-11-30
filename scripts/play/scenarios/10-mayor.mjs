@@ -77,7 +77,10 @@ export default [
 			equal(after.platforms, 3, "platforms the anchors must hold");
 			// A street and a dock are built by the same yard, and are what they are when they arrive.
 			const taken = await game.call(`[g.testOrder("street"), g.testOrder("dock")]`);
-			truthy(taken.every((i) => i >= 0), `a street and a dock are taken (${taken})`);
+			truthy(
+				taken.every((i) => i >= 0),
+				`a street and a dock are taken (${taken})`,
+			);
 			await game.waitFor(`d.orders.length === 0`, { timeout: 60000, what: "the street and the dock to be moored" });
 			const uses = await game.g(`d.areas.map((a) => a.use)`);
 			truthy(uses.includes("street") && uses.includes("dock"), `a street and a dock among ${uses}`);
@@ -107,32 +110,32 @@ export default [
 			// What the list offers here: its own builds, and nobody else's.
 			const listed = await game.dom(`[...document.querySelectorAll("[data-build] button")].filter((b) => !b.hidden && getComputedStyle(b).display !== "none").map((b) => b.dataset.id)`);
 			for (const id of sold) truthy(listed.includes(id), `${id} is in the ${map} Supplier's list (${listed})`);
-			for (const other of Object.values(ONLY).flat().filter((id) => !only.includes(id))) falsy(listed.includes(other), `${other} is offered in the ${map}`);
+			for (const other of Object.values(ONLY)
+				.flat()
+				.filter((id) => !only.includes(id)))
+				falsy(listed.includes(other), `${other} is offered in the ${map}`);
 			for (const [n, id] of sold.entries()) {
 				await game.click(`[data-build] [data-id="${id}"]`, { dom: true });
-				const at = await game.deckAt(bare[n]);
-				await game.page.click(at.x, at.y);
+				await game.tapDeck(bare[n]);
 				await game.waitFor(`d.areas.find((a) => a.i === ${bare[n]}).use === "${id}"`, { what: `${id} to stand on deck ${bare[n]}` });
 			}
 			// Each stands, has a line to say for itself, and can be raised twice.
 			await game.click('[data-build] [data-id="upgrade"]', { dom: true });
 			for (const [n, id] of sold.entries()) {
 				for (const level of [2, 3]) {
-					const at = await game.deckAt(bare[n]);
-					await game.page.click(at.x, at.y);
+					await game.tapDeck(bare[n]);
 					await game.waitFor(`d.areas.find((a) => a.i === ${bare[n]}).level === ${level}`, { what: `${id} to reach level ${level}` });
 				}
 				const told = await game.call(`g.describe("${id}")`);
 				truthy(told.title && told.lines.length > 0, `${id} describes itself`);
 			}
 			// A fourth tap does nothing: three is the top.
-			const at = await game.deckAt(bare[0]);
-			await game.page.click(at.x, at.y);
+			await game.tapDeck(bare[0]);
 			await sleep(200);
 			equal(await game.g(`d.areas.find((a) => a.i === ${bare[0]}).level`), 3, "the most a build can be raised to");
 			// Clearing a deck leaves it bare.
 			await game.click('[data-build] [data-id="clear"]', { dom: true });
-			await game.page.click(at.x, at.y);
+			await game.tapDeck(bare[0]);
 			await game.waitFor(`d.areas.find((a) => a.i === ${bare[0]}).use === "bare"`, { what: "a cleared deck to be bare" });
 			// The town still runs a shift with everything on it.
 			await game.shifts(2);
@@ -181,13 +184,10 @@ export default [
 			// The explanations add up to what the readouts show.
 			const told = await game.call(`g.explain("power")`);
 			includes(told.lines.join(" "), "solar", "where the power comes from");
-			truthy((await game.call(`g.explain("food")`)).lines.some((line) => /farms/.test(line)), "where the food comes from");
-			// A pen's catch piles up to be collected.
-			await game.shifts(3);
-			const pen = await game.g(`d.stock.find((s) => s.use === "fish")`);
-			more(pen.have, 0, "a pen's catch after three shifts");
-			await game.call(`g.testCollect(${pen.i})`);
-			equal((await game.g(`d.stock.find((s) => s.use === "fish")`)).have, 0, "the catch once collected");
+			truthy(
+				(await game.call(`g.explain("food")`)).lines.some((line) => /farms/.test(line)),
+				"where the food comes from",
+			);
 			truthy(port !== first, "the quay is not the bare deck");
 		},
 	},
@@ -212,7 +212,7 @@ export default [
 			await game.click("[data-hall-open]");
 			await game.waitVisible("[data-hall]");
 			const hall = await game.text("[data-hall]");
-			for (const word of ["TAX", "GOVERNMENT"]) includes(hall, word, "the Town Hall panel");
+			for (const word of ["Representative Democracy", "Fish tax", "Mining tax", "Day of Rest"]) includes(hall, word, "the Town Hall panel");
 			const before = await game.g(`({ rate: d.taxes.rows[0].rate, up: d.taxes.rows[0].up, income: d.taxes.income, taxes: d.pressures.Taxes })`);
 			more(before.up.income, before.income, "income quoted for a step up");
 			less(before.up.mood, 0, "mood quoted for a step up");
@@ -221,6 +221,17 @@ export default [
 			equal(after.rate, before.up.rate, "the rate after the step");
 			close(after.income, before.up.income, 0.01, "income after the step against the quote");
 			less(after.taxes, before.taxes, "mood the tax takes");
+			// A pen's catch is not paid by the shift: it piles up at the pen, and is paid when it is collected.
+			const [pen] = await game.order(1);
+			await game.call(`[g.testBuildAt(${pen}, "fish"), g.setTax("tax", 20)]`);
+			await game.shifts(4);
+			const catchOf = await game.g(`d.stock.find((s) => s.use === "fish")`);
+			more(catchOf.have, 0, "a pen's catch after four shifts");
+			more(catchOf.pay, 0, "what collecting it would pay");
+			const held = await game.g(`d.credits`);
+			equal(await game.call(`g.testCollect(${catchOf.i})`), [catchOf.i], "what was collected");
+			close((await game.g(`d.credits`)) - held, catchOf.pay, 1.01, "what collecting the catch paid");
+			equal((await game.g(`d.stock.find((s) => s.use === "fish")`)).have, 0, "the catch once collected");
 			// The rate cannot go past its limits.
 			await game.call(`g.setTax("tax", 500)`);
 			equal(await game.g(`g.town().tax`), 60, "the highest tax");

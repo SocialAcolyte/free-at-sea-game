@@ -10,6 +10,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { beam, blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW } from "./shapes";
+import { couplingHalf } from "./gear";
 import { prop } from "./props";
 import type { BuildId } from "./world";
 
@@ -530,6 +531,19 @@ const farm = (level: number): Part[] => {
 		p(blob(0.035, 0.05, 0.27, 0.05), HAY),
 		p(post(0.06, 0.008, 0.05, 0.295, 0.05, 8), WOOD),
 		p(cone(0.035, 0.05, 0.05, 0.32, 0.05, 6), WOOD),
+		// The crop itself, in rows across the bed: seedlings at first, then a standing crop, a strip of grain, and at last a row of pumpkins.
+		...[-0.42, -0.31, -0.2, -0.09, 0.13, 0.24, 0.35, 0.46].flatMap((z, n) => {
+			const half = Math.min(0.5, (0.62 - Math.abs(z)) * 1.6);
+			const grain = level >= 2 && n >= 5;
+			const tall = grain ? 0.05 : [0.014, 0.034, 0.05][level - 1] ?? 0.014;
+			return [
+				p(box(half * 2, 0.008, 0.05, 0, 0.004, z), SOIL),
+				...(level === 1
+					? Array.from({ length: Math.floor(half * 14) }, (_, k) => p(box(0.018, tall, 0.018, -half + 0.04 + k * 0.142, tall / 2 + 0.006, z), LEAF2))
+					: [p(box(half * 2 - 0.04, tall, 0.034, 0, tall / 2 + 0.006, z), grain ? HAY : n % 2 ? LEAF : LEAF2)]),
+				...(level >= 3 && n === 3 ? [-0.3, -0.12, 0.18, 0.34].map((x) => p(blob(0.026, x, 0.024, z + 0.055, [1, 0.75, 1], 6, 4), ORANGE)) : []),
+			];
+		}),
 		...[0, 1, 2].flatMap(rail),
 		...onCorner(5, [p(box(0.16, 0.035, 0.06, 0, 0.03, 0), WOOD), p(box(0.14, 0.008, 0.045, 0, 0.046, 0), WATER), ...[-0.06, 0.06].map((x) => p(box(0.014, 0.02, 0.06, x, 0.01, 0), TRUNK))]),
 		...onCorner(3, [...chest(-0.05, 0, 0, 1, RED), ...chest(0.07, 0, 0.02, 1, ORANGE, 0.4), ...chest(0, 0.062, 0.01, 0.8, YELLOW, 0.2)], 0.66),
@@ -1753,13 +1767,25 @@ const LINKS: Record<LinkKind, () => Part[]> = {
 
 /** What lies across one flat edge of a deck. */
 export type Side = "water" | "deck" | "street" | "park";
-/** The plate that bridges the gap to the deck next door, between two bollards: both decks lay the same one. */
-const plate = (): Part[] => [
-	p(box(0.34, 0.014, 0.17, 0, 0.004, 0.866), STEEL),
-	...[-1, 1].map((side) => p(patch([[-0.17, 0.866 + side * 0.066], [0.17, 0.866 + side * 0.066], [0.17, 0.866 + side * 0.085], [-0.17, 0.866 + side * 0.085]], 0.013), YELLOW)),
-	...bollard(-0.23, 0.795),
-	...bollard(0.23, 0.795),
+/**
+ * Where the gangway comes aboard from the deck next door (the game lays one across every seam, 0.15 wide): the rail
+ * carried in from each corner to a capped post either side of it, a sill under the gangway's foot, and below the
+ * deck's edge its half of the coupling that holds the two hulls together.
+ */
+const GATE = 0.118;
+const gate = (tint: Rgb, z = 0.8): Part[] => [
+	...[-1, 1].flatMap((side) => [
+		...fence(side * z * T30, z, side * GATE, z, 0.075, tint, 0.18, 2),
+		p(box(z * T30 - GATE, 0.012, 0.016, (side * (z * T30 + GATE)) / 2, 0.006, z), shade(tint, 0.7)),
+		p(box(0.024, 0.092, 0.024, side * GATE, 0.046, z), tint),
+		p(box(0.032, 0.012, 0.032, side * GATE, 0.098, z), DARK),
+	]),
+	p(box(0.2, 0.005, 0.07, 0, 0.0035, 0.792), STEEL),
+	...[-1, 1].map((side) => p(patch([[side * 0.1, 0.757], [side * 0.082, 0.757], [side * 0.082, 0.827], [side * 0.1, 0.827]], 0.0065), YELLOW)),
+	...hitch(),
 ];
+/** A deck's half of the coupling under a seam, turned to lie across the edge this piece is drawn for. */
+const hitch = (): Part[] => couplingHalf().map((g) => g.rotateY(-TURN).translate(0, 0, 0.866));
 /** A railing along an edge at `z`, from one corner to the other or between two points, on a toe board. */
 const rail = (z: number, tint: Rgb, from = -z * T30, to = z * T30, posts = 4): Part[] => [...fence(from, z, to, z, 0.075, tint, (to - from) / posts, 2), p(box(to - from, 0.012, 0.016, (from + to) / 2, 0.006, z), shade(tint, 0.7))];
 const WALK = [0.665, 0.815] as const;
@@ -1773,7 +1799,7 @@ const DRESS: Record<string, () => Part[]> = {
 	// here and there with a lamp on the rail,
 	"yard-lamp": () => [...band(...WALK, 6, [SAND, SAND2]), ...rail(0.8, TRIM), ...standard(0.8 * T30 * 0.5, 0.8)],
 	// open to the deck next door across a plate, with a planter by it,
-	"yard-deck": () => [...band(...WALK, 6, [SAND, SAND2]), ...plate(), ...planter(0.37, 0.74, 1)],
+	"yard-deck": () => [...band(...WALK, 6, [SAND, SAND2]), ...gate(TRIM), ...planter(0.37, 0.72, 1)],
 	// and gated where a path comes in from the street: a lit post each side, and rail out to the corners.
 	"yard-street": () => [
 		...band(...WALK, 6, [SAND, SAND2]),
@@ -1790,7 +1816,17 @@ const DRESS: Record<string, () => Part[]> = {
 	// the gravel carried on under the lawn that joins two parks,
 	"park-park": () => band(...WALK, 6, [GRAVEL, GRAVEL2]),
 	// a plate across to a deck between clipped hedges,
-	"park-deck": () => [...band(...WALK, 6, [GRAVEL, GRAVEL2]), ...plate(), ...[-0.35, 0.35].map((x) => p(box(0.16, 0.06, 0.05, x, 0.03, 0.79), LEAF))],
+	"park-deck": () => [
+		...band(...WALK, 6, [GRAVEL, GRAVEL2]),
+		...[-1, 1].flatMap((side) => [
+			p(box(0.018, 0.07, 0.018, side * 0.8 * T30, 0.035, 0.8), TRUNK),
+			p(box(0.024, 0.095, 0.024, side * GATE, 0.0475, 0.8), TRUNK),
+			p(beam([side * 0.8 * T30, 0.06, 0.8], [side * GATE, 0.07, 0.8], 0.007), ROPE),
+			p(box(0.2, 0.06, 0.05, side * 0.3, 0.03, 0.76), LEAF),
+		]),
+		p(box(0.2, 0.005, 0.07, 0, 0.0035, 0.792), STEEL),
+		...hitch(),
+	],
 	// and a timber gate onto the path from a street.
 	"park-street": () => [
 		...band(...WALK, 6, [GRAVEL, GRAVEL2]),
@@ -1829,6 +1865,8 @@ const DRESS: Record<string, () => Part[]> = {
 	},
 	// A bare deck gets a plain rail against the water, so nobody walks off it.
 	"bare-water": () => rail(0.8, STEEL),
+	// and opens for the gangway where another deck lies alongside.
+	"bare-deck": () => gate(STEEL),
 	// The way to a front door: flagstones from the rim walk in toward it, between two low lights. Laid the way the build faces.
 	front: () => [
 		...[0, 1, 2, 3].map((n) => p(patch([[-0.05 + (n % 2) * 0.02, 0.5 + n * 0.068], [0.05 + (n % 2) * 0.02, 0.5 + n * 0.068], [0.05 + (n % 2) * 0.02, 0.555 + n * 0.068], [-0.05 + (n % 2) * 0.02, 0.555 + n * 0.068]], 0.007), n % 2 ? SAND : SAND2)),
@@ -1840,7 +1878,7 @@ const DOORS = new Set(["house", "hall", "school", "clinic", "factory", "aquarium
 const pieceFor = (use: string, side: Side, pick: number): string | null => {
 	if (use === "street") return side === "water" ? "street-water" : side === "street" ? null : "street-land";
 	if (use === "dock") return side === "water" ? null : "dock-land";
-	if (use === "bare") return side === "water" ? "bare-water" : null;
+	if (use === "bare") return side === "water" ? "bare-water" : side === "street" ? null : "bare-deck";
 	if (use === "grass") return side === "water" ? "park-water" : side === "street" ? "park-street" : side === "park" ? "park-park" : "park-deck";
 	return side === "water" ? (pick % 3 ? "yard-water" : "yard-lamp") : side === "street" ? "yard-street" : "yard-deck";
 };

@@ -362,7 +362,8 @@ describe("the cards", () => {
 
 	it("wait only on a choice that an earlier card offers", () => {
 		const offered = new Map<string, Set<string>>();
-		for (const beat of [...SURVIVAL_OPENING, ...SURVIVAL_BEATS.map((b) => b.beat)]) for (const kept of beat.choices.flatMap((c) => [c.set, c.failSet])) for (const [key, value] of Object.entries(kept ?? {})) offered.set(key, (offered.get(key) ?? new Set()).add(value));
+		for (const beat of [...SURVIVAL_OPENING, ...SURVIVAL_BEATS.map((b) => b.beat)])
+			for (const kept of beat.choices.flatMap((c) => [c.set, c.failSet])) for (const [key, value] of Object.entries(kept ?? {})) offered.set(key, (offered.get(key) ?? new Set()).add(value));
 		for (const { at, beat } of SURVIVAL_BEATS) {
 			for (const [key, wanted] of Object.entries(at.chosen ?? {})) {
 				for (const value of list(wanted)) expect(offered.get(key)?.has(value), `${beat.id} waits on ${key}: ${value}, which no card sets`).toBe(true);

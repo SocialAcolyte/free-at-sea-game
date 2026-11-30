@@ -268,7 +268,21 @@ describe("the ore chain", () => {
 		const uses: Use[] = ["bare", "house", "fish", "farm", "mine", "port", "solar", "factory", "wind", "street", "dock", "aquarium", "station"];
 		for (let run = 0; run < 400; run++) {
 			const decks = Array.from({ length: Math.floor(next() * 14) }, () => deck(uses[Math.floor(next() * uses.length)] as Use, { level: 1 + Math.floor(next() * 3), near: 0.25 + next() * 1.2, grid: next() > 0.2, room: next() > 0.5 ? next() * 30 : undefined }));
-			const t = town(decks, { residents: Math.floor(next() * 80), fish: 0.5 + next(), mine: 0.5 + next(), crops: 0.5 + next(), sun: next(), wind: 1 + next(), kelp: Math.floor(next() * 3), rigs: Math.floor(next() * 2), ore: next() * 90, goods: next() * 90, jam: 1 + next() * 2, larder: next() * 30, foodOut: next() * 3 });
+			const t = town(decks, {
+				residents: Math.floor(next() * 80),
+				fish: 0.5 + next(),
+				mine: 0.5 + next(),
+				crops: 0.5 + next(),
+				sun: next(),
+				wind: 1 + next(),
+				kelp: Math.floor(next() * 3),
+				rigs: Math.floor(next() * 2),
+				ore: next() * 90,
+				goods: next() * 90,
+				jam: 1 + next() * 2,
+				larder: next() * 30,
+				foodOut: next() * 3,
+			});
 			const flow = flowOf(t);
 			expect(flow.ore).toBeCloseTo(t.ore - flow.oreUsed - flow.shipOre, 9);
 			expect(flow.goods).toBeCloseTo(t.goods + flow.goodsMade - flow.shipGoods, 9);
@@ -282,7 +296,7 @@ describe("the ore chain", () => {
 				expect(share).toBeGreaterThanOrEqual(0);
 				expect(share).toBeLessThanOrEqual(1);
 			}
-			for (const v of Object.values(flow).flatMap((x) => (typeof x === "number" ? [x] : Array.isArray(x) ? x : Object.values(x as Record<string, number>)))) expect(Number.isFinite(v)).toBe(true);
+			for (const v of Object.values(flow).flatMap((x: number | number[] | Record<string, number>): number[] => (typeof x === "number" ? [x] : Array.isArray(x) ? x : Object.values(x)))) expect(Number.isFinite(v)).toBe(true);
 		}
 	});
 });
@@ -362,7 +376,7 @@ describe("the labels", () => {
 	});
 
 	it("quote the next level and its price until the last", () => {
-		expect(statLines("house", 1, books(), undefined, 40).at(-1)).toBe(`Level 2: houses ${HOUSE_HOLDS[1]} or ${(HOUSE_HOLDS[1] ?? 0) + 1} · 40 credits`);
+		expect(statLines("house", 1, books(), undefined, 40).at(-1)).toBe(`Level 2: houses ${HOUSE_HOLDS[1]} or ${HOUSE_HOLDS[1] + 1} · 40 credits`);
 		expect(statLines("mine", 3, books()).some((line) => line.startsWith("Level"))).toBe(false);
 		expect(statLines("street", 1, books()).some((line) => line.startsWith("Level"))).toBe(false);
 	});
@@ -423,7 +437,12 @@ describe("the labels", () => {
 	it("put each climate, mode, place, platform, seabed build and site into words", () => {
 		for (const map of MAPS) {
 			clean(climateLines(map, SEABED));
-			clean(siteLines(siteAt(20, 30, () => false), map));
+			clean(
+				siteLines(
+					siteAt(20, 30, () => false),
+					map,
+				),
+			);
 			const only = [...BUILDS, ...SEABED].filter((b) => b.only === map.id).map((b) => b.label);
 			if (only.length) expect(climateLines(map, SEABED).at(-1)).toBe(`Only here: ${only.join(", ")}`);
 		}

@@ -2,7 +2,7 @@
  * The wider world of a Mayor's town: saving and coming back, drifting and anchoring, a second base and the lane
  * to it, a second storey, and the view from under the water.
  */
-import { atLeast, close, equal, falsy, includes, less, more, truthy } from "../lib/expect.mjs";
+import { atLeast, atMost, close, equal, falsy, less, more, truthy } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
 /** A Medium town with money, six decks and something on most of them. */
@@ -10,7 +10,8 @@ const town = async (ctx, world = {}) => {
 	const game = await ctx.open();
 	await game.begin({ play: "Mayor", mode: "Medium", map: "High Seas", ...world });
 	await game.answer();
-	await game.call(`g.testCredits(5000)`);
+	// No taxes: the purse then moves only when something is bought, so prices can be checked to the credit.
+	await game.call(`[g.testCredits(5000), g.setTax("tax", 0), g.setTax("fishTax", 0), g.setTax("mineTax", 0)]`);
 	const bare = await game.order(5);
 	await game.call(`[g.testBuildAt(${bare[0]}, "house"), g.testBuildAt(${bare[1]}, "house"), g.testBuildAt(${bare[2]}, "solar"), g.testBuildAt(${bare[3]}, "farm"), g.testBuildAt(${bare[4]}, "fish")]`);
 	return game;
@@ -30,7 +31,10 @@ export default [
 			const before = await game.g(SNAPSHOT);
 			equal(before.town.fishTax, 35, "the fish tax set");
 			equal(before.town.laws, ["rest"], "the law passed");
-			truthy(before.decks.some(([, use, level]) => use === "house" && level === 2), "a house was raised to level 2");
+			truthy(
+				before.decks.some(([, use, level]) => use === "house" && level === 2),
+				"a house was raised to level 2",
+			);
 			equal(before.uppers.length, 1, "upper decks");
 			const day = await game.g(`d.time`);
 			await game.reload();
@@ -39,8 +43,9 @@ export default [
 			const after = await game.g(SNAPSHOT);
 			equal(after, before, "the town after Continue");
 			// It goes on from where it was, not from the start.
-			await game.shifts(1);
-			more(await game.g(`d.credits`), before.credits, "credits after a shift in the continued town");
+			await game.call(`g.setTax("tax", 20)`);
+			await game.shifts(2);
+			more(await game.g(`d.credits`), before.credits, "credits after two shifts in the continued town");
 			truthy(day > 0, "the clock ran");
 			// A second reload, without playing, is the same again.
 			const again = await game.g(SNAPSHOT);
@@ -75,7 +80,7 @@ export default [
 			// Seven decks on one anchor that holds four: it drags.
 			equal(held.need, 7, "platforms to hold");
 			equal(held.state, "Dragging", "a town with less hold than platforms");
-			includes(await game.waitText("[data-hud]", /DRAGGING/i), "DRAGGING", "the drift readout");
+			await game.waitText("[data-hud]", /KN [NESW]+ · HOLD 4 \/ 7/i);
 			// Through the Sea list: another anchor, and it holds.
 			await game.click("[data-sea-open]");
 			await game.waitVisible("[data-sea]");
@@ -92,10 +97,8 @@ export default [
 			await game.waitFor(`d.anchoring.up && d.drift.state === "Adrift"`, { what: "the anchors to come up" });
 			await game.waitFor(`Math.hypot(d.drift.x - ${still[0]}, d.drift.z - ${still[1]}) > 0.15`, { timeout: 30000, what: "the town to drift" });
 			more(await game.g(`d.drift.knots`), 0, "its speed adrift");
-			await game.waitText("[data-hud]", /ADRIFT/i);
 			// A long way on, the water is rated afresh, and what was built on the seabed stays behind.
 			const here = await game.g(`d.drift.here`);
-			await game.call(`g.testSeabed("habitat", d => 0, 0)`).catch(() => {});
 			await game.call(`g.testDrift(40, 25)`);
 			const there = await game.g(`d.drift.here`);
 			truthy(here.fish !== there.fish || here.ore !== there.ore || here.soil !== there.soil, "the water 47 m on is rated differently");
@@ -118,7 +121,7 @@ export default [
 	{
 		name: "bases",
 		about: "Found a second base on a surveyed site, play it, go home, open a lane: credits are shared, each town is its own, the lane carries power and food",
-		timeout: 150000,
+		timeout: 200000,
 		async run(ctx) {
 			const game = await town(ctx, { place: "Open Ocean" });
 			// Refused below the rank it takes.
@@ -148,10 +151,29 @@ export default [
 			await game.click(`[data-bases] [data-go="0"]`, { dom: true });
 			await game.waitFor(`d.bases[0].active && d.areas.length === ${home.decks}`, { timeout: 20000, what: "the home base to open" });
 			equal(await game.g(`d.residents`), home.residents, "residents at home");
-			equal(await game.g(`d.objects`), home.objects, "things in the scene after going away and coming back");
+			// Nothing may pile up in the scene from going to and fro. (Boats and floats come and go, so the count moves
+			// by a few; a leak would add a base's worth of meshes on every trip.)
+			const counts = [await game.g(`d.objects`)];
+			for (let trip = 0; trip < 3; trip++) {
+				for (const [n, decks] of [
+					[1, 5],
+					[0, home.decks],
+				]) {
+					if (!(await game.visible("[data-bases]"))) await game.click("[data-bases-open]");
+					await game.click(`[data-bases] [data-go="${n}"]`, { dom: true });
+					await game.waitFor(`d.bases[${n}].active && d.areas.length === ${decks}`, { timeout: 20000, what: `base ${n} to open` });
+				}
+				counts.push(await game.g(`d.objects`));
+			}
+			ctx.note(`objects in the scene at home, after each of three round trips: ${counts.join(", ")}`);
+			atMost(Math.max(...counts) - Math.min(...counts), 12, `the scene's object count stays level over three round trips (${counts})`);
 			const summary = await game.g(`d.bases[1]`);
 			equal(summary.residents, 0, "what home knows of the second base");
 			// A lane between them brings the spare power home.
+			// Home is made short of power first: a lane only carries what is wanted.
+			const sun = await game.g(`d.areas.find((a) => a.use === "solar").i`);
+			await game.call(`[g.testBuildAt(${sun}, "bare"), g.testBuildAt(${sun}, "mine")]`);
+			less(await game.g(`d.flow.powered`), 1, "power at home with a mine in place of the solar deck");
 			const before = await game.g(`({ credits: d.credits, lanes: d.flow.powerBy.lanes })`);
 			equal(before.lanes, 0, "power by lane before there is one");
 			equal(await game.call(`g.connect(0, 1)`), true, "the lane is opened");
@@ -209,7 +231,7 @@ export default [
 			const above = await game.g(`d.camera`);
 			equal(above.below, false, "the view at first");
 			more(above.y, 0, "the camera's height above the water");
-			await game.click("[data-below]");
+			await game.click('[data-about-title="Below"]');
 			await game.waitFor(`d.camera.below && d.camera.y < 0 && d.camera.plunge > 0.99`, { what: "the view to go under" });
 			const under = await game.g(`d.camera`);
 			more(under.y, under.floor, "the camera stays above the seabed");
@@ -222,16 +244,26 @@ export default [
 			// A habitat on the bottom, clear of the town: tap the water's floor.
 			const purse = await game.g(`d.credits`);
 			await game.click('[data-build] [data-id="habitat"]', { dom: true });
+			// From under the town the view looks up at the hulls: drag up to tip it down at the bottom, then tap there.
 			const before = await game.g(`d.sunk.length`);
-			for (const [x, y] of [[640, 520], [400, 480], [880, 480], [640, 620], [300, 600], [980, 600]]) {
-				await game.page.click(x, y);
-				await sleep(250);
+			await game.page.drag(900, 300, 900, 120);
+			await sleep(600);
+			for (const [x, y] of [
+				[900, 520],
+				[1000, 440],
+				[1100, 560],
+				[760, 600],
+				[500, 560],
+				[1150, 300],
+			]) {
+				await game.tap(x, y);
+				await sleep(300);
 				if ((await game.g(`d.sunk.length`)) > before) break;
 			}
 			equal(await game.g(`d.sunk.filter((kind) => kind === "habitat").length`), 1, "habitats on the seabed");
 			equal(purse - (await game.g(`d.credits`)), 50, "what a habitat costs");
 			// And back up.
-			await game.click("[data-below]");
+			await game.click('[data-about-title="Below"]');
 			await game.waitFor(`!d.camera.below && d.camera.y > 0`, { what: "the view to come back up" });
 			const listedAbove = await game.dom(`[...document.querySelectorAll("[data-build] button")].filter((b) => getComputedStyle(b).display !== "none" && !b.hidden).map((b) => b.dataset.id)`);
 			truthy(listedAbove.includes("house") && !listedAbove.includes("habitat"), `the list above is the decks' again (${listedAbove})`);

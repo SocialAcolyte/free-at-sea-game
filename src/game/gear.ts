@@ -16,7 +16,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { GearId, ToolId } from "./rig";
-import { arc, beam, blob, box, cut, dome, faces, LAMP, mix, painted, post, raised, type Rgb, ring, shade, smooth, spun, taper, tinted, tube, turned, wheel, type Xyz } from "./shapes";
+import { arc, beam, blob, box, cone, cut, dome, faces, LAMP, mix, painted, post, raised, type Rgb, ring, shade, smooth, spun, taper, tinted, tube, turned, wheel, type Xyz } from "./shapes";
 
 export type FitId = "bunk" | "workbench" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
 
@@ -45,8 +45,8 @@ const NEOPRENE: Rgb = [0.13, 0.17, 0.24];
 const GLASS: Rgb = [0.5, 0.78, 0.86];
 const STONE: Rgb = [0.56, 0.56, 0.54];
 const BLUE: Rgb = [0.22, 0.42, 0.62];
-const FLAME: Rgb = [1.7, 1.25, 0.45];
-const CORE: Rgb = [1.9, 1.7, 1.0];
+const FLAME: Rgb = [1.7, 0.6, 0.14];
+const CORE: Rgb = [1.9, 1.15, 0.4];
 
 /** Turns, then stands parts somewhere. Rotations are applied x, then z, then y. */
 const set = (parts: Part[], x = 0, y = 0, z = 0, turn = 0, tip = 0, roll = 0, scale = 1): Part[] =>
@@ -396,23 +396,25 @@ export const worn = {
 
 /** A wetsuit laid out flat: arms spread, a stripe down each side. */
 const wetsuitFlat = (): Part[] => {
-	const stripe: Rgb = YELLOW;
+	const flat = (w: number, long: number, x: number, z: number, turn: number, tint: Rgb, lift = 0) => p(new THREE.BoxGeometry(w, 0.005 + lift, long).rotateY(turn).translate(x, 0.0025 + lift / 2, z), tint);
 	return [
-		p(box(0.04, 0.005, 0.05, 0, 0.0025, 0.005), NEOPRENE),
+		// The body, a leg each side below it, an arm each side thrown out, the collar, and the zip down the chest.
+		flat(0.04, 0.05, 0, 0.005, 0, NEOPRENE),
 		...[-1, 1].flatMap((side) => [
-			p(beam([side * 0.012, 0.0025, -0.02], [side * 0.016, 0.0025, -0.07], 0.016, 0.005), NEOPRENE).rotateY(0),
-			p(beam([side * 0.02, 0.0025, 0.024], [side * 0.052, 0.0025, 0.002], 0.013, 0.005), NEOPRENE),
-			p(box(0.004, 0.0056, 0.05, side * 0.018, 0.0028, 0.005), stripe),
-			p(box(0.0135, 0.0056, 0.004, side * 0.0155, 0.0028, -0.066), stripe),
+			flat(0.017, 0.052, side * 0.0135, -0.044, side * -0.08, NEOPRENE),
+			flat(0.014, 0.04, side * 0.036, 0.016, side * 0.95, NEOPRENE),
+			flat(0.004, 0.05, side * 0.018, 0.005, 0, YELLOW, 0.0008),
+			flat(0.0135, 0.004, side * 0.0155, -0.066, side * -0.08, YELLOW, 0.0008),
+			flat(0.004, 0.0125, side * 0.051, 0.0055, side * 0.95, YELLOW, 0.0008),
 		]),
-		p(box(0.016, 0.0056, 0.008, 0, 0.0028, 0.032), shade(NEOPRENE, 1.5)),
-		p(box(0.002, 0.0058, 0.03, 0, 0.003, 0.012), STEEL),
+		flat(0.016, 0.008, 0, 0.032, 0, shade(NEOPRENE, 1.5), 0.0008),
+		flat(0.002, 0.03, 0, 0.012, 0, STEEL, 0.001),
 	];
 };
 
 const WORN_DISPLAY: Record<GearId, () => Part[]> = {
 	// The mask face up, as if set down.
-	mask: () => grounded(set(worn.mask(), 0, -EYES, 0, 0.3, -Math.PI / 2 + 0.25, 0, 1.25)),
+	mask: () => grounded(worn.mask().map((g) => g.translate(0, -EYES, -0.004).rotateX(-Math.PI / 2 + 0.3).rotateY(0.4))),
 	// A pair of fins, one across the other.
 	fins: () => [...grounded(set(worn.fins(), -0.012, 0, -0.03, 0.2)), ...grounded(set(worn.fins(), 0.012, 0, -0.03, -0.35)).map((g) => g.translate(0, 0.0035, 0))],
 	// The bottle stood on end with its harness.
@@ -803,7 +805,7 @@ const gallows = (): Part[] => {
 			p(box(0.018, 0.005, 0.018, 0.115, 0.0025, side * (W + 0.03)), DARK),
 			// A hanging block for the warp.
 			p(box(0.008, 0.016, 0.01, RAKE - 0.002, H - 0.016, side * (W - 0.03)), DARK),
-			p(wheel(0.0065, 0.005, RAKE - 0.002, H - 0.02, 0, 6).rotateX(Math.PI / 2).translate(0, 0, side * (W - 0.03)), STEEL),
+			p(wheel(0.0065, 0.005, RAKE - 0.002, H - 0.02, side * (W - 0.03), 6), STEEL),
 			p(tube([RAKE * 0.1, H * 0.1, side * W], [RAKE * 0.2, H * 0.2, side * W], 0.0078, 0.0078, 6), DARK),
 		]),
 		p(tube([RAKE, H, -W - 0.012], [RAKE, H, W + 0.012], 0.0068, 0.0068, 6), YELLOW),
@@ -956,54 +958,68 @@ const gangway = (): Part[] => {
  * between them, a ribbed rubber roller taking the squeeze beneath it, and a safety chain. It hangs from y = -0.06
  * down to -0.31 (the water is at -0.36), 0.15 along the seam (z).
  */
-const coupling = (): Part[] => {
+const couplingSide = (side: number): Part[] => {
 	const face = SEAM / 2;
 	return [
-		...[-1, 1].flatMap((side) => [
-			// The bracket: a plate on the hull with its bolts, and a lug standing off it.
-			p(box(0.007, 0.15, 0.13, side * (face - 0.0035), -0.15, 0), DARK),
-			...[-0.05, 0.05].flatMap((z) => [-0.09, -0.21].map((y) => p(box(0.004, 0.012, 0.012, side * (face - 0.0085), y, z), PLATE))),
-			...[-1, 1].map((sz) => p(box(0.02, 0.03, 0.006, side * (face - 0.015), -0.105, sz * 0.014), DARK)),
-			p(post(0.0055, 0.04, side * (face - 0.019), -0.105, 0, 6).rotateX(0), PLATE),
-			// The roller's hangers.
-			...[-1, 1].map((sz) => p(beam([side * (face - 0.007), -0.17, sz * 0.058], [side * 0.004, -0.235, sz * 0.058], 0.004), STEEL)),
-		]),
+		// The bracket: a plate on the hull with its bolts, and a lug standing off it.
+		p(box(0.007, 0.15, 0.13, side * (face - 0.0035), -0.15, 0), DARK),
+		...[-0.05, 0.05].map((z) => p(box(0.004, 0.012, 0.012, side * (face - 0.0085), -0.09, z), PLATE)),
+		...[-1, 1].map((sz) => p(box(0.02, 0.03, 0.006, side * (face - 0.015), -0.105, sz * 0.014), DARK)),
+		p(post(0.0055, 0.04, side * (face - 0.019), -0.105, 0, 5), PLATE),
+		// The roller's hangers.
+		...[-1, 1].map((sz) => p(beam([side * (face - 0.007), -0.17, sz * 0.058], [side * 0.004, -0.235, sz * 0.058], 0.004), STEEL)),
+	];
+};
+const couplingMiddle = (): Part[] => {
+	const face = SEAM / 2;
+	return [
 		// The link, pinned at both ends.
 		p(box(0.05, 0.014, 0.02, 0, -0.105, 0), YELLOW),
 		...[-1, 1].map((side) => p(box(0.008, 0.016, 0.022, side * 0.012, -0.105, 0), DARK)),
 		// The roller: rubber on an axle along the seam, ribbed.
-		p(wheel(0.036, 0.1, 0, -0.245, 0, 10), RUBBER),
-		...[-0.036, -0.012, 0.012, 0.036].map((z) => p(wheel(0.0375, 0.006, 0, -0.245, z, 10), [0.2, 0.2, 0.21])),
-		p(wheel(0.009, 0.126, 0, -0.245, 0, 6), PLATE),
-		...[-1, 1].map((sz) => p(wheel(0.02, 0.004, 0, -0.245, sz * 0.052, 8), YELLOW)),
-		// The safety chain, slack between the brackets.
-		...bent(
-			[
-				[-face + 0.006, -0.075, 0.045],
-				[-0.012, -0.092, 0.045],
-				[0.012, -0.092, 0.045],
-				[face - 0.006, -0.075, 0.045],
-			],
-			0.0045,
-			PLATE,
+		p(wheel(0.036, 0.1, 0, -0.245, 0, 8), RUBBER),
+		...[-0.03, 0.03].map((z) => p(wheel(0.0378, 0.008, 0, -0.245, z, 8), [0.2, 0.2, 0.21])),
+		p(wheel(0.009, 0.126, 0, -0.245, 0, 5), PLATE),
+		...[-1, 1].map((sz) => p(wheel(0.02, 0.004, 0, -0.245, sz * 0.052, 6), YELLOW)),
+		// A safety chain each side of the link, slack between the brackets.
+		...[-0.045, 0.045].flatMap((z) =>
+			bent(
+				[
+					[-face + 0.006, -0.075, z],
+					[0, -0.094, z],
+					[face - 0.006, -0.075, z],
+				],
+				0.0045,
+				PLATE,
+			),
 		),
 	];
 };
+const coupling = (): Part[] => [...couplingSide(-1), ...couplingSide(1), ...couplingMiddle()];
+/**
+ * The coupling as one deck's dressing lays it: that deck's own bracket (on the -x side of the seam) and the link,
+ * roller and chains between. The deck across the seam lays the same, turned about, and the two make the whole.
+ */
+export const couplingHalf = (): Part[] => [...couplingSide(-1), ...couplingMiddle()];
 
 // ---------------------------------------------------------------------------------------------------------------
 // The wreck
 // ---------------------------------------------------------------------------------------------------------------
 
-const HULL_LOW: Rgb = [0.4, 0.2, 0.16];
-const HULL_HIGH: Rgb = [0.18, 0.27, 0.32];
-const WEED: Rgb = [0.2, 0.34, 0.24];
-const SILT: Rgb = [0.5, 0.47, 0.38];
+const HULL_LOW: Rgb = [0.52, 0.2, 0.14];
+const HULL_HIGH: Rgb = [0.13, 0.25, 0.34];
+const WEED: Rgb = [0.2, 0.36, 0.24];
+/** The seabed's own sand and silt (`seabed.ts`), so what has drifted over the wreck is the ground it lies on. */
+const SILT: Rgb = [0.5, 0.56, 0.5];
+const MUD: Rgb = [0.3, 0.4, 0.42];
+const KELP: Rgb = [0.16, 0.44, 0.24];
+const CORAL: Rgb = [0.9, 0.45, 0.4];
 /** A sunk hull's paint: red below its old waterline and dark above, rust bleeding down from the rail, weed and silt on whatever faces up. */
 const sunk = (waterline: number, top: number) => (x: number, y: number, z: number): Rgb => {
-	const base = y < waterline ? HULL_LOW : HULL_HIGH;
-	const streak = Math.sin(x * 23) * Math.sin(x * 7.3 + z * 5) > 0.35 && y > waterline - 0.05 ? 0.55 : 0;
-	const grown = smooth(top - 0.1, top, y) * 0.5;
-	return mix(mix(base, RUST, streak), WEED, grown);
+	const base = y < waterline - 0.025 ? HULL_LOW : y < waterline ? [0.8, 0.8, 0.74] : HULL_HIGH;
+	const streak = Math.sin(x * 23) * Math.sin(x * 7.3 + z * 5) > 0.3 && y > waterline - 0.08 ? 0.6 : 0;
+	const grown = smooth(top - 0.12, top, y) * 0.45;
+	return mix(mix(base as Rgb, RUST, streak), WEED, grown);
 };
 
 /**
@@ -1012,7 +1028,7 @@ const sunk = (waterline: number, top: number) => (x: number, y: number, z: numbe
  */
 const bargeHalf = (long: number, bow: boolean): Part[] => {
 	const [B, D, T] = [1.2, 0.46, 0.03];
-	const paint = sunk(0.22, D);
+	const paint = sunk(0.3, D);
 	const side = (z: number) => tinted(box(long, D, T, long / 2, D / 2, z), paint);
 	const parts: Part[] = [
 		side(-B / 2 + T / 2),
@@ -1062,7 +1078,7 @@ const bargeHalf = (long: number, bow: boolean): Part[] => {
 		const HOUSE: Rgb = [0.62, 0.63, 0.56];
 		parts.push(
 			tinted(box(T, D, B, long - T / 2, D / 2, 0), paint),
-			tinted(box(0.42, 0.26, 0.5, long - 0.3, D + 0.13, -0.05).rotateX(0.07), (x, y) => (y > D + 0.12 && y < D + 0.2 && Math.sin(x * 40) > -0.2 ? [0.06, 0.09, 0.12] : mix(HOUSE, WEED, smooth(D + 0.18, D + 0.28, y) * 0.5))),
+			tinted(box(0.42, 0.26, 0.5, long - 0.3, D + 0.13, -0.05).rotateX(0.07), (x, y) => (y > D + 0.12 && y < D + 0.2 && Math.sin(x * 40) > -0.2 ? [0.06, 0.09, 0.12] : mix(HOUSE, WEED, smooth(D + 0.16, D + 0.28, y) * 0.6))),
 			p(box(0.5, 0.025, 0.58, long - 0.22, D + 0.25, 0.12).rotateX(0.32), mix(HULL_LOW, SILT, 0.3)),
 			p(tube([long - 0.62, D + 0.05, 0.28], [long - 0.95, D + 0.07, 0.42], 0.07, 0.065, 7), mix(YELLOW, RUST, 0.55)),
 			p(tube([long - 0.9, D + 0.068, 0.4], [long - 0.95, D + 0.07, 0.42], 0.073, 0.073, 7), DARK),
@@ -1084,45 +1100,54 @@ const container = (tint: Rgb): Part[] => [
 /**
  * The sunk supply barge: 4.7 long, lying along x with its back broken, the bow half heeled one way and the stern half
  * with its fallen deckhouse the other, both settled into the seabed; hatch boards, containers and crates spilled
- * round it. The origin is on the seabed under the break. It stands 0.85 at the deckhouse; keep 2.6 clear along x and
- * 1.5 along z.
+ * round it. The origin is on the seabed under the break. It stands 0.74 at the deckhouse (its marker buoy rides 3.4 up on a
+ * chain) and reaches 2.9 from the origin along x and 1.4 along z, on a mound of sand 3.3 across.
  */
 const wreck = (): Part[] => {
+	// What is left in and under the wreck and will not come up: the game lays the cargo that can be lifted round it.
 	const crates: [number, number, number, number, number][] = [
-		[0.35, 1.02, 0.4, 0.3, 1.6],
-		[0.52, 1.0, 1.1, -0.1, 1.5],
-		[0.4, 1.12, 2.0, 0.5, 1.9],
-		[-0.5, -1.0, 0.2, 0.2, 1.7],
-		[-0.3, -1.1, 1.3, -0.4, 1.5],
-		[1.3, 0.95, 2.6, 0.1, 1.4],
-		[-1.6, 1.0, 0.7, 0.35, 1.8],
-		[0.1, -0.2, 0.5, 0.25, 1.6],
+		[0.55, 0.12, 0.4, 0.3, 1.6],
+		[0.95, -0.1, 1.1, -0.1, 1.5],
+		[-0.75, 0.1, 2.0, 0.4, 1.7],
 	];
+	const drum = (x: number, z: number, turn: number, tint: Rgb, y = 0.045) => [p(tube([-0.075, 0, 0], [0.075, 0, 0], 0.05, 0.05, 7).rotateY(turn).translate(x, y, z), tint), p(tube([-0.02, 0, 0], [0.02, 0, 0], 0.052, 0.052, 7).rotateY(turn).translate(x, y, z), shade(tint, 0.6))];
+	const frond = (x: number, z: number, h: number, lean: number) => p(box(0.05, h, 0.012, 0, h / 2, 0).rotateZ(lean).rotateY(x * 7 + z).translate(x, 0, z), h > 0.7 ? KELP : shade(KELP, 1.25));
 	return [
+		// The ground it has made for itself: a low mound of the seabed's own sand, so it sits in the bottom whatever the slope.
+		tinted(blob(3.3, 0, -0.34, 0, [1, 0.12, 0.62], 10, 4), (x, _y, z) => (Math.sin(x * 3.1 + z * 1.7) * Math.sin(z * 4.3 - x) > 0.1 ? SILT : MUD)),
 		// The bow half: up by the head and heeled to port.
 		...set(bargeHalf(2.3, true), 0.12, -0.13, 0.05, -0.1, 0.24, 0.1),
 		// The stern half: slewed off line, down by the stern, heeled the other way.
 		...set(bargeHalf(2.2, false), -0.1, -0.16, -0.08, Math.PI - 0.22, -0.2, 0.07),
 		// Sand drifted against the weather side and into the break.
 		...[
-			[1.3, -0.72, 1.0, 0.3],
-			[-1.2, 0.74, 1.1, 0.26],
-			[0, 0, 0.7, 0.2],
-			[2.3, 0.3, 0.6, 0.22],
-			[-2.2, -0.3, 0.6, 0.2],
-		].map(([x, z, r, h]) => p(blob(r as number, x as number, -0.03, z as number, [1, (h as number) / (r as number), 0.55], 8, 4), SILT)),
+			[1.3, -0.74, 0.9, 0.24],
+			[-1.2, 0.76, 1.0, 0.22],
+			[0, 0, 0.6, 0.16],
+			[2.4, 0.3, 0.55, 0.2],
+			[-2.2, -0.3, 0.55, 0.18],
+		].map(([x, z, r, h], n) => p(blob(r as number, x as number, -0.03, z as number, [1, (h as number) / (r as number), 0.5], 8, 4), n % 2 ? MUD : SILT)),
 		// Hatch boards and a torn length of deck lying where they fell.
 		...[
 			[0.9, 0.98, 0.3, 0.1],
 			[-0.9, -0.95, -0.5, -0.08],
 			[0.2, -0.92, 1.0, 0.16],
-		].map(([x, z, turn, tip]) => p(box(0.5, 0.02, 0.3, 0, 0.03, 0).rotateZ(tip as number).rotateY(turn as number).translate(x as number, 0.02, z as number), mix(HULL_HIGH, SILT, 0.4))),
+		].map(([x, z, turn, tip]) => p(box(0.5, 0.02, 0.3, 0, 0.03, 0).rotateZ(tip as number).rotateY(turn as number).translate(x as number, 0.02, z as number), mix(PLANK, SILT, 0.35))),
 		// Two containers off the deck, one on its side and half sunk in.
-		...set(container([0.78, 0.4, 0.16]), 1.15, -0.06, -1.05, 0.5, 0.0, 0.16),
-		...set(container([0.16, 0.46, 0.44]), -0.95, 0.1, 1.08, -0.3, Math.PI / 2, 0.0),
-		// Crates from the hold.
-		...crates.flatMap(([x, z, turn, tip, scale]) => set(crate(), x, -0.012, z, turn, tip, 0, scale)),
-		// A davit, and a length of chain on the sand.
+		...set(container([0.86, 0.42, 0.14]), 1.15, -0.06, -1.05, 0.5, 0.0, 0.16),
+		...set(container([0.12, 0.5, 0.48]), -0.95, 0.1, 1.08, -0.3, Math.PI / 2, 0.0),
+		// Crates still in the hold, and oil drums rolled out of it.
+		...crates.flatMap(([x, z, turn, tip, scale]) => set(crate(), x, 0.0, z, turn, tip, 0, scale)),
+		...drum(0.5, 0.95, 0.4, [0.75, 0.2, 0.15]),
+		...drum(0.68, 1.12, 1.3, [0.2, 0.36, 0.6]),
+		...drum(-0.4, -1.02, 0.2, YELLOW),
+		...drum(1.75, 0.92, 2.0, [0.75, 0.2, 0.15]),
+		// The cargo derrick, down across the forward hold with its tackle still on it.
+		p(tube([0.5, 0.5, -0.5], [2.0, 0.42, 0.55], 0.035, 0.025, 6), mix(YELLOW, RUST, 0.45)),
+		p(tube([0.42, 0.2, -0.56], [0.5, 0.62, -0.5], 0.045, 0.04, 6), mix(YELLOW, RUST, 0.45)),
+		p(beam([2.0, 0.42, 0.55], [1.9, 0.08, 0.75], 0.012), DARK),
+		p(blob(0.05, 1.9, 0.07, 0.75, [1, 1.3, 1], 6, 4), RUST),
+		// A davit by the deckhouse.
 		...bent(
 			[
 				[-1.3, 0.0, -0.75],
@@ -1132,6 +1157,31 @@ const wreck = (): Part[] => {
 			0.03,
 			mix(STEEL, RUST, 0.5),
 		),
+		// Years down: kelp up through the holds and along the lee side, coral on the rails.
+		...[
+			[0.9, 0.2, 1.1, 0.12],
+			[1.2, -0.15, 0.8, -0.1],
+			[-1.1, -0.1, 1.3, 0.08],
+			[-0.6, 0.3, 0.7, -0.14],
+			[1.9, -0.85, 0.9, 0.1],
+			[-1.9, 0.8, 1.0, -0.08],
+			[0.1, 0.9, 0.6, 0.15],
+			[-0.2, -0.7, 0.75, -0.1],
+		].map(([x, z, h, lean]) => frond(x as number, z as number, h as number, lean as number)),
+		...[
+			[1.5, 0.62, 0.5, 0.07],
+			[0.7, -0.5, 0.56, 0.06],
+			[-1.4, -0.55, 0.42, 0.07],
+			[-0.5, 0.62, 0.46, 0.055],
+			[2.35, 0.1, 0.62, 0.06],
+		].flatMap(([x, z, y, r], n) => [p(blob(r as number, x as number, y as number, z as number, [1, 0.8, 1], 6, 4), n % 2 ? CORAL : [0.95, 0.7, 0.3]), p(cone((r as number) * 0.5, (r as number) * 1.6, (x as number) + 0.03, (y as number) + (r as number), (z as number) + 0.02, 5), n % 2 ? [0.95, 0.7, 0.3] : CORAL)]),
+		// The salvors' marker: a buoy riding 3 above the break on its chain, its lamp still lit, to find the wreck by from above.
+		p(box(0.012, 3, 0.012, 0.05, 1.5, 0.1), DARK),
+		p(box(0.14, 0.1, 0.14, 0.05, 0.05, 0.1), mix(STEEL, RUST, 0.5)),
+		p(blob(0.16, 0.05, 3.08, 0.1, [1, 0.9, 1], 8, 5), ORANGE),
+		p(post(0.165, 0.05, 0.05, 3.08, 0.1, 8), WHITE),
+		p(post(0.02, 0.14, 0.05, 3.27, 0.1, 5), DARK),
+		p(blob(0.045, 0.05, 3.36, 0.1, [1, 1, 1], 6, 4), LAMP),
 	];
 };
 
@@ -1171,30 +1221,30 @@ export function flame(): THREE.BufferGeometry {
  * net shot and the coupling, which hang below their origins, `height` is what stands above it).
  */
 export const GEAR_SIZE: Record<string, { radius: number; height: number }> = {
-	knife: { radius: 0.03, height: 0.01 },
-	spear: { radius: 0.11, height: 0.012 },
-	torch: { radius: 0.045, height: 0.022 },
-	net: { radius: 0.035, height: 0.022 },
+	knife: { radius: 0.03, height: 0.007 },
+	spear: { radius: 0.085, height: 0.007 },
+	torch: { radius: 0.045, height: 0.023 },
+	net: { radius: 0.043, height: 0.023 },
 	lamp: { radius: 0.01, height: 0.036 },
-	hammer: { radius: 0.03, height: 0.014 },
-	mask: { radius: 0.03, height: 0.024 },
-	fins: { radius: 0.045, height: 0.014 },
-	tank: { radius: 0.025, height: 0.045 },
-	wetsuit: { radius: 0.075, height: 0.006 },
-	vest: { radius: 0.03, height: 0.045 },
-	helmet: { radius: 0.022, height: 0.032 },
-	greaves: { radius: 0.022, height: 0.028 },
-	boots: { radius: 0.03, height: 0.022 },
-	bunk: { radius: 0.18, height: 0.165 },
+	hammer: { radius: 0.03, height: 0.009 },
+	mask: { radius: 0.025, height: 0.02 },
+	fins: { radius: 0.035, height: 0.013 },
+	tank: { radius: 0.042, height: 0.042 },
+	wetsuit: { radius: 0.075, height: 0.007 },
+	vest: { radius: 0.038, height: 0.038 },
+	helmet: { radius: 0.021, height: 0.031 },
+	greaves: { radius: 0.025, height: 0.03 },
+	boots: { radius: 0.03, height: 0.023 },
+	bunk: { radius: 0.18, height: 0.167 },
 	workbench: { radius: 0.12, height: 0.152 },
-	campfire: { radius: 0.048, height: 0.075 },
-	torchPost: { radius: 0.02, height: 0.172 },
-	boatArm: { radius: 0.13, height: 0.3 },
-	boatNet: { radius: 0.24, height: 0.255 },
+	campfire: { radius: 0.05, height: 0.07 },
+	torchPost: { radius: 0.021, height: 0.17 },
+	boatArm: { radius: 0.115, height: 0.305 },
+	boatNet: { radius: 0.245, height: 0.255 },
 	boatNetOut: { radius: 1.3, height: 0.255 },
-	boatLamp: { radius: 0.035, height: 0.075 },
-	gangway: { radius: 0.13, height: 0.055 },
-	coupling: { radius: 0.08, height: 0 },
-	wreck: { radius: 2.7, height: 0.85 },
-	crate: { radius: 0.05, height: 0.073 },
+	boatLamp: { radius: 0.041, height: 0.073 },
+	gangway: { radius: 0.131, height: 0.052 },
+	coupling: { radius: 0.076, height: 0 },
+	wreck: { radius: 3.3, height: 3.4 },
+	crate: { radius: 0.05, height: 0.072 },
 };

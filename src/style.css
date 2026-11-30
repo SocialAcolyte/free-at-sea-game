@@ -642,7 +642,7 @@ p.site-about {
 	content: "";
 	float: right;
 	width: calc(var(--corner-w) + 1rem);
-	height: 1.9rem;
+	height: calc(var(--corner-end, 2.4rem) - 0.55rem);
 }
 
 :is(.lead, .vitals) > span {
@@ -801,8 +801,13 @@ p.site-about {
 	color: var(--bad);
 }
 
-body[data-air-meter] [data-self-breath] {
+/* Breath has its own line with the seconds on it: the air meter would say it twice. */
+.self:has([data-self-breath]:not([hidden])) [data-meter="air"] {
 	display: none;
+}
+
+.self .bump b {
+	animation: bump 0.4s;
 }
 
 .self-lines {
@@ -1808,6 +1813,42 @@ body[data-cue-on] .dot {
 	opacity: 0 !important;
 }
 
+/* Work under way: a thin line under the aim point, and what it is. */
+.work {
+	position: fixed;
+	z-index: 4;
+	left: 50%;
+	top: calc(50% + 1.4rem);
+	translate: -50% 0;
+	display: grid;
+	justify-items: center;
+	gap: 0.35rem;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+	pointer-events: none;
+}
+
+.work .bar {
+	width: 6rem;
+	height: 3px;
+}
+
+.work .bar i {
+	transition: none;
+}
+
+.work b {
+	font-weight: 600;
+}
+
+body[data-cue-on] .work,
+body[data-sheet] .work {
+	display: none;
+}
+
 .cue {
 	position: fixed;
 	z-index: 4;
@@ -1925,6 +1966,11 @@ body[data-cue-on] .dot {
 	white-space: nowrap;
 	text-shadow: var(--glow);
 	animation: float 1.2s ease-out forwards;
+}
+
+.floats .took {
+	translate: 0 -100%;
+	font-size: 1.1rem;
 }
 
 .floats .good {
@@ -2208,8 +2254,10 @@ body:not([data-screen="play"]) [data-pause-game] {
 .tree {
 	position: relative;
 	display: flex;
-	gap: 0.5rem 3.2rem;
+	flex-wrap: wrap;
+	gap: 2rem 3.2rem;
 	align-items: start;
+	align-content: start;
 	align-self: stretch;
 	min-width: 0;
 	width: 100%;
@@ -2577,6 +2625,12 @@ body:not([data-screen="play"]) [data-pause-game] {
 		display: grid;
 	}
 
+	/* A list takes the whole of a small screen: the news line, the prompts and the stick wait for it to shut. */
+	body[data-panel] :is(.news, .prompt, .tour, .supplier, .build, .hand),
+	[data-screen="play"][data-play="colonist"][data-panel] .stick {
+		display: none;
+	}
+
 	/* With a list open the readouts fold to their first line, and the list takes the screen under it. */
 	body[data-panel] :is(.quiet, .goals, .meters, .self-lines) {
 		display: none;
@@ -2734,6 +2788,24 @@ body:not([data-screen="play"]) [data-pause-game] {
 		gap: 1.2rem;
 	}
 
+	/* A card is answered before anything else: the Supplier's list waits under it. */
+	body[data-card] :is(.build, .hand, .prompt) {
+		visibility: hidden;
+	}
+
+	/* While the tour has a line up, it is the goal: the goal's own line waits. */
+	body:has(.tour:not([hidden])) :is(.goals, .self-lines) {
+		display: none;
+	}
+
+	.tour span {
+		font-size: 1rem;
+	}
+
+	.hand span:nth-of-type(n + 4) {
+		display: none;
+	}
+
 	.chart-note {
 		bottom: 5.6rem;
 		font-size: 1.05rem;
@@ -2805,6 +2877,15 @@ body:not([data-screen="play"]) [data-pause-game] {
 		justify-content: start;
 	}
 
+	/* The tour's line lies along one row. */
+	.tour {
+		grid-auto-flow: column;
+		align-items: baseline;
+		gap: 1rem;
+		width: max-content;
+		max-width: calc(100vw - 2rem);
+	}
+
 	.banner {
 		top: 34svh;
 		font-size: min(12vw, 30svh);
@@ -2871,7 +2952,8 @@ body:not([data-screen="play"]) [data-pause-game] {
 		font-size: 1.2rem;
 	}
 
-	body[data-shop] :is(.prompt, .stick) {
+	body[data-shop] :is(.prompt, .stick),
+	[data-screen="play"][data-play="colonist"][data-shop] .stick {
 		display: none;
 	}
 
@@ -2886,7 +2968,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 		bottom: var(--floor);
 		flex-flow: column wrap;
 		align-content: flex-start;
-		max-height: calc(100svh - var(--hud-end) - var(--floor) - 3rem);
+		max-height: calc(100svh - var(--hud-end) - var(--floor) - 5.4rem);
 		column-gap: 1.6rem;
 	}
 }

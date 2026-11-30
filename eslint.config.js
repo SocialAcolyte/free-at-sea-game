@@ -4,7 +4,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-	{ ignores: ["dist/**", "node_modules/**", "coverage/**", "test-results/**", "site/**", "scripts/trailer/**"] },
+	{ ignores: ["dist/**", "node_modules/**", "coverage/**", "test-results/**", "site/**", "media/**", "scripts/trailer/**"] },
 	js.configs.recommended,
 	{
 		// The game: TypeScript, checked with type information so that unused results and impossible comparisons show.

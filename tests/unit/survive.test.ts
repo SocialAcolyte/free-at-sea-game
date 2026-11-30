@@ -70,8 +70,24 @@ describe("a bill", () => {
 	});
 
 	it("reads as a line, in the map's own words", () => {
-		expect(billText([["wood", 3], ["scrap", 1]], "lagoon")).toBe("3 Driftwood · 1 Scrap");
-		expect(billText([["kelp", 2], ["shell", 2]], "lagoon")).toBe("2 Seagrass · 2 Shells");
+		expect(
+			billText(
+				[
+					["wood", 3],
+					["scrap", 1],
+				],
+				"lagoon",
+			),
+		).toBe("3 Driftwood · 1 Scrap");
+		expect(
+			billText(
+				[
+					["kelp", 2],
+					["shell", 2],
+				],
+				"lagoon",
+			),
+		).toBe("2 Seagrass · 2 Shells");
 		expect(billText([], "lagoon")).toBe("");
 	});
 });
@@ -121,7 +137,15 @@ describe("a finished Survival", () => {
 
 	it("does not stop the game when the store cannot be written or read", () => {
 		const real = globalThis.localStorage;
-		const broken = { ...real, getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("full"); } };
+		const broken = {
+			...real,
+			getItem: () => {
+				throw new Error("blocked");
+			},
+			setItem: () => {
+				throw new Error("full");
+			},
+		};
 		Object.defineProperty(globalThis, "localStorage", { value: broken, configurable: true, writable: true });
 		try {
 			expect(() => storeLegend(legend)).not.toThrow();

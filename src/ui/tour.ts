@@ -3,6 +3,7 @@
  * A Mayor's steps are the town's; a Colonist's are their own two feet. Either can be skipped, and neither stops play.
  */
 import { $, app, audio, prefs, remember, touch } from "./app";
+import { techOf } from "./fake";
 
 interface Step {
 	/** What the player does to move on. */
@@ -28,12 +29,23 @@ const MAYOR: readonly Step[] = [
 	{ wait: "end", text: "The line under the readouts is this chapter's goal. Menu, Help lists the rest.", after: 12 },
 ];
 
+/** Survival's first minutes: over the rail, the first finds, the first thing made. After that the story's own cards lead. */
 const COLONIST: readonly Step[] = [
 	{ wait: "look", text: "Drag to look around." },
-	{ wait: "walk", text: "W A S D to walk.", touch: "Push the stick to walk." },
-	{ wait: "act", text: "The list at the lower right is what the keys do here. Press one.", touch: "The list at the lower right is what can be done here. Tap one." },
-	{ wait: "bag", text: "B opens the bag.", touch: "Tap Bag." },
-	{ wait: "end", text: "Press ? for every control.", touch: "Menu, Help lists every control.", after: 10 },
+	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
+	{ wait: "swim", text: "Run at the rail to vault it, or press J.", touch: "Tap Vault the rail." },
+	{ wait: "take", text: "Look at driftwood or scrap in the water. F takes it.", touch: "Look at driftwood or scrap in the water and tap Take." },
+	{ wait: "learn", text: "E climbs the ladder. At the workbench, K makes what you can; Tab is the whole tree.", touch: "Climb the ladder. At the workbench, Menu, Tech is the tree: learn the first thing." },
+	{ wait: "bag", text: "B opens the bag: what you carry, wear and hold.", touch: "Tap Bag: what you carry, wear and hold." },
+	{ wait: "end", text: "The line under your readouts is what comes next. ? lists every key.", touch: "The line under your readouts is what comes next. Menu, Help lists the rest.", after: 12 },
+];
+
+/** A Mayor who goes on foot gets the short of it. */
+const AFOOT: readonly Step[] = [
+	{ wait: "look", text: "Drag to look around." },
+	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
+	{ wait: "act", text: "The list at the lower left is what the keys do here. Press one.", touch: "The list over the stick is what can be done here. Tap one." },
+	{ wait: "end", text: "? lists every key.", touch: "Menu, Help lists every control.", after: 8 },
 ];
 
 const el = $("[data-tour]");
@@ -71,13 +83,23 @@ const stop = () => {
 
 $("[data-tour-skip]").addEventListener("click", stop);
 
+/** Things the game does not announce are watched for while their step is up: being in the water, and a first thing learned. */
+const learned = () => techOf(app.game)?.nodes.filter((node) => node.state === "owned").length ?? 0;
+let owned = 0;
+setInterval(() => {
+	const wait = steps[at]?.wait;
+	if (wait === "swim" && app.game?.swimming()) tour.did("swim");
+	if (wait === "learn" && learned() > owned) tour.did("learn");
+}, 600);
+
 export const tour = {
 	/** Starts the steps for whoever is playing; `fresh` only if they have not been through them. */
 	start(fresh = false) {
 		const colonist = app.game?.colonist ?? false;
 		if (fresh && (colonist ? prefs.walked : prefs.toured)) return;
-		steps = colonist ? COLONIST : MAYOR;
+		steps = !colonist ? MAYOR : app.game?.survival ? COLONIST : AFOOT;
 		at = 0;
+		owned = learned();
 		show();
 	},
 	stop() {
