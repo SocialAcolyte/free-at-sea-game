@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { ball, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, STILL, taper } from "./shapes";
+import { ball, beam, blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, STILL, taper, WINDOW } from "./shapes";
 import { fishAt, oreAt } from "./world";
 
 const SAND: Rgb = [0.5, 0.56, 0.5];
@@ -32,32 +32,51 @@ const hashed = (n: number) => {
 };
 const floor = (x: number, z: number) => DEPTH + 2.2 * Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05) + 1.2 * Math.sin((x + z) * 0.11) + 2.4 * oreAt(x, z);
 
-/** What can be built under the water. */
-export const SEABED = [
-	{ id: "kelp", label: "Kelp Farm", cost: 35 },
+/** What can be built under the water. `only` names the one climate a build is sold in; without it, it is sold everywhere. */
+export type SeabedId = "kelp" | "habitat" | "rig" | "foundation" | "coral";
+export interface SeabedSpec {
+	id: SeabedId;
+	label: string;
+	cost: number;
+	only?: string;
+}
+export const SEABED: readonly SeabedSpec[] = [
+	{ id: "kelp", label: "Kelp Farm", cost: 35, only: "north-swell" },
 	{ id: "habitat", label: "Fish Habitat", cost: 50 },
-	{ id: "rig", label: "Oil Rig", cost: 260 },
+	{ id: "rig", label: "Oil Rig", cost: 260, only: "north-swell" },
 	{ id: "foundation", label: "Foundation", cost: 70 },
-] as const;
-export type SeabedId = (typeof SEABED)[number]["id"];
+	{ id: "coral", label: "Coral Nursery", cost: 60, only: "lagoon" },
+];
 
 const STEEL: Rgb = [0.4, 0.44, 0.48];
 const CONCRETE: Rgb = [0.6, 0.62, 0.62];
 const BUOY: Rgb = [0.96, 0.7, 0.12];
+const DARK: Rgb = [0.14, 0.15, 0.17];
+const HAZARD: Rgb = [0.9, 0.7, 0.12];
+const WHITE: Rgb = [0.92, 0.92, 0.9];
+const KELP2: Rgb = [0.3, 0.52, 0.2];
+const p = painted;
+/** A little fish, nose toward +x, turned and put somewhere. */
+const swimmer = (x: number, y: number, z: number, tint: Rgb, turn = 0, s = 1) =>
+	[p(box(0.34 * s, 0.14 * s, 0.07 * s, 0, 0, 0), tint), p(cone(0.1 * s, 0.16 * s, 0, 0, 0, 4).rotateZ(-Math.PI / 2).translate(-0.24 * s, 0, 0), tint)].map((g) => g.rotateY(turn).translate(x, y, z));
 
 /** Each build as parts standing on the seabed at height `y`, reaching up toward the surface at 0. */
 const MAKERS: Record<SeabedId, (y: number) => THREE.BufferGeometry[]> = {
-	// Lines of kelp grown on ropes between anchor blocks and marker buoys.
+	// Lines of kelp grown on ropes between anchor blocks and marker buoys: fronds with blades, swaying out of line.
 	kelp: (y) =>
-		[-1.5, -0.5, 0.5, 1.5].flatMap((x) => [
-			painted(box(0.3, 0.3, 0.3, x, y + 0.15, -1.6), CONCRETE),
-			painted(box(0.3, 0.3, 0.3, x, y + 0.15, 1.6), CONCRETE),
-			painted(box(0.04, 0.04, 3.2, x, -1.2, 0), STEEL),
-			painted(ball(0.16, x, -0.15, -1.6), BUOY),
-			painted(ball(0.16, x, -0.15, 1.6), BUOY),
-			...[-1.2, -0.6, 0, 0.6, 1.2].map((z, n) => painted(box(0.1, 3.2 + (n % 2), 0.34, x, -1.2 - (3.2 + (n % 2)) / 2, z), KELP)),
+		[-1.5, -0.5, 0.5, 1.5].flatMap((x, row) => [
+			...[-1.6, 1.6].flatMap((z) => [p(box(0.34, 0.3, 0.34, x, y + 0.15, z), CONCRETE), p(box(0.1, 0.1, 0.1, x, y + 0.35, z), STEEL), p(beam([x, y + 0.3, z], [x, -1.2, z * 0.98], 0.03), DARK), p(beam([x, -1.2, z * 0.98], [x, -0.2, z], 0.02), DARK), p(blob(0.17, x, -0.12, z, [1, 1.2, 1]), BUOY), p(box(0.02, 0.3, 0.02, x, 0.12, z), DARK)]),
+			p(box(0.04, 0.04, 3.2, x, -1.2, 0), STEEL),
+			...[-1.2, -0.6, 0, 0.6, 1.2].flatMap((z, n) => {
+				const long = 3.2 + ((n + row) % 3) * 0.7;
+				const lean = 0.25 * Math.sin(n * 1.7 + row);
+				return [
+					p(beam([x, -1.2, z], [x + lean, -1.2 - long, z + 0.1], 0.07, 0.3), (n + row) % 2 ? KELP : KELP2),
+					...[0.3, 0.55, 0.8].map((t, k) => p(new THREE.BoxGeometry(0.34, 0.05, 0.16).rotateZ(k % 2 ? 0.5 : -0.5).translate(x + lean * t + (k % 2 ? 0.16 : -0.16), -1.2 - long * t, z + 0.1 * t), KELP2)),
+				];
+			}),
 		]),
-	// Reef domes for fish to shelter in, with coral started on them.
+	// Reef domes for fish to shelter in, holes through them, coral started on top, and the first fish moved in.
 	habitat: (y) =>
 		[
 			[0, 0, 0.9],
@@ -65,30 +84,119 @@ const MAKERS: Record<SeabedId, (y: number) => THREE.BufferGeometry[]> = {
 			[-1.3, 0.9, 0.6],
 			[0.4, -1.5, 0.75],
 			[-1, -1.1, 0.55],
-		].flatMap(([x, z, r], n) => [
-			painted(new THREE.SphereGeometry(r as number, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(x as number, y, z as number), CONCRETE),
-			painted(cone(0.24, 0.6, (x as number) + 0.2, y + (r as number) + 0.2, z as number, 5), CORALS[n % CORALS.length] as Rgb),
-			painted(ball(0.2, (x as number) - 0.3, y + (r as number) * 0.8, (z as number) + 0.2), CORALS[(n + 1) % CORALS.length] as Rgb),
-		]),
-	// A steel jacket from the seabed to a deck above the waves, a derrick and a flare.
+		].flatMap(([dx, dz, radius], n) => {
+			const [x, z, r] = [dx as number, dz as number, radius as number];
+			return [
+				p(new THREE.SphereGeometry(r, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(x, y, z), CONCRETE),
+				...[0.4, 2.5, 4.4].map((a) => p(blob(r * 0.22, x + r * 0.78 * Math.cos(a), y + r * 0.45, z + r * 0.78 * Math.sin(a)), DARK)),
+				p(blob(r * 0.2, x, y + r * 0.96, z), DARK),
+				p(cone(0.24, 0.6, x + 0.3, y + r * 0.85 + 0.2, z, 5), CORALS[n % CORALS.length] as Rgb),
+				p(cone(0.14, 0.4, x + 0.45, y + r * 0.7 + 0.15, z + 0.2, 5), CORALS[(n + 2) % CORALS.length] as Rgb),
+				p(blob(0.2, x - 0.3, y + r * 0.8, z + 0.2, [1, 0.7, 1]), CORALS[(n + 1) % CORALS.length] as Rgb),
+				...swimmer(x + r + 0.3, y + r * 0.6 + 0.2 * n, z - 0.2, FISHES[n % FISHES.length] as Rgb, n * 1.3, 0.8),
+			];
+		}),
+	// A braced steel jacket from the seabed to a deck above the waves: quarters, a helideck, a derrick, a crane, a flare.
 	rig: (y) => [
-		...[-1, 1].flatMap((x) => [-1, 1].map((z) => painted(taper(0.14, 0.2, 2.4 - y, x * 1.1, (2.4 + y) / 2, z * 1.1, 6), STEEL))),
-		...[y + 2, y + 5, -1].map((h) => painted(box(2.5, 0.12, 2.5, 0, h, 0), STEEL)),
-		painted(box(3.2, 0.4, 3.2, 0, 2.5, 0), [0.9, 0.7, 0.12]),
-		painted(box(1.2, 0.8, 1, -0.8, 3.1, -0.8), [0.92, 0.92, 0.9]),
-		painted(taper(0.08, 0.5, 3, 0.7, 4.2, 0.5, 4), STEEL),
-		painted(post(0.05, 2.4, -1.5, 3.9, 1.5, 5), STEEL),
-		painted(ball(0.26, -1.5, 5.2, 1.5), LAMP),
-		painted(post(0.06, 2.4 - y, 0.7, (2.4 + y) / 2, 0.5, 6), [0.14, 0.15, 0.17]),
+		...[-1, 1].flatMap((x) => [-1, 1].map((z) => p(taper(0.14, 0.2, 2.4 - y, x * 1.1, (2.4 + y) / 2, z * 1.1, 6), STEEL))),
+		...[y + 2, y + 5, -1].flatMap((h) => [-1, 1].flatMap((s) => [p(box(2.3, 0.14, 0.14, 0, h, s * 1.1), STEEL), p(box(0.14, 0.14, 2.3, s * 1.1, h, 0), STEEL)])),
+		...[
+			[y + 2, y + 5],
+			[y + 5, -1],
+			[-1, 2.3],
+		].flatMap(([lo, hi], n) => [-1, 1].flatMap((s) => [p(beam([(n % 2 ? 1 : -1) * 1.1, lo as number, s * 1.1], [(n % 2 ? -1 : 1) * 1.1, hi as number, s * 1.1], 0.09), STEEL), p(beam([s * 1.1, lo as number, (n % 2 ? 1 : -1) * 1.1], [s * 1.1, hi as number, (n % 2 ? -1 : 1) * 1.1], 0.09), STEEL)])),
+		p(box(3.2, 0.4, 3.2, 0, 2.5, 0), HAZARD),
+		p(box(3.3, 0.08, 3.3, 0, 2.74, 0), DARK),
+		...[-1, 1].flatMap((s) => [p(box(3.3, 0.06, 0.06, 0, 3.1, s * 1.62), WHITE), p(box(0.06, 0.06, 3.3, s * 1.62, 3.1, 0), WHITE), ...[-1.62, 0, 1.62].flatMap((t) => [p(box(0.06, 0.34, 0.06, t, 2.94, s * 1.62), WHITE), p(box(0.06, 0.34, 0.06, s * 1.62, 2.94, t), WHITE)])]),
+		// Quarters, with a helideck on the roof.
+		p(box(1.3, 0.9, 1.1, -0.8, 3.2, -0.8), WHITE),
+		p(box(1.32, 0.16, 0.9, -0.8, 3.3, -0.8), WINDOW),
+		p(box(0.9, 0.16, 1.12, -0.8, 3.3, -0.8), WINDOW),
+		p(post(0.75, 0.08, -0.9, 3.72, -0.9, 8), DARK),
+		p(post(0.8, 0.04, -0.9, 3.7, -0.9, 8), HAZARD),
+		p(box(0.5, 0.02, 0.1, -0.9, 3.77, -0.9), WHITE),
+		...[-0.2, 0.2].map((dx) => p(box(0.1, 0.02, 0.6, -0.9 + dx, 3.77, -0.9), WHITE)),
+		// The derrick, in lattice, and the drill string down through the deck.
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([0.7 + sx * 0.5, 2.78, 0.5 + sz * 0.5], [0.7 + sx * 0.08, 5.8, 0.5 + sz * 0.08], 0.07), STEEL))),
+		...[3.6, 4.4, 5.2].map((h) => p(box(1.06 - (h - 2.78) * 0.28, 0.05, 1.06 - (h - 2.78) * 0.28, 0.7, h, 0.5), DARK)),
+		p(box(0.3, 0.14, 0.3, 0.7, 5.85, 0.5), DARK),
+		p(box(0.14, 0.14, 0.14, 0.7, 6, 0.5), LAMP),
+		p(post(0.06, 5.6 - y, 0.7, (5.6 + y) / 2, 0.5, 6), DARK),
+		// A crane, a flare boom out over the water, tanks.
+		p(post(0.12, 0.7, 1.2, 3.1, -1.1, 6), HAZARD),
+		p(box(0.3, 0.26, 0.3, 1.2, 3.55, -1.1), WHITE),
+		p(beam([1.2, 3.6, -1.1], [2.6, 4.5, -1.6], 0.08), HAZARD),
+		p(beam([2.6, 4.5, -1.6], [2.6, 3.3, -1.6], 0.02), DARK),
+		p(beam([-1.5, 2.8, 1.5], [-2.9, 4.3, 2.9], 0.08), STEEL),
+		p(beam([-1.5, 2.8, 1.2], [-2.2, 3.5, 2.2], 0.05), STEEL),
+		p(cone(0.2, 0.6, -2.9, 4.65, 2.9, 6), LAMP),
+		p(post(0.3, 0.6, 0.2, 3.05, -1.1, 8), WHITE),
+		p(post(0.3, 0.6, -0.9, 3.05, 1), [0.75, 0.2, 0.16]),
 	],
 	// Piles driven into the seabed and tied to the deck above: it will not be moved.
 	foundation: (y) => [
-		painted(post(0.34, -0.5 - y, 0, (y - 0.5) / 2, 0, 8), CONCRETE),
-		...[0, 1, 2].map((n) => painted(post(0.12, -0.5 - y, 0.62 * Math.cos(n * 2.09), (y - 0.5) / 2, 0.62 * Math.sin(n * 2.09), 6), STEEL)),
-		painted(post(1, 0.5, 0, y + 0.25, 0, 8), CONCRETE),
-		painted(post(0.8, 0.14, 0, -0.62, 0, 8), STEEL),
+		p(post(0.34, -0.5 - y, 0, (y - 0.5) / 2, 0, 8), CONCRETE),
+		...[y + 1.6, (y - 0.5) / 2, -1.6].map((h) => p(post(0.4, 0.16, 0, h, 0, 8), STEEL)),
+		...[0, 1, 2].flatMap((n) => {
+			const [x, z] = [0.62 * Math.cos(n * 2.09), 0.62 * Math.sin(n * 2.09)];
+			return [p(post(0.12, -0.5 - y, x, (y - 0.5) / 2, z, 6), STEEL), p(beam([x, y + 0.5, z], [0, y + 1.6, 0], 0.07), STEEL), p(beam([x, -1.6, z], [0, (y - 0.5) / 2, 0], 0.05), STEEL), p(box(0.3, 0.14, 0.3, x * 1.2, y + 0.57, z * 1.2), DARK)];
+		}),
+		p(post(1, 0.5, 0, y + 0.25, 0, 8), CONCRETE),
+		p(post(1.1, 0.12, 0, y + 0.06, 0, 8), [0.48, 0.5, 0.5]),
+		p(post(0.8, 0.14, 0, -0.62, 0, 8), STEEL),
+		p(post(0.84, 0.05, 0, -0.62, 0, 8), HAZARD),
+	],
+	// Coral grown on tables and rope trees until it is fit to plant out, tended by the fish it draws.
+	coral: (y) => [
+		...[
+			[-1.1, -0.6, 0],
+			[1.0, 0.7, 0.5],
+		].flatMap(([tx, tz, turn], t) =>
+			[
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.07, 0.7, 0.07, sx * 0.8, 0.35, sz * 0.4), WHITE))),
+				...[-1, 1].flatMap((s) => [p(box(1.7, 0.06, 0.06, 0, 0.7, s * 0.4), WHITE), p(box(0.06, 0.06, 0.86, s * 0.8, 0.7, 0), WHITE)]),
+				...[-0.4, 0, 0.4].map((x) => p(box(0.03, 0.03, 0.8, x, 0.7, 0), STEEL)),
+				...Array.from({ length: 10 }, (_, n) => {
+					const [x, z] = [-0.68 + (n % 5) * 0.34, n < 5 ? -0.2 : 0.2];
+					const tint = NURSERY[(n + t * 2) % NURSERY.length] as Rgb;
+					const s = 0.8 + 0.5 * hashed(n + t * 9);
+					return n % 3 === 0
+						? [p(blob(0.14 * s, x, 0.8, z, [1, 0.7, 1]), tint)]
+						: n % 3 === 1
+							? [p(cone(0.1 * s, 0.34 * s, x, 0.73 + 0.17 * s, z, 5), tint), p(cone(0.06 * s, 0.22 * s, x + 0.08, 0.73 + 0.11 * s, z + 0.05, 4), tint)]
+							: [p(box(0.04, 0.26 * s, 0.04, x, 0.73 + 0.13 * s, z), tint), p(new THREE.BoxGeometry(0.04, 0.16 * s, 0.04).rotateZ(0.7).translate(x + 0.06, 0.8 + 0.1 * s, z), tint), p(new THREE.BoxGeometry(0.04, 0.14 * s, 0.04).rotateX(0.7).translate(x, 0.84 + 0.1 * s, z + 0.05), tint)];
+				}).flat(),
+			].map((g) => g.rotateY(turn as number).translate(tx as number, y, tz as number)),
+		),
+		// Rope trees: a mast with arms, fragments of coral hanging from them, held up by a float.
+		...[
+			[-0.9, 1.3],
+			[1.3, -1.1],
+			[0.1, -1.6],
+		].flatMap(([x, z], t) => [
+			p(box(0.3, 0.2, 0.3, x as number, y + 0.1, z as number), CONCRETE),
+			p(box(0.05, 1.9, 0.05, x as number, y + 1.05, z as number), WHITE),
+			p(blob(0.14, x as number, y + 2.1, z as number), BUOY),
+			...[0.7, 1.15, 1.6].flatMap((h, n) => [
+				p(new THREE.BoxGeometry(0.9, 0.035, 0.035).rotateY(n * 1.05 + t).translate(x as number, y + h, z as number), WHITE),
+				...[-0.38, -0.14, 0.14, 0.38].map((d, k) => p(box(0.07, 0.2, 0.07, (x as number) + d * Math.cos(n * 1.05 + t), y + h - 0.16, (z as number) - d * Math.sin(n * 1.05 + t)), NURSERY[(n + k + t) % NURSERY.length] as Rgb)),
+			]),
+		]),
+		// A marker line to the surface, and fish come to look.
+		p(beam([0, y + 0.2, 0.2], [0.2, -0.2, 0.3], 0.03), DARK),
+		p(box(0.4, 0.2, 0.4, 0, y + 0.1, 0.2), CONCRETE),
+		p(blob(0.2, 0.2, -0.12, 0.3, [1, 1.2, 1]), [0.95, 0.42, 0.5]),
+		...[0, 1, 2, 3].flatMap((n) => swimmer(1.6 * Math.cos(n * 1.1 + 0.4), y + 1.1 + 0.35 * n, 1.6 * Math.sin(n * 1.1 + 0.4), FISHES[n % FISHES.length] as Rgb, -n * 1.1 - 2, 0.5)),
 	],
 };
+/** What a nursery grows: brighter than the wild reef. */
+const NURSERY: Rgb[] = [
+	[0.98, 0.45, 0.55],
+	[1.0, 0.68, 0.25],
+	[0.72, 0.42, 0.92],
+	[0.3, 0.85, 0.75],
+	[0.98, 0.9, 0.4],
+];
 
 export const createSeabed = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);

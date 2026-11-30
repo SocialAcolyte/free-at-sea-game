@@ -1,20 +1,26 @@
 /**
  * What stands on a deck: every build as a small model at three levels, made of painted primitives and lit like the
  * lab's hexes. One merged geometry per build and level, shared by every deck that has it.
+ *
+ * Scale: a deck is a hexagon 0.95 from middle to corner, with corners on the z axis and flat edges facing x. A person
+ * is 0.14 tall, so a door is about 0.17 and a railing 0.06.
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { ball, box, cone, FRAGMENT, gable, LAMP, painted, post, type Rgb, taper, vertex, WINDOW } from "./shapes";
+import { beam, blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, ring, shade, taper, vertex, wheel, WINDOW } from "./shapes";
 import type { BuildId } from "./world";
 
 const WALL: Rgb = [0.93, 0.9, 0.82];
 const WALL2: Rgb = [0.86, 0.78, 0.66];
+const PLASTER: Rgb = [0.9, 0.7, 0.56];
+const TRIM: Rgb = [0.97, 0.96, 0.92];
 const TILE: Rgb = [0.72, 0.3, 0.2];
 const SLATE: Rgb = [0.28, 0.34, 0.44];
 const DOOR: Rgb = [0.36, 0.22, 0.13];
 const BRICK: Rgb = [0.6, 0.3, 0.22];
+const BRICK2: Rgb = [0.7, 0.4, 0.3];
 const STEEL: Rgb = [0.42, 0.46, 0.5];
 const DARK: Rgb = [0.13, 0.14, 0.16];
 const YELLOW: Rgb = [0.93, 0.7, 0.12];
@@ -24,479 +30,1622 @@ const LEAF: Rgb = [0.22, 0.48, 0.2];
 const LEAF2: Rgb = [0.38, 0.62, 0.26];
 const TRUNK: Rgb = [0.36, 0.25, 0.16];
 const WOOD: Rgb = [0.66, 0.5, 0.32];
+const PLANK: Rgb = [0.6, 0.44, 0.27];
 const WATER: Rgb = [0.12, 0.46, 0.6];
 const STONE: Rgb = [0.7, 0.7, 0.67];
+const PAVING: Rgb = [0.3, 0.31, 0.33];
 const ORE: Rgb = [0.82, 0.6, 0.2];
 const TEAL: Rgb = [0.14, 0.46, 0.5];
+const SHUTTER: Rgb = [0.18, 0.4, 0.42];
 const ORANGE: Rgb = [0.88, 0.44, 0.13];
 const BLUE: Rgb = [0.2, 0.4, 0.62];
 const GLASS: Rgb = [0.55, 0.78, 0.8];
 const BUOY: Rgb = [0.95, 0.42, 0.1];
+const BRASS: Rgb = [0.9, 0.72, 0.25];
+const COPPER: Rgb = [0.3, 0.6, 0.52];
+const PINK: Rgb = [0.93, 0.5, 0.62];
+const LILAC: Rgb = [0.66, 0.5, 0.85];
+const HAY: Rgb = [0.9, 0.76, 0.36];
+const SOIL: Rgb = [0.3, 0.2, 0.13];
+const ROPE: Rgb = [0.8, 0.7, 0.5];
+const CARD: Rgb = [0.74, 0.58, 0.38];
+const FLOWERS: readonly Rgb[] = [RED, YELLOW, PINK, WHITE, LILAC];
+const flowerTint = (n: number) => FLOWERS[n % FLOWERS.length] as Rgb;
 
 type Part = THREE.BufferGeometry;
 const p = painted;
+const TURN = Math.PI / 2;
 
-/** The six corners of a deck, clear of whatever fills its middle. */
-const CORNER = [0, 1, 2, 3, 4, 5].map((n) => {
+/** Turns parts made round the origin, then stands them at a place. */
+const at = (parts: Part[], x: number, z: number, turn = 0, y = 0): Part[] => parts.map((g) => g.rotateY(turn).translate(x, y, z));
+/** A corner of a deck, clear of whatever fills its middle, and the turn that faces something there at the middle. */
+const cornerAt = (n: number, r = 0.74) => {
 	const a = Math.PI / 6 + (n * Math.PI) / 3;
-	return [0.74 * Math.cos(a), 0.74 * Math.sin(a)] as const;
-});
-const corner = (n: number) => CORNER[n % 6] as readonly [number, number];
+	return { x: r * Math.cos(a), z: r * Math.sin(a), turn: Math.atan2(-Math.cos(a), -Math.sin(a)) };
+};
+/** Parts made facing +z are stood on corner `n`, facing the middle of the deck. */
+const onCorner = (n: number, parts: Part[], r = 0.74) => {
+	const c = cornerAt(n, r);
+	return at(parts, c.x, c.z, c.turn);
+};
+/** The same on the middle of edge `n`: edge 0 faces +x. */
+const onEdge = (n: number, parts: Part[], r = 0.7) => {
+	const a = (n * Math.PI) / 3;
+	return at(parts, r * Math.cos(a), r * Math.sin(a), Math.atan2(-Math.cos(a), -Math.sin(a)));
+};
+/** Parts drawn on a wall facing +z are turned onto a face of a block centred at x, z: 0 front, 1 right, 2 back, 3 left. */
+const onFace = (side: number, x: number, z: number, parts: Part[], y = 0) => at(parts, x, z, side * TURN, y);
 
 const tree = (x: number, z: number, s = 1): Part[] => [
-	p(post(0.03 * s, 0.2 * s, x, 0.1 * s, z, 6), TRUNK),
-	p(ball(0.17 * s, x, 0.32 * s, z), LEAF),
-	p(ball(0.12 * s, x + 0.05 * s, 0.46 * s, z - 0.03 * s), LEAF2),
+	p(post(0.028 * s, 0.22 * s, x, 0.11 * s, z, 5), TRUNK),
+	p(blob(0.17 * s, x, 0.32 * s, z, [1, 0.9, 1]), LEAF),
+	p(blob(0.12 * s, x + 0.07 * s, 0.44 * s, z - 0.04 * s, [1, 1, 1], 5, 3), LEAF2),
+	p(blob(0.1 * s, x - 0.09 * s, 0.4 * s, z + 0.06 * s, [1, 1, 1], 5, 3), shade(LEAF, 0.86)),
 ];
 const pine = (x: number, z: number, s = 1): Part[] => [
-	p(post(0.025 * s, 0.12 * s, x, 0.06 * s, z, 6), TRUNK),
-	p(cone(0.16 * s, 0.26 * s, x, 0.24 * s, z, 8), LEAF),
-	p(cone(0.12 * s, 0.22 * s, x, 0.4 * s, z, 8), LEAF2),
+	p(post(0.022 * s, 0.12 * s, x, 0.06 * s, z, 5), TRUNK),
+	p(cone(0.17 * s, 0.22 * s, x, 0.2 * s, z, 7), shade(LEAF, 0.85)),
+	p(cone(0.13 * s, 0.2 * s, x, 0.34 * s, z, 7), LEAF),
+	p(cone(0.085 * s, 0.18 * s, x, 0.47 * s, z, 7), LEAF2),
 ];
-const bush = (x: number, z: number, s = 1): Part => p(ball(0.08 * s, x, 0.06 * s, z), LEAF2);
-const lampPost = (x: number, z: number, h = 0.36): Part[] => [p(post(0.012, h, x, h / 2, z, 6), DARK), p(ball(0.035, x, h + 0.02, z), LAMP)];
-/** Windows along the two long faces of a block `w` wide and `d` deep, one row at height `y`. */
-const windows = (w: number, d: number, x: number, y: number, z: number, count: number, size = 0.09): Part[] =>
-	Array.from({ length: count }, (_, n) => x - w / 2 + (w * (n + 0.5)) / count).flatMap((wx) => [
-		p(box(size, size, 0.02, wx, y, z + d / 2 + 0.006), WINDOW),
-		p(box(size, size, 0.02, wx, y, z - d / 2 - 0.006), WINDOW),
-	]);
-const sideWindows = (w: number, d: number, x: number, y: number, z: number, count: number, size = 0.09): Part[] =>
-	Array.from({ length: count }, (_, n) => z - d / 2 + (d * (n + 0.5)) / count).flatMap((wz) => [
-		p(box(0.02, size, size, x + w / 2 + 0.006, y, wz), WINDOW),
-		p(box(0.02, size, size, x - w / 2 - 0.006, y, wz), WINDOW),
-	]);
-const crate = (x: number, y: number, z: number, tint: Rgb, w = 0.3, turn = 0): Part =>
-	p(new THREE.BoxGeometry(w, 0.13, 0.14).rotateY(turn).translate(x, y, z), tint);
+/** A palm leaning a little, its fronds drooping. */
+const palm = (x: number, z: number, s = 1): Part[] => [
+	p(beam([x, 0, z], [x + 0.03 * s, 0.2 * s, z], 0.03 * s), TRUNK),
+	p(beam([x + 0.03 * s, 0.2 * s, z], [x + 0.08 * s, 0.4 * s, z], 0.024 * s), TRUNK),
+	...[0, 1, 2, 3, 4, 5].map((n) => {
+		const a = n * 1.047 + 0.3;
+		return p(beam([x + 0.08 * s, 0.4 * s, z], [x + (0.08 + 0.2 * Math.cos(a)) * s, (0.34 + 0.03 * (n % 2)) * s, z + 0.2 * Math.sin(a) * s], 0.012 * s, 0.05 * s), n % 2 ? LEAF2 : LEAF);
+	}),
+];
+const bush = (x: number, z: number, s = 1): Part => p(blob(0.08 * s, x, 0.05 * s, z, [1, 0.8, 1]), LEAF2);
+/** A row of flowers on their leaves. */
+const flowers = (x: number, z: number, count: number, dx: number, dz: number, from = 0, y = 0): Part[] =>
+	Array.from({ length: count }, (_, n) => p(new THREE.BoxGeometry(0.03, 0.03, 0.03).rotateY(n).translate(x + dx * n, y + 0.04, z + dz * n), flowerTint(n + from)));
+const lampPost = (x: number, z: number, h = 0.36): Part[] => [
+	p(post(0.02, 0.03, x, 0.015, z, 5), DARK),
+	p(post(0.009, h, x, h / 2, z, 4), DARK),
+	p(blob(0.03, x, h + 0.012, z), LAMP),
+	p(cone(0.045, 0.028, x, h + 0.048, z, 6), DARK),
+];
+/** A bench facing +z. */
+const bench = (tint: Rgb = WOOD): Part[] => [
+	p(box(0.17, 0.012, 0.05, 0, 0.045, 0), tint),
+	p(box(0.17, 0.04, 0.01, 0, 0.085, -0.026), tint),
+	p(box(0.012, 0.1, 0.014, -0.07, 0.05, -0.026), DARK),
+	p(box(0.012, 0.1, 0.014, 0.07, 0.05, -0.026), DARK),
+	p(box(0.15, 0.03, 0.012, 0, 0.022, 0.016), DARK),
+];
+/** Posts and rails from one point to another, standing on height `y`. */
+const fence = (x1: number, z1: number, x2: number, z2: number, h = 0.07, tint: Rgb = TRIM, gap = 0.085, rails = 2, y = 0): Part[] => {
+	const count = Math.max(1, Math.round(Math.hypot(x2 - x1, z2 - z1) / gap));
+	return [
+		...Array.from({ length: count + 1 }, (_, n) => p(box(0.012, h, 0.012, x1 + ((x2 - x1) * n) / count, y + h / 2, z1 + ((z2 - z1) * n) / count), tint)),
+		...Array.from({ length: rails }, (_, n) => p(beam([x1, y + h * (0.86 - 0.42 * n), z1], [x2, y + h * (0.86 - 0.42 * n), z2], 0.009), tint)),
+	];
+};
+/** A shipping container, its doors at one end. */
+const crate = (x: number, y: number, z: number, tint: Rgb, w = 0.3, turn = 0): Part[] =>
+	at([p(box(w, 0.13, 0.14, 0, 0, 0), tint), p(box(w + 0.006, 0.11, 0.1, 0, 0, 0), shade(tint, 0.72))], x, z, turn, y);
+/** A wooden box of something: fish, fruit, tools. */
+const chest = (x: number, y: number, z: number, s = 1, full?: Rgb, turn = 0): Part[] =>
+	at([p(box(0.1 * s, 0.05 * s, 0.07 * s, 0, 0.025 * s, 0), WOOD), p(box(0.085 * s, 0.012 * s, 0.055 * s, 0, 0.052 * s, 0), full ?? shade(WOOD, 0.75))], x, z, turn, y);
+const barrel = (x: number, z: number, tint: Rgb = WOOD, y = 0, s = 1): Part[] => [p(post(0.034 * s, 0.085 * s, x, y + 0.0425 * s, z, 7), tint), p(post(0.037 * s, 0.012 * s, x, y + 0.06 * s, z, 7), DARK)];
+const planter = (x: number, z: number, n = 0, y = 0): Part[] => [p(box(0.07, 0.04, 0.07, x, y + 0.02, z), TILE), p(blob(0.045, x, y + 0.065, z), LEAF2), p(box(0.025, 0.025, 0.025, x + 0.012, y + 0.105, z), flowerTint(n))];
+/** A sunshade over a little table. */
+const parasol = (x: number, z: number, tint: Rgb, y = 0): Part[] => [
+	p(post(0.006, 0.17, x, y + 0.085, z, 4), DARK),
+	p(cone(0.11, 0.045, x, y + 0.165, z, 8), tint),
+	p(post(0.045, 0.008, x, y + 0.06, z, 8), TRIM),
+];
+/** Washing drying on a line between two poles. */
+const washing = (x1: number, z1: number, x2: number, z2: number, h = 0.17): Part[] => {
+	const turn = Math.atan2(-(z2 - z1), x2 - x1);
+	return [
+		p(box(0.012, h, 0.012, x1, h / 2, z1), WOOD),
+		p(box(0.012, h, 0.012, x2, h / 2, z2), WOOD),
+		p(beam([x1, h - 0.01, z1], [x2, h - 0.01, z2], 0.005), ROPE),
+		...[WHITE, RED, BLUE].map((tint, n) => p(new THREE.BoxGeometry(0.05, 0.05 + 0.012 * n, 0.006).rotateY(turn).translate(x1 + (x2 - x1) * (0.24 + 0.26 * n), h - 0.04 - 0.006 * n, z1 + (z2 - z1) * (0.24 + 0.26 * n)), tint)),
+	];
+};
+/** A flag flying toward +x from a pole. */
+const flag = (x: number, z: number, h: number, tint: Rgb, y = 0, w = 0.13): Part[] => [
+	p(post(0.007, h, x, y + h / 2, z, 4), TRIM),
+	p(box(w, w * 0.6, 0.008, x + w / 2 + 0.006, y + h - w * 0.32, z), tint),
+	p(blob(0.014, x, y + h + 0.008, z), BRASS),
+];
+/** Steps down toward +z from height `rise * count`, `w` wide. */
+const stairs = (x: number, z: number, w: number, count: number, rise = 0.025, run = 0.04, tint: Rgb = STONE, y = 0): Part[] =>
+	Array.from({ length: count }, (_, n) => p(box(w, rise * (count - n), run, x, y + (rise * (count - n)) / 2, z + run * (n + 0.5)), tint));
+/** A striped awning out from a wall facing +z. */
+const awning = (x: number, y: number, z: number, w: number, d: number, drop: number, tints: readonly [Rgb, Rgb], stripes = 4): Part[] =>
+	Array.from({ length: stripes }, (_, n) =>
+		p(new THREE.BoxGeometry(w / stripes, 0.008, Math.hypot(d, drop)).rotateX(Math.atan2(drop, d)).translate(x - w / 2 + (w * (n + 0.5)) / stripes, y - drop / 2, z + d / 2), tints[n % 2] as Rgb),
+	);
+/** A door in a wall facing +z at `z`: its frame, the leaf, a knob, and a step. */
+const doorway = (x: number, z: number, w = 0.09, h = 0.17, tint: Rgb = DOOR, y = 0): Part[] => [
+	p(box(w + 0.03, h + 0.015, 0.012, x, y + (h + 0.015) / 2, z + 0.003), TRIM),
+	p(box(w, h, 0.012, x, y + h / 2, z + 0.008), tint),
+	p(box(0.012, 0.012, 0.01, x + w * 0.3, y + h * 0.48, z + 0.014), BRASS),
+	p(box(w + 0.07, 0.016, 0.06, x, y + 0.008, z + 0.03), STONE),
+];
+/** A window in a wall facing +z at `z`: the pane and its sill, with shutters or a flower box if asked. */
+const pane = (x: number, y: number, z: number, w = 0.09, h = 0.1, shutters?: Rgb, flowerBox = false): Part[] => [
+	p(box(w, h, 0.012, x, y, z + 0.004), WINDOW),
+	p(box(w + 0.03, 0.014, 0.024, x, y - h / 2 - 0.007, z + 0.01), TRIM),
+	...(shutters ? [-1, 1].map((side) => p(box(w * 0.4, h, 0.01, x + side * (w * 0.7 + 0.004), y, z + 0.005), shutters)) : []),
+	...(flowerBox ? [p(box(w + 0.02, 0.022, 0.03, x, y - h / 2 - 0.025, z + 0.02), WOOD), ...flowers(x - w / 2 + 0.012, z + 0.022, 3, (w - 0.024) / 2, 0, Math.round(x * 20) + 7, y - h / 2 - 0.04)] : []),
+];
+/** A band of glass along a wall facing +z: lit in patches after dark. */
+const strip = (x: number, y: number, z: number, w: number, h = 0.1): Part => p(box(w, h, 0.012, x, y, z + 0.004), WINDOW);
+const chimney = (x: number, y: number, z: number, h: number, s = 0.07): Part[] => [
+	p(box(s, h, s, x, y + h / 2, z), BRICK),
+	p(box(s + 0.024, 0.016, s + 0.024, x, y + h + 0.008, z), STONE),
+	p(post(0.018, 0.035, x, y + h + 0.03, z, 6), TILE),
+];
+/**
+ * A pitched roof with eaves over a block `w` long and `d` deep, sitting on height `y`: gable ends in the wall's
+ * colour and two slabs of roofing over them. The ridge runs along x unless turned.
+ */
+const pitched = (w: number, d: number, rise: number, x: number, y: number, z: number, roof: Rgb, wall: Rgb, over = 0.05, turn = 0): Part[] => {
+	const half = d / 2;
+	const run = half + over;
+	const pitch = Math.atan2(rise, half);
+	const slab = (side: number) =>
+		new THREE.BoxGeometry(w + over * 2, 0.022, run / Math.cos(pitch)).rotateX(side * pitch).translate(0, rise - (rise * run) / d + 0.012, (side * run) / 2);
+	return at([p(gable(d, rise, w, 0, 0, 0).rotateY(TURN), wall), p(slab(1), roof), p(slab(-1), roof), p(box(w + over * 2 + 0.012, 0.02, 0.036, 0, rise + 0.014, 0), shade(roof, 0.76))], x, z, turn, y);
+};
 
 const house = (level: number): Part[] => {
 	if (level === 1) {
-		// A cottage: pitched tile roof, a chimney, a door between two windows.
+		// A cottage in its garden: tiled roof with eaves, a porch, shutters and flower boxes, a picket fence and washing out.
+		const [cz, W, D, H] = [-0.06, 0.62, 0.44, 0.32];
 		return [
-			p(box(0.66, 0.34, 0.48, 0, 0.17), WALL),
-			p(gable(0.76, 0.26, 0.56, 0, 0.34), TILE),
-			p(box(0.08, 0.22, 0.08, 0.2, 0.52, -0.1), BRICK),
-			p(box(0.11, 0.2, 0.02, 0, 0.1, 0.246), DOOR),
-			p(box(0.1, 0.1, 0.02, -0.2, 0.2, 0.246), WINDOW),
-			p(box(0.1, 0.1, 0.02, 0.2, 0.2, 0.246), WINDOW),
-			...windows(0.66, 0.48, 0, 0.2, 0, 2).filter((_, n) => n % 2 === 1),
-			...sideWindows(0.66, 0.48, 0, 0.2, 0, 1),
-			p(box(0.2, 0.02, 0.16, 0, 0.01, 0.34), STONE),
-			bush(-0.5, 0.36),
-			bush(0.52, 0.3, 1.2),
-			...tree(-0.52, -0.3, 0.8),
+			p(box(W + 0.05, 0.03, D + 0.05, 0, 0.015, cz), STONE),
+			p(box(W, H, D, 0, H / 2, cz), WALL),
+			...pitched(W, D, 0.2, 0, H, cz, TILE, WALL, 0.06),
+			...chimney(0.17, 0.36, cz - 0.08, 0.26),
+			...onFace(0, 0, cz, [
+				...doorway(0, D / 2),
+				...pane(-0.19, 0.18, D / 2, 0.09, 0.1, SHUTTER, true),
+				...pane(0.19, 0.18, D / 2, 0.09, 0.1, SHUTTER, true),
+				// The porch.
+				p(new THREE.BoxGeometry(0.2, 0.014, 0.1).rotateX(0.4).translate(0, 0.235, D / 2 + 0.045), TILE),
+				p(box(0.012, 0.2, 0.012, -0.085, 0.1, D / 2 + 0.085), TRIM),
+				p(box(0.012, 0.2, 0.012, 0.085, 0.1, D / 2 + 0.085), TRIM),
+			]),
+			...onFace(2, 0, cz, [...pane(-0.17, 0.18, D / 2), ...pane(0.17, 0.18, D / 2)]),
+			...onFace(1, 0, cz, pane(0, 0.18, W / 2, 0.09, 0.1, SHUTTER)),
+			...onFace(3, 0, cz, pane(0, 0.18, W / 2, 0.09, 0.1, SHUTTER)),
+			// The garden: a path to the gate, a fence, a vegetable patch, flowers.
+			...[0.29, 0.38, 0.47].map((z, n) => p(box(0.075, 0.01, 0.06, n % 2 ? 0.012 : -0.012, 0.005, z), STONE)),
+			...fence(-0.5, 0.56, -0.08, 0.56),
+			...fence(0.08, 0.56, 0.5, 0.56),
+			...fence(-0.5, 0.56, -0.5, 0.32),
+			...fence(0.5, 0.56, 0.5, 0.32),
+			p(box(0.26, 0.012, 0.16, -0.28, 0.006, 0.4), SOIL),
+			...[0, 1, 2, 3, 4, 5].map((n) => p(box(0.03, 0.03, 0.03, -0.36 + (n % 3) * 0.08, 0.025, 0.36 + Math.floor(n / 3) * 0.08), n === 4 ? ORANGE : LEAF2)),
+			p(box(0.3, 0.012, 0.07, 0.3, 0.006, 0.47), SOIL),
+			...flowers(0.19, 0.47, 5, 0.055, 0, 1),
+			bush(0.42, 0.3, 0.9),
+			...tree(-0.5, -0.38, 0.85),
+			...washing(0.44, -0.36, 0.6, 0.0),
+			...barrel(-0.355, -0.2, BLUE),
+			p(box(0.014, 0.24, 0.014, -0.32, 0.2, -0.2), STEEL),
+			p(box(0.1, 0.06, 0.05, 0.37, 0.03, -0.16), WOOD),
 		];
 	}
 	if (level === 2) {
-		// A townhouse: two floors, a wing with a terrace, a balcony over the door.
+		// A townhouse, gable to the street: a balcony over the door, a bay window, a hoist in the gable, and a wing with a roof terrace.
+		const [cx, cz, W, D, H] = [-0.14, -0.06, 0.48, 0.46, 0.62];
+		const [wx, wz] = [0.3, -0.08];
 		return [
-			p(box(0.6, 0.64, 0.5, -0.12, 0.32), WALL),
-			p(gable(0.7, 0.26, 0.58, -0.12, 0.64), SLATE),
-			p(box(0.08, 0.24, 0.08, -0.3, 0.84, -0.1), BRICK),
-			p(box(0.36, 0.34, 0.42, 0.36, 0.17), WALL2),
-			p(box(0.4, 0.03, 0.46, 0.36, 0.355), STONE),
-			p(box(0.38, 0.07, 0.02, 0.36, 0.4, 0.22), STEEL),
-			p(box(0.02, 0.07, 0.44, 0.55, 0.4, 0), STEEL),
-			p(box(0.11, 0.2, 0.02, -0.12, 0.1, 0.256), DOOR),
-			p(box(0.3, 0.03, 0.12, -0.12, 0.34, 0.31), STONE),
-			p(box(0.3, 0.06, 0.02, -0.12, 0.38, 0.36), STEEL),
-			...windows(0.6, 0.5, -0.12, 0.5, 0, 3),
-			...windows(0.6, 0.5, -0.12, 0.18, 0, 3).filter((_, n) => n !== 2),
-			...sideWindows(0.6, 0.5, -0.12, 0.5, 0, 2).filter((_, n) => n % 2 === 1),
-			...windows(0.36, 0.42, 0.36, 0.18, 0, 2),
-			...tree(-0.55, 0.34, 0.9),
-			bush(0.5, 0.42, 1.1),
-			...lampPost(0.15, 0.5, 0.3),
+			p(box(W + 0.04, 0.03, D + 0.04, cx, 0.015, cz), STONE),
+			p(box(W, H, D, cx, H / 2, cz), WALL),
+			p(box(W + 0.02, 0.014, D + 0.02, cx, 0.325, cz), STONE),
+			...pitched(D, W, 0.25, cx, H, cz, SLATE, WALL, 0.045, TURN),
+			...chimney(cx - 0.12, 0.7, cz - 0.12, 0.27),
+			...onFace(0, cx, cz, [
+				...doorway(-0.13, D / 2, 0.09, 0.18, TEAL),
+				// The bay.
+				p(box(0.17, 0.2, 0.05, 0.1, 0.13, D / 2 + 0.025), WALL),
+				strip(0.1, 0.15, D / 2 + 0.05, 0.13, 0.11),
+				p(box(0.19, 0.016, 0.07, 0.1, 0.238, D / 2 + 0.03), SLATE),
+				p(box(0.19, 0.016, 0.07, 0.1, 0.035, D / 2 + 0.03), STONE),
+				// The balcony, its rail, and the doors onto it.
+				p(box(0.44, 0.014, 0.1, 0, 0.332, D / 2 + 0.05), STONE),
+				...fence(-0.215, D / 2 + 0.095, 0.215, D / 2 + 0.095, 0.055, DARK, 0.072, 1, 0.339),
+				p(box(0.008, 0.008, 0.09, -0.215, 0.386, D / 2 + 0.05), DARK),
+				p(box(0.008, 0.008, 0.09, 0.215, 0.386, D / 2 + 0.05), DARK),
+				p(box(0.1, 0.18, 0.012, 0, 0.43, D / 2 + 0.002), TRIM),
+				strip(0, 0.43, D / 2 + 0.004, 0.08, 0.16),
+				...pane(-0.15, 0.46, D / 2, 0.07, 0.11, SHUTTER),
+				...pane(0.15, 0.46, D / 2, 0.07, 0.11, SHUTTER),
+				// Under the gable, an attic window and the hoist.
+				...pane(0, 0.7, D / 2, 0.06, 0.06),
+				p(box(0.014, 0.014, 0.1, 0, 0.79, D / 2 + 0.04), DARK),
+				p(box(0.004, 0.06, 0.004, 0, 0.76, D / 2 + 0.08), DARK),
+			]),
+			...onFace(3, cx, cz, [...pane(-0.1, 0.18, W / 2), ...pane(0.1, 0.46, W / 2), ...pane(-0.1, 0.46, W / 2)]),
+			...onFace(2, cx, cz, [...pane(-0.12, 0.46, D / 2), ...pane(0.12, 0.46, D / 2), ...pane(-0.12, 0.18, D / 2)]),
+			...onFace(1, cx, cz, [strip(0.02, 0.43, W / 2, 0.08, 0.16)]),
+			// The wing and its terrace.
+			p(box(0.36, 0.32, 0.4, wx, 0.16, wz), PLASTER),
+			p(box(0.4, 0.022, 0.44, wx, 0.331, wz), STONE),
+			p(box(0.4, 0.05, 0.02, wx, 0.365, wz + 0.21), PLASTER),
+			p(box(0.4, 0.05, 0.02, wx, 0.365, wz - 0.21), PLASTER),
+			p(box(0.02, 0.05, 0.44, wx + 0.19, 0.365, wz), PLASTER),
+			
+			...parasol(wx + 0.02, wz - 0.04, RED, 0.342),
+			...planter(wx + 0.13, wz + 0.15, 2, 0.342),
+			...planter(wx + 0.13, wz - 0.15, 0, 0.342),
+			...onFace(0, wx, wz, [strip(0, 0.17, 0.2, 0.2, 0.11), p(box(0.23, 0.014, 0.024, 0, 0.108, 0.21), TRIM), ...awning(0, 0.3, 0.2, 0.26, 0.09, 0.05, [RED, TRIM])]),
+			...onFace(1, wx, wz, [...doorway(-0.06, 0.18, 0.08, 0.16, DOOR), ...pane(0.09, 0.18, 0.18, 0.08, 0.09)]),
+			...onFace(2, wx, wz, pane(0, 0.18, 0.2, 0.1, 0.09)),
+			// The street side.
+			...tree(-0.56, 0.36, 0.8),
+			...lampPost(0.12, 0.5, 0.3),
+			p(box(0.34, 0.06, 0.05, 0.32, 0.03, 0.4), LEAF),
+			...flowers(0.22, 0.4, 3, 0.1, 0, 2, 0.03),
+			...planter(-0.4, 0.22, 1),
+			...at(bench(), -0.02, 0.5, Math.PI),
 		];
 	}
-	// An apartment block on a podium, with a lower wing, a roof garden and a water tank.
-	const floors = [0.3, 0.52, 0.74, 0.96, 1.18, 1.4];
+	// An apartment block on a podium: shops under awnings, balconies up the front, a water tank and a garden on the roof,
+	// and a lower wing with a pergola.
+	const [cx, cz, W, D] = [-0.17, -0.06, 0.54, 0.5];
+	const [wx, wz] = [0.3, -0.08];
+	const floors = [0.42, 0.62, 0.82, 1.02, 1.22, 1.42];
+	const top = 1.6;
 	return [
-		p(box(1.16, 0.1, 0.9, 0, 0.05), STONE),
-		p(box(0.6, 1.5, 0.52, -0.14, 0.85), WALL),
-		p(box(0.66, 0.05, 0.58, -0.14, 1.62), SLATE),
-		p(box(0.3, 0.06, 0.26, -0.22, 1.67, 0.05), LEAF),
-		p(post(0.07, 0.16, 0.02, 1.72, -0.12, 8), STEEL),
-		p(cone(0.08, 0.06, 0.02, 1.83, -0.12, 8), SLATE),
-		p(box(0.34, 0.84, 0.46, 0.36, 0.52), WALL2),
-		p(box(0.38, 0.04, 0.5, 0.36, 0.96), SLATE),
-		...floors.flatMap((y) => [...windows(0.6, 0.52, -0.14, y, 0, 3, 0.1), ...sideWindows(0.6, 0.52, -0.14, y, 0, 2, 0.1).filter((_, n) => n % 2 === 1)]),
-		...floors.slice(0, 3).flatMap((y) => windows(0.34, 0.46, 0.36, y, 0, 2, 0.09)),
-		p(box(0.16, 0.2, 0.02, -0.14, 0.2, 0.266), DOOR),
-		p(box(0.3, 0.03, 0.16, -0.14, 0.33, 0.33), RED),
-		...tree(-0.5, 0.34, 0.7),
-		...lampPost(0.2, 0.4, 0.32),
+		p(box(1.08, 0.06, 0.84, 0, 0.03, -0.02), STONE),
+		p(box(0.4, 0.03, 0.06, cx, 0.015, 0.43), STONE),
+		p(box(W, 1.5, D, cx, 0.81, cz), WALL),
+		p(box(W + 0.02, 0.02, D + 0.02, cx, 0.325, cz), STONE),
+		p(box(W + 0.05, 0.04, D + 0.05, cx, 1.58, cz), STONE),
+		...onFace(0, cx, cz, [
+			// Shops and the way in.
+			strip(-0.17, 0.17, D / 2, 0.15, 0.14),
+			strip(0.17, 0.17, D / 2, 0.15, 0.14),
+			strip(0, 0.155, D / 2, 0.09, 0.17),
+			p(box(0.14, 0.016, 0.1, 0, 0.262, D / 2 + 0.05), RED),
+			...awning(-0.17, 0.3, D / 2, 0.19, 0.08, 0.04, [TEAL, TRIM], 3),
+			...awning(0.17, 0.3, D / 2, 0.19, 0.08, 0.04, [ORANGE, TRIM], 3),
+			...floors.map((y) => strip(0, y, D / 2, W - 0.06)),
+			...[-0.09, 0.09].map((x) => p(box(0.03, 1.2, 0.02, x, 0.94, D / 2 + 0.008), WALL)),
+			// Balconies, stepping from side to side up the front.
+			...floors.flatMap((y, n) => {
+				const x = n % 2 ? 0.18 : -0.18;
+				return [p(box(0.16, 0.012, 0.08, x, y - 0.056, D / 2 + 0.04), STONE), p(box(0.16, 0.045, 0.006, x, y - 0.028, D / 2 + 0.078), n % 3 ? GLASS : TEAL)];
+			}),
+		]),
+		...onFace(2, cx, cz, [...floors.map((y) => strip(0, y, D / 2, W - 0.06)), strip(0, 0.18, D / 2, W - 0.2), ...[-0.09, 0.09].map((x) => p(box(0.03, 1.2, 0.02, x, 0.94, D / 2 + 0.008), WALL))]),
+		...onFace(3, cx, cz, [...floors.map((y) => strip(0, y, W / 2, D - 0.1)), strip(0, 0.18, W / 2, D - 0.2), p(box(0.03, 1.2, 0.02, 0, 0.94, W / 2 + 0.008), WALL)]),
+		...onFace(1, cx, cz, [...floors.slice(3).map((y) => strip(0, y, W / 2, D - 0.1)), p(box(0.03, 0.6, 0.02, 0, 1.24, W / 2 + 0.008), WALL)]),
+		// The roof: a patch of garden, the stair head, a water tank on legs, an aerial, a panel.
+		p(box(0.22, 0.03, 0.2, cx - 0.12, top + 0.015, cz + 0.11), LEAF),
+		p(blob(0.06, cx - 0.16, top + 0.07, cz + 0.12), LEAF2),
+		p(box(0.14, 0.13, 0.13, cx - 0.14, top + 0.065, cz - 0.13), WALL2),
+		p(box(0.17, 0.014, 0.16, cx - 0.14, top + 0.137, cz - 0.13), SLATE),
+		p(box(0.05, 0.1, 0.01, cx - 0.14, top + 0.05, cz - 0.062), DOOR),
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.08, 0.012, cx + 0.13 + sx * 0.045, top + 0.04, cz - 0.1 + sz * 0.045), DARK))),
+		p(post(0.075, 0.13, cx + 0.13, top + 0.145, cz - 0.1, 8), WOOD),
+		p(cone(0.085, 0.06, cx + 0.13, top + 0.24, cz - 0.1, 8), SLATE),
+		p(box(0.006, 0.26, 0.006, cx + 0.02, top + 0.13, cz - 0.2), DARK),
+		p(box(0.09, 0.006, 0.006, cx + 0.02, top + 0.22, cz - 0.2), DARK),
+		p(new THREE.BoxGeometry(0.16, 0.01, 0.1).rotateX(-0.45).translate(cx + 0.14, top + 0.035, cz + 0.13), [0.08, 0.14, 0.34]),
+		// The wing.
+		p(box(0.36, 0.8, 0.44, wx, 0.46, wz), WALL2),
+		p(box(0.4, 0.03, 0.48, wx, 0.875, wz), STONE),
+		...onFace(0, wx, wz, [strip(0, 0.42, 0.22, 0.28), strip(0, 0.64, 0.22, 0.28), strip(0, 0.17, 0.22, 0.24, 0.14), ...awning(0, 0.3, 0.22, 0.28, 0.08, 0.04, [RED, TRIM], 3), p(box(0.03, 0.44, 0.02, 0, 0.6, 0.228), WALL2)]),
+		...onFace(1, wx, wz, [0.2, 0.42, 0.64].map((y) => strip(0, y, 0.18, 0.32))),
+		...onFace(2, wx, wz, [0.42, 0.64].map((y) => strip(0, y, 0.22, 0.28))),
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.014, 0.15, 0.014, wx + sx * 0.12, 0.965, wz - 0.04 + sz * 0.13), WOOD))),
+		...[-1, 1].map((sx) => p(box(0.018, 0.014, 0.34, wx + sx * 0.12, 1.045, wz - 0.04), WOOD)),
+		...[-0.1, 0, 0.1].map((dz) => p(box(0.3, 0.01, 0.016, wx, 1.056, wz - 0.04 + dz), WOOD)),
+		...planter(wx + 0.12, wz + 0.18, 3, 0.89),
+		p(box(0.4, 0.05, 0.006, wx, 0.915, wz + 0.237), GLASS),
+		p(box(0.006, 0.05, 0.48, wx + 0.197, 0.915, wz), GLASS),
+		// The pavement.
+		...at(tree(0, 0, 0.65), 0.36, 0.28, 0, 0.06),
+		...at(lampPost(0, 0, 0.3), 0.1, 0.33, 0, 0.06),
+		...at(bench(TEAL), -0.43, 0.3, 0, 0.06),
 	];
 };
 
 const grass = (level: number): Part[] => {
-	const parts = [...tree(-0.38, 0.2, 1.15), ...pine(0.32, -0.28, 1.2), ...tree(0.12, 0.46, 0.85), p(box(0.22, 0.03, 0.07, -0.05, 0.07, -0.12), WOOD), p(box(0.22, 0.08, 0.02, -0.05, 0.11, -0.155), WOOD), bush(0.45, 0.2)];
+	// A park: trees over a lawn, a bench, flower beds and a path of stepping stones.
+	const parts = [
+		...tree(-0.5, 0.3, 1.05),
+		...pine(0.42, -0.36, 1.15),
+		...tree(0.08, 0.62, 0.75),
+		...at(bench(), -0.14, 0.34, TURN),
+		bush(0.6, 0.02),
+		...[0, 1, 2, 3, 4].map((n) => p(new THREE.BoxGeometry(0.07, 0.012, 0.06).rotateY(n * 0.7).translate(0.72 - n * 0.15, 0.006, -0.06 - 0.07 * Math.sin(n * 0.9)), STONE)),
+		p(post(0.11, 0.014, 0.12, 0.007, -0.56, 6), SOIL),
+		...[0, 1, 2, 3, 4, 5].map((n) => p(new THREE.BoxGeometry(0.03, 0.03, 0.03).rotateY(n).translate(0.12 + 0.07 * Math.cos(n * 1.05), 0.03, -0.56 + 0.07 * Math.sin(n * 1.05)), flowerTint(n))),
+	];
 	if (level >= 2) {
-		// A pond with a little bridge.
-		parts.push(p(post(0.22, 0.02, 0.38, 0.012, 0.22, 14), WATER), p(box(0.5, 0.025, 0.07, 0.38, 0.04, 0.22), WOOD), ...pine(-0.5, -0.3, 0.95), ...tree(-0.1, -0.52, 0.8), bush(-0.5, 0.48, 1.2), ...lampPost(0.1, 0.05, 0.3));
+		// A pond with reeds, lilies and a duck, a bridge over it, more trees and a lamp.
+		const [px, pz] = [0.34, 0.26];
+		parts.push(
+			p(post(0.235, 0.016, px, 0.008, pz, 10), STONE),
+			p(post(0.21, 0.02, px, 0.011, pz, 10), WATER),
+			...[0, 1].flatMap((n) => [p(box(0.006, 0.1 + 0.02 * n, 0.006, px + 0.15 + 0.025 * n, 0.05 + 0.01 * n, pz + 0.1 - 0.03 * n), LEAF), p(box(0.012, 0.03, 0.012, px + 0.15 + 0.025 * n, 0.1 + 0.02 * n, pz + 0.1 - 0.03 * n), TRUNK)]),
+			p(post(0.03, 0.004, px - 0.07, 0.024, pz + 0.1, 6), LEAF2),
+			p(post(0.022, 0.004, px - 0.02, 0.024, pz + 0.14, 6), LEAF2),
+			p(box(0.014, 0.014, 0.014, px - 0.065, 0.032, pz + 0.1), PINK),
+			p(blob(0.022, px + 0.06, 0.035, pz - 0.08, [1.3, 0.8, 1]), WHITE),
+			p(box(0.018, 0.018, 0.018, px + 0.085, 0.055, pz - 0.08), WHITE),
+			p(box(0.012, 0.006, 0.008, px + 0.1, 0.053, pz - 0.08), ORANGE),
+			// The bridge, humped.
+			...[-1, 0, 1].map((n) => p(new THREE.BoxGeometry(0.18, 0.014, 0.08).rotateZ(-n * 0.28).translate(px + n * 0.165, n ? 0.05 : 0.073, pz), WOOD)),
+			...[-1, 1].flatMap((side) => [
+				p(beam([px - 0.24, 0.07, pz + side * 0.036], [px, 0.125, pz + side * 0.036], 0.008), WOOD),
+				p(beam([px, 0.125, pz + side * 0.036], [px + 0.24, 0.07, pz + side * 0.036], 0.008), WOOD),
+				...[-0.24, 0.24].map((dx) => p(box(0.01, 0.07, 0.01, px + dx, 0.035, pz + side * 0.036), WOOD)),
+			]),
+			...pine(-0.56, -0.3, 0.95),
+			...palm(-0.12, -0.6, 1.1),
+			bush(-0.5, 0.52, 1.1),
+			...lampPost(0.04, 0.1, 0.3),
+		);
 	}
 	if (level >= 3) {
-		// A bandstand, and flowers round it.
-		const [bx, bz] = [-0.08, 0.02];
+		// A bandstand with a rail and a cupola, flower beds round it, and a swing.
+		const [bx, bz] = [-0.2, -0.12];
+		const posts = [0, 1, 2, 3, 4, 5].map((n) => [bx + 0.17 * Math.cos(n * 1.047 + 0.52), bz + 0.17 * Math.sin(n * 1.047 + 0.52)] as const);
 		parts.push(
-			p(post(0.2, 0.04, bx, 0.02, bz, 8), STONE),
-			...[0, 1, 2, 3, 4, 5].map((n) => p(post(0.012, 0.24, bx + 0.17 * Math.cos(n * 1.047), 0.16, bz + 0.17 * Math.sin(n * 1.047), 5), WHITE)),
-			p(cone(0.24, 0.14, bx, 0.35, bz, 8), TILE),
-			...[0.4, 1.5, 2.6, 3.7, 4.8, 5.9].map((a, n) => p(ball(0.035, 0.62 * Math.cos(a), 0.04, 0.62 * Math.sin(a)), n % 2 ? YELLOW : RED)),
+			p(post(0.2, 0.045, bx, 0.0225, bz, 6), WALL),
+			...posts.map(([x, z]) => p(post(0.011, 0.24, x, 0.165, z, 5), TRIM)),
+			...posts.flatMap(([x, z], n) => {
+				const next = posts[(n + 1) % 6] ?? posts[0];
+				return n === 0 || !next ? [] : [p(beam([x, 0.1, z], [next[0], 0.1, next[1]], 0.01), TRIM)];
+			}),
+			p(cone(0.25, 0.1, bx, 0.335, bz, 6), TILE),
+			p(post(0.05, 0.04, bx, 0.39, bz, 6), TRIM),
+			p(cone(0.07, 0.06, bx, 0.44, bz, 6), TILE),
+			p(blob(0.016, bx, 0.48, bz), BRASS),
+			...[0.2, 1.7, 3.6, 5.2].flatMap((a, n) => flowers(bx + 0.34 * Math.cos(a) - 0.02, bz + 0.34 * Math.sin(a), 2, 0.04, 0.01, n, -0.012)),
+			// The swing.
+			...[-1, 1].flatMap((side) => [p(beam([-0.32 + side * 0.11, 0, 0.6], [-0.32 + side * 0.11, 0.2, 0.55], 0.01), RED), p(beam([-0.32 + side * 0.11, 0, 0.5], [-0.32 + side * 0.11, 0.2, 0.55], 0.01), RED)]),
+			p(box(0.24, 0.012, 0.012, -0.32, 0.2, 0.55), RED),
+			...[-0.04, 0.04].map((dx) => p(box(0.004, 0.14, 0.004, -0.32 + dx, 0.13, 0.55), DARK)),
+			p(box(0.1, 0.008, 0.035, -0.32, 0.06, 0.55), WOOD),
 		);
 	}
 	return parts;
 };
 
+/** A small shed facing +z: plank walls, a pitched roof with eaves, a door and a window. */
+const shed = (wall: Rgb, roof: Rgb, w = 0.28, d = 0.2, h = 0.17, door: Rgb = DOOR): Part[] => [
+	p(box(w, h, d, 0, h / 2, 0), wall),
+	p(box(w + 0.02, 0.02, d + 0.02, 0, 0.01, 0), shade(wall, 0.7)),
+	...pitched(w, d, 0.09, 0, h, 0, roof, wall, 0.035),
+	p(box(0.075, 0.13, 0.012, -0.06, 0.065, d / 2 + 0.004), door),
+	p(box(0.07, 0.06, 0.012, 0.07, 0.1, d / 2 + 0.004), WINDOW),
+];
+/** A rowing boat, bow toward +x, sitting on height `y`. */
+const rowboat = (tint: Rgb): Part[] => [
+	p(box(0.2, 0.045, 0.1, -0.03, 0.025, 0), tint),
+	p(new THREE.CylinderGeometry(0.058, 0.058, 0.045, 3).rotateY(-TURN).scale(1.5, 1, 1).translate(0.1, 0.025, 0), tint),
+	p(box(0.19, 0.012, 0.075, -0.03, 0.046, 0), shade(tint, 0.55)),
+	p(box(0.02, 0.01, 0.1, -0.06, 0.05, 0), WOOD),
+	p(box(0.02, 0.01, 0.1, 0.03, 0.05, 0), WOOD),
+	p(beam([-0.02, 0.055, 0.05], [0.04, 0.03, 0.15], 0.008), WOOD),
+	p(beam([-0.02, 0.055, -0.05], [0.04, 0.03, -0.15], 0.008), WOOD),
+];
+
 const fish = (level: number): Part[] => {
-	// The pen is the pool on the deck; round it, buoys, a jetty and a net shed.
-	const [sx, sz] = corner(4);
+	// The pen is the pool on the deck: a ring of floats in it, a jetty out from the net shed, a rowing boat tied up.
+	const floats = [0, 1, 2, 3, 4, 5].map((n) => [0.55 * Math.cos(n * 1.047), 0.55 * Math.sin(n * 1.047)] as const);
 	const parts = [
-		...[0, 1, 2, 3, 4, 5].map((n) => p(ball(0.045, 0.7 * Math.cos(n * 1.047 + 0.52), 0.03, 0.7 * Math.sin(n * 1.047 + 0.52)), BUOY)),
-		p(box(0.12, 0.025, 0.62, 0, 0.03, -0.42), WOOD),
-		p(box(0.26, 0.18, 0.2, sx, 0.09, sz), BLUE),
-		p(gable(0.3, 0.12, 0.24, sx, 0.18, sz), WOOD),
-		p(box(0.07, 0.1, 0.02, sx, 0.05, sz + 0.105), DOOR),
-		// A rowing boat tied up in the pool.
-		p(new THREE.BoxGeometry(0.26, 0.05, 0.1).rotateY(0.6).translate(0.28, 0.035, 0.18), WOOD),
-		p(new THREE.BoxGeometry(0.2, 0.02, 0.06).rotateY(0.6).translate(0.28, 0.062, 0.18), DARK),
+		...floats.flatMap(([x, z], n) => {
+			const next = floats[(n + 1) % 6] ?? floats[0];
+			return [p(blob(0.04, x, 0.025, z, [1, 1, 1], 5, 3), BUOY), ...(next ? [p(beam([x, 0.018, z], [next[0], 0.018, next[1]], 0.008), ROPE)] : [])];
+		}),
+		...onCorner(4, [
+			...shed(BLUE, WOOD),
+			p(ring(0.03, 0.01, 0.07, 0.1, -0.106, 8), RED),
+			p(beam([-0.13, 0, 0.115], [-0.11, 0.2, 0.105], 0.008), WOOD),
+			p(box(0.012, 0.04, 0.03, -0.108, 0.21, 0.105), WOOD),
+			// The jetty, on piles.
+			p(box(0.1, 0.018, 0.36, 0, 0.03, 0.3), PLANK),
+			...[0.16, 0.26, 0.36, 0.46].map((z) => p(box(0.104, 0.004, 0.006, 0, 0.041, z), TRUNK)),
+			...[-1, 1].flatMap((side) => [0.2, 0.47].map((z) => p(post(0.012, 0.09, side * 0.05, 0.045, z, 5), TRUNK))),
+			...chest(0.11, 0, 0.14, 0.9, BUOY, 0.3),
+		]),
+		...at(rowboat(WOOD), 0.2, -0.2, 0.7, 0.012),
+		p(beam([0.05, 0.05, -0.3], [0.13, 0.05, -0.25], 0.005), ROPE),
+		...onCorner(0, [p(post(0.022, 0.05, 0, 0.025, 0, 6), DARK), p(post(0.03, 0.012, 0, 0.05, 0, 6), DARK)]),
 	];
 	if (level >= 2) {
-		const [cx, cz] = corner(1);
-		// A drying rack and a hoist.
 		parts.push(
-			p(post(0.012, 0.3, cx - 0.12, 0.15, cz, 5), WOOD),
-			p(post(0.012, 0.3, cx + 0.12, 0.15, cz, 5), WOOD),
-			p(box(0.28, 0.015, 0.015, cx, 0.29, cz), WOOD),
-			...[-0.08, 0, 0.08].map((dx) => p(box(0.03, 0.09, 0.012, cx + dx, 0.24, cz), ORANGE)),
-			crate(corner(0)[0], 0.065, corner(0)[1], TEAL, 0.16),
-			crate(corner(0)[0], 0.19, corner(0)[1], ORANGE, 0.14),
+			// A rack of fish drying, a market stall under an awning, and a davit to lift the catch.
+			...onCorner(1, [
+				p(box(0.012, 0.28, 0.012, -0.13, 0.14, 0), WOOD),
+				p(box(0.012, 0.28, 0.012, 0.13, 0.14, 0), WOOD),
+				p(box(0.3, 0.012, 0.012, 0, 0.275, 0), WOOD),
+				p(box(0.3, 0.012, 0.012, 0, 0.17, 0), WOOD),
+				...[-0.09, -0.03, 0.03, 0.09].map((x, n) => p(box(0.024, 0.075, 0.01, x, 0.23 - (n % 2) * 0.006, 0), n % 2 ? ORANGE : [0.78, 0.8, 0.84])),
+				...[-0.06, 0.06].map((x) => p(box(0.024, 0.07, 0.01, x, 0.128, 0), ORANGE)),
+			]),
+			...onCorner(0, [
+				p(box(0.24, 0.07, 0.1, 0, 0.035, -0.02), WOOD),
+				p(box(0.22, 0.012, 0.08, 0, 0.076, -0.02), [0.8, 0.86, 0.9]),
+				...[-0.07, 0, 0.07].map((x, n) => p(box(0.05, 0.014, 0.02, x, 0.088, -0.02), n % 2 ? [0.78, 0.8, 0.84] : ORANGE)),
+				...[-0.115, 0.115].map((x) => p(box(0.01, 0.22, 0.01, x, 0.11, -0.07), TRIM)),
+				...awning(0, 0.24, -0.075, 0.27, 0.15, 0.05, [TEAL, TRIM]),
+			]),
+			...onCorner(5, [
+				p(post(0.014, 0.3, 0, 0.15, -0.03, 5), STEEL),
+				p(beam([0, 0.3, -0.03], [0, 0.34, 0.16], 0.014), STEEL),
+				p(beam([0, 0.2, -0.03], [0, 0.325, 0.09], 0.008), STEEL),
+				p(box(0.004, 0.2, 0.004, 0, 0.24, 0.16), DARK),
+				...chest(0, 0.1, 0.16, 0.7, ORANGE),
+				...crate(0.1, 0.065, -0.02, TEAL, 0.13, 0.4),
+			]),
+			...at(rowboat(TRIM), -0.24, 0.2, 2.4, 0.012),
 		);
 	}
 	if (level >= 3) {
-		const [hx, hz] = corner(2);
-		// A smokehouse.
-		parts.push(p(box(0.26, 0.24, 0.22, hx, 0.12, hz), WALL2), p(gable(0.3, 0.12, 0.26, hx, 0.24, hz), SLATE), p(post(0.03, 0.2, hx + 0.06, 0.4, hz, 6), BRICK), ...lampPost(corner(5)[0], corner(5)[1], 0.34), crate(corner(3)[0], 0.065, corner(3)[1], BLUE, 0.18));
+		parts.push(
+			// A smokehouse with its stack, an ice tank, bunting and a lamp.
+			...onCorner(2, [...shed(WALL2, SLATE, 0.28, 0.2, 0.2, DARK), p(post(0.026, 0.2, 0.08, 0.33, -0.03, 6), BRICK), p(post(0.034, 0.02, 0.08, 0.435, -0.03, 6), DARK), p(box(0.1, 0.05, 0.05, -0.19, 0.025, 0.02), TRUNK), p(box(0.1, 0.04, 0.05, -0.19, 0.07, 0.02), WOOD)]),
+			...onCorner(3, [p(post(0.09, 0.2, 0, 0.13, 0, 8), WHITE), p(cone(0.095, 0.05, 0, 0.255, 0, 8), STEEL), p(post(0.07, 0.03, 0, 0.015, 0, 6), DARK), p(box(0.03, 0.012, 0.12, 0, 0.1, 0.08), STEEL)]),
+			...lampPost(cornerAt(1, 0.78).x + 0.2, cornerAt(1, 0.78).z - 0.12, 0.34),
+			...(() => {
+				const [a, b] = [cornerAt(4), cornerAt(5)];
+				return [0, 1, 2, 3].map((n) => p(box(0.03, 0.035, 0.006, a.x + ((b.x - a.x) * (n + 0.5)) / 4, 0.3 - 0.03 * Math.sin((n + 0.5) * 0.78), a.z + ((b.z - a.z) * (n + 0.5)) / 4), flowerTint(n)));
+			})(),
+			p(beam([cornerAt(4).x, 0.28, cornerAt(4).z], [cornerAt(5).x, 0.33, cornerAt(5).z], 0.004), ROPE),
+		);
 	}
 	return parts;
 };
 
 const farm = (level: number): Part[] => {
-	// The crops are the bed on the deck; round it, a barn and a scarecrow.
-	const [bx, bz] = corner(4);
+	// The crops are the bed on the deck; round it a barn, a fence, a trough, and a scarecrow keeping watch.
+	const rail = (n: number): Part[] => {
+		const [a, b] = [cornerAt(n, 0.8), cornerAt(n + 1, 0.8)];
+		const [x1, z1, x2, z2] = [a.x + (b.x - a.x) * 0.2, a.z + (b.z - a.z) * 0.2, a.x + (b.x - a.x) * 0.8, a.z + (b.z - a.z) * 0.8];
+		return fence(x1, z1, x2, z2, 0.07, WOOD, 0.19);
+	};
 	const parts = [
-		p(box(0.28, 0.2, 0.22, bx, 0.1, bz), RED),
-		p(gable(0.32, 0.13, 0.26, bx, 0.2, bz), WHITE),
-		p(box(0.09, 0.13, 0.02, bx, 0.065, bz + 0.115), WHITE),
-		p(post(0.012, 0.3, 0.05, 0.15, 0.05, 5), WOOD),
-		p(box(0.2, 0.02, 0.02, 0.05, 0.22, 0.05), WOOD),
-		p(box(0.12, 0.1, 0.03, 0.05, 0.2, 0.05), BLUE),
-		p(ball(0.04, 0.05, 0.32, 0.05), YELLOW),
-		p(cone(0.06, 0.05, 0.05, 0.37, 0.05, 8), WOOD),
+		...onCorner(4, [
+			p(box(0.3, 0.2, 0.22, 0, 0.1, 0), RED),
+			...pitched(0.22, 0.3, 0.13, 0, 0.2, 0, SLATE, RED, 0.03, TURN),
+			p(box(0.13, 0.14, 0.012, 0, 0.07, 0.112), TRIM),
+			p(beam([-0.055, 0.01, 0.12], [0.055, 0.13, 0.12], 0.01), RED),
+			p(beam([0.055, 0.01, 0.12], [-0.055, 0.13, 0.12], 0.01), RED),
+			p(box(0.06, 0.05, 0.012, 0, 0.235, 0.112), DARK),
+			p(box(0.32, 0.014, 0.012, 0, 0.2, 0.113), TRIM),
+			p(wheel(0.04, 0.07, 0.2, 0.04, 0.03, 8), HAY),
+			p(wheel(0.04, 0.07, 0.2, 0.04, -0.06, 8), HAY),
+		]),
+		// The scarecrow.
+		p(box(0.012, 0.26, 0.012, 0.05, 0.13, 0.05), WOOD),
+		p(box(0.2, 0.014, 0.014, 0.05, 0.2, 0.05), WOOD),
+		p(box(0.1, 0.1, 0.03, 0.05, 0.17, 0.05), BLUE),
+		p(blob(0.035, 0.05, 0.27, 0.05), HAY),
+		p(post(0.06, 0.008, 0.05, 0.295, 0.05, 8), WOOD),
+		p(cone(0.035, 0.05, 0.05, 0.32, 0.05, 6), WOOD),
+		...[0, 1, 2].flatMap(rail),
+		...onCorner(5, [p(box(0.16, 0.035, 0.06, 0, 0.03, 0), WOOD), p(box(0.14, 0.008, 0.045, 0, 0.046, 0), WATER), ...[-0.06, 0.06].map((x) => p(box(0.014, 0.02, 0.06, x, 0.01, 0), TRUNK))]),
+		...onCorner(3, [...chest(-0.05, 0, 0, 1, RED), ...chest(0.07, 0, 0.02, 1, ORANGE, 0.4), ...chest(0, 0.062, 0.01, 0.8, YELLOW, 0.2)], 0.66),
 	];
 	if (level >= 2) {
-		const [sx, sz] = corner(1);
-		// A grain silo.
-		parts.push(p(post(0.1, 0.4, sx, 0.2, sz, 12), STEEL), p(cone(0.11, 0.1, sx, 0.45, sz, 12), SLATE), p(box(0.02, 0.4, 0.02, sx + 0.1, 0.2, sz), DARK));
+		parts.push(
+			// A grain silo with its ladder, a hen house and hens, and the tractor.
+			...onCorner(1, [
+				p(post(0.1, 0.4, 0, 0.2, 0, 10), [0.72, 0.74, 0.76]),
+				p(post(0.103, 0.012, 0, 0.2, 0, 10), STEEL),
+				p(cone(0.11, 0.09, 0, 0.445, 0, 10), RED),
+				p(box(0.03, 0.4, 0.008, 0, 0.2, 0.104), DARK),
+				p(beam([0, 0.42, 0.1], [0.14, 0.05, 0.16], 0.016), STEEL),
+			]),
+			...onCorner(0, [
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.05, 0.012, sx * 0.06, 0.025, sz * 0.04 - 0.03), WOOD))),
+				p(box(0.16, 0.09, 0.11, 0, 0.095, -0.03), WOOD),
+				...pitched(0.16, 0.11, 0.05, 0, 0.14, -0.03, RED, WOOD, 0.02),
+				p(box(0.04, 0.045, 0.01, 0, 0.08, 0.026), DARK),
+				p(beam([0, 0.055, 0.03], [0, 0, 0.11], 0.035, 0.006), WOOD),
+				...[
+					[-0.09, 0.1],
+					[0.08, 0.13],
+				].flatMap(([x, z], n) => [p(blob(0.018, x as number, 0.02, z as number, [1.2, 1, 1]), n === 1 ? ORANGE : WHITE), p(box(0.008, 0.01, 0.008, (x as number) + 0.02, 0.04, z as number), RED)]),
+			]),
+			...onCorner(5, [
+				// The tractor.
+				...at(
+					[
+						p(box(0.12, 0.04, 0.05, 0.01, 0.055, 0), RED),
+						p(box(0.05, 0.06, 0.06, -0.035, 0.1, 0), WINDOW),
+						p(box(0.06, 0.008, 0.07, -0.035, 0.134, 0), RED),
+						...[-1, 1].flatMap((side) => [p(wheel(0.04, 0.02, -0.035, 0.04, side * 0.042, 8), DARK), p(wheel(0.024, 0.016, 0.055, 0.024, side * 0.036, 6), DARK)]),
+						p(box(0.008, 0.06, 0.008, 0.045, 0.105, 0.018), DARK),
+					],
+					0.02,
+					-0.11,
+					0.5,
+				),
+			]),
+			...[3, 5].flatMap(rail),
+		);
 	}
 	if (level >= 3) {
-		const [gx, gz] = corner(2);
-		const [wx, wz] = corner(5);
-		// A greenhouse and a wind pump.
+		const pump = cornerAt(3, 0.8);
 		parts.push(
-			p(box(0.3, 0.14, 0.2, gx, 0.07, gz), GLASS),
-			p(gable(0.3, 0.09, 0.2, gx, 0.14, gz), GLASS),
-			p(taper(0.012, 0.05, 0.6, wx, 0.3, wz, 4), STEEL),
-			...[0, 1, 2, 3].map((n) => p(new THREE.BoxGeometry(0.03, 0.2, 0.012).translate(0, 0.1, 0).rotateZ((n * Math.PI) / 2 + 0.4).translate(wx, 0.62, wz + 0.03), WHITE)),
+			// A glasshouse, beehives, and a wind pump on a lattice tower.
+			...onCorner(2, [
+				p(box(0.3, 0.12, 0.18, 0, 0.06, 0), GLASS),
+				p(gable(0.3, 0.08, 0.18, 0, 0.12, 0), GLASS),
+				...[-0.15, 0, 0.15].map((x) => p(box(0.008, 0.125, 0.186, x, 0.0625, 0), TRIM)),
+				p(box(0.01, 0.01, 0.19, 0, 0.2, 0), TRIM),
+				p(box(0.31, 0.02, 0.19, 0, 0.01, 0), STONE),
+				p(box(0.26, 0.05, 0.012, 0, 0.05, 0.092), LEAF2),
+			]),
+			...onEdge(3, [0, 1].flatMap((n) => [p(box(0.05, 0.05, 0.05, -0.14 + n * 0.07, 0.035, 0.02), n % 2 ? YELLOW : TRIM), p(box(0.06, 0.012, 0.06, -0.14 + n * 0.07, 0.066, 0.02), SLATE), p(box(0.04, 0.012, 0.04, -0.14 + n * 0.07, 0.006, 0.02), TRUNK)]), 0.6),
+			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([pump.x + sx * 0.06, 0, pump.z + sz * 0.06], [pump.x + sx * 0.012, 0.6, pump.z + sz * 0.012], 0.01), STEEL))),
+			...[0.2, 0.4].map((y) => p(box(0.12 - y * 0.16, 0.008, 0.12 - y * 0.16, pump.x, y, pump.z), STEEL)),
+			...at([...[0, 1, 2, 3, 4, 5].map((n) => p(new THREE.BoxGeometry(0.035, 0.13, 0.008).translate(0, 0.085, 0).rotateZ((n * Math.PI) / 3), TRIM)), p(wheel(0.02, 0.02, 0, 0, 0, 6), RED), p(box(0.012, 0.012, 0.16, 0, 0, -0.08), STEEL), p(box(0.008, 0.07, 0.07, 0, 0, -0.16), RED)], pump.x, pump.z, pump.turn, 0.62),
 		);
 	}
 	return parts;
 };
 
 const mine = (level: number): Part[] => {
-	// A drilling derrick over the ore, a winch house, and spoil heaps.
+	// A lattice derrick over the ore, a winch house with its cable up to the crown, spoil heaps, and more plant as it grows.
 	const h = [0.95, 1.35, 1.75][level - 1] ?? 0.95;
-	const [sx, sz] = corner(3);
-	const [ox, oz] = corner(0);
+	const [foot, head] = [0.25, 0.05];
+	const tiers = level + 2;
+	const half = (t: number) => foot + (head - foot) * t;
+	const heap = (s = 1): Part[] => [p(cone(0.18 * s, 0.15 * s, 0, 0.075 * s, 0, 8), ORE), p(cone(0.1 * s, 0.09 * s, 0.07 * s, 0.045 * s, 0.08 * s, 6), shade(ORE, 0.8)), p(blob(0.03, -0.14 * s, 0.015, 0.1 * s), STONE)];
 	const parts = [
-		p(taper(0.05, 0.26, h, 0, h / 2, 0, 4), STEEL),
-		...[0.25, 0.5, 0.75].map((t) => p(box(0.56 - 0.44 * t, 0.025, 0.56 - 0.44 * t, 0, h * t), DARK)),
-		p(box(0.16, 0.05, 0.16, 0, h + 0.02), DARK),
-		p(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 10).rotateX(Math.PI / 2).translate(0, h + 0.1, 0), YELLOW),
-		p(post(0.02, h, 0, h / 2, 0, 6), DARK),
-		p(ball(0.035, 0, h + 0.2, 0), LAMP),
-		p(box(0.3, 0.2, 0.24, sx, 0.1, sz), YELLOW),
-		p(box(0.34, 0.03, 0.28, sx, 0.215, sz), DARK),
-		p(box(0.1, 0.08, 0.02, sx, 0.12, sz + 0.125), WINDOW),
-		p(cone(0.18, 0.16, ox, 0.08, oz, 9), ORE),
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([sx * foot, 0, sz * foot], [sx * head, h, sz * head], 0.024), STEEL))),
+		...Array.from({ length: tiers }, (_, n) => {
+			const [lo, hi] = [n / tiers, (n + 1) / tiers];
+			const flip = n % 2 ? 1 : -1;
+			return [
+				p(box(half(hi) * 2 + 0.03, 0.016, half(hi) * 2 + 0.03, 0, h * hi), n === tiers - 1 ? DARK : STEEL),
+				...[-1, 1].flatMap((side) => [
+					p(beam([flip * half(lo), h * lo, side * half(lo)], [-flip * half(hi), h * hi, side * half(hi)], 0.012), DARK),
+					p(beam([side * half(lo), h * lo, flip * half(lo)], [side * half(hi), h * hi, -flip * half(hi)], 0.012), DARK),
+				]),
+			];
+		}).flat(),
+		// The crown block, its sheave, the drill string and a light.
+		p(box(0.16, 0.05, 0.16, 0, h + 0.03), DARK),
+		p(wheel(0.07, 0.03, 0, h + 0.11, 0, 10), YELLOW),
+		p(post(0.016, h, 0, h / 2, 0, 5), DARK),
+		p(box(0.07, 0.07, 0.07, 0, h * 0.3, 0), YELLOW),
+		p(blob(0.03, 0, h + 0.2, 0), LAMP),
+		p(box(0.008, 0.06, 0.008, 0, h + 0.16, 0), DARK),
+		...onCorner(3, [
+			p(box(0.28, 0.18, 0.22, 0, 0.09, 0), YELLOW),
+			p(box(0.33, 0.02, 0.27, 0, 0.19, 0), DARK),
+			p(box(0.09, 0.07, 0.012, 0.07, 0.11, 0.112), WINDOW),
+			p(box(0.07, 0.13, 0.012, -0.07, 0.065, 0.112), DARK),
+			p(post(0.016, 0.14, -0.1, 0.27, -0.06, 5), DARK),
+			p(new THREE.CylinderGeometry(0.045, 0.045, 0.1, 8).rotateZ(TURN).translate(0, 0.05, 0.19), STEEL),
+			p(box(0.14, 0.02, 0.1, 0, 0.01, 0.19), DARK),
+		]),
+		p(beam([cornerAt(3, 0.55).x, 0.08, cornerAt(3, 0.55).z], [0, h + 0.11, 0], 0.006), DARK),
+		...onCorner(0, heap()),
+		...onCorner(5, [...barrel(-0.04, 0, RED), ...barrel(0.05, 0.03, BLUE)]),
 	];
 	if (level >= 2) {
-		const [px, pz] = corner(1);
-		// A conveyor up to a second heap.
-		parts.push(p(new THREE.BoxGeometry(0.62, 0.035, 0.1).rotateZ(0.42).rotateY(-0.9).translate(px * 0.5, 0.2, pz * 0.5), DARK), p(cone(0.2, 0.2, px, 0.1, pz, 9), ORE), p(box(0.12, 0.08, 0.1, corner(5)[0], 0.04, corner(5)[1]), RED));
+		const [a, b] = [cornerAt(1, 0.3), cornerAt(1, 0.72)];
+		parts.push(
+			// A conveyor on trestles up to a second heap, and an ore cart on its rails.
+			p(beam([a.x, 0.06, a.z], [b.x, 0.3, b.z], 0.02, 0.1), DARK),
+			p(beam([a.x, 0.075, a.z], [b.x, 0.315, b.z], 0.008, 0.07), ORE),
+			...[0.35, 0.8].flatMap((t) => [-1, 1].map((side) => p(beam([a.x + (b.x - a.x) * t + side * 0.05, 0, a.z + (b.z - a.z) * t], [a.x + (b.x - a.x) * t, 0.06 + 0.24 * t, a.z + (b.z - a.z) * t], 0.012), STEEL))),
+			...onCorner(1, heap(1.1), 0.8),
+			...onCorner(2, [
+				...[-0.035, 0.035].map((z) => p(box(0.3, 0.008, 0.01, 0, 0.004, z), DARK)),
+				...[-0.1, 0, 0.1].map((x) => p(box(0.02, 0.006, 0.1, x, 0.003, 0), TRUNK)),
+				p(box(0.12, 0.06, 0.08, 0.02, 0.06, 0), RED),
+				p(box(0.1, 0.02, 0.06, 0.02, 0.092, 0), ORE),
+				...[-0.03, 0.07].flatMap((x) => [-1, 1].map((side) => p(wheel(0.018, 0.012, x, 0.022, side * 0.036, 6), DARK))),
+			]),
+		);
 	}
 	if (level >= 3) {
-		const [tx, tz] = corner(4);
-		// A fuel tank and floodlights.
-		parts.push(p(post(0.13, 0.24, tx, 0.12, tz, 12), WHITE), p(cone(0.13, 0.05, tx, 0.265, tz, 12), STEEL), ...lampPost(corner(2)[0], corner(2)[1], 0.5), ...lampPost(corner(5)[0] * 0.8, corner(5)[1] * 0.8 + 0.2, 0.5));
+		parts.push(
+			// A fuel tank on saddles and floodlight masts.
+			...onCorner(4, [
+				p(new THREE.CylinderGeometry(0.08, 0.08, 0.28, 10).rotateZ(TURN).translate(0, 0.11, 0), WHITE),
+				p(box(0.05, 0.164, 0.164, 0, 0.11, 0), RED),
+				...[-0.09, 0.09].map((x) => p(box(0.03, 0.05, 0.14, x, 0.025, 0), DARK)),
+				p(box(0.008, 0.19, 0.03, 0.11, 0.095, 0.085), DARK),
+				p(beam([-0.1, 0.11, 0.04], [-0.1, 0.02, 0.22], 0.012), STEEL),
+			]),
+			...[2.5, 5.5].flatMap((n) => {
+				const c = cornerAt(n, 0.7);
+				return [p(post(0.012, 0.5, c.x, 0.25, c.z, 5), STEEL), p(box(0.1, 0.012, 0.012, c.x, 0.5, c.z), STEEL), p(blob(0.028, c.x - 0.04, 0.5, c.z), LAMP), p(blob(0.028, c.x + 0.04, 0.5, c.z), LAMP)];
+			}),
+		);
 	}
 	return parts;
 };
 
+/** A dockside forklift, forks toward +x. */
+const forklift = (tint: Rgb): Part[] => [
+	p(box(0.09, 0.04, 0.06, 0, 0.04, 0), tint),
+	p(box(0.035, 0.03, 0.06, -0.03, 0.075, 0), DARK),
+	...[-1, 1].flatMap((side) => [p(box(0.008, 0.08, 0.008, -0.04, 0.1, side * 0.026), DARK), p(box(0.008, 0.14, 0.008, 0.052, 0.07, side * 0.022), STEEL), p(box(0.06, 0.006, 0.01, 0.085, 0.02, side * 0.02), STEEL)]),
+	p(box(0.075, 0.008, 0.065, -0.01, 0.142, 0), tint),
+	...[-0.03, 0.03].map((x) => p(box(0.036, 0.036, 0.074, x, 0.018, 0), DARK)),
+];
+
 const port = (level: number): Part[] => {
-	// A gantry crane reaching out over the water, containers on the quay, bollards along the edge.
+	// A gantry crane reaching out over the water, containers stacked on the quay, bollards along the edge.
 	const h = level >= 2 ? 0.95 : 0.75;
-	const stack = (x: number, z: number, tints: Rgb[], turn = 0) => tints.map((tint, n) => crate(x, 0.065 + n * 0.13, z, tint, 0.3, turn));
+	const stack = (x: number, z: number, tints: Rgb[], turn = 0) => tints.flatMap((tint, n) => crate(x, 0.065 + n * 0.13, z, tint, 0.3, turn + (n % 2) * 0.04));
+	const [x1, x2, tip] = [-0.3, 0.1, 1.08];
 	const parts = [
-		...[-0.22, 0.22].flatMap((z) => [p(box(0.05, h, 0.05, -0.3, h / 2, z), YELLOW), p(box(0.05, h, 0.05, 0.1, h / 2, z), YELLOW)]),
-		p(box(0.5, 0.05, 0.5, -0.1, h), YELLOW),
-		p(box(1.5, 0.06, 0.08, 0.35, h + 0.06), YELLOW),
-		p(box(0.16, 0.14, 0.16, 0.3, h - 0.06), WHITE),
-		p(box(0.02, 0.08, 0.1, 0.385, h - 0.05), WINDOW),
-		p(post(0.006, 0.4, 0.9, h - 0.17, 0, 4), DARK),
-		crate(0.9, h - 0.42, 0, RED, 0.24),
-		p(box(0.22, 0.12, 0.2, -0.42, h + 0.14), DARK),
-		p(ball(0.035, 1.08, h + 0.12, 0), LAMP),
+		// The crane: legs on bogies, braced, a machinery house at the back, twin girders out to the tip, stays from an A-frame.
+		...[-0.22, 0.22].flatMap((z) => [
+			p(box(0.045, h, 0.045, x1, h / 2, z), YELLOW),
+			p(box(0.045, h, 0.045, x2, h / 2, z), YELLOW),
+			p(box(0.5, 0.03, 0.05, (x1 + x2) / 2, 0.04, z), DARK),
+			p(beam([x1, 0.06, z], [x2, h * 0.5, z], 0.018), YELLOW),
+			p(beam([x2, h * 0.5, z], [x1, h - 0.03, z], 0.018), YELLOW),
+			p(box(0.022, 0.008, 1.0, z > 0 ? x1 : x2, 0.004, 0), DARK),
+		]),
+		p(box(0.5, 0.05, 0.5, (x1 + x2) / 2, h), YELLOW),
+		...[-0.05, 0.05].map((z) => p(box(tip + 0.5, 0.045, 0.03, (tip - 0.5) / 2, h + 0.05, z), YELLOW)),
+		...[-0.4, 0.3, 0.55, 0.8, tip - 0.02].map((x) => p(box(0.02, 0.02, 0.13, x, h + 0.05, 0), YELLOW)),
+		p(box(0.24, 0.13, 0.22, -0.4, h + 0.14), WHITE),
+		p(box(0.26, 0.02, 0.24, -0.4, h + 0.215), BLUE),
+		p(box(0.012, 0.06, 0.14, -0.278, h + 0.15, 0), WINDOW),
+		...[-0.07, 0.07].map((z) => p(beam([(x1 + x2) / 2 - 0.12, h + 0.06, z], [(x1 + x2) / 2, h + 0.4, 0], 0.02), YELLOW)),
+		...[-0.07, 0.07].map((z) => p(beam([(x1 + x2) / 2 + 0.12, h + 0.06, z], [(x1 + x2) / 2, h + 0.4, 0], 0.02), YELLOW)),
+		p(beam([(x1 + x2) / 2, h + 0.4, 0], [tip - 0.04, h + 0.08, 0], 0.008), DARK),
+		p(beam([(x1 + x2) / 2, h + 0.4, 0], [0.55, h + 0.08, 0], 0.008), DARK),
+		p(beam([(x1 + x2) / 2, h + 0.4, 0], [-0.48, h + 0.2, 0], 0.008), DARK),
+		p(blob(0.026, (x1 + x2) / 2, h + 0.42, 0), LAMP),
+		// The driver's cab on its trolley, and a box on the hook.
+		p(box(0.14, 0.02, 0.16, 0.36, h + 0.015), DARK),
+		p(box(0.13, 0.11, 0.13, 0.36, h - 0.055), WHITE),
+		p(box(0.1, 0.05, 0.134, 0.385, h - 0.05), WINDOW),
+		p(box(0.012, 0.05, 0.1, 0.428, h - 0.05), WINDOW),
+		...[-0.08, 0.08].map((dx) => p(box(0.005, 0.36, 0.005, 0.86 + dx, h - 0.15, 0), DARK)),
+		p(box(0.14, 0.02, 0.1, 0.86, h + 0.02), DARK),
+		p(box(0.26, 0.014, 0.12, 0.86, h - 0.33), YELLOW),
+		...crate(0.86, h - 0.405, 0, RED, 0.24),
+		p(blob(0.03, tip, h + 0.1, 0), LAMP),
+		p(box(0.008, h - 0.06, 0.03, x1 - 0.026, h / 2, 0.22), DARK),
 		...stack(-0.38, 0.52, [ORANGE, TEAL]),
 		...stack(0.02, 0.56, [BLUE]),
-		...[0.52, -0.52].map((z) => p(post(0.03, 0.07, 0.62, 0.035, z, 6), DARK)),
+		...[0.5, 0.17, -0.17, -0.5].flatMap((z) => [p(post(0.024, 0.055, 0.66, 0.0275, z, 5), DARK), p(post(0.034, 0.014, 0.66, 0.06, z, 5), DARK)]),
 	];
-	if (level >= 2) parts.push(...stack(-0.36, -0.52, [RED, ORANGE, BLUE]), ...stack(0.04, -0.56, [TEAL, RED]), ...lampPost(-0.66, 0, 0.5));
+	if (level >= 2) parts.push(...stack(-0.36, -0.52, [RED, ORANGE, BLUE]), ...stack(0.04, -0.56, [TEAL, RED]), ...lampPost(-0.64, -0.28, 0.5), ...at(forklift(ORANGE), 0.4, 0.34, 0.5), ...chest(0.5, 0, 0.32, 0.9, undefined, 0.5));
 	if (level >= 3) {
-		// A warehouse and a harbour light.
+		// A warehouse with roller doors, a harbour light, and a third stack.
 		parts.push(
-			p(box(0.34, 0.2, 0.3, -0.52, 0.1, 0.08), STEEL),
-			p(gable(0.38, 0.1, 0.34, -0.52, 0.2, 0.08), TEAL),
-			p(taper(0.05, 0.08, 0.5, 0.56, 0.25, 0.52, 8), WHITE),
-			p(post(0.06, 0.06, 0.56, 0.36, 0.52, 8), RED),
-			p(ball(0.05, 0.56, 0.54, 0.52), LAMP),
-			...stack(0.36, 0.3, [ORANGE, BLUE, TEAL]),
+			...at(
+				[p(box(0.3, 0.2, 0.34, 0, 0.1, 0), [0.62, 0.66, 0.7]), ...pitched(0.34, 0.3, 0.09, 0, 0.2, 0, TEAL, [0.62, 0.66, 0.7], 0.025, TURN), ...[-0.085, 0.085].map((z) => p(box(0.012, 0.13, 0.11, 0.152, 0.065, z), DARK)), p(box(0.012, 0.03, 0.2, 0.153, 0.175, 0), YELLOW)],
+				-0.52,
+				0.02,
+			),
+			p(post(0.09, 0.03, 0.56, 0.015, 0.5, 8), STONE),
+			p(taper(0.045, 0.07, 0.42, 0.56, 0.24, 0.5, 8), WHITE),
+			p(taper(0.055, 0.062, 0.1, 0.56, 0.2, 0.5, 8), RED),
+			p(post(0.075, 0.012, 0.56, 0.455, 0.5, 8), DARK),
+			p(blob(0.04, 0.56, 0.49, 0.5), LAMP),
+			p(cone(0.06, 0.05, 0.56, 0.55, 0.5, 8), RED),
+			...stack(0.36, -0.3, [ORANGE, BLUE, TEAL], 0.2),
 		);
 	}
 	return parts;
 };
 
 const comms = (level: number): Part[] => {
-	// A red and white lattice mast with dishes, and its equipment hut.
+	// A red and white lattice mast with dishes and aerials, its equipment hut, and a fence round the foot.
 	const h = [1.45, 1.95, 2.45][level - 1] ?? 1.45;
 	const bands = 6;
-	const [hx, hz] = corner(3);
+	const half = (t: number) => 0.16 - 0.14 * t;
 	const dish = (y: number, turn: number, r = 0.15): Part[] => [
-		p(new THREE.CylinderGeometry(r, r * 0.35, 0.06, 12).rotateZ(Math.PI / 2).translate(0.09, 0, 0).rotateY(turn).translate(0, y, 0), WHITE),
-		p(new THREE.CylinderGeometry(0.01, 0.01, 0.1, 5).rotateZ(Math.PI / 2).translate(0.15, 0, 0).rotateY(turn).translate(0, y, 0), DARK),
+		p(new THREE.CylinderGeometry(r, r * 0.3, 0.06, 8).rotateZ(TURN).translate(half(y / h) + 0.07, 0, 0).rotateY(turn).translate(0, y, 0), WHITE),
+		p(new THREE.CylinderGeometry(0.01, 0.01, 0.09, 4).rotateZ(TURN).translate(half(y / h) + 0.13, 0, 0).rotateY(turn).translate(0, y, 0), DARK),
+		p(new THREE.BoxGeometry(half(y / h) + 0.05, 0.016, 0.016).translate((half(y / h) + 0.05) / 2, 0, 0).rotateY(turn).translate(0, y, 0), DARK),
 	];
 	const parts = [
 		...Array.from({ length: bands }, (_, n) => {
 			const [lo, hi] = [n / bands, (n + 1) / bands];
-			return p(taper(0.15 - 0.13 * hi, 0.15 - 0.13 * lo, h / bands, 0, h * (lo + hi) * 0.5, 0, 4), n % 2 ? WHITE : RED);
-		}),
-		p(post(0.008, 0.3, 0, h + 0.15, 0, 4), DARK),
-		p(ball(0.035, 0, h + 0.3, 0), LAMP),
+			const tint = n % 2 ? WHITE : RED;
+			const flip = n % 2 ? 1 : -1;
+			return [
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([sx * half(lo), h * lo, sz * half(lo)], [sx * half(hi), h * hi, sz * half(hi)], 0.02), tint))),
+				...[-1, 1].flatMap((side) => [
+					p(beam([flip * half(lo), h * lo, side * half(lo)], [-flip * half(hi), h * hi, side * half(hi)], 0.01), tint),
+					p(beam([side * half(lo), h * lo, flip * half(lo)], [side * half(hi), h * hi, -flip * half(hi)], 0.01), tint),
+				]),
+				...(n === 2 || n === 4 ? [p(box(half(hi) * 2 + 0.03, 0.012, half(hi) * 2 + 0.03, 0, h * hi), DARK)] : []),
+			];
+		}).flat(),
+		p(post(0.007, 0.32, 0, h + 0.16, 0, 4), DARK),
+		p(blob(0.03, 0, h + 0.33, 0), LAMP),
+		...[0, 1, 2].map((n) => p(box(0.022, 0.16, 0.022, 0.05 * Math.cos(n * 2.09), h * 0.94, 0.05 * Math.sin(n * 2.09)), TRIM)),
 		...dish(h * 0.6, 0.5),
-		p(box(0.28, 0.18, 0.22, hx, 0.09, hz), WALL),
-		p(box(0.32, 0.03, 0.26, hx, 0.195, hz), SLATE),
-		p(box(0.08, 0.12, 0.02, hx, 0.06, hz + 0.115), DOOR),
-		p(box(0.1, 0.1, 0.1, hx + 0.24, 0.05, hz), STEEL),
+		...onCorner(3, [
+			p(box(0.26, 0.17, 0.2, 0, 0.085, 0), WALL),
+			p(box(0.3, 0.02, 0.24, 0, 0.18, 0), SLATE),
+			p(box(0.07, 0.13, 0.012, -0.06, 0.065, 0.102), TEAL),
+			p(box(0.07, 0.04, 0.012, 0.06, 0.12, 0.102), DARK),
+			p(box(0.09, 0.08, 0.08, 0.19, 0.05, 0), STEEL),
+			p(box(0.07, 0.06, 0.006, 0.19, 0.05, 0.042), DARK),
+			p(box(0.03, 0.012, 0.36, 0, 0.16, 0.26), STEEL),
+			p(box(0.012, 0.16, 0.012, 0, 0.08, 0.43), STEEL),
+		]),
+		...[0, 1, 2, 3].flatMap((n) => {
+			const c = [
+				[-0.25, -0.25],
+				[0.25, -0.25],
+				[0.25, 0.25],
+				[-0.25, 0.25],
+			] as const;
+			const [a, b] = [c[n] ?? c[0], c[(n + 1) % 4] ?? c[0]];
+			return fence(a[0], a[1], b[0], b[1], 0.08, STEEL, 0.25, 1).slice(1);
+		}),
+		p(box(0.07, 0.05, 0.006, 0, 0.05, 0.256), YELLOW),
 	];
-	if (level >= 2) parts.push(...dish(h * 0.78, 2.6, 0.12), ...dish(h * 0.42, 4.2, 0.17), p(box(0.3, 0.012, 0.012, 0, h * 0.9), DARK));
+	if (level >= 2) {
+		parts.push(
+			// More dishes, a yardarm, guy wires to anchor blocks, and a ground dish looking at the sky.
+			...dish(h * 0.78, 2.6, 0.12),
+			...dish(h * 0.42, 4.2, 0.17),
+			p(box(0.3, 0.012, 0.012, 0, h * 0.9), DARK),
+			...[-0.15, 0.15].map((x) => p(box(0.008, 0.1, 0.008, x, h * 0.9 + 0.04, 0), DARK)),
+			...[1, 3, 5].flatMap((n) => {
+				const a = (n * Math.PI) / 3;
+				const [x, z] = [0.76 * Math.cos(a), 0.76 * Math.sin(a)];
+				return [p(beam([x, 0.04, z], [0, h * 0.66, 0], 0.005), DARK), p(box(0.06, 0.04, 0.06, x, 0.02, z), STONE)];
+			}),
+			...onCorner(5, [p(post(0.02, 0.1, 0, 0.05, 0, 6), STEEL), p(new THREE.CylinderGeometry(0.13, 0.03, 0.05, 10).rotateX(0.7).translate(0, 0.15, 0.02), WHITE), p(beam([0, 0.15, 0.02], [0, 0.22, 0.1], 0.008), DARK), p(box(0.1, 0.02, 0.1, 0, 0.01, 0), STONE)]),
+		);
+	}
 	if (level >= 3) {
-		const [rx, rz] = corner(0);
-		// A radome.
-		parts.push(p(post(0.12, 0.14, rx, 0.07, rz, 10), STONE), p(ball(0.2, rx, 0.3, rz), WHITE), ...dish(h * 0.9, 1.6, 0.1), ...lampPost(corner(5)[0], corner(5)[1], 0.4));
+		parts.push(
+			// A radome, a generator, and a lamp over the yard.
+			...onCorner(0, [p(post(0.13, 0.12, 0, 0.06, 0, 8), STONE), p(blob(0.19, 0, 0.26, 0, [1, 1, 1], 8, 6), WHITE), p(post(0.135, 0.012, 0, 0.125, 0, 8), TEAL), p(box(0.05, 0.09, 0.012, 0, 0.045, 0.128), DARK)]),
+			...dish(h * 0.9, 1.6, 0.1),
+			...onCorner(1, [p(box(0.16, 0.08, 0.09, 0, 0.05, 0), ORANGE), p(box(0.17, 0.012, 0.1, 0, 0.095, 0), DARK), p(box(0.012, 0.08, 0.012, 0.05, 0.13, 0), DARK), ...[-0.06, 0.06].map((x) => p(box(0.02, 0.012, 0.1, x, 0.006, 0), DARK))]),
+			...lampPost(cornerAt(4).x, cornerAt(4).z, 0.4),
+		);
 	}
 	return parts;
 };
 
 const drones = (level: number): Part[] => {
-	// The pad is on the deck; beside it a hangar, charging posts and a windsock.
-	const [hx, hz] = corner(4);
-	const [wx, wz] = corner(1);
-	const parts = [
-		p(box(0.34, 0.18, 0.24, hx, 0.09, hz), STEEL),
-		p(gable(0.38, 0.1, 0.28, hx, 0.18, hz), YELLOW),
-		p(box(0.2, 0.13, 0.02, hx, 0.065, hz + 0.125), DARK),
-		p(post(0.01, 0.42, wx, 0.21, wz, 5), WHITE),
-		p(new THREE.ConeGeometry(0.04, 0.16, 6).rotateZ(-Math.PI / 2).translate(wx + 0.09, 0.4, wz), ORANGE),
-		...[0, 2, 5].map((n) => p(post(0.025, 0.1, corner(n)[0], 0.05, corner(n)[1], 6), YELLOW)),
-		p(ball(0.03, corner(0)[0], 0.12, corner(0)[1]), LAMP),
+	// The pad is on the deck; beside it a hangar with its door up, charging posts, parcels waiting, and a windsock.
+	const charger = (lamp = false): Part[] => [p(box(0.04, 0.09, 0.04, 0, 0.045, 0), WHITE), p(box(0.046, 0.016, 0.046, 0, 0.098, 0), TEAL), p(beam([0.02, 0.07, 0], [0.06, 0, 0.03], 0.006), DARK), ...(lamp ? [p(blob(0.018, 0, 0.12, 0), LAMP)] : [])];
+	const parcels = (): Part[] => [
+		...[
+			[-0.04, 0.025, 0, 0.07, 0.2],
+			[0.04, 0.02, 0.01, 0.055, -0.3],
+			[-0.02, 0.07, 0, 0.05, 0.5],
+		].flatMap(([x, y, z, s, turn]) => {
+			const [bx, by, bz, size] = [x as number, y as number, z as number, s as number];
+			return at([p(box(size, size * 0.7, size, 0, 0, 0), CARD), p(box(size * 1.02, size * 0.72, size * 0.16, 0, 0, 0), TRIM)], bx, bz, turn as number, by);
+		}),
 	];
-	if (level >= 2) parts.push(p(box(0.24, 0.14, 0.2, corner(3)[0], 0.07, corner(3)[1]), STEEL), p(box(0.28, 0.03, 0.24, corner(3)[0], 0.155, corner(3)[1]), DARK), ...lampPost(corner(2)[0], corner(2)[1], 0.36));
-	if (level >= 3) parts.push(p(taper(0.03, 0.06, 0.5, corner(5)[0], 0.25, corner(5)[1], 6), STEEL), p(box(0.16, 0.1, 0.16, corner(5)[0], 0.55, corner(5)[1]), WHITE), ...windows(0.16, 0.16, corner(5)[0], 0.55, corner(5)[1], 1, 0.07));
+	const parts = [
+		...onCorner(4, [
+			p(box(0.34, 0.18, 0.22, 0, 0.09, 0), [0.8, 0.82, 0.84]),
+			p(box(0.36, 0.02, 0.24, 0, 0.01, 0), STEEL),
+			...pitched(0.34, 0.22, 0.07, 0, 0.18, 0, YELLOW, [0.8, 0.82, 0.84], 0.03),
+			p(box(0.2, 0.13, 0.012, -0.04, 0.065, 0.107), DARK),
+			...[-0.115, -0.065, -0.015, 0.035].map((x, n) => p(box(0.05, 0.02, 0.014, x, 0.14, 0.108), n % 2 ? DARK : YELLOW)),
+			p(box(0.05, 0.05, 0.012, 0.115, 0.1, 0.107), WINDOW),
+			p(blob(0.02, 0, 0.275, 0), LAMP),
+			...at(parcels(), 0.22, 0.02),
+		]),
+		// The windsock on its striped pole.
+		...onCorner(1, [
+			p(post(0.009, 0.44, 0, 0.22, 0, 5), WHITE),
+			p(post(0.011, 0.06, 0, 0.12, 0, 5), RED),
+			p(post(0.011, 0.06, 0, 0.3, 0, 5), RED),
+			p(new THREE.CylinderGeometry(0.028, 0.04, 0.07, 6).rotateZ(-TURN).translate(0.045, 0.42, 0), ORANGE),
+			p(new THREE.CylinderGeometry(0.02, 0.028, 0.06, 6).rotateZ(-TURN).translate(0.11, 0.415, 0), WHITE),
+			p(new THREE.CylinderGeometry(0.012, 0.02, 0.06, 6).rotateZ(-TURN).translate(0.17, 0.405, 0), ORANGE),
+		]),
+		...onCorner(0, charger(true)),
+		...onCorner(2, charger()),
+		...onCorner(5, charger(), 0.7),
+	];
+	if (level >= 2) {
+		parts.push(
+			// A bank of parcel lockers, lights round the pad, and a lamp.
+			...onCorner(3, [
+				p(box(0.28, 0.17, 0.1, 0, 0.085, 0), STEEL),
+				p(box(0.31, 0.016, 0.15, 0, 0.178, 0.015), DARK),
+				...[0, 1, 2, 3, 4, 5, 6, 7].map((n) => p(box(0.055, 0.06, 0.008, -0.099 + (n % 4) * 0.066, 0.05 + Math.floor(n / 4) * 0.075, 0.052), [ORANGE, TEAL, YELLOW, WHITE, TEAL, WHITE, ORANGE, YELLOW][n] as Rgb)),
+				...at(parcels(), -0.2, 0.03, 1),
+			]),
+			...[0, 1, 2, 3, 4, 5].map((n) => p(box(0.03, 0.014, 0.03, 0.68 * Math.cos(n * 1.047), 0.007, 0.68 * Math.sin(n * 1.047)), LAMP)),
+			...lampPost(cornerAt(2, 0.78).x + 0.08, cornerAt(2, 0.78).z, 0.36),
+		);
+	}
+	if (level >= 3) {
+		parts.push(
+			// A control tower: a glazed cab under a wide roof, a radar and a mast.
+			...onCorner(5, [
+				p(taper(0.035, 0.06, 0.46, 0, 0.23, 0, 6), [0.8, 0.82, 0.84]),
+				p(box(0.012, 0.44, 0.03, 0.05, 0.22, 0), DARK),
+				p(post(0.1, 0.014, 0, 0.465, 0, 6), DARK),
+				p(taper(0.1, 0.075, 0.09, 0, 0.515, 0, 6), WINDOW),
+				p(post(0.115, 0.016, 0, 0.568, 0, 6), YELLOW),
+				p(post(0.006, 0.14, 0.04, 0.64, 0, 4), DARK),
+				p(box(0.1, 0.03, 0.012, -0.03, 0.6, 0), WHITE),
+				p(blob(0.018, 0.04, 0.72, 0), LAMP),
+			]),
+		);
+	}
 	return parts;
 };
 
 const hall = (level: number): Part[] => {
-	// A civic hall: steps, a colonnade under a pediment, a dome and a flag.
+	// A civic hall: steps up to a colonnade under a pediment, a copper roof and dome, a flag over it all.
+	const MARBLE: Rgb = [0.95, 0.94, 0.9];
+	const [floor, cz] = [0.075, -0.1];
 	const parts = [
-		p(box(0.96, 0.06, 0.74, 0, 0.03), STONE),
-		p(box(0.8, 0.04, 0.2, 0, 0.08, 0.3), STONE),
-		p(box(0.76, 0.4, 0.44, 0, 0.3, -0.06), WHITE),
-		...[-0.3, -0.15, 0, 0.15, 0.3].map((x) => p(post(0.028, 0.38, x, 0.29, 0.24, 8), WHITE)),
-		p(box(0.8, 0.05, 0.6, 0, 0.52), STONE),
-		p(gable(0.8, 0.16, 0.6, 0, 0.545), WHITE),
-		p(post(0.14, 0.1, 0, 0.7, -0.06, 12), WHITE),
-		p(ball(0.14, 0, 0.76, -0.06), TEAL),
-		p(post(0.008, 0.28, 0, 1.02, -0.06, 4), DARK),
-		p(box(0.14, 0.08, 0.01, 0.075, 1.11, -0.06), RED),
-		p(box(0.12, 0.22, 0.02, 0, 0.21, 0.166), DOOR),
-		...windows(0.76, 0.44, 0, 0.34, -0.06, 4, 0.08).filter((_, n) => n % 2 === 1),
-		...sideWindows(0.76, 0.44, 0, 0.34, -0.06, 2, 0.08),
-		...lampPost(-0.46, 0.34, 0.3),
-		...lampPost(0.46, 0.34, 0.3),
+		p(box(1.0, 0.025, 0.8, 0, 0.0125, 0), STONE),
+		p(box(0.94, 0.025, 0.72, 0, 0.0375, -0.015), STONE),
+		p(box(0.88, 0.025, 0.64, 0, 0.0625, -0.03), MARBLE),
+		p(box(0.72, 0.4, 0.4, 0, floor + 0.2, cz), MARBLE),
+		...[-0.3, -0.18, -0.06, 0.06, 0.18, 0.3].flatMap((x) => [p(post(0.022, 0.39, x, floor + 0.205, 0.23, 5), MARBLE), p(box(0.06, 0.016, 0.06, x, floor + 0.008, 0.23), STONE)]),
+		p(box(0.8, 0.05, 0.62, 0, floor + 0.425, -0.02), MARBLE),
+		p(box(0.82, 0.014, 0.64, 0, floor + 0.455, -0.02), STONE),
+		...pitched(0.62, 0.8, 0.15, 0, floor + 0.46, -0.02, COPPER, MARBLE, 0.012, TURN),
+		p(gable(0.56, 0.1, 0.012, 0, floor + 0.475, 0.292), SLATE),
+		p(wheel(0.035, 0.012, 0, floor + 0.51, 0.3, 8), BRASS),
+		// The dome on its drum, a lantern, and the flag.
+		p(post(0.13, 0.12, 0, 0.66, cz, 10), MARBLE),
+		p(post(0.14, 0.014, 0, 0.72, cz, 10), STONE),
+		p(dome(0.13, 0, 0.725, cz, 10), COPPER),
+		p(post(0.03, 0.05, 0, 0.87, cz, 6), MARBLE),
+		p(cone(0.04, 0.04, 0, 0.915, cz, 6), COPPER),
+		...flag(0, cz, 0.3, RED, 0.92),
+		...onFace(0, 0, cz, [
+			p(box(0.15, 0.24, 0.012, 0, floor + 0.12, 0.202), STONE),
+			p(box(0.058, 0.2, 0.012, -0.031, floor + 0.1, 0.207), DOOR),
+			p(box(0.058, 0.2, 0.012, 0.031, floor + 0.1, 0.207), DOOR),
+			strip(0, floor + 0.215, 0.205, 0.12, 0.022),
+			...[-0.24, -0.12, 0.12, 0.24].map((x) => strip(x, floor + 0.2, 0.2, 0.05, 0.2)),
+		]),
+		...onFace(1, 0, cz, [-0.1, 0.1].map((x) => strip(x, floor + 0.2, 0.36, 0.05, 0.2))),
+		...onFace(3, 0, cz, [-0.1, 0.1].map((x) => strip(x, floor + 0.2, 0.36, 0.05, 0.2))),
+		...onFace(2, 0, cz, [-0.16, 0.16].map((x) => strip(x, floor + 0.2, 0.2, 0.05, 0.2))),
+		...lampPost(-0.5, 0.44, 0.3),
+		...lampPost(0.5, 0.44, 0.3),
+		...planter(-0.4, 0.33, 0, 0.05),
+		...planter(0.4, 0.33, 2, 0.05),
 	];
-	if (level >= 2) parts.push(p(box(0.22, 0.3, 0.36, -0.52, 0.21, -0.1), WALL), p(box(0.22, 0.3, 0.36, 0.52, 0.21, -0.1), WALL), p(box(0.26, 0.03, 0.4, -0.52, 0.375, -0.1), SLATE), p(box(0.26, 0.03, 0.4, 0.52, 0.375, -0.1), SLATE), ...windows(0.22, 0.36, -0.52, 0.24, -0.1, 1, 0.08), ...windows(0.22, 0.36, 0.52, 0.24, -0.1, 1, 0.08));
-	if (level >= 3) parts.push(p(box(0.16, 0.7, 0.16, 0, 0.87, -0.26), WHITE), p(box(0.1, 0.1, 0.02, 0, 1.08, -0.176), YELLOW), p(cone(0.14, 0.2, 0, 1.32, -0.26, 4), TEAL));
+	if (level >= 2) {
+		// Wings with balustrades, banners between the columns, and a statue out front.
+		for (const side of [-1, 1]) {
+			parts.push(
+				p(box(0.2, 0.32, 0.34, side * 0.46, 0.21, cz - 0.02), WALL),
+				p(box(0.23, 0.02, 0.37, side * 0.46, 0.38, cz - 0.02), STONE),
+				p(box(0.23, 0.04, 0.02, side * 0.46, 0.41, cz + 0.155), MARBLE),
+				p(box(0.02, 0.04, 0.37, side * 0.565, 0.41, cz - 0.02), MARBLE),
+				...onFace(0, side * 0.46, cz - 0.02, [strip(0, 0.22, 0.17, 0.06, 0.18)]),
+				...onFace(side > 0 ? 1 : 3, side * 0.46, cz - 0.02, [-0.08, 0.08].map((x) => strip(x, 0.22, 0.1, 0.05, 0.18))),
+				p(box(0.05, 0.2, 0.008, side * 0.12, floor + 0.27, 0.23), side > 0 ? RED : TEAL),
+			);
+		}
+		parts.push(p(box(0.1, 0.07, 0.1, 0, 0.035, 0.6), STONE), p(post(0.02, 0.1, 0, 0.12, 0.6, 6), BRASS), p(blob(0.024, 0, 0.19, 0.6), BRASS), p(beam([0, 0.15, 0.6], [0.05, 0.2, 0.62], 0.01), BRASS));
+	}
+	if (level >= 3) {
+		// A clock tower behind: four faces, an open belfry, a copper spire.
+		const tz = cz - 0.26;
+		parts.push(
+			p(box(0.17, 1.12, 0.17, 0, 0.56, tz), MARBLE),
+			p(box(0.2, 0.016, 0.2, 0, 0.9, tz), STONE),
+			...[0, 1, 2, 3].flatMap((n) => onFace(n, 0, tz, [p(wheel(0.055, 0.012, 0, 1.01, 0.086, 6), TRIM), p(box(0.008, 0.04, 0.006, 0, 1.025, 0.094), DARK)])),
+			p(box(0.21, 0.02, 0.21, 0, 1.13, tz), STONE),
+			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.022, 0.12, 0.022, sx * 0.07, 1.2, tz + sz * 0.07), MARBLE))),
+			p(cone(0.035, 0.06, 0, 1.2, tz, 6), BRASS),
+			p(box(0.2, 0.02, 0.2, 0, 1.27, tz), STONE),
+			p(hip(0.2, 0.26, 0.2, 0, 1.28, tz), COPPER),
+			p(blob(0.02, 0, 1.55, tz), BRASS),
+		);
+	}
 	return parts;
 };
 
 const school = (level: number): Part[] => {
-	// A schoolhouse with a bell tower and a yard.
+	// A brick schoolhouse with a bell tower, a porch, and a yard to play in.
 	const tall = level >= 2 ? 0.52 : 0.3;
+	const [cx, cz, W, D] = [0.08, -0.14, 0.76, 0.36];
+	const [tx, tz] = [-0.4, -0.12];
 	const parts = [
-		p(box(0.8, tall, 0.36, 0.06, tall / 2, -0.12), WALL2),
-		p(gable(0.44, 0.16, 0.84, 0, 0, 0).rotateY(Math.PI / 2).translate(0.06, tall, -0.12), TILE),
-		...windows(0.8, 0.36, 0.06, 0.18, -0.12, 5, 0.08),
-		...(level >= 2 ? windows(0.8, 0.36, 0.06, 0.4, -0.12, 5, 0.08) : []),
-		p(box(0.16, tall + 0.3, 0.16, -0.44, (tall + 0.3) / 2, -0.12), WALL),
-		p(box(0.1, 0.1, 0.17, -0.44, tall + 0.18, -0.12), DARK),
-		p(ball(0.035, -0.44, tall + 0.18, -0.12), YELLOW),
-		p(cone(0.15, 0.2, -0.44, tall + 0.4, -0.12, 4).rotateY(0), TILE),
-		p(box(0.12, 0.2, 0.02, 0.06, 0.1, 0.066), DOOR),
-		p(box(0.5, 0.012, 0.3, 0.1, 0.01, 0.36), [0.3, 0.5, 0.36]),
-		...tree(-0.42, 0.42, 0.85),
-		p(post(0.008, 0.4, 0.5, 0.2, 0.4, 4), DARK),
-		p(box(0.12, 0.07, 0.01, 0.565, 0.36, 0.4), BLUE),
+		p(box(W + 0.03, 0.03, D + 0.03, cx, 0.015, cz), STONE),
+		p(box(W, tall, D, cx, tall / 2, cz), BRICK2),
+		...pitched(W, D, 0.16, cx, tall, cz, SLATE, BRICK2, 0.04),
+		...onFace(0, cx, cz, [
+			...[-0.29, -0.16, 0.16, 0.29].flatMap((x) => pane(x, 0.17, D / 2, 0.07, 0.13)),
+			...(level >= 2 ? [-0.29, -0.16, 0, 0.16, 0.29].flatMap((x) => pane(x, 0.4, D / 2, 0.07, 0.12)) : []),
+			// The porch.
+			p(box(0.18, 0.2, 0.08, 0, 0.1, D / 2 + 0.04), TRIM),
+			...pitched(0.08, 0.2, 0.06, 0, 0.2, D / 2 + 0.04, SLATE, TRIM, 0.015, TURN),
+			p(box(0.1, 0.16, 0.012, 0, 0.09, D / 2 + 0.08), TEAL),
+			...stairs(0, D / 2 + 0.08, 0.2, 2, 0.012, 0.03),
+		]),
+		...onFace(2, cx, cz, [-0.29, -0.1, 0.1, 0.29].flatMap((x) => pane(x, 0.17, D / 2, 0.07, 0.13))),
+		...onFace(1, cx, cz, pane(0, 0.17, W / 2, 0.08, 0.13)),
+		// The bell tower.
+		p(box(0.17, tall + 0.14, 0.17, tx, (tall + 0.14) / 2, tz), BRICK2),
+		p(box(0.2, 0.016, 0.2, tx, tall + 0.148, tz), STONE),
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.022, 0.1, 0.022, tx + sx * 0.07, tall + 0.2, tz + sz * 0.07), TRIM))),
+		p(cone(0.035, 0.05, tx, tall + 0.2, tz, 6), BRASS),
+		p(box(0.2, 0.016, 0.2, tx, tall + 0.258, tz), STONE),
+		p(hip(0.21, 0.18, 0.21, tx, tall + 0.266, tz), SLATE),
+		p(blob(0.014, tx, tall + 0.455, tz), BRASS),
+		...onFace(0, tx, tz, pane(0, 0.17, 0.085, 0.06, 0.1)),
+		// The yard: a court with a hoop, hopscotch, a swing, and the flag.
+		p(box(0.4, 0.008, 0.26, 0.2, 0.004, 0.38), [0.2, 0.44, 0.4]),
+		p(box(0.4, 0.004, 0.012, 0.2, 0.009, 0.38), TRIM),
+		p(box(0.012, 0.004, 0.26, 0.2, 0.009, 0.38), TRIM),
+		p(box(0.01, 0.18, 0.01, 0.42, 0.09, 0.38), DARK),
+		p(box(0.008, 0.06, 0.08, 0.412, 0.18, 0.38), TRIM),
+		p(box(0.03, 0.006, 0.03, 0.39, 0.165, 0.38), ORANGE),
+		...[0, 1, 2, 3].map((n) => p(box(0.04, 0.004, 0.04, -0.14, 0.003, 0.24 + n * 0.045), flowerTint(n))),
+		...[-1, 1].flatMap((side) => [p(beam([-0.42 + side * 0.11, 0, 0.5], [-0.42 + side * 0.11, 0.18, 0.44], 0.01), RED), p(beam([-0.42 + side * 0.11, 0, 0.38], [-0.42 + side * 0.11, 0.18, 0.44], 0.01), RED)]),
+		p(box(0.24, 0.012, 0.012, -0.42, 0.18, 0.44), RED),
+		...[-0.05, 0.05].flatMap((dx) => [p(box(0.004, 0.12, 0.004, -0.42 + dx - 0.02, 0.12, 0.44), DARK), p(box(0.004, 0.12, 0.004, -0.42 + dx + 0.02, 0.12, 0.44), DARK), p(box(0.05, 0.008, 0.03, -0.42 + dx, 0.06, 0.44), WOOD)]),
+		...tree(-0.62, 0.12, 0.7),
+		...flag(0.56, 0.36, 0.4, BLUE),
 	];
-	if (level >= 3) parts.push(p(box(0.34, 0.3, 0.3, 0.5, 0.15, -0.5), WALL), p(box(0.38, 0.03, 0.34, 0.5, 0.315, -0.5), SLATE), ...windows(0.34, 0.3, 0.5, 0.18, -0.5, 2, 0.08), ...lampPost(-0.2, 0.5, 0.3));
+	if (level >= 2) {
+		// A clock on the tower, a slide, and a sandpit.
+		parts.push(
+			...onFace(0, tx, tz, [p(wheel(0.045, 0.012, 0, tall + 0.06, 0.087, 8), TRIM), p(box(0.006, 0.03, 0.006, 0, tall + 0.07, 0.095), DARK), p(box(0.022, 0.006, 0.006, 0.01, tall + 0.06, 0.095), DARK)]),
+			p(beam([-0.1, 0.12, 0.62], [0.1, 0.01, 0.62], 0.008, 0.045), YELLOW),
+			p(box(0.012, 0.12, 0.012, -0.1, 0.06, 0.6), BLUE),
+			p(box(0.012, 0.12, 0.012, -0.1, 0.06, 0.64), BLUE),
+			p(beam([-0.1, 0.12, 0.62], [-0.16, 0, 0.62], 0.008, 0.04), BLUE),
+			p(box(0.12, 0.014, 0.1, -0.16, 0.007, 0.74), WOOD),
+			p(box(0.1, 0.006, 0.08, -0.16, 0.014, 0.74), HAY),
+		);
+	}
+	if (level >= 3) {
+		// A library wing with skylights, and the school bus.
+		parts.push(
+			p(box(0.3, 0.26, 0.26, 0.4, 0.13, -0.45), WALL),
+			p(box(0.33, 0.02, 0.29, 0.4, 0.27, -0.45), STONE),
+			...[-0.07, 0.07].map((dx) => p(new THREE.BoxGeometry(0.08, 0.02, 0.14).rotateZ(0.3).translate(0.4 + dx, 0.29, -0.45), GLASS)),
+			...onFace(2, 0.4, -0.45, [-0.08, 0.08].flatMap((x) => pane(x, 0.15, 0.13, 0.07, 0.11))),
+			...onFace(1, 0.4, -0.45, pane(0, 0.15, 0.15, 0.1, 0.11)),
+			...at(
+				[
+					p(box(0.22, 0.07, 0.085, 0, 0.07, 0), YELLOW),
+					p(box(0.05, 0.04, 0.085, 0.135, 0.055, 0), YELLOW),
+					p(box(0.2, 0.03, 0.088, 0, 0.082, 0), WINDOW),
+					p(box(0.008, 0.035, 0.07, 0.112, 0.085, 0), WINDOW),
+					p(box(0.27, 0.008, 0.088, 0.025, 0.05, 0), DARK),
+					...[-0.07, 0.11].flatMap((x) => [-1, 1].map((side) => p(wheel(0.02, 0.014, x, 0.02, side * 0.04, 6), DARK))),
+				],
+				0.3,
+				0.64,
+				0.12,
+			),
+		);
+	}
 	return parts;
 };
 
 const clinic = (level: number): Part[] => {
-	// A clinic: flat-roofed and white, a red cross on it, an ambulance at the door.
-	const cross = (x: number, y: number, z: number, flat = false): Part[] =>
-		flat
-			? [p(box(0.2, 0.012, 0.06, x, y, z), RED), p(box(0.06, 0.012, 0.2, x, y, z), RED)]
-			: [p(box(0.16, 0.05, 0.012, x, y, z), RED), p(box(0.05, 0.16, 0.012, x, y, z), RED)];
+	// A clinic: white and flat-roofed, a red cross on it, a canopy and a ramp at the door, an ambulance waiting.
+	const cross = (x: number, y: number, z: number, s = 1): Part[] => [p(box(0.14 * s, 0.045 * s, 0.012, x, y, z), RED), p(box(0.045 * s, 0.14 * s, 0.012, x, y, z), RED)];
 	const tall = level >= 2 ? 0.6 : 0.36;
+	const [cx, cz, W, D] = [-0.1, -0.12, 0.62, 0.44];
 	const parts = [
-		p(box(0.66, tall, 0.46, -0.08, tall / 2, -0.1), WHITE),
-		p(box(0.7, 0.04, 0.5, -0.08, tall + 0.02, -0.1), STONE),
-		...cross(-0.08, tall - 0.12, 0.137),
-		...cross(-0.08, tall + 0.046, -0.1, true),
-		p(box(0.14, 0.2, 0.02, -0.08, 0.1, 0.136), GLASS),
-		p(box(0.26, 0.025, 0.14, -0.08, 0.24, 0.2), TEAL),
-		...windows(0.66, 0.46, -0.08, 0.2, -0.1, 4, 0.08).filter((_, n) => n !== 2 && n !== 4),
-		...(level >= 2 ? windows(0.66, 0.46, -0.08, 0.44, -0.1, 4, 0.08).filter((_, n) => n !== 2 && n !== 4) : []),
-		...sideWindows(0.66, 0.46, -0.08, 0.2, -0.1, 2, 0.08),
-		// The ambulance.
-		p(box(0.22, 0.1, 0.11, 0.42, 0.08, 0.34), WHITE),
-		p(box(0.08, 0.07, 0.112, 0.52, 0.065, 0.34), WINDOW),
-		p(box(0.22, 0.02, 0.112, 0.42, 0.08, 0.34), RED),
-		p(ball(0.02, 0.4, 0.145, 0.34), LAMP),
-		bush(-0.5, 0.36),
-		...lampPost(0.2, 0.4, 0.3),
+		p(box(W, tall, D, cx, tall / 2, cz), WHITE),
+		p(box(W + 0.012, 0.07, D + 0.012, cx, 0.035, cz), TEAL),
+		p(box(W + 0.04, 0.04, D + 0.04, cx, tall + 0.02, cz), STONE),
+		p(box(W - 0.04, 0.02, D - 0.04, cx, tall + 0.034, cz), [0.8, 0.82, 0.82]),
+		// On the roof, a cross for anyone flying in, and the plant.
+		p(box(0.22, 0.012, 0.22, cx - 0.14, tall + 0.05, cz), WHITE),
+		p(box(0.18, 0.012, 0.055, cx - 0.14, tall + 0.058, cz), RED),
+		p(box(0.055, 0.012, 0.18, cx - 0.14, tall + 0.058, cz), RED),
+		p(box(0.1, 0.06, 0.08, cx + 0.16, tall + 0.074, cz - 0.08), STEEL),
+		p(post(0.03, 0.01, cx + 0.16, tall + 0.108, cz - 0.08, 6), DARK),
+		...onFace(0, cx, cz, [
+			...cross(-0.18, tall - 0.11, D / 2 + 0.004),
+			// Glass doors under a canopy.
+			strip(0.08, 0.1, D / 2, 0.15, 0.19),
+			p(box(0.012, 0.19, 0.014, 0.08, 0.1, D / 2 + 0.006), TRIM),
+			p(box(0.26, 0.02, 0.16, 0.08, 0.225, D / 2 + 0.08), TEAL),
+			...[-0.115, 0.115].map((dx) => p(box(0.012, 0.22, 0.012, 0.08 + dx, 0.11, D / 2 + 0.15), TRIM)),
+			p(new THREE.BoxGeometry(0.16, 0.01, 0.16).rotateX(0.12).translate(0.08, 0.01, D / 2 + 0.08), STONE),
+			...pane(-0.18, 0.17, D / 2, 0.11, 0.09),
+			...pane(0.25, 0.17, D / 2, 0.07, 0.09),
+			...(level >= 2 ? [-0.18, 0.02, 0.2].flatMap((x) => pane(x, 0.43, D / 2, 0.1, 0.1)) : []),
+		]),
+		...onFace(2, cx, cz, [...[-0.2, 0, 0.2].flatMap((x) => pane(x, 0.17, D / 2, 0.09, 0.09)), ...(level >= 2 ? [-0.2, 0, 0.2].flatMap((x) => pane(x, 0.43, D / 2, 0.09, 0.1)) : [])]),
+		...onFace(3, cx, cz, [...[-0.1, 0.1].flatMap((x) => pane(x, 0.17, W / 2, 0.09, 0.09)), ...(level >= 2 ? [-0.1, 0.1].flatMap((x) => pane(x, 0.43, W / 2, 0.09, 0.1)) : [])]),
+		// The ambulance in its bay.
+		...at(
+			[
+				p(box(0.15, 0.085, 0.1, -0.03, 0.08, 0), WHITE),
+				p(box(0.07, 0.06, 0.1, 0.08, 0.0675, 0), WHITE),
+				p(box(0.012, 0.035, 0.085, 0.112, 0.08, 0), WINDOW),
+				p(box(0.04, 0.03, 0.102, 0.07, 0.083, 0), WINDOW),
+				p(box(0.15, 0.016, 0.102, -0.03, 0.07, 0), RED),
+				p(box(0.04, 0.012, 0.104, -0.04, 0.1, 0), RED),
+				p(box(0.012, 0.04, 0.104, -0.04, 0.1, 0), RED),
+				p(box(0.03, 0.014, 0.05, 0.03, 0.13, 0), LAMP),
+				...[-0.07, 0.07].flatMap((x) => [-1, 1].map((side) => p(wheel(0.02, 0.014, x, 0.02, side * 0.046, 6), DARK))),
+			],
+			0.42,
+			0.4,
+			-0.25,
+		),
+		p(box(0.3, 0.004, 0.012, 0.42, 0.003, 0.5), TRIM),
+		...at(bench(TEAL), -0.36, 0.17),
+		...planter(-0.52, 0.16, 2),
+		bush(-0.56, 0.36),
+		...lampPost(0.2, 0.52, 0.3),
+		// A sign by the path.
+		p(box(0.012, 0.16, 0.012, -0.2, 0.08, 0.5), STEEL),
+		p(box(0.1, 0.08, 0.012, -0.2, 0.19, 0.5), WHITE),
+		...cross(-0.2, 0.19, 0.507, 0.45),
 	];
-	if (level >= 3) parts.push(p(box(0.3, 0.34, 0.4, 0.44, 0.17, -0.14), WALL), p(post(0.16, 0.03, 0.44, 0.355, -0.14, 12), DARK), p(box(0.14, 0.012, 0.03, 0.44, 0.375, -0.14), WHITE), p(box(0.03, 0.012, 0.14, 0.38, 0.375, -0.14), WHITE), p(box(0.03, 0.012, 0.14, 0.5, 0.375, -0.14), WHITE));
+	if (level >= 2) parts.push(...onFace(0, cx, cz, awning(-0.18, 0.28, D / 2, 0.16, 0.07, 0.035, [[0.2, 0.55, 0.35], TRIM])), p(post(0.04, 0.1, cx + 0.2, tall + 0.09, cz + 0.1, 8), WHITE), ...tree(-0.6, -0.3, 0.7));
+	if (level >= 3) {
+		// A ward wing with a helipad on its roof, and an oxygen tank.
+		const [wx, wz] = [0.4, -0.16];
+		parts.push(
+			p(box(0.32, 0.36, 0.4, wx, 0.18, wz), WALL),
+			p(box(0.35, 0.02, 0.43, wx, 0.37, wz), STONE),
+			p(post(0.155, 0.012, wx, 0.386, wz, 12), YELLOW),
+			p(post(0.14, 0.016, wx, 0.388, wz, 12), DARK),
+			p(box(0.1, 0.006, 0.022, wx, 0.399, wz), WHITE),
+			p(box(0.022, 0.006, 0.12, wx - 0.045, 0.399, wz), WHITE),
+			p(box(0.022, 0.006, 0.12, wx + 0.045, 0.399, wz), WHITE),
+			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.02, 0.014, 0.02, wx + sx * 0.15, 0.387, wz + sz * 0.19), LAMP))),
+			...onFace(0, wx, wz, [...pane(-0.07, 0.19, 0.2, 0.08, 0.1), ...pane(0.07, 0.19, 0.2, 0.08, 0.1)]),
+			...onFace(1, wx, wz, [-0.1, 0.1].flatMap((x) => pane(x, 0.19, 0.16, 0.09, 0.1))),
+			p(post(0.04, 0.22, cx - 0.2, 0.13, cz - 0.28, 8), WHITE),
+			p(dome(0.04, cx - 0.2, 0.24, cz - 0.28, 8), WHITE),
+			p(box(0.1, 0.02, 0.1, cx - 0.2, 0.01, cz - 0.28), STONE),
+		);
+	}
 	return parts;
 };
 
 const solar = (level: number): Part[] => {
-	// Rows of panels tilted at the sun; more rows, then a battery house, as it grows.
+	// Rows of panels tilted at the sun on braced frames; more rows, then batteries and a transformer, as it grows.
 	const PANEL: Rgb = [0.08, 0.14, 0.34];
+	const tilt = (g: THREE.BufferGeometry, z: number) => g.rotateX(-0.5).translate(0, 0.2, z);
 	const row = (z: number, w: number): Part[] => [
-		p(new THREE.BoxGeometry(w, 0.025, 0.26).rotateX(-0.5).translate(0, 0.2, z), PANEL),
-		p(new THREE.BoxGeometry(w + 0.03, 0.012, 0.29).rotateX(-0.5).translate(0, 0.19, z), STEEL),
-		p(post(0.012, 0.2, -w / 2 + 0.06, 0.1, z, 4), DARK),
-		p(post(0.012, 0.2, w / 2 - 0.06, 0.1, z, 4), DARK),
+		p(tilt(new THREE.BoxGeometry(w, 0.02, 0.26), z), PANEL),
+		p(tilt(new THREE.BoxGeometry(w + 0.03, 0.01, 0.29).translate(0, -0.012, 0), z), STEEL),
+		p(tilt(new THREE.BoxGeometry(w, 0.004, 0.008).translate(0, 0.011, 0), z), [0.5, 0.6, 0.78]),
+		...Array.from({ length: Math.round(w / 0.18) - 1 }, (_, n) => p(tilt(new THREE.BoxGeometry(0.008, 0.004, 0.26).translate(-w / 2 + (w * (n + 1)) / Math.round(w / 0.18), 0.011, 0), z), [0.5, 0.6, 0.78])),
+		...[-1, 1].flatMap((side) => {
+			const x = side * (w / 2 - 0.07);
+			return [p(box(0.012, 0.24, 0.012, x, 0.12, z + 0.09), DARK), p(box(0.012, 0.14, 0.012, x, 0.07, z - 0.09), DARK), p(beam([x, 0.02, z + 0.09], [x, 0.13, z - 0.09], 0.008), DARK)];
+		}),
+		p(box(0.04, 0.05, 0.03, w / 2 - 0.07, 0.07, z + 0.11), TRIM),
 	];
 	const rows = level === 1 ? [[-0.2, 0.9], [0.2, 0.9]] : [[-0.45, 0.7], [-0.15, 1.05], [0.15, 1.05], [0.45, 0.7]];
 	const parts = rows.flatMap(([z, w]) => row(z as number, w as number));
-	if (level >= 3) parts.push(p(box(0.2, 0.2, 0.16, corner(1)[0], 0.1, corner(1)[1]), WHITE), p(box(0.24, 0.03, 0.2, corner(1)[0], 0.215, corner(1)[1]), TEAL), ...lampPost(corner(4)[0], corner(4)[1], 0.34));
+	// An inverter cabinet and its meter.
+	parts.push(...onCorner(1, [p(box(0.12, 0.13, 0.07, 0, 0.075, 0), [0.8, 0.82, 0.84]), p(box(0.14, 0.012, 0.09, 0, 0.146, 0), STEEL), p(box(0.04, 0.03, 0.006, -0.025, 0.1, 0.037), YELLOW), p(box(0.14, 0.02, 0.09, 0, 0.01, 0), STONE)], level === 1 ? 0.62 : 0.8));
+	if (level >= 2) parts.push(...onCorner(4, [p(post(0.008, 0.36, 0, 0.18, 0, 4), STEEL), p(box(0.12, 0.006, 0.006, 0, 0.34, 0), STEEL), ...[-0.05, 0.05].map((x) => p(blob(0.014, x, 0.34, 0), TRIM)), p(new THREE.ConeGeometry(0.02, 0.06, 4).rotateZ(TURN).translate(0.03, 0.385, 0), RED)], 0.82));
+	if (level >= 3) {
+		parts.push(
+			// Battery containers, a transformer, and a lamp.
+			...at([p(box(0.2, 0.12, 0.1, 0, 0.07, 0), WHITE), p(box(0.2, 0.025, 0.102, 0, 0.1, 0), TEAL), p(box(0.03, 0.06, 0.006, -0.05, 0.06, 0.052), DARK), p(box(0.03, 0.06, 0.006, 0.05, 0.06, 0.052), DARK), p(box(0.21, 0.012, 0.11, 0, 0.006, 0), STONE)], 0.68, 0.02, TURN),
+			...at([p(box(0.1, 0.09, 0.08, 0, 0.055, 0), STEEL), p(box(0.12, 0.012, 0.1, 0, 0.006, 0), STONE), ...[-0.03, 0, 0.03].flatMap((x) => [p(post(0.008, 0.05, x, 0.125, 0, 5), BRICK), p(blob(0.01, x, 0.155, 0), TRIM)]), ...[-0.05, 0.05].map((x) => p(box(0.012, 0.07, 0.06, x * 1.2, 0.055, 0), DARK))], -0.7, 0, TURN),
+			...lampPost(-0.66, -0.26, 0.34),
+			p(box(0.06, 0.06, 0.006, -0.7, 0.07, 0.14), YELLOW),
+			p(box(0.012, 0.07, 0.012, -0.7, 0.035, 0.14), STEEL),
+		);
+	}
 	return parts;
 };
 
 const factory = (level: number): Part[] => {
-	// A works with a saw-tooth roof and a chimney, and a pontoon taking shape on the slip beside it.
+	// A works under a saw-tooth roof, its chimney banded, a loading dock in front, and a pontoon taking shape on the slip.
 	const bays = level + 1;
 	const w = 0.26;
+	const [z0, D, H] = [-0.12, 0.56, 0.28];
 	const parts: Part[] = [];
 	for (let n = 0; n < bays; n++) {
 		const x = -0.45 + n * w + w / 2;
-		parts.push(p(box(w, 0.28, 0.56, x, 0.14, -0.12), WALL2));
+		parts.push(p(box(w, H, D, x, H / 2, z0), WALL2));
 		const tooth = new THREE.Shape();
 		tooth.moveTo(-w / 2, 0);
 		tooth.lineTo(w / 2, 0);
 		tooth.lineTo(-w / 2, 0.14);
 		tooth.closePath();
-		parts.push(p(new THREE.ExtrudeGeometry(tooth, { depth: 0.56, bevelEnabled: false }).translate(x, 0.28, -0.4), SLATE));
-		parts.push(p(box(0.02, 0.1, 0.5, x - w / 2 + 0.004, 0.34, -0.12), WINDOW));
+		parts.push(p(new THREE.ExtrudeGeometry(tooth, { depth: D, bevelEnabled: false }).translate(x, H, z0 - D / 2), SLATE));
+		parts.push(p(box(0.014, 0.09, D - 0.08, x - w / 2 + 0.004, H + 0.065, z0), WINDOW));
+		parts.push(p(box(0.03, 0.02, D + 0.02, x - w / 2 + 0.008, H + 0.145, z0), DARK));
+		// Each bay's front: a roller door or a row of high windows.
+		parts.push(...(n % 2 ? [p(box(0.15, 0.16, 0.012, x, 0.08, z0 + D / 2 + 0.004), STEEL), ...[0.04, 0.08, 0.12].map((y) => p(box(0.15, 0.006, 0.014, x, y, z0 + D / 2 + 0.005), DARK)), p(box(0.19, 0.02, 0.012, x, 0.17, z0 + D / 2 + 0.006), YELLOW)] : [strip(x, 0.18, z0 + D / 2, 0.18, 0.06), ...doorway(x - 0.05, z0 + D / 2, 0.07, 0.13, DARK)]));
+		parts.push(strip(x, 0.18, z0 - D / 2 - 0.008, 0.18, 0.06));
 	}
+	const right = -0.45 + bays * w;
 	parts.push(
-		p(taper(0.045, 0.06, 0.7, -0.5, 0.35, 0.3, 8), BRICK),
-		p(post(0.05, 0.05, -0.5, 0.72, 0.3, 8), DARK),
-		p(box(0.16, 0.2, 0.02, -0.2, 0.1, 0.166), DARK),
-		// The slip, with a hull on it.
-		p(box(0.5, 0.03, 0.26, 0.38, 0.015, 0.42), STONE),
-		p(post(0.2, 0.08, 0.38, 0.07, 0.42, 6), STEEL),
+		p(box(bays * w + 0.02, 0.07, D + 0.02, -0.45 + (bays * w) / 2, 0.035, z0), BRICK),
+		p(box(0.012, H, 0.3, right + 0.002, H / 2, z0), WALL2),
+		p(box(0.014, 0.07, 0.4, right + 0.006, 0.19, z0), WINDOW),
+		// A roof vent and a duct.
+		p(post(0.03, 0.05, -0.32, H + 0.1, z0 - 0.1, 6), STEEL),
+		p(cone(0.045, 0.03, -0.32, H + 0.14, z0 - 0.1, 6), STEEL),
+		// The chimney.
+		p(box(0.14, 0.08, 0.14, -0.56, 0.04, 0.3), BRICK),
+		p(taper(0.04, 0.058, 0.68, -0.56, 0.42, 0.3, 8), BRICK),
+		p(post(0.045, 0.05, -0.56, 0.6, 0.3, 8), TRIM),
+		p(post(0.05, 0.03, -0.56, 0.765, 0.3, 8), DARK),
+		p(beam([-0.56, 0.2, 0.3], [-0.45, 0.2, 0.18], 0.03), STEEL),
+		// The slip: a hull on its cradle, staging round it, and a welder's spark.
+		p(box(0.5, 0.03, 0.26, 0.36, 0.015, 0.42), STONE),
+		...[-0.1, 0.1].map((dx) => p(box(0.03, 0.03, 0.24, 0.36 + dx, 0.045, 0.42), TRUNK)),
+		p(new THREE.CylinderGeometry(0.19, 0.19, 0.09, 6).scale(1, 1, 0.6).translate(0.36, 0.105, 0.42), STEEL),
+		p(new THREE.CylinderGeometry(0.17, 0.17, 0.012, 6).scale(1, 1, 0.6).translate(0.36, 0.152, 0.42), STONE),
+		...[-1, 1].flatMap((side) => [p(box(0.01, 0.24, 0.01, 0.36 + side * 0.23, 0.12, 0.54), YELLOW), p(box(0.01, 0.24, 0.01, 0.36 + side * 0.23, 0.12, 0.3), YELLOW)]),
+		p(box(0.47, 0.01, 0.01, 0.36, 0.235, 0.3), YELLOW),
+		p(box(0.01, 0.01, 0.25, 0.36, 0.235, 0.42), YELLOW),
+		p(box(0.004, 0.06, 0.004, 0.36, 0.2, 0.42), DARK),
+		p(box(0.016, 0.016, 0.016, 0.44, 0.165, 0.46), LAMP),
 		...lampPost(0.7, 0.2, 0.36),
+		...chest(-0.3, 0, 0.26, 1.1, undefined, 0.3),
 	);
-	if (level >= 2) parts.push(crate(-0.3, 0.065, 0.46, ORANGE, 0.2), crate(-0.3, 0.195, 0.46, BLUE, 0.2));
-	if (level >= 3) parts.push(p(taper(0.045, 0.06, 0.85, -0.66, 0.42, 0.1, 8), BRICK), p(post(0.09, 0.26, 0.05, 0.13, 0.5, 10), WHITE));
+	if (level >= 2) parts.push(...crate(-0.3, 0.065, 0.5, ORANGE, 0.2), ...crate(-0.3, 0.195, 0.5, BLUE, 0.2, 0.1), ...at(forklift(YELLOW), -0.04, 0.3, -0.6), ...barrel(0.02, 0.56, BLUE), ...barrel(0.09, 0.6, RED));
+	if (level >= 3) {
+		parts.push(
+			// A second chimney, and a tank piped in to the works.
+			p(taper(0.04, 0.058, 0.85, -0.68, 0.425, 0.08, 8), BRICK),
+			p(post(0.045, 0.05, -0.68, 0.72, 0.08, 8), TRIM),
+			p(post(0.05, 0.03, -0.68, 0.865, 0.08, 8), DARK),
+			p(post(0.08, 0.26, 0.06, 0.13, 0.62, 10), WHITE),
+			p(dome(0.08, 0.06, 0.26, 0.62, 10), WHITE),
+			p(post(0.083, 0.02, 0.06, 0.12, 0.62, 10), TEAL),
+			p(beam([0.06, 0.2, 0.56], [0.06, 0.2, z0 + D / 2], 0.02), STEEL),
+			p(box(0.008, 0.26, 0.03, 0.145, 0.13, 0.62), DARK),
+		);
+	}
 	return parts;
 };
 
 const street = (): Part[] => {
-	// The hub of a causeway: a small paved float with a lamp. The roads to its neighbours are laid as links.
-	const PAVING: Rgb = [0.3, 0.31, 0.33];
+	// The hub of a causeway: a small paved float with a lamp, a signpost, a bench and bollards. The roads are laid as links.
+	const corners = [1, 3, 5].map((n) => cornerAt(n, 0.33));
 	return [
-		p(new THREE.CylinderGeometry(0.4, 0.4, 0.03, 6).rotateY(Math.PI / 6).translate(0, 0.016, 0), PAVING),
-		p(new THREE.CylinderGeometry(0.12, 0.12, 0.034, 10).translate(0, 0.018, 0), STONE),
-		...lampPost(0.24, 0.14, 0.38),
+		p(new THREE.CylinderGeometry(0.4, 0.4, 0.03, 6).translate(0, 0.016, 0), PAVING),
+		p(new THREE.CylinderGeometry(0.13, 0.13, 0.034, 8).translate(0, 0.019, 0), STONE),
+		p(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 8).translate(0, 0.03, 0), TRIM),
+		// A lamp with two arms.
+		p(post(0.011, 0.4, 0, 0.2, 0, 5), DARK),
+		p(box(0.2, 0.012, 0.012, 0, 0.4, 0), DARK),
+		...[-0.09, 0.09].flatMap((x) => [p(blob(0.028, x, 0.375, 0), LAMP), p(cone(0.04, 0.025, x, 0.412, 0, 6), DARK)]),
+		// The signpost.
+		p(post(0.008, 0.24, 0.2, 0.12, -0.14, 4), TRIM),
+		p(new THREE.BoxGeometry(0.11, 0.03, 0.008).translate(0.05, 0, 0).rotateY(0.5).translate(0.2, 0.22, -0.14), TEAL),
+		p(new THREE.BoxGeometry(0.1, 0.03, 0.008).translate(0.05, 0, 0).rotateY(2.8).translate(0.2, 0.18, -0.14), YELLOW),
+		...at(bench(), -0.18, 0.14, 2.2),
+		...corners.flatMap((c) => [p(post(0.016, 0.06, c.x, 0.06, c.z, 6), YELLOW), p(post(0.017, 0.012, c.x, 0.07, c.z, 6), DARK)]),
+		...planter(0.14, 0.22, 3, 0.03),
 	];
 };
 
 const dock = (): Part[] => {
-	// A timber pier on piles, lower than the decks: bollards, a ladder, crates, and a dinghy tied alongside.
-	const [low, PLANK]: [number, Rgb] = [-0.14, [0.6, 0.44, 0.27]];
+	// A timber pier on braced piles, lower than the decks: bollards, a ladder, barrels and crates, a hut, a dinghy tied alongside.
+	const low = -0.14;
 	return [
-		p(new THREE.CylinderGeometry(0.92, 0.92, 0.06, 6).rotateY(Math.PI / 6).translate(0, low, 0), PLANK),
-		...[-0.5, -0.17, 0.17, 0.5].map((z) => p(box(1.5, 0.008, 0.02, 0, low + 0.034, z), TRUNK)),
-		...CORNER.map(([x, z]) => p(post(0.05, 0.9, x * 1.1, low - 0.4, z * 1.1, 6), TRUNK)),
-		...[0, 2, 4].map((n) => p(post(0.04, 0.12, corner(n)[0] * 1.05, low + 0.09, corner(n)[1] * 1.05, 6), DARK)),
-		p(box(0.03, 0.5, 0.16, 0.86, low - 0.2, 0), STEEL),
-		crate(-0.3, low + 0.095, 0.3, ORANGE, 0.22),
-		crate(-0.3, low + 0.225, 0.3, TEAL, 0.18),
-		p(post(0.07, 0.1, 0.25, low + 0.08, -0.35, 8), WOOD),
-		...lampPost(-0.5, -0.3, 0.44).map((g) => g.translate(0, low, 0)),
-		// The dinghy.
-		p(new THREE.BoxGeometry(0.5, 0.1, 0.2).rotateY(0.3).translate(0.2, -0.3, 1.02), WHITE),
-		p(new THREE.BoxGeometry(0.4, 0.04, 0.14).rotateY(0.3).translate(0.2, -0.25, 1.02), BLUE),
+		p(new THREE.CylinderGeometry(0.92, 0.92, 0.06, 6).translate(0, low, 0), PLANK),
+		...[-0.6, -0.36, -0.12, 0.12, 0.36, 0.6].map((z) => p(box(1.56 - Math.abs(z) * 1.16, 0.006, 0.014, 0, low + 0.032, z), TRUNK)),
+		p(new THREE.CylinderGeometry(0.94, 0.94, 0.03, 6).translate(0, low - 0.035, 0), TRUNK),
+		...[0, 1, 2, 3, 4, 5].flatMap((n) => {
+			const c = cornerAt(n, 0.84);
+			return [p(post(0.045, 0.95, c.x, low - 0.36, c.z, 6), TRUNK), p(post(0.05, 0.02, c.x, low + 0.12, c.z, 6), DARK)];
+		}),
+		...[0, 2, 4].map((n) => p(beam([cornerAt(n, 0.84).x, low - 0.08, cornerAt(n, 0.84).z], [cornerAt(n + 1, 0.84).x, low - 0.5, cornerAt(n + 1, 0.84).z], 0.025), TRUNK)),
+		...[0.5, 2.5, 4.5].flatMap((n) => {
+			const c = cornerAt(n, 0.72);
+			return [p(post(0.03, 0.08, c.x, low + 0.07, c.z, 6), DARK), p(post(0.042, 0.016, c.x, low + 0.115, c.z, 6), DARK)];
+		}),
+		// The ladder down to the water.
+		...[-0.05, 0.05].map((z) => p(box(0.012, 0.56, 0.012, 0.81, low - 0.22, z), STEEL)),
+		...[0, 1, 2, 3, 4].map((n) => p(box(0.01, 0.01, 0.1, 0.81, low - 0.04 - n * 0.1, 0), STEEL)),
+		// A harbour hut, with a lifebuoy by the door.
+		...at([...shed(TEAL, WOOD, 0.26, 0.2, 0.17, TRIM), p(ring(0.03, 0.01, 0.115, 0.1, 0.108, 8), RED)], -0.34, -0.36, 0.5, low + 0.03),
+		...crate(-0.34, low + 0.095, 0.34, ORANGE, 0.22, 0.2),
+		...chest(-0.3, low + 0.16, 0.34, 1, BUOY, 0.5),
+		...barrel(0.28, -0.4, WOOD, low + 0.03),
+		...barrel(0.37, -0.44, RED, low + 0.03),
+		p(new THREE.TorusGeometry(0.04, 0.014, 4, 8).rotateX(TURN).translate(0.1, low + 0.045, 0.42), ROPE),
+		...at(lampPost(0, 0, 0.44), -0.58, 0.06, 0, low + 0.03),
+		...at(bench(), 0.02, -0.58, 0, low + 0.03),
+		// The dinghy, made fast.
+		...at(rowboat(WHITE).map((g) => g.scale(1.7, 1.7, 1.7)), 0.2, 1.0, 0.3, -0.37),
+		p(beam([cornerAt(0.5, 0.72).x, low + 0.1, cornerAt(0.5, 0.72).z], [0.26, -0.29, 0.98], 0.006), ROPE),
+		...[-0.3, 0.3].map((z) => p(new THREE.TorusGeometry(0.04, 0.016, 4, 8).rotateY(TURN).translate(-0.81, low - 0.06, z), DARK)),
 	];
 };
 
-/** One drone: a body, four rotors, a light. */
+const DEEP: Rgb = [0.06, 0.34, 0.6];
+const SNOW: Rgb = [0.94, 0.96, 0.99];
+const repeatable = (n: number) => {
+	const v = Math.sin(n * 91.7 + 13.1) * 43758.5453;
+	return v - Math.floor(v);
+};
+/** A fish seen side-on against a wall facing +z. */
+const swimmer = (x: number, y: number, z: number, tint: Rgb, s = 1, way = 1): Part[] => [
+	p(box(0.046 * s, 0.024 * s, 0.006, x, y, z), tint),
+	p(new THREE.BoxGeometry(0.02 * s, 0.02 * s, 0.006).rotateZ(Math.PI / 4).translate(x - way * 0.03 * s, y, z), tint),
+];
+/** A tank window in a wall facing +z: deep water behind mullions, sand, weed, and fish going by. */
+const tank = (x: number, y: number, z: number, w: number, h: number, seed: number): Part[] => {
+	const bays = Math.max(1, Math.round(w / 0.26));
+	const shoal = Math.max(1, Math.round(w / 0.14));
+	return [
+		p(box(w, h, 0.014, x, y, z + 0.004), DEEP),
+		p(box(w, 0.02, 0.016, x, y - h / 2 + 0.01, z + 0.005), HAY),
+		p(box(w + 0.02, 0.016, 0.03, x, y + h / 2 + 0.008, z + 0.008), TRIM),
+		...Array.from({ length: bays + 1 }, (_, n) => p(box(0.012, h, 0.02, x - w / 2 + (w * n) / bays, y, z + 0.008), TRIM)),
+		...Array.from({ length: shoal }, (_, n) =>
+			swimmer(x - w / 2 + (w * (n + 0.5)) / shoal, y + (repeatable(seed + n) - 0.4) * h * 0.55, z + 0.013, [ORANGE, YELLOW, PINK, TRIM][(n + seed) % 4] as Rgb, 0.75 + 0.5 * repeatable(seed + n + 0.5), n % 2 ? 1 : -1),
+		).flat(),
+		p(box(0.012, h * 0.4, 0.006, x - w / 2 + w * (0.2 + 0.5 * repeatable(seed)), y - h / 2 + 0.02 + h * 0.2, z + 0.012), LEAF2),
+	];
+};
+
+const aquarium = (level: number): Part[] => {
+	// An aquarium hall: tank windows all round with fish going by, a way in under a wave of a canopy, a touch pool outside.
+	const [cx, cz, W, D, H] = [0.04, -0.14, 0.64, 0.42, 0.3];
+	const [px, pz] = [0.4, 0.42];
+	const parts = [
+		p(box(W + 0.08, 0.03, D + 0.08, cx, 0.015, cz), STONE),
+		p(box(W, H, D, cx, 0.03 + H / 2, cz), WHITE),
+		p(box(W + 0.05, 0.03, D + 0.05, cx, H + 0.045, cz), TEAL),
+		p(box(W - 0.06, 0.02, D - 0.06, cx, H + 0.065, cz), [0.82, 0.86, 0.86]),
+		p(box(W - 0.3, 0.03, 0.12, cx, H + 0.08, cz), GLASS),
+		...[-0.16, 0.16].map((x) => p(box(0.02, 0.012, 0.02, cx + x, H + 0.07, cz + D / 2 - 0.05), LAMP)),
+		...onFace(0, cx, cz, [
+			...tank(-0.21, 0.19, D / 2, 0.18, 0.2, 1),
+			...tank(0.21, 0.19, D / 2, 0.18, 0.2, 5),
+			// The way in.
+			strip(0, 0.13, D / 2, 0.14, 0.19),
+			p(box(0.012, 0.19, 0.014, 0, 0.13, D / 2 + 0.006), TRIM),
+			...[-1, 0, 1].map((n) => p(new THREE.BoxGeometry(0.075, 0.012, 0.14).rotateZ(-n * 0.5).translate(n * 0.068, n ? 0.262 : 0.28, D / 2 + 0.07), TEAL)),
+			...[-0.1, 0.1].map((x) => p(box(0.012, 0.22, 0.012, x, 0.14, D / 2 + 0.13), TRIM)),
+			...stairs(0, D / 2, 0.24, 2, 0.015, 0.035),
+			// A fish for a sign.
+			...swimmer(0.01, H + 0.13, D / 2 - 0.02, [1, 0.6, 0.2], 2.6),
+			p(box(0.012, 0.012, 0.01, 0.045, H + 0.14, D / 2 - 0.015), DARK),
+			...[-0.03, 0.05].map((x) => p(box(0.008, 0.06, 0.008, x, H + 0.085, D / 2 - 0.02), DARK)),
+		]),
+		...onFace(1, cx, cz, tank(0, 0.19, W / 2, 0.32, 0.2, 9)),
+		...onFace(3, cx, cz, tank(0, 0.19, W / 2, 0.32, 0.2, 14)),
+		...onFace(2, cx, cz, tank(0, 0.19, D / 2, 0.52, 0.2, 21)),
+		// Outside: a touch pool with a starfish, a palm, a bench, and a flag.
+		p(post(0.125, 0.045, px, 0.0225, pz, 8), STONE),
+		p(post(0.105, 0.05, px, 0.026, pz, 8), WATER),
+		p(new THREE.CylinderGeometry(0.025, 0.025, 0.006, 5).translate(px - 0.04, 0.054, pz + 0.03), PINK),
+		p(new THREE.CylinderGeometry(0.018, 0.018, 0.006, 5).translate(px + 0.04, 0.054, pz - 0.03), ORANGE),
+		...palm(-0.52, 0.34, 1.1),
+		...at(bench(TEAL), -0.26, 0.3),
+		...flag(-0.6, -0.1, 0.42, ORANGE),
+	];
+	if (level >= 2) {
+		// A round tank tower at one end, and a ticket booth under an awning.
+		const [tx, tz] = [-0.42, -0.2];
+		parts.push(
+			p(post(0.16, 0.05, tx, 0.025, tz, 8), STONE),
+			p(post(0.14, 0.44, tx, 0.27, tz, 8), DEEP),
+			p(post(0.142, 0.03, tx, 0.07, tz, 8), HAY),
+			p(post(0.15, 0.025, tx, 0.5, tz, 8), TRIM),
+			p(cone(0.17, 0.12, tx, 0.57, tz, 8), TEAL),
+			p(blob(0.02, tx, 0.64, tz), BRASS),
+			...[0, 1, 2, 3].map((n) => p(box(0.012, 0.44, 0.012, tx + 0.142 * Math.cos(n * 1.571 + 0.3), 0.27, tz + 0.142 * Math.sin(n * 1.571 + 0.3)), TRIM)),
+			...[0, 1, 2, 3].flatMap((n) => at(swimmer(0, 0.14 + 0.09 * n, 0.14, [YELLOW, ORANGE, PINK][n % 3] as Rgb, 0.9, n % 2 ? 1 : -1), tx, tz, n * 2.2 + 1.2)),
+			...at([p(box(0.12, 0.15, 0.1, 0, 0.075, 0), WALL), p(box(0.08, 0.05, 0.012, 0, 0.1, 0.052), WINDOW), p(box(0.1, 0.012, 0.03, 0, 0.068, 0.06), WOOD), ...awning(0, 0.17, 0.05, 0.16, 0.08, 0.035, [ORANGE, TRIM]), p(hip(0.15, 0.05, 0.13, 0, 0.15, 0), TEAL)], -0.02, 0.46),
+		);
+	}
+	if (level >= 3) {
+		// A glass dome over the hall, a shark in the back tank, and a dolphin leaping from a bigger pool.
+		parts.push(
+			p(post(0.2, 0.05, cx, H + 0.085, cz, 10), TRIM),
+			p(dome(0.19, cx, H + 0.11, cz, 10), GLASS),
+			...[0, 1].map((n) => p(new THREE.TorusGeometry(0.192, 0.008, 3, 6, Math.PI).rotateY((n * Math.PI) / 2).translate(cx, H + 0.11, cz), TRIM)),
+			p(blob(0.022, cx, H + 0.31, cz), BRASS),
+			...onFace(2, cx, cz, [...swimmer(0.02, 0.21, D / 2 + 0.02, [0.42, 0.46, 0.52], 3.4), p(new THREE.BoxGeometry(0.04, 0.04, 0.006).rotateZ(0.6).translate(0.03, 0.25, D / 2 + 0.02), [0.42, 0.46, 0.52])]),
+			p(post(0.19, 0.04, px - 0.03, 0.02, pz - 0.02, 10), STONE),
+			p(post(0.165, 0.046, px - 0.03, 0.023, pz - 0.02, 10), WATER),
+			...at([p(blob(0.03, 0, 0.14, 0, [2.6, 1, 0.9]).rotateZ(0.5), [0.4, 0.5, 0.62]), p(new THREE.BoxGeometry(0.03, 0.04, 0.008).rotateZ(-0.4).translate(-0.01, 0.2, 0), [0.4, 0.5, 0.62]), p(new THREE.BoxGeometry(0.05, 0.012, 0.05).rotateZ(0.5).translate(-0.085, 0.1, 0), [0.4, 0.5, 0.62])], px - 0.03, pz - 0.02, 0.6),
+		);
+	}
+	return parts;
+};
+
+/** Where each level's turbines stand: x, z, hub height, and blade length. Their rotors are meshes of their own, so they turn. */
+const TURBINES: Record<number, readonly (readonly [number, number, number, number])[]> = {
+	1: [[0, -0.05, 1.5, 0.6]],
+	2: [
+		[-0.36, -0.22, 1.5, 0.56],
+		[0.36, 0.22, 1.15, 0.46],
+	],
+	3: [
+		[0, -0.05, 2.0, 0.7],
+		[-0.42, 0.3, 1.2, 0.44],
+		[0.42, -0.4, 1.3, 0.46],
+	],
+};
+/** How far in front of its tower a rotor turns. */
+const NOSE = 0.1;
+/** Three blades and a spinner, one unit long, turning about z. */
+const rotorParts = (): Part[] => [
+	...[0, 1, 2].flatMap((n) => [
+		p(new THREE.CylinderGeometry(0.02, 0.055, 0.76, 4).scale(1, 1, 0.3).translate(0, 0.44, 0).rotateZ((n * Math.PI * 2) / 3), WHITE),
+		p(new THREE.CylinderGeometry(0.006, 0.02, 0.18, 4).scale(1, 1, 0.3).translate(0, 0.91, 0).rotateZ((n * Math.PI * 2) / 3), RED),
+	]),
+	p(new THREE.ConeGeometry(0.075, 0.16, 8).rotateX(TURN).translate(0, 0, 0.03), WHITE),
+];
+
+const wind = (level: number): Part[] => {
+	// Wind turbines on yellow-footed towers; the rotors are stood on them separately so they can turn.
+	const towers = TURBINES[level] ?? TURBINES[1] ?? [];
+	const parts = towers.flatMap(([x, z, h, r]) => [
+		p(post(0.11, 0.03, x, 0.015, z, 8), STONE),
+		p(taper(0.062, 0.07, 0.2, x, 0.13, z, 8), YELLOW),
+		p(taper(0.03 + r * 0.01, 0.062, h - 0.23, x, 0.23 + (h - 0.23) / 2, z, 8), WHITE),
+		p(post(0.085, 0.012, x, 0.235, z, 8), DARK),
+		...fence(x - 0.07, z + 0.07, x + 0.07, z + 0.07, 0.05, YELLOW, 0.14, 1, 0.24),
+		p(box(0.04, 0.09, 0.01, x, 0.08, z + 0.07), DARK),
+		p(box(0.012, 0.2, 0.012, x + 0.05, 0.13, z + 0.075), DARK),
+		// The nacelle.
+		p(box(0.09, 0.08, 0.24, x, h, z - 0.01), WHITE),
+		p(box(0.092, 0.02, 0.2, x, h - 0.02, z - 0.03), [0.2, 0.4, 0.62]),
+		p(box(0.02, 0.012, 0.02, x, h + 0.046, z - 0.1), LAMP),
+		p(box(0.004, 0.07, 0.004, x + 0.02, h + 0.07, z - 0.08), DARK),
+	]);
+	parts.push(
+		// A transformer kiosk, a cable drum, and bollards.
+		...onCorner(1, [p(box(0.16, 0.12, 0.1, 0, 0.07, 0), [0.3, 0.5, 0.36]), p(box(0.18, 0.014, 0.12, 0, 0.137, 0), STEEL), p(box(0.18, 0.02, 0.12, 0, 0.01, 0), STONE), p(box(0.05, 0.05, 0.006, -0.04, 0.08, 0.052), YELLOW), ...[0.02, 0.05].map((x) => p(box(0.006, 0.06, 0.008, x, 0.08, 0.052), DARK))]),
+		...onCorner(2, [p(wheel(0.05, 0.012, 0, 0.05, -0.03, 8), WOOD), p(wheel(0.05, 0.012, 0, 0.05, 0.03, 8), WOOD), p(wheel(0.03, 0.05, 0, 0.05, 0, 6), DARK)]),
+		...[0, 3, 5].flatMap((n) => {
+			const c = cornerAt(n, 0.78);
+			return [p(post(0.016, 0.07, c.x, 0.035, c.z, 6), YELLOW), p(post(0.017, 0.014, c.x, 0.05, c.z, 6), DARK)];
+		}),
+	);
+	if (level >= 2) parts.push(...onCorner(4, [...shed([0.8, 0.82, 0.84], BLUE, 0.24, 0.18, 0.15, DARK), ...barrel(0.17, 0.02, BLUE)]), ...lampPost(cornerAt(0, 0.7).x, cornerAt(0, 0.7).z, 0.34));
+	if (level >= 3) {
+		const m = cornerAt(3, 0.76);
+		parts.push(
+			// A weather mast with spinning cups, and a spare blade laid by on trestles.
+			p(post(0.008, 0.7, m.x, 0.35, m.z, 4), STEEL),
+			p(box(0.14, 0.006, 0.006, m.x, 0.66, m.z), STEEL),
+			...[-0.06, 0.06].map((dx) => p(blob(0.016, m.x + dx, 0.672, m.z), TRIM)),
+			p(new THREE.ConeGeometry(0.02, 0.07, 4).rotateZ(TURN).translate(m.x + 0.02, 0.72, m.z), RED),
+			...[0.25, 0.5].flatMap((y) => [-1, 1].map((side) => p(beam([m.x, y * 1.2, m.z], [m.x + side * 0.12, 0, m.z + 0.1], 0.004), DARK))),
+			...at([p(new THREE.CylinderGeometry(0.012, 0.035, 0.5, 4).scale(1, 1, 0.3).rotateZ(TURN).translate(0, 0.06, 0), WHITE), ...[-0.15, 0.12].map((x) => p(box(0.02, 0.05, 0.06, x, 0.025, 0), WOOD))], 0.12, 0.62, 0.2),
+		);
+	}
+	return parts;
+};
+
+const lighthouse = (level: number): Part[] => {
+	// A striped lighthouse with its lamp room and gallery, the keeper's cottage at its foot, a sea wall and rocks.
+	const h = [1.05, 1.4, 1.8][level - 1] ?? 1.05;
+	const bands = [5, 7, 9][level - 1] ?? 5;
+	const [tx, tz] = [-0.14, -0.1];
+	const girth = (t: number) => 0.2 - 0.09 * t;
+	const [kx, kz] = [0.4, 0.0];
+	const walled = (n: number): Part => {
+		const [a, b] = [cornerAt(n, 0.84), cornerAt(n + 1, 0.84)];
+		return p(beam([a.x, 0.035, a.z], [b.x, 0.035, b.z], 0.07, 0.06), STONE);
+	};
+	const parts = [
+		p(post(0.27, 0.04, tx, 0.02, tz, 8), STONE),
+		...Array.from({ length: bands }, (_, n) => p(taper(girth((n + 1) / bands), girth(n / bands), (h - 0.04) / bands, tx, 0.04 + ((h - 0.04) * (n + 0.5)) / bands, tz, 8), n % 2 ? RED : WHITE)),
+		// The gallery on its corbel, with a rail.
+		p(taper(0.19, 0.11, 0.05, tx, h + 0.025, tz, 8), DARK),
+		p(post(0.2, 0.014, tx, h + 0.057, tz, 8), STEEL),
+		...[0, 1, 2, 3, 4, 5].map((n) => p(box(0.008, 0.06, 0.008, tx + 0.185 * Math.cos(n * 1.047), h + 0.094, tz + 0.185 * Math.sin(n * 1.047)), DARK)),
+		p(new THREE.TorusGeometry(0.185, 0.006, 3, 8).rotateX(TURN).translate(tx, h + 0.124, tz), DARK),
+		// The lamp room.
+		p(post(0.09, 0.03, tx, h + 0.079, tz, 8), WHITE),
+		p(post(0.075, 0.13, tx, h + 0.159, tz, 8), LAMP),
+		...[0, 1, 2, 3].map((n) => p(box(0.012, 0.13, 0.012, tx + 0.077 * Math.cos(n * 1.571 + 0.4), h + 0.159, tz + 0.077 * Math.sin(n * 1.571 + 0.4)), DARK)),
+		p(post(0.1, 0.014, tx, h + 0.231, tz, 8), DARK),
+		p(cone(0.1, 0.1, tx, h + 0.288, tz, 8), RED),
+		p(blob(0.02, tx, h + 0.345, tz), BRASS),
+		p(box(0.004, 0.08, 0.004, tx, h + 0.39, tz), DARK),
+		p(box(0.05, 0.02, 0.004, tx + 0.02, h + 0.415, tz), DARK),
+		// The door, in a porch, and windows up the tower.
+		p(box(0.11, 0.2, 0.07, tx, 0.14, tz + 0.2), WHITE),
+		...pitched(0.07, 0.11, 0.045, tx, 0.24, tz + 0.2, RED, WHITE, 0.012, TURN),
+		p(box(0.07, 0.15, 0.012, tx, 0.115, tz + 0.236), TEAL),
+		...stairs(tx, tz + 0.235, 0.13, 2, 0.02, 0.035),
+		...[0.36, 0.62, 0.86].slice(0, level + 1).map((t, n) => {
+			const a = 0.9 + n * 2.1;
+			return p(new THREE.BoxGeometry(0.045, 0.07, 0.014).translate(0, 0, girth(t) - 0.002).rotateY(a).translate(tx, 0.04 + (h - 0.04) * t, tz), WINDOW);
+		}),
+		// The keeper's cottage, joined to the tower.
+		p(box(0.3, 0.2, 0.24, kx, 0.1, kz), WALL),
+		p(box(0.32, 0.025, 0.26, kx, 0.0125, kz), STONE),
+		...pitched(0.3, 0.24, 0.11, kx, 0.2, kz, TILE, WALL, 0.04),
+		...chimney(kx + 0.09, 0.22, kz - 0.05, 0.16, 0.05),
+		p(box(0.16, 0.14, 0.1, kx - 0.2, 0.07, kz - 0.02), WALL),
+		p(box(0.18, 0.016, 0.12, kx - 0.2, 0.148, kz - 0.02), SLATE),
+		...onFace(0, kx, kz, [...doorway(-0.06, 0.12, 0.07, 0.14, TEAL), ...pane(0.07, 0.12, 0.12, 0.07, 0.07, SHUTTER)]),
+		...onFace(1, kx, kz, pane(0, 0.12, 0.15, 0.07, 0.07)),
+		...onFace(2, kx, kz, pane(0, 0.12, 0.12, 0.07, 0.07)),
+		// The sea wall, rocks, a bench looking out, and signal flags.
+		...[0, 1, 5].map(walled),
+		p(blob(0.07, -0.6, 0.02, 0.3, [1.2, 0.7, 1]), [0.5, 0.5, 0.5]),
+		p(blob(0.06, -0.5, 0.02, -0.5, [1.3, 0.7, 1]), [0.5, 0.5, 0.5]),
+		...at(bench(), 0.1, 0.5, Math.PI + 0.3),
+		p(post(0.007, 0.5, 0.52, 0.25, 0.4, 4), TRIM),
+		p(beam([0.52, 0.49, 0.4], [0.34, 0.03, 0.56], 0.004), ROPE),
+		...[0.2, 0.36, 0.52].map((t, n) => p(new THREE.BoxGeometry(0.045, 0.035, 0.006).rotateY(0.73).translate(0.52 - 0.18 * t, 0.47 - 0.46 * t, 0.4 + 0.16 * t), flowerTint(n))),
+		...[0.3, 0.38, 0.46].map((z, n) => p(box(0.06, 0.008, 0.05, tx + 0.02 * (n % 2), 0.004, tz + z), STONE)),
+	];
+	if (level >= 2) {
+		parts.push(
+			// An oil store, a fog horn, washing out, and a kitchen garden.
+			...onCorner(4, shed(BRICK2, SLATE, 0.24, 0.18, 0.15, DARK), 0.7),
+			...onCorner(0, [p(box(0.07, 0.1, 0.07, 0, 0.05, 0), WHITE), p(new THREE.CylinderGeometry(0.05, 0.012, 0.14, 8).rotateX(-TURN).translate(0, 0.13, -0.06), RED), p(box(0.02, 0.06, 0.02, 0, 0.11, 0), DARK)], 0.76),
+			...washing(0.3, 0.26, 0.58, 0.22, 0.16),
+			p(box(0.2, 0.012, 0.12, -0.4, 0.006, 0.42), SOIL),
+			...[0, 1, 2].map((n) => p(box(0.03, 0.03, 0.03, -0.46 + n * 0.06, 0.024, 0.4 + (n % 2) * 0.04), n === 2 ? RED : LEAF2)),
+			walled(2),
+		);
+	}
+	if (level >= 3) {
+		const m = cornerAt(2, 0.72);
+		parts.push(
+			// A second gallery, a boat on its trestles, and a radio mast.
+			p(post(girth(0.55) + 0.05, 0.014, tx, 0.04 + (h - 0.04) * 0.556, tz, 8), DARK),
+			p(new THREE.TorusGeometry(girth(0.55) + 0.045, 0.006, 3, 8).rotateX(TURN).translate(tx, 0.04 + (h - 0.04) * 0.556 + 0.05, tz), DARK),
+			...at([...rowboat(RED).map((g) => g.translate(0, 0.04, 0)), ...[-0.07, 0.06].map((x) => p(box(0.02, 0.04, 0.1, x, 0.02, 0), WOOD))], -0.3, -0.58, 0.3),
+			p(post(0.008, 0.8, m.x, 0.4, m.z, 4), STEEL),
+			...[0.5, 0.64, 0.76].map((y) => p(box(0.1 - (y - 0.5) * 0.2, 0.006, 0.006, m.x, y, m.z), STEEL)),
+			p(box(0.02, 0.014, 0.02, m.x, 0.81, m.z), LAMP),
+			...[-1, 1].map((side) => p(beam([m.x, 0.6, m.z], [m.x + 0.1, 0, m.z + side * 0.12], 0.004), DARK)),
+		);
+	}
+	return parts;
+};
+
+/** One insulated module of a polar station, door facing +z: a box on stilts with snow on its roof and steps up. */
+const pod = (tint: Rgb, w = 0.4): Part[] => [
+	...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.016, 0.1, 0.016, sx * (w / 2 - 0.04), 0.05, sz * 0.07), STEEL))),
+	p(box(w, 0.15, 0.2, 0, 0.175, 0), tint),
+	p(box(w + 0.012, 0.03, 0.204, 0, 0.16, 0), TRIM),
+	p(box(w + 0.02, 0.022, 0.22, 0, 0.26, 0), SNOW),
+	p(box(0.06, 0.11, 0.012, w / 2 - 0.1, 0.165, 0.102), TRIM),
+	...[-(w / 2) + 0.08, -(w / 2) + 0.17].map((x) => p(box(0.05, 0.05, 0.012, x, 0.195, 0.102), WINDOW)),
+	...[-0.08, 0.06].map((x) => p(box(0.05, 0.05, 0.012, x, 0.195, -0.102), WINDOW)),
+	p(beam([w / 2 - 0.1, 0.1, 0.11], [w / 2 - 0.1, 0, 0.2], 0.06, 0.008), STEEL),
+	p(post(0.012, 0.06, -w / 4, 0.3, -0.04, 5), DARK),
+];
+
+const station = (level: number): Part[] => {
+	// A polar station: bright modules on stilts above the drifts, a radome, a row of fuel drums, a sledge, a flag.
+	const drift = (x: number, z: number, s = 1): Part => p(blob(0.11 * s, x, 0.005, z, [1.5, 0.3, 1], 5, 3), SNOW);
+	const drum = (x: number, z: number, tint: Rgb, y = 0): Part[] => [p(post(0.025, 0.062, x, y + 0.031, z, 6), tint), p(box(0.02, 0.004, 0.02, x, y + 0.064, z), DARK)];
+	const parts = [
+		...at(pod(RED), -0.05, -0.3),
+		p(dome(0.07, -0.16, 0.27, -0.3, 8), WHITE),
+		p(post(0.072, 0.012, -0.16, 0.275, -0.3, 8), STEEL),
+		drift(-0.3, -0.48, 1.2),
+		drift(0.5, 0.42),
+		drift(-0.6, 0.2, 0.9),
+		drift(0.1, -0.12, 0.7),
+		// Fuel drums on a pallet.
+		p(box(0.2, 0.016, 0.1, 0.44, 0.008, 0.3), WOOD),
+		...[RED, RED, BLUE, YELLOW].flatMap((tint, n) => drum(0.365 + n * 0.05 + (n % 2) * 0.004, 0.3 + (n % 2 ? 0.02 : -0.02), tint, 0.016)),
+		// A sledge, loaded.
+		...at([...[-0.035, 0.035].flatMap((z) => [p(box(0.2, 0.01, 0.01, 0, 0.005, z), WOOD), p(beam([0.1, 0.005, z], [0.13, 0.035, z], 0.01), WOOD)]), p(box(0.17, 0.008, 0.09, -0.01, 0.03, 0), WOOD), p(box(0.07, 0.05, 0.07, -0.05, 0.06, 0), CARD), p(box(0.06, 0.04, 0.06, 0.03, 0.055, 0), TEAL), p(beam([0.13, 0.035, 0], [0.22, 0.005, 0.02], 0.004), ROPE)], -0.32, 0.42, 0.4),
+		// A weather screen, and the flag.
+		...at([...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.008, 0.1, 0.008, sx * 0.025, 0.05, sz * 0.025), TRIM))), p(box(0.07, 0.06, 0.07, 0, 0.13, 0), TRIM), p(box(0.075, 0.006, 0.075, 0, 0.115, 0), STEEL), p(box(0.075, 0.006, 0.075, 0, 0.14, 0), STEEL), p(hip(0.09, 0.03, 0.09, 0, 0.16, 0), TRIM)], 0.02, 0.6),
+		...flag(-0.34, 0.08, 0.4, RED, 0, 0.11),
+		...[0, 2].map((n) => p(post(0.012, 0.12, cornerAt(n, 0.8).x, 0.06, cornerAt(n, 0.8).z, 4), ORANGE)),
+	];
+	if (level >= 2) {
+		const m = cornerAt(1, 0.78);
+		parts.push(
+			// A second module joined by a passage, a snow-cat, and a braced radio mast.
+			...at(pod(BLUE), 0.4, -0.12, -TURN),
+			p(box(0.18, 0.09, 0.08, 0.22, 0.17, -0.3), TRIM),
+			p(box(0.18, 0.012, 0.09, 0.22, 0.222, -0.3), SNOW),
+			...at(
+				[
+					...[-0.04, 0.04].flatMap((z) => [p(box(0.17, 0.035, 0.03, 0, 0.0175, z), DARK), p(box(0.13, 0.008, 0.032, 0, 0.038, z), STEEL)]),
+					p(box(0.14, 0.04, 0.07, 0, 0.06, 0), ORANGE),
+					p(box(0.07, 0.05, 0.075, 0.02, 0.105, 0), WINDOW),
+					p(box(0.08, 0.01, 0.08, 0.02, 0.135, 0), ORANGE),
+					p(box(0.02, 0.012, 0.02, 0.02, 0.146, 0), LAMP),
+					p(box(0.012, 0.04, 0.09, 0.09, 0.03, 0), STEEL),
+				],
+				0.04,
+				0.38,
+				-0.3,
+			),
+			p(post(0.008, 0.9, m.x, 0.45, m.z, 4), STEEL),
+			...[0.6, 0.75, 0.88].map((y) => p(box(0.12 - (y - 0.6) * 0.25, 0.006, 0.006, m.x, y, m.z), STEEL)),
+			p(box(0.02, 0.014, 0.02, m.x, 0.91, m.z), LAMP),
+			...[-1, 1].map((side) => p(beam([m.x, 0.7, m.z], [m.x + side * 0.2, 0, m.z - 0.08], 0.004), DARK)),
+			drift(0.62, -0.2, 0.8),
+		);
+	}
+	if (level >= 3) {
+		const [ox, oz] = [0.32, 0.56];
+		parts.push(
+			// A third module, an observatory dome on legs, and more drums.
+			...at(pod(YELLOW), -0.46, -0.1, TURN),
+			p(box(0.14, 0.09, 0.08, -0.31, 0.17, -0.28), TRIM),
+			p(box(0.14, 0.012, 0.09, -0.31, 0.222, -0.28), SNOW),
+			...[0, 1, 2].map((n) => p(box(0.012, 0.12, 0.012, ox + 0.07 * Math.cos(n * 2.09), 0.06, oz + 0.07 * Math.sin(n * 2.09)), STEEL)),
+			p(post(0.1, 0.07, ox, 0.155, oz, 8), TEAL),
+			p(dome(0.1, ox, 0.19, oz, 8), WHITE),
+			p(new THREE.BoxGeometry(0.03, 0.012, 0.1).rotateX(-0.8).translate(ox, 0.265, oz + 0.05), DARK),
+			...[BLUE, RED, RED].flatMap((tint, n) => drum(0.56 + (n % 2) * 0.04, 0.16 + n * 0.055, tint)),
+			drift(-0.2, 0.62, 0.8),
+		);
+	}
+	return parts;
+};
+
+/** One drone: a body on skids, four arms and rotors, a parcel slung under it, a light. */
 const droneParts = (): Part[] => [
-	p(box(0.1, 0.035, 0.1, 0, 0, 0), DARK),
+	p(box(0.09, 0.03, 0.07, 0, 0, 0), DARK),
+	p(box(0.05, 0.016, 0.05, 0, 0.022, 0), YELLOW),
 	...[
 		[-1, -1],
 		[1, -1],
 		[-1, 1],
 		[1, 1],
-	].flatMap(([x, z]) => [p(box(0.1, 0.012, 0.016, (x as number) * 0.06, 0.005, (z as number) * 0.06), STEEL), p(post(0.05, 0.006, (x as number) * 0.1, 0.02, (z as number) * 0.1, 8), WHITE)]),
-	p(ball(0.018, 0, -0.025, 0), LAMP),
+	].flatMap(([x, z]) => [
+		p(beam([0, 0.004, 0], [(x as number) * 0.1, 0.012, (z as number) * 0.1], 0.012), STEEL),
+		p(post(0.012, 0.02, (x as number) * 0.1, 0.02, (z as number) * 0.1, 5), DARK),
+		p(post(0.05, 0.005, (x as number) * 0.1, 0.033, (z as number) * 0.1, 6), WHITE),
+	]),
+	...[-0.03, 0.03].flatMap((z) => [p(box(0.1, 0.006, 0.006, 0, -0.04, z), STEEL), p(box(0.006, 0.03, 0.006, -0.03, -0.027, z), STEEL), p(box(0.006, 0.03, 0.006, 0.03, -0.027, z), STEEL)]),
+	p(box(0.045, 0.035, 0.045, 0, -0.07, 0), CARD),
+	p(box(0.004, 0.03, 0.004, 0, -0.04, 0), DARK),
+	p(blob(0.016, 0.05, -0.006, 0), LAMP),
 ];
 
-const MAKERS: Record<BuildId, (level: number) => Part[]> = { house, grass, fish, farm, mine, port, comms, drones, hall, school, clinic, solar, factory, street, dock };
+/** Builds some climates sell and others do not: kept as their own names so the list stands whether or not the rules have them yet. */
+type ClimateBuild = "aquarium" | "wind" | "lighthouse" | "station";
+const MAKERS: Record<BuildId | ClimateBuild, (level: number) => Part[]> = { house, grass, fish, farm, mine, port, comms, drones, hall, school, clinic, solar, factory, street, dock, aquarium, wind, lighthouse, station };
 const RISE = 0.8;
 
 /** What joins two neighbouring decks: lawn between parks, road between streets, a path from a street to a door. */
 export type LinkKind = "lawn" | "road" | "path";
+const FLOAT: Rgb = [0.62, 0.64, 0.66];
 const LINKS: Record<LinkKind, () => Part[]> = {
-	// Laid along x, centred between the two decks.
-	lawn: () => [p(box(0.62, 0.035, 0.86, 0, 0.018), [0.26, 0.42, 0.18]), ...[-0.3, 0.3].map((z) => p(box(0.5, 0.07, 0.06, 0, 0.05, z), LEAF)), p(box(0.62, 0.012, 0.12, 0, 0.042), [0.72, 0.66, 0.5])],
-	// A causeway rides on its own floats: the road deck, its centre line, kerbs, and the pontoons under it.
-	road: () => [p(box(1.74, 0.05, 0.4, 0, 0.005), [0.3, 0.31, 0.33]), ...[-0.6, -0.2, 0.2, 0.6].map((x) => p(box(0.2, 0.006, 0.03, x, 0.034), WHITE)), ...[-0.2, 0.2].map((z) => p(box(1.74, 0.04, 0.03, 0, 0.04, z), STONE)), ...[-0.45, 0.45].map((x) => p(box(0.5, 0.34, 0.34, x, -0.2), [0.62, 0.64, 0.66]))],
-	path: () => [p(box(1.4, 0.05, 0.3, 0, 0.005), [0.36, 0.37, 0.39]), ...[-0.15, 0.15].map((z) => p(box(1.4, 0.04, 0.025, 0, 0.04, z), STONE)), p(box(0.6, 0.34, 0.26, 0, -0.2), [0.62, 0.64, 0.66])],
+	// Laid along x, centred between the two decks: grass, a gravel walk through hedges, flowers at their feet.
+	lawn: () => [
+		p(box(0.62, 0.035, 0.86, 0, 0.018), [0.26, 0.42, 0.18]),
+		p(box(0.62, 0.012, 0.13, 0, 0.042), [0.72, 0.66, 0.5]),
+		...[-0.3, 0.3].flatMap((z) => [p(box(0.5, 0.07, 0.06, 0, 0.06, z), LEAF), p(blob(0.05, -0.25, 0.09, z, [1, 1, 1]), LEAF2), p(blob(0.05, 0.25, 0.09, z, [1, 1, 1]), LEAF2), ...flowers(-0.2, z * 0.6, 4, 0.13, 0, z > 0 ? 0 : 2, 0.01)]),
+	],
+	// A causeway rides on its own floats: the road deck, a dashed centre line, kerbs with low posts, and the pontoons under it.
+	road: () => [
+		p(box(1.74, 0.05, 0.4, 0, 0.005), PAVING),
+		...[-0.6, -0.2, 0.2, 0.6].map((x) => p(box(0.2, 0.006, 0.03, x, 0.034), WHITE)),
+		...[-0.2, 0.2].flatMap((z) => [p(box(1.74, 0.04, 0.03, 0, 0.04, z), STONE), ...[-0.4, 0, 0.4].map((x) => p(box(0.02, 0.05, 0.02, x, 0.085, z), x ? WHITE : RED))]),
+		...[-0.45, 0.45].flatMap((x) => [p(box(0.5, 0.3, 0.34, x, -0.18), FLOAT), p(box(0.54, 0.03, 0.38, x, -0.04), shade(FLOAT, 0.8))]),
+	],
+	// A boardwalk: planks on a float, a rope rail down each side.
+	path: () => [
+		p(box(1.4, 0.05, 0.3, 0, 0.005), PLANK),
+		...[-0.56, -0.28, 0, 0.28, 0.56].map((x) => p(box(0.012, 0.006, 0.3, x, 0.032), TRUNK)),
+		...[-0.14, 0.14].flatMap((z) => [...[-0.5, 0, 0.5].map((x) => p(box(0.018, 0.08, 0.018, x, 0.07, z), TRUNK)), p(beam([-0.5, 0.1, z], [0.5, 0.1, z], 0.006), ROPE)]),
+		p(box(0.6, 0.3, 0.26, 0, -0.18), FLOAT),
+		p(box(0.64, 0.03, 0.3, 0, -0.04), shade(FLOAT, 0.8)),
+	],
 };
 
 export const createModels = (scene: TessellateScene) => {
@@ -510,17 +1659,22 @@ export const createModels = (scene: TessellateScene) => {
 		}
 		return made;
 	};
-	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; seed: number }>();
+	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number }>();
 	const joined = new Map<string, THREE.Mesh>();
 
-	/** A person, small against a deck: boots, a jacket, a head and a cap. */
+	/** A person, small against a deck: boots, trousers, a jacket with a collar, a head and a cap. */
 	const figureParts = (jacket: Rgb): Part[] => [
 		p(box(0.035, 0.1, 0.04, -0.025, 0.05, 0), DARK),
 		p(box(0.035, 0.1, 0.04, 0.025, 0.05, 0), DARK),
+		p(box(0.04, 0.02, 0.055, -0.025, 0.01, 0.008), TRUNK),
+		p(box(0.04, 0.02, 0.055, 0.025, 0.01, 0.008), TRUNK),
 		p(box(0.1, 0.12, 0.06, 0, 0.16, 0), jacket),
 		p(box(0.025, 0.1, 0.03, -0.065, 0.16, 0), jacket),
 		p(box(0.025, 0.1, 0.03, 0.065, 0.16, 0), jacket),
-		p(ball(0.045, 0, 0.265, 0), [0.88, 0.7, 0.55]),
+		p(box(0.026, 0.026, 0.03, -0.065, 0.1, 0), [0.88, 0.7, 0.55]),
+		p(box(0.026, 0.026, 0.03, 0.065, 0.1, 0), [0.88, 0.7, 0.55]),
+		p(box(0.102, 0.02, 0.062, 0, 0.108, 0), DARK),
+		p(blob(0.045, 0, 0.265, 0, [1, 1, 1], 8, 6), [0.88, 0.7, 0.55]),
 		p(new THREE.CylinderGeometry(0.048, 0.048, 0.025, 8).translate(0, 0.3, 0), jacket),
 		p(box(0.05, 0.008, 0.04, 0, 0.292, 0.05), jacket),
 	];
@@ -537,7 +1691,8 @@ export const createModels = (scene: TessellateScene) => {
 		/** Stands a build of the given level on deck `owner`, centred at `at`; it rises unless `instant`. */
 		put(owner: number, at: { x: number; z: number }, build: BuildId, level: number, now: number, instant = false) {
 			this.clear(owner);
-			const mesh = scene.adopt(new THREE.Mesh(geometryFor(`${build}${level}`, () => MAKERS[build](level)), material));
+			const kind = build as BuildId | ClimateBuild;
+			const mesh = scene.adopt(new THREE.Mesh(geometryFor(`${build}${level}`, () => MAKERS[kind](level)), material));
 			mesh.position.set(at.x, FREEBOARD, at.z);
 			// Houses face different ways; everything else lines up with its deck.
 			if (build === "house") mesh.rotation.y = (Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) * Math.PI) / 3;
@@ -550,7 +1705,17 @@ export const createModels = (scene: TessellateScene) => {
 							return drone;
 						})
 					: [];
-			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, seed: owner * 1.37 });
+			// A wind farm's rotors are meshes of their own, one to a tower, so they can turn.
+			const rotors =
+				kind === "wind"
+					? (TURBINES[level] ?? []).map(([x, z, h, r]) => {
+							const rotor = scene.adopt(new THREE.Mesh(geometryFor("rotor", rotorParts), material));
+							rotor.position.set(at.x + x, FREEBOARD + h, at.z + z + NOSE);
+							rotor.scale.setScalar(instant ? r : 0.01);
+							return { mesh: rotor, h, r };
+						})
+					: [];
+			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37 });
 		},
 		/** Lays a link of a kind between two deck centres, replacing whatever was filed under `key`; null lifts it. */
 		link(key: string, kind: LinkKind | null, a?: { x: number; z: number }, b?: { x: number; z: number }) {
@@ -568,10 +1733,11 @@ export const createModels = (scene: TessellateScene) => {
 			if (!there) return;
 			scene.drop(there.mesh);
 			for (const drone of there.drones) scene.drop(drone);
+			for (const rotor of there.rotors) scene.drop(rotor.mesh);
 			standing.delete(owner);
 		},
 		tick(now: number) {
-			for (const { mesh, born, drones: fleet, seed } of standing.values()) {
+			for (const { mesh, born, drones: fleet, rotors, seed } of standing.values()) {
 				const e = Math.min((now - born) / RISE, 1);
 				if (mesh.scale.y !== 1) mesh.scale.y = e >= 1 ? 1 : Math.max(0.01, e * e * (3 - 2 * e));
 				fleet.forEach((drone, n) => {
@@ -580,6 +1746,12 @@ export const createModels = (scene: TessellateScene) => {
 					const r = 0.55 + 0.35 * Math.sin(now * 0.31 + n * 1.7 + seed);
 					drone.position.set(mesh.position.x + r * Math.cos(a), FREEBOARD + 0.9 + 0.28 * n + 0.08 * Math.sin(now * 2.1 + n), mesh.position.z + r * Math.sin(a));
 					drone.rotation.y = -a;
+				});
+				rotors.forEach((rotor, n) => {
+					// Rotors go up with their towers, then turn, the bigger ones more slowly.
+					rotor.mesh.position.y = FREEBOARD + rotor.h * mesh.scale.y;
+					rotor.mesh.scale.setScalar(rotor.r * mesh.scale.y);
+					rotor.mesh.rotation.z = now * (0.9 / rotor.r) + seed + n * 1.9;
 				});
 			}
 		},

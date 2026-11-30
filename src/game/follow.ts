@@ -31,6 +31,8 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 	let scale = 1;
 	let reach = start.radius;
 	let eyes = false;
+	/** The lens the orbit view uses, kept while the camera is behind someone's eyes. */
+	let lens: { fov: number; near: number } | null = null;
 	const ahead = new THREE.Vector3();
 
 	return {
@@ -55,6 +57,17 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 			slide.z += (cos * dx - sin * dy) * metres;
 			slide.clampLength(0, ROAM * Math.max(reach, FRAMED));
 		},
+		/** Turns the view by an angle at once, with whatever it is riding on: a boat answering its wheel. */
+		swing(angle: number) {
+			goal.yaw += angle;
+			now.yaw += angle;
+		},
+		/** Turns the view to look along a heading on the water, the short way round. */
+		face(heading: number) {
+			const turn = heading + Math.PI - goal.yaw;
+			goal.yaw += Math.atan2(Math.sin(turn), Math.cos(turn));
+			goal.pitch = 0.05;
+		},
 		/** Back to the raft, at the starting tilt and distance. */
 		home() {
 			slide.set(0, 0, 0);
@@ -73,6 +86,7 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 				now.pitch = damp(now.pitch, goal.pitch, 18, dt);
 				return (cam: THREE.PerspectiveCamera) => {
 					if (cam.fov !== 68) {
+						lens ??= { fov: cam.fov, near: cam.near };
 						cam.fov = 68;
 						cam.near = 0.025;
 						cam.updateProjectionMatrix();
@@ -83,6 +97,14 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 					cam.lookAt(ahead.add(cam.position));
 				};
 			}
+			if (eyes) {
+				// Back above the town: the starting tilt and distance, on the heading the eyes had.
+				eyes = false;
+				goal.pitch = PITCH;
+				goal.zoom = 1;
+				slide.set(0, 0, 0);
+				centre.set(bounds.x, 0, bounds.z);
+			}
 			reach = bounds.radius;
 			scale = damp(scale, clamp(bounds.radius / FRAMED, 1, MAX_SCALE), SETTLE, dt);
 			centre.x = damp(centre.x, bounds.x, SETTLE, dt);
@@ -91,6 +113,12 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 			now.pitch = damp(now.pitch, goal.pitch, 12, dt);
 			now.zoom = damp(now.zoom, goal.zoom, 8, dt);
 			return (cam: THREE.PerspectiveCamera) => {
+				if (lens) {
+					cam.fov = lens.fov;
+					cam.near = lens.near;
+					cam.updateProjectionMatrix();
+					lens = null;
+				}
 				const distance = DISTANCE * scale * now.zoom;
 				target.copy(centre).add(slide);
 				target.y = 0.6;

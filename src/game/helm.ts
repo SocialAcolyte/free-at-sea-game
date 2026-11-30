@@ -1,0 +1,152 @@
+/**
+ * The colonist's tug under their own hand: a hull with way on it, a rudder that bites harder the faster it goes,
+ * a tow that swings behind on its line, and decks that are bumped off, not passed through.
+ * Plain numbers only, so it can be checked outside a browser.
+ */
+export interface Vec {
+	x: number;
+	z: number;
+}
+
+/** A hull on the water: where it is, the way its bow points (radians, +x toward +z), its way, its rate of turn, and the shove a bump has left it with. */
+export interface Hull {
+	x: number;
+	z: number;
+	heading: number;
+	speed: number;
+	turn: number;
+	kx: number;
+	kz: number;
+}
+
+/** A platform on the line: where it is and how it is moving. */
+export interface Towed {
+	x: number;
+	z: number;
+	vx: number;
+	vz: number;
+}
+
+/** Metres a second at full ahead and full astern; a tow takes this share of both off. */
+export const FULL = 3.2;
+export const ASTERN = 1.2;
+export const LADEN = 0.6;
+/** W alone is this much of the throttle; Shift, or the stick pushed right over, is all of it. */
+export const CRUISE = 0.7;
+/** Radians a second with the rudder hard over at speed, and how much of that there is with no way on. */
+const TURN = 1.45;
+const GRIP = 0.2;
+/** Seconds to gather way, to lose it with the engine stopped, and to lose it with the engine against it. */
+const GATHER = 1.1;
+const COAST = 2;
+const BRAKE = 0.7;
+/** The tow line, from the post on the afterdeck. */
+export const ROPE = 2.2;
+const POST = 0.42;
+/** How near a tug's middle comes to a deck's, and a tow's to a deck's and to its tug. */
+export const TUG_ROOM = 1.45;
+export const TOW_ROOM = 1.76;
+const TOW_OFF_TUG = 1.5;
+
+const ease = (dt: number, seconds: number) => 1 - Math.exp(-dt / seconds);
+
+/** One frame at the wheel. `throttle` and `rudder` run −1 to 1: astern to ahead, port to starboard. */
+export const steer = (hull: Hull, throttle: number, rudder: number, laden: boolean, dt: number) => {
+	const t = Math.max(-1, Math.min(1, throttle));
+	const top = (t >= 0 ? FULL : ASTERN) * (laden ? LADEN : 1);
+	const want = t * top;
+	const against = want * hull.speed < 0;
+	const seconds = (t === 0 ? COAST : against || Math.abs(want) < Math.abs(hull.speed) ? BRAKE : GATHER) * (laden ? 1.5 : 1);
+	hull.speed += (want - hull.speed) * ease(dt, seconds);
+	if (t === 0 && Math.abs(hull.speed) < 0.02) hull.speed = 0;
+	// The rudder needs water moving past it; going astern it works the other way.
+	const grip = GRIP + (1 - GRIP) * Math.min(1, Math.abs(hull.speed) / 1.6);
+	const way = hull.speed < -0.05 ? -1 : 1;
+	const swing = Math.max(-1, Math.min(1, rudder)) * TURN * grip * way * (laden ? 0.7 : 1);
+	hull.turn += (swing - hull.turn) * ease(dt, 0.28);
+	hull.heading += hull.turn * dt;
+	// A hard turn scrubs way off.
+	hull.speed *= 1 - 0.22 * Math.min(1, Math.abs(hull.turn) / TURN) * dt;
+	hull.x += (Math.cos(hull.heading) * hull.speed + hull.kx) * dt;
+	hull.z += (Math.sin(hull.heading) * hull.speed + hull.kz) * dt;
+	const fade = Math.exp(-dt / 0.45);
+	hull.kx *= fade;
+	hull.kz *= fade;
+};
+
+/** Keeps a hull off everything in `solid`: it is set back to `room` from each, loses the way it had into it and is shoved off. Returns how hard it hit, in metres a second. */
+export const fend = (hull: Hull, solid: readonly Vec[], room: number) => {
+	let hit = 0;
+	for (let pass = 0; pass < 2; pass++) {
+		for (const c of solid) {
+			const [dx, dz] = [hull.x - c.x, hull.z - c.z];
+			const d = Math.hypot(dx, dz);
+			if (d >= room) continue;
+			const [nx, nz] = d > 1e-3 ? [dx / d, dz / d] : [1, 0];
+			hull.x = c.x + nx * room;
+			hull.z = c.z + nz * room;
+			const [fx, fz] = [Math.cos(hull.heading), Math.sin(hull.heading)];
+			const into = -((fx * hull.speed + hull.kx) * nx + (fz * hull.speed + hull.kz) * nz);
+			if (into <= 0) continue;
+			hit = Math.max(hit, into);
+			// Head on, most of the way is lost; a glancing blow slides along.
+			const square = Math.abs(fx * nx + fz * nz);
+			hull.speed *= 1 - 0.85 * square;
+			const shove = Math.min(1.1, into * 0.45);
+			hull.kx = nx * shove;
+			hull.kz = nz * shove;
+		}
+	}
+	return hit;
+};
+
+/** Where the tow line makes fast on a hull. */
+export const post = (hull: Hull): Vec => ({ x: hull.x - Math.cos(hull.heading) * POST, z: hull.z - Math.sin(hull.heading) * POST });
+
+/** One frame for a platform on the line: it carries its own way, the line only ever pulls, and it keeps off the tug and the decks. */
+export const trail = (tow: Towed, hull: Hull, solid: readonly Vec[], dt: number) => {
+	if (dt <= 0) return;
+	const fade = Math.exp(-dt / 1.3);
+	tow.vx *= fade;
+	tow.vz *= fade;
+	tow.x += tow.vx * dt;
+	tow.z += tow.vz * dt;
+	const at = post(hull);
+	const [dx, dz] = [at.x - tow.x, at.z - tow.z];
+	const d = Math.hypot(dx, dz);
+	if (d > ROPE) {
+		const [ux, uz] = [dx / d, dz / d];
+		const slack = d - ROPE;
+		tow.x += ux * slack;
+		tow.z += uz * slack;
+		// The line comes taut: the platform takes up the tug's way along it.
+		const along = tow.vx * ux + tow.vz * uz;
+		const pull = Math.min(FULL, slack / dt);
+		if (pull > along) {
+			tow.vx += ux * (pull - along) * 0.8;
+			tow.vz += uz * (pull - along) * 0.8;
+		}
+	}
+	const push = (c: Vec, room: number) => {
+		const [ox, oz] = [tow.x - c.x, tow.z - c.z];
+		const off = Math.hypot(ox, oz);
+		if (off >= room) return;
+		const [nx, nz] = off > 1e-3 ? [ox / off, oz / off] : [1, 0];
+		tow.x = c.x + nx * room;
+		tow.z = c.z + nz * room;
+		const into = tow.vx * nx + tow.vz * nz;
+		if (into < 0) {
+			tow.vx -= nx * into * 1.3;
+			tow.vz -= nz * into * 1.3;
+		}
+	};
+	for (const c of solid) push(c, TOW_ROOM);
+	push(hull, TOW_OFF_TUG);
+};
+
+const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
+/** A heading as a compass bearing in degrees, north being −z, and its point. */
+export const bearing = (dx: number, dz: number) => {
+	const degrees = (Math.round((Math.atan2(dx, -dz) * 180) / Math.PI) + 360) % 360;
+	return { degrees, point: POINTS[Math.round(degrees / 45) % 8] as string };
+};

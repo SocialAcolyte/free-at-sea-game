@@ -23,6 +23,8 @@ export interface MapSpec {
 	crops: number;
 	mood: number;
 	storms: number;
+	/** How much a solar deck makes here against ordinary seas. */
+	light: number;
 }
 
 export const MAPS: readonly MapSpec[] = [
@@ -41,6 +43,7 @@ export const MAPS: readonly MapSpec[] = [
 		crops: 1.4,
 		mood: 0.06,
 		storms: 0.15,
+		light: 1.2,
 	},
 	{
 		id: "high-seas",
@@ -57,6 +60,7 @@ export const MAPS: readonly MapSpec[] = [
 		crops: 1,
 		mood: 0,
 		storms: 0.25,
+		light: 1,
 	},
 	{
 		id: "north-swell",
@@ -71,8 +75,9 @@ export const MAPS: readonly MapSpec[] = [
 		fish: 1.6,
 		mine: 1.7,
 		crops: 0.6,
-		mood: -0.14,
+		mood: -0.1,
 		storms: 0.45,
+		light: 0.6,
 	},
 ];
 
@@ -96,45 +101,104 @@ export interface ModeSpec {
 }
 
 export const MODES: readonly ModeSpec[] = [
-	{ id: "easy", label: "Easy", credits: 450, prices: 0.7, wages: 1.3, grow: 20, goal: 40, mood: 0.1, patience: 120, creative: false },
+	{ id: "easy", label: "Easy", credits: 450, prices: 0.8, wages: 1.2, grow: 20, goal: 40, mood: 0.1, patience: 120, creative: false },
 	{ id: "medium", label: "Medium", credits: 320, prices: 1, wages: 1, grow: 28, goal: 70, mood: 0, patience: 80, creative: false },
-	{ id: "hard", label: "Hard", credits: 240, prices: 1.4, wages: 0.8, grow: 38, goal: 100, mood: -0.08, patience: 55, creative: false },
+	{ id: "hard", label: "Hard", credits: 300, prices: 1.25, wages: 0.9, grow: 38, goal: 100, mood: -0.05, patience: 55, creative: false },
 	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true },
 ];
 
-export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic" | "solar" | "factory" | "street" | "dock";
+export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic" | "solar" | "factory" | "street" | "dock" | "aquarium" | "wind" | "lighthouse" | "station";
 
 export interface BuildSpec {
 	id: BuildId;
 	label: string;
 	cost: number;
-	/** Residents it needs to run. */
+	/** Residents it needs to run, at level 1. */
 	jobs: number;
-	/** What a fully staffed one makes each shift; the town takes its tax from this. */
+	/** Credits a fully staffed one makes each shift, before tax; the town takes its tax from this. */
 	pay: number;
+	/** Power it makes (+) or uses (−) each shift, at level 1. */
+	power: number;
+	/** Food it makes each shift at level 1, before the climate and the site. */
+	food: number;
+	/** What it is for, in a few words. */
+	about: string;
+	/** The one climate (a `MAPS` id) it can be built in; anywhere when left out. */
+	only?: string;
 }
 
 /** What can go on a bare deck. */
 export const BUILDS: readonly BuildSpec[] = [
-	{ id: "grass", label: "Park", cost: 8, jobs: 0, pay: 0 },
-	{ id: "house", label: "House", cost: 20, jobs: 0, pay: 0 },
-	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 10 },
-	{ id: "farm", label: "Farm", cost: 15, jobs: 1, pay: 0 },
-	{ id: "mine", label: "Mining", cost: 80, jobs: 4, pay: 35 },
-	{ id: "solar", label: "Solar", cost: 45, jobs: 0, pay: 7 },
-	{ id: "factory", label: "Factory", cost: 160, jobs: 4, pay: 22 },
-	{ id: "port", label: "Port", cost: 320, jobs: 3, pay: 15 },
-	{ id: "comms", label: "Communications", cost: 50, jobs: 1, pay: 0 },
-	{ id: "drones", label: "Drones", cost: 70, jobs: 2, pay: 0 },
-	{ id: "school", label: "School", cost: 120, jobs: 3, pay: 0 },
-	{ id: "clinic", label: "Clinic", cost: 140, jobs: 3, pay: 0 },
-	{ id: "hall", label: "Town Hall", cost: 250, jobs: 4, pay: 0 },
+	{ id: "grass", label: "Park", cost: 8, jobs: 0, pay: 0, power: 0, food: 0, about: "Lifts every household's mood" },
+	{ id: "house", label: "House", cost: 20, jobs: 0, pay: 0, power: -1, food: 0, about: "Residents: they pay rent, eat and work" },
+	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 6, power: -1, food: 6, about: "Fish pens: food, and a catch to sell" },
+	{ id: "farm", label: "Farm", cost: 20, jobs: 1, pay: 0, power: 0, food: 4, about: "Food each shift, and a crop to harvest" },
+	{ id: "mine", label: "Mining", cost: 80, jobs: 4, pay: 0, power: -4, food: 0, about: "Digs ore for ports to ship or factories to use" },
+	{ id: "solar", label: "Solar", cost: 45, jobs: 0, pay: 0, power: 10, food: 0, about: "Makes power" },
+	{ id: "factory", label: "Factory", cost: 160, jobs: 4, pay: 0, power: -6, food: 0, about: "Turns 2 ore into 1 goods, which ships for twice as much" },
+	{ id: "port", label: "Port", cost: 240, jobs: 3, pay: 12, power: 6, food: 4, about: "Ships ore and goods for credits" },
+	{ id: "comms", label: "Communications", cost: 50, jobs: 1, pay: 0, power: -2, food: 0, about: "Raises all income; warns of tidal waves" },
+	{ id: "drones", label: "Drones", cost: 70, jobs: 2, pay: 0, power: -2, food: 0, about: "Harvests ripe farms for you" },
+	{ id: "school", label: "School", cost: 120, jobs: 3, pay: 0, power: -2, food: 0, about: "A service: lifts mood, needed to grow" },
+	{ id: "clinic", label: "Clinic", cost: 140, jobs: 3, pay: 0, power: -3, food: 0, about: "A service: lifts mood, needed to grow" },
+	{ id: "hall", label: "Town Hall", cost: 250, jobs: 4, pay: 0, power: -3, food: 0, about: "Governs 250 residents per level" },
+	{ id: "aquarium", label: "Aquarium", cost: 150, jobs: 3, pay: 22, power: -3, food: 0, about: "Visitors pay to come; lifts mood", only: "lagoon" },
+	{ id: "wind", label: "Wind Turbine", cost: 60, jobs: 0, pay: 0, power: 8, food: 0, about: "Makes power, more in wind and storm", only: "high-seas" },
+	{ id: "lighthouse", label: "Lighthouse", cost: 110, jobs: 1, pay: 0, power: -1, food: 0, about: "Ports are paid more; tidal waves take less", only: "high-seas" },
+	{ id: "station", label: "Research Station", cost: 180, jobs: 4, pay: 20, power: -3, food: 0, about: "Grant income; counts as Scientists", only: "north-swell" },
 ];
 
-/** Seconds between paydays. */
+/** Seconds between paydays: one shift. Everything made, eaten and paid is per shift. */
 export const SHIFT = 5;
-/** What a harvested farm is worth before tax, and what the tug charges for a tow. */
+/** What a harvested farm crop is worth before tax. */
 export const HARVEST = 30;
+/** Food one resident eats each shift. */
+export const FOOD_EACH = 0.2;
+/** Credits each unit of food the town does not eat sells for, before tax. */
+export const FOOD_PRICE = 0.5;
+/** Ore a level-1 mine digs each shift, before the site's richness. */
+export const ORE_MINE = 5;
+/** Ore a factory uses for each unit of goods. */
+export const ORE_PER_GOODS = 2;
+/** Goods a level-1 factory makes each shift. */
+export const GOODS_FACTORY = 2;
+/** Credits a port is paid for each unit of ore it ships, before tax. */
+export const ORE_PRICE = 4;
+/** Credits a port is paid for each unit of goods it ships, before tax. */
+export const GOODS_PRICE = 16;
+/** Units of ore and goods together that a level-1 port ships each shift. */
+export const PORT_SHIPS = 8;
+/** Units of ore, and of goods, a level-1 port stores. */
+export const PORT_STORE = 40;
+/** Power a seabed oil rig feeds the town each shift. */
+export const RIG_POWER = 25;
+/** Credits a rig on ordinary ground makes each shift, before the mining tax. */
+export const RIG_PAY = 34;
+/** Food a kelp farm lands each shift in ordinary water. */
+export const KELP_FOOD = 3;
+/** Fish-pen output each seabed habitat adds, and the most habitats can add in all. */
+export const HABITAT_LIFT = 0.06;
+export const HABITAT_MOST = 0.6;
+/** Mood every household loses when the town has no food at all; a part-fed town loses a share. */
+export const HUNGER = 0.35;
+/** Mood every household loses when the town has no power at all; a part-powered town loses a share. */
+export const BLACKOUT = 0.2;
+/** What a wind turbine makes in each weather, against a clear day. */
+export const WIND: Record<Weather, number> = { Clear: 1, Windy: 1.5, Storm: 2 };
+/** Mood an aquarium adds per level, and the most aquariums add in all. */
+export const AQUARIUM_MOOD = 0.03;
+export const AQUARIUM_MOST = 0.09;
+/** What each lighthouse level adds to what ports are paid, the most levels that count, and the share of tidal-wave losses a lighthouse leaves. */
+export const LIGHTHOUSE_LIFT = 0.1;
+export const LIGHTHOUSE_MOST = 3;
+export const LIGHTHOUSE_WAVE = 0.5;
+/** Scientists each research-station level counts as when a visitor's choice calls on them. */
+export const STATION_SCIENTISTS = 2;
+/** Mood each coral nursery adds, and the most they add in all. */
+export const CORAL_MOOD = 0.02;
+export const CORAL_MOST = 0.08;
+/** Share of the sun a solar deck still gets in a storm. */
+export const STORM_SUN = 0.5;
 /** What the yard builds: a flotation is a full deck to build on, a street a narrow causeway, a dock a pier for boats. */
 export const PLATFORMS = [
 	{ id: "flotation", label: "Flotation", cost: 30 },
@@ -142,10 +206,13 @@ export const PLATFORMS = [
 	{ id: "dock", label: "Dock", cost: 18 },
 ] as const;
 export type PlatformId = (typeof PLATFORMS)[number]["id"];
+/** Income a street adds to the decks beside it: houses, and everything else. */
+export const STREET_RENT = 1.25;
+export const STREET_TRADE = 1.15;
 /** Streets and docks, for the things that ask what a deck is. */
 export const FIXED: readonly BuildSpec[] = [
-	{ id: "street", label: "Street", cost: 0, jobs: 0, pay: 0 },
-	{ id: "dock", label: "Dock", cost: 0, jobs: 0, pay: 0 },
+	{ id: "street", label: "Street", cost: 0, jobs: 0, pay: 0, power: 0, food: 0, about: "A causeway: decks beside it earn more" },
+	{ id: "dock", label: "Dock", cost: 0, jobs: 0, pay: 0, power: 0, food: 0, about: "A pier: idle tugs tie up here" },
 ];
 /** How long the yard takes to build one, in seconds. */
 export const BUILD_TIME = 7;
@@ -258,17 +325,25 @@ export const LEVEL_WORTH = [1, 1.8, 3] as const;
 export const HOUSE_HOLDS = [5, 9, 16] as const;
 export const MAX_LEVEL = 3;
 /** What each resident's household pays in before tax, each shift. */
-export const RENT = 0.6;
+export const RENT = 1;
 
-/** What a town is called as it grows, by residents. The last is the goal. */
-export const RANKS = [
-	{ at: 0, label: "Base" },
-	{ at: 20, label: "Colony" },
-	{ at: 60, label: "Settlement" },
-	{ at: 150, label: "Town" },
-	{ at: 400, label: "City" },
-	{ at: 1000, label: "Country" },
-] as const;
+/** Something a rank asks for beyond its residents. */
+export type Need = "fed" | "powered" | "school" | "clinic" | "hall" | "comms" | "content";
+
+/**
+ * What a town is called as it grows. Each rank takes its residents, everything in `needs`, and `goods` shipped
+ * through the ports since the founding. `opens` is what changes when it is reached. The last is the goal.
+ */
+export const RANKS: readonly { at: number; label: string; needs: readonly Need[]; goods: number; opens: string }[] = [
+	{ at: 0, label: "Base", needs: [], goods: 0, opens: "" },
+	{ at: 20, label: "Colony", needs: ["fed", "powered"], goods: 0, opens: "Tidal waves and visitors from the mainland can now arrive" },
+	{ at: 60, label: "Settlement", needs: ["fed", "powered", "school"], goods: 0, opens: "Envoys now demand tribute: Lawyers and Diplomats can refuse them" },
+	{ at: 150, label: "Town", needs: ["fed", "powered", "clinic"], goods: 40, opens: "The mainland now contests your independence" },
+	{ at: 400, label: "City", needs: ["fed", "powered", "hall", "comms"], goods: 600, opens: "One rank left: Country, and independence" },
+	{ at: 1000, label: "Country", needs: ["fed", "powered", "content"], goods: 3000, opens: "Recognised as a country" },
+];
+/** The banner when the last rank is reached. */
+export const WON = "Independence";
 
 /** A place to found the town: where it is and what the water there is good for (1 is ordinary). */
 export interface Site {

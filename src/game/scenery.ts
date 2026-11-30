@@ -102,15 +102,35 @@ const mound = ({ x, z, r, h }: Mound, random: () => number, trees: number): Part
 };
 
 const cottage = (x: number, y: number, z: number, turn: number, s = 1): Part[] =>
-	[p(box(1.6 * s, 0.9 * s, 1.2 * s, 0, 0.45 * s), WALL), p(gable(1.8 * s, 0.6 * s, 1.4 * s, 0, 0.9 * s), TILE), p(box(0.3 * s, 0.3 * s, 0.04, 0.4 * s, 0.5 * s, 0.61 * s), WINDOW), p(box(0.3 * s, 0.3 * s, 0.04, -0.4 * s, 0.5 * s, 0.61 * s), WINDOW)].map((g) => g.rotateY(turn).translate(x, y, z));
+	[
+		p(box(1.6 * s, 0.9 * s, 1.2 * s, 0, 0.45 * s), WALL),
+		p(box(1.7 * s, 0.14 * s, 1.3 * s, 0, 0.07 * s), STONE),
+		p(gable(1.9 * s, 0.64 * s, 1.5 * s, 0, 0.9 * s), TILE),
+		p(box(0.22 * s, 0.6 * s, 0.22 * s, 0.45 * s, 1.4 * s, -0.3 * s), ROCK),
+		p(box(0.3 * s, 0.08 * s, 0.3 * s, 0.45 * s, 1.72 * s, -0.3 * s), DARK),
+		p(box(0.3 * s, 0.3 * s, 0.04, 0.45 * s, 0.5 * s, 0.61 * s), WINDOW),
+		p(box(0.3 * s, 0.3 * s, 0.04, -0.45 * s, 0.5 * s, 0.61 * s), WINDOW),
+		p(box(0.3 * s, 0.3 * s, 0.04, 0, 0.5 * s, -0.61 * s), WINDOW),
+		p(box(0.28 * s, 0.56 * s, 0.05, 0, 0.3 * s, 0.61 * s), [0.3, 0.42, 0.5]),
+		p(box(0.5 * s, 0.08 * s, 0.3 * s, 0, 0.04 * s, 0.75 * s), STONE),
+	].map((g) => g.rotateY(turn).translate(x, y, z));
 
 const lighthouse = (x: number, y: number, z: number): Part[] => [
+	p(post(1.0, 0.4, x, y + 0.1, z, 10), STONE),
 	p(taper(0.45, 0.7, 4.2, x, y + 2.1, z, 10), WHITE),
-	p(post(0.6, 0.5, x, y + 3.0, z, 10), RED),
-	p(post(0.6, 0.5, x, y + 1.2, z, 10), RED),
-	p(post(0.55, 0.5, x, y + 4.45, z, 10), DARK),
-	p(new THREE.SphereGeometry(0.34, 10, 8).translate(x, y + 4.5, z), LAMP),
-	p(cone(0.62, 0.5, x, y + 4.95, z, 10), RED),
+	p(taper(0.56, 0.63, 0.6, x, y + 3.0, z, 10), RED),
+	p(taper(0.635, 0.7, 0.6, x, y + 1.2, z, 10), RED),
+	p(box(0.3, 0.6, 0.1, x, y + 0.6, z + 0.68), DARK),
+	p(box(0.2, 0.3, 0.1, x, y + 2.2, z + 0.56), WINDOW),
+	p(taper(0.8, 0.45, 0.2, x, y + 4.15, z, 10), DARK),
+	p(post(0.82, 0.06, x, y + 4.28, z, 10), DARK),
+	...[0, 1, 2, 3, 4, 5, 6, 7].map((n) => p(box(0.05, 0.3, 0.05, x + 0.76 * Math.cos(n * 0.785), y + 4.45, z + 0.76 * Math.sin(n * 0.785)), DARK)),
+	p(new THREE.TorusGeometry(0.76, 0.03, 3, 8).rotateX(Math.PI / 2).translate(x, y + 4.6, z), DARK),
+	p(post(0.4, 0.6, x, y + 4.6, z, 8), LAMP),
+	...[0, 1, 2, 3].map((n) => p(box(0.06, 0.6, 0.06, x + 0.41 * Math.cos(n * 1.571 + 0.4), y + 4.6, z + 0.41 * Math.sin(n * 1.571 + 0.4)), DARK)),
+	p(post(0.56, 0.06, x, y + 4.93, z, 8), DARK),
+	p(cone(0.56, 0.5, x, y + 5.2, z, 8), RED),
+	p(post(0.03, 0.4, x, y + 5.6, z, 4), DARK),
 ];
 
 /** A tower block: glass that lights up at night, banded with floors. */

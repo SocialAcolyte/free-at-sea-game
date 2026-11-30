@@ -14,6 +14,8 @@ export interface Effect {
 	mood?: number;
 	/** Multiplies what fishing makes. */
 	fish?: number;
+	/** Multiplies what ports are paid for ore and goods. */
+	exports?: number;
 	seconds: number;
 }
 
@@ -47,7 +49,22 @@ const BAD_PRESS: Effect = { label: "Bad press", mood: -0.07, seconds: 100 };
 const GOOD_PRESS: Effect = { label: "Good press", mood: 0.06, income: 1.1, seconds: 120 };
 const STOOD_FIRM: Effect = { label: "Stood firm", mood: 0.04, seconds: 80 };
 
+const CONTRACT: Effect = { label: "Export contract: ports paid +30%", exports: 1.3, seconds: 150 };
+const BIG_CONTRACT: Effect = { label: "Export contract: ports paid +60%", exports: 1.6, seconds: 150 };
+const NO_BUYER: Effect = { label: "No buyer: ports paid −20%", exports: 0.8, seconds: 90 };
+
 export const INCIDENTS: readonly Incident[] = [
+	{
+		id: "buyer",
+		from: 30,
+		who: { id: 7006, name: "Lin Castell", job: "Mainland Buyer", mood: "happy" },
+		says: "We will take all the ore and goods your ports can ship, at a better price.",
+		choices: [
+			{ label: "Sign", won: CONTRACT },
+			{ label: "Bargain for more", needs: "Lawyer", won: BIG_CONTRACT, failed: NO_BUYER },
+			{ label: "Decline" },
+		],
+	},
 	{
 		id: "tribute",
 		from: 60,

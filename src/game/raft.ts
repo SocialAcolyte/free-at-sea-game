@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { clamp, smoothstep } from "@/lab/lib/motion";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
+import { lane } from "./lanes";
 
 /** Hull depth below the waterline: `DRAFT` in the lab's layout.ts. */
 const DRAFT = 0.6;
@@ -34,6 +35,8 @@ const NEVER = 2;
 export const HURRY = Number(new URLSearchParams(location.search).get("fast")) || 1;
 const TOW_SPEED = 1.5 * HURRY;
 const BERTH = 1.3;
+/** How far from a free berth a hauled platform can be let go and still slide into it. */
+const REACH = 4.6;
 const CLEARANCE = 2.6;
 /** Share of the lab's loose pontoons kept on the water. */
 const KEPT = 0.36;
@@ -142,7 +145,9 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	const glides = new Map<number, { start: number; length: number; docked: boolean; from: Vec; to: Vec }>();
 	const leaving = new Map<number, number>();
 	/** Pontoons on the tug's line: the way round to their berth, and where they are along it. */
-	const tows = new Map<number, { path: Vec[]; at: Vec; heading: Vec; to: Vec; last: number; held: boolean }>();
+	const tows = new Map<number, { path: Vec[]; at: Vec; heading: Vec; to: Vec; last: number; held: boolean; stamp: number }>();
+	/** Goes up whenever a berth is taken, filled or freed: ways across the water worked out before it are stale. */
+	let stamp = 0;
 	/** Pontoon → its shove: where its drift centre started and ends, and when. */
 	const shoves = new Map<number, { from: Vec; to: Vec; start: number }>();
 	const taken = new Set<string>();
@@ -274,6 +279,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	const place = (i: number, q: number, r: number, kind?: number) => {
 		if (taken.has(`${q},${r}`) || state.get(i) === "moored") return;
 		revive(i);
+		stamp++;
 		taken.add(`${q},${r}`);
 		berth.set(i, { q, r });
 		order.push(i);
@@ -381,6 +387,56 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		return { x, z, radius };
 	};
 
+	/** The way for a tow from where it is to just off its berth, over free water: no deck, and no berth another platform is coming to, is crossed. */
+	const chart = (i: number, at: Vec, to: Vec): Vec[] => {
+		const own = berth.get(i);
+		if (Math.hypot(to.x - at.x, to.z - at.z) <= BERTH + 0.05) return [];
+		const others = [...taken].filter((key) => !own || key !== `${own.q},${own.r}`);
+		const solid = others.map((key) => {
+			const [q, r] = key.split(",").map(Number) as [number, number];
+			return slotAt(q, r);
+		});
+		const free = new Set(others);
+		const path = lane(origin, (q, r) => free.has(`${q},${r}`), at, to, solid, 1.7);
+		if (!path) {
+			// Walled in: come at it from open water the old way.
+			const b = bounds();
+			const [dx, dz] = [to.x - b.x, to.z - b.z];
+			const d = Math.hypot(dx, dz) || 1;
+			return route(at, { x: to.x + (dx / d) * BERTH, z: to.z + (dz / d) * BERTH });
+		}
+		// It comes alongside just off the berth, on the side it arrives from, and slides in from there.
+		const before = path[path.length - 2] ?? at;
+		const [dx, dz] = [before.x - to.x, before.z - to.z];
+		const d = Math.hypot(dx, dz) || 1;
+		path[path.length - 1] = { x: to.x + (dx / d) * Math.min(BERTH, d), z: to.z + (dz / d) * Math.min(BERTH, d) };
+		return path;
+	};
+	/** The nearest free berth within reach of a hauled platform, its own or another; null if none is near. */
+	const dropTarget = (i: number) => {
+		const tow = tows.get(i);
+		const own = berth.get(i);
+		if (!tow || !own) return null;
+		let best = { ...own, ...slotAt(own.q, own.r), own: true };
+		let bestD = Math.hypot(best.x - tow.at.x, best.z - tow.at.z);
+		const seen = new Set<string>();
+		for (const { q, r } of settled()) {
+			for (const [dq, dr] of SIDES) {
+				const [nq, nr] = [q + dq, r + dr];
+				const key = `${nq},${nr}`;
+				if (taken.has(key) || seen.has(key)) continue;
+				seen.add(key);
+				const slot = slotAt(nq, nr);
+				const d = Math.hypot(slot.x - tow.at.x, slot.z - tow.at.z);
+				if (d < bestD) {
+					bestD = d;
+					best = { q: nq, r: nr, ...slot, own: false };
+				}
+			}
+		}
+		return bestD > REACH ? null : { ...best, d: bestD };
+	};
+
 	return {
 		total,
 		moored: () => settled().length,
@@ -415,6 +471,11 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 				let left = tow.held ? 0 : TOW_SPEED * Math.min(now - tow.last, 0.1);
 				tow.last = now;
 				if (tow.held) continue;
+				// The raft has changed since the way was worked out: work it out again from here.
+				if (tow.stamp !== stamp) {
+					tow.stamp = stamp;
+					tow.path = chart(i, tow.at, tow.to);
+				}
 				while (left > 0 && tow.path.length) {
 					const next = tow.path[0] as Vec;
 					const [dx, dz] = [next.x - tow.at.x, next.z - tow.at.z];
@@ -455,6 +516,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 				if (done) {
 					glides.delete(i);
 					state.set(i, "moored");
+					stamp++;
 					options.onMoored?.(i);
 				}
 			}
@@ -523,8 +585,87 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		waiting: (i: number) => tows.get(i)?.held ?? false,
 		go(i: number) {
 			const tow = tows.get(i);
-			if (tow) tow.held = false;
+			if (!tow) return;
+			tow.held = false;
+			tow.last = time;
+			tow.stamp = stamp;
+			tow.path = chart(i, tow.at, tow.to);
 		},
+		/** Stops a platform under tow where it is, to wait for a line again. */
+		hold(i: number) {
+			const tow = tows.get(i);
+			if (tow) tow.held = true;
+		},
+		/** The point `by` metres further along a tow's way: where its tug should be. Null if it isn't under way. */
+		ahead(i: number, by: number): Vec | null {
+			const tow = tows.get(i);
+			if (!tow || tow.held) return null;
+			let from = tow.at;
+			let left = by;
+			for (const next of tow.path) {
+				const d = Math.hypot(next.x - from.x, next.z - from.z);
+				if (d >= left) return { x: from.x + ((next.x - from.x) / (d || 1)) * left, z: from.z + ((next.z - from.z) / (d || 1)) * left };
+				left -= d;
+				from = next;
+			}
+			return { x: from.x + tow.heading.x * left, z: from.z + tow.heading.z * left };
+		},
+		/** Metres a tow still has to go before it lets go and slides in; 0 if it isn't under way. */
+		remaining(i: number) {
+			const tow = tows.get(i);
+			if (!tow || tow.held) return 0;
+			let from = tow.at;
+			let sum = 0;
+			for (const next of tow.path) {
+				sum += Math.hypot(next.x - from.x, next.z - from.z);
+				from = next;
+			}
+			return sum;
+		},
+		/** Every platform on the water with a berth to go to: where it is and whether it is waiting for a line. */
+		tows: () => [...tows].map(([i, tow]) => ({ i, x: tow.at.x, z: tow.at.z, held: tow.held })),
+		/** The centres of the moored decks. */
+		decks: () => settled().map(({ q, r }) => slotAt(q, r)),
+		/** Where a platform's berth is, whether it has reached it yet or not. */
+		berthOf(i: number) {
+			const slot = berth.get(i);
+			return slot ? slotAt(slot.q, slot.r) : null;
+		},
+		/** Changes whenever the raft does: a way worked out under another stamp may be stale. */
+		stamp: () => stamp,
+		/** A boat's way from one point on the water to another: between the decks where there is room, round them where there isn't. */
+		lane(from: Vec, to: Vec): Vec[] {
+			const slots = settled();
+			const full = new Set(slots.map(({ q, r }) => `${q},${r}`));
+			const path = lane(
+				origin,
+				(q, r) => full.has(`${q},${r}`),
+				from,
+				to,
+				slots.map(({ q, r }) => slotAt(q, r)),
+				1.5,
+			);
+			return path ?? route(from, to);
+		},
+		/** Takes a platform that has not been moored off the water and frees its berth: an order cancelled. False if it is past stopping. */
+		scrap(i: number) {
+			const slot = berth.get(i);
+			if (!tows.has(i) || !slot || state.get(i) !== "towed") return false;
+			tows.delete(i);
+			taken.delete(`${slot.q},${slot.r}`);
+			berth.delete(i);
+			const n = order.indexOf(i);
+			if (n >= 0) order.splice(n, 1);
+			state.set(i, "gone");
+			for (const j of both(i)) timing.setXY(j, NEVER, NEVER);
+			timing.needsUpdate = true;
+			shape.setX(i, 0);
+			shape.needsUpdate = true;
+			pool.push(i);
+			stamp++;
+			return true;
+		},
+		dropTarget,
 		route,
 		/** Loose pontoons within `room` of a point drift aside. */
 		makeWay: (x: number, z: number, room: number, except = -1) => makeWay(x, z, room, time, except),
@@ -533,20 +674,16 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			if (state.get(i) !== "adrift" || taken.has(`${q},${r}`)) return false;
 			const from = where(i);
 			const to = slotAt(q, r);
-			// It comes alongside just off the berth, on the open-water side.
-			const b = bounds();
-			const [dx, dz] = [to.x - b.x, to.z - b.z];
-			const d = Math.hypot(dx, dz) || 1;
-			const off = { x: to.x + (dx / d) * BERTH, z: to.z + (dz / d) * BERTH };
 			const at = { x: from.x, z: from.z };
-			const path = route(at, off);
+			stamp++;
 			taken.add(`${q},${r}`);
 			berth.set(i, { q, r });
 			order.push(i);
 			shoves.delete(i);
 			state.set(i, "towed");
 			// It waits where it is until a tug has its line on it.
-			tows.set(i, { path, at, heading: { x: 0, z: 0 }, to, last: time, held: true });
+			// Its way round is worked out when the line goes on: the raft may have grown by then.
+			tows.set(i, { path: [], at, heading: { x: 0, z: 0 }, to, last: time, held: true, stamp });
 			shoveFrom(to, time);
 			return true;
 		},
@@ -614,17 +751,9 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		drop(i: number) {
 			const tow = tows.get(i);
 			const own = berth.get(i);
-			if (!tow || !own) return false;
-			let best = { ...own, ...slotAt(own.q, own.r) };
-			let bestD = Math.hypot(best.x - tow.at.x, best.z - tow.at.z);
-			for (const slot of this.openBerths()) {
-				const d = Math.hypot(slot.x - tow.at.x, slot.z - tow.at.z);
-				if (d < bestD) {
-					bestD = d;
-					best = slot;
-				}
-			}
-			if (bestD > 4.2) return false;
+			const best = dropTarget(i);
+			if (!tow || !own || !best) return false;
+			stamp++;
 			taken.delete(`${own.q},${own.r}`);
 			taken.add(`${best.q},${best.r}`);
 			berth.set(i, { q: best.q, r: best.r });
@@ -672,6 +801,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			const d = Math.hypot(dx, dz) || 1;
 			setHome(i, { x: (b.x + (dx / d) * (b.radius + 5)) / SPREAD, z: (b.z + (dz / d) * (b.radius + 5)) / SPREAD });
 			aim(i, at);
+			stamp++;
 			taken.delete(`${slot.q},${slot.r}`);
 			berth.delete(i);
 			state.set(i, "leaving");

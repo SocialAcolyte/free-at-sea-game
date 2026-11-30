@@ -93,3 +93,29 @@ void main() {
 	vTint = aTint;
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
+
+export type Xyz = readonly [number, number, number];
+/** A low-poly sphere for small things, stretched if asked: a fraction of `ball`'s triangles. */
+export const blob = (r: number, x: number, y: number, z = 0, stretch: Xyz = [1, 1, 1], around = 6, up = 4) =>
+	new THREE.SphereGeometry(r, around, up).scale(...stretch).translate(x, y, z);
+/** A bar `t` by `d` thick from one point to another: a strut, a rail, a rope. */
+export const beam = (a: Xyz, b: Xyz, t = 0.012, d = t) => {
+	const [from, to] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
+	const along = to.clone().sub(from);
+	const g = new THREE.BoxGeometry(t, along.length(), d);
+	g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize()));
+	const mid = from.add(to).multiplyScalar(0.5);
+	return g.translate(mid.x, mid.y, mid.z);
+};
+/** A four-sided pyramid roof over `w` by `d`, sitting on height `y`. */
+export const hip = (w: number, h: number, d: number, x: number, y: number, z = 0) =>
+	new THREE.ConeGeometry(Math.SQRT1_2, h, 4).rotateY(Math.PI / 4).scale(w, 1, d).translate(x, y + h / 2, z);
+/** The top half of a sphere, sitting on height `y`. */
+export const dome = (r: number, x: number, y: number, z = 0, around = 10) =>
+	new THREE.SphereGeometry(r, around, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(x, y, z);
+/** A ring standing in the x-y plane, facing along z: a lifebuoy, a tyre, a hoop. */
+export const ring = (r: number, tube: number, x: number, y: number, z = 0, around = 8) => new THREE.TorusGeometry(r, tube, 4, around).translate(x, y, z);
+/** A wheel or drum lying on its side, its axle along z. */
+export const wheel = (r: number, w: number, x: number, y: number, z = 0, sides = 8) => new THREE.CylinderGeometry(r, r, w, sides).rotateX(Math.PI / 2).translate(x, y, z);
+/** A darker or lighter shade of a paint. */
+export const shade = ([r, g, b]: Rgb, k = 0.78): Rgb => [Math.min(r * k, 1), Math.min(g * k, 1), Math.min(b * k, 1)];

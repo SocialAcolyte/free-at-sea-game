@@ -230,7 +230,8 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	renderer.setPixelRatio(ratio);
 
 	const spare = compact ? SPARE / 2 : SPARE;
-	const lab = buildPlan(compact ? 25 : 37);
+	// Game: the same pontoons at every window size, so a town saved on one screen opens on another.
+	const lab = buildPlan(37);
 	// Game: hidden spare prisms after the lab's cells, for whatever the player builds on a deck.
 	const grown = (data: Float32Array, size: number) => {
 		const out = new Float32Array(data.length + spare * size);

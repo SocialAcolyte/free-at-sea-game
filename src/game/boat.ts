@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { box, FRAGMENT, LAMP, painted, post, type Rgb, vertex } from "./shapes";
+import { beam, blob, box, FRAGMENT, LAMP, painted, post, type Rgb, ring, shade, vertex, WINDOW } from "./shapes";
 
 const VERTEX = vertex(1, 1);
 
@@ -30,40 +30,71 @@ const SCALE = 0.7;
 const HULLS: Record<"tug" | "mover", Rgb> = { tug: [0.72, 0.16, 0.12], mover: [0.16, 0.36, 0.5] };
 const WHITE: Rgb = [0.93, 0.93, 0.9];
 const DARK: Rgb = [0.1, 0.11, 0.13];
-const GLASS: Rgb = [0.12, 0.2, 1.5];
 const WOOD: Rgb = [0.7, 0.55, 0.36];
+const BRASS: Rgb = [0.9, 0.72, 0.25];
+const p = painted;
 
 const geometryFor = (kind: "tug" | "mover") => {
 	const hull = HULLS[kind];
+	const tyre = (x: number, z: number) => p(ring(0.085, 0.034, x, 0.2, z, 8), DARK);
 	const parts = [
-		painted(slab(plan(1.7, 0.68), -0.12, 0.2), DARK),
-		painted(slab(plan(1.74, 0.72), 0.08, 0.2), hull),
-		painted(slab(plan(1.6, 0.6), 0.28, 0.03), WOOD),
-		// Wheelhouse, a band of windows round it, and its roof.
-		painted(box(0.5, 0.36, 0.38, 0.12, 0.49), WHITE),
-		painted(box(0.52, 0.13, 0.4, 0.12, 0.55), GLASS),
-		painted(box(0.6, 0.04, 0.46, 0.12, 0.69), hull),
+		// The hull: dark below the waterline, a white boot stripe, the paint, a rubbing strake, and a bulwark round the deck.
+		p(slab(plan(1.7, 0.68), -0.12, 0.2), DARK),
+		p(slab(plan(1.75, 0.725), 0.075, 0.03), WHITE),
+		p(slab(plan(1.74, 0.72), 0.1, 0.18), hull),
+		p(slab(plan(1.8, 0.76), 0.26, 0.035), DARK),
+		p(slab(plan(1.6, 0.6), 0.28, 0.03), WOOD),
+		...[-1, 1].flatMap((side) => [p(box(1.02, 0.07, 0.022, -0.3, 0.33, side * 0.335), hull), p(beam([0.21, 0.35, side * 0.34], [0.74, 0.38, side * 0.12], 0.03), hull), p(box(1.04, 0.012, 0.03, -0.3, 0.37, side * 0.335), WHITE)]),
+		p(box(0.022, 0.07, 0.56, -0.81, 0.33, 0), hull),
+		// The wheelhouse: a band of windows between corner posts, a door aft, and its roof with a visor.
+		p(box(0.5, 0.36, 0.38, 0.12, 0.49), WHITE),
+		p(box(0.52, 0.13, 0.4, 0.12, 0.55), WINDOW),
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.035, 0.14, 0.035, 0.12 + sx * 0.245, 0.55, sz * 0.185), WHITE))),
+		...[-0.07, 0.31].map((x) => p(box(0.02, 0.14, 0.41, x, 0.55, 0), WHITE)),
+		p(box(0.012, 0.24, 0.12, -0.134, 0.44, 0.08), shade(hull, 0.8)),
+		p(box(0.64, 0.04, 0.48, 0.14, 0.69), hull),
+		p(box(0.56, 0.02, 0.4, 0.12, 0.72), WHITE),
 		// Tyre fenders along the sides, and one on the bow.
-		...[-0.45, 0.05].flatMap((x) => [-0.37, 0.37].map((z) => painted(new THREE.TorusGeometry(0.09, 0.035, 6, 12).translate(x, 0.2, z), DARK))),
-		painted(new THREE.TorusGeometry(0.09, 0.035, 6, 12).rotateY(Math.PI / 2).translate(0.86, 0.2, 0), DARK),
-		// Mast and its lamp.
-		painted(post(0.014, 0.36, 0.12, 0.89), DARK),
-		painted(new THREE.SphereGeometry(0.045, 8, 6).translate(0.12, 1.08, 0), LAMP),
+		...[-0.5, 0.0].flatMap((x) => [-0.385, 0.385].map((z) => tyre(x, z))),
+		p(ring(0.085, 0.034, 0, 0.2, 0, 8).rotateY(Math.PI / 2).translate(0.88, 0, 0), DARK),
+		// A mast with a crosstree, running lights, and its lamp.
+		p(post(0.014, 0.4, 0.12, 0.93, 0, 5), DARK),
+		p(box(0.012, 0.012, 0.26, 0.12, 1.0), DARK),
+		p(box(0.03, 0.03, 0.03, 0.12, 0.76, 0.2), [0.2, 0.7, 0.3]),
+		p(box(0.03, 0.03, 0.03, 0.12, 0.76, -0.2), [0.85, 0.15, 0.12]),
+		p(blob(0.045, 0.12, 1.15, 0), LAMP),
+		// Bitts on the foredeck and a lifebuoy on the wheelhouse.
+		...[-0.07, 0.07].map((z) => p(post(0.022, 0.07, 0.6, 0.345, z, 5), DARK)),
+		p(ring(0.055, 0.02, 0.2, 0.44, 0.2, 8), [0.92, 0.4, 0.1]),
 	];
 	if (kind === "tug") {
 		parts.push(
-			painted(post(0.085, 0.34, -0.3, 0.48), [0.9, 0.7, 0.14]),
-			painted(post(0.09, 0.07, -0.3, 0.68), DARK),
-			// Towing post on the afterdeck.
-			painted(post(0.04, 0.16, -0.62, 0.39), DARK),
-			painted(box(0.05, 0.03, 0.22, -0.62, 0.46), DARK),
+			// The funnel, banded, with its smoke cap.
+			p(post(0.085, 0.36, -0.3, 0.49, 0, 8), [0.9, 0.7, 0.14]),
+			p(post(0.088, 0.06, -0.3, 0.58, 0, 8), DARK),
+			p(post(0.092, 0.06, -0.3, 0.69, 0, 8), DARK),
+			// A towing winch, and the post on the afterdeck.
+			p(new THREE.CylinderGeometry(0.06, 0.06, 0.2, 7).rotateX(Math.PI / 2).translate(-0.48, 0.37, 0), [0.42, 0.46, 0.5]),
+			...[-0.11, 0.11].map((z) => p(box(0.1, 0.12, 0.02, -0.48, 0.37, z), DARK)),
+			p(post(0.04, 0.16, -0.62, 0.39, 0, 6), DARK),
+			p(box(0.05, 0.03, 0.22, -0.62, 0.46), DARK),
+			p(blob(0.025, -0.3, 0.75, 0.11, [1, 1, 1], 5, 3), BRASS),
 		);
 	} else {
-		// A household's things, lashed down aft.
+		// A household's things, lashed down aft: boxes, a rolled mattress, a chair, the pot plant.
 		parts.push(
-			painted(box(0.3, 0.2, 0.26, -0.42, 0.41), [0.82, 0.42, 0.14]),
-			painted(box(0.22, 0.16, 0.2, -0.42, 0.59, 0.02), [0.75, 0.2, 0.18]),
-			painted(box(0.18, 0.14, 0.2, -0.68, 0.38), [0.2, 0.5, 0.42]),
+			p(box(0.3, 0.2, 0.26, -0.42, 0.41), [0.82, 0.42, 0.14]),
+			p(box(0.31, 0.02, 0.05, -0.42, 0.515), WHITE),
+			p(box(0.22, 0.16, 0.2, -0.42, 0.59, 0.02), [0.75, 0.2, 0.18]),
+			p(box(0.18, 0.14, 0.2, -0.68, 0.38), [0.2, 0.5, 0.42]),
+			p(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 7).rotateX(Math.PI / 2).translate(-0.68, 0.51, 0), [0.9, 0.86, 0.74]),
+			p(box(0.012, 0.125, 0.012, -0.68, 0.51, 0.08), [0.2, 0.3, 0.6]),
+			p(box(0.1, 0.012, 0.1, -0.2, 0.37, -0.2), WOOD),
+			p(box(0.012, 0.14, 0.1, -0.25, 0.42, -0.2), WOOD),
+			p(box(0.07, 0.06, 0.07, -0.2, 0.34, 0.2), [0.72, 0.3, 0.2]),
+			p(blob(0.07, -0.2, 0.43, 0.2), [0.3, 0.58, 0.26]),
+			p(beam([-0.56, 0.3, -0.16], [-0.42, 0.68, 0], 0.008), [0.8, 0.7, 0.5]),
+			p(beam([-0.56, 0.3, 0.16], [-0.42, 0.68, 0], 0.008), [0.8, 0.7, 0.5]),
 		);
 	}
 	return mergeGeometries(parts);
