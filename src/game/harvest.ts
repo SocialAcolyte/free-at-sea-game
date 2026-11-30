@@ -69,9 +69,11 @@ interface Options {
 	taken?: [number, number][];
 	/** Where the barge lies on the seabed: plate and timber are strewn round it. */
 	wreck?: { x: number; z: number };
+	/** Seagrass meadows on the shelf, in the world: where a lagoon's cut weed is found, rather than on the deep floor. */
+	meadows?: readonly { x: number; y: number; z: number }[];
 }
 
-export const createHarvest = (scene: TessellateScene, { climate, ground, solid, shoals, taken, wreck }: Options) => {
+export const createHarvest = (scene: TessellateScene, { climate, ground, solid, shoals, taken, wreck, meadows }: Options) => {
 	const holds = CLIMATE[climate] ?? (CLIMATE["high-seas"] as (typeof CLIMATE)[string]);
 	const finds: Find[] = [];
 	const add = (item: ItemId, lies: Lies, x: number, y: number, z: number, gives: number, back = BACK) => {
@@ -91,7 +93,10 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 				const other = hashed(n, k * 7 + 5);
 				// Wreckage and loose rock lie about everywhere, so nothing a build takes is out of reach on open ocean.
 				const item: ItemId = oreAt(x, z) > 0.5 && pick < holds.ore ? "ore" : fishAt(x, z) > 0.45 && pick < holds.kelp ? "kelp" : other < holds.pearl ? "pearl" : other > 0.8 ? "scrap" : other > 0.66 ? "stone" : "shell";
-				add(item, "bed", x, floorAt(x, z), z, item === "kelp" ? 2 : item === "ore" && pick < 0.25 ? 2 : 1);
+				// In a lagoon the weed is seagrass, and seagrass grows in the meadows on the shelf: the find is put in one (it keeps its number).
+				const meadow = item === "kelp" && climate === "lagoon" && meadows?.length ? meadows[Math.floor(hashed(n, k * 7 + 6) * meadows.length)] : undefined;
+				if (meadow) add(item, "bed", meadow.x + (hashed(n, k * 7 + 8) - 0.5) * 0.6, meadow.y, meadow.z + (hashed(n, k * 7 + 9) - 0.5) * 0.6, 1);
+				else add(item, "bed", x, floorAt(x, z), z, item === "kelp" ? 2 : item === "ore" && pick < 0.25 ? 2 : 1);
 			}
 			// Afloat: driftwood and wreckage.
 			if (hashed(n, 31) < holds.afloat) {

@@ -590,7 +590,7 @@ export interface Swimmer {
  * charges, and how long it leaves them alone after. Its interest builds each second by `IDLE`, and by more for depth,
  * for being under the hull and for each fish carried; at 1 it comes.
  */
-export const SHARK = { range: 8, circle: 5, warn: 3.5, charge: 3.2, rest: 30, idle: 0.012, deep: 0.05, under: 0.03, bait: 0.015, baitMost: 5, reel: 2.4, faster: 0.14 } as const;
+export const SHARK = { range: 8, circle: 5, warn: 3.5, charge: 2.4, rest: 30, idle: 0.012, deep: 0.05, under: 0.03, bait: 0.015, baitMost: 5, reel: 2.4, faster: 0.14 } as const;
 /** The pod: seconds it stays with a swimmer, what each fish fed adds and the most it adds, how near it must be to keep sharks off, and how much sooner it comes back for each fish ever fed. */
 export const POD = { stay: 25, fed: 15, fedMost: 60, guard: 3, sooner: 0.25, soonest: 0.4 } as const;
 

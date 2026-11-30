@@ -313,7 +313,7 @@ const start = async () => {
 		const box = canvas.getBoundingClientRect();
 		steer(dt);
 		seabed.tick(dt);
-		creatures.tick(dt, game?.focus() ?? { x: 0, z: 0, radius: 8 });
+		creatures.tick(dt * (game?.pace() ?? 1), game?.focus() ?? { x: 0, z: 0, radius: 8 });
 		if (game) seabed.thin(game.fishLeft());
 		const step = game?.tick(t, dt, box.width, box.height) ?? scouting?.step(dt);
 		// On the start screen the sea wears whichever climate is chosen.

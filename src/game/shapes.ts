@@ -38,13 +38,15 @@ void main() {
 	float sunk = (vWorld.y < uCalm * .82 ? swell(vWorld.xz, 1.).x : -1e3) - vWorld.y;
 	if (sunk > 0.) {
 		float deep = sunk * mix(.42, 1., uUnder);
-		col *= mix(vec3(1.), vec3(.4, .8, .96), 1. - exp(-deep * .22)) * exp(-deep * .035) * (1. + .75 * uUnder);
+		// A diver's eye is helped to see as the light fails with depth; in the first few metres it needs no help, and sand
+		// there given the help would burn white.
+		col *= mix(vec3(1.), vec3(.4, .8, .96), 1. - exp(-deep * .22)) * exp(-deep * .035) * (1. + .75 * uUnder * smoothstep(.3, 2.5, deep));
 		vec2 q = (vWorld.xz + vWorld.y * .25) * 4.2;
 		q += vec2(sin(q.y * 1.3 + uTime * .9), cos(q.x * 1.1 - uTime * .8)) * .6;
 		float bars = sin(q.x * 2.1 + uTime * 1.3) * sin(q.y * 2.3 - uTime * 1.1);
 		q += vec2(cos(q.y * .7 - uTime * .5), sin(q.x * .9 + uTime * .6));
 		bars += sin(q.x * 3.7 - uTime * 1.7) * sin(q.y * 3.1 + uTime * 1.4) * .6;
-		float sunbars = pow(clamp(.5 + .32 * bars, 0., 1.), 3.) * 2.4 - .32;
+		float sunbars = pow(clamp(.5 + .32 * bars, 0., 1.), 3.) * 1.6 - .22;
 		col *= 1. + sunbars * max(N.y, 0.) * exp(vWorld.y * .07) * (1. - uNight) * (1. - .85 * uOvercast) * mix(.35, 1., uUnder);
 		if (uUnder > .5) {
 			float far = length(vWorld - cameraPosition);
@@ -178,6 +180,28 @@ void main() {
 	vTint = aTint;
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
+
+/** Stands still, many at once; what grows bends to the swell, more the higher up it. */
+export const rooted = (sway: number, drift = false) => `
+attribute vec3 aTint;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	mat4 m = modelMatrix * instanceMatrix;
+	vec4 w = m * vec4(position, 1.);
+	vec3 foot = m[3].xyz;
+	float up = position.y * position.y * ${sway.toFixed(2)} * length(m[1].xyz);
+	w.x += up * sin(uTime * 1.1 + foot.x * .7 + foot.z * .4 + position.y * 2.);
+	w.z += up * cos(uTime * .9 + foot.z * .6 + position.y * 1.6) * .7;
+	${drift ? "w.xyz += vec3(sin(uTime * .31 + foot.z * 3.), sin(uTime * .23 + foot.x * 2.) * .5, cos(uTime * .27 + foot.x * 3.)) * .12;" : ""}
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(m) * normal);
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sculpting: the same helpers the props are made with, for anything modelled about its own joints.

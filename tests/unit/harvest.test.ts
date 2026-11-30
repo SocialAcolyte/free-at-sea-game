@@ -39,6 +39,22 @@ describe("what lies about", () => {
 		expect(tropics["pearl:bed"] ?? 0).toBeGreaterThan(arctic["pearl:bed"] ?? 0);
 	});
 
+	it("grows a lagoon's seagrass in its meadows, not on the deep floor, as many as there would have been", () => {
+		const meadows = [
+			{ x: 40, y: -0.4, z: 10 },
+			{ x: 44, y: -0.7, z: -6 },
+		];
+		const on = createHarvest(scene().scene, { climate: "lagoon", ground: ocean, solid: () => false, shoals: SHOALS, meadows });
+		const off = make("lagoon");
+		expect(on.debug().kinds["kelp:bed"]).toBe(off.debug().kinds["kelp:bed"]);
+		const cut = on.find("kelp", "bed", 0, 0);
+		expect(cut).not.toBeNull();
+		expect(meadows.some((m) => Math.hypot((cut?.x ?? 0) - m.x, (cut?.z ?? 0) - m.z) < 0.5 && cut?.y === m.y)).toBe(true);
+		// Kelp beds elsewhere stay on the bottom.
+		const cold = createHarvest(scene().scene, { climate: "north-swell", ground: ocean, solid: () => false, shoals: SHOALS, meadows });
+		expect((cold.find("kelp", "bed", 0, 0)?.y ?? 0) < -3).toBe(true);
+	});
+
 	it("takes an unknown climate as the high seas", () => {
 		expect(make("nowhere").debug()).toEqual(make("high-seas").debug());
 	});

@@ -43,6 +43,27 @@ const ORANGE: Rgb = [0.88, 0.44, 0.13];
 const BLUE: Rgb = [0.2, 0.4, 0.62];
 const GLASS: Rgb = [0.55, 0.78, 0.8];
 const BUOY: Rgb = [0.95, 0.42, 0.1];
+/** What a house can be painted: each picks a roof, walls and shutters from these by its deck, so no two neighbours need match. */
+const ROOFS: readonly Rgb[] = [TILE, SLATE, [0.32, 0.46, 0.3], [0.58, 0.2, 0.18], [0.16, 0.44, 0.48], [0.27, 0.27, 0.29], [0.74, 0.54, 0.22], [0.5, 0.34, 0.5]];
+const WALLS: readonly Rgb[] = [WALL, [0.95, 0.86, 0.6], [0.68, 0.8, 0.88], [0.96, 0.95, 0.91], [0.93, 0.75, 0.7], [0.75, 0.87, 0.78], PLASTER];
+const SHUTTERS: readonly Rgb[] = [SHUTTER, [0.62, 0.2, 0.16], [0.22, 0.3, 0.54], [0.3, 0.44, 0.22], [0.86, 0.62, 0.2], [0.95, 0.95, 0.93]];
+/** A house's paints, picked by its deck: [roof, walls, shutters], each an index into the lists above. */
+export const paintsOf = (owner: number) => {
+	const pick = (salt: number, n: number) => Math.floor((Math.abs(Math.sin(owner * 12.9898 + salt * 78.233)) * 43758.5453) % 1 * n);
+	return [pick(1, ROOFS.length), pick(2, WALLS.length), pick(3, SHUTTERS.length)] as const;
+};
+/** The same geometry with some of its paints swapped for others: every face painted exactly `from` is painted `to`. */
+const repaint = (geometry: THREE.BufferGeometry, swaps: readonly (readonly [Rgb, Rgb])[]) => {
+	const out = geometry.clone();
+	const tint = out.getAttribute("aTint") as THREE.BufferAttribute;
+	const near = (a: number, b: number) => Math.abs(a - b) < 1e-4;
+	for (let i = 0; i < tint.count; i++) {
+		const [r, g, b] = [tint.getX(i), tint.getY(i), tint.getZ(i)];
+		const swap = swaps.find(([from]) => near(r, from[0]) && near(g, from[1]) && near(b, from[2]));
+		if (swap) tint.setXYZ(i, ...swap[1]);
+	}
+	return out;
+};
 const BRASS: Rgb = [0.9, 0.72, 0.25];
 const COPPER: Rgb = [0.3, 0.6, 0.52];
 const PINK: Rgb = [0.93, 0.5, 0.62];
@@ -2137,7 +2158,16 @@ export const createModels = (scene: TessellateScene) => {
 		put(owner: number, at: { x: number; z: number }, build: BuildId, level: number, now: number, instant = false, up = 0) {
 			lift(owner);
 			const kind = build as BuildId | ClimateBuild;
-			const mesh = scene.adopt(new THREE.Mesh(geometryFor(`${build}${level}`, () => MAKERS[kind](level)), material));
+			const base = geometryFor(`${build}${level}`, () => MAKERS[kind](level));
+			let shape = base;
+			if (build === "house") {
+				// Each house in its own paints.
+				const [r, w, sh] = paintsOf(owner);
+				const key = `${build}${level}:${r}:${w}:${sh}`;
+				shape = shared.get(key) ?? repaint(base, [TILE, SLATE].flatMap((was) => [[was, ROOFS[r] as Rgb], [shade(was, 0.76), shade(ROOFS[r] as Rgb, 0.76)]] as const).concat([[WALL, WALLS[w] as Rgb], [SHUTTER, SHUTTERS[sh] as Rgb]]));
+				shared.set(key, shape);
+			}
+			const mesh = scene.adopt(new THREE.Mesh(shape, material));
 			mesh.position.set(at.x, FREEBOARD + up, at.z);
 			// Houses face different ways; everything else lines up with its deck.
 			if (build === "house") mesh.rotation.y = (Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) * Math.PI) / 3;

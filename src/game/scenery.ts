@@ -5,9 +5,10 @@
  * What is drawn is what is walked on: `ground` reads the same faces.
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { Batch, type FloraId, floe, flora, floraUsed, proto } from "./flora";
-import { box, FRAGMENT, gable, LAMP, painted, post, type Rgb, shade, STILL, taper, vertexMany, WINDOW, type Xyz } from "./shapes";
+import { blob, box, cone, FRAGMENT, gable, LAMP, painted, post, type Rgb, rooted, shade, STILL, taper, tinted, vertexMany, WINDOW, type Xyz } from "./shapes";
 
 export interface PlaceSpec {
 	id: string;
@@ -86,6 +87,8 @@ interface Climate {
 	wet: Rgb;
 	/** Sand seen through shallow water. */
 	shoal: Rgb;
+	/** Seagrass in the meadows on the sandy shelf: its blades, and the bed it darkens from above. */
+	seagrass: Rgb;
 	/** How much one face of a beach differs from the next: shingle is speckled, sand is even. */
 	speck: number;
 	grass: readonly [Rgb, Rgb, Rgb];
@@ -125,6 +128,7 @@ const CLIMATES: Record<string, Climate> = {
 		],
 		wet: [0.62, 0.54, 0.4],
 		shoal: [0.74, 0.8, 0.64],
+		seagrass: [0.16, 0.42, 0.14],
 		speck: 0.06,
 		grass: [
 			[0.38, 0.6, 0.24],
@@ -172,6 +176,7 @@ const CLIMATES: Record<string, Climate> = {
 		],
 		wet: [0.38, 0.35, 0.29],
 		shoal: [0.5, 0.54, 0.46],
+		seagrass: [0.16, 0.34, 0.14],
 		speck: 0.07,
 		grass: [
 			[0.28, 0.42, 0.2],
@@ -222,6 +227,7 @@ const CLIMATES: Record<string, Climate> = {
 		],
 		wet: [0.3, 0.32, 0.36],
 		shoal: [0.36, 0.42, 0.44],
+		seagrass: [0.16, 0.3, 0.16],
 		speck: 0.26,
 		grass: [
 			[0.4, 0.41, 0.27],
@@ -344,6 +350,8 @@ const LAND = new Faces();
 let SOLID: [number, number, number][] = [];
 let EDGE: [number, number][] = [];
 let FLOES: [number, number, number, number][] = [];
+/** Seagrass on the shelf: [x, z, y, thickness], about every half unit inside a meadow. */
+let MEADOW: [number, number, number, number][] = [];
 /** Faces built to walk on over the land, kept until all the land is made. */
 let DECKS: [Xyz, Xyz, Xyz][] = [];
 /** What was left behind and where, for the gallery to find: [kind, x, z]. */
@@ -420,6 +428,12 @@ const wooded = (land: Land, clim: Climate, x: number, z: number, shore: Shore): 
 	if (back < 3.2) return clim.sparse && noise(x / 3.4, z / 3.4, land.seed + 5) < 0.5 ? 0 : 1;
 	return noise(x / 6.5, z / 6.5, land.seed + 2) > clim.open ? 2 : 0;
 };
+/**
+ * How thick seagrass grows at a point of a sandy shelf, 0 to 1: in meadows with sand between them, from just under
+ * the low water across the flat of the shelf, thinning out on the drop beyond it (about 12 m).
+ */
+const meadowAt = (land: Land, x: number, z: number, y: number) =>
+	smoothstep(0.42, 0.58, 0.8 * noise(x / 3.4, z / 3.4, land.seed + 23) + 0.2 * noise(x / 0.9, z / 0.9, land.seed + 29)) * smoothstep(-0.05, -0.14, y) * smoothstep(-1.3, -0.8, y);
 /** The paint of one face of the land, from where it is, how high and how steep. */
 const paintOf = (land: Land, clim: Climate, x: number, z: number, y: number, ny: number, shore: Shore): Rgb => {
 	const slope = Math.sqrt(Math.max(0, 1 - ny * ny)) / Math.max(ny, 0.05);
@@ -449,6 +463,8 @@ const paintOf = (land: Land, clim: Climate, x: number, z: number, y: number, ny:
 	}
 	else if (wooded(land, clim, x, z, shore) && slope < 1) paint = clim.floor;
 	else paint = slope > 0.72 ? clim.scrub : clim.grass[Math.min(2, Math.floor(patch * 3)) as 0 | 1 | 2];
+	// Seagrass darkens the sand where it grows, so a meadow reads from the boat as well as from among it.
+	if (y < -0.04 && sandy && slope < 1.3 && !land.stack) paint = mix(paint, mix(clim.seagrass, [0.02, 0.06, 0.04], 0.55), 0.9 * meadowAt(land, x, z, y));
 	// Snow lies where it is high or hollow, not on faces too steep to hold it or where feet have been.
 	if (clim.snow && y > land.top + 0.15 && slope < 1.25 && !land.stack && shore.gully < 0.72 && !land.worn(x, z)) {
 		const lying = noise(x / 3.3, z / 3.3, 9) + 0.55 * smoothstep(0.25, 0.9, y / Math.max(land.peak, 3)) - 0.25 * slope;
@@ -626,6 +642,15 @@ const dress = (land: Land, clim: Climate) => {
 			// Nothing down there stands tall enough to break the surface in a swell.
 			const s = Math.min(1.2 + k2 * 12, (-under.y - 1.4) / 0.85);
 			if (s > 0.8) land.batch(x, z).put(flora(grown ? clim.reef : "boulder", n), x, under.y - 0.03, z, k * TAU, Math.min(s, 2.4), s, grown ? 1 : shade(clim.rockWet, 1.3));
+		}
+		// Seagrass meadows on the sandy shelf: noted here, grown round whoever is looking (see `createScenery`).
+		if (sandy) {
+			for (let s = -0.3; s > -4.6; s -= 0.3) {
+				const [x, z] = at(s + (hash2(n, s * 3.1) - 0.5) * 0.4);
+				const under = land.field(x, z);
+				const thick = meadowAt(land, x, z, under.y);
+				if (thick > 0.05 && !land.bare(x, z)) MEADOW.push([x, z, under.y, thick]);
+			}
 		}
 		if (clim.ice && k > 0.72 && !shore.lagoon) FLOES.push([...at(-4.5 - k2 * 6), 0.7 + k2 * 1.6, k * TAU]);
 		if (n % 2 === 0) {
@@ -1560,11 +1585,68 @@ void main() {
 const MAP = 640;
 const UNDER = -4;
 
+/** A patch of seagrass a unit across: blades of a unit, dark at the root and paler at the tip, leaning a little out. */
+const grassPatch = (tint: Rgb) => {
+	const blades: THREE.BufferGeometry[] = [];
+	for (let n = 0; n < 26; n++) {
+		const [a, r] = [n * 2.4 + hash2(n, 1) * 0.6, 0.5 * Math.sqrt(hash2(n, 2))];
+		const tall = 0.55 + 0.45 * hash2(n, 3);
+		// A ribbon, not a spike: as wide at the tip as most of its length, bent by the sway in three joints.
+		const blade = tinted(new THREE.CylinderGeometry(0.022, 0.03, 1, 3, 3, true).scale(1, 1, 0.28).translate(0, 0.5, 0), (_x, y) => mix(mix(tint, [0.02, 0.06, 0.04], 0.4), mix(tint, [0.62, 0.66, 0.3], 0.25), y));
+		blades.push(blade.scale(1, tall, 1).rotateZ((hash2(n, 4) - 0.5) * 0.5).rotateY(a).translate(r * Math.cos(a), 0, r * Math.sin(a)));
+	}
+	return mergeAll(blades);
+};
+/** Young fish that live in the meadows: a ring of them a unit across, each nosed the way the ring turns (see `SCHOOL`). */
+const meadowSchool = () => {
+	const fish: THREE.BufferGeometry[] = [];
+	const tints: Rgb[] = [
+		[0.78, 0.8, 0.7],
+		[0.9, 0.76, 0.36],
+		[0.55, 0.66, 0.7],
+	];
+	for (let k = 0; k < 8; k++) {
+		const a = (k / 8) * TAU + hash2(k, 7) * 0.5;
+		const r = 0.7 + 0.3 * hash2(k, 8);
+		const tint = tints[k % tints.length] as Rgb;
+		// Nose to +x, then turned so it points along the ring's way round: the ring turns as three.js turns a thing by a growing angle about y.
+		const parts = [painted(blob(0.07, 0, 0, 0, [1.6, 0.7, 0.45], 6, 4), tint), painted(cone(0.05, 0.08, 0, 0, 0, 3).scale(1, 1, 0.3).rotateZ(Math.PI / 2).translate(-0.13, 0, 0), tint)];
+		for (const g of parts) fish.push(g.rotateY(Math.PI / 2 - a).translate(r * Math.cos(a), (hash2(k, 9) - 0.5) * 0.3, r * Math.sin(a)));
+	}
+	return mergeAll(fish);
+};
+const mergeAll = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+/** A school swimming round its own middle, and bobbing: the ring turns about y by a growing angle, as `meadowSchool` expects. */
+const SCHOOL = `
+attribute vec3 aTint;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	mat4 m = modelMatrix * instanceMatrix;
+	vec3 foot = m[3].xyz;
+	float t = uTime * (.3 + .25 * fract(foot.x * 1.7 + foot.z * .31));
+	float c = cos(t);
+	float s = sin(t);
+	vec3 p = vec3(position.x * c + position.z * s, position.y + .2 * sin(uTime * 1.3 + foot.z * 2.), -position.x * s + position.z * c);
+	vec3 n = vec3(normal.x * c + normal.z * s, normal.y, -normal.x * s + normal.z * c);
+	vec4 w = m * vec4(p, 1.);
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(m) * n);
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+/** How many seagrass patches and meadow schools can stand round the eye at once, and how far out they are grown. */
+const [GRASS_ROOM, SCHOOL_ROOM, GRASS_NEAR] = [6000, 36, 11];
+
 export const createScenery = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
 	let standing: THREE.Mesh[] = [];
 	let floes: THREE.InstancedMesh | null = null;
 	let floeLook: THREE.Material | null = null;
+	// Seagrass and the fish in it: grown round the eye when it is near or under the water, from the meadows `MEADOW` notes.
+	let meadows: { grass: THREE.InstancedMesh; school: THREE.InstancedMesh; watcher: THREE.Mesh; spots: [number, number, number, number][]; laid: [number, number] } | null = null;
 	let shallows: THREE.Mesh | null = null;
 	let heights: THREE.DataTexture | null = null;
 	let blocked: (x: number, z: number) => boolean = () => false;
@@ -1635,6 +1717,33 @@ export const createScenery = (scene: TessellateScene) => {
 		}
 		shallows.visible = true;
 	};
+	/** Stands seagrass, and the fish that shelter in it, round a point in the place's own metres. */
+	const growMeadow = (grown: NonNullable<typeof meadows>, cx: number, cz: number) => {
+		grown.laid = [cx, cz];
+		const [placing, turn, up, at, size] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(0, 1, 0), new THREE.Vector3(), new THREE.Vector3()];
+		let [blades, fish] = [0, 0];
+		for (const [mx, mz, my, thick] of grown.spots) {
+			const far = Math.hypot(mx - cx, mz - cz);
+			if (far > GRASS_NEAR) continue;
+			// Grown up out of the sand as it is neared, so none pops into being.
+			const rise = smoothstep(GRASS_NEAR, GRASS_NEAR - 3, far);
+			const patches = Math.round(4 + 8 * thick);
+			for (let k = 0; k < patches && blades < GRASS_ROOM; k++) {
+				const [x, z] = [mx + (hash2(mx * 3 + k, mz) - 0.5) * 0.9, mz + (hash2(mz * 3 - k, mx) - 0.5) * 0.9];
+				const w = 0.26 + 0.14 * hash2(x, z);
+				const h = (0.05 + 0.07 * thick * hash2(z, x)) * rise;
+				grown.grass.setMatrixAt(blades++, placing.compose(at.set(x, my - 0.01, z), turn.setFromAxisAngle(up, hash2(x + 1, z) * TAU), size.set(w, h, w)));
+			}
+			if (thick > 0.6 && fish < SCHOOL_ROOM && hash2(mx * 0.7, mz * 1.3) < 0.18) {
+				const r = 0.2 + 0.15 * hash2(mz, mx * 2);
+				grown.school.setMatrixAt(fish++, placing.compose(at.set(mx, my + 0.1 + 0.06 * hash2(mx, 5), mz), turn.identity(), size.set(r, r, r)));
+			}
+		}
+		grown.grass.count = blades;
+		grown.school.count = fish;
+		grown.grass.instanceMatrix.needsUpdate = true;
+		grown.school.instanceMatrix.needsUpdate = true;
+	};
 	const clear = () => {
 		for (const mesh of standing) {
 			scene.drop(mesh);
@@ -1648,10 +1757,18 @@ export const createScenery = (scene: TessellateScene) => {
 			floes = null;
 		}
 		if (shallows) shallows.visible = false;
+		if (meadows) {
+			for (const mesh of [meadows.grass, meadows.school, meadows.watcher]) {
+				scene.drop(mesh);
+				mesh.geometry.dispose();
+			}
+			meadows = null;
+		}
 		LAND.clear();
 		SOLID = [];
 		EDGE = [];
 		FLOES = [];
+		MEADOW = [];
 		SIGNS = [];
 		DECKS = [];
 	};
@@ -1672,6 +1789,23 @@ export const createScenery = (scene: TessellateScene) => {
 				.map(([ex, ez]) => ({ x: ex, z: ez, d: Math.hypot(ex - x, ez - z) }))
 				.filter((e) => e.d < reach)
 				.sort((a, b) => a.d - b.d),
+		/** The thickest seagrass within `reach` of a point of the world, and how deep it grows there; null where there is none. */
+		meadowNear(x: number, z: number, reach = 60) {
+			const [lx, lz] = local(x, z);
+			let best: [number, number, number, number] | null = null;
+			for (const spot of MEADOW) if (spot[3] > 0.7 && Math.hypot(spot[0] - lx, spot[1] - lz) < reach && (!best || Math.hypot(spot[0] - lx, spot[1] - lz) < Math.hypot(best[0] - lx, best[1] - lz))) best = spot;
+			if (!best) return null;
+			const [wx, wz] = world(best[0], best[1]);
+			return { x: wx, z: wz, y: best[2], thick: best[3] };
+		},
+		/** Every stretch of thick seagrass, in the world: where it is and how deep it grows. */
+		meadows: () =>
+			MEADOW.filter((spot) => spot[3] > 0.55).map(([x, z, y]) => {
+				const [wx, wz] = world(x, z);
+				return { x: wx, y, z: wz };
+			}),
+		/** How much seagrass the place has, and how much of it is standing round the eye now. */
+		meadowCount: () => ({ spots: MEADOW.length, grass: meadows?.grass.count ?? 0, schools: meadows?.school.count ?? 0, shown: meadows?.grass.visible ?? false }),
 		/** Whether the place has any land at all. */
 		hasLand: () => LAND.size > 0,
 		/** Slides the land with the world under a town that has drifted `dx`, `dz`. */
@@ -1679,6 +1813,7 @@ export const createScenery = (scene: TessellateScene) => {
 			slid = [dx, dz];
 			for (const mesh of standing) mesh.position.set(home[0] - dx, 0, home[1] - dz);
 			floes?.position.set(home[0] - dx, 0, home[1] - dz);
+			if (meadows) for (const mesh of [meadows.grass, meadows.school]) mesh.position.set(home[0] - dx, 0, home[1] - dz);
 			look.uLandBox.value.x = boxAt[0] - dx;
 			look.uLandBox.value.y = boxAt[1] - dz;
 		},
@@ -1741,6 +1876,30 @@ export const createScenery = (scene: TessellateScene) => {
 					floes = ice;
 					tally.calls++;
 					tally.triangles += FLOES.length * 28;
+				}
+				if (MEADOW.length) {
+					const grass = scene.adopt(new THREE.InstancedMesh(grassPatch(clim.seagrass), scene.shader(rooted(0.3), FRAGMENT), GRASS_ROOM));
+					const school = scene.adopt(new THREE.InstancedMesh(meadowSchool(), scene.shader(SCHOOL, FRAGMENT), SCHOOL_ROOM));
+					// Something always drawn, to learn where the eye is.
+					const watcher = scene.adopt(new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, -400, 0, 0, -400, 0, 0, -400, 0], 3)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })));
+					for (const mesh of [grass, school, watcher]) mesh.frustumCulled = false;
+					for (const mesh of [grass, school]) {
+						mesh.count = 0;
+						mesh.rotation.y = built.turn;
+						mesh.position.set(built.at[0] - slid[0], 0, built.at[1] - slid[1]);
+					}
+					const grown = { grass, school, watcher, spots: MEADOW, laid: [1e9, 1e9] as [number, number] };
+					watcher.onBeforeRender = (_renderer, _scene, camera) => {
+						if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
+						const eye = camera.position;
+						const near = eye.y < 2.5;
+						grass.visible = school.visible = near;
+						if (!near) return;
+						const [lx, lz] = local(eye.x + slid[0], eye.z + slid[1]);
+						if (Math.hypot(lx - grown.laid[0], lz - grown.laid[1]) > 1.8) growMeadow(grown, lx, lz);
+					};
+					meadows = grown;
+					tally.calls += 2;
 				}
 			}
 			tally.ms = Math.round(performance.now() - began);

@@ -461,7 +461,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		return { x: home.x + 14, z: home.z - 9 };
 	})();
-	const finds = createHarvest(scene, { climate: climate.id, ground: scenery.ground, solid: scenery.solid, shoals: seabed.shoals(), taken: world.harvest, wreck: wreckAt });
+	const finds = createHarvest(scene, { climate: climate.id, ground: scenery.ground, solid: scenery.solid, shoals: seabed.shoals(), taken: world.harvest, wreck: wreckAt, meadows: scenery.meadows() });
 	const lurkers = createLurkers(scene, { ground: scenery.ground, solid: scenery.solid, treeLine: scenery.treeLine });
 	/** Deck → the edge its boarding ladder hangs on. */
 	const ladderOf = new Map<number, number>();
@@ -718,7 +718,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let warmth = 100;
 	let frozen = 0;
 	/** A shark fight: the moment to strike that is open, good blows landed so far, and until when a wasted blow leaves the arm useless. */
-	const fight = { cue: null as null | { opens: number; closes: number }, hits: 0, locked: 0 };
+	const fight = { cue: null as null | { opens: number; closes: number; round: number; ran: boolean }, hits: 0, locked: 0 };
+	/** Seconds before the bite that a blow at a charging shark counts (a little less each time it comes again), and how slow the sea runs meanwhile. */
+	const [COUNTER_WINDOW, COUNTER_PACE] = [0.65, 0.5];
 	let podAir = false;
 	let exhale = 0;
 	let vaulted = -10;
@@ -2634,7 +2636,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Something found that has a few lines to read: it goes on a card when they next have a hand free. */
 	let pendingLore: Lore | null = null;
 	const tell = () => {
-		if (time < nextBeat) return;
+		// No story while a shark is coming: the card would sit over the fight.
+		if (time < nextBeat || hunted || fight.cue) return;
 		if (pendingLore && (!survival || body.opened >= SURVIVAL_OPENING.length) && !body.done) {
 			const lore = pendingLore;
 			pendingLore = null;
@@ -3835,16 +3838,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		hand.play(tool === "spear" ? "thrust" : "swing", 0.28);
 		const h = creatures.hunt();
 		const cue = fight.cue;
-		if (h.mode !== "charge" || !cue || time > cue.closes) {
+		if (h.mode !== "charge" || !cue || time < cue.opens - 0.08 || time > cue.closes + 0.08) {
 			// A blow at nothing: the arm is out of place for a moment.
 			fight.locked = time + 0.7;
-			if (h.mode === "charge" || h.mode === "warn" || h.mode === "reel") ui.news("Too soon: wait for it to roll", "bad");
+			if (h.mode === "charge" || h.mode === "warn" || h.mode === "reel") ui.news(cue && time > cue.closes ? "Too late" : "Too soon: strike when the ring meets the mark", "bad");
 			return audio.deny();
 		}
 		const off = Math.hypot(h.x - me.x, h.y + me.depth, h.z - me.z) || 1;
 		const f = gaze();
 		const facing = ((h.x - me.x) * f.x + (h.y + me.depth) * f.y + (h.z - me.z) * f.z) / off;
-		if (facing < 0.7) {
+		if (facing < 0.4) {
 			fight.locked = time + 0.7;
 			ui.news("You struck at empty water: face it", "bad");
 			return audio.deny();
@@ -3986,15 +3989,30 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				loseLife("cold");
 			}
 		}
-		// A shark coming in: the moment to strike opens as it rolls, and is over when the jaws are.
+		// A shark coming in. The ring comes up as it starts its run (or swings round to come again) and closes on the
+		// moment it rolls to bite: from then until the jaws, a blow counts, and the sea slows while it can be struck.
+		// The view comes round to it, so the blow is not lost for want of looking.
 		const h = creatures.hunt();
-		if (me.wet && me.aboard < 0 && !me.move && h.mode === "charge") {
-			const eta = Math.max(0, Math.hypot(h.x - me.x, h.y + me.depth, h.z - me.z) - 0.35) / h.speed;
-			if (!fight.cue && eta <= Math.max(0.45, 0.8 - 0.08 * h.round)) {
-				fight.cue = { opens: time, closes: time + Math.max(0.22, eta - 0.05) };
+		const inWater = me.wet && me.aboard < 0 && !me.move;
+		if (inWater && (h.mode === "warn" || h.mode === "charge" || h.mode === "reel")) {
+			const off = Math.max(0, Math.hypot(h.x - me.x, h.y + me.depth, h.z - me.z) - 0.35);
+			// Seconds until the jaws: the rest of the run, or of the circling first and then a run from its ring.
+			const ahead = h.mode === "charge" ? 0 : h.mode === "warn" ? Math.max(0, SHARK.warn - h.since) : Math.max(0, Math.max(1.3, SHARK.reel - 0.3 * h.round) - h.since);
+			const eta = h.mode === "charge" ? off / h.speed : ahead + 1.6 / h.speed;
+			const window = Math.max(0.4, COUNTER_WINDOW - 0.05 * h.round);
+			if (!fight.cue || fight.cue.round !== h.round) {
+				fight.cue = { opens: time + Math.max(0, eta - window), closes: time + eta, round: h.round, ran: h.mode === "charge" };
 				audio.cue();
+			} else if (h.mode === "charge") {
+				// Once it is running the real distance is known: the ring is set to it once, and the end follows it in.
+				if (!fight.cue.ran && time < fight.cue.opens && Math.abs(time + Math.max(0, eta - window) - fight.cue.opens) > 0.2) fight.cue.opens = time + Math.max(0, eta - window);
+				fight.cue.ran = true;
+				fight.cue.closes = Math.max(fight.cue.opens + 0.15, time + eta);
 			}
-			if (fight.cue) ui.counter?.({ ...fight.cue, now: time });
+			ui.counter?.({ opens: fight.cue.opens, closes: fight.cue.closes, now: time });
+			const bearing = Math.atan2(h.z - me.z, h.x - me.x) + Math.PI;
+			const turn = Math.atan2(Math.sin(bearing - follow.yaw()), Math.cos(bearing - follow.yaw()));
+			if (Math.abs(turn) > 0.05) follow.turnBy((turn * Math.min(1, dt * 3.5)) / 0.006, 0);
 		} else if (fight.cue) {
 			fight.cue = null;
 			ui.counter?.(null);
@@ -4713,8 +4731,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			bodies.point(find && find.lies !== "shoal" && !me.work && !above ? { x: find.x - adrift.x, y: find.y, z: find.z - adrift.z } : null, time);
 			if (me.work) return ui.prompt([{ label: `${me.work.label} · ${Math.round(Math.min(1, (time - me.work.since) / me.work.lasts) * 100)}%` }, { label: "Stay by it" }]);
 			const hunt = creatures.hunt().mode;
-			if (fight.cue) return ui.prompt([{ key: "Space", label: living.held() === "spear" ? "Thrust" : "Strike", act: "counter" as const }]);
-			if (hunt === "charge" || hunt === "warn" || hunt === "reel") return ui.prompt([{ label: "Face the shark" }, { key: "Space", label: "Strike as it rolls", act: "counter" as const }, ...toolKey]);
+			if (fight.cue && time >= fight.cue.opens) return ui.prompt([{ key: "Space", label: living.held() === "spear" ? "Thrust" : "Strike", act: "counter" as const }]);
+			if (hunt === "charge" || hunt === "warn" || hunt === "reel") return ui.prompt([{ key: "Space", label: "Strike when the ring meets the mark", act: "counter" as const }, ...toolKey]);
 			return ui.prompt([
 				...(me.towed ? [{ key: "H", label: "Let go", act: "hold" as const }, { label: "It goes where you look" }] : []),
 				...(out && out.d <= 0.001 && me.depth <= 0.5 ? [{ key: "E", label: out.kind === "ladder" ? "Climb the ladder" : out.kind === "dock" ? "Climb onto the dock" : "Climb aboard the tug", act: "use" as const }] : !me.towed ? [{ key: "E", label: tugs[0]?.called ? "Whistle again" : "Call the tug", act: "use" as const }] : []),
@@ -4990,8 +5008,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const warning = () => {
 		const hunt = creatures.hunt().mode;
 		if (me.wet && hunt === "circle") return "Shark circling";
-		if (me.wet && fight.cue) return "Strike";
-		if (me.wet && (hunt === "warn" || hunt === "charge" || hunt === "reel")) return "Shark closing: face it, and strike as it rolls";
+		if (me.wet && fight.cue && time >= fight.cue.opens) return "Strike";
+		if (me.wet && (hunt === "warn" || hunt === "charge" || hunt === "reel")) return "Shark closing: strike when the ring meets the mark";
 		if (climate.id === "north-swell" && me.wet && warmth <= 0) return "Freezing: get out of the water";
 		if (me.ashore && lit === "night" && shoreNear < Infinity && lightsNow().some((l) => Math.hypot(l.x - me.x - adrift.x, l.z - me.z - adrift.z) < l.r)) return guttering(living.burning()?.id === "torch" ? (living.burning()?.seconds ?? 99) : 99) > 0 ? `${LURKER_NAME}s ${Math.max(1, shown(shoreNear))} m: the torch is dying` : `${LURKER_NAME}s ${Math.max(1, shown(shoreNear))} m: they keep off the light`;
 		if (me.ashore && lit === "night" && shoreNear < Infinity) return `${LURKER_NAME}s ${Math.max(1, shown(shoreNear))} m: get to the water`;
@@ -5234,9 +5252,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// The right hand, before the eyes: it sways with the stride and the stroke, and trails a turn of the head.
 				const yawNow = follow.yaw();
 				const going = me.wet ? Math.hypot(me.vx, me.vy, me.vz) : Math.hypot(me.wx, me.wz);
-				hand.update(time, dt, { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)) });
+				// A swimmer under way pulls with the arm, stroke after stroke, quicker the faster they go.
+				const stroking = me.wet && !tug && !me.move && time - me.moving < 0.2 && going > 0.08;
+				if (stroking && !hand.busy && time >= fight.locked && !fight.cue) hand.play("stroke", Math.max(0.6, 1.05 - 0.35 * Math.min(1, going / 0.9)));
+				hand.update(time, dt, { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)), helm: tug && !me.move ? me.ix : null });
 				yawWas = yawNow;
-				bodies.aim(eye, yawNow, follow.pitch(), !above && !tug && !fade && me.asleep < 0 && !lost);
+				bodies.aim(eye, yawNow, follow.pitch(), !above && !fade && me.asleep < 0 && !lost);
 				bodies.tick(time, dt, me.wet && me.depth > 0.05 && !tug ? eye : null);
 				shine(look.light.night);
 				return { view, look };
@@ -5432,7 +5453,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			shark: creatures.hunt(),
 			pod: creatures.pod(),
 			/** The land: the light, what is out on it, and how near. */
-			shore: { light: lit, near: shoreNear, out: lurkers.debug(), land: scenery.hasLand(), lights: lightsNow(), shining: litNow },
+			shore: { light: lit, near: shoreNear, out: lurkers.debug(), land: scenery.hasLand(), lights: lightsNow(), shining: litNow, meadows: scenery.meadowCount() },
 			weather: { kind: weather, fx: weatherFx !== null },
 			outposts: outposts.debug(),
 			todo: todo.list(),
@@ -5673,7 +5694,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				first("shark");
 			} else if (stage === "closing") {
 				audio.fin(true);
-				ui.news(living.held() === "spear" ? "Shark closing: face it, and thrust as it rolls" : "Shark closing: face it, and strike as it rolls", "bad");
+				ui.news(living.held() === "spear" ? "Shark closing: Space to thrust when the ring meets the mark" : "Shark closing: Space to strike when the ring meets the mark", "bad");
 			} else if (hunted) {
 				hunted = false;
 				if (fade || lost) return;
@@ -5746,6 +5767,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// Within arm's reach of it (half a unit): a step east in the water, all but over it on the land, where the ground may fall away between.
 			Object.assign(me, { x: x + (lies === "land" ? 0.12 : 0.3), z, aboard: -1, level: 0, stair: null, y: 0, move: null, wet: lies !== "land", ashore: lies === "land", depth: lies === "bed" ? -find.y - 0.3 : lies === "shoal" ? -find.y : 0, rising: false });
 			return find;
+		},
+		/** For tests: into the water over the nearest thick seagrass, `over` units above it (or at the surface if it is shallower than that); null if the place has none. */
+		testShallows(over = 0.25) {
+			if (!colonist) return null;
+			const spot = scenery.meadowNear(me.x + adrift.x, me.z + adrift.z, 600);
+			if (!spot) return null;
+			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, wet: true, ashore: false, depth: Math.max(0.05, -spot.y - over), rising: false, move: null });
+			return spot;
 		},
 		testAshore(x?: number, z?: number) {
 			if (!colonist) return false;
@@ -6237,6 +6266,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			dirty = true;
 		},
 		/** What the sea's animals keep company with: the colonist or their tug, or the town as a whole. */
+		/** How fast the sea's animals run against the clock: slowed while a shark can be struck. */
+		pace: () => (fight.cue && time >= fight.cue.opens && time <= fight.cue.closes ? COUNTER_PACE : 1),
 		focus() {
 			if (colonist) {
 				const at = tugs[me.aboard] ?? me;

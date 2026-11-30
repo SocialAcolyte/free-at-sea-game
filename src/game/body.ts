@@ -29,7 +29,10 @@ export interface Hand {
 	group: THREE.Group;
 	hold(id: ToolId | null): void;
 	play(action: HandAction, seconds?: number): void;
-	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number }): void;
+	/** Whether an action is still running. */
+	readonly busy?: boolean;
+	/** `helm`, when given, is the tug's wheel (-1 to 1): the wheel shows and the fist is on it. */
+	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: number | null }): void;
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 }
 interface RigFile {

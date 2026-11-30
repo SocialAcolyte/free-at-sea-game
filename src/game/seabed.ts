@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { ball, beam, blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, STILL, taper, WINDOW } from "./shapes";
+import { beam, blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, rooted, STILL, taper, WINDOW } from "./shapes";
 import { fishAt, oreAt } from "./world";
 
 const SAND: Rgb = [0.5, 0.56, 0.5];
@@ -295,27 +295,6 @@ type Decor = keyof typeof DECOR;
 /** How many of each can be near at once. */
 const ROOM: Record<Decor, number> = { rock: 220, ledge: 40, weed: 420, redweed: 160, shell: 260, star: 50, urchin: 50, stag: 110, brain: 110, fan: 90, kelp: 240, mote: 520 };
 const SWAYS: Partial<Record<Decor, number>> = { weed: 0.22, redweed: 0.18, kelp: 0.16, fan: 0.05, mote: 0 };
-/** Stands still, many at once; what grows bends to the swell, more the higher up it. */
-const rooted = (sway: number, drift = false) => `
-attribute vec3 aTint;
-varying vec3 vWorld;
-varying vec3 vNormal;
-varying vec3 vTint;
-
-void main() {
-	mat4 m = modelMatrix * instanceMatrix;
-	vec4 w = m * vec4(position, 1.);
-	vec3 foot = m[3].xyz;
-	float up = position.y * position.y * ${sway.toFixed(2)} * length(m[1].xyz);
-	w.x += up * sin(uTime * 1.1 + foot.x * .7 + foot.z * .4 + position.y * 2.);
-	w.z += up * cos(uTime * .9 + foot.z * .6 + position.y * 1.6) * .7;
-	${drift ? "w.xyz += vec3(sin(uTime * .31 + foot.z * 3.), sin(uTime * .23 + foot.x * 2.) * .5, cos(uTime * .27 + foot.x * 3.)) * .12;" : ""}
-	vWorld = w.xyz;
-	vNormal = normalize(mat3(m) * normal);
-	vTint = aTint;
-	gl_Position = projectionMatrix * viewMatrix * w;
-}`;
-
 export const createSeabed = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
 	// The whole bed, coarsely: its paint is the same as the fine ground's that is laid over it near the eye, and it lies
@@ -502,7 +481,8 @@ export const createSeabed = (scene: TessellateScene) => {
 					painted(cone(0.07, 0.11, 0, 0, 0, 3).scale(1, 1, 0.25).rotateZ(-Math.PI / 2).translate(-0.2, 0, 0), tintOf),
 					painted(cone(0.035, 0.07, 0.02, 0.09, 0, 3).scale(1, 1, 0.25), tintOf),
 				];
-				return body.map((g) => g.scale(big, big, big).rotateY(-a - Math.PI / 2).translate(r * Math.cos(a), (hashed(k + 0.3) - 0.5) * 1.8, r * Math.sin(a)));
+				// Nosed the way the ring goes round: turning by a growing angle about y carries a point at bearing a toward (sin a, -cos a).
+				return body.map((g) => g.scale(big, big, big).rotateY(Math.PI / 2 - a).translate(r * Math.cos(a), (hashed(k + 0.3) - 0.5) * 1.8, r * Math.sin(a)));
 			}).flat(),
 		);
 	const kinds = FISHES.map(fish);

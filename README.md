@@ -161,6 +161,7 @@ The handles that jump the game to a state:
 | `testExtents()`                                                      | How tall each build stands at each level                                                                            |
 | `testSwim(on, depth?)`, `testAshore(x?, z?)`, `testFind(item, lies)` | Into the water, onto the land, or beside the nearest find of a kind                                                 |
 | `testShark()`, `testPod()`                                           | The nearest shark comes; the dolphins come                                                                          |
+| `testShallows(over?)`                                                | Into the water over the nearest seagrass meadow, `over` units above it; null where the place has none               |
 | `testGive(item, n, stowed?)`, `testBody({ lives, hunger, breath })`  | Things into the bag or the store; the body's numbers set                                                            |
 | `testXp(n)`, `testLevel(n)`                                          | Experience added; set to what a level takes                                                                         |
 | `testNight(at)`                                                      | The clock put to a point of the day (0.6 dusk, 0.72 night, 0.93 dawn: a colonist's dusk lasts 50 s and night 130 s) |

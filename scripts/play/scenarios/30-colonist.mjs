@@ -292,6 +292,24 @@ export default [
 		},
 	},
 	{
+		name: "shark-counter",
+		about: "The ring comes up as a shark closes, well before the moment; struck each time in the moment, it is driven off with no life lost",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`g.testSwim(true)`);
+			await game.waitFor(`d.swimmer.wet`);
+			await game.call(`g.testShark()`);
+			await game.waitFor(`d.shark.mode === "warn"`, { timeout: 20000, what: "the shark to close" });
+			await game.waitFor(`d.fight.cue !== null`, { what: "the ring" });
+			more(await game.g(`d.fight.cue.opens`), 0.4, "seconds of warning before the moment opens");
+			// A hand in the page strikes as soon as the moment is open, each time it comes round.
+			await game.call(`(window.__striker = setInterval(() => { const g = window.__game(); const d = g?.debug(); if (d && d.fight.cue && d.fight.cue.opens <= 0 && d.shark.mode === "charge") g.act("counter"); }, 20), true)`);
+			await game.waitFor(`d.body.escaped >= 1`, { timeout: 40000, what: "the shark to be driven off" });
+			await game.call(`(clearInterval(window.__striker), true)`);
+			equal(await game.g(`d.body.lives`), 3, "lives after driving a shark off");
+		},
+	},
+	{
 		name: "dolphins",
 		about: "The pod comes to a swimmer; G feeds one a fish and they stay longer; with the pod there a shark does not get its bite; H takes a fin",
 		async run(ctx) {
