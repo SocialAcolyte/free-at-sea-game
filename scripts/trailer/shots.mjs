@@ -69,18 +69,26 @@ const duskAshore = async (page) => {
 	await page.run(3);
 	await clear(page);
 	const first = await page.g(`d.shore.out`);
-	// The height of the land under each, read by standing there for an instant by day, when nothing is out to be
-	// disturbed by it. Then dusk again, and they come back to the same trees.
+	// The height of the land round where they stand, read by standing at every point of a grid for an instant by
+	// day, when nothing is out to be disturbed by it. Then dusk again: they come out to the trees once more (not
+	// always the same trees), and each is given the height of the grid's point nearest it.
 	await page.g(`g.testNight(0.3)`);
 	await page.run(1);
-	const high = [];
-	for (const o of first) high.push((await page.g(`g.testAshore(${o.x}, ${o.z})`)) || 0);
+	const [x0, x1, z0, z1] = [Math.min(me.x, ...first.map((o) => o.x)) - 3, Math.max(me.x, ...first.map((o) => o.x)) + 3, Math.min(me.z, ...first.map((o) => o.z)) - 3, Math.max(me.z, ...first.map((o) => o.z)) + 3];
+	const grid = await page.g(`(() => { const out = []; for (let x = ${x0}; x <= ${x1}; x += 0.08) for (let z = ${z0}; z <= ${z1}; z += 0.08) out.push([+x.toFixed(2), +z.toFixed(2), +(g.testAshore(x, z) || 0).toFixed(3)]); return out; })()`);
+	const high = (o) => grid.reduce((best, p) => (Math.hypot(p[0] - o.x, p[1] - o.z) < Math.hypot(best[0] - o.x, best[1] - o.z) ? p : best))[2];
 	await page.g(`g.testAshore(${me.x}, ${me.z})`);
 	await page.g(`g.testNight(0.655)`);
 	await page.run(3.5);
 	const out = await page.g(`d.shore.out`);
 	if (out.length < 3) throw new Error("the Gaunts did not come out");
-	return { me, out: out.map((o, n) => ({ ...o, y: high[n] ?? 0 })) };
+	// Where the one nearest a point is standing now (they shift about while they watch), and how high.
+	const one = async (near) => {
+		const all = await page.g(`d.shore.out`);
+		const o = all.reduce((best, l) => (Math.hypot(l.x - near.x, l.z - near.z) < Math.hypot(best.x - near.x, best.z - near.z) ? l : best));
+		return { ...o, y: high(o) };
+	};
+	return { me, one, high, out: out.map((o) => ({ ...o, y: high(o) })) };
 };
 
 export const SHOTS = {
@@ -89,24 +97,33 @@ export const SHOTS = {
 	async eyes(opts, dir) {
 		const page = await colonist(opts);
 		await page.hud(false);
-		const { me, out } = (this.shore = await duskAshore(page));
-		const g = out[0];
-		const u = unit(g, me);
-		const at = (k, up, head) => ({ x: g.x + u.x * k - u.z * 0.12, y: g.y + up, z: g.z + u.z * k + u.x * 0.12, tx: g.x, ty: g.y + head, tz: g.z, fov: 30 });
-		const [from, to] = [at(1.25, 0.16, 0.27), at(0.52, 0.22, 0.2)];
+		const { me, out, one, high } = (this.shore = await duskAshore(page));
 		await page.g(`g.testNight(0.7)`);
-		await page.cam(from);
 		await page.run(1.5);
+		// The fourth to come out on this beach stands in front of the trees with the sky beside them (the others have
+		// a hillside behind them, which is a flat green wall): that one, wherever it stands by now.
+		let g = await one(out[3] ?? out[0]);
+		const at = (k, up, head) => {
+			const u = unit(g, me);
+			const c = { x: g.x + u.x * k - u.z * 0.06, z: g.z + u.z * k + u.x * 0.06 };
+			// Never under the ground it is over: the land falls away toward the beach, but not evenly.
+			return { ...c, y: Math.max(high(c) + 0.04, g.y + up), tx: g.x, ty: g.y + head, tz: g.z, fov: 30 };
+		};
+		console.log(`  eyes: it stands ${unit(g, me).d.toFixed(1)} from the camera's side, ${g.y.toFixed(2)} up`);
+		await page.cam(at(1.05, 0.05, 0.15));
+		await page.run(0.5);
 		await page.record(dir, 6, async (t) => {
 			await page.g(`g.testNight(${lerp(0.7, 0.7195, ease(t / 5))})`);
-			await page.cam(mix(from, to, ease(t / 6.5)));
+			const now = await one(g);
+			for (const k of ["x", "y", "z"]) g[k] = lerp(g[k], now[k], 0.2);
+			await page.cam(mix(at(1.05, 0.05, 0.15), at(0.5, 0.04, 0.15), ease(t / 6.5)));
 		});
 		return page;
 	},
 	/** Over the shoulder of one of them: what it is looking at is you, on the sand. */
 	async watcher(opts, dir, page) {
-		const { me, out } = this.shore;
-		const g = out[0];
+		const { me, out, one } = this.shore;
+		const g = await one(out[0]);
 		const u = unit(g, me);
 		await page.g(`(g.setAbove(true), g.testNight(0.69))`);
 		const at = (back, side) => ({ x: g.x - u.x * back - u.z * side, y: g.y + 0.4, z: g.z - u.z * back + u.x * side, tx: g.x + u.x * 5, ty: g.y - 0.55, tz: g.z + u.z * 5, fov: 38 });
@@ -119,145 +136,115 @@ export const SHOTS = {
 		return page;
 	},
 	/**
-	 * Night, through your own eyes: the torch holds them off at three metres (which at this game's scale is a long
-	 * way: a figure is a hand high), burns down and goes out; they come; you run for the sea.
+	 * Night on the landing beach, a torch lit, and the Gaunts standing at the edge of its light (0.6 of the world's
+	 * units: four of their own lengths). From outside and above: the one warm pool on the sand and the dark round it.
 	 */
-	async hunt(opts, dir) {
+	async ring(opts, dir) {
 		const page = await colonist(opts);
 		await page.hud(false);
-		await page.g(`g.testTech("torch")`);
-		// Ashore, and dusk: they come out to the trees. (No detour by day here to read the ground: they do not come
-		// down the beach after one.)
+		await page.g(`(g.setWeather("Clear"), g.testTech("torch"))`);
 		await page.g(`g.testAshore()`);
 		await page.run(1);
 		await clear(page);
-		const me = await page.g(`d.me`);
-		await beachcomb(page, me);
-		await page.g(`g.testNight(0.655)`);
+		const landed = await page.g(`d.me`);
+		// Off the jetty they land on, onto the open sand below it, a few strides from the water (which is toward -x).
+		const stand = { x: landed.x - 3.6, z: landed.z + 1.7 };
+		if (!(await page.g(`g.testAshore(${stand.x}, ${stand.z})`))) throw new Error("no sand where the torch was to be held");
+		await beachcomb(page, stand);
+		await page.g(`g.testNight(0.6)`);
 		await page.run(3);
 		await clear(page);
-		const out = await page.g(`d.shore.out`);
-		if (out.length < 3) throw new Error("the Gaunts did not come out");
-		const near = [...out].sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z)).slice(0, 3);
-		const c = { x: near.reduce((s, o) => s + o.x, 0) / near.length, z: near.reduce((s, o) => s + o.z, 0) / near.length };
-		const u = unit(c, me);
-		// Down the beach from them, a few strides from the water.
-		const stand = { x: c.x + u.x * 13, z: c.z + u.z * 13 };
-		await page.g(`g.testAshore(${stand.x}, ${stand.z})`);
-		const facing = () =>
-			page
-				.eval(
-					`(() => { const g = window.__game(); const d = g.debug(); const o = d.shore.out.filter(l => l.state !== "fleeing").sort((a, b) => Math.hypot(a.x - d.me.x, a.z - d.me.z) - Math.hypot(b.x - d.me.x, b.z - d.me.z)); const n = o.slice(0, 1); if (n.length) g.camera.face(Math.atan2(n.reduce((s, l) => s + l.z, 0) / n.length - d.me.z, n.reduce((s, l) => s + l.x, 0) / n.length - d.me.x)); return JSON.stringify([d.shore.near, d.living.burning?.seconds ?? null, d.swimmer.wet, d.body.fading]); })()`,
-				)
-				.then(JSON.parse);
-		await page.g(`(g.testNight(0.735), g.holdTool("torch"), g.act("light"))`);
-		// They come down to the edge of the light and stand there while it burns.
-		for (let n = 0; n < 60; n++) {
-			// Held at the same hour of the night all the while: a night is barely longer than a torch. Run frame by
-			// frame, not with `testRun`: the frame after a jump in time is a long one, and they back out of a light
-			// by how long the frame was, which throws them back to the trees.
+		await page.g(`g.testNight(0.7)`);
+		await page.run(3);
+		await clear(page);
+		if ((await page.g(`d.shore.out.length`)) < 3) throw new Error("the Gaunts did not come out");
+		await page.g(`(g.testNight(0.74), g.holdTool("torch"), g.act("light"))`);
+		const state = () => page.g(`[d.shore.out.filter(o => Math.hypot(o.x - d.me.x, o.z - d.me.z) < 0.8).length, d.living.burning?.seconds ?? null, d.me, d.shore.out, d.swimmer.eye]`);
+		let [close, left, me, out, eye] = await state();
+		// They come down to the edge of the light and stand there. Frame by frame: they back out of a light by the
+		// length of the frame, and a long one throws them back to the trees.
+		for (let n = 0; n < 22 && close < 3; n++) {
 			await page.g(`g.testNight(0.78)`);
 			await page.run(1);
-			const [far, left] = await facing();
-			if (left === null) throw new Error("the torch is not lit");
-			if (far !== null && far < 3.4 && left < 5.2) break;
+			[close, left, me, out, eye] = await state();
 		}
-		await page.g(`g.testNight(0.78)`);
-		await page.run(1.2, facing);
-		let [went, ran, wet] = [-1, -1, -1];
-		const n = await page.record(dir, 16, async (t) => {
+		if (left === null) throw new Error("the torch is not lit");
+		if (close < 3) throw new Error(`only ${close} of them came to the light`);
+		const near = [...out].sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z)).slice(0, 3);
+		const c = { x: near.reduce((s, o) => s + o.x, 0) / 3, z: near.reduce((s, o) => s + o.z, 0) / 3 };
+		const a = Math.atan2(c.z - me.z, c.x - me.x);
+		this.torch = { me, eye, a, stand };
+		await page.g(`g.setAbove(true)`);
+		// From behind and well above the one with the torch, coming down and in.
+		const at = (back, up) => ({ x: me.x - Math.cos(a) * back + Math.sin(a) * 0.3, y: eye.y + up, z: me.z - Math.sin(a) * back - Math.cos(a) * 0.3, tx: me.x + Math.cos(a) * 0.15, ty: eye.y - 0.1, tz: me.z + Math.sin(a) * 0.15, fov: 38 });
+		const [from, to] = [at(1.9, 1.7), at(1.25, 0.8)];
+		await page.cam(from);
+		await page.run(0.3);
+		await page.record(dir, 4.5, async (t) => {
 			await page.g(`g.testNight(0.78)`);
-			if (ran < 0) {
-				const [far, left] = await facing();
-				if (left === null && went < 0) went = t;
-				// It is out, and they are coming. At the edge of the light they were twenty body-lengths off: the sea
-				// can wait until the nearest is almost on you.
-				if (went >= 0 && ((far !== null && far < 1.35) || t - went > 5)) {
-					ran = t;
-					// Down the beach, and away from whichever of them is nearest.
-					const [me2, all] = await page.g(`[d.me, d.shore.out]`);
-					const first = all.sort((a, b) => Math.hypot(a.x - me2.x, a.z - me2.z) - Math.hypot(b.x - me2.x, b.z - me2.z))[0];
-					const away = first ? unit(first, me2) : u;
-					await page.g(`g.camera.face(${Math.atan2(u.z + 0.8 * away.z, u.x + 0.8 * away.x)})`);
-					await page.key("w", true);
-					await page.key("Shift", true);
-				}
-			} else if (wet < 0) {
-				const [inWater, caught] = await page.g(`[d.swimmer.wet, d.body.fading || d.body.lives < 3]`);
-				if (caught) throw new Error("they reached the runner: start for the sea sooner");
-				if (inWater) wet = t;
-			}
-			if (wet >= 0 && t - wet > 1.6) return false;
+			await page.cam(mix(from, to, ease(t / 5)));
 		});
-		await page.key("w", false);
-		await page.key("Shift", false);
-		mark(dir, { out: went, ran, wet });
-		console.log(`  hunt: torch out at ${went.toFixed(2)}, ran at ${ran.toFixed(2)}, wet at ${wet.toFixed(2)}, ${n} frames`);
-		this.beach = { c, u, stand };
+		return page;
+	},
+	/** The same standing-off from the sand beside it: how small the one with the torch is, and how tall they are. */
+	async stand(opts, dir, page) {
+		const { me, eye, a } = this.torch;
+		const at = (side, along) => ({ x: me.x + Math.sin(a) * side + Math.cos(a) * along, y: eye.y + 0.02, z: me.z - Math.cos(a) * side + Math.sin(a) * along, tx: me.x + Math.cos(a) * 0.3, ty: eye.y - 0.06, tz: me.z + Math.sin(a) * 0.3, fov: 34 });
+		const [from, to] = [at(1.7, -0.25), at(1.45, 0.1)];
+		await page.cam(from);
+		await page.run(0.2);
+		await page.record(dir, 3.5, async (t) => {
+			await page.g(`g.testNight(0.78)`);
+			await page.cam(mix(from, to, ease(t / 4)));
+		});
 		return page;
 	},
 	/**
-	 * The same night from outside: the torch is out, they are almost on the runner, and the camera is down the beach
-	 * ahead of them as they come for the sea and go in.
+	 * Then through your own eyes, the torch raised: they stand at the edge of it; it gutters through its last twelve
+	 * seconds, the light shrinking and catching, and they press in; it goes out, and they are black with white eyes,
+	 * an arm's length off; a second and a half, and they come. The run, and the water.
 	 */
-	async flight(opts, dir) {
-		const page = await colonist(opts);
-		await page.hud(false);
-		await page.g(`g.testTech("torch")`);
-		await page.g(`g.testAshore()`);
-		await page.run(1);
-		await clear(page);
-		const me = await page.g(`d.me`);
-		await beachcomb(page, me);
-		await page.g(`g.testNight(0.655)`);
-		await page.run(3);
-		await clear(page);
-		const out = await page.g(`d.shore.out`);
-		if (out.length < 3) throw new Error("the Gaunts did not come out");
-		const near = [...out].sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z)).slice(0, 3);
-		const c = { x: near.reduce((s, o) => s + o.x, 0) / near.length, z: near.reduce((s, o) => s + o.z, 0) / near.length };
-		const u = unit(c, me);
-		await page.g(`g.testAshore(${c.x + u.x * 13}, ${c.z + u.z * 13})`);
-		await page.g(`(g.testNight(0.735), g.holdTool("torch"), g.act("light"))`);
-		const state = () => page.g(`[d.shore.near, d.living.burning?.seconds ?? null, d.me, d.shore.out, d.swimmer.wet, d.body.fading || d.body.lives < 3, d.swimmer.eye]`);
-		// The torch burns out with them standing round it, and they come in: none of this is filmed.
-		let [far, left, at, all] = await state();
-		for (let n = 0; n < 400 && !(left === null && far !== null && far < 1.45); n++) {
-			await page.g(`g.testNight(0.78)`);
+	async hunt(opts, dir, page) {
+		await page.cam(null);
+		await page.g(`g.setAbove(false)`);
+		// What the eyes do: across the nearest three while the light holds, to the nearest one as it fails.
+		const look = (yaw, t, turn) =>
+			page
+				.eval(
+					`(() => { const g = window.__game(); const d = g.debug(); const me = d.me; const o = d.shore.out.slice().sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z)); const left = d.living.burning?.seconds ?? null; let yaw = ${yaw};
+						if (${turn} && o.length) { const n = o.slice(0, 3); const dying = left === null ? 1 : Math.max(0, Math.min(1, 1 - left / 12.5)); const cx = n.reduce((s, l) => s + l.x, 0) / n.length, cz = n.reduce((s, l) => s + l.z, 0) / n.length; let to = Math.atan2(cz - me.z, cx - me.x) + 0.3 * (1 - dying) * Math.sin(${t} * 0.55); const one = Math.atan2(o[0].z - me.z, o[0].x - me.x); let gap = one - to; while (gap > Math.PI) gap -= 2 * Math.PI; while (gap < -Math.PI) gap += 2 * Math.PI; to += gap * dying * dying; let by = to - yaw; while (by > Math.PI) by -= 2 * Math.PI; while (by < -Math.PI) by += 2 * Math.PI; yaw += by * 0.07; }
+						g.camera.face(yaw); g.testNight(0.78);
+						return JSON.stringify([yaw, left, d.shore.near, d.swimmer.wet, d.body.fading || d.body.lives < 3]); })()`,
+				)
+				.then(JSON.parse);
+		let [yaw, left] = await look(this.torch.a, 0, false);
+		while (left !== null && left > 15.6) {
 			await page.run(0.2);
-			[far, left, at, all] = await state();
+			[yaw, left] = await look(yaw, 0, true);
 		}
-		if (left !== null) throw new Error("the torch did not burn out");
-		const first = all.sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
-		const away = unit(first, at);
-		const heading = Math.atan2(u.z + 0.8 * away.z, u.x + 0.8 * away.x);
-		const [hx, hz] = [Math.cos(heading), Math.sin(heading)];
-		await page.g(`g.camera.face(${heading})`);
-		// Ahead of them and a little to one side, low over the wet sand, looking back up the beach.
-		const eye = { x: at.x + hx * 2.3 + hz * 0.55, z: at.z + hz * 2.3 - hx * 0.55 };
-		const aim = { x: at.x, y: 0.4, z: at.z };
-		// Seen from outside, the whole figure is drawn; the legs still go where the eyes were turned.
-		await page.g(`g.setAbove(true)`);
-		await page.cam({ x: eye.x, y: 0.5, z: eye.z, tx: aim.x, ty: aim.y, tz: aim.z, fov: 32 });
-		let wet = -1;
-		const n = await page.record(dir, 7, async (t, f) => {
-			await page.g(`g.testNight(0.78)`);
-			if (f === 12) {
+		if (left === null) throw new Error("the torch burnt out before the take");
+		let [gutter, went, ran, wet] = [-1, -1, -1, -1];
+		const n = await page.record(dir, 24, async (t) => {
+			let far, inWater, caught;
+			[yaw, left, far, inWater, caught] = await look(yaw, t, ran < 0);
+			if (gutter < 0 && left !== null && left <= 12.5) gutter = t;
+			if (went < 0 && left === null) went = t;
+			if (caught) throw new Error("they reached the runner: start for the sea sooner");
+			// It is out. A second in the dark with them; then round, and down the sand to the sea.
+			if (went >= 0 && ran < 0 && t - went >= 1.0) {
+				ran = t;
+				yaw = Math.PI;
+				await page.g(`g.camera.face(${Math.PI})`);
 				await page.key("w", true);
 				await page.key("Shift", true);
 			}
-			const [, , , , inWater, caught, where] = await state();
-			if (caught) throw new Error("they reached the runner: start for the sea sooner");
-			if (wet < 0 && inWater) wet = t;
-			// It follows the runner to the water and stays on the sand they left.
-			if (wet < 0 || t - wet < 0.25) for (const k of ["x", "y", "z"]) aim[k] = lerp(aim[k], where[k] - (k === "y" ? 0.03 : 0), 0.25);
-			await page.cam({ x: eye.x, y: 0.5, z: eye.z, tx: aim.x, ty: aim.y, tz: aim.z, fov: 32 });
-			if (wet >= 0 && t - wet > 1.4) return false;
+			if (ran >= 0 && wet < 0 && inWater) wet = t;
+			if (wet >= 0 && t - wet > 0.5) return false;
 		});
 		await page.key("w", false);
 		await page.key("Shift", false);
-		mark(dir, { run: 12 / 30, wet, end: n / 30 });
-		console.log(`  flight: wet at ${wet.toFixed(2)}, ${n} frames`);
+		mark(dir, { gutter, out: went, ran, wet, end: n / 30 });
+		console.log(`  hunt: guttering from ${gutter.toFixed(2)}, out at ${went.toFixed(2)}, ran at ${ran.toFixed(2)}, wet at ${wet.toFixed(2)}, ${n} frames`);
 		return page;
 	},
 	/** From the water, looking back: they have come down to the tide line, and stop there. */
@@ -280,8 +267,9 @@ export const SHOTS = {
 		console.log(`  tide: ${out.length} out, nearest ${u.d.toFixed(1)} m, ${JSON.stringify(out.map((o) => o.state))}`);
 		await page.g(`g.setAbove(true)`);
 		// From behind the swimmer's head, high enough to see over the lip of the sand, drawing back out to sea.
-		const at = (k, up) => ({ x: me.x + u.x * k + u.z * 0.2, y: up, z: me.z + u.z * k - u.x * 0.2, tx: aim.x, ty: 0.3, tz: aim.z, fov: 24 });
-		const [from, to] = [at(0.8, 0.5), at(1.6, 0.85)];
+		const at = (k, up) => ({ x: me.x + u.x * k + u.z * 0.2, y: up, z: me.z + u.z * k - u.x * 0.2, tx: aim.x, ty: 0.32, tz: aim.z, fov: 19 });
+		// Drawing in on them, slowly.
+		const [from, to] = [at(1.5, 0.8), at(0.7, 0.55)];
 		await page.cam(from);
 		await page.run(0.8);
 		await page.record(dir, 6, async (t) => {
@@ -306,13 +294,34 @@ export const SHOTS = {
 		await page.record(dir, 6, (t) => page.cam(mix(from, to, ease(t / 7))));
 		return page;
 	},
+	/** For the site's picture, not the film: the same morning, the survivor at the quay's rail, from over the water. */
+	async quay(opts, dir, page) {
+		await page.g(`g.testNight(0.03)`);
+		await page.key("w", true);
+		let rail = null;
+		for (let k = 0; k < 60 && !rail; k++) {
+			await page.run(0.05);
+			rail = await page.g(`d.swimmer.rail`);
+		}
+		await page.key("w", false);
+		if (!rail) throw new Error("no rail to stand at");
+		const [me, eye] = await page.g(`[d.me, d.swimmer.eye]`);
+		const u = unit(me, rail);
+		// Out over the water and round to one side, a little above the rail: the deck and what is on it behind them,
+		// and little of the hull's side.
+		const at = (t) => ({ x: me.x + u.x * 1.05 - u.z * (0.75 - 0.1 * t), y: eye.y + 0.12, z: me.z + u.z * 1.05 + u.x * (0.75 - 0.1 * t), tx: me.x - u.x * 0.2, ty: eye.y - 0.06, tz: me.z - u.z * 0.2, fov: 36 });
+		await page.cam(at(0));
+		await page.run(0.5);
+		await page.record(dir, 1.5, (t) => page.cam(at(t)));
+		return page;
+	},
 	/** Your own eyes on the first morning: across the quay to the rail, over it, and down. */
 	async rail(opts, dir) {
 		const page = await colonist(opts);
 		await page.hud(false);
 		await page.g(`g.testNight(0.03)`);
 		await page.run(1.5);
-		let over = -1;
+		let [over, wet] = [-1, -1];
 		await page.record(dir, 7.5, async (t, f) => {
 			if (f === 6) await page.key("w", true);
 			if (over < 0 && f > 20 && f % 3 === 0 && (await page.g(`!!d.swimmer.rail`))) {
@@ -325,78 +334,29 @@ export const SHOTS = {
 			}
 			if (over >= 0 && f === over + 14) await page.key("c", true);
 			if (over >= 0 && f > over + 14) await page.g(`(g.camera.turnBy(0, 2.2), g.testBody({ breath: 20 }))`);
+			if (over >= 0 && wet < 0 && (await page.g(`d.swimmer.wet`))) wet = f;
 		});
 		await page.key("c", false);
-		mark(dir, { over: over / 30 });
+		mark(dir, { over: over / 30, wet: wet / 30 });
 		console.log(`  rail: over at ${(over / 30).toFixed(2)}`);
 		return page;
 	},
-	/** The same vault from the water, at half speed: over the rail, the splash, and under with them. */
-	async vault(opts, dir) {
+	/** The barge on the bottom from a little way off, the diver over it, the buoy's line going up. */
+	async wreck(opts, dir) {
+		// Off the tug over the wreck, and down its buoy line to the bed.
 		const page = await colonist(opts);
 		await page.hud(false);
-		await page.g(`(g.testNight(0.03), g.setAbove(true))`);
-		await page.key("w", true);
-		let rail = null;
-		for (let k = 0; k < 60 && !rail; k++) {
-			await page.run(0.05);
-			rail = await page.g(`d.swimmer.rail`);
-		}
-		await page.key("w", false);
-		if (!rail) throw new Error("no rail to vault");
-		const me = await page.g(`d.me`);
-		const u = unit(me, rail);
-		// Out on the water beyond where they will come down (`rail`), low and a little to one side, looking back at
-		// them: the camera follows their eyes over the rail and goes under after them.
-		const aim = { x: me.x, y: 0.4, z: me.z };
-		const at = (y) => ({ x: me.x + u.x * 1.45 - u.z * 0.5, y, z: me.z + u.z * 1.45 + u.x * 0.5, tx: aim.x, ty: aim.y, tz: aim.z, fov: 44 });
-		await page.cam(at(0.24));
-		await page.run(1);
-		let wet = -1;
-		await page.record(
-			dir,
-			5,
-			async (t, f) => {
-				if (f === 20) await page.key("j", true);
-				if (f === 26) await page.key("j", false);
-				const [eye, inWater, depth] = await page.g(`(g.testBody({ breath: 20 }), [d.swimmer.eye, d.swimmer.wet, d.swimmer.depth])`);
-				if (wet < 0 && f > 26 && inWater) {
-					wet = t;
-					await page.key("c", true);
-				}
-				const to = { x: eye.x, y: inWater ? -depth : eye.y - 0.04, z: eye.z };
-				for (const k of ["x", "y", "z"]) aim[k] = lerp(aim[k], to[k], 0.3);
-				const down = wet < 0 ? 0 : ease((t - wet - 0.1) / 1.1);
-				await page.cam(at(lerp(0.24, -0.3, down)));
-			},
-			0.5,
-		);
-		await page.key("c", false);
-		mark(dir, { jump: 20 / 30, wet });
-		console.log(`  vault: wet at ${wet.toFixed(2)} (of footage, at half speed)`);
-		return page;
-	},
-	/** Off the tug over the wreck and down its buoy line, through your own eyes. */
-	async descent(opts, dir) {
-		const page = await colonist(opts);
-		await page.hud(false);
-		await page.g(`(g.testNight(0.16), g.testLevel(30))`);
+		await page.g(`(g.setWeather("Clear"), g.testNight(0.16), g.testLevel(30))`);
 		const wreck = (this.wreck = (await page.g(`g.testPlaces()`)).wreck);
 		await page.g(`g.testGo("wreck")`);
 		await page.run(0.6);
 		await page.g(`g.act("jump")`);
 		await page.run(1.4);
-		await page.g(`g.camera.face(Math.atan2(${wreck.z} - d.me.z, ${wreck.x} - d.me.x))`);
-		await page.run(0.4);
-		await page.record(dir, 9, async (t, f) => {
-			if (f === 8) await page.key("c", true);
-			await page.g(`(g.testBody({ breath: 20 }), g.camera.face(Math.atan2(${wreck.z} - d.me.z, ${wreck.x} - d.me.x)), g.camera.turnBy(0, ${(lerp(30, 120, ease(t / 5)) + 10).toFixed(1)}))`);
-		});
-		return page;
-	},
-	/** The barge on the bottom from a little way off, the diver over it, the buoy's line going up. */
-	async wreck(opts, dir, page) {
-		const wreck = this.wreck;
+		await page.key("c", true);
+		for (let k = 0; k < 9; k++) {
+			await page.g(`(g.testBody({ breath: 20 }), g.camera.face(Math.atan2(${wreck.z} - d.me.z, ${wreck.x} - d.me.x)), g.camera.turnBy(0, 100))`);
+			await page.run(1);
+		}
 		await page.g(`g.setAbove(true)`);
 		const floor = wreck.floor;
 		// The bed rises away from the wreck: the camera keeps a little over whatever is under it.
@@ -424,9 +384,12 @@ export const SHOTS = {
 		await page.run(0.8);
 		await page.record(dir, 9, async (t, f) => {
 			await page.g(`(g.testBody({ breath: 20 }), g.camera.turnBy(${t < 3.2 ? 0.5 : 0}, ${t < 3.2 ? -4.2 : 0}))`);
-			if (f === 100) await page.key(" ", true);
+			// Along under the line, looking up: an arm goes out with each stroke. Then up after it.
+			if (f === 36) await page.key("w", true);
+			if (f === 150) await page.key(" ", true);
 		});
 		await page.key(" ", false);
+		await page.key("w", false);
 		return page;
 	},
 	/** A hand on the seabed, and what it comes away with. */
@@ -566,14 +529,35 @@ export const SHOTS = {
 		});
 		return page;
 	},
-	/** The tech tree, for a beat: the game's own sheet and nothing else. */
-	async tech(opts, dir, page) {
+	/**
+	 * The tech tree, for a beat: the game's own sheet and nothing else. A dozen things known; one picked out, so the
+	 * way to it shows in gold; then learnt, and its link draws in.
+	 */
+	async tech(opts, dir) {
+		const page = await colonist(opts);
+		await page.g(`(g.testNight(0.1), g.testLevel(30), ["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"].forEach((i) => g.testGive(i, 40, true)))`);
+		for (const id of ["knife", "net", "mask", "spear", "torch", "fire", "boots", "smoke", "lamp", "locker", "boatNet", "bunks"]) await page.g(`g.testTech("${id}")`);
+		// A Colonist learns at the workbench and nowhere else.
+		await page.g(`g.testGo("bench")`);
+		await page.run(1);
 		await page.hud(false, ["[data-tech]"]);
 		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
 		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
-		await page.run(1);
+		await page.run(1.2);
 		if (await page.eval(`document.querySelector('[data-tech]').hidden`)) throw new Error("the tech tree did not open");
-		await page.record(dir, 3);
+		const click = (sel) => page.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.dispatchEvent(new MouseEvent("click", { bubbles: true })); return true; })()`);
+		// A thing in the tree is picked by coming to it (the sheet's own focus handler).
+		const pick = (id) => page.eval(`document.querySelector('[data-node="${id}"]')?.focus({ preventScroll: true })`);
+		await pick("cache");
+		await page.run(0.8);
+		let learnt = false;
+		await page.record(dir, 4.5, async (t, f) => {
+			if (f === 18) await pick("fins");
+			if (f === 50) learnt = await click(`[data-learn]:not([aria-disabled])`);
+			if (f === 96) await pick("horn");
+		});
+		if (!learnt) console.log("  tech: the fins were not learnt");
+		mark(dir, { pick: 18 / 30, learn: 50 / 30 });
 		return page;
 	},
 	/** A deck brought in on the tug's line and let go at its berth. */
@@ -602,11 +586,12 @@ export const SHOTS = {
 		await steerTo(page, home.x + out.x * 13, home.z + out.z * 13, 2.5, quick);
 		await page.g(`g.testRun(0.5, 0.02)`);
 		const b0 = await page.g(`d.boat`);
-		// The camera runs along beside, low, behind the deck, looking up the line at the tug and the quay beyond.
+		// The camera runs ahead of the tug off its bow, over the crests, looking back: the tug large, its line, the deck
+		// coming on behind it (a bare deck is a blank white slab: it is kept small, and behind).
 		const view = (b) => {
 			const [hx, hz] = [Math.cos(b.heading), Math.sin(b.heading)];
 			const tow = b.tow ?? { x: b.x - hx * 2, z: b.z - hz * 2 };
-			return { x: tow.x - hx * 2.4 + hz * 1.9, y: 0.42, z: tow.z - hz * 2.4 - hx * 1.9, tx: b.x + hx * 1.5, ty: 0.3, tz: b.z + hz * 1.5, fov: 46 };
+			return { x: b.x + hx * 1.55 + hz * 1.0, y: 0.62, z: b.z + hz * 1.55 - hx * 1.0, tx: lerp(b.x, tow.x, 0.3), ty: 0.3, tz: lerp(b.z, tow.z, 0.3), fov: 40 };
 		};
 		let cam = view(b0);
 		const smooth = (to) => (cam = mix(cam, to, 0.12));
@@ -635,7 +620,7 @@ export const SHOTS = {
 		}
 		const still = { ...cam };
 		for (let k = 0; k < 110; k++) {
-			await page.cam(mix(still, { ...still, y: still.y + 0.5, tx: target.x, tz: target.z }, ease(k / 110)));
+			await page.cam(mix(still, { ...still, y: still.y + 0.7, tx: target.x, tz: target.z }, ease(k / 110)));
 			await frame();
 		}
 		await page.g(`g.testDrive(null)`);
@@ -668,7 +653,8 @@ export const SHOTS = {
 		const SECONDS = 14;
 		await page.record(dir, SECONDS, async (t, f) => {
 			if (f % 2 === 0) {
-				await work(page, state, 44);
+				// Nothing more is ordered in the last seconds: what is on its way lands, and no berth is left marked.
+				await work(page, state, t < SECONDS - 4 ? 44 : 0, 2);
 				await clear(page);
 				const now = await focus(page);
 				aim.x = lerp(aim.x, now.x, 0.06);
@@ -755,74 +741,53 @@ export const SHOTS = {
 		return page;
 	},
 	/**
-	 * A heavy sea under the same hulls, from just over the crests: not a storm (the game has no rain to show), a swell
-	 * with weight.
+	 * A storm over the same town at night, from just over the crests: rain, the sky shut, and two bolts behind it
+	 * (`strike()` on the game's weather, which lib.mjs notes as `window.__weatherFx`), each lighting every roof.
 	 */
-	async swell(opts, dir, page) {
+	async storm(opts, dir, page) {
 		const f = this.at;
 		const r = f.radius;
-		await page.g(`(g.testNight(0.585), g.setWeather("Storm"), g.setWaves(3))`);
-		const cam = async (t) => page.cam({ x: f.x + (r + 3.0) * Math.cos(0.9 + t * 0.03), y: 2.0, z: f.z + (r + 3.0) * Math.sin(0.9 + t * 0.03), tx: f.x, ty: 0.7, tz: f.z, fov: 46 });
-		await cam(0);
-		await page.run(9);
-		await clear(page);
-		await page.record(dir, 5, async (t) => {
-			await page.g(`g.testNight(0.585)`);
-			await cam(t);
+		await page.g(`(g.testNight(0.76), g.setWeather("Storm"), g.setWaves(2.4))`);
+		const view = (t) => ({ x: f.x + (r + 3.4) * Math.cos(2.2 + t * 0.02), y: 1.95, z: f.z + (r + 3.4) * Math.sin(2.2 + t * 0.02), tx: f.x, ty: 0.9, tz: f.z, fov: 44 });
+		await page.cam(view(0));
+		// The cloud closes over and the rain comes on, a frame at a time (the weather will not take a long one).
+		for (let n = 0; n < 24; n++) {
+			await page.g(`g.testNight(0.76)`);
+			await page.run(1);
+			await clear(page);
+		}
+		if (!(await page.eval(`!!window.__weatherFx`))) throw new Error("the weather was not caught as it was made (lib.mjs)");
+		// A bolt of the storm's own in the second before the take would leave its light in the first frames.
+		// Three beats of the tune apart (84 to the minute), so the cut can put both on a beat.
+		const strikes = [1.4, 1.4 + (3 * 60) / 84];
+		const hit = [];
+		await page.record(dir, 6, async (t, n) => {
+			await page.g(`g.testNight(0.76)`);
+			const v = view(t);
+			const k = strikes.findIndex((at) => Math.round(at * 30) === n);
+			if (k >= 0) {
+				// Beyond the town as the camera sees it, a little to one side and then the other.
+				await page.eval(`window.__weatherFx.strike(${Math.atan2(f.z - v.z, f.x - v.x) + (k ? -0.22 : 0.2)})`);
+				hit.push(t);
+			}
+			await page.cam(v);
 		});
+		mark(dir, { strike1: hit[0], strike2: hit[1] });
 		await page.g(`(g.setWeather("Clear"), g.setWaves(1))`);
-		return page;
-	},
-	/** Three more bases founded and lanes opened between them: the game's own map, and nothing else on the screen. */
-	async map(opts, dir, page) {
-		await page.cam(null);
-		await page.g(`g.testNight(0.3)`);
-		const sites = JSON.parse(await page.eval(`JSON.stringify(window.__game().bases().sites.filter(s => !s.taken).map(s => s.n))`));
-		const made = [];
-		for (const n of sites.slice(0, 3)) made.push(await page.g(`g.found(${n}, true)`));
-		for (const m of made) if (m > 0) await page.g(`g.connect(0, ${m}, true)`);
-		if (made[0] > 0 && made[1] > 0) await page.g(`g.connect(${made[0]}, ${made[1]}, true)`);
-		await page.g(`g.testRun(20)`);
-		await clear(page);
-		await page.hud(false, ["[data-chart]"]);
-		await page.key("m", true);
-		await page.key("m", false);
-		await page.run(1.2);
-		if (await page.eval(`document.querySelector('[data-chart]').hidden`)) throw new Error("the map did not open");
-		await page.record(dir, 3);
-		await page.key("m", true);
-		await page.key("m", false);
-		await page.run(0.5);
-		return page;
-	},
-	/** Out on a lane: the cargo boats that run between the bases, the town they are making for behind them. */
-	async lane(opts, dir, page) {
-		await page.hud(false);
-		const f = this.at;
-		const bases = await page.g(`d.bases.map(b => ({ x: b.x, z: b.z, active: b.active }))`);
-		const home = bases.find((b) => b.active);
-		const other = bases.find((b) => !b.active);
-		if (!home || !other) throw new Error("no second base");
-		// The scene is laid out round the town: the other base lies the same way from it as on the chart.
-		const u = unit(home, other);
-		await page.g(`g.testNight(0.1)`);
-		const cam = (t) => ({ x: f.x + u.x * (f.radius + 13 - t * 0.5) + u.z * 1.6, y: 0.5 + t * 0.12, z: f.z + u.z * (f.radius + 13 - t * 0.5) - u.x * 1.6, tx: f.x, ty: 0.6, tz: f.z, fov: 26 });
-		await page.cam(cam(0));
-		await page.run(2);
-		await page.record(dir, 8, (t) => page.cam(cam(t)));
 		return page;
 	},
 
 	// ------------------------------------------------------------------------------------------ others come
 	/**
 	 * A survivor's settlement, built properly: decks towed in by the tugs its own ports keep, homes, and everyone who
-	 * asked to come aboard taken in, until it is the thirty-first day and there are sixty of them. Then the seaplane.
+	 * asked to come aboard taken in, until it is the thirtieth day and there are sixty of them. First, a night of
+	 * storm: their own tug coming home to it, bow lamp lit, and a bolt beyond the town.
 	 */
-	async plane(opts, dir) {
+	async squall(opts, dir) {
 		const page = await colonist(opts);
 		await page.hud(false);
-		await page.g(`(g.testNight(0.25), g.testCredits(1e6))`);
-		// Their own tug lies off out of the way: left at the quay it sits in a berth and nothing can be brought in.
+		await page.g(`(g.setWeather("Clear"), g.testNight(0.25), g.testCredits(1e6), g.testTech("locker"), g.testTech("boatLamp"))`);
+		// Their own tug lies off out of the way while the town is built.
 		await page.g(`g.testGo("wreck")`);
 		await page.run(0.3);
 		await page.g(`g.testSwim(false)`);
@@ -834,38 +799,185 @@ export const SHOTS = {
 			await page.g(`g.testRun(${day >= 30 ? 5 : 20})`);
 			for (let j = 0; j < 4 && (await answer(page)); j++);
 			[day, people] = await page.g(`[g.testClock().day, d.everyone]`);
-			if (day >= 31 && people >= 60) break;
-			if (day > 31) throw new Error(`day ${day} and only ${people} aboard`);
+			// (The game's count of days stops at thirty until the ending has come.)
+			if (day >= 30 && people >= 60) break;
 		}
 		for (const o of await page.g(`d.orders`)) await page.g(`g.cancelOrder(${o.i})`);
 		console.log(`  settlement: day ${day}, ${people} aboard, ${decks} decks; ${JSON.stringify(await page.g(`[d.residents, d.settlers, d.everyone, d.bases.length]`))}`);
 		await clear(page);
+		const f = (this.fin = await focus(page));
+		const r = f.radius;
+		// Night, and the storm comes on (a frame at a time: the weather will not take a long one).
+		await page.g(`(g.setAbove(true), g.testNight(0.76), g.setWeather("Storm"), g.setWaves(2.2))`);
+		// Aboard their tug again, where it lies.
+		await page.g(`g.testGo("wreck")`);
+		await page.run(0.5);
+		const b0 = await page.g(`d.boat`);
+		if (!b0) throw new Error("not aboard the tug");
+		// Out beyond the town on the side the tug lies, then home: the town ahead of the bow.
+		const out = unit(f, b0);
+		const keep = async () => {
+			await well(page);
+			await page.g(`g.testNight(0.76)`);
+			for (let j = 0; j < 3 && (await answer(page)); j++);
+		};
+		await steerTo(page, f.x + out.x * (r + 11), f.z + out.z * (r + 11), 2, async () => {
+			await keep();
+			await page.g(`g.testRun(0.2, 0.02)`);
+		}, 240);
+		for (let n = 0; n < 12; n++) {
+			await keep();
+			await page.run(1);
+		}
+		if (!(await page.eval(`!!window.__weatherFx`))) throw new Error("the weather was not caught as it was made (lib.mjs)");
+		// Astern and to one side, above the crests: the tug, its lamp on the water ahead, the town's lights beyond.
+		const view = (b) => {
+			const [hx, hz] = [Math.cos(b.heading), Math.sin(b.heading)];
+			return { x: b.x - hx * 1.5 - hz * 0.75, y: 1.05, z: b.z - hz * 1.5 + hx * 0.75, tx: b.x + hx * 2.2, ty: 0.3, tz: b.z + hz * 2.2, fov: 40 };
+		};
+		let cam = view(await page.g(`d.boat`));
+		await page.cam(cam);
+		let [n, struck] = [0, -1];
+		rmSync(dir, { recursive: true, force: true });
+		mkdirSync(dir, { recursive: true });
+		await page.eval(`window.__vt.start()`);
+		await steerTo(page, f.x, f.z, r + 1.6, async (b) => {
+			await keep();
+			for (let k = 0; k < 2; k++) {
+				if (n === 66) {
+					await page.eval(`window.__weatherFx.strike(${b.heading - 0.16})`);
+					struck = n / 30;
+				}
+				cam = mix(cam, view(b), 0.15);
+				await page.cam(cam);
+				await page.eval(`window.__vt.step(1000 / 60), window.__vt.step(1000 / 60)`);
+				await page.shot(join(dir, String(n++).padStart(5, "0") + ".jpg"), "jpeg", 95);
+			}
+			if (n >= 30 * 6) return false;
+		});
+		mark(dir, { strike: struck, end: n / 30 });
+		console.log(`  squall: ${n} frames, the bolt at ${struck.toFixed(2)} s`);
+		// Morning, and the weather gone through; the tug lies off again, clear of the berths and of where the plane comes down.
+		await page.g(`(g.testDrive(null), g.setWeather("Clear"), g.setWaves(1), g.testNight(0.3), g.testGo("wreck"))`);
+		await page.run(0.3);
+		await page.g(`g.testSwim(false)`);
+		for (let k = 0; k < 20; k++) {
+			await well(page);
+			await page.g(`g.testNight(0.3)`);
+			await page.run(1);
+			for (let j = 0; j < 3 && (await answer(page)); j++);
+		}
+		return page;
+	},
+	/**
+	 * Then the seaplane. It comes in low over the town (about 3.6 s after it is first seen), banks round, lines up
+	 * (14.2 s), touches down (16.4 s) and runs in beside the quay. This is the pass: from the water on the far side
+	 * of the town, the plane coming over the roofs at the camera.
+	 */
+	async pass(opts, dir, page) {
+		await clear(page);
 		await page.g(`(g.setAbove(true), g.testNight(0.3))`);
 		await page.run(1);
 		await clear(page);
-		const f = await focus(page);
+		const f = this.fin;
 		const r = f.radius;
 		await page.g(`(g.testLevel(100), g.testEnding())`);
-		let at = null;
-		const aim = { x: f.x, y: 4, z: f.z };
-		// From the water beyond where it will come down: the settlement behind it.
-		const eye = { x: f.x + (r + 9.5) * Math.cos(0.5), y: 0.55, z: f.z + (r + 9.5) * Math.sin(0.5) };
-		const track = async () => {
-			const p = (await page.g(`d.saga?.finale?.plane ?? null`)) ?? at;
-			if (p) {
-				if (!at) Object.assign(aim, { x: p[0], y: p[1], z: p[2] });
-				at = p;
-				// It leads the plane a little toward the town, so both are in the picture as it lands.
-				aim.x = lerp(aim.x, lerp(p[0], f.x, 0.6), 0.2);
-				aim.y = lerp(aim.y, p[1] * 0.45 + 0.6, 0.2);
-				aim.z = lerp(aim.z, lerp(p[2], f.z, 0.6), 0.2);
-			}
-			await well(page);
-			await page.cam({ ...eye, tx: aim.x, ty: aim.y, tz: aim.z, fov: 36 });
+		const plane = () => page.g(`(g.testBody({ hunger: 100, lives: 3, breath: 20 }), d.saga?.finale ? [d.saga.finale.since, ...d.saga.finale.plane] : null)`);
+		let p = null;
+		for (let n = 0; n < 80 && !p; n++) {
+			await page.run(0.05);
+			p = await plane();
+		}
+		if (!p) throw new Error("no seaplane");
+		await page.run(0.2);
+		const q = await plane();
+		// The way it is flying (straight over the middle of the town, coming down to about three of the world's units
+		// as it crosses): the camera is out beyond the town on that line and a little off it, up at two units, looking
+		// back. The plane comes over the roofs at it and goes by close overhead.
+		const way = unit({ x: p[1], z: p[3] }, { x: q[1], z: q[3] });
+		// (`focus()` for a Colonist is where they stand, not the town: the town is the decks, wherever they got to.)
+		const decks = await page.g(`d.areas.map((a) => [a.x, a.z])`);
+		const mid = { x: decks.reduce((s, a) => s + a[0], 0) / decks.length, z: decks.reduce((s, a) => s + a[1], 0) / decks.length };
+		const wide = Math.max(...decks.map((a) => Math.hypot(a[0] - mid.x, a[1] - mid.z))) + 0.6;
+		const eye = { x: mid.x + way.x * (wide + 1.6) - way.z * 0.8, y: 2.0, z: mid.z + way.z * (wide + 1.6) + way.x * 0.8 };
+		let now = q;
+		const aim = { x: mid.x, y: 1.6, z: mid.z };
+		const look = async (ease_) => {
+			now = (await plane()) ?? now;
+			// Between the roofs and the plane.
+			// On the roofs while it is far off, and more and more on the plane as it comes: by the time it is over the
+			// near edge of the town the camera is looking up at it.
+			const far = Math.hypot(now[1] - eye.x, now[3] - eye.z);
+			const k = 0.35 + 0.6 * ease(1 - (far - 2) / 14);
+			aim.x = lerp(aim.x, lerp(mid.x, now[1], k), ease_);
+			aim.y = lerp(aim.y, lerp(0.5, now[2], k), ease_);
+			aim.z = lerp(aim.z, lerp(mid.z, now[3], k), ease_);
+			await page.cam({ ...eye, tx: aim.x, ty: aim.y, tz: aim.z, fov: 52 });
 		};
-		for (let n = 0; n < 60 && !at; n++) await page.run(0.1, track);
-		await page.run(1.6, track);
-		await page.record(dir, 9, track);
+		await look(1);
+		while (now[0] < 2.75) await page.run(0.05, () => look(1));
+		const begins = now[0] + 1 / 30;
+		let low = 99;
+		// At half speed: it is over the town and gone in a second.
+		await page.record(
+			dir,
+			5.0,
+			async () => {
+				await look(0.35);
+				low = Math.min(low, now[2]);
+			},
+			0.5,
+		);
+		mark(dir, { since: begins, over: (3.6 - begins) * 2 });
+		console.log(`  pass: begins ${begins.toFixed(2)} s into the arrival; the town is ${(2 * wide).toFixed(1)} across and the plane came down to ${low.toFixed(2)}`);
+		return page;
+	},
+	/**
+	 * The touchdown. Lined up (14.2 s) it is coming straight in at the quay: the camera is on the water beside where
+	 * it will touch (16.4 s), a little behind that, low, and turns with it as it runs in to the settlement.
+	 */
+	async plane(opts, dir, page) {
+		const f = this.fin;
+		const plane = () => page.g(`(g.testBody({ hunger: 100, lives: 3, breath: 20 }), d.saga?.finale ? [d.saga.finale.since, ...d.saga.finale.plane] : null)`);
+		let at = await plane();
+		if (!at) throw new Error("no seaplane");
+		while (at[0] < 14.25) {
+			await page.run(0.05);
+			at = (await plane()) ?? at;
+		}
+		// The camera runs in beside it, a little behind its wing and just over the water: the plane close, and the
+		// settlement it is making for ahead of it.
+		let was = at;
+		let way = null;
+		const eye = { x: 0, y: 0.42, z: 0 };
+		const aim = { x: at[1], y: at[2], z: at[3] };
+		let side = 1;
+		const track = async () => {
+			at = (await plane()) ?? at;
+			if (Math.hypot(at[1] - was[1], at[3] - was[3]) > 0.05) {
+				const now = unit({ x: was[1], z: was[3] }, { x: at[1], z: at[3] });
+				if (!way) {
+					way = now;
+					// The side of its track the town's middle is on is the side the camera keeps off.
+					side = (f.x - at[1]) * -way.z + (f.z - at[3]) * way.x > 0 ? -1 : 1;
+					Object.assign(eye, { x: at[1] - way.x * 1.0 - way.z * 1.25 * side, z: at[3] - way.z * 1.0 + way.x * 1.25 * side });
+				}
+				way = { x: lerp(way.x, now.x, 0.2), z: lerp(way.z, now.z, 0.2) };
+				was = at;
+			}
+			if (!way) return;
+			eye.x = lerp(eye.x, at[1] - way.x * 1.0 - way.z * 1.25 * side, 0.3);
+			eye.z = lerp(eye.z, at[3] - way.z * 1.0 + way.x * 1.25 * side, 0.3);
+			aim.x = lerp(aim.x, at[1] + way.x * 1.2, 0.3);
+			aim.y = lerp(aim.y, at[2] * 0.8 + 0.3, 0.3);
+			aim.z = lerp(aim.z, at[3] + way.z * 1.2, 0.3);
+			await page.cam({ ...eye, y: Math.max(0.42, at[2] * 0.75 + 0.3), tx: aim.x, ty: aim.y, tz: aim.z, fov: 40 });
+		};
+		for (let n = 0; n < 4; n++) await page.run(0.05, track);
+		const first = at[0] + 1 / 30;
+		await page.record(dir, 5.0, track);
+		mark(dir, { since: first, down: 16.4 - first });
+		console.log(`  plane: begins ${first.toFixed(2)} s into the arrival`);
 		return page;
 	},
 	/** The game's own last screen, with only its day, its count and its closing line showing. */
@@ -897,6 +1009,6 @@ export const SHOTS = {
 };
 
 /** Shots taken in one sitting, on what the one before left. */
-export const SITTINGS = [["eyes", "watcher"], ["hunt", "tide"], ["flight"], ["dawn"], ["rail"], ["vault"], ["descent", "wreck", "lookup"], ["fin"], ["fight"], ["pod"], ["bench"], ["tow"], ["grow", "lights", "header", "night", "swell", "map", "lane"], ["plane", "closing"], ["title"]];
+export const SITTINGS = [["eyes"], ["ring", "stand", "hunt", "tide"], ["dawn", "quay"], ["rail"], ["wreck", "lookup"], ["fin"], ["fight"], ["pod"], ["tech"], ["tow"], ["grow", "lights", "header", "night", "storm"], ["squall", "pass", "plane", "closing"], ["title"]];
 /** Takes the cut does not use just now: made only when asked for by name (`capture.mjs oyster`). */
-export const SPARE = [["oyster"], ["bench", "tech"]];
+export const SPARE = [["oyster"], ["bench"], ["eyes", "watcher"]];

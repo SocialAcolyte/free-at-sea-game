@@ -132,11 +132,12 @@ const take = async (page, channel, from, seconds) => Buffer.from(await page.eval
 
 /** The tune from its first downbeat: bar 0 begins at sample 0. */
 const music = async (seconds) => {
-	const page = await engine(9496, ["2"]);
+	const page = await engine(9770, ["2"]);
 	try {
 		await still(page);
 		const first = (await page.eval(`window.__tap.built`)) + 0.3;
 		await sleep((seconds + 1.5) * 1000);
+		if ((await page.eval(`window.__tap.blocks.length`)) < 100) throw new Error("music: nothing was heard: the audio context's clock did not run");
 		wav(join(RAW, "music.wav"), [await take(page, 0, first, seconds)]);
 		console.log(`audio: music.wav, ${seconds} s from the first downbeat`);
 	} finally {
@@ -165,6 +166,8 @@ const performance = async (name, parts, port) => {
 		wav(join(RAW, `fx-${name}.wav`), [sum(fx, song)]);
 		wav(join(RAW, `sea-${name}.wav`), [sum(left, rain), sum(right, rain)]);
 		const late = JSON.parse(await page.eval(`JSON.stringify(window.__tap.late)`));
+		// A context whose clock is not running plays nothing and says nothing: this says it.
+		if (late.length !== cues.length) throw new Error(`${name}: ${late.length} of ${cues.length} cues were played: the audio context's clock did not run`);
 		console.log(`audio: fx-${name}.wav and sea-${name}.wav, ${seconds.toFixed(1)} s, ${cues.length} cues asked for within ${(Math.max(...late.map(Math.abs)) * 1000).toFixed(0)} ms of their times`);
 	} finally {
 		await page.close();
@@ -173,4 +176,4 @@ const performance = async (name, parts, port) => {
 
 const asked = process.argv.slice(2);
 const want = (name) => !asked.length || asked.includes(name);
-await Promise.all([want("music") && music(80), want("trailer") && performance("trailer", TRAILER, 9497), want("short") && performance("short", SHORT, 9498)].filter(Boolean));
+await Promise.all([want("music") && music(80), want("trailer") && performance("trailer", TRAILER, 9771), want("short") && performance("short", SHORT, 9772)].filter(Boolean));

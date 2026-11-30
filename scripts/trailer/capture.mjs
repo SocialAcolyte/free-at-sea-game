@@ -3,6 +3,7 @@
 // (http://localhost:5195 by default): see README.md. SMALL=1 records at 960x540, for a quick look.
 // Sittings are taken three at a time (POOL=n), each in its own Chrome.
 import { join, resolve } from "node:path";
+import { running } from "./lib.mjs";
 import { SHOTS, SITTINGS, SPARE } from "./shots.mjs";
 
 const RAW = resolve(process.env.TRAILER_RAW ?? "media/raw");
@@ -14,7 +15,7 @@ if (unknown.length) {
 	console.log(`no such shot: ${unknown.join(", ")} (there are ${Object.keys(SHOTS).join(", ")})`);
 	process.exit(1);
 }
-let port = 9470;
+let port = 9700;
 let failed = 0;
 const sit = async (sitting) => {
 	// A shot that needs the one before it brings that one along.
@@ -41,4 +42,6 @@ const queue = asked.length ? [...SITTINGS.filter((sitting) => sitting.some((name
 await Promise.all(Array.from({ length: Math.max(1, Number(process.env.POOL ?? 3)) }, async () => {
 	while (queue.length) await sit(queue.shift());
 }));
+// A shot that failed while staging never handed its page back: its Chrome is closed here.
+for (const page of [...running]) await page.close();
 process.exit(failed ? 1 : 0);

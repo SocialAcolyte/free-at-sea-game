@@ -13,9 +13,27 @@ export const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Con
 export const GAME = process.env.GAME_URL ?? "http://localhost:5195";
 export const FPS = 30;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Every Chrome started here and not yet closed: a shot that fails before it hands its page back still has one. */
+export const running = new Set();
 
 /** Installed before any page script: a clock the recorder can hold and step. */
 const CLOCK = `(() => {
+	// The game keeps its weather (rain, spray, lightning: src/game/weather.ts) to itself, and that module is the only
+	// thing with \`strike(bearing)\` on it. It is loaded with a dynamic import and made with \`createWeather(scene)\`: the
+	// one made is noted here as \`window.__weatherFx\` (and the scene as \`window.__scene\`), so a shot can ask for a bolt.
+	const then = Promise.prototype.then;
+	Promise.prototype.then = function (ok, bad) {
+		const wrapped = typeof ok !== "function" ? ok : function (value) {
+			try {
+				if (value && typeof value === "object" && typeof value.createWeather === "function" && !value.__noted) {
+					const make = value.createWeather;
+					value = { __noted: true, createWeather: (scene) => { const made = make(scene); window.__weatherFx = made; window.__scene = scene; return made; } };
+				}
+			} catch {}
+			return ok.call(this, value);
+		};
+		return then.call(this, wrapped, bad);
+	};
 	const real = { raf: requestAnimationFrame.bind(window), caf: cancelAnimationFrame.bind(window), now: performance.now.bind(performance), date: Date.now.bind(Date), st: setTimeout.bind(window), si: setInterval.bind(window), ct: clearTimeout.bind(window), ci: clearInterval.bind(window) };
 	let on = false, vt = 0, epoch = 0, seq = 1e9;
 	let frames = [];
@@ -50,6 +68,10 @@ export const open = async (url, { port = 9460, width = 1280, height = 720, scale
 	const dir = attach ? "" : mkdtempSync(join(tmpdir(), "fas-trailer-"));
 	const args = ["--headless=new", "--use-angle=metal", "--enable-unsafe-swiftshader", "--hide-scrollbars", `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, `--window-size=${width},${height}`, "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"];
 	if (mute) args.push("--mute-audio");
+	// With a tap (audio.mjs) the sound is taken from inside the page, and the machine's own output is not wanted at
+	// all: Chrome is given a null one. (An output device that is busy or asleep stops an AudioContext's clock dead,
+	// though it still says "running": the stems came out silent.)
+	if (tap) args.push("--disable-audio-output");
 	// `attach` joins a Chrome already running on that port (the lab: scripts/trailer/lab.mjs), `keep` leaves it running after.
 	const proc = attach ? null : spawn(CHROME, [...args, "about:blank"], { stdio: "ignore", detached: keep });
 	if (keep) proc.unref();
@@ -125,6 +147,7 @@ export const open = async (url, { port = 9460, width = 1280, height = 720, scale
 			await send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY });
 		},
 		async close() {
+			running.delete(page);
 			try {
 				ws.close();
 			} catch {}
@@ -231,6 +254,7 @@ export const open = async (url, { port = 9460, width = 1280, height = 720, scale
 			await page.eval(`(() => { let s = document.getElementById('trailer-extra'); if (!s) { s = document.createElement('style'); s.id = 'trailer-extra'; document.head.append(s); } s.textContent = ${JSON.stringify(text)}; })()`);
 		},
 	};
+	if (!attach && !keep) running.add(page);
 	return page;
 };
 

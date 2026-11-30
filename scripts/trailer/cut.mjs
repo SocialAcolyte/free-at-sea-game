@@ -118,7 +118,9 @@ const mix = (name, laid) => {
 	if (![fx, sea, music].every(existsSync)) return null;
 	const length = laid.length;
 	const inputs = ["-i", fx, "-i", sea];
-	const graph = [`[0:a]volume=${LEVEL.fx},pan=stereo|c0=c0|c1=c0[fx]`, `[1:a]volume=${LEVEL.sea}[sea]`];
+	// A part may also ask for the sea alone (and the rain, which is in its stem) to sit lower (`sea`, in dB): under the torch's sputter.
+	const tides = laid.parts.filter((p) => p.sea).map((p) => `volume=enable='between(t,${(p.start / FPS).toFixed(4)},${((p.start + p.frames) / FPS - 0.0001).toFixed(4)})':volume=${p.sea}dB`);
+	const graph = [`[0:a]volume=${LEVEL.fx},pan=stereo|c0=c0|c1=c0[fx]`, `[1:a]volume=${LEVEL.sea}${tides.length ? "," + tides.join(",") : ""}[sea]`];
 	// A part may ask for its effects and sea to sit lower or higher (`gain`, in dB): the change falls on its cuts.
 	const rides = laid.parts.filter((p) => p.gain).map((p) => `volume=enable='between(t,${(p.start / FPS).toFixed(4)},${((p.start + p.frames) / FPS - 0.0001).toFixed(4)})':volume=${p.gain}dB`);
 	graph.push(`[fx][sea]amix=inputs=2:normalize=0${rides.length ? "," + rides.join(",") : ""}[world]`);
@@ -133,11 +135,11 @@ const mix = (name, laid) => {
 	graph.push(`${sum},highpass=f=28,atrim=0:${length.toFixed(4)},afade=t=in:st=0:d=0.5,afade=t=out:st=${(length - 1.3).toFixed(3)}:d=1.3[a]`);
 	const rough = join(WORK, `mix-${name}-rough.wav`);
 	ffmpeg(...inputs, "-filter_complex", graph.join(";"), "-map", "[a]", "-ar", "48000", "-c:a", "pcm_f32le", rough);
-	// One gain for the whole film, so the quiet opening stays quiet and the middle loud; a limiter only catches a peak that the gain would put over -1.5 dB.
+	// One gain for the whole film, so the quiet opening stays quiet and the middle loud; a limiter only catches a peak that the gain would put over -2.8 dB (the thunder's crack: coded as AAC it comes back a decibel higher).
 	const before = loudness(rough);
 	const gain = -16 - before.I;
 	const file = join(WORK, `mix-${name}.wav`);
-	ffmpeg("-i", rough, "-af", `volume=${gain.toFixed(2)}dB,alimiter=limit=${10 ** (-1.6 / 20)}:level=false:attack=2:release=60`, "-ar", "48000", "-c:a", "pcm_s24le", file);
+	ffmpeg("-i", rough, "-af", `volume=${gain.toFixed(2)}dB,alimiter=limit=${10 ** (-2.8 / 20)}:level=false:attack=2:release=60`, "-ar", "48000", "-c:a", "pcm_s24le", file);
 	return { file, gain };
 };
 
@@ -152,7 +154,12 @@ const wavOf = (file) => {
 	return { rate, mono };
 };
 /** The effects that begin with a knock: where one starts in the stem can be found to the millisecond. */
-const SHARP = /a\.(plunge|strike|cue|seat|dock|plant|work|tow|splash|gasp|deny|fin|rise|choose|dawn|win|horn|dusk|flare)\(/;
+const SHARP = /a\.(plunge|strike|cue|seat|dock|plant|work|tow|splash|gasp|deny|fin|rise|choose|dawn|win|horn|dusk|flare|snuff|thunder)\(/;
+/** Thunder is heard a while after it is asked for, by how far off it is (`thunder(near)` in audio.ts): the crack is looked for there. */
+const lagOf = (run) => {
+	const hit = run.match(/a\.thunder\(([\d.]*)\)/);
+	return hit ? 0.15 + (1 - Number(hit[1] || 0.6)) * 1.2 : 0;
+};
 /** How far from its cue each sharp effect begins, in milliseconds, read from the effects stem itself. */
 const onsets = (name, laid) => {
 	const { rate, mono } = wavOf(join(RAW, "audio", `fx-${name}.wav`));
@@ -165,10 +172,11 @@ const onsets = (name, laid) => {
 		.filter((c) => SHARP.test(c.run))
 		.map((c) => {
 			// What was already sounding just before, and the first millisecond that stands clear of it.
-			const floor = rms(c.at - 0.05, c.at - 0.012);
+			const due = c.at + lagOf(c.run);
+			const floor = rms(due - 0.05, due - 0.012);
 			let found = null;
-			for (let t = c.at - 0.012; t < c.at + 0.12 && found === null; t += 0.0005) if (rms(t, t + 0.002) > floor * 2.5 + 0.0015) found = t;
-			return { ...c, off: found === null ? null : (found - c.at) * 1000, masked: floor > 0.02 };
+			for (let t = due - 0.012; t < due + 0.12 && found === null; t += 0.0005) if (rms(t, t + 0.002) > floor * 2.5 + 0.0015) found = t;
+			return { ...c, due, off: found === null ? null : (found - due) * 1000, masked: floor > 0.02 };
 		});
 };
 const check = (name, laid, sound, final) => {
@@ -196,7 +204,7 @@ const check = (name, laid, sound, final) => {
 	});
 	const marks = onsets(name, laid);
 	const clear = marks.filter((c) => c.off !== null && !c.masked);
-	lines.push("", "cue    at (s)  frame  begins (ms from its cue)");
+	lines.push("", "cue    at (s)  frame  begins (ms from its cue; thunder, from when its crack is due)");
 	for (const c of marks) lines.push(`${c.at.toFixed(3).padStart(8)}  ${String(Math.round(c.at * FPS)).padStart(5)}  ${c.off === null ? "  not found" : c.off.toFixed(1).padStart(7)}${c.masked ? " (under another sound)" : ""}   ${c.run}`);
 	const worst = Math.max(0, ...clear.map((c) => Math.abs(c.off)));
 	lines.push("", `${clear.length} of ${marks.length} sharp cues found clear of other sound; the furthest from its cue is ${worst.toFixed(1)} ms (a frame is ${(1000 / FPS).toFixed(1)} ms)`);
@@ -222,6 +230,37 @@ const check = (name, laid, sound, final) => {
 	console.log(lines.slice(0, 2).join("\n  ") + `\n  cues: furthest ${worst.toFixed(1)} ms; quietest ${quiet.toFixed(1)}, loudest ${peakM.toFixed(1)} LUFS momentary  (media/raw/check/${name}-check.txt)`);
 };
 
+// ---------------------------------------------------------------------------------------------- the contact sheet
+/**
+ * The film at two frames a second, every frame under its part's number, shot and length: what a cut is judged by.
+ * A red rule down the left of a frame is a cut that fell since the frame before.
+ */
+const sheet = (name, laid, film) => {
+	const dir = join(WORK, `sheet-${name}`);
+	rmSync(dir, { recursive: true, force: true });
+	mkdirSync(dir, { recursive: true });
+	ffmpeg("-i", film, "-vf", `select='not(mod(n\\,${FPS / 2}))',scale=384:216`, "-fps_mode", "passthrough", "-q:v", "4", join(dir, "%04d.jpg"));
+	const shots = readdirSync(dir).filter((f) => f.endsWith(".jpg")).sort();
+	const cols = 8;
+	let last = -1;
+	const cells = shots.map((f, k) => {
+		const t = k / 2;
+		const n = laid.parts.findIndex((p) => t * FPS >= p.start && t * FPS < p.start + p.frames);
+		const p = laid.parts[Math.max(0, n)];
+		const fresh = n !== last;
+		last = n;
+		return `<figure class="${fresh ? "cut" : ""}"><img src="${pathToFileURL(join(dir, f)).href}"><figcaption>${t.toFixed(1)} s${fresh ? ` · <b>${n} ${p.shot ?? "black"}</b> ${(p.frames / FPS).toFixed(2)} s${p.speed && p.speed !== 1 ? ` ×${p.speed}` : ""}` : ""}</figcaption></figure>`;
+	});
+	const rows = Math.ceil(shots.length / cols);
+	const [w, h] = [cols * 388 + 4, rows * 244 + 4];
+	const page = join(dir, "sheet.html");
+	writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#111}body{width:${w}px;display:grid;grid-template-columns:repeat(${cols},384px);gap:4px;padding:2px;font:12px/1.2 Helvetica,Arial,sans-serif;color:#ddd}figure{margin:0;height:240px;border-left:0 solid #e33;box-sizing:border-box}figure.cut{box-shadow:-3px 0 0 #e33}img{display:block;width:384px;height:216px}figcaption{padding:3px 4px;white-space:nowrap;overflow:hidden}b{color:#fff}</style>${cells.join("")}`);
+	const out = join(CHECK, `${name}-sheet.png`);
+	execFileSync(CHROME, ["--headless=new", "--disable-gpu", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile")}`, `--window-size=${w},${h}`, "--force-device-scale-factor=1", "--allow-file-access-from-files", "--virtual-time-budget=6000", `--screenshot=${out}`, pathToFileURL(page).href], { stdio: "ignore" });
+	rmSync(dir, { recursive: true, force: true });
+	return out;
+};
+
 // ---------------------------------------------------------------------------------------------- the films
 const film = (name, parts, file) => {
 	const laid = plan(parts);
@@ -240,6 +279,7 @@ const film = (name, parts, file) => {
 	}
 	console.log(`cut: ${file}, ${laid.length.toFixed(2)} s${sound ? `, levelled by ${sound.gain.toFixed(1)} dB` : ", silent"}`);
 	if (sound) check(name, laid, sound.file, join(OUT, `${file}.mp4`));
+	sheet(name, laid, join(OUT, `${file}.mp4`));
 	return laid;
 };
 

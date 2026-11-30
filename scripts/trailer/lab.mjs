@@ -1,4 +1,4 @@
-// node scripts/trailer/lab.mjs start            A headless Chrome on the game (port 9440) that stays up.
+// node scripts/trailer/lab.mjs start            A headless Chrome on the game (port 9790) that stays up.
 // node scripts/trailer/lab.mjs run file.mjs     Runs `export default async (page, h) => …` against it; h has the shot helpers.
 // node scripts/trailer/lab.mjs stop
 // For trying a staging by hand before it becomes a shot: look at what `page.shot()` saves.
@@ -9,7 +9,7 @@ import { GAME, open } from "./lib.mjs";
 import * as helpers from "./stage.mjs";
 
 const [cmd, file, ...rest] = process.argv.slice(2);
-const PORT = 9440;
+const PORT = 9790;
 if (cmd === "start") {
 	const page = await open(`${GAME}/?slot=trailer-lab${file ?? ""}`, { port: PORT, keep: true, scale: 0.75 });
 	await page.eval(`localStorage.clear()`);

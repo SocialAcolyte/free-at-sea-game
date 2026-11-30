@@ -1,18 +1,22 @@
 // The cut: which part of each shot is used, in order, how fast, what words go over it, and what the game's sound
 // engine plays under it. Change the film here.
 //
-//   clip(shot, from, length, { speed, text, fadeIn, fadeOut, crop, gain, cues, music })
+//   clip(shot, from, length, { speed, text, fadeIn, fadeOut, crop, gain, sea, cues, music })
 //   black(length, { text, gain, cues, music })
 //
 // `from` is seconds into the shot's footage, `length` seconds of film; `speed: 2` runs the footage at double (the
 // vault and the shark fight are recorded at half speed, so 2 is life and 1 is slow motion). A cue's `at` is seconds
 // into its own part and `run` a call on the game's audio engine (`a`, src/game/audio.ts). `music: "in"` starts the
 // engine's tune on its first downbeat at that part's first frame; `music: "out"` stops it there. `gain` is decibels
-// on the sea and the effects for that part: how the quiet parts are kept quiet.
+// on the sea and the effects for that part: how the quiet parts are kept quiet. `sea` is decibels on the sea alone.
 //
 // Where a take has something happen in it (the torch going out, a blow landing), the take writes the second it
 // happened to marks.json beside its frames, and the cut is hung on that: `m.hunt.out`. So the cut holds when a shot
 // is recorded again and the moment falls a few frames differently.
+//
+// The sound of a moment is the engine's own for it: `gutter` and `snuff` for the torch, `thunder` and `setRain` for
+// the storm, `engine` for the seaplane. Thunder is heard a moment after it is asked for (0.15 s and more, by how
+// far off it is): asked for on the frame the bolt shows, it follows its light as it should.
 //
 // Words: only the game's own. The three lines are from its story cards (src/game/saga.ts): the opening card
 // "wreck", the second opening card "afloat", and Wren Salt's card "wren". The closing line and the title are not
@@ -27,7 +31,17 @@ export const BEAT = 60 / 84;
 const beats = (n) => n * BEAT;
 
 /** What happened when in each take; the figures here stand in until the take has been made. */
-const FALLBACK = { hunt: { out: 3.83, ran: 7.1, wet: 10.3 }, rail: { over: 0.7 }, vault: { jump: 0.67, wet: 1.8 }, fight: { ring1: 3.17, blow1: 3.5, ring2: 7.7, blow2: 8.4, end: 10.9 }, tow: { drop: 9.9, end: 13.6 }, flight: { run: 0.4, wet: 2.3 } };
+const FALLBACK = {
+	hunt: { gutter: 3.03, out: 15.53, ran: 16.53, wet: 18.93, end: 19.4 },
+	rail: { over: 0.7, wet: 1.6 },
+	fight: { ring1: 3.17, blow1: 3.5, ring2: 7.7, blow2: 8.4, end: 10.9 },
+	tech: { pick: 0.6, learn: 1.67 },
+	tow: { drop: 9.9, end: 13.6 },
+	storm: { strike1: 1.4, strike2: 3.53 },
+	squall: { strike: 2.2, end: 6 },
+	pass: { since: 0.3, over: 3.3 },
+	plane: { since: 13.6, down: 2.8 },
+};
 const m = Object.fromEntries(
 	Object.entries(FALLBACK).map(([shot, fallback]) => {
 		try {
@@ -41,26 +55,26 @@ const m = Object.fromEntries(
 const clip = (shot, from, length, more = {}) => ({ shot, from, for: length, speed: 1, ...more });
 const black = (length, more = {}) => ({ black: true, for: length, ...more });
 const cue = (at, run) => ({ at, run });
+/** The torch's sputter, three of the engine's at once: one alone is under the sea. */
+const sputter = (gone) => `a.gutter(${gone}), a.gutter(${gone}), a.gutter(${gone})`;
 
 // ---------------------------------------------------------------------------------------------------- the trailer
 const hook = [
 	// Black, and the sea. Then one of them at the tree line, looking at you, as the light goes.
-	black(1.0, { gain: -5, cues: [cue(0, "a.setSea(1), a.setNight(0)")] }),
+	black(0.8, { gain: -5, cues: [cue(0, "a.setSea(1), a.setNight(0), a.setRain(0)")] }),
 	clip("eyes", 3.2, 2.7, { fadeIn: 0.5, gain: -3, cues: [cue(0.05, "a.eerie()"), cue(1.5, "a.gasp()")] }),
-	black(1.7, { text: "You came ashore on a hatch cover.", gain: -8, cues: [cue(0, "a.setSea(0.35)")] }),
+	black(1.6, { text: "You came ashore on a hatch cover.", gain: -8, cues: [cue(0, "a.setSea(0.35)")] }),
 ];
 
 const alone = [
-	// Slow and wide: first light, one quay and one pod; over the rail; down to the barge. Quiet.
-	clip("dawn", 1.5, 2.9, { fadeIn: 0.7, gain: -7, cues: [cue(0.5, "a.dawn()")] }),
-	clip("rail", 0.1, m.rail.over + 0.5, { gain: -7 }),
-	// Over the rail and down the hull's side to the splash; then (past the frames in which the camera is exactly at
-	// the surface, which are a flat blue) under with them.
-	clip("vault", m.vault.jump + 0.5, m.vault.wet - m.vault.jump + 0.07, { gain: -2, cues: [cue(m.vault.wet - m.vault.jump - 0.5, "a.plunge(1.4), a.setSea(0)")] }),
-	clip("vault", m.vault.wet + 1.07, 0.65, { gain: -2 }),
-	clip("descent", 1.8, 2.3 - 0.22, { gain: -7 }),
-	clip("wreck", 1.6, 2.6, { gain: -4, cues: [cue(0.05, "a.whale()")] }),
-	clip("lookup", 0.8, 2.0, { gain: -7 }),
+	// Slow and wide: first light, one quay and one pod; over the rail and under; the barge on the bottom; the way up.
+	clip("dawn", 1.6, 2.7, { fadeIn: 0.7, gain: -7, cues: [cue(0.5, "a.dawn()")] }),
+	// Through their own eyes: the rail, over it, and the water closing over.
+	clip("rail", Math.max(0, m.rail.over - 0.75), 1.15, { gain: -3 }),
+	// (Between the leap and the water there is only the hull's dark side going by: the cut goes from one to the other.)
+	clip("rail", m.rail.wet + 0.5, 0.9, { gain: -3, cues: [cue(0, "a.plunge(1.4), a.setSea(0)")] }),
+	clip("wreck", 1.6, 2.5, { gain: -4, cues: [cue(0.05, "a.whale()")] }),
+	clip("lookup", 2.3, 2.0, { gain: -7 }),
 ];
 
 const turn = [
@@ -70,54 +84,67 @@ const turn = [
 	clip("fight", m.fight.ring1 - 0.3, m.fight.blow1 - m.fight.ring1 + 1.0, { cues: [cue(0.3, "a.cue()"), cue(m.fight.blow1 - m.fight.ring1 + 0.3, "a.strike(true)")] }),
 	clip("fight", m.fight.ring2 - 0.5, 1.2, { speed: 2, cues: [cue(0.25, "a.cue()"), cue((m.fight.blow2 - m.fight.ring2 + 0.5) / 2, "a.strike(true)")] }),
 	// It turns away; and what comes then is not a shark.
-	clip("pod", 3.0, 1.2, { cues: [cue(0.05, "a.dolphin()"), cue(0.65, "a.dolphin()")] }),
-	clip("watcher", 1.6, 1.3, { gain: -3, cues: [cue(0, "a.setSea(0.5), a.dusk()")] }),
-	// The torch burns down and goes out.
-	clip("hunt", m.hunt.out - 1.1, 1.5, { crop: [0.1, 0.06, 0.82, 0.82], gain: -3, cues: [cue(0, "a.flare()"), cue(1.1, "a.deny()")] }),
-	// They come.
-	clip("hunt", m.hunt.ran - 1.2, 1.2, { crop: [0.2, 0, 0.58, 0.58], cues: [cue(0, "a.eerie()"), cue(0.1, "a.gasp()"), cue(0.65, "a.gasp()")] }),
-	// The same moment from down the beach: the runner, and what is behind them, and the sea.
-	clip("flight", m.flight.run + 0.15, 1.6, { cues: [cue(0.05, "a.gasp()"), cue(0.45, "a.gasp()"), cue(0.9, "a.plunge(1.7)"), cue(1.25, "a.gasp()")] }),
-	// And they stop. Near silence.
-	clip("tide", 1.0, 3.2, { text: "Not one of them wet a foot.", textAt: 0.6, gain: -9, cues: [cue(0, "a.setSea(0.2)")] }),
+	clip("pod", 3.0, 1.3, { cues: [cue(0.05, "a.dolphin()"), cue(0.65, "a.dolphin()")] }),
+	// Night on the beach. One torch, and what stands at the edge of it.
+	clip("stand", 0.5, 1.9, { gain: -3, cues: [cue(0, "a.setSea(0.25), a.flare()"), cue(0.9, "a.eerie()")] }),
+	// Through their own eyes: the light holds them four lengths off.
+	clip("hunt", m.hunt.gutter - 2.2, 1.7, { gain: 4, sea: -14, cues: [cue(0, "a.setSea(0)"), cue(1.0, sputter(0.2))] }),
+	// It gutters, and they press in; it is out: the sputter, and the snuff.
+	clip("hunt", m.hunt.out - 2.7, 2.7 + 0.4, {
+		gain: 7,
+		sea: -18,
+		cues: [cue(0.15, sputter(0.75)), cue(0.75, sputter(0.85)), cue(1.3, sputter(0.9)), cue(1.75, sputter(0.95)), cue(2.1, sputter(1)), cue(2.4, sputter(1)), cue(2.7, "a.snuff()")],
+	}),
+	// And then them in the dark, at arm's length, and almost no sound at all.
+	clip("hunt", m.hunt.out + 0.4, m.hunt.ran - m.hunt.out - 0.4, { gain: -22 }),
+	// The run.
+	clip("hunt", m.hunt.ran, 0.85, { cues: [cue(0, "a.setSea(0.5), a.gasp()"), cue(0.1, "a.eerie()"), cue(0.45, "a.gasp()")] }),
+	// The water; and they stop at it.
+	clip("tide", 2.8, 3.0, { text: "Not one of them wet a foot.", textAt: 0.7, gain: -9, cues: [cue(0, "a.plunge(1.7), a.setSea(0.2)")] }),
 ];
 
 const build = [
 	// The tune comes in on the cut, and every cut from here to the plane is on its beat.
 	black(beats(2), { music: "in", text: "I am not sleeping on land again.", gain: -6, cues: [cue(0, "a.setSea(0.6)")] }),
-	clip("bench", 0.45, beats(2), { cues: [cue(0.22, "a.plant()"), cue(beats(1), "a.work()")] }),
-	clip("tow", 1.5, beats(3), { speed: 2, cues: [cue(0, "a.tow()"), cue(beats(1), "a.horn()")] }),
-	clip("tow", m.tow.drop - 1.2, beats(2), { speed: 2, cues: [cue(0.6, "a.seat()")] }),
-	clip("grow", 0.7, beats(5), { speed: 2.9, cues: [cue(0, "a.rise()"), cue(beats(1), "a.dock()"), cue(beats(2), "a.rise()"), cue(beats(3), "a.dock()"), cue(beats(4), "a.rise()")] }),
-	clip("lights", 0.9, beats(4), { speed: 1.5, cues: [cue(0, "a.dusk()")] }),
-	clip("lane", 0.3, beats(2), { cues: [cue(0.1, "a.horn()")] }),
-	clip("map", 0.5, beats(1), { crop: [0.05, 0.13, 0.67, 0.67], cues: [cue(0, "a.choose()")] }),
-	clip("swell", 2.9, beats(2), { cues: [cue(0, "a.setSea(1), a.splash(2)")] }),
-	clip("night", 0.3, beats(3), { speed: 1.7, cues: [cue(0, "a.setSea(0.4)")] }),
+	// What there is to learn: one thing picked out, and learnt.
+	clip("tech", m.tech.pick - 0.3, beats(2), { cues: [cue(0.3, "a.choose()"), cue(m.tech.learn - m.tech.pick + 0.3, "a.levelUp()")] }),
+	clip("tow", 0.3, beats(2), { speed: 2, cues: [cue(0, "a.tow()"), cue(beats(1), "a.horn()")] }),
+	clip("grow", 13.9 - beats(4) * 3.4, beats(4), { speed: 3.4, cues: [cue(0, "a.rise()"), cue(beats(1), "a.dock()"), cue(beats(2), "a.rise()"), cue(beats(3), "a.dock()")] }),
+	clip("lights", 0.9, beats(3), { speed: 1.9, cues: [cue(0, "a.dusk()"), cue(beats(2), "a.setRain(1), a.setSea(1.1)")] }),
+	// The weather. A bolt on the second beat and another on the fifth.
+	clip("storm", m.storm.strike1 - beats(1), beats(5), { gain: -2, cues: [cue(0, "a.splash(2)"), cue(beats(1), "a.thunder(0.95)"), cue(m.storm.strike2 - m.storm.strike1 + beats(1), "a.thunder(0.8)")] }),
+	// And somebody is still out in it, coming home.
+	clip("squall", m.squall.strike - beats(1), beats(3), { gain: -2, cues: [cue(0, "a.horn()"), cue(beats(1), "a.thunder(1)"), cue(beats(2), "a.setRain(0), a.setSea(0.4)")] }),
+	// Under the tune's last beat an engine is already coming: it is loudest as the plane goes over the camera, 1.8 s into the next shot.
+	clip("night", 0.3, beats(2), { speed: 2.4, gain: -3, cues: [cue(beats(1), `a.engine(${(2 * (beats(1) + 1.8)).toFixed(2)}, 1)`)] }),
 ];
 
 const ending = [
-	// The tune stops. An engine, low, coming round.
-	clip("plane", 5.8, 2.9, { music: "out", gain: -8, cues: [cue(0, "a.setSea(0.25)"), cue(1.8, "a.splash(1.6)")] }),
-	clip("closing", 1.0, 3.2, { fadeIn: 0.4, gain: -12, cues: [cue(0, "a.setSea(0.1)")] }),
+	// The tune stops. An engine, low over the roofs.
+	clip("pass", m.pass.over - 0.5, 2.2, { music: "out", gain: -3, // (the take is at half speed)
+		 cues: [cue(0, "a.setSea(0.25)")] }),
+	// Round, down, and in beside the quay.
+	clip("plane", m.plane.down - 1.2, 2.8, { gain: -5, cues: [cue(0, "a.engine(2.4, 0.6)"), cue(1.2, "a.splash(1.6)")] }),
+	clip("closing", 1.0, 3.1, { fadeIn: 0.4, gain: -12, cues: [cue(0, "a.setSea(0.1)")] }),
 	clip("title", 1.0, 2.7, { fadeIn: 0.3, fadeOut: 0.9, gain: -2, cues: [cue(0.05, "a.setSea(0.5), a.win()")] }),
 ];
 
 export const TRAILER = [...hook, ...alone, ...turn, ...build, ...ending];
 
 // ---------------------------------------------------------------------------------------------------- fifteen seconds
-/** The hook, seven of the strongest pictures, the title. */
+/** The hook, the strongest pictures, the title. */
 export const SHORT = [
-	black(0.4, { gain: -5, cues: [cue(0, "a.setSea(1), a.setNight(0)")] }),
-	clip("eyes", 3.8, 2.0, { fadeIn: 0.35, gain: -3, cues: [cue(0.05, "a.eerie()"), cue(1.2, "a.gasp()")] }),
-	clip("fight", m.fight.ring1 - 0.3, m.fight.blow1 - m.fight.ring1 + 0.9, { cues: [cue(0, "a.setSea(0)"), cue(0.3, "a.cue()"), cue(m.fight.blow1 - m.fight.ring1 + 0.3, "a.strike(true)")] }),
-	clip("flight", m.flight.run + 0.35, 1.0, { cues: [cue(0, "a.setSea(0.4), a.gasp()"), cue(0.5, "a.gasp()")] }),
-	clip("tide", 2.0, 1.4, { gain: -8, cues: [cue(0, "a.setSea(0.2)")] }),
-	clip("tow", 1.5, beats(2), { speed: 2, music: "in", cues: [cue(0, "a.setSea(0.6), a.tow()")] }),
-	clip("grow", 0.7, beats(3), { speed: 4.6, cues: [cue(0, "a.rise()"), cue(beats(1), "a.dock()"), cue(beats(2), "a.rise()")] }),
-	clip("lights", 0.9, beats(2), { speed: 2.6 }),
-	clip("night", 0.3, beats(2), { speed: 2.4 }),
-	clip("title", 1.0, 2.5, { music: "out", fadeIn: 0.25, fadeOut: 0.8, gain: -2, cues: [cue(0.05, "a.win()")] }),
+	black(0.4, { gain: -5, cues: [cue(0, "a.setSea(1), a.setNight(0), a.setRain(0)")] }),
+	clip("eyes", 4.0, 1.7, { fadeIn: 0.35, gain: -3, cues: [cue(0.05, "a.eerie()"), cue(1.1, "a.gasp()")] }),
+	clip("fight", m.fight.ring1 - 0.3, m.fight.blow1 - m.fight.ring1 + 0.85, { cues: [cue(0, "a.setSea(0)"), cue(0.3, "a.cue()"), cue(m.fight.blow1 - m.fight.ring1 + 0.3, "a.strike(true)")] }),
+	clip("hunt", m.hunt.out - 1.3, 1.3 + 0.4, { gain: 7, sea: -18, cues: [cue(0, `a.setSea(0), ${sputter(0.9)}`), cue(0.45, sputter(0.95)), cue(0.9, sputter(1)), cue(1.3, "a.snuff()")] }),
+	clip("hunt", m.hunt.out + 0.4, 0.3, { gain: -22 }),
+	clip("tide", 4.4, 1.1, { gain: -8, cues: [cue(0, "a.plunge(1.5), a.setSea(0.2)")] }),
+	clip("tow", 0.3, beats(2), { speed: 2, music: "in", cues: [cue(0, "a.setSea(0.6), a.tow()")] }),
+	clip("grow", 13.9 - beats(3) * 4.4, beats(3), { speed: 4.4, cues: [cue(0, "a.rise()"), cue(beats(1), "a.dock()"), cue(beats(2), "a.rise(), a.setRain(1), a.setSea(1.1)")] }),
+	clip("storm", m.storm.strike1 - beats(1), beats(2), { gain: -2, cues: [cue(beats(1), "a.thunder(1)"), cue(beats(1) + 0.5, "a.setRain(0), a.setSea(0.4)")] }),
+	clip("night", 0.3, beats(2), { speed: 2.4, gain: -3 }),
+	clip("title", 1.0, 2.2, { music: "out", fadeIn: 0.25, fadeOut: 0.8, gain: -2, cues: [cue(0.05, "a.win()")] }),
 ];
 
 /** A cut laid out on the clock: every part with the frame it starts on, every cue with its second, and where the tune comes in and goes out. */
@@ -145,17 +172,20 @@ export const LOOP = { shot: "header", from: 0, for: 3.75 };
 /** Stills: a frame of a shot, by the second it is at. The site's pictures are these, by name. */
 export const STILLS = [
 	["dawn", "dawn", 3.0],
-	["quay", "vault", m.vault.jump + 0.55],
+	["quay", "quay", 1.0],
+	["tug", "tow", 0.9],
 	["wreck", "wreck", 4.0],
 	["shark", "fight", m.fight.blow1 + 0.75],
 	["dolphins", "pod", 3.6],
 	["gaunts", "eyes", 5.6],
-	["torch", "hunt", Math.max(0, m.hunt.out - 0.6)],
-	["tide", "tide", 2.2],
-	["chase", "flight", m.flight.run + 1.0],
-	["town", "grow", 5.6],
+	["torch", "hunt", Math.max(0, m.hunt.gutter - 1.2)],
+	["standoff", "stand", 1.6],
+	["dark", "hunt", m.hunt.out + 0.6],
+	["tide", "tide", 4.6],
+	["town", "grow", 11.2],
 	["dusk", "lights", 2.4],
 	["night", "night", 0.6],
-	["storm", "swell", 3.4],
-	["seaplane", "plane", 8.3],
+	["storm", "storm", m.storm.strike2 + 2 / 30],
+	["squall", "squall", m.squall.strike + 2 / 30],
+	["seaplane", "plane", m.plane.down + 0.4],
 ];

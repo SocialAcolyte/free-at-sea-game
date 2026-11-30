@@ -46,12 +46,13 @@ export const USES = ["port", "house", "house", "farm", "house", "solar", "house"
 const KINDS = ["flotation", "flotation", "street", "flotation", "dock"];
 /**
  * One turn of the yard and the builders: every bare deck is fitted out, and another platform is ordered while there
- * are tugs to bring it and the town is under `most`. Keeps count on `state` ({ built, ordered }).
+ * are tugs to bring it and the town is under `most`. Keeps count on `state` ({ built, ordered }). `atOnce` is how many
+ * may be on their way together: each has its berth marked in yellow until it lands, which the time-lapse wants little of.
  */
-export const work = async (page, state, most = 40) => {
+export const work = async (page, state, most = 40, atOnce = Infinity) => {
 	const [bare, waiting, decks, tugs] = await page.g(`[d.areas.filter(a => a.use === "bare").map(a => a.i), d.orders.length, d.areas.length, d.tugs.length]`);
 	for (const i of bare) if (await page.g(`g.testBuildAt(${i}, "${USES[state.built % USES.length]}")`)) state.built++;
-	if (waiting < Math.max(2, tugs) && decks + waiting < most) await page.g(`g.testOrder("${KINDS[state.ordered++ % KINDS.length]}")`);
+	if (waiting < Math.min(atOnce, Math.max(2, tugs)) && decks + waiting < most) await page.g(`g.testOrder("${KINDS[state.ordered++ % KINDS.length]}")`);
 	return decks;
 };
 /** Answers a story card, or takes in whoever is asking to come aboard. True if something was up. */
