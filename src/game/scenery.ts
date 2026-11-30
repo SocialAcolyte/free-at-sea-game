@@ -46,6 +46,32 @@ const mulberry = (seed: number) => () => {
 	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
+/**
+ * What of a place can be walked on, and what stands in the way: filled in as the land is made, in the place's own
+ * metres, then turned and moved with it. `GROUND` holds the land's own surfaces (never trees or houses); `SOLID` is
+ * each building as a disc, [x, z, radius].
+ */
+const GROUND: Part[] = [];
+const SOLID: [number, number, number][] = [];
+/** Where a walker can stand at the tree line: [x, z] in the place's own metres. */
+const EDGE: [number, number][] = [];
+const walkable = <T extends Part>(part: T): T => {
+	GROUND.push(part);
+	return part;
+};
+const solid = <T>(x: number, z: number, radius: number, parts: T): T => {
+	SOLID.push([x, z, radius]);
+	return parts;
+};
+/** A ramp of stone or sand `wide` across, climbing inland from `v0` at height `y0` to `v1` at `y1`: the way up a quay wall or a beach. */
+const ramp = (u: number, wide: number, v0: number, y0: number, v1: number, y1: number, tint: Rgb, treads = true): Part[] => {
+	const long = Math.hypot(v1 - v0, y1 - y0);
+	const slope = Math.atan2(y1 - y0, v1 - v0);
+	const slab = (w: number, t: number, lift: number, shade: Rgb) =>
+		p(new THREE.BoxGeometry(w, t, long).translate(0, lift - t / 2, 0).rotateX(-slope).translate(u, (y0 + y1) / 2, (v0 + v1) / 2), shade);
+	return [walkable(slab(wide, 0.5, 0, tint)), ...(treads ? Array.from({ length: 6 }, (_, n) => p(new THREE.BoxGeometry(wide, 0.03, 0.08).translate(0, 0.016, ((n + 0.5) / 6 - 0.5) * long).rotateX(-slope).translate(u, (y0 + y1) / 2, (v0 + v1) / 2), DARK)) : []), ...(treads ? [-1, 1].map((side) => slab(0.12, 0.62, 0.1, CONCRETE).translate(side * (wide / 2 + 0.06), 0, 0)) : [])];
+};
+
 interface Mound {
 	x: number;
 	z: number;
@@ -88,7 +114,7 @@ const mound = ({ x, z, r, h }: Mound, random: () => number, trees: number): Part
 	land.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
 	land.setAttribute("aTint", new THREE.Float32BufferAttribute(tint, 3));
 	land.computeVertexNormals();
-	const parts: Part[] = [land];
+	const parts: Part[] = [walkable(land)];
 	for (let n = 0; n < trees; n++) {
 		const t = 0.15 + random() * 0.5;
 		const a = random() * Math.PI * 2;
@@ -96,13 +122,14 @@ const mound = ({ x, z, r, h }: Mound, random: () => number, trees: number): Part
 		const ground = h * (1 - t * t) ** 1.6 * 0.85;
 		if (h > 7 && ground > h * 0.5) continue;
 		const s = 0.8 + random() * 0.9;
+		EDGE.push([tx, tz]);
 		parts.push(p(post(0.08 * s, 0.5 * s, tx, ground + 0.25 * s, tz, 5), TRUNK), p(cone(0.5 * s, 1.1 * s, tx, ground + 0.95 * s, tz, 6), PINE), p(cone(0.36 * s, 0.9 * s, tx, ground + 1.55 * s, tz, 6), GRASS2));
 	}
 	return parts;
 };
 
 const cottage = (x: number, y: number, z: number, turn: number, s = 1): Part[] =>
-	[
+	solid(x, z, 1.1 * s, [
 		p(box(1.6 * s, 0.9 * s, 1.2 * s, 0, 0.45 * s), WALL),
 		p(box(1.7 * s, 0.14 * s, 1.3 * s, 0, 0.07 * s), STONE),
 		p(gable(1.9 * s, 0.64 * s, 1.5 * s, 0, 0.9 * s), TILE),
@@ -113,10 +140,10 @@ const cottage = (x: number, y: number, z: number, turn: number, s = 1): Part[] =
 		p(box(0.3 * s, 0.3 * s, 0.04, 0, 0.5 * s, -0.61 * s), WINDOW),
 		p(box(0.28 * s, 0.56 * s, 0.05, 0, 0.3 * s, 0.61 * s), [0.3, 0.42, 0.5]),
 		p(box(0.5 * s, 0.08 * s, 0.3 * s, 0, 0.04 * s, 0.75 * s), STONE),
-	].map((g) => g.rotateY(turn).translate(x, y, z));
+	]).map((g) => g.rotateY(turn).translate(x, y, z));
 
 const lighthouse = (x: number, y: number, z: number): Part[] => [
-	p(post(1.0, 0.4, x, y + 0.1, z, 10), STONE),
+	solid(x, z, 1.05, p(post(1.0, 0.4, x, y + 0.1, z, 10), STONE)),
 	p(taper(0.45, 0.7, 4.2, x, y + 2.1, z, 10), WHITE),
 	p(taper(0.56, 0.63, 0.6, x, y + 3.0, z, 10), RED),
 	p(taper(0.635, 0.7, 0.6, x, y + 1.2, z, 10), RED),
@@ -135,7 +162,7 @@ const lighthouse = (x: number, y: number, z: number): Part[] => [
 
 /** A tower block: glass that lights up at night, banded with floors. */
 const tower = (x: number, z: number, w: number, d: number, h: number, base: number): Part[] => {
-	const parts: Part[] = [p(box(w, h, d, x, base + h / 2, z), WINDOW)];
+	const parts: Part[] = [solid(x, z, Math.max(w, d) * 0.6, p(box(w, h, d, x, base + h / 2, z), WINDOW))];
 	for (let y = 1.2; y < h; y += 1.2) parts.push(p(box(w + 0.06, 0.22, d + 0.06, x, base + y, z), CONCRETE));
 	parts.push(p(box(w + 0.1, 0.25, d + 0.1, x, base + h + 0.12, z), DARK));
 	for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(p(box(0.3, h, 0.3, x + (sx * w) / 2, base + h / 2, z + (sz * d) / 2), CONCRETE));
@@ -144,9 +171,9 @@ const tower = (x: number, z: number, w: number, d: number, h: number, base: numb
 
 /** A length of flat land with a stone quay face along its near edge: `u` along the shore, `v` inland. */
 const shore = (u0: number, u1: number, depth: number, height = 0.9): Part[] => [
-	p(box(u1 - u0, height + 1.5, depth, (u0 + u1) / 2, (height - 1.5) / 2, depth / 2), GRASS),
-	p(box(u1 - u0, height + 1.6, 0.8, (u0 + u1) / 2, (height - 1.4) / 2, 0.4), STONE),
-	p(box(u1 - u0, 0.06, 2.4, (u0 + u1) / 2, height + 0.03, 2), CONCRETE),
+	walkable(p(box(u1 - u0, height + 1.5, depth, (u0 + u1) / 2, (height - 1.5) / 2, depth / 2), GRASS)),
+	walkable(p(box(u1 - u0, height + 1.6, 0.8, (u0 + u1) / 2, (height - 1.4) / 2, 0.4), STONE)),
+	walkable(p(box(u1 - u0, 0.06, 2.4, (u0 + u1) / 2, height + 0.03, 2), CONCRETE)),
 ];
 
 interface Built {
@@ -215,14 +242,21 @@ const BUILDERS: Record<string, () => Built | null> = {
 			const [u, v] = [(random() - 0.5) * 360, 14 + random() * 130];
 			if (Math.abs(u) < half + 14) continue;
 			const s = 1.2 + random() * 1.4;
+			EDGE.push([u, v]);
 			parts.push(p(post(0.1 * s, 0.7 * s, u, 0.9 + 0.35 * s, v, 5), TRUNK), p(cone(0.6 * s, 1.5 * s, u, 0.9 + 1.3 * s, v, 6), random() < 0.5 ? PINE : GRASS2));
 		}
+		// Landing steps up the sea wall, either side of the canal's mouth.
+		for (const u of [-64, -22, 22, 64]) parts.push(...ramp(u, 2.2, -4.6, -1, 0.3, 1.02, STONE));
 		return mainland(parts, (u, v) => v > -5 && (Math.abs(u) > half - 1.5 || v > 26));
 	},
 	coast: () => {
 		const random = mulberry(1907);
 		// A city on the far shore: a waterfront of towers, a beach, a pier with a light, cranes at the docks.
-		const parts: Part[] = [...shore(-200, 200, 130, 1.1), p(box(60, 0.4, 9, -120, 0.25, -3.5), [0.86, 0.78, 0.58])];
+		const parts: Part[] = [...shore(-200, 200, 130, 1.1), walkable(p(box(60, 0.4, 9, -120, 0.25, -3.5), [0.86, 0.78, 0.58]))];
+		// The beach shelves into the water, a stair climbs from it to the promenade, and landing steps come up the sea wall.
+		parts.push(...ramp(-120, 60, -12, -0.9, -7.9, 0.46, SAND, false), ...ramp(-120, 3, -2.6, 0.44, 0.3, 1.22, STONE));
+		for (const u of [-40, 10, 80]) parts.push(...ramp(u, 2.4, -5.6, -1, 0.3, 1.22, STONE));
+		for (let u = -190; u < 190; u += 17) EDGE.push([u, 6]);
 		for (let row = 0; row < 4; row++) {
 			for (let u = -180 + row * 5; u < 185; u += 7 + random() * 6) {
 				if (random() < 0.12) continue;
@@ -264,7 +298,80 @@ export const createScenery = (scene: TessellateScene) => {
 	let blocked: (x: number, z: number) => boolean = () => false;
 	let shown = "";
 	let home: readonly [number, number] = [0, 0];
+	// The land's walkable faces, in the world's metres, filed by the 6 m square each lies over.
+	const CELL = 6;
+	let faces = new Float32Array(0);
+	let filed = new Map<number, number[]>();
+	let discs: [number, number, number][] = [];
+	let edges: [number, number][] = [];
+	const cell = (x: number, z: number) => (Math.floor(x / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512;
+	const survey = (turn: number, at: readonly [number, number]) => {
+		const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+		const place = (x: number, z: number) => [x * cos + z * sin + at[0], -x * sin + z * cos + at[1]] as const;
+		const flat: number[] = [];
+		filed = new Map();
+		for (const part of GROUND) {
+			const from = part.getAttribute("position");
+			const order = part.index;
+			const count = order ? order.count : from.count;
+			for (let n = 0; n + 2 < count; n += 3) {
+				const corner = [0, 1, 2].map((k) => {
+					const i = order ? order.getX(n + k) : n + k;
+					const [x, z] = place(from.getX(i), from.getZ(i));
+					return [x, from.getY(i), z] as const;
+				});
+				const [a, b, c] = corner as [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
+				// Walls have no footprint: only faces that can be stood on are kept, and only their upper sides.
+				const area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
+				if (Math.abs(area) < 1e-4 || Math.max(a[1], b[1], c[1]) < -1.6) continue;
+				const id = flat.length / 9;
+				flat.push(...a, ...b, ...c);
+				const [x0, x1, z0, z1] = [Math.min(a[0], b[0], c[0]), Math.max(a[0], b[0], c[0]), Math.min(a[2], b[2], c[2]), Math.max(a[2], b[2], c[2])];
+				for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) {
+					for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) {
+						const key = (x + 512) * 1024 + z + 512;
+						const list = filed.get(key);
+						if (list) list.push(id);
+						else filed.set(key, [id]);
+					}
+				}
+			}
+		}
+		faces = Float32Array.from(flat);
+		discs = SOLID.map(([x, z, r]) => [...place(x, z), r]);
+		edges = EDGE.map(([x, z]) => [...place(x, z)]);
+	};
 	return {
+		/**
+		 * How high the land stands at a point of the world, in metres above the still water (below 0 where it shelves
+		 * under); null where there is none. Only the land itself: not trees, houses or towers.
+		 */
+		ground(x: number, z: number): number | null {
+			const list = filed.get(cell(x, z));
+			if (!list) return null;
+			let top: number | null = null;
+			for (const id of list) {
+				const o = id * 9;
+				const [ax, ay, az, bx, by, bz, cx, cy, cz] = [faces[o] ?? 0, faces[o + 1] ?? 0, faces[o + 2] ?? 0, faces[o + 3] ?? 0, faces[o + 4] ?? 0, faces[o + 5] ?? 0, faces[o + 6] ?? 0, faces[o + 7] ?? 0, faces[o + 8] ?? 0];
+				const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+				const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+				const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+				if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue;
+				const y = u * ay + v * by + (1 - u - v) * cy;
+				if (top === null || y > top) top = y;
+			}
+			return top;
+		},
+		/** Whether a building stands at a point of the world: a walker goes round it. */
+		solid: (x: number, z: number) => discs.some(([dx, dz, r]) => Math.hypot(x - dx, z - dz) < r),
+		/** Places among the trees within `reach` of a point of the world, nearest first. */
+		treeLine: (x: number, z: number, reach: number) =>
+			edges
+				.map(([ex, ez]) => ({ x: ex, z: ez, d: Math.hypot(ex - x, ez - z) }))
+				.filter((e) => e.d < reach)
+				.sort((a, b) => a.d - b.d),
+		/** Whether the place has any land at all. */
+		hasLand: () => faces.length > 0,
 		/** Slides the land with the world under a town that has drifted `dx`, `dz`. */
 		shift(dx: number, dz: number) {
 			standing?.position.set(home[0] - dx, 0, home[1] - dz);
@@ -278,7 +385,9 @@ export const createScenery = (scene: TessellateScene) => {
 				standing.geometry.dispose();
 				standing = null;
 			}
+			GROUND.length = SOLID.length = EDGE.length = 0;
 			const built = (BUILDERS[id] ?? BUILDERS.ocean)?.() ?? null;
+			survey(built?.turn ?? 0, built?.at ?? [0, 0]);
 			blocked = built?.blocked ?? (() => false);
 			if (built) {
 				standing = scene.adopt(new THREE.Mesh(mergeGeometries(built.parts), material));

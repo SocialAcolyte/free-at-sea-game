@@ -554,7 +554,44 @@ interface Hooks {
 	whale?: () => void;
 	dolphin?: () => void;
 	splash?: (size: number) => void;
+	/** Whoever is in the water, if anyone is: sharks hunt them and the pod keeps them company. Null on a deck, a boat or the land. */
+	swimmer?: () => Swimmer | null;
+	/** A shark's hunt moves on: it has begun to circle, it is closing in, or it has given up (`driven` when dolphins saw it off). */
+	shark?: (stage: "circling" | "closing" | "gone", driven?: boolean) => void;
+	/** The shark's charge has landed. */
+	bite?: () => void;
+	/** The pod has come to the swimmer, or left them. */
+	pod?: (stage: "came" | "left") => void;
 }
+
+/** Someone swimming, as the animals see them. Everything is in the same metres as the focus. */
+export interface Swimmer {
+	x: number;
+	/** Height: 0 at the surface, below 0 under it. */
+	y: number;
+	z: number;
+	/** Under a hull. */
+	under: boolean;
+	/** Fish they carry. */
+	bait: number;
+	/** Over the shallows by a shore: sharks will not follow. */
+	shallow: boolean;
+	/** Holding a dolphin's fin, and the way it is towing them. */
+	held: boolean;
+	hx: number;
+	hz: number;
+	/** Fish they have fed the pod, ever: it comes back sooner. */
+	friends: number;
+}
+
+/**
+ * Sharks: how far off one notices a swimmer, the seconds it circles and then closes before it charges, how fast it
+ * charges, and how long it leaves them alone after. Its interest builds each second by `IDLE`, and by more for depth,
+ * for being under the hull and for each fish carried; at 1 it comes.
+ */
+export const SHARK = { range: 8, circle: 5, warn: 3.5, charge: 3.2, rest: 30, idle: 0.012, deep: 0.05, under: 0.03, bait: 0.015, baitMost: 5 } as const;
+/** The pod: seconds it stays with a swimmer, what each fish fed adds and the most it adds, how near it must be to keep sharks off, and how much sooner it comes back for each fish ever fed. */
+export const POD = { stay: 25, fed: 15, fedMost: 60, guard: 3, sooner: 0.25, soonest: 0.4 } as const;
 
 /** A living animal in the scene: its group, and its limbs to beat. */
 interface Animal {
@@ -650,12 +687,31 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	const rays = Array.from({ length: 2 }, () => spawn("ray"));
 
 	let time = 0;
+	/** Fish fed to the pod this session, for when nobody is in the water to say how many it has had. */
+	let friends = 0;
 	// A whale's visit: where it is, where it is heading, when it began and whether it will breach.
 	let whaleVisit: { x: number; z: number; heading: number; start: number; breach: boolean; blown: number; landed: boolean } | null = null;
 	let nextWhale = 14 + Math.random() * 20;
 	// A pod's pass: the line it swims and when it began.
-	let podVisit: { x: number; z: number; heading: number; start: number; mates: Animal[]; fast: number; air: boolean[] } | null = null;
-	let nextPod = 6 + Math.random() * 10;
+	let podVisit: { x: number; z: number; heading: number; start: number; mates: Animal[]; fast: number; air: boolean[]; attended?: boolean } | null = null;
+	let nextPod = 45 + Math.random() * 45;
+	/** The pod with a swimmer: until when, where each of them is, and whether it has been said. */
+	let attend: { until: number; fed: number; at: { x: number; y: number; z: number; heading: number }[] } | null = null;
+	/** A shark's hunt: which shark, what it is doing and since when, where it is, how its interest stands, and when it may begin again. */
+	const hunt = { mode: "none" as "none" | "circle" | "warn" | "charge" | "away", n: 0, since: 0, x: 0, y: 0, z: 0, heading: 0, interest: 0, rest: 0 };
+	const circling: { x: number; y: number; z: number; heading: number }[] = sharks.map(() => ({ x: 0, y: 0, z: 0, heading: 0 }));
+	/** Moves a point toward another at no more than `speed`; returns the heading it moved on, or `was` if it did not. */
+	const toward = (p: { x: number; y: number; z: number }, x: number, y: number, z: number, speed: number, dt: number, was: number) => {
+		const [dx, dy, dz] = [x - p.x, y - p.y, z - p.z];
+		const d = Math.hypot(dx, dy, dz);
+		if (d < 1e-4) return was;
+		const step = Math.min(d, speed * dt);
+		p.x += (dx / d) * step;
+		p.y += (dy / d) * step;
+		p.z += (dz / d) * step;
+		return Math.hypot(dx, dz) > 0.02 ? Math.atan2(dz, dx) : was;
+	};
+	const guarded = (s: Swimmer) => attend !== null && attend.at.some((mate) => Math.hypot(mate.x - s.x, mate.y - s.y, mate.z - s.z) < POD.guard);
 
 	return {
 		/** Moves everything on. `focus` is what the animals keep company with: the town, or the colonist. */
@@ -665,13 +721,73 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			const warm = hooks.climate() === "lagoon";
 
 			// Sharks circle under the town, deeper and wider the bigger it is.
+			const swimmer = hooks.swimmer?.() ?? null;
 			sharks.forEach((animal, n) => {
 				animal.group.visible = n < (warm ? 3 : 2);
 				const r = focus.radius * 0.55 + 1.6 + n * 1.3;
 				const turn = n % 2 ? -1 : 1;
 				const a = turn * ((time * (0.42 + 0.08 * n)) / Math.max(r, 2) + n * 2.2);
-				pose(animal, time, focus.x + r * Math.cos(a), -1.5 - n * 0.6 + 0.2 * Math.sin(time * 0.4 + n), focus.z + r * Math.sin(a), a + (turn * Math.PI) / 2);
+				const spot = circling[n];
+				if (spot) Object.assign(spot, { x: focus.x + r * Math.cos(a), y: -1.5 - n * 0.6 + 0.2 * Math.sin(time * 0.4 + n), z: focus.z + r * Math.sin(a), heading: a + (turn * Math.PI) / 2 });
+				// The one that is hunting has left its round: it is posed below.
+				if (spot && !(hunt.mode !== "none" && hunt.n === n)) pose(animal, time, spot.x, spot.y, spot.z, spot.heading);
 			});
+			// A shark notices a swimmer, circles, closes, and charges: out of the water, in the shallows or among dolphins it gives up.
+			{
+				const hunter = sharks[hunt.n];
+				const home = circling[hunt.n];
+				const safe = !swimmer || swimmer.shallow || guarded(swimmer);
+				if (hunt.mode === "none") {
+					const near = swimmer ? circling.map((spot, n) => ({ n, d: sharks[n]?.group.visible ? Math.hypot(spot.x - swimmer.x, spot.y - swimmer.y, spot.z - swimmer.z) : Infinity })).sort((p, q) => p.d - q.d)[0] : undefined;
+					const deep = swimmer ? Math.min(1, Math.max(0, -swimmer.y / 4)) : 0;
+					if (swimmer && near && !safe && time > hunt.rest && near.d < SHARK.range + 4 * deep + Math.min(4, swimmer.bait)) {
+						hunt.interest += dt * (SHARK.idle + SHARK.deep * deep + (swimmer.under ? SHARK.under : 0) + SHARK.bait * Math.min(SHARK.baitMost, swimmer.bait));
+						if (hunt.interest >= 1) {
+							const from = circling[near.n];
+							Object.assign(hunt, { mode: "circle", n: near.n, since: time, interest: 0, x: from?.x ?? 0, y: from?.y ?? 0, z: from?.z ?? 0, heading: from?.heading ?? 0 });
+							hooks.shark?.("circling");
+						}
+					} else hunt.interest = Math.max(0, hunt.interest - dt * 0.02);
+				} else if (hunter && home) {
+					if (safe && hunt.mode !== "away") {
+						const driven = swimmer !== null && !swimmer.shallow;
+						Object.assign(hunt, { mode: "away", since: time, rest: time + SHARK.rest });
+						hooks.shark?.("gone", driven);
+					}
+					const t = time - hunt.since;
+					let effort = 1.2;
+					let pitch = 0;
+					if (hunt.mode === "away" || !swimmer) {
+						hunt.heading = toward(hunt, home.x, home.y, home.z, 1.8, dt, hunt.heading);
+						if (Math.hypot(hunt.x - home.x, hunt.y - home.y, hunt.z - home.z) < 0.3) hunt.mode = "none";
+					} else if (hunt.mode === "charge") {
+						hunt.heading = toward(hunt, swimmer.x, Math.min(-0.1, swimmer.y), swimmer.z, SHARK.charge, dt, hunt.heading);
+						effort = 2.2;
+						if (Math.hypot(hunt.x - swimmer.x, hunt.z - swimmer.z) < 0.35 && Math.abs(hunt.y - swimmer.y) < 0.5) {
+							Object.assign(hunt, { mode: "away", since: time, rest: time + SHARK.rest });
+							throwUp(swimmer.x, 0.05, swimmer.z, 30, 2.2, 1, 1);
+							scene.ripple(swimmer.x, swimmer.z, 1.2);
+							hooks.bite?.();
+						}
+					} else {
+						// Round the swimmer, drawing in; at the surface its fin cuts the water.
+						const closing = hunt.mode === "warn";
+						const u = Math.min(1, t / (closing ? SHARK.warn : SHARK.circle));
+						const r = closing ? 1.9 - 0.5 * u : 2.8 - 0.9 * u;
+						const a = time * (closing ? 1.25 : 0.8) + hunt.n;
+						hunt.heading = toward(hunt, swimmer.x + r * Math.cos(a), Math.min(-0.11, swimmer.y - 0.05), swimmer.z + r * Math.sin(a), closing ? 3 : 2.2, dt, hunt.heading);
+						effort = closing ? 1.8 : 1.3;
+						pitch = 0;
+						if (!closing && t > SHARK.circle) {
+							Object.assign(hunt, { mode: "warn", since: time });
+							hooks.shark?.("closing");
+						} else if (closing && t > SHARK.warn) Object.assign(hunt, { mode: "charge", since: time });
+					}
+					pose(hunter, time, hunt.x, hunt.y, hunt.z, hunt.heading, pitch, 0, effort);
+					// A fin through the surface leaves a mark on it.
+					if (hunt.y > -0.25 && Math.floor(time * 3) !== Math.floor((time - dt) * 3)) scene.ripple(hunt.x, hunt.z, 0.25);
+				} else hunt.mode = "none";
+			}
 			// Turtles and rays wander the warmer water, well down.
 			[...turtles, ...rays].forEach((animal, n) => {
 				animal.group.visible = !cold;
@@ -736,14 +852,50 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				podVisit = { x: focus.x + d * Math.cos(a) - Math.cos(heading) * 13, z: focus.z + d * Math.sin(a) - Math.sin(heading) * 13, heading, start: time, mates, fast: cold ? 1.5 : 2.1, air: mates.map(() => false) };
 				hooks.dolphin?.();
 			}
-			if (podVisit) {
+			// With someone in the water the pod turns aside to them, and stays a while.
+			if (podVisit && !attend && !podVisit.attended && swimmer && !swimmer.shallow) {
+				const v = podVisit;
+				v.attended = true;
+				const lead = (time - v.start) * v.fast;
+				const at = v.mates.map((_, n) => ({ x: v.x + Math.cos(v.heading) * (lead - n * 0.55), y: -0.22, z: v.z + Math.sin(v.heading) * (lead - n * 0.55), heading: v.heading }));
+				attend = { until: time + POD.stay, fed: 0, at };
+				hooks.pod?.("came");
+			}
+			if (podVisit && attend) {
+				const v = podVisit;
+				const stay = attend;
+				if (!swimmer || (time > stay.until && !swimmer.held)) {
+					// Off again, on from where the leader is, the way it is heading.
+					const lead = stay.at[0] ?? { x: v.x, z: v.z, heading: v.heading };
+					Object.assign(v, { x: lead.x, z: lead.z, heading: lead.heading, start: time - (26 / v.fast + 2 - 7) });
+					v.x -= Math.cos(v.heading) * (time - v.start) * v.fast;
+					v.z -= Math.sin(v.heading) * (time - v.start) * v.fast;
+					attend = null;
+					hooks.pod?.("left");
+				} else {
+					v.mates.forEach((animal, n) => {
+						const mate = stay.at[n];
+						if (!mate) return;
+						animal.group.visible = true;
+						const a = time * 0.9 + (n * Math.PI * 2) / v.mates.length;
+						const r = 0.75 + 0.22 * n;
+						// The one whose fin is held swims just ahead, the way it is towing; the rest keep a ring round the swimmer.
+						const towing = swimmer.held && n === 0;
+						const [gx, gy, gz] = towing ? [swimmer.x + swimmer.hx * 0.5, -0.2, swimmer.z + swimmer.hz * 0.5] : [swimmer.x + r * Math.cos(a), Math.min(-0.2, swimmer.y + 0.25 * Math.sin(time * 0.7 + n)), swimmer.z + r * Math.sin(a)];
+						mate.heading = toward(mate, gx, gy, gz, towing ? 6 : 3.4, dt, mate.heading);
+						if (towing) mate.heading = Math.atan2(swimmer.hz, swimmer.hx);
+						pose(animal, time, mate.x, mate.y, mate.z, mate.heading, 0, 0, 1.2);
+					});
+				}
+			} else if (podVisit) {
 				const v = podVisit;
 				const t = time - v.start;
 				const [fx, fz] = [Math.cos(v.heading), Math.sin(v.heading)];
 				if (t > 26 / v.fast + 2) {
 					for (const animal of v.mates) animal.group.visible = false;
 					podVisit = null;
-					nextPod = time + (warm ? 22 : 38) + Math.random() * 35;
+					// A pod that has been fed comes back sooner.
+					nextPod = time + ((warm ? 80 : 130) + Math.random() * 80) * Math.max(POD.soonest, 1 / (1 + POD.sooner * (swimmer?.friends ?? friends)));
 				} else {
 					v.mates.forEach((animal, n) => {
 						animal.group.visible = true;
@@ -795,7 +947,37 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			nextWhale = 0;
 			nextPod = 0;
 		},
-		debug: () => ({ whale: whaleVisit && { x: whaleVisit.x, z: whaleVisit.z }, pod: podVisit && { x: podVisit.x, z: podVisit.z, n: podVisit.mates.length }, sharks: sharks.filter((a) => a.group.visible).length }),
+		/** For tests: the nearest shark takes an interest in the swimmer at once; and the pod comes now. */
+		testShark() {
+			hunt.rest = 0;
+			hunt.interest = 1;
+		},
+		testPod() {
+			nextPod = 0;
+		},
+		/** How the pod stands to the swimmer: whether it is with them, how far the nearest of it is, and what it is. */
+		pod() {
+			const s = hooks.swimmer?.() ?? null;
+			const far = attend && s ? Math.min(...attend.at.map((mate) => Math.hypot(mate.x - s.x, mate.y - s.y, mate.z - s.z))) : Infinity;
+			return { with: attend !== null, far, guards: s !== null && guarded(s), left: attend ? Math.max(0, attend.until - time) : 0, kind: hooks.climate() === "north-swell" ? "orca" : "dolphin" };
+		},
+		/** A fish for the pod: it stays longer. False if it is not with the swimmer. */
+		feed() {
+			if (!attend) return false;
+			const more = Math.min(POD.fed, POD.fedMost - attend.fed);
+			attend.fed += more;
+			attend.until += more;
+			friends++;
+			return true;
+		},
+		/** The shark's hunt, for the readout and for tests. */
+		hunt: () => ({ mode: hunt.mode, interest: hunt.interest, rest: Math.max(0, hunt.rest - time), x: hunt.x, y: hunt.y, z: hunt.z, since: time - hunt.since }),
+		/** Sends the hunting shark off and the pod on its way: the swimmer has been taken out of the water. */
+		calm() {
+			if (hunt.mode !== "none" && hunt.mode !== "away") Object.assign(hunt, { mode: "away", since: time, rest: time + SHARK.rest });
+			hunt.interest = 0;
+		},
+		debug: () => ({ whale: whaleVisit && { x: whaleVisit.x, z: whaleVisit.z }, pod: podVisit && { x: podVisit.x, z: podVisit.z, n: podVisit.mates.length, attending: attend !== null, until: attend ? attend.until - time : 0, mates: attend?.at.map((mate) => ({ x: mate.x, y: mate.y, z: mate.z })) }, nextPod: nextPod - time, sharks: sharks.filter((a) => a.group.visible).length, hunt: { ...hunt, rest: hunt.rest - time } }),
 	};
 };
 

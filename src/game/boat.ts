@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
+import { prop, STERN_LADDER_AT } from "./props";
 import { beam, blob, box, FRAGMENT, LAMP, painted, post, type Rgb, ring, shade, vertex, WINDOW } from "./shapes";
 
 const VERTEX = vertex(1, 1);
@@ -79,6 +80,12 @@ const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 			p(post(0.04, 0.16, -0.62, 0.39, 0, 6), DARK),
 			p(box(0.05, 0.03, 0.22, -0.62, 0.46), DARK),
 			p(blob(0.025, -0.3, 0.75, 0.11, [1, 1, 1], 5, 3), BRASS),
+			// A boarding ladder over the stern, for whoever is in the water.
+			prop("sternLadder")
+				.clone()
+				.rotateY(Math.PI)
+				.scale(1 / SCALE, 1 / SCALE, 1 / SCALE)
+				.translate(STERN_LADDER_AT.x / SCALE, STERN_LADDER_AT.y / SCALE, STERN_LADDER_AT.z / SCALE),
 		);
 	} else if (kind === "cargo") {
 		// A lane boat: containers stacked aft of the wheelhouse and a pair on the foredeck.

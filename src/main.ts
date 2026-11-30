@@ -12,7 +12,8 @@ import { createSeabed, SEABED, type SeabedId } from "./game/seabed";
 import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
 import { CRUISE } from "./game/helm";
-import { createGame, type Game, SUPPLIER, type Ui } from "./game/game";
+import { type Act, createGame, type Game, SUPPLIER, type Ui } from "./game/game";
+import type { ItemId } from "./game/survive";
 import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
 import { climateLines, fmt, modeLines, placeLines, playLines, policyLines, siteLines, taxLines } from "./game/economy";
@@ -50,7 +51,7 @@ const body = document.body;
 
 const prefs = (() => {
 	try {
-		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; place?: string; mode?: string; rule?: string; play?: string; muted?: boolean; toured?: boolean };
+		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; place?: string; mode?: string; rule?: string; play?: string; name?: string; muted?: boolean; toured?: boolean };
 	} catch {
 		return {};
 	}
@@ -67,6 +68,8 @@ audio.setMuted(prefs.muted ?? false);
 let game: Game | null = null;
 /** Goes to another base: set once the scene is up. */
 let goTo: ((n: number) => void) | null = null;
+/** Opens or shuts the bag's list: set once it is built. */
+let bagToggle: (() => void) | null = null;
 
 /** A row of words, one chosen. */
 const chooser = <T extends { id: string; label: string }>(row: HTMLElement, items: readonly T[], initial: string | undefined, onPick: (item: T) => void, about?: (item: T) => string[]) => {
@@ -249,15 +252,18 @@ const ui: Ui = (() => {
 			$("[data-hud-bases]").hidden = bases.count < 2;
 			$("[data-base]").textContent = `${bases.name} · 1 of ${bases.count}${bases.lanes ? ` · ${bases.lanes} lane${bases.lanes === 1 ? "" : "s"}` : ""}`;
 		},
-		prices(costs, credits) {
-			const key = `${credits}|${Object.values(costs).join()}`;
+		prices(costs, credits, bills) {
+			const key = `${credits}|${Object.values(costs).join()}|${bills ? Object.values(bills).map((bill) => `${bill.text}${bill.short}`).join() : ""}`;
 			if (key === priced) return;
 			priced = key;
+			body.toggleAttribute("data-bills", bills !== undefined);
 			for (const button of document.querySelectorAll<HTMLButtonElement>("[data-build] button[data-id]")) {
 				const cost = costs[button.dataset.id ?? ""];
+				// In Survival each price is the materials it takes.
+				const bill = bills?.[button.dataset.id ?? ""];
 				const tag = button.querySelector("b");
-				if (tag) tag.textContent = credits === null || cost === undefined ? "" : String(cost);
-				button.toggleAttribute("data-dear", credits !== null && cost !== undefined && cost > credits);
+				if (tag) tag.textContent = bill ? bill.text : credits === null || cost === undefined ? "" : String(cost);
+				button.toggleAttribute("data-dear", bill ? bill.short : credits !== null && cost !== undefined && cost > credits);
 			}
 		},
 		float(text, x, y, tone) {
@@ -404,7 +410,47 @@ const ui: Ui = (() => {
 			ui.tip(text, x, y);
 			window.setTimeout(() => ui.tip(null), 1400);
 		},
+		body(state) {
+			const el = $("[data-self]");
+			el.hidden = state === null;
+			if (!state) return;
+			const set = (name: string, text: string) => {
+				const node = $(`[data-self-${name}]`);
+				if (node.textContent !== text) node.textContent = text;
+			};
+			set("lives", `${state.lives}`);
+			$("[data-self-lives]").parentElement?.toggleAttribute("data-short", state.lives <= 1);
+			const air = $("[data-self-breath]");
+			air.hidden = state.breath === null;
+			if (state.breath) {
+				$("[data-self-air]").style.width = `${Math.round((100 * state.breath.have) / state.breath.most)}%`;
+				set("seconds", `${Math.ceil(state.breath.have)} s`);
+				air.toggleAttribute("data-short", state.breath.have <= 7);
+			}
+			$("[data-self-food]").style.width = `${Math.round(state.fed)}%`;
+			$("[data-self-fed]").toggleAttribute("data-short", state.fed < 20);
+			set("bag", `${state.bag.count} / ${state.bag.limit}`);
+			$("[data-self-bag]").parentElement?.toggleAttribute("data-short", state.bag.count >= state.bag.limit);
+			set("store", state.bag.stored ? `Store ${state.bag.stored}` : "");
+			$("[data-self-levels]").hidden = state.level === null;
+			set("level", `${state.level?.level ?? ""}`);
+			set("xp", state.level && state.level.span ? `${state.level.into} / ${state.level.span}` : "");
+			set("warn", state.warn);
+			set("hint", state.hint);
+		},
+		fade(text) {
+			const el = $("[data-fade]");
+			el.toggleAttribute("data-on", text !== null);
+			if (text !== null) $("[data-fade-text]").textContent = text;
+		},
+		closing(ending) {
+			$("[data-closing-day]").textContent = ending.lines[0] ?? "";
+			told($("[data-closing-lines]"), ending.lines.slice(1, -1));
+			$("[data-closing-line]").textContent = ending.lines[ending.lines.length - 1] ?? "";
+			$("[data-closing]").hidden = false;
+		},
 		lost(_day, ending) {
+			$("[data-over-title]").textContent = ending.title;
 			$("[data-over-day]").textContent = ending.lines[0] ?? "";
 			told($("[data-over-lines]"), ending.lines.slice(1));
 			$("[data-over]").hidden = false;
@@ -418,7 +464,7 @@ const ui: Ui = (() => {
 })();
 
 /** One of the corner's lists is open at a time. */
-const PANELS = ["hall", "sea", "fleet", "bases"] as const;
+const PANELS = ["hall", "sea", "fleet", "bases", "bag"] as const;
 const panel = (name: (typeof PANELS)[number] | null, toggle = true) => {
 	let shown = false;
 	for (const other of PANELS) {
@@ -669,6 +715,48 @@ void hall;
 })();
 
 
+/** The bag: what is carried and what is stowed, each with what can be done with it here. */
+(() => {
+	const el = $("[data-bag]");
+	const open = $<HTMLButtonElement>("[data-bag-open]");
+	let built = "";
+	const paint = () => {
+		if (!game || el.hidden) return;
+		if (!game.colonist) return void panel(null);
+		const bag = game.bag();
+		const html = `<p class="yield"><span>${bag.name}</span><span>Bag ${bag.count} / ${bag.limit}</span><span>Store ${bag.stored}</span><span>${bag.harbour ? "At the harbour: stow, sell, eat from the store" : "Stow and sell at a Port or a Dock"}</span></p><div class="rows">${
+			bag.rows.length
+				? bag.rows
+						.map(
+							(row) =>
+								`<p><span>${row.label}</span><b>${row.carried}</b><span>${row.stored ? `${row.stored} stowed` : ""}</span><span class="acts">${row.food ? `<button type="button" data-item="${row.id}" data-do="eat" ${row.carried || (bag.harbour && row.stored) ? "" : "data-dear"}>Eat · ${row.food}</button>` : ""}${bag.credits ? `<button type="button" data-item="${row.id}" data-do="sell" ${bag.harbour ? "" : "data-dear"}>Sell 1 · ${row.price}</button><button type="button" data-item="${row.id}" data-do="sellAll" ${bag.harbour ? "" : "data-dear"}>All · ${row.price * (row.carried + row.stored)}</button>` : ""}</span></p>`,
+						)
+						.join("")
+				: "<p><span>Nothing yet: swim, dive and gather</span></p>"
+		}</div>${bag.harbour && bag.count ? '<p class="set"><button type="button" data-stow>Stow the bag</button></p>' : ""}`;
+		if (html === built) return;
+		built = html;
+		el.innerHTML = html;
+	};
+	el.addEventListener("click", (event) => {
+		const button = (event.target as Element).closest<HTMLButtonElement>("button");
+		if (!button || !game) return;
+		const { item, do: what } = button.dataset;
+		if (button.hasAttribute("data-stow")) game.act("stow");
+		else if (item && (what === "eat" || what === "sell" || what === "sellAll")) game.useItem(item as ItemId, what);
+		paint();
+	});
+	const toggle = () => {
+		panel("bag");
+		audio.ui();
+		built = "";
+		paint();
+	};
+	open.addEventListener("click", toggle);
+	bagToggle = toggle;
+	setInterval(paint, 300);
+})();
+
 const start = async () => {
 	const { createScene } = await import("@/lab/tessellate/scene");
 	const compact = matchMedia("(max-width: 47.99rem)").matches;
@@ -698,12 +786,19 @@ const start = async () => {
 		whale: () => audio.whale(),
 		dolphin: () => audio.dolphin(),
 		splash: (size) => audio.splash(size),
+		swimmer: () => game?.swimmer() ?? null,
+		shark: (stage, driven) => game?.sharkStage(stage, driven),
+		bite: () => game?.bitten(),
+		pod: (stage) => game?.podStage(stage),
 	});
 	// Looking below. On the survey the surface thins to glass so the seabed, the ore in it and the fish show; in a game
 	// the view itself goes under, mirrored in the surface.
 	let below = false;
 	let putAway: (() => void) | null = null;
 	const lookBelow = (on: boolean) => {
+		// A swimmer has no view to send below: they go under themselves, or come up.
+		if (game?.swimming()) return game.act((game.swimmer()?.y ?? 0) < -0.05 ? "rise" : "dive");
+		if (on && game?.ashore()) return;
 		below = on;
 		scene.seeBelow(on && !game ? 0.22 : 1);
 		body.toggleAttribute("data-below", on);
@@ -736,10 +831,21 @@ const start = async () => {
 		},
 		policyLines,
 	);
+	// Survival is the first chapter; Mayor and Colonist are what came after it.
 	const PLAYS = [
+		{ id: "survival", label: "Survival" },
 		{ id: "mayor", label: "Mayor" },
 		{ id: "colonist", label: "Colonist" },
 	] as const;
+	const naming = $("[data-name-row]");
+	const named = $<HTMLInputElement>("[data-name]");
+	named.value = prefs.name ?? "";
+	named.addEventListener("input", () => {
+		prefs.name = named.value.trim().slice(0, 18);
+		remember();
+	});
+	// Typing a name must not steer anything.
+	for (const kind of ["keydown", "keyup"] as const) named.addEventListener(kind, (event) => event.stopPropagation());
 	const plays = chooser(
 		$("[data-plays]"),
 		PLAYS,
@@ -747,9 +853,11 @@ const start = async () => {
 		(play) => {
 			prefs.play = play.id;
 			remember();
+			naming.hidden = play.id !== "survival";
 		},
 		(play) => playLines(play.id),
 	);
+	naming.hidden = plays.get().id !== "survival";
 	// The start screen asks one thing at a time.
 	const menu = $("[data-menu]");
 	const STEPS = ["", "The world", "Government", "Difficulty", "How you play"];
@@ -821,7 +929,8 @@ const start = async () => {
 			const act = button?.dataset.act;
 			// A tapped prompt must not keep the keyboard: Space would press it again.
 			button?.blur();
-			if (act === "use" || act === "hook" || act === "fish") game?.act(act);
+			if (act === "bag") bagToggle?.();
+			else if (act) game?.act(act as Act);
 		});
 	})();
 	const steer = (dt: number) => {
@@ -835,6 +944,8 @@ const start = async () => {
 			if (turn) game.camera.turnBy(turn * 260 * dt, 0);
 			const ahead = held.has("w") || held.has("arrowup") ? (held.has("shift") ? 1 : CRUISE) : 0;
 			const [sx, sy] = [Number(held.has("d")) - Number(held.has("a")), ahead - Number(held.has("s") || held.has("arrowdown"))];
+			// In the water Space is up and C is down, for as long as each is held.
+			game.swim(Number(held.has(" ")) - Number(held.has("c")));
 			return game.walk(sx || push.x, sy || push.y);
 		}
 		if (x || y) {
@@ -871,8 +982,11 @@ const start = async () => {
 
 	/** How the game is being played shows in the corner as the other way, to change to. */
 	const swap = $<HTMLButtonElement>("[data-play-switch]");
-	const style = (colonist: boolean) => {
+	const style = (colonist: boolean, survival = false) => {
 		body.dataset.play = colonist ? "colonist" : "mayor";
+		// Survival is lived on foot like a colonist's, and cannot be left for another way of playing.
+		body.toggleAttribute("data-survival", survival);
+		swap.hidden = survival;
 		swap.textContent = colonist ? "Mayor" : "Colonist";
 		swap.dataset.aboutTitle = colonist ? "Play as Mayor" : "Play as Colonist";
 		swap.dataset.about = (colonist ? ["The view goes back above the town", "Your tug rejoins the fleet", "A platform on your line waits for a tug", "Every house fills"] : ["Puts you on the home quay, on foot", "The first tug becomes yours to drive", "The town keeps who lives there now", "New residents come only when a friend visits"]).join("|");
@@ -894,7 +1008,7 @@ const start = async () => {
 		const base = world.bases[world.active];
 		if (!base) return;
 		const play = world.shared?.play ?? plays.get().id;
-		style(play === "colonist");
+		style(play === "colonist" || play === "survival", play === "survival");
 		const map = MAPS.find((m) => m.id === world.map) ?? maps.get();
 		const mode = MODES.find((m) => m.id === world.mode) ?? modes.get();
 		audio.setSea(map.calm);
@@ -902,14 +1016,15 @@ const start = async () => {
 		// The lab's opening shot gives the camera its heading: draw it once more in case no frame has run yet.
 		scene.resize();
 		scene.frame(clock, 0, undefined, look);
-		game = createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? rules.get().id, play, compact, map, mode, audio, ui, save: base.save });
+		game = createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? rules.get().id, play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined });
 		// The Supplier lists only what this climate allows.
 		for (const button of document.querySelectorAll<HTMLButtonElement>("[data-build] button[data-only]")) button.hidden = button.dataset.only !== map.id;
 		scouting = null;
 		body.dataset.screen = "play";
 		if (below) game.setBelow(true);
 		loop.redraw();
-		if (!prefs.toured && fresh) tour.start();
+		// Survival opens on its own story; the tour is the town's.
+		if (!prefs.toured && fresh && play !== "survival") tour.start();
 	};
 	/** Saves the base in play, takes it out of the scene and opens another in its place. */
 	goTo = (n: number) => {
@@ -992,6 +1107,21 @@ const start = async () => {
 	resume.addEventListener("click", () => play(true));
 	$("[data-tour-open]").addEventListener("click", () => tour.start());
 	$("[data-over-again]").addEventListener("click", () => location.reload());
+	// After Survival: carry this world on as its Mayor, or found a new community from the start screen.
+	$("[data-closing-mayor]").addEventListener("click", () => {
+		if (!game?.retire() || !host) return;
+		game.dispose();
+		game = null;
+		$("[data-closing]").hidden = true;
+		held.clear();
+		panel(null);
+		enter(false);
+		ui.banner("Mayor");
+	});
+	$("[data-closing-new]").addEventListener("click", () => {
+		game?.save();
+		location.reload();
+	});
 	$("[data-won-on]").addEventListener("click", () => {
 		$("[data-won]").hidden = true;
 	});
@@ -1143,8 +1273,10 @@ const start = async () => {
 		if (event.key === "Escape") putAway?.();
 		if (event.key === "Home") eye()?.home();
 		if (game?.colonist && !event.repeat) {
-			if (event.key.toLowerCase() === "e") game.act("use");
-			if (event.key.toLowerCase() === "f") game.act("fish");
+			const KEYS: Record<string, Act> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow" };
+			const act = KEYS[event.key.toLowerCase()];
+			if (act) game.act(act);
+			if (event.key.toLowerCase() === "b") bagToggle?.();
 			if (event.key === " ") {
 				event.preventDefault();
 				game.act("hook");

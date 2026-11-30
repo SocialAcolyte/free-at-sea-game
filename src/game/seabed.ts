@@ -357,5 +357,7 @@ export const createSeabed = (scene: TessellateScene) => {
 			});
 		},
 		bed,
+		/** Every shoal: where its middle is in the world, and how deep it swims. */
+		shoals: () => shoals.map((shoal) => ({ x: shoal.x, y: shoal.mesh.position.y, z: shoal.z })),
 	};
 };

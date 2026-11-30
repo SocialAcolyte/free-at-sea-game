@@ -4,16 +4,20 @@
  * `boats`, `links`, `sea` (seabed builds), `survey` (buoys), `place` (a place's land).
  * `dress` lays out a small town with every deck dressed for walking (`plain` leaves the dressing off); `upper` shows the
  * upper decks; `water` sets boats under way and splashes going (`follow` keeps the first boat in view); `life` brings sea animals by.
+ * `props` lays out everything in `props.ts`: the things to pick up in a row on a beach with a settler beside them, both ladders
+ * hung where they belong, the ending's vessels on the water, and the island creature in each of its states (`lurk` names one
+ * state for all of them, `own` gives it its own material, `t` holds the clock still).
  */
 import * as THREE from "three";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import { createScene, lightAt } from "@/lab/tessellate/scene";
 import { createBoat } from "./game/boat";
 import { createCreatures, createZoo } from "./game/creatures";
+import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } from "./game/props";
 import { createModels, type LinkKind, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createScenery } from "./game/scenery";
 import { createSeabed, SEABED } from "./game/seabed";
-import { FRAGMENT, painted, vertex } from "./game/shapes";
+import { FRAGMENT, painted, STILL, vertex } from "./game/shapes";
 import { createSurvey } from "./game/survey";
 import type { BuildId } from "./game/world";
 
@@ -51,7 +55,7 @@ const still = scene.shader(vertex(0, 0.15), FRAGMENT);
 const zoo = query.has("zoo") ? createZoo(scene) : null;
 Object.assign(window, { __zoo: zoo });
 // `dress` lays out a small town to walk through, `upper` shows the upper decks, `water` puts boats and splashes on open sea.
-const special = zoo || ["dress", "upper", "water", "life"].some((key) => query.has(key));
+const special = zoo || ["dress", "upper", "water", "life", "props"].some((key) => query.has(key));
 const builds = special ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
 const GAP = 2.5;
 const deck = painted(new THREE.CylinderGeometry(0.955, 0.955, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
@@ -186,12 +190,66 @@ if (query.has("sea")) {
 	SEABED.forEach((kind, n) => seabed.place(kind.id, (n - 2) * 8, 6));
 	scene.seeBelow(0.22);
 }
+const lurkers: { made: ReturnType<typeof createLurker>; state: LurkerState | null }[] = [];
+if (query.has("props")) {
+	const land = scene.shader(STILL, FRAGMENT);
+	const afloat = scene.shader(vertex(0, 0.15), FRAGMENT);
+	const BEACH = 0.3;
+	// A beach to lay things on: a slab of sand standing out of the water.
+	scene.adopt(new THREE.Mesh(painted(new THREE.BoxGeometry(5.4, 1, 1.6).translate(0, BEACH - 0.5, 0), [0.8, 0.71, 0.55]), land));
+	const items: PropId[] = ["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"];
+	items.forEach((id, n) => {
+		const x = (n - (items.length - 1) / 2) * 0.3;
+		scene.adopt(new THREE.Mesh(prop(id), land)).position.set(x, BEACH + (id === "scrap" || id === "wood" ? 0.004 : 0), 0.3);
+	});
+	// Settlers for scale, stood on the sand rather than riding the swell as the decks' own do.
+	const stand = (x: number, z: number, tint?: [number, number, number]) => {
+		const who = models.figure(tint);
+		who.material = land;
+		who.position.set(x, BEACH, z);
+		return who;
+	};
+	stand(-1.5, 0.3);
+	stand(0.15, 0.42, [0.8, 0.3, 0.3]).rotation.y = 0.5;
+	// The creature in each state, and one more going through them all in turn.
+	const STATES: LurkerState[] = ["watching", "stalking", "chasing", "fleeing"];
+	const only = query.get("lurk") as LurkerState | null;
+	[...STATES, null].forEach((state, n) => {
+		const made = createLurker(query.has("own") ? undefined : land);
+		made.light(num("p", 0.3) > 0.5 ? 1 : 0);
+		made.group.position.set((n - 2) * 0.34, BEACH, -0.35);
+		made.group.rotation.y = num("face", 0);
+		scene.adopt(made.group);
+		lurkers.push({ made, state: only ?? state });
+	});
+	stand(-2 * 0.34 - 0.17, -0.35, [0.3, 0.5, 0.8]);
+	// A deck with its railing, the ladder hung on its edge 0, and someone at the top of it.
+	const home = { x: -1.2, z: 2.6 };
+	scene.adopt(new THREE.Mesh(deck, still)).position.set(home.x, 0, home.z);
+	models.dress(990, home, "bare", ["water", "water", "water", "water", "water", "water"]);
+	scene.adopt(new THREE.Mesh(prop("ladder"), afloat)).position.set(home.x + 0.827, FREEBOARD, home.z);
+	models.figure().position.set(home.x + 0.62, FREEBOARD, home.z + 0.12);
+	// The tug, with the short ladder over its stern.
+	const tug = createBoat(scene, "tug");
+	tug.moveTo(1.4, 2.6);
+	const short = scene.adopt(new THREE.Mesh(prop("sternLadder"), scene.shader(vertex(1, 1), FRAGMENT)));
+	short.position.set(1.4 + STERN_LADDER_AT.x, STERN_LADDER_AT.y, 2.6);
+	short.rotation.y = Math.PI;
+	// The ending's vessels, on the water.
+	(["ship", "seaplane", "newsBoat"] as PropId[]).forEach((id, n) => {
+		const mesh = scene.adopt(new THREE.Mesh(prop(id), scene.shader(vertex(1, id === "ship" ? 0.4 : 1), FRAGMENT)));
+		mesh.position.set([0, -3.6, 3.4][n] as number, 0, [6, 3.4, 4][n] as number);
+		tally.push(`${id}: ${prop(id).getAttribute("position").count / 3}`);
+	});
+	for (const id of [...items, "ladder", "sternLadder"] as PropId[]) tally.push(`${id}: ${prop(id).getAttribute("position").count / 3}`);
+}
 if (query.has("place")) createScenery(scene).show(query.get("place") ?? "islands");
 if (query.has("survey")) createSurvey(scene, [{ x: 0, z: 0 } as never, { x: 8, z: 0 } as never]).select(1);
 
 const [az, el, distance, lookX, lookZ, cy] = [num("az", 1.1), num("el", 0.62), num("d", builds.length * 2.6 + 6), num("cx", 0), num("cz", 0), num("cy", 0.5)];
 const light = lightAt(num("p", 0.3));
 let splashed = 0;
+let held = false;
 const draw = (time: number) => {
 	scene.resize();
 	models.tick(time);
@@ -209,6 +267,16 @@ const draw = (time: number) => {
 		splashed += 0.9;
 	}
 	zoo?.tick(time, num("turn", 0));
+	// Each creature holds its state; the last goes through all of them, a few seconds each.
+	const lurk = (clock: number) =>
+		lurkers.forEach(({ made, state }) => {
+			const cycle = (["watching", "stalking", "chasing", "fleeing", "hidden"] as const)[Math.floor(clock / 3) % 5] as LurkerState;
+			made.pose(clock, state ?? cycle, (state ?? cycle) === "stalking" ? 0.1 : 0.5);
+		});
+	// A held clock is walked up to, so a stride is caught where it would be at that moment.
+	if (query.has("t") && !held) for (let at = 0; at < num("t", 0); at += 0.02) lurk(at);
+	held = true;
+	lurk(query.has("t") ? num("t", 0) : time);
 	// `follow` keeps the first boat in the middle of the picture.
 	const [cx, cz] = query.has("follow") && boats[0] ? [boats[0].x + Math.cos(boats[0].heading) * boats[0].speed * time + lookX, boats[0].z + Math.sin(boats[0].heading) * boats[0].speed * time + lookZ] : [lookX, lookZ];
 	scene.frame(time, 0, (camera) => {

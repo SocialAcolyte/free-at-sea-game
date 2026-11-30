@@ -1,0 +1,143 @@
+/**
+ * What lives on the land. By day there is nothing to see. At dusk they stand at the tree line and watch; at night they
+ * come for anyone ashore. They keep to the land: they will not enter the water and cannot reach a deck or a boat,
+ * which is why the town floats. Everything here is in the world's own metres.
+ */
+import type * as THREE from "three";
+import type { TessellateScene } from "@/lab/tessellate/scene";
+import { createLurker } from "./props";
+import { FRAGMENT, STILL } from "./shapes";
+
+/** How many there are, metres a second they move when they hunt and when they only follow along the shore, how near is a hit, and how near they will stand at first. */
+export const LURKERS = { count: 5, pace: 0.7, drift: 0.35, hit: 0.26, apart: 6.5, sight: 45, rise: 2.5, rest: 8 } as const;
+/** The least land under them: they stop where the sand goes under the water. */
+const DRY = 0.06;
+
+export type Light = "day" | "dusk" | "night";
+/** The part of the day's turn that is dusk, and that is night. */
+export const lightOf = (cycle: number): Light => {
+	const c = ((cycle % 1) + 1) % 1;
+	return c >= 0.6 && c < 0.72 ? "dusk" : c >= 0.72 && c < 0.93 ? "night" : "day";
+};
+
+interface Options {
+	ground: (x: number, z: number) => number | null;
+	solid: (x: number, z: number) => boolean;
+	treeLine: (x: number, z: number, reach: number) => { x: number; z: number; d: number }[];
+}
+
+export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine }: Options) => {
+	const skin = scene.shader(STILL, FRAGMENT);
+	const made = Array.from({ length: LURKERS.count }, () => {
+		const lurker = createLurker(skin);
+		lurker.group.visible = false;
+		scene.adopt(lurker.group as THREE.Object3D);
+		return { ...lurker, x: 0, z: 0, out: false, since: 0, state: "hidden" as "hidden" | "watching" | "stalking" | "chasing" | "fleeing", facing: 0 };
+	});
+	const slid = { x: 0, z: 0 };
+	let time = 0;
+	let rest = 0;
+	const dry = (x: number, z: number) => {
+		const h = ground(x, z);
+		return h !== null && h >= DRY && !solid(x, z);
+	};
+	/** Stands them at the tree line nearest a point, no nearer than `apart` to it and a little apart from each other. */
+	const place = (x: number, z: number, apart: number) => {
+		const spots: { x: number; z: number }[] = [];
+		const fits = (p: { x: number; z: number }) => dry(p.x, p.z) && Math.hypot(p.x - x, p.z - z) >= apart && spots.every((q) => Math.hypot(p.x - q.x, p.z - q.z) > 1.6);
+		for (const tree of treeLine(x, z, LURKERS.sight)) {
+			if (spots.length >= made.length) break;
+			const p = { x: tree.x + 0.4, z: tree.z + 0.3 };
+			if (fits(p)) spots.push(p);
+		}
+		// No trees near: wherever there is dry land round about, the higher the better.
+		for (let ring = 0; ring < 4 && spots.length < made.length; ring++) {
+			for (let k = 0; k < 10 && spots.length < made.length; k++) {
+				const a = k * 0.628 + ring * 0.31;
+				const p = { x: x + (apart + 1 + ring * 3) * Math.cos(a), z: z + (apart + 1 + ring * 3) * Math.sin(a) };
+				if (fits(p) && (ground(p.x, p.z) ?? 0) > 0.3) spots.push(p);
+			}
+		}
+		made.forEach((lurker, n) => {
+			const spot = spots[n];
+			lurker.out = spot !== undefined;
+			if (spot) Object.assign(lurker, { x: spot.x, z: spot.z, since: time, state: "watching" });
+		});
+		return spots.length;
+	};
+	return {
+		/**
+		 * One frame. `who` is the player in the world, and whether they stand on land. Returns how many are out, how far
+		 * the nearest is, and whether one has reached them.
+		 */
+		tick(dt: number, light: Light, who: { x: number; z: number; ashore: boolean } | null) {
+			time += dt;
+			const out = made.filter((lurker) => lurker.out);
+			let hit = false;
+			if (light === "day" || !who) {
+				// Daylight: back into the trees.
+				for (const lurker of out) {
+					if (lurker.state !== "fleeing") Object.assign(lurker, { state: "fleeing", since: time });
+					if (time - lurker.since > 2.5) lurker.out = false;
+				}
+			} else {
+				if (out.length === 0 && time > rest && treeLine(who.x, who.z, LURKERS.sight).length + (who.ashore ? 1 : 0) > 0) place(who.x, who.z, LURKERS.apart);
+				for (const lurker of made) {
+					if (!lurker.out) continue;
+					const [dx, dz] = [who.x - lurker.x, who.z - lurker.z];
+					const d = Math.hypot(dx, dz) || 1;
+					lurker.facing = Math.atan2(dx, dz);
+					if (lurker.state === "fleeing") {
+						if (time - lurker.since > 2.5) lurker.out = false;
+						continue;
+					}
+					const hunting = light === "night" && who.ashore && time - lurker.since > LURKERS.rise;
+					// At night they come along the shore after someone in the water, as far as the land goes.
+					const following = light === "night" && !who.ashore && d < LURKERS.sight;
+					const pace = hunting ? LURKERS.pace : following ? LURKERS.drift : 0;
+					let moved = false;
+					if (pace > 0 && d > 0.05) {
+						const step = Math.min(d, pace * dt);
+						for (const [ux, uz] of [
+							[dx / d, dz / d],
+							[dx / d, 0],
+							[0, dz / d],
+						] as const) {
+							const [nx, nz] = [lurker.x + ux * step, lurker.z + uz * step];
+							if (!dry(nx, nz) || made.some((other) => other !== lurker && other.out && Math.hypot(other.x - nx, other.z - nz) < 0.35)) continue;
+							[lurker.x, lurker.z] = [nx, nz];
+							moved = true;
+							break;
+						}
+					}
+					lurker.state = hunting && moved ? "chasing" : following && moved ? "stalking" : "watching";
+					if (hunting && d < LURKERS.hit) hit = true;
+				}
+				if (hit) {
+					// One blow and they draw back: the shore is left alone for a moment.
+					rest = time + LURKERS.rest;
+					for (const lurker of made) if (lurker.out) Object.assign(lurker, { state: "fleeing", since: time });
+				}
+			}
+			let near = Infinity;
+			for (const lurker of made) {
+				lurker.group.visible = lurker.out;
+				lurker.pose(time, lurker.out ? lurker.state : "hidden", lurker.state === "chasing" ? LURKERS.pace : lurker.state === "stalking" ? LURKERS.drift : 0);
+				if (!lurker.out) continue;
+				lurker.group.position.set(lurker.x - slid.x, ground(lurker.x, lurker.z) ?? 0, lurker.z - slid.z);
+				lurker.group.rotation.y = lurker.facing;
+				if (who && lurker.state !== "fleeing") near = Math.min(near, Math.hypot(who.x - lurker.x, who.z - lurker.z));
+			}
+			return { out: made.filter((lurker) => lurker.out).length, near, hit };
+		},
+		shift(dx: number, dz: number) {
+			slid.x = dx;
+			slid.z = dz;
+		},
+		/** For tests: where each one is and what it is doing. */
+		debug: () => made.filter((lurker) => lurker.out).map((lurker) => ({ x: lurker.x, z: lurker.z, state: lurker.state })),
+		dispose() {
+			for (const lurker of made) scene.drop(lurker.group as THREE.Object3D);
+		},
+	};
+};

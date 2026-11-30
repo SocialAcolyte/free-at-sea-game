@@ -33,6 +33,7 @@
 				</div>
 				<div class="step" data-step-of="4">
 					<div class="row" role="radiogroup" aria-label="How you play" data-plays></div>
+					<label class="naming" data-name-row hidden>Survivor <input type="text" data-name maxlength="18" placeholder="A name" autocomplete="off" spellcheck="false" /></label>
 				</div>
 				<div class="row nav">
 					<button type="button" data-back>Back</button>
@@ -69,8 +70,9 @@
 		<nav class="corner">
 			<button type="button" data-hall-open aria-expanded="false" data-about-title="Town Hall" data-about="Tax rates, the government and laws">Town Hall</button>
 			<button type="button" data-bases-open aria-expanded="false" data-about-title="Bases" data-about="Every base: what it makes and needs|Go to another, found one on a surveyed site, open a shipping lane|Credits, rank and the story are shared">Bases</button>
+			<button type="button" data-bag-open aria-expanded="false" data-about-title="Bag" data-about="What you carry and what is stowed at the quay|Eat, and at a Port or a Dock stow and sell|Half of what is carried is lost with a life; the store is safe">Bag</button>
 			<button type="button" data-fleet-open aria-expanded="false" data-about-title="Fleet" data-about="Every tug and what it is doing|The yard's orders: seconds left to build, which tug has each|Cancel an order, move it to the front, or send a tug to it">Fleet</button>
-			<button type="button" data-below aria-pressed="false" data-about-title="Below" data-about="Takes the view under the water, mirrored in the surface|The same heading and angle from underneath: the hulls, the anchors|Drag up to tip the view down at the seabed|The Supplier then lists seabed builds: tap the bottom to place one|As a colonist it is a dive where you stand: scroll for depth">Below</button>
+			<button type="button" data-below aria-pressed="false" data-about-title="Below" data-about="Takes the view under the water, mirrored in the surface|The same heading and angle from underneath: the hulls, the anchors|Drag up to tip the view down at the seabed|The Supplier then lists seabed builds: tap the bottom to place one|As a colonist on a deck it is a look below where you stand: scroll for depth|In the water it dives, and brings you back up">Below</button>
 			<button type="button" data-sea-open aria-expanded="false" data-about-title="Sea" data-about="Anchors and drift|Set the wave height and hold a weather">Sea</button>
 			<button type="button" data-tour-open data-about-title="Tour" data-about="Walks through the first steps again">Tour</button>
 			<button type="button" data-play-switch></button>
@@ -82,6 +84,7 @@
 		<section class="hall" data-sea aria-label="Sea" hidden></section>
 		<section class="hall" data-fleet aria-label="Fleet" hidden></section>
 		<section class="hall" data-bases aria-label="Bases" hidden></section>
+		<section class="hall" data-bag aria-label="Bag" hidden></section>
 
 		<p class="tour" data-tour hidden><span data-tour-text></span> <button type="button" data-tour-skip>Skip</button></p>
 
@@ -104,13 +107,29 @@
 			<span data-helm-engine></span>
 			<span data-helm-towing hidden>Tow <b data-helm-tow></b> <i data-helm-berth></i></span>
 		</p>
+		<p class="self" data-self hidden>
+			<span>Lives <b data-self-lives></b></span>
+			<span data-self-breath hidden>Breath <span class="bar"><i data-self-air></i></span> <i data-self-seconds></i></span>
+			<span data-self-fed>Fed <span class="bar"><i data-self-food></i></span></span>
+			<span>Bag <b data-self-bag></b> <i data-self-store></i></span>
+			<span data-self-levels hidden>Level <b data-self-level></b> <i data-self-xp></i></span>
+			<span class="warn" data-self-warn></span>
+			<span class="hint" data-self-hint></span>
+		</p>
 		<p class="prompt" data-prompt aria-live="polite"></p>
 		<div class="stick" data-stick aria-hidden="true"><i>▲</i><i>▶</i><i>▼</i><i>◀</i><b data-stick-knob>●</b></div>
 		<p class="tip" data-tip aria-hidden="true"></p>
 		<div class="floats" data-floats aria-hidden="true"></div>
 		<p class="banner" data-banner role="status"></p>
+		<div class="fade" data-fade aria-live="assertive"><p data-fade-text></p></div>
+		<section class="over closing" data-closing hidden>
+			<p data-closing-day></p>
+			<p class="ending" data-closing-lines></p>
+			<h2 data-closing-line></h2>
+			<p class="next"><button type="button" data-closing-mayor>Carry on as Mayor</button><button type="button" data-closing-new>Start a new community</button></p>
+		</section>
 		<section class="over" data-over hidden>
-			<h2>Deserted</h2>
+			<h2 data-over-title>Deserted</h2>
 			<p data-over-day></p>
 			<p class="ending" data-over-lines></p>
 			<button type="button" data-over-again>Start over</button>

@@ -47,6 +47,8 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 	return {
 		/** The heading the camera looks along, as an angle on the water. */
 		yaw: () => now.yaw,
+		/** How far the view is tipped: above 0 looks down. */
+		pitch: () => now.pitch,
 		/** Wheel or pinch: `factor` above 1 backs away; a diver goes deeper. */
 		zoomBy(factor: number) {
 			if (eyes && diving) plunge = clamp(plunge * factor, 0.9, 14);

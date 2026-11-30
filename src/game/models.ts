@@ -10,6 +10,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { beam, blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW } from "./shapes";
+import { prop } from "./props";
 import type { BuildId } from "./world";
 
 const WALL: Rgb = [0.93, 0.9, 0.82];
@@ -1844,6 +1845,8 @@ const pieceFor = (use: string, side: Side, pick: number): string | null => {
 	return side === "water" ? (pick % 3 ? "yard-water" : "yard-lamp") : side === "street" ? "yard-street" : "yard-deck";
 };
 
+/** How far from a deck's middle a boarding ladder hangs: just outside its rail. */
+export const LADDER_OUT = 0.84;
 /** How far above a deck an upper deck's planks stand. */
 export const UPPER_HEIGHT = 1;
 /**
@@ -1997,6 +2000,7 @@ export const createModels = (scene: TessellateScene) => {
 	const wanted = new Map<string, number>();
 	const placing = new THREE.Matrix4();
 	let stale = false;
+	let ladderPool: { mesh: THREE.InstancedMesh; room: number } | null = null;
 	/** Lays every piece of dressing out again: only when some deck's has changed. */
 	const lay = () => {
 		stale = false;
@@ -2114,6 +2118,11 @@ export const createModels = (scene: TessellateScene) => {
 				pool.mesh.dispose();
 			}
 			pools.clear();
+			if (ladderPool) {
+				scene.drop(ladderPool.mesh);
+				ladderPool.mesh.dispose();
+				ladderPool = null;
+			}
 			dressed.clear();
 			for (const made of shared.values()) made.dispose();
 			shared.clear();
@@ -2153,6 +2162,27 @@ export const createModels = (scene: TessellateScene) => {
 			if (DOORS.has(use)) pieces.push(["front", use === "house" ? (Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) * Math.PI) / 3 - TURN : -TURN]);
 			dressed.set(owner, { x: at.x, z: at.z, pieces });
 			stale = true;
+		},
+		/**
+		 * Hangs the boarding ladders: one for each entry, on the outside of the deck centred at `x`, `z`, on flat edge
+		 * `edge` (which faces edge × 60° from +x toward +z). It replaces whatever ladders hung before.
+		 */
+		ladders(list: readonly { x: number; z: number; edge: number }[]) {
+			if (!ladderPool || ladderPool.room < list.length) {
+				if (ladderPool) scene.drop(ladderPool.mesh);
+				const room = Math.max(24, list.length * 2);
+				ladderPool = { mesh: scene.adopt(new THREE.InstancedMesh(geometryFor("ladder", () => [prop("ladder")]), many, room)), room };
+				ladderPool.mesh.frustumCulled = false;
+			}
+			const { mesh } = ladderPool;
+			mesh.count = 0;
+			for (const { x, z, edge } of list) {
+				const a = (edge * Math.PI) / 3;
+				placing.makeRotationY(-a).setPosition(x + LADDER_OUT * Math.cos(a), FREEBOARD, z + LADDER_OUT * Math.sin(a));
+				mesh.setMatrixAt(mesh.count++, placing);
+			}
+			mesh.instanceMatrix.needsUpdate = true;
+			mesh.visible = mesh.count > 0;
 		},
 		/** Takes away what stands on deck `owner`, and its dressing. */
 		clear(owner: number) {

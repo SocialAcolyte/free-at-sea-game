@@ -3,11 +3,14 @@
  * One base is played at a time; the rest are kept as their saves and a summary of what each last made and needed.
  */
 import type { Save } from "./game";
+import type { BodySave } from "./survive";
 import { pips, type Site } from "./world";
 
 const QUERY = new URLSearchParams(location.search);
 /** `?slot=name` keeps a separate save, for testing beside a real game. */
-const SAVE_KEY = `free-at-sea:save:11${QUERY.get("slot") ?? ""}`;
+const SAVE_KEY = `free-at-sea:save:12${QUERY.get("slot") ?? ""}`;
+/** The save before swimming: the same world, without a body, a bag or anything gathered. Read once if there is no newer. */
+const LAST_SAVE_KEY = `free-at-sea:save:11${QUERY.get("slot") ?? ""}`;
 /** The save before bases: one town. Read once if there is no newer, and carried over as a world with one base. */
 const OLD_SAVE_KEY = `free-at-sea:save:10${QUERY.get("slot") ?? ""}`;
 
@@ -23,6 +26,8 @@ export interface Shared {
 	story: { seen: string[]; choices: Record<string, string> };
 	play: string;
 	government: string;
+	/** A Survival carried on as a town: who founded it. */
+	founder?: string;
 }
 
 /** A base as it was last measured while it was played: what it makes and needs each shift. */
@@ -70,7 +75,7 @@ export interface BaseRecord {
 }
 
 export interface WorldSave {
-	v: 11;
+	v: 12;
 	map: string;
 	place: string;
 	mode: string;
@@ -79,6 +84,10 @@ export interface WorldSave {
 	active: number;
 	bases: BaseRecord[];
 	lanes: [number, number][];
+	/** The colonist's own body and bag: lives, breath, hunger, what they carry and what they have done. */
+	body?: BodySave;
+	/** What has been gathered from the world and is not back yet: each find and the clock time it returns. */
+	harvest?: [number, number][];
 }
 
 /** What a site is best for, as a word for the list of bases. */
@@ -97,8 +106,9 @@ const sound = (world: WorldSave | null): world is WorldSave => !!world && Array.
 /** The saved world; or the one town saved before there were bases, as a world of one. */
 export const loadWorld = (): WorldSave | null => {
 	try {
-		const world = JSON.parse(localStorage.getItem(SAVE_KEY) ?? "null") as WorldSave | null;
+		const world = (JSON.parse(localStorage.getItem(SAVE_KEY) ?? "null") ?? JSON.parse(localStorage.getItem(LAST_SAVE_KEY) ?? "null")) as WorldSave | null;
 		if (sound(world)) {
+			world.v = 12;
 			world.active = Math.min(world.bases.length - 1, Math.max(0, world.active ?? 0));
 			world.lanes ??= [];
 			return world;
@@ -106,7 +116,7 @@ export const loadWorld = (): WorldSave | null => {
 		const town = JSON.parse(localStorage.getItem(OLD_SAVE_KEY) ?? "null") as Save | null;
 		if (!town || !Array.isArray(town.berths) || town.berths.length === 0 || !Array.isArray(town.homes)) return null;
 		return {
-			v: 11,
+			v: 12,
 			map: town.map,
 			place: town.place,
 			mode: town.mode,
@@ -132,7 +142,7 @@ export const loadWorld = (): WorldSave | null => {
 };
 
 export const newWorld = (map: string, place: string, mode: string, compact: boolean, site: Site, index: number): WorldSave => ({
-	v: 11,
+	v: 12,
 	map,
 	place,
 	mode,
@@ -152,6 +162,7 @@ export const storeWorld = (world: WorldSave) => {
 export const clearWorld = () => {
 	try {
 		localStorage.removeItem(SAVE_KEY);
+		localStorage.removeItem(LAST_SAVE_KEY);
 		localStorage.removeItem(OLD_SAVE_KEY);
 	} catch {}
 };

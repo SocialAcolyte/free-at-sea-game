@@ -432,6 +432,61 @@ export const createAudio = () => {
 				[0, 4, 7, 12, 16, 19, 24].forEach((s, i) => kalimba(d, t + i * 0.11, hz(s), 0.11));
 				[0, 7, 16].forEach((s) => note(d, t + 0.8, hz(s - 12), { type: "triangle", gain: 0.06, attack: 0.2, decay: 2.2 }));
 			}),
+		/** A swimmer going in: a slap and the fizz after it. */
+		plunge: (size = 1) =>
+			play((d, t) => {
+				puff(d, t, 700, { gain: 0.14 * size, decay: 0.35, type: "lowpass" });
+				puff(d, t + 0.05, 2600, { gain: 0.06 * size, decay: 0.5, type: "highpass" });
+			}),
+		/** Coming up for air. */
+		breath: () =>
+			play((d, t) => {
+				puff(d, t, 1800, { gain: 0.07, decay: 0.3, q: 0.7 });
+				puff(d, t + 0.34, 900, { gain: 0.05, decay: 0.4, q: 0.7 });
+			}),
+		/** Breath nearly gone: two low thumps, a heart. */
+		gasp: () =>
+			play((d, t) => {
+				note(d, t, 70, { gain: 0.2, decay: 0.16 });
+				note(d, t + 0.22, 62, { gain: 0.16, decay: 0.2 });
+			}),
+		/** Something taken up and put in the bag. */
+		pickup: () =>
+			play((d, t) => {
+				kalimba(d, t, hz(7), 0.06);
+				kalimba(d, t + 0.07, hz(12), 0.06);
+			}),
+		/** A shark has noticed: a low string, twice, rising. */
+		fin: (close = false) =>
+			play((d, t) => {
+				for (let n = 0; n < (close ? 4 : 2); n++) {
+					note(d, t + n * (close ? 0.2 : 0.42), 82, { type: "sawtooth", gain: 0.06, decay: 0.18 });
+					note(d, t + n * (close ? 0.2 : 0.42) + (close ? 0.1 : 0.21), 87, { type: "sawtooth", gain: 0.06, decay: 0.18 });
+				}
+			}),
+		/** A bite, or a blow. */
+		bite: () =>
+			play((d, t) => {
+				puff(d, t, 500, { gain: 0.3, decay: 0.2, type: "lowpass" });
+				note(d, t, 190, { type: "sawtooth", gain: 0.12, decay: 0.3, slide: 60 });
+				puff(d, t + 0.08, 3200, { gain: 0.08, decay: 0.4, type: "highpass" });
+			}),
+		/** Eating. */
+		munch: () =>
+			play((d, t) => {
+				for (let n = 0; n < 3; n++) puff(d, t + n * 0.13, 1300, { gain: 0.07, decay: 0.07, q: 2 });
+			}),
+		/** Dusk on the shore: something waking in the trees. */
+		eerie: () =>
+			play((d, t) => {
+				note(d, t, 196, { gain: 0.05, attack: 0.5, decay: 2.2, slide: 185 });
+				note(d, t + 0.3, 277, { gain: 0.035, attack: 0.6, decay: 2.2, slide: 262 });
+			}),
+		/** A level gained. */
+		levelUp: () =>
+			play((d, t) => {
+				[4, 7, 12, 16].forEach((s, i) => kalimba(d, t + i * 0.08, hz(s), 0.07));
+			}),
 		stop() {
 			clearInterval(timer);
 		},
