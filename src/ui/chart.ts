@@ -1,0 +1,492 @@
+/**
+ * The map: a sea chart drawn from the world itself. The land and the seabed are sampled once into a picture (depth in
+ * bands, a coastline, the land's relief by hue), what has not been seen lies under fog, and over it go the town, the
+ * bases, the survey sites, the marks and the player. It pans, zooms, and says what a tapped mark is and how far.
+ */
+import { $, app, audio } from "./app";
+import { type Chart, chartOf } from "./fake";
+import { onSheet, sheetOpen, toggleSheet } from "./sheets";
+
+const el = $("[data-chart]");
+const cv = $<HTMLCanvasElement>("[data-chart-canvas]");
+const note = $("[data-chart-note]");
+const ctx = cv.getContext("2d");
+
+const N = 448;
+const F = 128;
+const PAPER = "#f4efe3";
+const INK = "rgba(18, 30, 52, 0.9)";
+const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const KIND: Record<string, string> = { wreck: "Wreck", camp: "Camp", find: "Find", shoal: "Shoal", pod: "Pod", shark: "Shark", fire: "Fire", tug: "Tug", lane: "Lane", note: "Note", base: "Base", site: "Site", me: "You" };
+const WHERE: Record<string, string> = { deck: "On deck", water: "In the water", under: "Under water", land: "Ashore", boat: "Aboard the tug" };
+
+let base: HTMLCanvasElement | null = null;
+let baseHalf = 0;
+const fog = document.createElement("canvas");
+fog.width = fog.height = F;
+let fogged = 0;
+const view = { x: 0, z: 0, scale: 1, fit: 1 };
+let picked: { kind: string; label: string; x: number; z: number } | null = null;
+let frame = 0;
+
+const mix = (a: number[], b: number[], t: number) => [0, 1, 2].map((i) => (a[i] ?? 0) + ((b[i] ?? 0) - (a[i] ?? 0)) * t);
+const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+
+/** The picture under everything: sampled once for a world. */
+const survey = (chart: Chart) => {
+	const picture = document.createElement("canvas");
+	picture.width = picture.height = N;
+	const pen = picture.getContext("2d");
+	if (!pen) return picture;
+	const image = pen.createImageData(N, N);
+	const high = new Float32Array(N * N);
+	const at = (i: number) => -chart.half + ((i + 0.5) / N) * chart.half * 2;
+	for (let j = 0; j < N; j++)
+		for (let i = 0; i < N; i++) {
+			const h = chart.height(at(i), at(j));
+			high[j * N + i] = h === null ? -Math.max(0.01, chart.depth(at(i), at(j))) : Math.max(0.01, h);
+		}
+	const SHOAL = [126, 196, 192];
+	const MID = [58, 128, 158];
+	const DEEP = [24, 56, 92];
+	const SAND = [228, 208, 156];
+	const GREEN = [150, 176, 110];
+	const WOOD = [104, 138, 92];
+	const ROCK = [156, 148, 134];
+	const COAST = [34, 46, 66];
+	for (let j = 0; j < N; j++)
+		for (let i = 0; i < N; i++) {
+			const k = j * N + i;
+			const h = high[k] ?? 0;
+			const near = [high[k - 1], high[k + 1], high[k - N], high[k + N]].map((v) => v ?? h);
+			let c: number[];
+			if (h < 0) {
+				// Depth in bands, as a chart prints it, with a paler line where one band meets the next.
+				const band = (d: number) => Math.min(5, Math.floor(Math.sqrt(clamp(d / 46)) * 6));
+				const b = band(-h);
+				const t = b / 5;
+				c = t < 0.5 ? mix(SHOAL, MID, t * 2) : mix(MID, DEEP, t * 2 - 1);
+				if (near.some((v) => v < 0 && band(-v) < b)) c = mix(c, [214, 232, 226], 0.28);
+				if (near.some((v) => v > 0)) c = mix(c, [236, 244, 232], 0.55);
+			} else {
+				const t = clamp(h / 12);
+				c = t < 0.12 ? mix(SAND, GREEN, t / 0.12) : t < 0.6 ? mix(GREEN, WOOD, (t - 0.12) / 0.48) : mix(WOOD, ROCK, (t - 0.6) / 0.4);
+				// Light from the north-west: slopes that face it are paler.
+				const slope = clamp(((high[k + N + 1] ?? h) - (high[k - N - 1] ?? h)) * 0.16, -0.3, 0.3);
+				c = mix(c, slope > 0 ? [248, 240, 214] : [52, 66, 60], Math.abs(slope));
+				if (near.some((v) => v < 0)) c = COAST;
+			}
+			// A little grain, as paper has.
+			const grain = ((Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1) * 7;
+			// The chart has no edge: it thins out into the scene.
+			const edge = Math.min(i, j, N - 1 - i, N - 1 - j) / (N * 0.12);
+			const wobble = 0.5 + 0.3 * Math.sin(i * 0.043 + j * 0.021) + 0.2 * Math.cos(j * 0.057 - i * 0.013);
+			image.data[k * 4] = clamp((c[0] ?? 0) + grain, 0, 255);
+			image.data[k * 4 + 1] = clamp((c[1] ?? 0) + grain, 0, 255);
+			image.data[k * 4 + 2] = clamp((c[2] ?? 0) + grain, 0, 255);
+			image.data[k * 4 + 3] = 255 * clamp(edge - wobble * 0.3) ** 1.6;
+		}
+	pen.putImageData(image, 0, 0);
+	return picture;
+};
+
+const mist = (chart: Chart) => {
+	const pen = fog.getContext("2d");
+	if (!pen) return;
+	const image = pen.createImageData(F, F);
+	for (let j = 0; j < F; j++)
+		for (let i = 0; i < F; i++) {
+			const [x, z] = [-chart.half + ((i + 0.5) / F) * chart.half * 2, -chart.half + ((j + 0.5) / F) * chart.half * 2];
+			const k = (j * F + i) * 4;
+			const edge = clamp(Math.min(i, j, F - 1 - i, F - 1 - j) / (F * 0.12) - 0.3) ** 1.6;
+			image.data[k] = 20;
+			image.data[k + 1] = 34;
+			image.data[k + 2] = 56;
+			image.data[k + 3] = chart.seen(x, z) ? 0 : 214 * edge;
+		}
+	pen.putImageData(image, 0, 0);
+};
+
+const size = () => {
+	const ratio = Math.min(2, devicePixelRatio || 1);
+	const [w, h] = [cv.clientWidth, cv.clientHeight];
+	if (cv.width !== Math.round(w * ratio) || cv.height !== Math.round(h * ratio)) {
+		cv.width = Math.round(w * ratio);
+		cv.height = Math.round(h * ratio);
+	}
+	return { w, h, ratio };
+};
+
+const hold = (half: number) => {
+	view.scale = clamp(view.scale, view.fit * 0.9, view.fit * 14);
+	view.x = clamp(view.x, -half, half);
+	view.z = clamp(view.z, -half, half);
+};
+
+/** Small drawn signs, each a few strokes about its point. */
+const glyph = (pen: CanvasRenderingContext2D, kind: string, x: number, y: number) => {
+	const s = 6;
+	pen.beginPath();
+	switch (kind) {
+		case "wreck":
+			pen.moveTo(x - s, y + 2);
+			pen.quadraticCurveTo(x, y + s, x + s, y + 2);
+			pen.moveTo(x - 1, y + 3);
+			pen.lineTo(x + 2, y - s);
+			pen.moveTo(x - 2, y - 3);
+			pen.lineTo(x + 5, y - 2);
+			break;
+		case "camp":
+			pen.moveTo(x - s, y + 4);
+			pen.lineTo(x, y - s);
+			pen.lineTo(x + s, y + 4);
+			pen.moveTo(x, y - s);
+			pen.lineTo(x, y + 4);
+			break;
+		case "find":
+			pen.moveTo(x - 4, y - 4);
+			pen.lineTo(x + 4, y + 4);
+			pen.moveTo(x + 4, y - 4);
+			pen.lineTo(x - 4, y + 4);
+			break;
+		case "shoal":
+			for (const [dx, dy] of [
+				[-4, -2],
+				[3, 3],
+			] as const) {
+				pen.moveTo(x + dx - 4, y + dy);
+				pen.quadraticCurveTo(x + dx, y + dy - 4, x + dx + 4, y + dy);
+				pen.quadraticCurveTo(x + dx, y + dy + 4, x + dx - 4, y + dy);
+			}
+			break;
+		case "pod":
+			pen.moveTo(x - s, y + 3);
+			pen.quadraticCurveTo(x - 2, y - s - 2, x + 3, y - 1);
+			pen.moveTo(x - s - 1, y + 4);
+			pen.lineTo(x + s + 1, y + 4);
+			break;
+		case "shark":
+			pen.moveTo(x - 5, y + 4);
+			pen.lineTo(x + 1, y - s - 1);
+			pen.lineTo(x + 5, y + 4);
+			pen.moveTo(x - s - 2, y + 4);
+			pen.lineTo(x + s + 2, y + 4);
+			break;
+		case "fire":
+			pen.moveTo(x, y - s - 1);
+			pen.quadraticCurveTo(x + 6, y, x, y + 4);
+			pen.quadraticCurveTo(x - 6, y, x, y - s - 1);
+			pen.moveTo(x, y + 4);
+			pen.lineTo(x, y + s + 2);
+			break;
+		case "tug":
+			pen.moveTo(x - s, y);
+			pen.lineTo(x - 4, y + 4);
+			pen.lineTo(x + 4, y + 4);
+			pen.lineTo(x + s, y);
+			pen.closePath();
+			pen.moveTo(x - 1, y);
+			pen.lineTo(x - 1, y - 5);
+			pen.lineTo(x + 3, y - 5);
+			break;
+		case "base":
+			for (let n = 0; n <= 6; n++) pen[n ? "lineTo" : "moveTo"](x + Math.cos((n * Math.PI) / 3) * (s + 1), y + Math.sin((n * Math.PI) / 3) * (s + 1));
+			break;
+		case "site":
+			pen.moveTo(x - s, y);
+			pen.lineTo(x + s, y);
+			pen.moveTo(x, y - s);
+			pen.lineTo(x, y + s);
+			break;
+		default:
+			pen.moveTo(x, y + s);
+			pen.lineTo(x, y - s);
+			pen.lineTo(x + s, y - 3);
+			pen.lineTo(x, y);
+	}
+	pen.lineJoin = pen.lineCap = "round";
+	pen.strokeStyle = INK;
+	pen.lineWidth = 4;
+	pen.stroke();
+	pen.strokeStyle = PAPER;
+	pen.lineWidth = 1.5;
+	pen.stroke();
+};
+
+const words = (pen: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = "left", big = false) => {
+	pen.font = big ? `400 15px Anton, Impact, sans-serif` : `600 10px "Proxima Nova", system-ui, sans-serif`;
+	(pen as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = big ? "0.5px" : "1.4px";
+	pen.textAlign = align;
+	pen.textBaseline = "middle";
+	pen.lineJoin = "round";
+	pen.strokeStyle = INK;
+	pen.lineWidth = 3.5;
+	pen.strokeText(text.toUpperCase(), x, y);
+	pen.fillStyle = PAPER;
+	pen.fillText(text.toUpperCase(), x, y);
+};
+
+/** Everything that can be tapped, with where it is on the chart. */
+const things = (chart: Chart) => [
+	...chart.bases.map((b) => ({ kind: "base", label: b.name, x: b.x, z: b.z, show: true })),
+	...chart.sites.filter((s) => !s.taken).map((s) => ({ kind: "site", label: `Site ${s.n + 1} · ${s.good}`, x: s.x, z: s.z, show: true })),
+	...chart.marks.filter((m) => m.kind !== "lane").map((m) => ({ kind: m.kind, label: m.label, x: m.x, z: m.z, show: chart.seen(m.x, m.z) })),
+];
+
+const far = (chart: Chart, x: number, z: number) => {
+	const [dx, dz] = [x - chart.me.x, z - chart.me.z];
+	const point = POINTS[Math.round(((Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8] ?? "";
+	const d = Math.hypot(dx, dz);
+	return d < 1 ? "Here" : `${Math.round(d)} m ${point}`;
+};
+
+const draw = () => {
+	const chart = chartOf(app.game);
+	if (!ctx || !chart || el.hidden) return;
+	if (!base || baseHalf !== chart.half) {
+		base = survey(chart);
+		baseHalf = chart.half;
+		fogged = 0;
+	}
+	const now = performance.now();
+	if (now - fogged > 1500) {
+		mist(chart);
+		fogged = now;
+	}
+	const { w, h, ratio } = size();
+	const fit = (Math.min(w, h) * 0.96) / (chart.half * 2);
+	if (view.fit !== fit) {
+		view.scale = view.fit === 1 ? Math.max(fit * 1.5, Math.min(w, h) / 190) : (view.scale / view.fit) * fit;
+		view.fit = fit;
+	}
+	hold(chart.half);
+	const sx = (x: number) => w / 2 + (x - view.x) * view.scale;
+	const sy = (z: number) => h / 2 + (z - view.z) * view.scale;
+	ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+	ctx.clearRect(0, 0, w, h);
+	const [left, top, side] = [sx(-chart.half), sy(-chart.half), chart.half * 2 * view.scale];
+	ctx.imageSmoothingEnabled = true;
+	ctx.imageSmoothingQuality = "high";
+	ctx.drawImage(base, left, top, side, side);
+	// What has not been seen lies under a soft dark: its edge is blurred, so the fog has no steps in it.
+	ctx.filter = `blur(${Math.max(2, Math.round((side / F) * 1.6))}px)`;
+	ctx.drawImage(fog, left, top, side, side);
+	ctx.filter = "none";
+
+	// The lanes between bases, and the town's own reach.
+	ctx.setLineDash([5, 5]);
+	for (const lane of chart.marks.filter((m) => m.kind === "lane" && m.to)) {
+		ctx.beginPath();
+		ctx.moveTo(sx(lane.x), sy(lane.z));
+		ctx.lineTo(sx(lane.to?.x ?? lane.x), sy(lane.to?.z ?? lane.z));
+		ctx.strokeStyle = INK;
+		ctx.lineWidth = 3.5;
+		ctx.stroke();
+		ctx.strokeStyle = PAPER;
+		ctx.lineWidth = 1.2;
+		ctx.stroke();
+	}
+	ctx.setLineDash([]);
+	ctx.beginPath();
+	ctx.arc(sx(chart.town.x), sy(chart.town.z), Math.max(6, chart.town.radius * view.scale), 0, Math.PI * 2);
+	ctx.strokeStyle = "rgba(244, 239, 227, 0.75)";
+	ctx.lineWidth = 1;
+	ctx.stroke();
+
+	// Signs first, then names: a name is left out where it would lie over one already written. Bases come first, then what is nearest the player.
+	const shown = things(chart)
+		.filter((thing) => thing.show)
+		.map((thing) => ({ thing, x: sx(thing.x), y: sy(thing.z), rank: thing.kind === "base" ? -2 : thing === picked || (picked && thing.x === picked.x && thing.z === picked.z) ? -1 : Math.hypot(thing.x - chart.me.x, thing.z - chart.me.z) }))
+		.filter((each) => each.x > -40 && each.y > -40 && each.x < w + 40 && each.y < h + 40)
+		.sort((a, b) => a.rank - b.rank);
+	for (const each of shown) glyph(ctx, each.thing.kind, each.x, each.y);
+	const written: { x: number; y: number; w: number }[] = [];
+	for (const each of shown) {
+		const wide = each.thing.label.length * 8.6 + 16;
+		if (written.some((other) => Math.abs(other.y - each.y) < 13 && each.x < other.x + other.w && other.x < each.x + wide)) continue;
+		written.push({ x: each.x, y: each.y, w: wide });
+		words(ctx, each.thing.label, each.x + 12, each.y, "left", each.thing.kind === "base");
+	}
+	if (picked) {
+		ctx.beginPath();
+		ctx.arc(sx(picked.x), sy(picked.z), 14, 0, Math.PI * 2);
+		ctx.strokeStyle = PAPER;
+		ctx.lineWidth = 1;
+		ctx.stroke();
+	}
+
+	// The player: an arrow along their heading.
+	const [mx, my] = [sx(chart.me.x), sy(chart.me.z)];
+	ctx.save();
+	ctx.translate(mx, my);
+	// The heading is measured from east, turning toward south; the arrow is drawn pointing north.
+	ctx.rotate(chart.me.heading + Math.PI / 2);
+	ctx.beginPath();
+	ctx.moveTo(0, -11);
+	ctx.lineTo(7, 8);
+	ctx.lineTo(0, 4);
+	ctx.lineTo(-7, 8);
+	ctx.closePath();
+	ctx.fillStyle = PAPER;
+	ctx.strokeStyle = INK;
+	ctx.lineWidth = 2.5;
+	ctx.lineJoin = "round";
+	ctx.stroke();
+	ctx.fill();
+	ctx.restore();
+
+	// A scale bar of a round length, and north.
+	const metres = [5, 10, 20, 50, 100, 200, 500, 1000].find((m) => m * view.scale >= 64) ?? 1000;
+	const [bx, by, bw] = [20, w < 520 ? h - 72 : h - 30, metres * view.scale];
+	ctx.beginPath();
+	ctx.moveTo(bx, by - 5);
+	ctx.lineTo(bx, by);
+	ctx.lineTo(bx + bw, by);
+	ctx.lineTo(bx + bw, by - 5);
+	ctx.strokeStyle = INK;
+	ctx.lineWidth = 3.5;
+	ctx.stroke();
+	ctx.strokeStyle = PAPER;
+	ctx.lineWidth = 1.2;
+	ctx.stroke();
+	words(ctx, `${metres} m`, bx + bw + 10, by - 2);
+	const [nx, ny] = [w - 32, 86];
+	ctx.beginPath();
+	ctx.moveTo(nx, ny + 16);
+	ctx.lineTo(nx, ny - 14);
+	ctx.moveTo(nx - 5, ny - 6);
+	ctx.lineTo(nx, ny - 14);
+	ctx.lineTo(nx + 5, ny - 6);
+	ctx.strokeStyle = INK;
+	ctx.lineWidth = 3.5;
+	ctx.stroke();
+	ctx.strokeStyle = PAPER;
+	ctx.lineWidth = 1.2;
+	ctx.stroke();
+	words(ctx, "N", nx, ny - 24, "center", true);
+
+	const line = picked ? `${KIND[picked.kind] ?? ""} · ${picked.label} · ${far(chart, picked.x, picked.z)}` : `${WHERE[chart.me.where] ?? ""}`;
+	if (note.textContent !== line) note.textContent = line;
+};
+
+const loop = () => {
+	if (sheetOpen() !== "chart") return;
+	draw();
+	frame = requestAnimationFrame(loop);
+};
+
+onSheet("chart", (open) => {
+	cancelAnimationFrame(frame);
+	picked = null;
+	if (!open) return;
+	const chart = chartOf(app.game);
+	if (chart) {
+		view.x = chart.me.x;
+		view.z = chart.me.z;
+	}
+	loop();
+});
+
+const zoom = (factor: number, px?: number, py?: number) => {
+	const chart = chartOf(app.game);
+	if (!chart) return;
+	const [w, h] = [cv.clientWidth, cv.clientHeight];
+	const [ox, oy] = [(px ?? w / 2) - w / 2, (py ?? h / 2) - h / 2];
+	const [wx, wz] = [view.x + ox / view.scale, view.z + oy / view.scale];
+	view.scale = clamp(view.scale * factor, view.fit * 0.9, view.fit * 14);
+	view.x = wx - ox / view.scale;
+	view.z = wz - oy / view.scale;
+	hold(chart.half);
+};
+
+/** A press that travels drags the chart; one that does not asks what is under it. */
+const fingers = new Map<number, { x: number; y: number }>();
+let travelled = 0;
+let spread = 0;
+const gap = () => {
+	const [a, b] = [...fingers.values()];
+	return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+};
+cv.addEventListener("pointerdown", (event) => {
+	if (fingers.size === 0) travelled = 0;
+	fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+	spread = gap();
+	try {
+		cv.setPointerCapture(event.pointerId);
+	} catch {}
+});
+cv.addEventListener("pointermove", (event) => {
+	const last = fingers.get(event.pointerId);
+	if (!last) return;
+	const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
+	fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+	travelled += Math.hypot(dx, dy);
+	if (fingers.size >= 2) {
+		const now = gap();
+		if (spread && now) zoom(now / spread);
+		spread = now;
+	}
+	view.x -= dx / view.scale / Math.max(1, fingers.size);
+	view.z -= dy / view.scale / Math.max(1, fingers.size);
+});
+for (const end of ["pointerup", "pointercancel"] as const)
+	cv.addEventListener(end, (event) => {
+		fingers.delete(event.pointerId);
+		spread = 0;
+		if (end !== "pointerup" || travelled >= 6) return;
+		const chart = chartOf(app.game);
+		if (!chart) return;
+		const box = cv.getBoundingClientRect();
+		const [px, py] = [event.clientX - box.left, event.clientY - box.top];
+		const [wx, wz] = [view.x + (px - box.width / 2) / view.scale, view.z + (py - box.height / 2) / view.scale];
+		const reach = 26 / view.scale;
+		const near = things(chart)
+			.filter((thing) => thing.show)
+			.map((thing) => ({ thing, d: Math.hypot(thing.x - wx, thing.z - wz) }))
+			.filter((each) => each.d < reach)
+			.sort((a, b) => a.d - b.d)[0];
+		picked = near ? near.thing : null;
+		if (near) audio.ui();
+	});
+cv.addEventListener(
+	"wheel",
+	(event) => {
+		event.preventDefault();
+		const box = cv.getBoundingClientRect();
+		zoom(Math.exp(-event.deltaY * 0.0015), event.clientX - box.left, event.clientY - box.top);
+	},
+	{ passive: false },
+);
+
+const find = () => {
+	const chart = chartOf(app.game);
+	if (!chart) return;
+	view.x = chart.me.x;
+	view.z = chart.me.z;
+	picked = null;
+};
+$("[data-chart-in]").addEventListener("click", () => zoom(1.5));
+$("[data-chart-out]").addEventListener("click", () => zoom(1 / 1.5));
+$("[data-chart-me]").addEventListener("click", find);
+
+/** The chart's own keys, while it is up: the arrows slide it, + and − zoom, 0 finds the player. Says whether it took the key. */
+export const chartKey = (key: string) => {
+	if (sheetOpen() !== "chart") return false;
+	const step = 60 / view.scale;
+	if (key === "ArrowLeft" || key === "a") view.x -= step;
+	else if (key === "ArrowRight" || key === "d") view.x += step;
+	else if (key === "ArrowUp" || key === "w") view.z -= step;
+	else if (key === "ArrowDown" || key === "s") view.z += step;
+	else if (key === "+" || key === "=") zoom(1.5);
+	else if (key === "-" || key === "_") zoom(1 / 1.5);
+	else if (key === "0" || key === "Home") find();
+	else return false;
+	return true;
+};
+
+export const toggleChart = () => {
+	if (!chartOf(app.game)) return;
+	toggleSheet("chart");
+	audio.ui();
+};
+$("[data-chart-open]").addEventListener("click", toggleChart);

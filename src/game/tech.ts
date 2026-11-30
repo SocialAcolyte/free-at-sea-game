@@ -1,0 +1,160 @@
+/**
+ * What a colonist can learn to make, and what a mayor's town can research. The colonist's tree is learned at the
+ * workbench on the home quay and paid for in what has been gathered: tools for the hand, gear to wear, fittings for
+ * the tug, and the plans for each thing the Supplier builds. The mayor's is paid in credits and takes time.
+ * Nothing here draws or keeps time: the game reads these tables.
+ */
+import { UNLOCK_AT } from "./saga";
+import type { Bill, ItemId } from "./survive";
+
+export type Branch = "Water" | "Land" | "Boat" | "Building" | "People";
+export const BRANCHES: readonly Branch[] = ["Water", "Land", "Boat", "Building", "People"];
+
+/** What a node is once it is learned: something held, something worn, something on the tug, a plan the Supplier builds from, or a knack. */
+export type NodeKind = "tool" | "gear" | "fitting" | "build" | "knack";
+
+export interface TechNode {
+	id: string;
+	name: string;
+	branch: Branch;
+	tier: number;
+	needs: readonly string[];
+	/** The level it opens at (Survival only: a plain colonist has no levels). */
+	level: number;
+	bill: Bill;
+	kind: NodeKind;
+	/** What it does, as short lines. */
+	gives: readonly string[];
+	/** A build that belongs to one climate: the node is left out anywhere else. */
+	only?: string;
+	/** For gear: the slot it is worn in. */
+	slot?: "face" | "feet" | "back" | "body" | "chest" | "head" | "legs";
+}
+
+const node = (id: string, name: string, branch: Branch, tier: number, needs: string[], level: number, bill: [ItemId, number][], kind: NodeKind, gives: string[], more: Partial<TechNode> = {}): TechNode => ({ id, name, branch, tier, needs, level, bill, kind, gives, ...more });
+
+/** A night is about 45 seconds of dark after 25 of dusk: a torch sees out most of one, a lamp all of it, and a fire needs feeding. Seconds a torch burns, a lamp burns on one fill, a campfire burns when laid, and what each log adds; and how far the Gaunts keep from each. */
+export const TORCH = { burns: 40, keeps: 3 } as const;
+export const LAMP = { burns: 110, keeps: 4.5 } as const;
+export const FIRE = { burns: 50, log: 20, most: 140, keeps: 5.5, wood: 3 } as const;
+export const BOW_LAMP = { keeps: 7 } as const;
+/** Breath a mask and a bottle add, the share fins add to a swimmer's pace and boots to a walker's, and how much slower a suit lets the cold in. */
+export const GEAR = { mask: 8, tank: 25, fins: 0.25, boots: 0.2, suit: 3, belt: 0.5 } as const;
+/** Blows each piece of armour takes before it is spent. */
+export const ARMOUR: Record<string, number> = { vest: 2, helmet: 1, greaves: 1 };
+/** How much more a meal feeds once there is a smoking rack. */
+export const SMOKED = 1.5;
+
+const plans = (id: string, name: string, branch: Branch, tier: number, needs: string[], bill: [ItemId, number][], gives: string, more: Partial<TechNode> = {}) => node(id, name, branch, tier, needs, UNLOCK_AT[id] ?? 1, bill, "build", [gives, "The Supplier builds it from here on"], more);
+
+/** The colonist's tree. A build's node carries the build's own id, so the Supplier's list and the tree agree. */
+export const TREE: readonly TechNode[] = [
+	// ── Water ──
+	node("knife", "Shell knife", "Water", 1, [], 1, [["shell", 2], ["wood", 1]], "tool", ["Cuts kelp in a third of the time, and one more comes up", "Opens oysters faster", "A shark turns after two good blows, not three"]),
+	node("net", "Hand net", "Water", 2, ["knife"], 2, [["kelp", 3], ["wood", 1]], "tool", ["Two fish a throw from a shoal", "Three when the shoal is bunched"]),
+	node("mask", "Shell-glass mask", "Water", 2, ["knife"], 3, [["shell", 3], ["kelp", 1]], "gear", [`${GEAR.mask} seconds more breath`], { slot: "face" }),
+	node("spear", "Fish spear", "Water", 2, ["knife"], 4, [["wood", 2], ["scrap", 1], ["kelp", 1]], "tool", ["Takes fish from a shoal with no wait", "One good thrust wounds a shark: it stays away three times as long"]),
+	node("fins", "Drum-plate fins", "Water", 3, ["mask"], 6, [["scrap", 3], ["kelp", 2]], "gear", ["Swim a quarter faster"], { slot: "feet" }),
+	node("vest", "Plate vest", "Water", 3, ["spear"], 7, [["scrap", 4], ["kelp", 2]], "gear", ["Takes two bites before it is spent", "A bite it takes costs no life"], { slot: "chest" }),
+	node("wetsuit", "Kelp-cloth suit", "Water", 3, ["mask"], 8, [["kelp", 6], ["scrap", 1]], "gear", ["Cold water takes three times as long to chill you", "Breath runs a tenth slower"], { slot: "body" }),
+	node("horn", "Conch horn", "Water", 3, ["net"], 10, [["shell", 4], ["pearl", 1]], "knack", ["Blow it in the water and the pod comes", "Once every two minutes"]),
+	node("tank", "Air bottle", "Water", 4, ["fins"], 12, [["scrap", 4], ["kelp", 2], ["pearl", 1]], "gear", [`${GEAR.tank} seconds more breath`], { slot: "back" }),
+	node("belt", "Weight belt", "Water", 4, ["fins"], 13, [["stone", 3], ["kelp", 2]], "knack", ["Go down half as fast again", "No drifting up when you stop"]),
+	node("trust", "The pod's trust", "Water", 4, ["horn"], 14, [["fish", 6]], "knack", ["A fin tows you a third faster", "Near the pod your breath comes back under water"]),
+	// ── Land ──
+	node("torch", "Torch", "Land", 1, [], 1, [["wood", 1], ["kelp", 1]], "tool", [`Burns ${TORCH.burns} seconds once lit`, `The Gaunts keep ${TORCH.keeps} m off its light`, "Burnt out, it is gone: make another"]),
+	node("fire", "Fire ring", "Land", 2, ["torch"], 3, [["stone", 2]], "knack", [`Lay a campfire ashore for ${FIRE.wood} driftwood`, `It burns ${FIRE.burns} seconds; each log adds ${FIRE.log}`, `The Gaunts keep ${FIRE.keeps} m off, and it warms you`]),
+	node("boots", "Rope sandals", "Land", 2, ["torch"], 4, [["kelp", 3], ["wood", 1]], "gear", ["Walk and run a fifth faster on land and deck"], { slot: "feet" }),
+	node("smoke", "Smoking rack", "Land", 2, ["fire"], 5, [["wood", 3], ["stone", 2]], "knack", ["Every meal feeds half as much again"]),
+	node("cache", "Beach cache", "Land", 3, ["fire"], 7, [["wood", 4], ["stone", 2]], "knack", ["Stow the bag at a burning campfire", "What is stowed is never lost with a life"]),
+	node("helmet", "Drum-lid helmet", "Land", 3, ["fire"], 8, [["scrap", 3], ["kelp", 1]], "gear", ["Takes one blow before it is spent"], { slot: "head" }),
+	node("lamp", "Oil lamp", "Land", 3, ["fire"], 9, [["scrap", 2], ["shell", 1], ["fish", 2]], "tool", [`Burns ${LAMP.burns} seconds on a fill`, `The Gaunts keep ${LAMP.keeps} m off`, "One fish fills it again"]),
+	node("greaves", "Shin plates", "Land", 4, ["helmet"], 11, [["scrap", 3], ["kelp", 2]], "gear", ["Take one blow before they are spent"], { slot: "legs" }),
+	// ── Boat ──
+	node("locker", "Deck locker", "Boat", 1, [], 2, [["wood", 3], ["scrap", 1]], "fitting", ["Stow the bag aboard the tug", "It is the same store as the quay's"]),
+	node("boatNet", "Trawl net", "Boat", 2, ["locker"], 5, [["kelp", 6], ["wood", 2]], "fitting", ["Shoot it at the helm and drag it through a shoal", "A fish every second and a half, into the locker", "The tug is a sixth slower with it out"]),
+	node("boatLamp", "Bow lamp", "Boat", 2, ["locker"], 6, [["scrap", 2], ["shell", 1], ["fish", 1]], "fitting", [`Beached at night, the Gaunts keep ${BOW_LAMP.keeps} m off the tug`]),
+	node("boatArm", "Crane arm", "Boat", 3, ["boatNet"], 9, [["scrap", 5], ["wood", 2]], "fitting", ["Lifts what lies under or beside the tug into the locker", "Brings up the wreck's cargo, which no swimmer can", "A platform on the line seats from twice as far"]),
+	node("engine", "Tuned engine", "Boat", 3, ["boatNet"], 13, [["scrap", 4], ["ore", 2]], "fitting", ["The tug is a fifth faster"]),
+	// ── Building ──
+	plans("street", "Causeway plans", "Building", 1, [], [["wood", 2]], "Streets: decks beside one earn more"),
+	plans("fish", "Fish pens", "Building", 1, [], [["kelp", 2], ["wood", 1]], "Pens: food, and a catch to collect"),
+	plans("farm", "Deck farm", "Building", 2, ["fish"], [["wood", 2], ["fruit", 1]], "Farms: food each shift and a crop"),
+	plans("grass", "Park", "Building", 2, ["street"], [["wood", 1], ["fruit", 1]], "Parks lift every household's mood"),
+	plans("solar", "Solar plans", "Building", 2, ["street"], [["scrap", 3], ["shell", 2]], "Power for decks within three"),
+	plans("kelp", "Kelp farm", "Building", 3, ["fish"], [["kelp", 4]], "Kelp from the seabed", { only: "north-swell" }),
+	plans("upper", "Upper deck", "Building", 3, ["solar"], [["scrap", 4], ["wood", 3]], "A second deck over the first"),
+	plans("habitat", "Fish habitat", "Building", 3, ["farm"], [["stone", 3], ["shell", 2]], "A reef on the seabed that shelters fish"),
+	plans("coral", "Coral nursery", "Building", 4, ["habitat"], [["shell", 4], ["stone", 2]], "Coral on the seabed lifts mood", { only: "lagoon" }),
+	plans("mine", "Seabed mining", "Building", 4, ["upper"], [["ore", 4], ["scrap", 3]], "Digs ore into a heap"),
+	plans("drones", "Drone pad", "Building", 4, ["solar"], [["scrap", 4], ["pearl", 1]], "Collects from farms, pens and mines"),
+	plans("wind", "Wind turbine", "Building", 4, ["solar"], [["scrap", 4], ["wood", 2]], "Power, more in wind and storm", { only: "high-seas" }),
+	plans("foundation", "Foundations", "Building", 5, ["mine"], [["stone", 5], ["ore", 2]], "Piles to the seabed hold more decks than an anchor"),
+	plans("factory", "Factory", "Building", 5, ["mine"], [["ore", 5], ["scrap", 4]], "Turns ore into goods"),
+	plans("lighthouse", "Lighthouse", "Building", 6, ["factory"], [["stone", 5], ["shell", 3]], "Ports are paid more; waves take less", { only: "high-seas" }),
+	plans("port", "Port", "Building", 6, ["factory"], [["scrap", 6], ["wood", 4]], "Another port: berths and a store"),
+	plans("aquarium", "Aquarium", "Building", 7, ["port"], [["shell", 6], ["pearl", 2]], "Visitors pay to come", { only: "lagoon" }),
+	plans("rig", "Oil rig", "Building", 7, ["port"], [["ore", 8], ["scrap", 6]], "Oil from under the seabed", { only: "north-swell" }),
+	// ── People ──
+	node("bunks", "Spare bunks", "People", 1, [], 4, [["wood", 3], ["kelp", 2]], "knack", ["Castaways call twice as soon when there is room"]),
+	plans("comms", "Signal mast", "People", 2, ["bunks"], [["scrap", 3], ["shell", 1]], "Raises all income; warns of waves"),
+	node("galley", "Galley", "People", 2, ["bunks"], 12, [["stone", 3], ["scrap", 2]], "knack", ["Hunger comes on a quarter slower"]),
+	plans("school", "School", "People", 3, ["comms"], [["wood", 5], ["shell", 3]], "A service the town needs to grow"),
+	plans("clinic", "Clinic", "People", 4, ["school"], [["kelp", 5], ["pearl", 1]], "A service; and a bed for you"),
+	plans("base", "A second base", "People", 5, ["clinic"], [["scrap", 6], ["wood", 6]], "Found another quay on a surveyed site"),
+	plans("station", "Research station", "People", 5, ["clinic"], [["scrap", 5], ["pearl", 2]], "Grant income; counts as scientists", { only: "north-swell" }),
+	plans("lane", "Shipping lanes", "People", 6, ["base"], [["wood", 6], ["kelp", 6]], "Lanes carry food and power between bases"),
+	plans("hall", "Town hall", "People", 6, ["clinic"], [["stone", 6], ["pearl", 2]], "Governs 250 residents a level"),
+];
+
+const BY_ID = new Map(TREE.map((n) => [n.id, n]));
+export const nodeOf = (id: string) => BY_ID.get(id);
+/** Whether something the Supplier sells has a plan in the tree: without the plan it is not sold. */
+export const planned = (id: string) => BY_ID.get(id)?.kind === "build";
+/** The tree as it stands in a climate. */
+export const treeFor = (climate: string) => TREE.filter((n) => !n.only || n.only === climate);
+
+/** The tools the hand can hold, in the order Q cycles them; and what is worn where. */
+export const TOOL_IDS = ["knife", "spear", "net", "torch", "lamp"] as const;
+export type HeldId = (typeof TOOL_IDS)[number];
+export const GEAR_IDS = ["mask", "fins", "boots", "tank", "wetsuit", "vest", "helmet", "greaves"] as const;
+export const FITTING_IDS = ["locker", "boatNet", "boatLamp", "boatArm", "engine"] as const;
+/** Things that are used up and made again at their node's price. */
+export const SPENDS = new Set(["torch", "vest", "helmet", "greaves"]);
+
+// ── The mayor's research ───────────────────────────────────────────────────────────────────────────────────────────
+
+export type Field = "Industry" | "Harbour" | "Civic";
+export const FIELDS: readonly Field[] = ["Industry", "Harbour", "Civic"];
+export interface Research {
+	id: string;
+	name: string;
+	branch: Field;
+	tier: number;
+	needs: readonly string[];
+	/** The rank the town must hold, credits, and seconds it takes. */
+	rank: number;
+	cost: number;
+	seconds: number;
+	gives: readonly string[];
+}
+const study = (id: string, name: string, branch: Field, tier: number, needs: string[], rank: number, cost: number, seconds: number, gives: string[]): Research => ({ id, name, branch, tier, needs, rank, cost, seconds, gives });
+
+/** What each piece of research changes, as numbers the game reads. */
+export const RESEARCH_GIVES = { nets: 1.15, rotation: 1.25, seams: 1.2, yard: 0.75, bulk: 0.9, tugs: 1.25, drones: 0.6, pilots: 0.8, market: 0.03, clerks: 40, festival: 0.04, relief: 0.5 } as const;
+
+export const RESEARCH: readonly Research[] = [
+	study("nets", "Finer nets", "Industry", 1, [], 0, 60, 45, ["Fish pens land 15% more"]),
+	study("rotation", "Crop rotation", "Industry", 1, [], 0, 50, 45, ["Crops ripen a quarter faster"]),
+	study("seams", "Seam survey", "Industry", 2, ["nets"], 1, 140, 75, ["Mines dig a fifth more"]),
+	study("drones", "Quick drones", "Industry", 2, ["rotation"], 1, 120, 60, ["Drone pads collect in 60% of the time"]),
+	study("yard", "Yard cranes", "Harbour", 1, [], 0, 70, 45, ["Platforms are built in three quarters of the time"]),
+	study("bulk", "Bulk orders", "Harbour", 2, ["yard"], 1, 150, 75, ["Platforms cost a tenth less"]),
+	study("tugs", "Tug overhaul", "Harbour", 2, ["yard"], 1, 110, 60, ["The fleet's tugs are a quarter faster"]),
+	study("pilots", "Harbour pilots", "Harbour", 3, ["bulk", "tugs"], 2, 260, 100, ["A jammed harbour slows the yard a fifth less"]),
+	study("market", "Night market", "Civic", 1, [], 0, 60, 45, ["Every household a little happier"]),
+	study("clerks", "Tax clerks", "Civic", 2, ["market"], 1, 130, 60, ["A tax change sinks in after 40 seconds, not 60"]),
+	study("festival", "Founding day", "Civic", 2, ["market"], 1, 160, 75, ["Every household happier again"]),
+	study("relief", "Relief fund", "Civic", 3, ["clerks", "festival"], 2, 280, 100, ["A broke town is lent twice as much, once a day"]),
+];
+export const researchOf = (id: string) => RESEARCH.find((r) => r.id === id);

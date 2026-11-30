@@ -1,0 +1,5 @@
+{
+  "useTabs": true,
+  "printWidth": 260,
+  "overrides": [{ "files": ["*.json", "*.yml", "*.yaml", "*.md"], "options": { "useTabs": false, "printWidth": 120 } }]
+}

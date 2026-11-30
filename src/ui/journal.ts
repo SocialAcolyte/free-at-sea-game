@@ -1,0 +1,54 @@
+/**
+ * The journal: what has been found and read, to read again; how much is still out there; and what the run is
+ * remembered for. The titles down one side, the one picked written out beside them.
+ */
+import { $, app, audio, esc } from "./app";
+import { journalOf } from "./fake";
+import { onSheet, toggleSheet } from "./sheets";
+
+const list = $("[data-journal-list]");
+const page = $("[data-journal-page]");
+let chosen = "";
+
+const paint = () => {
+	const journal = journalOf(app.game);
+	if (!journal) return;
+	if (!journal.found.some((each) => each.id === chosen)) chosen = journal.found[journal.found.length - 1]?.id ?? "";
+	$("[data-journal-count]").textContent = `${journal.found.length} of ${journal.total} found`;
+	const kept = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement.dataset.entry : null;
+	list.innerHTML = `<h3>Found</h3>${
+		journal.found.length ? journal.found.map((each) => `<button type="button" data-entry="${esc(each.id)}" aria-pressed="${each.id === chosen}"><b>${esc(each.title)}</b><small>${esc(each.where)}</small></button>`).join("") : "<small>Nothing found yet</small>"
+	}${journal.remembered.length ? `<h3>Remembered</h3>${journal.remembered.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}`;
+	if (kept) list.querySelector<HTMLElement>(`[data-entry="${CSS.escape(kept)}"]`)?.focus();
+	const entry = journal.found.find((each) => each.id === chosen);
+	page.innerHTML = entry ? `<h3>${esc(entry.title)}</h3><small>${esc(entry.where)}</small><p>${esc(entry.text)}</p>` : "";
+};
+
+list.addEventListener("click", (event) => {
+	const button = (event.target as Element).closest<HTMLButtonElement>("[data-entry]");
+	if (!button) return;
+	chosen = button.dataset.entry ?? "";
+	audio.ui();
+	paint();
+});
+// Up and down walk the titles.
+list.addEventListener("keydown", (event) => {
+	const rows = [...list.querySelectorAll<HTMLButtonElement>("[data-entry]")];
+	const to = rows[rows.indexOf(document.activeElement as HTMLButtonElement) + (event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : NaN)];
+	if (!to) return;
+	event.preventDefault();
+	event.stopPropagation();
+	to.focus();
+	to.click();
+});
+
+onSheet("journal", (open) => {
+	if (open) paint();
+});
+
+export const toggleJournal = () => {
+	if (!journalOf(app.game)) return;
+	toggleSheet("journal");
+	audio.ui();
+};
+$("[data-journal-open]").addEventListener("click", toggleJournal);

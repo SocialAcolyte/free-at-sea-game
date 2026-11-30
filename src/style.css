@@ -1,12 +1,40 @@
-/* Type, colour and layering follow Tessellate.styles.ts from the Free at Sea lab. */
+/*
+ * Type, colour and layering follow Tessellate.styles.ts from the Free at Sea lab. Words sit straight on the scene:
+ * the Anton face for names and numbers, small spaced capitals for labels, a dark halo to hold them against bright sky
+ * and night water alike. The page is a handful of regions that keep clear of one another:
+ *
+ *   top left      the readouts (.status): a Mayor's town, or a Colonist's own body, and the goal under them
+ *   top right     the words that open things (.corner), and under them the open list (.panel)
+ *   upper middle  the news line, the tour's one instruction, a visitor's card
+ *   bottom left   whoever is talking, the Supplier and his list, a Colonist's prompts (and the stick, on touch)
+ *   bottom middle the tug's instruments
+ *   lower right   left empty: the Colonist's hand is drawn there, in the scene
+ *   over it all   the sheets: map, tech, Menu, controls
+ *
+ * Lengths the regions need of each other are measured by src/ui/layout.ts: --hud-end, --corner-w, --shop-top, --word-h.
+ */
 :root {
 	--paper: oklch(0.965 0.008 85);
 	--ocean: oklch(0.18 0.035 240);
+	--ink: oklch(0.15 0.04 250);
 	--sans: "Proxima Nova", system-ui, sans-serif;
 	--hero: "Anton", Impact, sans-serif;
-	--glow: 0 0 0.75em oklch(0.15 0.04 250 / 0.9), 0 0 2em oklch(0.15 0.04 250 / 0.5);
+	--glow: 0 0 1px oklch(0.15 0.04 250 / 0.95), 0 1px 2px oklch(0.15 0.04 250 / 0.75), 0 0 0.75em oklch(0.15 0.04 250 / 0.9), 0 0 2em oklch(0.15 0.04 250 / 0.5);
 	--good: oklch(0.9 0.14 135);
-	--bad: oklch(0.78 0.15 30);
+	--bad: oklch(0.8 0.15 30);
+	--gold: oklch(0.9 0.14 95);
+	--edge: 1.25rem;
+	--hud-end: 6rem;
+	--corner-w: 0px;
+	--shop-top: 6rem;
+	--word-h: 2.4rem;
+	--panel-w: 27rem;
+	/* How far up from the bottom the left column starts: above the Supplier's word, or above his open list. */
+	--floor: calc(var(--word-h) + 1.5rem);
+}
+
+body[data-shop] {
+	--floor: calc(var(--shop-top) + 0.7rem);
 }
 
 * {
@@ -25,6 +53,12 @@ body {
 	user-select: none;
 }
 
+h1,
+h2,
+h3 {
+	font-weight: 400;
+}
+
 button {
 	padding: 0;
 	border: 0;
@@ -34,12 +68,67 @@ button {
 	letter-spacing: inherit;
 	text-transform: inherit;
 	text-shadow: inherit;
+	text-align: inherit;
 	cursor: pointer;
+	transition:
+		opacity 0.15s,
+		color 0.15s;
 }
 
-button:focus-visible {
-	outline: 1px solid var(--paper);
-	outline-offset: 0.35em;
+/* Pressed, a word sinks a hair. Reached by keyboard, it is underlined. */
+button:active {
+	translate: 0 1px;
+}
+
+button:focus-visible,
+input:focus-visible {
+	outline: none;
+	text-decoration: underline 2px;
+	text-underline-offset: 0.3em;
+}
+
+[hidden] {
+	display: none !important;
+}
+
+/* The small spaced capitals every label is set in. */
+.label,
+.hud,
+.self,
+.goals,
+.corner,
+.tip span,
+.about,
+.step-name,
+.saved,
+.helm,
+.hand span,
+.meters {
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+}
+
+/* A thin line that fills or empties: breath, how fed, a level, a tool, a site's worth. */
+.bar {
+	display: inline-block;
+	align-self: center;
+	width: 4.5rem;
+	height: 2px;
+	background: oklch(1 0 0 / 0.3);
+	box-shadow: 0 0 0 1px oklch(0.15 0.04 250 / 0.35);
+}
+
+.vitals .bar {
+	margin-inline: 0.15rem;
+}
+
+.bar i {
+	display: block;
+	height: 100%;
+	background: var(--paper);
+	transition: width 0.3s;
 }
 
 /* First paint, and the whole show without WebGL. */
@@ -47,15 +136,10 @@ button:focus-visible {
 	position: fixed;
 	inset: 0;
 	z-index: 0;
-	background-image: linear-gradient(
-		oklch(0.5 0.07 250),
-		oklch(0.82 0.03 235) 44%,
-		oklch(0.32 0.06 245) 46%,
-		var(--ocean)
-	);
+	background-image: linear-gradient(oklch(0.5 0.07 250), oklch(0.82 0.03 235) 44%, oklch(0.32 0.06 245) 46%, var(--ocean));
 }
 
-canvas {
+canvas[data-tessellate] {
 	position: fixed;
 	inset: 0;
 	z-index: 0;
@@ -70,7 +154,7 @@ canvas[data-live] {
 	opacity: 1;
 }
 
-/* Start screen: the title in the sky, the choices on the water. */
+/* ───────────── The start screen: the title in the sky, one question at a time on the water. ───────────── */
 .menu {
 	position: fixed;
 	inset: 0;
@@ -78,16 +162,15 @@ canvas[data-live] {
 	text-align: center;
 	pointer-events: none;
 	transition:
-		opacity 0.9s,
-		visibility 0.9s;
+		opacity 0.6s,
+		visibility 0.6s;
 }
 
 .title {
 	position: absolute;
 	inset-inline: 0;
-	top: 14svh;
+	top: 12svh;
 	font-family: var(--hero);
-	font-weight: 400;
 	font-size: min(13.3vw, 15.4svh);
 	line-height: 1;
 	white-space: nowrap;
@@ -97,49 +180,164 @@ canvas[data-live] {
 	animation: rise 1.6s both;
 }
 
+.menu:not([data-step="start"]) .title {
+	opacity: 0.5;
+	transition: opacity 0.4s;
+}
+
+.settings-open {
+	position: absolute;
+	top: 0.6rem;
+	right: var(--edge);
+	padding-block: 0.5rem;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+	opacity: 0.8;
+	pointer-events: auto;
+}
+
+.settings-open:hover {
+	opacity: 1;
+}
+
 .choices {
 	position: absolute;
 	inset-inline: 0;
-	bottom: 9svh;
+	bottom: 6svh;
 	display: grid;
-	gap: 1.6rem;
+	gap: 0.9rem;
 	justify-items: center;
 	pointer-events: auto;
-	transition: opacity 1s 0.3s;
+	text-shadow: var(--glow);
+	transition: opacity 0.6s 0.2s;
+}
+
+.step-name {
+	display: flex;
+	gap: 1.2em;
+	align-items: baseline;
+	min-height: 1em;
+}
+
+.step-name i {
+	font-style: normal;
+	opacity: 0.65;
+}
+
+.step {
+	display: none;
+	gap: 0.8rem;
+	justify-items: center;
+}
+
+[data-step="start"] [data-step-of="start"],
+[data-step="who"] [data-step-of="who"],
+[data-step="world"] [data-step-of="world"],
+[data-step="rule"] [data-step-of="rule"],
+[data-step="mode"] [data-step-of="mode"] {
+	display: grid;
 }
 
 .row {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
-	gap: 0.4rem 2.2rem;
+	gap: 0.3rem 2.2rem;
 	padding-inline: 1rem;
 	font-family: var(--hero);
 	font-size: clamp(1.25rem, 3.4vw, 1.9rem);
 	line-height: 1.1;
 	text-transform: uppercase;
 	letter-spacing: 0.02em;
-	text-shadow: var(--glow);
 }
 
 .row button {
-	opacity: 0.55;
-	transition:
-		opacity 0.25s,
-		translate 0.25s;
+	opacity: 0.5;
 }
 
 .row button:hover {
-	opacity: 0.75;
+	opacity: 0.8;
 }
 
 .row button[aria-checked="true"] {
 	opacity: 1;
-	translate: 0 -0.08em;
+}
+
+/* What the chosen option means, in lines under its row. Every option's lines lie in the same place, so nothing moves as the choice changes. */
+.about {
+	display: grid;
+	justify-items: center;
+	max-width: min(46rem, calc(100vw - 2rem));
+	line-height: 1.5;
+}
+
+.about > p,
+p.about {
+	grid-area: 1 / 1;
+	display: grid;
+	gap: 0.1em;
+	justify-items: center;
+	align-content: start;
+	visibility: hidden;
+}
+
+.about > p[data-on],
+p.about {
+	visibility: visible;
+}
+
+.about b {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1rem;
+	letter-spacing: 0.04em;
+}
+
+.about span {
+	text-wrap: balance;
+	opacity: 0.92;
+}
+
+/* The world: three rows, each named, and one place under them for the lines of whichever was touched last. */
+.world {
+	gap: 0.35rem;
+}
+
+.pick {
+	display: grid;
+	grid-template-columns: 5rem auto;
+	gap: 1.2rem;
+	align-items: baseline;
+	justify-self: center;
+	width: min(44rem, calc(100vw - 2rem));
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	text-align: right;
+}
+
+.pick > span:first-child {
+	opacity: 0.7;
+}
+
+.pick .row {
+	justify-content: flex-start;
+	gap: 0.1rem 1.5rem;
+	padding: 0;
+	font-size: clamp(1.05rem, 2.6vw, 1.45rem);
+	text-align: left;
+}
+
+.world .about {
+	min-height: 6.6rem;
+	margin-top: 0.4rem;
 }
 
 .go {
-	margin-top: 0.8rem;
 	gap: 0.4rem 3rem;
 	font-size: clamp(2rem, 6vw, 3.4rem);
 }
@@ -155,7 +353,77 @@ canvas[data-live] {
 
 .go .start:hover {
 	opacity: 1;
-	scale: 1.04;
+}
+
+.saved {
+	min-height: 1.2em;
+	opacity: 0.9;
+}
+
+/* Back and Next keep their places: each has its own half of the line. */
+.nav {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0 2.4rem;
+	width: min(30rem, 100%);
+	margin-top: 0.3rem;
+	font-size: clamp(1.5rem, 4vw, 2.2rem);
+}
+
+.nav button {
+	opacity: 0.9;
+	justify-self: start;
+}
+
+.nav button:hover {
+	opacity: 1;
+}
+
+.nav [data-back] {
+	justify-self: end;
+	opacity: 0.6;
+}
+
+.nav [data-start] {
+	color: var(--good);
+}
+
+[data-step="start"] .nav,
+[data-last] [data-next],
+.menu:not([data-last]) .nav [data-start] {
+	display: none;
+}
+
+.naming {
+	display: flex;
+	justify-content: center;
+	align-items: baseline;
+	gap: 0.8em;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+}
+
+.naming input {
+	width: 12rem;
+	padding: 0.2rem 0;
+	border: 0;
+	border-bottom: 1px solid currentColor;
+	border-radius: 0;
+	background: none;
+	color: inherit;
+	font-family: var(--hero);
+	font-size: 1.25rem;
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+	text-shadow: inherit;
+	outline: none;
+}
+
+.naming input:focus-visible {
+	text-decoration: none;
+	border-bottom-width: 2px;
 }
 
 [data-screen="loading"] .choices {
@@ -163,311 +431,285 @@ canvas[data-live] {
 	pointer-events: none;
 }
 
-[data-screen="play"] .menu {
+[data-screen="play"] .menu,
+[data-screen="survey"] .menu {
 	opacity: 0;
 	visibility: hidden;
 }
 
-[data-screen="play"] .choices {
+[data-screen="play"] .choices,
+[data-screen="survey"] .choices {
 	pointer-events: none;
 }
 
-/* In play: a line of readouts on the water, two words in the corner. */
-.hud,
-.corner {
+/* ───────────── The survey: a table of six sites, the chosen one's numbers, Establish. ───────────── */
+.survey {
 	position: fixed;
-	z-index: 2;
-	display: flex;
-	flex-wrap: wrap;
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
+	z-index: 3;
+	left: var(--edge);
+	bottom: 1.25rem;
+	display: none;
+	gap: 0.9rem;
+	justify-items: start;
+	max-width: calc(100vw - 2 * var(--edge));
 	text-transform: uppercase;
-	color: var(--paper);
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
-	opacity: 0;
-	visibility: hidden;
-	transition:
-		opacity 1s 0.6s,
-		visibility 1s 0.6s;
+	text-shadow: var(--glow);
 }
 
-[data-screen="play"] :is(.hud, .corner) {
-	opacity: 1;
-	visibility: visible;
+[data-screen="survey"] .survey {
+	display: grid;
 }
 
-.hud {
-	left: 1.25rem;
-	right: 9rem;
-	top: 0.75rem;
-	gap: 0.3rem 1.75rem;
+.sites {
+	display: grid;
+	grid-template-columns: auto repeat(4, 3.4rem);
+	gap: 0 1rem;
+	align-items: end;
+}
+
+.sites .head,
+.sites button {
+	display: grid;
+	grid-template-columns: subgrid;
+	grid-column: 1 / -1;
 	align-items: baseline;
-	pointer-events: none;
 }
 
-.hud span {
-	display: inline-flex;
-	align-items: baseline;
-	gap: 0.5em;
-	transition: color 0.3s;
+.sites .head {
+	padding-bottom: 0.3rem;
+	font-size: 0.625rem;
+	font-weight: 600;
+	letter-spacing: 0.14em;
+	opacity: 0.75;
 }
 
-.hud b {
+.sites button {
+	padding-block: 0.22rem;
 	font-family: var(--hero);
+	opacity: 0.6;
+}
+
+.sites button:hover {
+	opacity: 0.85;
+}
+
+.sites button[aria-pressed="true"] {
+	opacity: 1;
+	color: var(--gold);
+}
+
+.sites .name {
+	padding-right: 0.8rem;
+	font-size: 1.35rem;
+	letter-spacing: 0.03em;
+	white-space: nowrap;
+}
+
+.sites button[aria-pressed="true"] .name::before {
+	content: "› ";
+}
+
+.sites .cell {
+	display: grid;
+	gap: 0.15rem;
+}
+
+.sites .cell b {
 	font-weight: 400;
-	font-size: 1.5rem;
-	letter-spacing: 0.02em;
+	font-size: 1.15rem;
+	line-height: 1;
 	color: var(--paper);
 	font-variant-numeric: tabular-nums;
 }
 
-.hud i {
-	font-style: normal;
+.sites .bar {
+	width: 100%;
 }
 
-.hud [hidden] {
+.sites .cell[data-best] .bar {
+	height: 4px;
+}
+
+p.site-about {
+	grid-area: auto;
+	text-align: left;
+	justify-items: start;
+	text-align: left;
+	min-height: 6.4em;
+}
+
+.survey-acts {
+	display: flex;
+	align-items: baseline;
+	gap: 2rem;
+}
+
+.survey .start {
+	font-family: var(--hero);
+	font-size: clamp(1.8rem, 5vw, 2.6rem);
+	color: var(--good);
+}
+
+.survey .below {
+	padding-block: 0.5rem;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	opacity: 0.85;
+}
+
+.survey .below[aria-pressed="true"] {
+	color: var(--good);
+	opacity: 1;
+}
+
+.survey .below[aria-pressed="true"]::before {
+	content: "› ";
+}
+
+/* ───────────── In play. Everything below shows only then. ───────────── */
+.status,
+.corner,
+.supplier,
+.build {
+	opacity: 0;
+	visibility: hidden;
+	transition:
+		opacity 0.6s 0.4s,
+		visibility 0.6s 0.4s;
+}
+
+[data-screen="play"] :is(.status, .corner, .supplier) {
+	opacity: 1;
+	visibility: visible;
+}
+
+[data-screen]:not([data-screen="play"]) :is(.tour, .panel, .talk, .prompt, .helm, .stick, .hand, .dot, .cue, .news) {
 	display: none;
 }
 
-.hud [data-short] b {
+/* Top left: the readouts. */
+.status {
+	position: fixed;
+	z-index: 5;
+	left: var(--edge);
+	right: var(--edge);
+	top: 0.55rem;
+	display: grid;
+	gap: 0.1rem;
+	justify-items: start;
+	text-shadow: var(--glow);
+	pointer-events: none;
+}
+
+.hud,
+.town {
+	display: grid;
+	gap: 0.05rem;
+	justify-items: start;
+	justify-self: stretch;
+}
+
+/* There to be read out, not drawn: a town that is held says so only to a screen reader. */
+.hud i[data-held] {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.lead,
+.quiet,
+.vitals,
+.goals,
+.meters,
+.self-lines {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+}
+
+/* The first line stops short of the corner's words; a second runs under them. */
+.lead,
+.vitals {
+	display: block;
+	justify-self: stretch;
+}
+
+:is(.lead, .vitals)::before {
+	content: "";
+	float: right;
+	width: calc(var(--corner-w) + 1rem);
+	height: 1.9rem;
+}
+
+:is(.lead, .vitals) > span {
+	margin-right: 1.5rem;
+	vertical-align: baseline;
+}
+
+.quiet {
+	gap: 0 1.3rem;
+	font-size: 0.625rem;
+	letter-spacing: 0.14em;
+}
+
+:is(.hud, .self) span {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.5em;
+	white-space: nowrap;
+}
+
+:is(.hud, .self) span:empty {
+	display: none;
+}
+
+:is(.hud, .self) :is(i, em) {
+	font-style: normal;
+}
+
+:is(.hud, .self) b {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1.6rem;
+	line-height: 1.25;
+	letter-spacing: 0.02em;
+	font-variant-numeric: tabular-nums;
+}
+
+.quiet b {
+	font-size: 1.05rem;
+}
+
+/* Numbers hold their width, so the line does not shuffle as they change. */
+.lead [data-credits] {
+	min-width: 2.2ch;
+}
+
+.lead [data-residents],
+.lead [data-day] {
+	min-width: 1ch;
+}
+
+.hud span[data-explain] {
+	pointer-events: auto;
+	cursor: help;
+}
+
+.hud [data-short] b,
+.hud [data-sad],
+.hud .hanging,
+.hud i[data-warn] {
 	color: var(--bad);
 }
 
 .hud .bump b {
-	animation: bump 0.45s;
+	animation: bump 0.4s;
 }
 
-.corner {
-	top: 1rem;
-	right: 1.25rem;
-	gap: 1.5rem;
-}
-
-.corner button {
-	padding-block: 0.4rem;
-	opacity: 0.8;
-}
-
-.corner button:hover {
-	opacity: 1;
-}
-
-.corner [data-sound][aria-pressed="false"] {
-	opacity: 0.4;
-	text-decoration: line-through;
-}
-
-/* The builder: a row of words along the bottom; the chosen one is what a tap on a bare deck builds. */
-.build {
-	position: fixed;
-	z-index: 2;
-	inset-inline: 0;
-	bottom: 0.9rem;
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	gap: 0.2rem 1.6rem;
-	padding-inline: 1rem;
-	font-family: var(--hero);
-	font-size: clamp(1rem, 2.4vw, 1.35rem);
-	letter-spacing: 0.03em;
-	text-transform: uppercase;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
-	opacity: 0;
-	visibility: hidden;
-	transition:
-		opacity 1s 0.6s,
-		visibility 1s 0.6s;
-}
-
-[data-screen="play"] .build {
-	opacity: 1;
-	visibility: visible;
-}
-
-.build button {
-	display: inline-flex;
-	align-items: baseline;
-	gap: 0.4em;
-	padding-block: 0.3rem;
-	opacity: 0.62;
-	transition:
-		opacity 0.2s,
-		translate 0.2s,
-		color 0.2s;
-}
-
-.build button:hover {
-	opacity: 0.9;
-}
-
-.build button[aria-pressed="true"] {
-	opacity: 1;
-	translate: 0 -0.3em;
-	color: var(--good);
-}
-
-.build b {
-	font-family: var(--sans);
-	font-size: 0.6875rem;
-	font-weight: 600;
-	letter-spacing: 0.1em;
-	font-variant-numeric: tabular-nums;
-	color: var(--paper);
-}
-
-.build [data-dear] b {
-	color: var(--bad);
-}
-
-.tip {
-	position: fixed;
-	left: 0;
-	top: 0;
-	z-index: 4;
-	font-size: 0.6875rem;
-	letter-spacing: 0.18em;
-	text-transform: uppercase;
-	font-weight: 600;
-	white-space: nowrap;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
-	pointer-events: none;
-	opacity: 0;
-	transition: opacity 0.15s;
-}
-
-.tip[data-on] {
-	opacity: 1;
-}
-
-.tip[data-dim] {
-	color: color-mix(in oklab, var(--paper) 55%, transparent);
-}
-
-.floats {
-	position: fixed;
-	inset: 0;
-	z-index: 4;
-	pointer-events: none;
-}
-
-.floats span {
-	position: absolute;
-	translate: -50% -100%;
-	font-family: var(--hero);
-	font-size: 1.5rem;
-	text-shadow: var(--glow);
-	animation: float 1.1s ease-out forwards;
-}
-
-.floats .good {
-	color: var(--good);
-}
-
-.floats .bad {
-	color: var(--bad);
-	animation-name: shake;
-	animation-duration: 0.6s;
-}
-
-.banner {
-	position: fixed;
-	inset-inline: 0;
-	top: 20svh;
-	z-index: 4;
-	text-align: center;
-	font-family: var(--hero);
-	font-size: min(16vw, 9rem);
-	line-height: 1;
-	text-transform: uppercase;
-	text-shadow: 0 0 1.5em oklch(0.12 0.03 250);
-	pointer-events: none;
-	opacity: 0;
-}
-
-.banner[data-on] {
-	animation: banner 6s both;
-}
-
-@keyframes rise {
-	from {
-		opacity: 0;
-		translate: 0 0.5rem;
-	}
-}
-
-@keyframes bob {
-	50% {
-		translate: 0 -0.12em;
-	}
-}
-
-@keyframes bump {
-	35% {
-		scale: 1.35;
-	}
-}
-
-@keyframes float {
-	0% {
-		opacity: 0;
-		scale: 0.6;
-	}
-	18% {
-		opacity: 1;
-		scale: 1.15;
-	}
-	100% {
-		opacity: 0;
-		translate: -50% calc(-100% - 3.2rem);
-	}
-}
-
-@keyframes shake {
-	0%,
-	100% {
-		opacity: 0;
-	}
-	15%,
-	70% {
-		opacity: 1;
-	}
-	25%,
-	55% {
-		translate: calc(-50% - 0.3rem) -100%;
-	}
-	40%,
-	70% {
-		translate: calc(-50% + 0.3rem) -100%;
-	}
-}
-
-@keyframes banner {
-	0% {
-		opacity: 0;
-		scale: 0.9;
-		letter-spacing: 0.2em;
-	}
-	12%,
-	70% {
-		opacity: 0.95;
-		scale: 1;
-		letter-spacing: 0.02em;
-	}
-	100% {
-		opacity: 0;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.go .start,
-	.title {
-		animation: none;
-	}
-}
-
-/* People and the town. */
 .mini {
 	display: inline-block;
 	width: 1.5rem;
@@ -483,287 +725,490 @@ canvas[data-live] {
 	filter: drop-shadow(0 0 0.35rem oklch(0.15 0.04 250 / 0.7));
 }
 
-.hud [data-sad] {
-	font-family: var(--sans);
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
-	color: var(--bad);
+/* What the next rank takes: its own quiet line, the met ones ticked. */
+.goals {
+	gap: 0 1.2rem;
+	margin-top: 0.15rem;
+	font-size: 0.625rem;
+	letter-spacing: 0.14em;
+	line-height: 1.7;
 }
 
-.supplier {
-	position: fixed;
-	z-index: 3;
-	left: 1.25rem;
-	bottom: 0.9rem;
+.goals:empty {
 	display: none;
-	align-items: center;
-	gap: 0.5rem;
-	font-family: var(--hero);
-	font-size: clamp(1rem, 2.4vw, 1.35rem);
-	letter-spacing: 0.03em;
-	text-transform: uppercase;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
 }
 
-.supplier .mini {
-	width: 2rem;
-	height: 2rem;
+.goals i,
+.goals em {
+	font-style: normal;
+	opacity: 0.75;
 }
 
-.supplier[aria-expanded="true"] {
+.goals em {
+	display: none;
+}
+
+.goals [data-done] {
 	color: var(--good);
 }
 
-[data-screen="play"] .supplier {
-	display: inline-flex;
+.goals [data-done]::before {
+	content: "✓ ";
 }
 
-/* The list only comes out while the supplier is on the line. */
-[data-screen="play"] .build {
-	left: 10rem;
-	justify-content: flex-start;
-	opacity: 0;
-	visibility: hidden;
-	transition-delay: 0s;
-	transition-duration: 0.3s;
-}
-
-[data-screen="play"][data-shop] .build {
-	opacity: 1;
-	visibility: visible;
-}
-
-.talk {
-	position: fixed;
-	z-index: 3;
-	left: 1.25rem;
-	bottom: 4.2rem;
-	display: flex;
-	align-items: center;
-	gap: 0.9rem;
-	pointer-events: none;
-	opacity: 0;
-	translate: 0 0.6rem;
-	transition:
-		opacity 0.25s,
-		translate 0.25s;
-}
-
-.talk[data-on] {
-	opacity: 1;
-	translate: 0 0;
-}
-
-.who {
-	width: 4.5rem;
-	height: 4.5rem;
-	flex: none;
-}
-
-.talk[data-on] .who {
-	animation: nod 0.5s 3;
-}
-
-.said {
+/* A Colonist's own: lives, breath while it matters, how fed, the bag, the level; then whatever else applies just now. */
+.self {
 	display: grid;
-	gap: 0.2rem;
-	width: 15rem;
-	color: var(--paper);
-	filter: drop-shadow(0 0 0.4rem oklch(0.15 0.04 250));
+	gap: 0.05rem;
+	justify-items: start;
 }
 
-.said svg {
-	display: block;
-	width: 100%;
+.self .when b {
+	font-size: 1.05rem;
 }
 
-.talk[data-on] .said path {
-	stroke-dasharray: 1;
-	stroke-dashoffset: 1;
-	animation: write 1.4s linear forwards;
+.self [data-short],
+.self [data-short] b,
+.self .warn {
+	color: var(--bad);
 }
 
-.said em {
-	font-style: normal;
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
-	text-transform: uppercase;
+.self [data-short] .bar i,
+.meters [data-tone="bad"] .bar i {
+	background: var(--bad);
+}
+
+.meters [data-tone="warn"] .bar i {
+	background: var(--gold);
+}
+
+.meters {
+	gap: 0 1.3rem;
+	font-size: 0.625rem;
+	line-height: 1.9;
+}
+
+.meters:empty,
+.self-lines:not(:has(span:not(:empty))) {
+	display: none;
+}
+
+.meters > span {
+	animation: rise 0.3s both;
+}
+
+.meters em {
+	color: var(--bad);
+}
+
+body[data-air-meter] [data-self-breath] {
+	display: none;
+}
+
+.self-lines {
+	gap: 0 1.3rem;
+}
+
+.self .warn {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1.15rem;
+	letter-spacing: 0.04em;
+}
+
+.self .hint {
+	opacity: 0.9;
+}
+
+/* On foot the town's readouts wait behind a word: asked for, they come as a list under it. */
+body[data-play="colonist"] .town {
+	display: none;
+}
+
+body[data-play="colonist"][data-panel="town"] .status {
+	z-index: 5;
+}
+
+body[data-play="colonist"][data-panel="town"] .town {
+	position: fixed;
+	z-index: 4;
+	top: 8.2rem;
+	right: var(--edge);
+	display: grid;
+	gap: 0.4rem;
+	justify-items: end;
+	max-height: calc(100svh - 9rem);
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+
+body[data-play="colonist"][data-panel="town"] .town :is(.lead, .quiet) {
+	display: grid;
+	gap: 0.1rem;
+	justify-items: end;
+	font-size: 0.6875rem;
+}
+
+body[data-play="colonist"][data-panel="town"] .town .lead::before {
+	display: none;
+}
+
+body[data-play="colonist"][data-panel="town"] .town span {
+	margin: 0;
+}
+
+body[data-play="colonist"][data-panel="town"] .town b {
+	font-size: 1.25rem;
+}
+
+/* Top right: the words that open things. */
+.corner {
+	position: fixed;
+	z-index: 5;
+	top: 0.35rem;
+	right: var(--edge);
+	display: flex;
+	gap: 1.15rem;
+	white-space: nowrap;
 	text-shadow: var(--glow);
 }
 
-.talk[data-mood="happy"] em {
+.corner button {
+	padding-block: 0.55rem;
+	opacity: 0.82;
+}
+
+.corner button:hover {
+	opacity: 1;
+}
+
+.corner button:is([aria-expanded="true"], [aria-pressed="true"]) {
 	color: var(--good);
+	opacity: 1;
 }
 
-.talk[data-mood="sad"] em {
-	color: var(--bad);
+.corner button:is([aria-expanded="true"], [aria-pressed="true"])::before {
+	content: "› ";
 }
 
-.hall {
-	position: fixed;
-	z-index: 3;
-	top: 3.6rem;
-	right: 1.25rem;
-	display: grid;
-	gap: 1.1rem;
-	justify-items: end;
-	text-align: right;
-	font-family: var(--hero);
-	font-size: 1.2rem;
-	letter-spacing: 0.03em;
-	text-transform: uppercase;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
-}
-
-.hall[hidden],
-.tour[hidden],
-.over[hidden] {
+body:not([data-play="colonist"]) :is([data-bag-open], [data-town-open]) {
 	display: none;
 }
 
-.hall .tax {
+/* On foot the town's own lists are reached through Town. */
+body[data-play="colonist"] .corner :is([data-hall-open], [data-bases-open], [data-fleet-open], [data-sea-open]),
+body:not([data-play="colonist"]) .corner [data-journal-open] {
+	display: none;
+}
+
+/* The corner's lists: a title, then groups of plain lines down the right edge, over a shade that has no edge of its own. */
+.panel {
+	position: fixed;
+	z-index: 4;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: min(var(--panel-w), 100%);
+	padding: 2.9rem var(--edge) 2rem 2.5rem;
+	display: grid;
+	align-content: start;
+	justify-items: end;
+	gap: 0.4rem;
+	overflow-y: auto;
+	scrollbar-width: none;
+	text-align: right;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+	background: linear-gradient(to left, oklch(0.14 0.035 250 / 0.66), oklch(0.14 0.035 250 / 0.5) 55%, transparent);
+	animation: slide 0.2s both;
+}
+
+.panel header,
+.sheet header {
 	display: flex;
 	align-items: baseline;
-	gap: 0.9rem;
+	gap: 1.2rem;
 }
 
-.hall .tax b {
-	min-width: 3.2ch;
-	font-weight: 400;
+.panel h2,
+.sheet h2 {
+	font-family: var(--hero);
 	font-size: 1.9rem;
-	text-align: center;
+	letter-spacing: 0.03em;
+	line-height: 1.1;
 }
 
-.hall .tax button {
-	font-size: 1.9rem;
-	line-height: 1;
-	padding-inline: 0.3rem;
-}
-
-.hall .set {
-	display: grid;
-	gap: 0.25rem;
-	justify-items: end;
-}
-
-.hall .set button {
-	display: grid;
-	justify-items: end;
-	opacity: 0.72;
-	transition: opacity 0.2s;
-}
-
-.hall .set button:hover {
+.panel header button,
+.sheet header button,
+.acts button,
+.tour button {
+	padding-block: 0.4rem;
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	text-decoration: underline 1px;
+	text-underline-offset: 0.3em;
 	opacity: 0.85;
 }
 
-.hall .set button[aria-pressed="true"] {
+:is(.panel header, .sheet header, .acts, .tour) button:hover {
 	opacity: 1;
 	color: var(--good);
 }
 
-.hall small {
+:is(.panel header, .sheet header, .acts, .tour) button:focus-visible {
+	text-decoration-thickness: 2px;
+	opacity: 1;
+}
+
+.panel .body {
+	display: grid;
+	gap: 0.3rem;
+	justify-items: end;
+	max-width: 100%;
+}
+
+.panel h3,
+.sheet h3 {
+	margin-top: 0.9rem;
 	font-family: var(--sans);
 	font-size: 0.625rem;
 	font-weight: 600;
-	letter-spacing: 0.14em;
-	color: var(--paper);
+	letter-spacing: 0.2em;
+	opacity: 0.7;
 }
 
-.corner button[aria-expanded="true"] {
-	color: var(--good);
+.rows {
+	display: grid;
+	gap: 0.15rem;
+	justify-items: end;
+}
+
+.line {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	align-items: baseline;
+	gap: 0 0.9rem;
+}
+
+.line > span,
+.note,
+.panel small,
+.sheet small {
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+}
+
+.line b,
+.stepper b {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1.2rem;
+	letter-spacing: 0.03em;
+	font-variant-numeric: tabular-nums;
+}
+
+.note {
+	display: grid;
+	gap: 0.15rem;
+	justify-items: end;
+	margin-bottom: 0.35rem;
+	font-size: 0.625rem;
+	line-height: 1.45;
+	opacity: 0.88;
+}
+
+.note span {
+	text-wrap: balance;
+}
+
+.note span:empty {
+	display: none;
+}
+
+.warn {
+	color: var(--bad);
+}
+
+.acts {
+	display: inline-flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0 1rem;
+}
+
+.acts:empty {
+	display: none;
+}
+
+.acts button[data-dear],
+[data-learn][data-dear] {
+	opacity: 0.45;
+}
+
+.acts button[data-dear]:hover {
+	color: inherit;
+}
+
+/* A number with a step down and a step up either side of it. */
+.stepper {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.7rem;
+}
+
+.panel div.stepper {
+	display: flex;
+}
+
+.stepper > span {
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.14em;
+}
+
+.stepper b {
+	min-width: 3.4ch;
+	font-size: 1.6rem;
+	text-align: center;
+}
+
+.stepper button {
+	min-width: 1.6rem;
+	font-family: var(--hero);
+	font-size: 1.6rem;
+	line-height: 1;
+	text-align: center;
+	opacity: 0.8;
+}
+
+.stepper button:hover {
 	opacity: 1;
+	color: var(--good);
+}
+
+/* A list of things that are each on or off. */
+.set {
+	display: grid;
+	gap: 0.3rem;
+	justify-items: end;
+}
+
+.set button {
+	display: grid;
+	justify-items: end;
+	font-family: var(--hero);
+	font-size: 1.2rem;
+	letter-spacing: 0.03em;
+	opacity: 0.7;
+}
+
+.set button:hover {
+	opacity: 0.9;
+}
+
+.set button[aria-pressed="true"] {
+	opacity: 1;
+	color: var(--good);
+}
+
+.set small {
+	color: var(--paper);
+	font-size: 0.625rem;
+}
+
+.panel .bar {
+	width: 5rem;
+}
+
+/* ───────────── Upper middle: the news line, the tour's one instruction, a visitor's card. ───────────── */
+.news {
+	position: fixed;
+	z-index: 4;
+	inset-inline: 1rem;
+	top: calc(var(--hud-end) + 0.5rem);
+	text-align: center;
+	font-family: var(--hero);
+	font-size: clamp(1.05rem, 2.6vw, 1.35rem);
+	letter-spacing: 0.03em;
+	line-height: 1.2;
+	text-transform: uppercase;
+	text-wrap: balance;
+	text-shadow: var(--glow);
+	pointer-events: none;
+	opacity: 0;
+}
+
+.news[data-on] {
+	animation: show 4.5s both;
+}
+
+.news[data-tone="good"] {
+	color: var(--good);
+}
+
+.news[data-tone="bad"] {
+	color: var(--bad);
 }
 
 .tour {
 	position: fixed;
 	z-index: 4;
-	inset-inline: 1rem;
-	top: 22svh;
+	left: 50%;
+	top: calc(var(--hud-end) + 2.7rem);
+	translate: -50% 0;
+	width: min(34rem, calc(100vw - 2rem));
+	display: grid;
+	gap: 0.15rem;
+	justify-items: center;
 	text-align: center;
-	font-family: var(--hero);
-	font-size: clamp(1.2rem, 3vw, 1.9rem);
-	line-height: 1.2;
-	letter-spacing: 0.02em;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
+	text-shadow: var(--glow);
 	pointer-events: none;
-	animation: rise 0.6s both;
+	animation: rise 0.4s both;
+}
+
+.tour i {
+	font-size: 0.625rem;
+	font-style: normal;
+	font-weight: 600;
+	letter-spacing: 0.2em;
+	text-transform: uppercase;
+	opacity: 0.7;
+}
+
+.tour span {
+	font-family: var(--hero);
+	font-size: clamp(1.05rem, 2.4vw, 1.4rem);
+	line-height: 1.25;
+	letter-spacing: 0.02em;
+	text-wrap: balance;
 }
 
 .tour button {
-	margin-left: 0.8em;
-	font-family: var(--sans);
-	font-size: 0.6875rem;
-	font-weight: 600;
-	letter-spacing: 0.18em;
-	text-transform: uppercase;
-	opacity: 0.7;
 	pointer-events: auto;
 }
 
-[data-screen]:not([data-screen="play"]) :is(.tour, .hall, .talk) {
+body[data-card] .tour,
+body[data-sheet] :is(.tour, .news) {
 	display: none;
 }
 
-.floats .face {
-	width: 2.2rem;
-	height: 2.2rem;
-	animation-duration: 2.2s;
-}
-
-.floats .face svg {
-	width: 100%;
-	height: 100%;
-}
-
-.over {
-	position: fixed;
-	inset: 0;
-	z-index: 6;
-	display: grid;
-	place-content: center;
-	justify-items: center;
-	gap: 0.6rem;
-	background: radial-gradient(closest-side, oklch(0.13 0.035 250 / 0.82), oklch(0.13 0.035 250 / 0.5) 60%, transparent);
-	font-family: var(--hero);
-	text-transform: uppercase;
-	text-shadow: var(--glow);
-	animation: rise 1.2s both;
-}
-
-.over h2 {
-	font-weight: 400;
-	font-size: min(16vw, 8rem);
-	line-height: 1;
-}
-
-.over p {
-	font-size: 1.5rem;
-	opacity: 0.8;
-}
-
-.over button {
-	margin-top: 1rem;
-	font-size: 2rem;
-}
-
-@keyframes nod {
-	50% {
-		translate: 0 -0.25rem;
-		rotate: -4deg;
-	}
-}
-
-@keyframes write {
-	to {
-		stroke-dashoffset: 0;
-	}
-}
-
-/* The character card. */
+/* The character card: who is talking, a face and a scribble. One of the two cards in the game. */
 .talk {
+	position: fixed;
+	z-index: 3;
+	left: var(--edge);
+	bottom: var(--floor);
+	display: flex;
+	align-items: center;
+	gap: 0.9rem;
 	padding: 0.8rem 1.1rem 0.8rem 0.8rem;
 	border-radius: 0.9rem;
 	background: oklch(0.965 0.012 85);
@@ -772,25 +1217,69 @@ canvas[data-live] {
 		0 0.6rem 1.8rem oklch(0.12 0.04 250 / 0.45),
 		0 0 0 1px oklch(0.22 0.03 250 / 0.08);
 	rotate: -1.2deg;
+	pointer-events: none;
+	opacity: 0;
+	translate: 0 0.4rem;
+	transition:
+		opacity 0.2s,
+		translate 0.2s;
+}
+
+.talk[data-on] {
+	opacity: 1;
+	translate: 0 0;
+}
+
+/* On foot the lower left is the prompts': whoever talks does it from the upper right, under the corner's words. */
+body[data-play="colonist"] .talk:not(.incident) {
+	left: auto;
+	right: var(--edge);
+	bottom: auto;
+	top: 3.2rem;
+	rotate: 1deg;
+}
+
+/* While an item is written out beside the Supplier, or a list is open under the corner, the card steps back. */
+body[data-shop]:has(.hand[data-on]) .talk:not(.incident),
+body[data-play="colonist"][data-panel] .talk:not(.incident),
+body[data-sheet] .talk:not(.incident) {
+	opacity: 0;
 }
 
 .who {
-	border-radius: 0.6rem;
-	background: oklch(0.9 0.03 220);
-	padding: 0.25rem;
+	flex: none;
 	width: 4.75rem;
 	height: 4.75rem;
+	padding: 0.25rem;
+	border-radius: 0.6rem;
+	background: oklch(0.9 0.03 220);
 }
 
 .who svg {
 	filter: none;
 }
 
+.talk[data-on] .who {
+	animation: nod 0.5s 3;
+}
+
 .said {
+	display: grid;
 	gap: 0.15rem;
 	width: 14rem;
-	color: inherit;
-	filter: none;
+}
+
+.said svg {
+	display: block;
+	width: 100%;
+	margin-top: 0.3rem;
+	opacity: 0.8;
+}
+
+.talk[data-on] .said path {
+	stroke-dasharray: 1;
+	stroke-dashoffset: 1;
+	animation: write 1.4s linear forwards;
 }
 
 .said strong {
@@ -813,137 +1302,37 @@ canvas[data-live] {
 }
 
 .said em {
-	text-shadow: none;
-	font-size: inherit;
-	letter-spacing: inherit;
+	font-style: normal;
 	color: oklch(0.45 0.03 250);
 }
 
 .talk[data-mood="happy"] em {
-	color: oklch(0.5 0.14 145);
+	color: oklch(0.45 0.14 145);
 }
 
 .talk[data-mood="sad"] em {
-	color: oklch(0.52 0.19 28);
-}
-
-.said svg {
-	margin-top: 0.3rem;
-	opacity: 0.8;
-}
-
-[data-screen="play"] .build {
-	left: 11rem;
-	gap: 0.1rem 1.25rem;
-	font-size: clamp(0.9rem, 1.9vw, 1.15rem);
-}
-
-.talk {
-	bottom: 6.2rem;
-}
-
-.choices {
-	gap: 1.1rem;
-	bottom: 6svh;
-}
-
-.row.small {
-	font-size: clamp(0.85rem, 1.9vw, 1.15rem);
-	gap: 0.3rem 1.4rem;
-}
-
-.choices {
-	gap: 0.8rem;
-	bottom: 4svh;
-}
-
-/* The survey: candidate sites down the left, Establish at the bottom. */
-.survey {
-	position: fixed;
-	z-index: 3;
-	left: 1.5rem;
-	bottom: 1.5rem;
-	display: none;
-	gap: 1.2rem;
-	font-family: var(--hero);
-	text-transform: uppercase;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
-}
-
-[data-screen="survey"] .survey {
-	display: grid;
-}
-
-[data-screen="survey"] .menu {
-	opacity: 0;
-	visibility: hidden;
-}
-
-.sites {
-	display: grid;
-	gap: 0.5rem;
-	justify-items: start;
-}
-
-.sites button {
-	display: grid;
-	justify-items: start;
-	font-size: 1.4rem;
-	letter-spacing: 0.03em;
-	opacity: 0.6;
-	transition: opacity 0.2s;
-}
-
-.sites button:hover {
-	opacity: 0.85;
-}
-
-.sites button[aria-pressed="true"] {
-	opacity: 1;
-	color: oklch(0.9 0.14 95);
-}
-
-.sites small {
-	font-family: var(--sans);
-	font-size: 0.6875rem;
-	font-weight: 600;
-	letter-spacing: 0.12em;
-	color: var(--paper);
-}
-
-.survey .start {
-	justify-self: start;
-	font-size: clamp(2rem, 5vw, 3rem);
-	animation: bob 3.2s ease-in-out infinite;
-}
-
-.hall .set button:disabled {
-	cursor: default;
-}
-
-.hall .tax span {
-	font-size: 0.95rem;
+	color: oklch(0.48 0.19 28);
 }
 
 /* A visitor's card: what they say and what can be answered. */
 .incident {
+	z-index: 6;
 	left: 50%;
 	bottom: auto;
-	top: 5.5rem;
+	top: calc(var(--hud-end) + 2.7rem);
 	translate: -50% 0;
+	max-height: calc(100svh - var(--hud-end) - 3.6rem);
+	overflow-y: auto;
+	scrollbar-width: none;
 	opacity: 1;
 	rotate: 0.6deg;
 	pointer-events: auto;
 	align-items: flex-start;
-	z-index: 5;
-}
-
-.incident[hidden] {
-	display: none;
+	animation: rise 0.3s both;
 }
 
 .incident .said {
-	width: min(24rem, 70vw);
+	width: min(24rem, calc(100vw - 9.5rem));
 }
 
 .incident p {
@@ -954,14 +1343,16 @@ canvas[data-live] {
 
 .answers {
 	display: grid;
-	gap: 0.35rem;
+	gap: 0.3rem;
 	margin-top: 0.7rem;
 	justify-items: start;
 }
 
 .answers button {
-	display: grid;
-	justify-items: start;
+	display: flex;
+	align-items: baseline;
+	gap: 0.7rem;
+	padding-block: 0.2rem;
 	font-family: var(--hero);
 	font-size: 1.05rem;
 	letter-spacing: 0.03em;
@@ -970,8 +1361,21 @@ canvas[data-live] {
 	color: oklch(0.36 0.12 250);
 }
 
-.answers button:hover {
+.answers button > span {
+	display: grid;
+}
+
+.answers button:hover,
+.answers button:focus-visible {
 	color: oklch(0.5 0.17 250);
+}
+
+.answers i {
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-style: normal;
+	font-weight: 600;
+	color: oklch(0.45 0.03 250);
 }
 
 .answers small {
@@ -986,389 +1390,335 @@ canvas[data-live] {
 	opacity: 0.45;
 }
 
-.news {
+.banner {
 	position: fixed;
+	inset-inline: 0;
+	top: 26svh;
 	z-index: 4;
-	inset-inline: 1rem;
-	top: 3.4rem;
 	text-align: center;
 	font-family: var(--hero);
-	font-size: 1.4rem;
-	letter-spacing: 0.03em;
+	font-size: min(15vw, 8rem);
+	line-height: 1;
 	text-transform: uppercase;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
+	text-shadow: 0 0 1.5em oklch(0.12 0.03 250);
 	pointer-events: none;
 	opacity: 0;
 }
 
-.news[data-on] {
-	animation: banner 4.5s both;
+.banner[data-on] {
+	animation: show 5s both;
 }
 
-.news[data-tone="good"] {
-	color: var(--good);
-}
-
-.news[data-tone="bad"] {
-	color: var(--bad);
-}
-
-.hud .hanging {
-	color: var(--bad);
-}
-
-.corner button[aria-pressed="true"] {
-	color: var(--good);
-	opacity: 1;
-	text-decoration: none;
-}
-
-.survey .below {
-	justify-self: start;
-	font-family: var(--sans);
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
-}
-
-.survey .below[aria-pressed="true"] {
-	color: var(--good);
-}
-
-/* The corner words sit on the top line; the readouts take the line under them. */
-.corner {
-	top: 0.4rem;
-}
-
-.hud {
-	top: 2.5rem;
-	right: 1.25rem;
-}
-
-.hall {
-	top: 6.4rem;
-}
-
-.news {
-	top: calc(var(--hud-end, 6.2rem) + 0.4rem);
-}
-
-.incident {
-	top: calc(var(--hud-end, 6.2rem) + 2.8rem);
-}
-
-/* The start screen as steps: one question at a time. */
-.choices {
-	bottom: 8svh;
-	gap: 1.1rem;
-}
-
-.step {
-	display: none;
-	gap: 0.9rem;
-	justify-items: center;
-}
-
-.step-name {
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.22em;
-	text-transform: uppercase;
-	text-shadow: var(--glow);
-	min-height: 1em;
-}
-
-[data-step="start"] [data-step-of="start"],
-[data-step="who"] [data-step-of="who"],
-[data-step="world"] [data-step-of="world"],
-[data-step="rule"] [data-step-of="rule"],
-[data-step="mode"] [data-step-of="mode"] {
-	display: grid;
-}
-
-.nav {
-	align-items: baseline;
-	gap: 0.4rem 2.6rem;
-	margin-top: 0.4rem;
-}
-
-.nav button {
-	opacity: 0.85;
-}
-
-.nav .start {
-	font-size: clamp(2rem, 6vw, 3.2rem);
-	animation: bob 3.2s ease-in-out infinite;
-}
-
-[data-step="start"] .nav,
-[data-last] [data-next],
-.menu:not([data-last]) .nav [data-start] {
-	display: none;
-}
-
-/* Looking below swaps the supplier's list for what can be built on the seabed. */
-body:not([data-below]) .build [data-layer="deep"],
-body[data-below] .build [data-layer="top"] {
-	display: none;
-}
-
-/* Colonist: what the keys do just now. */
-.prompt {
+/* ───────────── Bottom left: the Supplier and his list. ───────────── */
+.supplier {
 	position: fixed;
-	z-index: 3;
-	inset-inline: 1rem;
-	bottom: 4.6rem;
-	text-align: center;
+	z-index: 4;
+	left: var(--edge);
+	bottom: 0.75rem;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
 	font-family: var(--hero);
 	font-size: 1.25rem;
-	letter-spacing: 0.04em;
+	letter-spacing: 0.03em;
 	text-transform: uppercase;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
-	pointer-events: none;
+	text-shadow: var(--glow);
 }
 
-[data-screen]:not([data-screen="play"]) .prompt {
-	display: none;
+.supplier .mini {
+	width: 2rem;
+	height: 2rem;
 }
 
-/* A label by the pointer with its numbers under it: plain lines over the scene. */
-.tip {
-	display: grid;
-	gap: 0.3em;
-	justify-items: start;
-	max-width: min(30rem, calc(100vw - 1rem));
-	white-space: normal;
-	line-height: 1.25;
-	z-index: 7;
-	text-shadow:
-		var(--glow),
-		0 0 0.3em oklch(0.15 0.04 250),
-		0 0 0.15em oklch(0.15 0.04 250);
-}
-
-.tip b {
-	font-family: var(--hero);
-	font-weight: 400;
-	font-size: 1.05rem;
-	letter-spacing: 0.04em;
-}
-
-.tip span {
-	font-size: 0.6875rem;
-	letter-spacing: 0.12em;
-}
-
-/* Readouts explain themselves when pointed at. */
-.hud span[data-explain] {
-	pointer-events: auto;
-	cursor: help;
-}
-
-/* What the next rank takes: its own line under the readouts, met needs in green. */
-.hud .goals {
-	flex-basis: 100%;
-	flex-wrap: wrap;
-	gap: 0.2rem 1.4rem;
-	font-size: 0.6875rem;
-	letter-spacing: 0.14em;
-}
-
-.hud .goals:empty {
-	display: none;
-}
-
-.hud .goals i {
-	opacity: 0.75;
-}
-
-.hud .goals [data-done] {
+.supplier:hover {
 	color: var(--good);
 }
 
-/* The start screen: what the chosen option does, under its row. */
-.about {
-	max-width: min(60rem, calc(100vw - 2rem));
-	min-height: 1.3em;
-	margin-top: -0.3rem;
-	font-size: 0.6875rem;
-	font-weight: 600;
-	line-height: 1.5;
-	letter-spacing: 0.14em;
-	text-transform: uppercase;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
-}
-
-.build button[hidden] {
-	display: none;
-}
-
-/* The corner's lists never run off the bottom: a long one scrolls. */
-.hall {
-	right: 0;
-	max-height: calc(100svh - 11rem);
-	padding: 0.6rem 1.25rem 1rem 1.5rem;
-	margin-top: -0.6rem;
-	overflow-y: auto;
-	scrollbar-width: none;
-}
-
-/* Town Hall: under each rate, what it brings in now and what a step down or up would bring and do. */
-.hall .yield {
-	display: grid;
-	gap: 0.2rem;
-	justify-items: end;
-	margin-top: -0.85rem;
-	font-family: var(--sans);
-	font-size: 0.625rem;
-	font-weight: 600;
-	letter-spacing: 0.14em;
-}
-
-.hall .yield span:empty {
-	display: none;
-}
-
-.hall .yield [data-down],
-.hall .yield [data-up] {
-	opacity: 0.78;
-}
-
-.hall .yield .warn {
-	color: var(--bad);
-}
-
-/* The fleet: a line for each tug and each order, with what can be done to an order after it. */
-.hall .rows {
-	display: grid;
-	gap: 0.3rem;
-	justify-items: end;
-}
-
-.hall .rows p {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	align-items: baseline;
-	gap: 0.1rem 0.9rem;
-}
-
-.hall .rows span {
-	font-family: var(--sans);
-	font-size: 0.6875rem;
-	font-weight: 600;
-	letter-spacing: 0.14em;
-}
-
-.hall .rows b {
-	font-weight: 400;
-}
-
-.hall .acts {
-	display: inline-flex;
-	gap: 1rem;
-}
-
-.hall .acts:empty {
-	display: none;
-}
-
-.hall .acts button {
-	padding-block: 0.3rem;
-	opacity: 0.75;
-}
-
-.hall .acts button:hover {
-	opacity: 1;
+.supplier[aria-expanded="true"] {
 	color: var(--good);
 }
 
-/* Colonist, aboard the tug: speed, heading, the engine and the tow, over the prompts. */
-.helm {
+/* The list comes out while he is on the line: the groups along the top, and under them what is in the group picked. */
+.build {
 	position: fixed;
 	z-index: 3;
-	inset-inline: 1rem;
-	bottom: 7.2rem;
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	align-items: baseline;
-	gap: 0.2rem 1.75rem;
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
+	left: 10.5rem;
+	right: var(--edge);
+	bottom: 0.65rem;
+	display: grid;
+	gap: 0.1rem;
 	text-transform: uppercase;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
-	pointer-events: none;
+	text-shadow: var(--glow);
+	transition-delay: 0s;
+	transition-duration: 0.2s;
 }
 
-.helm[hidden],
-.helm [hidden],
-[data-screen]:not([data-screen="play"]) .helm {
+[data-screen="play"][data-shop] .build {
+	opacity: 1;
+	visibility: visible;
+}
+
+.tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 1.3rem;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+}
+
+.tabs button {
+	padding-block: 0.35rem;
+	opacity: 0.6;
+}
+
+.tabs button:hover {
+	opacity: 0.9;
+}
+
+.tabs button[aria-selected="true"] {
+	opacity: 1;
+	text-decoration: underline 1px;
+	text-underline-offset: 0.4em;
+}
+
+.tabs button[data-locked] {
+	opacity: 0.4;
+}
+
+.tabs small {
+	margin-left: 0.6em;
+	font-size: 0.5625rem;
+}
+
+.tabs small:empty {
 	display: none;
 }
 
-.helm b {
-	font-family: var(--hero);
-	font-weight: 400;
-	font-size: 1.5rem;
-	letter-spacing: 0.02em;
-	font-variant-numeric: tabular-nums;
-}
-
-.helm i {
-	font-style: normal;
-}
-
-/* The prompts: the key, then what it does. The ones a key acts on can be tapped. */
-.prompt {
+.shelf .group {
 	display: flex;
 	flex-wrap: wrap;
-	justify-content: center;
 	align-items: baseline;
-	gap: 0.1rem 1.75rem;
+	gap: 0 1.6rem;
+	min-height: 2rem;
+	font-family: var(--hero);
+	font-size: clamp(1.05rem, 2vw, 1.3rem);
+	letter-spacing: 0.03em;
 }
 
-.prompt i {
-	margin-right: 0.6em;
-	font-family: var(--sans);
-	font-size: 0.75rem;
-	font-style: normal;
-	font-weight: 600;
-	letter-spacing: 0.16em;
+.build button[data-id] {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.45em;
+	padding-block: 0.25rem;
 	opacity: 0.8;
 }
 
+.build button[data-id]:hover {
+	opacity: 1;
+}
+
+.build button[aria-pressed="true"] {
+	opacity: 1;
+	color: var(--good);
+}
+
+.build button[aria-pressed="true"]::before {
+	content: "›";
+}
+
+.build b {
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.1em;
+	font-variant-numeric: tabular-nums;
+	color: var(--paper);
+}
+
+.build b:empty {
+	display: none;
+}
+
+/* What the purse or the bag does not stretch to is dimmed, and its price says so; what is locked is dimmer still. */
+.build [data-dear]:not([aria-pressed="true"]) {
+	opacity: 0.5;
+}
+
+.build [data-dear] b {
+	color: var(--bad);
+}
+
+.build [data-locked]:not([aria-pressed="true"]) {
+	opacity: 0.36;
+}
+
+.build [data-locked] b {
+	color: var(--paper);
+}
+
+/* The item in hand, or under the pointer, written out: its name and price, what stops it, what it does. */
+.hand {
+	position: fixed;
+	z-index: 3;
+	left: var(--edge);
+	bottom: calc(var(--shop-top) + 0.7rem);
+	width: min(46rem, calc(100vw - 2 * var(--edge)));
+	columns: 2 17rem;
+	column-gap: 2rem;
+	line-height: 1.5;
+	text-shadow: var(--glow);
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity 0.15s;
+}
+
+body[data-shop] .hand[data-on] {
+	opacity: 1;
+}
+
+.hand b {
+	display: block;
+	column-span: all;
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1.2rem;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.hand b i {
+	margin-left: 1em;
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-style: normal;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	color: var(--good);
+}
+
+.hand span {
+	display: block;
+	break-inside: avoid;
+}
+
+.hand .warn {
+	column-span: all;
+}
+
+/* ───────────── A Colonist's prompts: the key, then what it does, in a column that grows upward from where it stands. ───────────── */
+.prompt {
+	position: fixed;
+	z-index: 3;
+	left: var(--edge);
+	bottom: var(--floor);
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+	pointer-events: none;
+}
+
+.prompt > * {
+	display: grid;
+	grid-template-columns: 4.4rem auto;
+	align-items: baseline;
+	padding-block: 0.12rem;
+	font-family: var(--hero);
+	font-size: 1.1rem;
+	letter-spacing: 0.04em;
+	text-align: left;
+}
+
+.prompt i {
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-style: normal;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	opacity: 0.85;
+}
+
 .prompt button {
-	padding-block: 0.4rem;
 	color: var(--good);
 	pointer-events: auto;
+}
+
+.prompt button:hover {
+	color: var(--paper);
+}
+
+/* The keys that walk and look are the quiet ones; a note with no key is quieter still. */
+.prompt [data-kind="move"],
+.prompt [data-kind="note"] {
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	line-height: 1.9;
+	opacity: 0.85;
+}
+
+.prompt [data-kind="bag"] {
+	margin-top: 0.3rem;
+}
+
+.prompt [data-kind="move"] {
+	margin-top: 0.3rem;
+}
+
+.prompt [data-kind="move"] ~ [data-kind="move"],
+.prompt [data-kind="bag"] ~ [data-kind="bag"] {
+	margin-top: 0;
+}
+
+body[data-play="mayor"] .prompt,
+body[data-sheet] :is(.prompt, .stick, .helm, .dot, .cue) {
+	display: none;
+}
+
+/* With the Supplier's list out, the prompts lie in a line above it and the walking keys are left unsaid. */
+body[data-shop] .prompt {
+	flex-direction: row;
+	flex-wrap: wrap;
+	gap: 0 1.4rem;
+	right: var(--edge);
+}
+
+body[data-shop] .prompt > * {
+	grid-template-columns: auto auto;
+	gap: 0.7em;
+	margin: 0;
+}
+
+body[data-shop] .prompt :is([data-kind="move"], [data-kind="note"]) {
+	display: none;
+}
+
+body[data-shop][data-play="colonist"] .hand {
+	bottom: calc(var(--shop-top) + 3.2rem);
 }
 
 /* A stick for walking and for the tug's wheel and throttle, where there is no keyboard: press in it and push. */
 .stick {
 	position: fixed;
 	z-index: 3;
-	left: 1.25rem;
-	bottom: 9.6rem;
+	left: var(--edge);
+	bottom: var(--floor);
 	width: 7.5rem;
 	height: 7.5rem;
 	display: none;
 	place-items: center;
 	font-size: 0.75rem;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
-	opacity: 0.5;
+	text-shadow: var(--glow);
+	opacity: 0.6;
 	cursor: grab;
 	touch-action: none;
 	transition: opacity 0.2s;
 }
 
-[data-screen="play"][data-play="colonist"] .stick {
-	display: grid;
-}
-
-.stick[data-held],
-.stick:hover {
+.stick[data-held] {
 	opacity: 1;
 }
 
@@ -1400,103 +1750,29 @@ body[data-below] .build [data-layer="top"] {
 	pointer-events: none;
 }
 
-/* How it ended: a few plain lines under the day. */
-.over .ending {
-	display: grid;
-	gap: 0.45em;
-	justify-items: center;
-	max-width: min(36rem, calc(100vw - 2rem));
-	font-family: var(--sans);
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
-	line-height: 1.35;
-	text-align: center;
-	opacity: 0.9;
-}
-
-.over .ending:empty {
-	display: none;
-}
-
-/* A thing in a list that cannot be done just now: hovering says why. */
-.hall .acts button[data-dear] {
-	opacity: 0.4;
-}
-
-.hall .acts button[data-dear]:hover {
-	color: inherit;
-}
-
-/* The lists in the corner can outgrow a short window. */
-.hall {
-	max-height: calc(100svh - 9rem);
-	overflow-y: auto;
-	scrollbar-width: none;
-}
-
-/* A readout's small words when they are a warning: the town is not held. */
-.hud i[data-warn] {
-	color: var(--bad);
-}
-
-/* Bases: long lines wrap inside a column, and on a wide window the readouts keep clear of an open list. */
-.hall[data-bases] {
-	max-width: min(30rem, 92vw);
-}
-
-.hall[data-bases] .yield span {
-	text-wrap: balance;
-}
-
-@media (min-width: 64rem) {
-	body:has(.hall:not([hidden])) .hud {
-		right: 32rem;
-	}
-
-	body:has(.hall:not([hidden])) .news {
-		top: 13.5rem;
-	}
-}
-
-/* Bases: under each base, what it makes and needs, one to a line. */
-.hall[data-bases] .rows .yield {
-	display: grid;
-	justify-items: end;
-	margin: -0.15rem 0 0.55rem;
-}
-
-/* The colonist's own readouts: lives, breath, how fed, the bag, the level. Plain lines down the right edge. */
-.self {
+/* The tug's instruments: speed, heading, the engine and the tow, along the bottom. */
+.helm {
 	position: fixed;
 	z-index: 3;
-	right: 1.25rem;
-	bottom: 9.6rem;
-	display: grid;
-	gap: 0.15rem;
-	justify-items: end;
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
-	text-transform: uppercase;
-	text-shadow: var(--glow), 0 0 0.3em oklch(0.15 0.04 250);
+	left: 50%;
+	bottom: 0.8rem;
+	translate: -50% 0;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: baseline;
+	gap: 0 1.6rem;
+	width: max-content;
+	max-width: calc(100vw - 26rem);
+	text-shadow: var(--glow);
 	pointer-events: none;
 }
 
-.self[hidden],
-.self [hidden],
-[data-screen]:not([data-screen="play"]) .self,
-.self span:empty {
-	display: none;
+body[data-shop] .helm {
+	bottom: calc(var(--shop-top) + 3.2rem);
 }
 
-.self > span {
-	display: inline-flex;
-	align-items: baseline;
-	gap: 0.5em;
-}
-
-.self b {
+.helm b {
 	font-family: var(--hero);
 	font-weight: 400;
 	font-size: 1.5rem;
@@ -1504,71 +1780,666 @@ body[data-below] .build [data-layer="top"] {
 	font-variant-numeric: tabular-nums;
 }
 
-.self i {
+.helm i {
 	font-style: normal;
 }
 
-/* A thin line that empties: breath, and how fed. */
-.self .bar {
-	align-self: center;
-	width: 6rem;
-	height: 2px;
-	background: oklch(1 0 0 / 0.28);
-}
-
-.self .bar i {
-	display: block;
-	height: 100%;
+/* The middle of the view on foot: a speck where the hand reaches, and the counter's ring. */
+.dot {
+	position: fixed;
+	z-index: 2;
+	left: 50%;
+	top: 50%;
+	width: 3px;
+	height: 3px;
+	margin: -1.5px;
+	border-radius: 50%;
 	background: var(--paper);
+	box-shadow: 0 0 0 1px oklch(0.15 0.04 250 / 0.6);
+	opacity: 0;
+	pointer-events: none;
 }
 
-.self [data-short] b,
-.self [data-short],
-.self .warn {
-	color: var(--bad);
+body[data-screen="play"][data-play="colonist"]:not([data-above]) .dot {
+	opacity: 0.6;
 }
 
-.self [data-short] .bar i {
-	background: var(--bad);
+body[data-cue-on] .dot {
+	opacity: 0 !important;
 }
 
-.self .warn {
+.cue {
+	position: fixed;
+	z-index: 4;
+	left: 50%;
+	top: 50%;
+	width: 8rem;
+	translate: -50% -4rem;
+	display: grid;
+	justify-items: center;
+	gap: 0.2rem;
+	pointer-events: none;
+}
+
+.cue svg {
+	width: 8rem;
+	height: 8rem;
+	overflow: visible;
+	filter: drop-shadow(0 0 2px oklch(0.15 0.04 250)) drop-shadow(0 0 6px oklch(0.15 0.04 250 / 0.8));
+}
+
+.cue circle {
+	fill: none;
+	stroke: var(--paper);
+}
+
+.cue .mark {
+	stroke-width: 1.5;
+	stroke-dasharray: 2 4;
+}
+
+.cue .ring {
+	stroke-width: 3;
+}
+
+.cue[data-state="now"] .ring {
+	stroke: var(--good);
+	stroke-width: 7;
+}
+
+.cue[data-state="now"] .mark {
+	stroke-dasharray: none;
+}
+
+.cue[data-state="late"] {
+	opacity: 0.4;
+}
+
+.cue b {
 	font-family: var(--hero);
 	font-weight: 400;
-	font-size: 1.25rem;
+	font-size: 1.3rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+}
+
+.cue[data-state="now"] b {
+	font-size: 1.9rem;
+	color: var(--good);
+}
+
+/* A label by the pointer with its numbers under it: plain lines over the scene. */
+.tip {
+	position: fixed;
+	left: 0;
+	top: 0;
+	z-index: 9;
+	display: grid;
+	gap: 0.3em;
+	justify-items: start;
+	max-width: min(30rem, calc(100vw - 1rem));
+	line-height: 1.25;
+	text-transform: uppercase;
+	text-shadow:
+		var(--glow),
+		0 0 0.3em oklch(0.15 0.04 250),
+		0 0 0.15em oklch(0.15 0.04 250);
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity 0.12s;
+}
+
+.tip[data-on] {
+	opacity: 1;
+}
+
+.tip[data-dim] {
+	color: color-mix(in oklab, var(--paper) 60%, transparent);
+}
+
+.tip b {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1.05rem;
 	letter-spacing: 0.04em;
 }
 
-.self .hint {
-	opacity: 0.8;
+.tip span {
+	letter-spacing: 0.12em;
 }
 
-/* The bag is only a colonist's. */
-body:not([data-play="colonist"]) [data-bag-open] {
+/* Numbers that rise from where a thing happened: green for a gain, red for a loss, each with its own sign. */
+.floats {
+	position: fixed;
+	inset: 0;
+	z-index: 4;
+	pointer-events: none;
+}
+
+.floats span {
+	position: absolute;
+	translate: -50% -100%;
+	font-family: var(--hero);
+	font-size: 1.4rem;
+	white-space: nowrap;
+	text-shadow: var(--glow);
+	animation: float 1.2s ease-out forwards;
+}
+
+.floats .good {
+	color: var(--good);
+}
+
+.floats .bad {
+	color: var(--bad);
+	animation-duration: 1.6s;
+}
+
+.floats .face {
+	width: 2.2rem;
+	height: 2.2rem;
+	animation-duration: 2.2s;
+}
+
+.floats .face svg {
+	width: 100%;
+	height: 100%;
+}
+
+/* ───────────── The sheets: the scene dims and a page of plain words lies over it. ───────────── */
+.sheet {
+	position: fixed;
+	inset: 0;
+	z-index: 8;
+	display: grid;
+	align-content: start;
+	justify-items: start;
+	gap: 1rem;
+	padding: 1.1rem var(--edge) 1.5rem;
+	overflow-y: auto;
+	scrollbar-width: none;
+	background: oklch(0.12 0.035 250 / 0.84);
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+	animation: rise 0.2s both;
+}
+
+.sheet header {
+	gap: 1.6rem;
+}
+
+.sheet h2 {
+	font-size: 2.4rem;
+}
+
+.sheet h3 {
+	margin: 0 0 0.3rem;
+}
+
+body[data-sheet] :is(.status, .corner, .supplier, .build, .hand, .panel, .incident) {
+	visibility: hidden;
+}
+
+/* The Menu. */
+.columns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1.6rem 4rem;
+	align-items: start;
+}
+
+.sheet .group {
+	display: grid;
+	gap: 0.15rem;
+	justify-items: start;
+}
+
+.sheet .group > button {
+	padding-block: 0.15rem;
+	font-family: var(--hero);
+	font-size: 1.5rem;
+	letter-spacing: 0.03em;
+	opacity: 0.85;
+}
+
+.sheet .group > button:hover {
+	opacity: 1;
+	color: var(--good);
+}
+
+.sheet .group small {
+	max-width: 16rem;
+	font-size: 0.625rem;
+	line-height: 1.5;
+	opacity: 0.75;
+}
+
+.sheet small:empty {
 	display: none;
 }
 
-/* In Survival the Supplier is paid in materials: the list of them shows beside the one picked or pointed at, and what cannot be met is dimmed. */
-[data-bills] .build b {
+.sheet [data-reset] {
+	margin-top: 0.8rem;
+}
+
+.sure {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 1.2rem;
+	margin-top: 0.8rem;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.14em;
+}
+
+.sure button {
+	font-family: var(--hero);
+	font-size: 1.5rem;
+	letter-spacing: 0.03em;
+}
+
+.sure [data-reset-yes] {
+	color: var(--bad);
+}
+
+.sheet .rows {
+	justify-items: stretch;
+	gap: 0.1rem;
+	min-width: min(22rem, calc(100vw - 2 * var(--edge)));
+}
+
+.sheet .line {
+	justify-content: space-between;
+	gap: 0 2rem;
+	min-height: 2.2rem;
+}
+
+.sheet .line > button {
+	font-family: var(--hero);
+	font-size: 1.3rem;
+	letter-spacing: 0.03em;
+}
+
+.sheet .line > button:hover {
+	color: var(--good);
+}
+
+.sheet .line > button[aria-pressed="true"] {
+	color: var(--good);
+}
+
+.sheet .stepper b {
+	font-size: 1.3rem;
+}
+
+/* The corner has no room for its lists on a small screen: they are named here instead. */
+.pause .lists {
 	display: none;
 }
 
-[data-bills] .build button[aria-pressed="true"] b,
-[data-bills] .build button:hover b {
-	display: inline;
+/* Before a game there is nothing to leave, tour or reset from within. */
+body:not([data-screen="play"]) [data-pause-game] {
+	display: none;
 }
 
-[data-bills] .build [data-dear]:not(:hover, [aria-pressed="true"]) {
-	opacity: 0.32;
+/* The controls. */
+.help .view {
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.2em;
+	opacity: 0.7;
 }
 
-/* A life lost: the screen goes dark over a line of words, and clears. */
+.help dl {
+	columns: 2 18rem;
+	column-gap: 2.5rem;
+	max-width: 52rem;
+}
+
+.help dl div {
+	display: grid;
+	grid-template-columns: 6.5rem 1fr;
+	gap: 0 1.2rem;
+	align-items: baseline;
+	padding-block: 0.12rem;
+	break-inside: avoid;
+}
+
+.help dt {
+	font-family: var(--hero);
+	font-size: 1.1rem;
+	letter-spacing: 0.04em;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.help dd,
+.help .notes {
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.14em;
+	line-height: 1.5;
+}
+
+.help .notes {
+	display: grid;
+	gap: 0.25rem;
+	max-width: 44rem;
+	opacity: 0.85;
+}
+
+/* The map: the chart fills the sheet, its edges thinning into the dimmed scene; the words lie over it. */
+.sheet.chart {
+	padding: 0;
+	overflow: hidden;
+	background: oklch(0.12 0.035 250 / 0.9);
+}
+
+.chart canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	touch-action: none;
+	cursor: grab;
+}
+
+.chart header,
+.chart-note,
+.chart-acts {
+	position: absolute;
+	z-index: 1;
+}
+
+.chart header {
+	left: var(--edge);
+	top: 1.1rem;
+}
+
+.chart-note {
+	left: 50%;
+	bottom: 3.6rem;
+	translate: -50% 0;
+	width: max-content;
+	max-width: calc(100vw - 2rem);
+	font-family: var(--hero);
+	font-size: 1.2rem;
+	letter-spacing: 0.04em;
+	text-align: center;
+	pointer-events: none;
+}
+
+.chart-acts {
+	right: var(--edge);
+	bottom: 1rem;
+	display: flex;
+	gap: 1.4rem;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+}
+
+.chart-acts button {
+	padding-block: 0.6rem;
+	text-decoration: underline 1px;
+	text-underline-offset: 0.3em;
+	opacity: 0.9;
+}
+
+.chart-acts button:hover {
+	color: var(--good);
+	opacity: 1;
+}
+
+/* The tech tree: a column for each branch, a step in for each tier, a drawn line from what a thing needs. */
+.sheet.tech {
+	grid-template-columns: minmax(0, 1fr) min(20rem, 34vw);
+	grid-template-rows: auto 1fr;
+	gap: 1rem 2rem;
+	overflow: hidden;
+}
+
+.tech header {
+	grid-column: 1 / -1;
+}
+
+.tree {
+	position: relative;
+	display: flex;
+	gap: 0.5rem 3.2rem;
+	align-items: start;
+	align-self: stretch;
+	min-width: 0;
+	width: 100%;
+	padding: 0.2rem 0.5rem 2rem 0.4rem;
+	overflow: auto;
+	scrollbar-width: none;
+}
+
+.tree svg {
+	position: absolute;
+	left: 0;
+	top: 0;
+	overflow: visible;
+	pointer-events: none;
+}
+
+.tree path {
+	fill: none;
+	stroke: var(--paper);
+	stroke-width: 1.25;
+	stroke-linecap: round;
+	opacity: 0.5;
+}
+
+/* A line across to another branch is drawn only for the thing picked: the rest would run through the names. */
+.tree path[data-far]:not([data-lit]) {
+	display: none;
+}
+
+.tree path[data-lit] {
+	opacity: 1;
+	stroke-width: 1.75;
+}
+
+.branch {
+	display: grid;
+	gap: 0.55rem;
+	justify-items: start;
+	flex: none;
+}
+
+.branch h3 {
+	margin-bottom: 0.1rem;
+}
+
+.tree button {
+	display: grid;
+	justify-items: start;
+	margin-left: calc(min(var(--tier), 8) * 1.5rem);
+	text-align: left;
+	white-space: nowrap;
+}
+
+.tree button b {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1.25rem;
+	letter-spacing: 0.03em;
+	line-height: 1.15;
+}
+
+.tree button small {
+	font-size: 0.625rem;
+	opacity: 0.85;
+}
+
+/* Owned is green; locked is dim; each also says so in words. */
+.tree [data-state="owned"] b {
+	color: var(--good);
+}
+
+.tree [data-state="locked"] {
+	opacity: 0.5;
+}
+
+.tree button:hover {
+	opacity: 1;
+}
+
+.tree button[aria-pressed="true"] b::before {
+	content: "› ";
+}
+
+.tree button:focus-visible {
+	text-decoration: none;
+}
+
+.tree button:focus-visible b {
+	text-decoration: underline 2px;
+	text-underline-offset: 0.25em;
+}
+
+.node {
+	display: grid;
+	align-content: start;
+	justify-items: start;
+	gap: 0.5rem;
+	text-align: left;
+}
+
+.node h3 {
+	margin: 0;
+	font-family: var(--hero);
+	font-size: 1.7rem;
+	letter-spacing: 0.03em;
+	opacity: 1;
+}
+
+.node .note {
+	justify-items: start;
+	font-size: 0.6875rem;
+	text-align: left;
+}
+
+.node [data-learn] {
+	font-family: var(--hero);
+	font-size: 1.8rem;
+	letter-spacing: 0.03em;
+	color: var(--good);
+}
+
+.node [data-learn][data-dear] {
+	color: var(--paper);
+	cursor: default;
+}
+
+/* The journal: the titles of what has been found, and the one picked written out to read. */
+.sheet.journal {
+	grid-template-columns: minmax(12rem, 20rem) minmax(0, 34rem);
+	grid-template-rows: auto 1fr;
+	gap: 1rem 3rem;
+}
+
+.journal header {
+	grid-column: 1 / -1;
+}
+
+.journal header i {
+	font-size: 0.6875rem;
+	font-style: normal;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	opacity: 0.75;
+}
+
+.found {
+	display: grid;
+	gap: 0.45rem;
+	justify-items: start;
+	align-content: start;
+}
+
+.found h3:not(:first-child) {
+	margin-top: 1rem;
+}
+
+.found button {
+	display: grid;
+	justify-items: start;
+	text-align: left;
+	opacity: 0.75;
+}
+
+.found button:hover,
+.found button[aria-pressed="true"] {
+	opacity: 1;
+}
+
+.found button b {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1.2rem;
+	letter-spacing: 0.03em;
+}
+
+.found button[aria-pressed="true"] b::before {
+	content: "› ";
+}
+
+.page {
+	display: grid;
+	gap: 0.5rem;
+	align-content: start;
+	justify-items: start;
+}
+
+.page h3 {
+	margin: 0;
+	font-family: var(--hero);
+	font-size: 1.7rem;
+	letter-spacing: 0.03em;
+	opacity: 1;
+}
+
+/* Found words are someone's writing: they are set to be read, not shouted. */
+.page p {
+	font-size: 1.05rem;
+	line-height: 1.5;
+	text-transform: none;
+	white-space: pre-line;
+}
+
+/* A resident's card: a line or two of who they are, and under the scribble what they said. */
+.bio {
+	display: grid;
+	font-size: 0.75rem;
+	line-height: 1.35;
+	opacity: 0.85;
+}
+
+.said q {
+	font-size: 0.875rem;
+	line-height: 1.35;
+	quotes: none;
+}
+
+.bio:empty,
+.said q:empty {
+	display: none;
+}
+
+/* ───────────── A life lost, a night slept: the screen goes dark over a line of words, and clears. ───────────── */
 .fade {
 	position: fixed;
 	inset: 0;
-	z-index: 7;
+	z-index: 10;
 	display: grid;
 	place-content: center;
+	justify-items: center;
+	gap: 0.6rem;
 	background: oklch(0.1 0.03 250);
 	font-family: var(--hero);
 	font-size: clamp(1.5rem, 5vw, 3rem);
@@ -1588,18 +2459,81 @@ body:not([data-play="colonist"]) [data-bag-open] {
 	visibility: visible;
 }
 
-/* How Survival ends: a few plain lines, then the closing line across the whole screen, and what can come next. */
+.fade-when {
+	font-family: var(--sans);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.2em;
+	opacity: 0.75;
+}
+
+.fade-when :is(b, i) {
+	font: inherit;
+}
+
+/* How it ended. */
+.over {
+	position: fixed;
+	inset: 0;
+	z-index: 11;
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	gap: 0.6rem;
+	padding: 1.5rem;
+	background: radial-gradient(closest-side, oklch(0.13 0.035 250 / 0.82), oklch(0.13 0.035 250 / 0.5) 60%, transparent);
+	font-family: var(--hero);
+	text-transform: uppercase;
+	text-align: center;
+	text-shadow: var(--glow);
+	animation: rise 1.2s both;
+}
+
+.over h2 {
+	font-size: min(16vw, 8rem);
+	line-height: 1;
+}
+
+.over p {
+	font-size: 1.5rem;
+	opacity: 0.8;
+}
+
+.over button {
+	margin-top: 1rem;
+	font-size: 2rem;
+}
+
+.over button:hover {
+	color: var(--good);
+}
+
+.over .ending {
+	display: grid;
+	gap: 0.45em;
+	justify-items: center;
+	max-width: min(36rem, calc(100vw - 2rem));
+	font-family: var(--sans);
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	line-height: 1.35;
+	opacity: 0.9;
+}
+
+.over .ending:empty {
+	display: none;
+}
+
 .over.closing {
 	background: oklch(0.11 0.035 250 / 0.94);
 	gap: 1.1rem;
-	padding: 1.5rem;
 }
 
 .over.closing h2 {
 	max-width: 22ch;
 	font-size: clamp(1.9rem, 5.2vw, 4.25rem);
 	line-height: 1.08;
-	text-align: center;
 	text-wrap: balance;
 }
 
@@ -1617,50 +2551,450 @@ body:not([data-play="colonist"]) [data-bag-open] {
 	color: var(--good);
 }
 
-/* The survivor's name, on the start screen: a line to write on. */
-.naming {
-	display: flex;
-	justify-content: center;
-	align-items: baseline;
-	gap: 0.8em;
-	margin-top: 0.9rem;
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
-	text-transform: uppercase;
-}
+/* ───────────── A list open on a wide window: the readouts and the middle keep clear of it. ───────────── */
+@media (min-width: 64rem) {
+	body[data-panel] .status {
+		right: calc(max(var(--panel-w), var(--corner-w) + var(--edge)) + 1rem);
+	}
 
-.naming[hidden] {
-	display: none;
-}
+	body[data-panel] :is(.lead, .vitals)::before {
+		display: none;
+	}
 
-.naming input {
-	width: 12rem;
-	padding: 0.2rem 0;
-	border: 0;
-	border-bottom: 1px solid currentColor;
-	border-radius: 0;
-	background: none;
-	color: inherit;
-	font: inherit;
-	font-family: var(--hero);
-	font-size: 1.25rem;
-	font-weight: 400;
-	letter-spacing: 0.03em;
-	text-transform: uppercase;
-	text-shadow: inherit;
-	outline: none;
-}
-
-/* On a narrow screen the prompts take the bottom: the colonist's readouts go up under the town's. */
-@media (max-width: 47.99rem) {
-	.self {
-		bottom: auto;
-		top: calc(var(--hud-end, 6.2rem) + 3rem);
+	body[data-panel] .news {
+		right: var(--panel-w);
 	}
 }
 
-/* With the Supplier's list open, the prompts move up out of its way. */
-[data-shop] .prompt {
-	bottom: 10.5rem;
+/* ───────────── A small window, or a short one (a phone on its side). ───────────── */
+@media (max-width: 63.99rem), (max-height: 30rem) {
+	/* The corner keeps three words; the rest are in the Menu. */
+	.corner button:not([data-below], [data-play-switch], [data-menu-open]) {
+		display: none;
+	}
+
+	.pause .lists {
+		display: grid;
+	}
+
+	/* With a list open the readouts fold to their first line, and the list takes the screen under it. */
+	body[data-panel] :is(.quiet, .goals, .meters, .self-lines) {
+		display: none;
+	}
+
+	.panel {
+		width: 100%;
+		padding-top: calc(var(--hud-end) + 0.6rem);
+		background: linear-gradient(to left, oklch(0.14 0.035 250 / 0.72), oklch(0.14 0.035 250 / 0.6) 70%, oklch(0.14 0.035 250 / 0.35));
+	}
+
+	body[data-play="colonist"][data-panel="town"] .town {
+		top: calc(var(--hud-end) + 5.8rem);
+	}
+
+	/* The met goals fold into a count. */
+	.goals [data-done] {
+		display: none;
+	}
+
+	.goals em {
+		display: inline;
+	}
+
+	/* On foot, only the next thing wanted: the rest is long work, and is in Town. */
+	body[data-play="colonist"] .goals span:not([data-done]) ~ span:not([data-done]) {
+		display: none;
+	}
+
+	/* Whoever talks does it from the top, under the readouts, smaller. */
+	.talk:not(.incident),
+	body[data-play="colonist"] .talk:not(.incident) {
+		left: var(--edge);
+		right: auto;
+		bottom: auto;
+		top: calc(var(--hud-end) + 2.6rem);
+		padding: 0.5rem 0.8rem 0.5rem 0.5rem;
+		gap: 0.6rem;
+	}
+
+	.talk:not(.incident) .who {
+		width: 3.2rem;
+		height: 3.2rem;
+	}
+
+	.talk:not(.incident) .said {
+		width: 10.5rem;
+	}
+
+	body[data-card] .talk:not(.incident),
+	body[data-shop] .talk:not(.incident) {
+		opacity: 0;
+	}
+
+	.incident {
+		width: calc(100vw - 1.5rem);
+		padding: 0.7rem;
+		gap: 0.7rem;
+	}
+
+	.incident .who {
+		width: 3.4rem;
+		height: 3.4rem;
+	}
+
+	.incident .said {
+		width: auto;
+		flex: 1;
+	}
+
+	/* The Supplier's list stands on his word instead of beside it. */
+	.build {
+		left: var(--edge);
+		bottom: calc(var(--word-h) + 1.1rem);
+	}
+
+	.hand {
+		columns: 1;
+	}
+
+	.hand span:nth-of-type(n + 5) {
+		display: none;
+	}
+
+	.helm {
+		max-width: calc(100vw - 2rem);
+		bottom: auto;
+		top: calc(var(--hud-end) + 2.4rem);
+	}
+
+	body[data-shop] .helm {
+		bottom: auto;
+	}
+
+	body[data-helm-on] :is(.tour, .incident) {
+		top: calc(var(--hud-end) + 5rem);
+	}
+
+	.sheet.journal {
+		grid-template-columns: 1fr;
+		grid-template-rows: auto auto auto;
+	}
+
+	.sheet.tech {
+		grid-template-columns: 1fr;
+		grid-template-rows: auto minmax(0, 1fr) auto;
+	}
+
+	.node {
+		max-height: 32svh;
+		overflow-y: auto;
+	}
+
+	.help dl {
+		columns: 1;
+	}
+}
+
+@media (max-width: 30rem) {
+	:root {
+		--edge: 1rem;
+	}
+
+	:is(.lead, .vitals) > span {
+		margin-right: 1.1rem;
+	}
+
+	:is(.hud, .self) b {
+		font-size: 1.4rem;
+	}
+
+	.quiet b,
+	.self .when b {
+		font-size: 1rem;
+	}
+
+	.sites {
+		grid-template-columns: auto repeat(4, minmax(2.6rem, 3.4rem));
+		gap: 0 0.7rem;
+	}
+
+	.pick {
+		grid-template-columns: 1fr;
+		gap: 0;
+		text-align: center;
+	}
+
+	.pick .row {
+		justify-content: center;
+	}
+
+	/* A branch to a line, one under another. */
+	.tree {
+		flex-direction: column;
+		gap: 1.2rem;
+	}
+
+	.chart-note {
+		bottom: 5.6rem;
+		font-size: 1.05rem;
+	}
+
+	.tree button {
+		margin-left: calc(min(var(--tier), 8) * 0.85rem);
+	}
+}
+
+/* A phone on its side: little height, so the tall things lie down. */
+@media (max-height: 30rem) {
+	.title {
+		top: 5svh;
+		font-size: min(11vw, 13svh);
+	}
+
+	.choices {
+		bottom: 3svh;
+		gap: 0.45rem;
+	}
+
+	.world .about {
+		min-height: 3.2rem;
+	}
+
+	.about > p,
+	p.about {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0 1.4em;
+	}
+
+	.about b {
+		flex-basis: 100%;
+	}
+
+	.survey {
+		grid-template-columns: auto minmax(0, 1fr);
+		column-gap: 2rem;
+		align-items: end;
+		bottom: 0.7rem;
+	}
+
+	.sites {
+		grid-column: 1;
+		grid-row: 1 / 3;
+	}
+
+	p.site-about {
+		grid-column: 2;
+		grid-row: 1;
+		justify-content: flex-start;
+		align-self: end;
+	}
+
+	.survey-acts {
+		grid-column: 2;
+		grid-row: 2;
+	}
+
+	.sites button {
+		padding-block: 0.05rem;
+	}
+
+	.site-about {
+		display: grid;
+		justify-content: start;
+	}
+
+	.banner {
+		top: 34svh;
+		font-size: min(12vw, 30svh);
+	}
+}
+
+/* ───────────── A finger: every word is big enough to press, and the walking keys are a stick. ───────────── */
+@media (any-pointer: coarse) {
+	button {
+		min-height: 2.75rem;
+		min-width: 2.75rem;
+	}
+
+	.row button,
+	.tabs button,
+	.build button[data-id],
+	.corner button,
+	.acts button,
+	.set button,
+	.sheet .group > button,
+	.sites button {
+		padding-block: 0.5rem;
+	}
+
+	.corner {
+		gap: 0.6rem;
+	}
+
+	.acts {
+		gap: 0 1.2rem;
+	}
+
+	.stepper button {
+		min-width: 2.75rem;
+	}
+
+	.hud span[data-explain] {
+		padding-block: 0.2rem;
+	}
+
+	[data-screen="play"][data-play="colonist"] .stick {
+		display: grid;
+	}
+
+	/* The prompts stand on the stick; what the keys walk with is the stick's to say. */
+	.prompt {
+		bottom: calc(var(--floor) + 8.2rem);
+	}
+
+	.prompt [data-kind="move"] {
+		display: none;
+	}
+
+	.prompt > * {
+		grid-template-columns: auto;
+	}
+
+	.prompt i {
+		display: none;
+	}
+
+	.prompt button {
+		min-height: 2.75rem;
+		font-size: 1.2rem;
+	}
+
+	body[data-shop] :is(.prompt, .stick) {
+		display: none;
+	}
+
+	body[data-shop][data-play="colonist"] .hand {
+		bottom: calc(var(--shop-top) + 0.7rem);
+	}
+}
+
+@media (any-pointer: coarse) and (max-height: 30rem) {
+	.prompt {
+		left: calc(var(--edge) + 9rem);
+		bottom: var(--floor);
+		flex-flow: column wrap;
+		align-content: flex-start;
+		max-height: calc(100svh - var(--hud-end) - var(--floor) - 3rem);
+		column-gap: 1.6rem;
+	}
+}
+
+/* ───────────── Movement. Quick, and nothing bounces. ───────────── */
+@keyframes rise {
+	from {
+		opacity: 0;
+		translate: 0 0.4rem;
+	}
+}
+
+@keyframes slide {
+	from {
+		opacity: 0;
+		translate: 0.6rem 0;
+	}
+}
+
+@keyframes bob {
+	50% {
+		translate: 0 -0.1em;
+	}
+}
+
+@keyframes bump {
+	30% {
+		color: var(--good);
+		translate: 0 -2px;
+	}
+}
+
+@keyframes float {
+	0% {
+		opacity: 0;
+	}
+	15%,
+	65% {
+		opacity: 1;
+	}
+	100% {
+		opacity: 0;
+		translate: -50% calc(-100% - 2.8rem);
+	}
+}
+
+@keyframes show {
+	0% {
+		opacity: 0;
+		translate: 0 0.3rem;
+	}
+	8%,
+	78% {
+		opacity: 0.97;
+		translate: 0 0;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+
+/* There for its time and then gone, with nothing in between. */
+@keyframes hold {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+@keyframes nod {
+	50% {
+		translate: 0 -0.25rem;
+		rotate: -4deg;
+	}
+}
+
+@keyframes write {
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+
+/* Keeping still: the player's setting, or the system's. Things appear and go; nothing travels. */
+body[data-calm] :is(.title, .go .start, .tour, .panel, .sheet, .incident, .over, .meters > span, .hud .bump b, .talk[data-on] .who) {
+	animation: none;
+}
+
+body[data-calm] :is(.news[data-on], .banner[data-on]) {
+	animation: hold 4.5s steps(1, end) both;
+}
+
+body[data-calm] .floats span {
+	animation: hold 1.4s steps(1, end) both;
+}
+
+body[data-calm] .talk[data-on] .said path {
+	animation: none;
+	stroke-dashoffset: 0;
+}
+
+body[data-calm] *,
+body[data-calm] *::before,
+body[data-calm] *::after {
+	transition-duration: 0.01s !important;
+}
+
+body[data-calm] button:active {
+	translate: none;
 }

@@ -451,10 +451,52 @@ export const createAudio = () => {
 				note(d, t + 0.22, 62, { gain: 0.16, decay: 0.2 });
 			}),
 		/** Something taken up and put in the bag. */
-		pickup: () =>
+		pickup: (kind = "") =>
 			play((d, t) => {
-				kalimba(d, t, hz(7), 0.06);
-				kalimba(d, t + 0.07, hz(12), 0.06);
+				// Each kind has its own two notes; the heavy things a knock under them, the wet ones a slap.
+				const at = Math.max(0, ["wood", "scrap", "stone", "shell", "kelp", "ore", "pearl", "fish", "fruit"].indexOf(kind));
+				const [low, high] = [[7, 12], [5, 9], [3, 7], [9, 14], [6, 11], [2, 5], [12, 16], [8, 10], [10, 13]][at] ?? [7, 12];
+				kalimba(d, t, hz(low ?? 7), 0.06);
+				kalimba(d, t + 0.07, hz(high ?? 12), 0.06);
+				if (kind === "ore" || kind === "stone" || kind === "scrap") note(d, t, 140, { type: "triangle", gain: 0.12, decay: 0.08, slide: 90 });
+				if (kind === "fish" || kind === "kelp") puff(d, t, 1500, { gain: 0.06, decay: 0.12 });
+			}),
+		/** A stroke of work under the hand: a cut, a pry, a wrench. */
+		work: () =>
+			play((d, t) => {
+				puff(d, t, 2100, { gain: 0.05, decay: 0.06, q: 3 });
+				note(d, t + 0.02, 240, { type: "triangle", gain: 0.05, decay: 0.05, slide: 170 });
+			}),
+		/** A platform seats against its neighbours: a heavy knock, then the couplings going home. */
+		seat: () =>
+			play((d, t) => {
+				note(d, t, 120, { type: "triangle", gain: 0.28, decay: 0.22, slide: 70 });
+				puff(d, t, 600, { gain: 0.12, decay: 0.25, type: "lowpass" });
+				for (let n = 0; n < 3; n++) note(d, t + 0.28 + n * 0.11, 900 - n * 120, { type: "square", gain: 0.035, decay: 0.03 });
+			}),
+		/** The moment to strike: one bright rising tick. */
+		cue: () =>
+			play((d, t) => {
+				note(d, t, 660, { gain: 0.11, decay: 0.09, slide: 1320 });
+			}),
+		/** A blow landed on a shark: a thud and a rush of water; a clean one rings. */
+		strike: (clean = false) =>
+			play((d, t) => {
+				note(d, t, 150, { type: "triangle", gain: 0.24, decay: 0.12, slide: 80 });
+				puff(d, t, 900, { gain: 0.16, decay: 0.3, type: "lowpass" });
+				if (clean) kalimba(d, t + 0.03, hz(14), 0.08);
+			}),
+		/** A flame catching. */
+		flare: () =>
+			play((d, t) => {
+				puff(d, t, 500, { gain: 0.1, decay: 0.5, type: "lowpass" });
+				puff(d, t + 0.1, 3000, { gain: 0.03, decay: 0.3, type: "highpass" });
+			}),
+		/** A conch blown. */
+		conch: () =>
+			play((d, t) => {
+				note(d, t, 233, { type: "triangle", gain: 0.12, attack: 0.15, decay: 1.2, slide: 247 });
+				note(d, t, 349, { gain: 0.05, attack: 0.2, decay: 1.1 });
 			}),
 		/** A shark has noticed: a low string, twice, rising. */
 		fin: (close = false) =>

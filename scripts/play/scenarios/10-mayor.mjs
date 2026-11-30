@@ -1,0 +1,240 @@
+/**
+ * A Mayor's town, from the start screen: founding it, the yard and the tugs, every kind of build, what a shift
+ * makes of it, levels, taxes and laws.
+ */
+import { atLeast, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
+import { sleep } from "../lib/game.mjs";
+
+/** A Creative world: everything is free and nobody leaves, so a scenario can lay out exactly the town it wants. */
+const creative = async (ctx, world = {}) => {
+	const game = await ctx.open();
+	await game.begin({ play: "Mayor", mode: "Creative", ...world });
+	return game;
+};
+
+/** The builds every climate sells, and the ones each sells alone. */
+const EVERYWHERE = ["grass", "house", "fish", "farm", "mine", "solar", "factory", "port", "comms", "drones", "school", "clinic", "hall"];
+const ONLY = { Tropics: ["aquarium"], "High Seas": ["wind", "lighthouse"], Arctic: ["station"] };
+
+export default [
+	{
+		name: "found",
+		about: "New → Mayor → world, government, difficulty → survey → Establish: a quay, a bare deck, a tug, credits, the first card",
+		async run(ctx) {
+			const game = await ctx.open();
+			equal(await game.visible("[data-continue]"), false, "Continue is offered with nothing saved");
+			await game.begin({ play: "Mayor", mode: "Medium", map: "High Seas", place: "Open Ocean", government: "Libertarian" });
+			const start = await game.g(`({ play: d.play, credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use), tugs: d.tugs.length, rank: d.rank, town: g.town(), drift: d.drift.state, berths: d.berths.length, bases: d.bases.length })`);
+			equal(start.play, "mayor", "how the game is played");
+			equal(start.credits, 320, "credits a Medium town begins with");
+			equal(start.residents, 0, "residents at the founding");
+			equal(start.uses.sort(), ["bare", "port"], "what the first two decks are");
+			equal(start.tugs, 1, "tugs at the founding");
+			equal(start.rank, "Base", "rank at the founding");
+			equal(start.town.climate, "high-seas", "the climate chosen");
+			equal(start.town.government, "libertarian", "the government chosen");
+			equal(start.drift, "Anchored", "a new town is anchored");
+			atLeast(start.berths, 1, "open berths round a new town");
+			equal(start.bases, 1, "bases");
+			// The first card is Otto's, about why there are suddenly floating towns; the founding card follows it.
+			await game.waitFor(`d.story.telling === "inspired"`, { what: "the opening card" });
+			await game.waitVisible("[data-incident]");
+			includes(await game.text("[data-incident]"), "Otto Quay", "who speaks first");
+			await game.click("[data-incident] button");
+			await game.waitFor(`d.story.seen.includes("inspired") && !d.story.telling`, { what: "the card to be put away" });
+			// The readouts say what the game says.
+			const hud = await game.waitText("[data-hud]", /CREDITS \| 320/i);
+			matches(hud, /PLATFORMS \| 2/i, "the platforms readout");
+			matches(hud, /ANCHORED/i, "the drift readout");
+			matches(hud, /TO COLONY/i, "the goal line");
+		},
+	},
+	{
+		name: "order",
+		about: "Supplier → Flotation → tap a berth: credits are taken, the yard builds it, a tug tows it in, and it moors bare",
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Mayor", mode: "Medium" });
+			await game.answer();
+			const before = await game.g(`({ credits: d.credits, decks: d.areas.length, berths: d.berths.length })`);
+			await game.click("[data-supplier]");
+			await game.click('[data-build] [data-id="flotation"]');
+			const berth = await game.g(`g.testPoint(d.berths[0].x + d.drift.x, d.berths[0].z + d.drift.z)`);
+			await game.page.click(berth.x, berth.y);
+			await game.waitFor(`d.orders.length === 1`, { what: "the order to be taken" });
+			const ordered = await game.g(`({ credits: d.credits, fleet: d.fleet })`);
+			equal(before.credits - ordered.credits, 30, "what a Flotation costs at Medium");
+			equal(ordered.fleet.orders[0].kind, "Flotation", "what the yard is building");
+			equal(ordered.fleet.orders[0].phase, "building", "the order's first phase");
+			// It can be seen in the Fleet list.
+			await game.click("[data-fleet-open]");
+			await game.waitVisible("[data-fleet]");
+			includes(await game.text("[data-fleet]"), "Flotation", "the Fleet list");
+			await game.click("[data-fleet-open]");
+			await game.waitFor(`d.orders.length === 0 && d.areas.length === ${before.decks + 1}`, { timeout: 60000, what: "the platform to be towed in and moored" });
+			const after = await game.g(`({ uses: d.areas.map((a) => a.use), tugs: d.tugs.map((t) => t.job), platforms: d.anchoring.need })`);
+			equal(after.uses.filter((use) => use === "bare").length, 2, "bare decks once it is moored");
+			equal(after.platforms, 3, "platforms the anchors must hold");
+			// A street and a dock are built by the same yard, and are what they are when they arrive.
+			const taken = await game.call(`[g.testOrder("street"), g.testOrder("dock")]`);
+			truthy(taken.every((i) => i >= 0), `a street and a dock are taken (${taken})`);
+			await game.waitFor(`d.orders.length === 0`, { timeout: 60000, what: "the street and the dock to be moored" });
+			const uses = await game.g(`d.areas.map((a) => a.use)`);
+			truthy(uses.includes("street") && uses.includes("dock"), `a street and a dock among ${uses}`);
+			// An order can be cancelled for all of its money back while the yard is still building.
+			const purse = await game.g(`d.credits`);
+			// The Flotation tool is still in hand.
+			const next = await game.g(`g.testPoint(d.berths[0].x + d.drift.x, d.berths[0].z + d.drift.z)`);
+			await game.page.click(next.x, next.y);
+			await game.waitFor(`d.orders.length === 1`, { what: "a second order to be taken" });
+			const open = await game.g(`d.fleet.orders[0]`);
+			equal(open.refund, purse - (await game.g(`d.credits`)), "the refund quoted against what was paid");
+			equal(await game.call(`g.cancelOrder(${open.i})`), open.refund, "the refund for an order cancelled in the yard");
+			equal(await game.g(`[d.credits, d.orders.length]`), [purse, 0], "credits and orders after cancelling");
+		},
+	},
+	...Object.entries(ONLY).map(([map, only]) => ({
+		name: `build-${map.toLowerCase().replace(" ", "-")}`,
+		about: `Every build the ${map} sells goes up on a deck through the Supplier's list, at all three levels, and none of another climate's is offered`,
+		timeout: 150000,
+		async run(ctx) {
+			const game = await creative(ctx, { map });
+			await game.answer();
+			const sold = [...EVERYWHERE, ...only];
+			const bare = await game.order(sold.length - 1, "flotation", { timeout: 120000 });
+			equal(bare.length, sold.length, "bare decks to build on");
+			await game.click("[data-supplier]");
+			// What the list offers here: its own builds, and nobody else's.
+			const listed = await game.dom(`[...document.querySelectorAll("[data-build] button")].filter((b) => !b.hidden && getComputedStyle(b).display !== "none").map((b) => b.dataset.id)`);
+			for (const id of sold) truthy(listed.includes(id), `${id} is in the ${map} Supplier's list (${listed})`);
+			for (const other of Object.values(ONLY).flat().filter((id) => !only.includes(id))) falsy(listed.includes(other), `${other} is offered in the ${map}`);
+			for (const [n, id] of sold.entries()) {
+				await game.click(`[data-build] [data-id="${id}"]`, { dom: true });
+				const at = await game.deckAt(bare[n]);
+				await game.page.click(at.x, at.y);
+				await game.waitFor(`d.areas.find((a) => a.i === ${bare[n]}).use === "${id}"`, { what: `${id} to stand on deck ${bare[n]}` });
+			}
+			// Each stands, has a line to say for itself, and can be raised twice.
+			await game.click('[data-build] [data-id="upgrade"]', { dom: true });
+			for (const [n, id] of sold.entries()) {
+				for (const level of [2, 3]) {
+					const at = await game.deckAt(bare[n]);
+					await game.page.click(at.x, at.y);
+					await game.waitFor(`d.areas.find((a) => a.i === ${bare[n]}).level === ${level}`, { what: `${id} to reach level ${level}` });
+				}
+				const told = await game.call(`g.describe("${id}")`);
+				truthy(told.title && told.lines.length > 0, `${id} describes itself`);
+			}
+			// A fourth tap does nothing: three is the top.
+			const at = await game.deckAt(bare[0]);
+			await game.page.click(at.x, at.y);
+			await sleep(200);
+			equal(await game.g(`d.areas.find((a) => a.i === ${bare[0]}).level`), 3, "the most a build can be raised to");
+			// Clearing a deck leaves it bare.
+			await game.click('[data-build] [data-id="clear"]', { dom: true });
+			await game.page.click(at.x, at.y);
+			await game.waitFor(`d.areas.find((a) => a.i === ${bare[0]}).use === "bare"`, { what: "a cleared deck to be bare" });
+			// The town still runs a shift with everything on it.
+			await game.shifts(2);
+			const flow = await game.g(`d.flow`);
+			more(flow.powerMade, 0, "power made by a town with every build");
+			more(flow.jobs, 20, "jobs in a town with every build");
+		},
+	})),
+	{
+		name: "flows",
+		about: "Power and food: what solar, a port, a farm and a pen make, what houses use and eat, shortages, and a shift's pay",
+		async run(ctx) {
+			const game = await creative(ctx, { map: "High Seas" });
+			await game.answer();
+			const bare = await game.order(5);
+			const [port, first] = [await game.g(`d.areas.find((a) => a.use === "port").i`), bare[0]];
+			// One house on the quay's own power: the port makes 6, the house uses 1.
+			await game.call(`g.testBuildAt(${first}, "house")`);
+			let flow = await game.g(`d.flow`);
+			equal([flow.powerMade, flow.powerUsed, flow.powered], [6, 1, 1], "power with a port and a house");
+			equal(flow.foodBy.ports, 2, "food a port lands");
+			const residents = await game.g(`d.residents`);
+			atLeast(residents, 5, "who moves into a house");
+			close(flow.foodEaten, residents * 0.2, 1e-6, "what they eat");
+			// More houses than the port can power: power is short, and it shows.
+			for (const i of bare.slice(1, 4)) await game.call(`g.testBuildAt(${i}, "house")`);
+			await game.call(`g.testBuildAt(${bare[4]}, "mine")`);
+			flow = await game.g(`d.flow`);
+			equal(flow.powerUsed, 8, "power four houses and a mine want");
+			close(flow.powered, 6 / 8, 1e-6, "the share of it there is");
+			await game.waitText("[data-hud]", /POWER \| 6 \/ 8/i);
+			less((await game.g(`d.pressures`))["No power"], 0, "mood lost to the shortage");
+			// Solar fixes it; food is short until there is a farm.
+			await game.call(`g.testBuildAt(${bare[4]}, "solar")`);
+			flow = await game.g(`d.flow`);
+			equal([flow.powered, flow.powerBy.solar > 0], [1, true], "power once there is solar");
+			const hungry = await game.g(`({ made: d.flow.foodMade, eaten: d.flow.foodEaten, fed: d.flow.fed })`);
+			less(hungry.fed, 1, "a town of four houses on a port's 2 food is short");
+			const more1 = await game.order(2);
+			await game.call(`[g.testBuildAt(${more1[0]}, "farm"), g.testBuildAt(${more1[1]}, "fish")]`);
+			flow = await game.g(`d.flow`);
+			more(flow.foodBy.farms, 0, "food from the farm");
+			more(flow.foodBy.fish, 0, "food from the pen");
+			equal(flow.fed, 1, "fed once there is a farm and a pen");
+			equal(Math.abs((await game.g(`d.pressures`)).Hungry), 0, "no mood lost to hunger");
+			// The explanations add up to what the readouts show.
+			const told = await game.call(`g.explain("power")`);
+			includes(told.lines.join(" "), "solar", "where the power comes from");
+			truthy((await game.call(`g.explain("food")`)).lines.some((line) => /farms/.test(line)), "where the food comes from");
+			// A pen's catch piles up to be collected.
+			await game.shifts(3);
+			const pen = await game.g(`d.stock.find((s) => s.use === "fish")`);
+			more(pen.have, 0, "a pen's catch after three shifts");
+			await game.call(`g.testCollect(${pen.i})`);
+			equal((await game.g(`d.stock.find((s) => s.use === "fish")`)).have, 0, "the catch once collected");
+			truthy(port !== first, "the quay is not the bare deck");
+		},
+	},
+	{
+		name: "pay",
+		about: "A shift pays the town its tax on rent and dues; a higher tax pays more and costs mood; laws cost upkeep",
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Mayor", mode: "Easy", map: "High Seas", government: "Representative Democracy" });
+			await game.answer();
+			await game.call(`g.testCredits(2000)`);
+			const bare = await game.order(3);
+			await game.call(`[g.testBuildAt(${bare[0]}, "house"), g.testBuildAt(${bare[1]}, "house"), g.testBuildAt(${bare[2]}, "farm")]`);
+			// What a shift is said to bring in is what it brings in.
+			const said = await game.g(`d.taxes.income - d.taxes.upkeep`);
+			more(said, 0, "income a shift at the opening tax");
+			// Each payer is paid in whole credits and carries its fraction over, so ten shifts are within a credit a payer of ten quotes.
+			const purse = await game.g(`d.credits`);
+			await game.shifts(10);
+			close((await game.g(`d.credits`)) - purse, said * 10, 4, "what ten shifts paid against ten times the quote");
+			// The Town Hall shows the three rates; raising the general one quotes more income and less mood.
+			await game.click("[data-hall-open]");
+			await game.waitVisible("[data-hall]");
+			const hall = await game.text("[data-hall]");
+			for (const word of ["TAX", "GOVERNMENT"]) includes(hall, word, "the Town Hall panel");
+			const before = await game.g(`({ rate: d.taxes.rows[0].rate, up: d.taxes.rows[0].up, income: d.taxes.income, taxes: d.pressures.Taxes })`);
+			more(before.up.income, before.income, "income quoted for a step up");
+			less(before.up.mood, 0, "mood quoted for a step up");
+			await game.call(`g.setTax("tax", ${before.up.rate})`);
+			const after = await game.g(`({ rate: g.town().tax, income: d.taxes.income, taxes: d.pressures.Taxes })`);
+			equal(after.rate, before.up.rate, "the rate after the step");
+			close(after.income, before.up.income, 0.01, "income after the step against the quote");
+			less(after.taxes, before.taxes, "mood the tax takes");
+			// The rate cannot go past its limits.
+			await game.call(`g.setTax("tax", 500)`);
+			equal(await game.g(`g.town().tax`), 60, "the highest tax");
+			await game.call(`g.setTax("tax", -5)`);
+			equal(await game.g(`g.town().tax`), 0, "the lowest tax");
+			// Changing it again and again is its own trouble.
+			more((await game.g(`d.unrest.churn`)) + ((await game.g(`d.unrest.flurry`)) ? 1 : 0), 0, "unrest after a flurry of tax changes");
+			// A law costs its upkeep each shift, and can be repealed.
+			await game.call(`g.setTax("tax", 20)`);
+			const calm = await game.g(`d.taxes.upkeep`);
+			await game.call(`g.toggleLaw("school")`);
+			equal(await game.g(`[g.town().laws, d.taxes.upkeep - ${calm}]`), [["school"], 3], "Free School and its upkeep");
+			await game.call(`g.toggleLaw("school")`);
+			equal(await game.g(`g.town().laws`), [], "laws after repeal");
+		},
+	},
+];

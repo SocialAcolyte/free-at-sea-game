@@ -67,9 +67,11 @@ interface Options {
 	shoals: readonly { x: number; y: number; z: number }[];
 	/** What was taken and is not back yet: each find and the clock time it returns. */
 	taken?: [number, number][];
+	/** Where the barge lies on the seabed: plate and timber are strewn round it. */
+	wreck?: { x: number; z: number };
 }
 
-export const createHarvest = (scene: TessellateScene, { climate, ground, solid, shoals, taken }: Options) => {
+export const createHarvest = (scene: TessellateScene, { climate, ground, solid, shoals, taken, wreck }: Options) => {
 	const holds = CLIMATE[climate] ?? (CLIMATE["high-seas"] as (typeof CLIMATE)[string]);
 	const finds: Find[] = [];
 	const add = (item: ItemId, lies: Lies, x: number, y: number, z: number, gives: number, back = BACK) => {
@@ -115,6 +117,14 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		}
 	}
 	shoals.forEach((shoal) => add("fish", "shoal", shoal.x, shoal.y, shoal.z, 1, SHOAL_BACK));
+	// Round the wreck: what spilled when it went down. Added last, so every older find keeps its number.
+	if (wreck) {
+		for (let k = 0; k < 14; k++) {
+			const [a, r] = [k * 2.4 + hashed(k, 71) * 0.8, 1.6 + hashed(k, 72) * 4.2];
+			const [x, z] = [wreck.x + r * Math.cos(a), wreck.z + r * Math.sin(a)];
+			if (ground(x, z) === null) add(k % 3 === 2 ? "wood" : "scrap", "bed", x, floorAt(x, z), z, k % 4 === 0 ? 2 : 1, BACK * 2);
+		}
+	}
 
 	const still = scene.shader(STILL_MANY, FRAGMENT);
 	const afloat = scene.shader(vertexMany(1, 0.6), FRAGMENT);
@@ -166,6 +176,36 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 				nearest = d / within;
 			}
 			return best;
+		},
+		/**
+		 * What the hand would take: of the things within `reach` of the eye, the one most nearly looked at. Anything within
+		 * arm's length counts wherever the eyes are; further off it must be ahead. `fx`, `fy`, `fz` is the way the eyes look.
+		 */
+		aimed(x: number, y: number, z: number, fx: number, fy: number, fz: number, reach: number, shoalReach: number): Find | null {
+			let best: Find | null = null;
+			let least = Infinity;
+			for (const find of finds) {
+				if (!ready(find)) continue;
+				const [dx, dy, dz] = [find.x - x, find.y - y, find.z - z];
+				const within = find.lies === "shoal" ? shoalReach : reach;
+				if (Math.abs(dx) > within || Math.abs(dz) > within) continue;
+				const d = Math.hypot(dx, dy, dz);
+				if (d > within) continue;
+				const facing = d > 1e-3 ? (dx * fx + dy * fy + dz * fz) / d : 1;
+				if (d > within * 0.4 && facing < 0.3) continue;
+				const score = d / within - 0.7 * Math.max(0, facing);
+				if (score < least) [best, least] = [find, score];
+			}
+			return best;
+		},
+		/** A find by its number, and whether it is there to take. */
+		get: (id: number): Find | null => finds[id] ?? null,
+		ready: (id: number) => finds[id] !== undefined && !out.has(id),
+		/** Everything of a kind that is there now within `reach` of a point, nearest first: for the chart and the crane. */
+		around(x: number, z: number, reach: number, lies: readonly Lies[]) {
+			return finds
+				.filter((find) => ready(find) && lies.includes(find.lies) && Math.hypot(find.x - x, find.z - z) < reach)
+				.sort((p, q) => Math.hypot(p.x - x, p.z - z) - Math.hypot(q.x - x, q.z - z));
 		},
 		/** The nearest thing still there, however far, out to `reach`: for pointing the way. Shoals too, when `fish` is asked for. */
 		nearest(x: number, y: number, z: number, reach: number, lies: readonly Lies[]): (Find & { d: number }) | null {

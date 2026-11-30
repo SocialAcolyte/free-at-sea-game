@@ -589,7 +589,7 @@ export interface Swimmer {
  * charges, and how long it leaves them alone after. Its interest builds each second by `IDLE`, and by more for depth,
  * for being under the hull and for each fish carried; at 1 it comes.
  */
-export const SHARK = { range: 8, circle: 5, warn: 3.5, charge: 3.2, rest: 30, idle: 0.012, deep: 0.05, under: 0.03, bait: 0.015, baitMost: 5 } as const;
+export const SHARK = { range: 8, circle: 5, warn: 3.5, charge: 3.2, rest: 30, idle: 0.012, deep: 0.05, under: 0.03, bait: 0.015, baitMost: 5, reel: 2.4, faster: 0.14 } as const;
 /** The pod: seconds it stays with a swimmer, what each fish fed adds and the most it adds, how near it must be to keep sharks off, and how much sooner it comes back for each fish ever fed. */
 export const POD = { stay: 25, fed: 15, fedMost: 60, guard: 3, sooner: 0.25, soonest: 0.4 } as const;
 
@@ -698,7 +698,8 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	/** The pod with a swimmer: until when, where each of them is, and whether it has been said. */
 	let attend: { until: number; fed: number; at: { x: number; y: number; z: number; heading: number }[] } | null = null;
 	/** A shark's hunt: which shark, what it is doing and since when, where it is, how its interest stands, and when it may begin again. */
-	const hunt = { mode: "none" as "none" | "circle" | "warn" | "charge" | "away", n: 0, since: 0, x: 0, y: 0, z: 0, heading: 0, interest: 0, rest: 0 };
+	/** `round` counts the charges a swimmer has turned in this fight: each comes in faster. `reel` is the shark swinging wide after a blow, before it comes again. */
+	const hunt = { mode: "none" as "none" | "circle" | "warn" | "charge" | "reel" | "away", n: 0, since: 0, x: 0, y: 0, z: 0, heading: 0, interest: 0, rest: 0, round: 0 };
 	const circling: { x: number; y: number; z: number; heading: number }[] = sharks.map(() => ({ x: 0, y: 0, z: 0, heading: 0 }));
 	/** Moves a point toward another at no more than `speed`; returns the heading it moved on, or `was` if it did not. */
 	const toward = (p: { x: number; y: number; z: number }, x: number, y: number, z: number, speed: number, dt: number, was: number) => {
@@ -744,7 +745,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						hunt.interest += dt * (SHARK.idle + SHARK.deep * deep + (swimmer.under ? SHARK.under : 0) + SHARK.bait * Math.min(SHARK.baitMost, swimmer.bait));
 						if (hunt.interest >= 1) {
 							const from = circling[near.n];
-							Object.assign(hunt, { mode: "circle", n: near.n, since: time, interest: 0, x: from?.x ?? 0, y: from?.y ?? 0, z: from?.z ?? 0, heading: from?.heading ?? 0 });
+							Object.assign(hunt, { mode: "circle", round: 0, n: near.n, since: time, interest: 0, x: from?.x ?? 0, y: from?.y ?? 0, z: from?.z ?? 0, heading: from?.heading ?? 0 });
 							hooks.shark?.("circling");
 						}
 					} else hunt.interest = Math.max(0, hunt.interest - dt * 0.02);
@@ -757,18 +758,28 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 					const t = time - hunt.since;
 					let effort = 1.2;
 					let pitch = 0;
+					let roll = 0;
 					if (hunt.mode === "away" || !swimmer) {
 						hunt.heading = toward(hunt, home.x, home.y, home.z, 1.8, dt, hunt.heading);
 						if (Math.hypot(hunt.x - home.x, hunt.y - home.y, hunt.z - home.z) < 0.3) hunt.mode = "none";
 					} else if (hunt.mode === "charge") {
-						hunt.heading = toward(hunt, swimmer.x, Math.min(-0.1, swimmer.y), swimmer.z, SHARK.charge, dt, hunt.heading);
+						hunt.heading = toward(hunt, swimmer.x, Math.min(-0.1, swimmer.y), swimmer.z, SHARK.charge * (1 + SHARK.faster * hunt.round), dt, hunt.heading);
 						effort = 2.2;
+						// The tell: it rolls onto its side as it comes in to bite.
+						const off = Math.hypot(hunt.x - swimmer.x, hunt.y - swimmer.y, hunt.z - swimmer.z);
+						roll = 1.1 * Math.min(1, Math.max(0, (2.4 - off) / 1.4));
 						if (Math.hypot(hunt.x - swimmer.x, hunt.z - swimmer.z) < 0.35 && Math.abs(hunt.y - swimmer.y) < 0.5) {
 							Object.assign(hunt, { mode: "away", since: time, rest: time + SHARK.rest });
 							throwUp(swimmer.x, 0.05, swimmer.z, 30, 2.2, 1, 1);
 							scene.ripple(swimmer.x, swimmer.z, 1.2);
 							hooks.bite?.();
 						}
+					} else if (hunt.mode === "reel") {
+						// Turned by a blow: it swings out wide and round, and comes again.
+						const a = time * 1.5 + hunt.n;
+						hunt.heading = toward(hunt, swimmer.x + 3.4 * Math.cos(a), Math.min(-0.2, swimmer.y - 0.2), swimmer.z + 3.4 * Math.sin(a), 3.4, dt, hunt.heading);
+						effort = 1.9;
+						if (t > Math.max(1.3, SHARK.reel - 0.3 * hunt.round)) Object.assign(hunt, { mode: "charge", since: time });
 					} else {
 						// Round the swimmer, drawing in; at the surface its fin cuts the water.
 						const closing = hunt.mode === "warn";
@@ -783,7 +794,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 							hooks.shark?.("closing");
 						} else if (closing && t > SHARK.warn) Object.assign(hunt, { mode: "charge", since: time });
 					}
-					pose(hunter, time, hunt.x, hunt.y, hunt.z, hunt.heading, pitch, 0, effort);
+					pose(hunter, time, hunt.x, hunt.y, hunt.z, hunt.heading, pitch, roll, effort);
 					// A fin through the surface leaves a mark on it.
 					if (hunt.y > -0.25 && Math.floor(time * 3) !== Math.floor((time - dt) * 3)) scene.ripple(hunt.x, hunt.z, 0.25);
 				} else hunt.mode = "none";
@@ -971,7 +982,19 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			return true;
 		},
 		/** The shark's hunt, for the readout and for tests. */
-		hunt: () => ({ mode: hunt.mode, interest: hunt.interest, rest: Math.max(0, hunt.rest - time), x: hunt.x, y: hunt.y, z: hunt.z, since: time - hunt.since }),
+		hunt: () => ({ mode: hunt.mode, interest: hunt.interest, rest: Math.max(0, hunt.rest - time), x: hunt.x, y: hunt.y, z: hunt.z, since: time - hunt.since, round: hunt.round, speed: SHARK.charge * (1 + SHARK.faster * hunt.round) }),
+		/** A blow has turned the charging shark. `final` sends it away for `rest` seconds; otherwise it swings wide and comes again, faster. False if it was not charging. */
+		parry(final: boolean, rest: number = SHARK.rest) {
+			if (hunt.mode !== "charge") return false;
+			if (final) Object.assign(hunt, { mode: "away", since: time, rest: time + rest, interest: 0 });
+			else Object.assign(hunt, { mode: "reel", since: time, round: hunt.round + 1 });
+			throwUp(hunt.x, Math.min(0.02, hunt.y + 0.1), hunt.z, 14, 1.6, 0.8, 0.8);
+			return true;
+		},
+		/** The pod is called: it comes by now. */
+		summon() {
+			nextPod = 0;
+		},
 		/** Sends the hunting shark off and the pod on its way: the swimmer has been taken out of the water. */
 		calm() {
 			if (hunt.mode !== "none" && hunt.mode !== "away") Object.assign(hunt, { mode: "away", since: time, rest: time + SHARK.rest });

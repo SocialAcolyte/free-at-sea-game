@@ -43,12 +43,38 @@ export const scribble = (words = 7) => {
 	return `<svg viewBox="0 0 240 ${y + 12}" aria-hidden="true"><path d="${d}" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 };
 
-const FIRST = ["Mara", "Otis", "Lena", "Kofi", "Ines", "Tavi", "Noor", "Emil", "Suki", "Bram", "Zola", "Idris", "Wren", "Paz", "Yuki", "Anders"];
-const LAST = ["Voss", "Okoro", "Lind", "Mare", "Castell", "Brine", "Tanaka", "Reyes", "Holm", "Achebe", "Quay", "Moreau", "Sato", "Fenn", "Darrow", "Salt"];
+const FIRST = ["Mara", "Otis", "Lena", "Kofi", "Ines", "Tavi", "Noor", "Emil", "Suki", "Bram", "Zola", "Idris", "Wren", "Paz", "Yuki", "Anders", "Hana", "Jory", "Marit", "Dov", "Esme", "Callum", "Sola", "Piet"];
+const LAST = ["Voss", "Okoro", "Lind", "Mare", "Castell", "Brine", "Tanaka", "Reyes", "Holm", "Achebe", "Quay", "Moreau", "Sato", "Fenn", "Darrow", "Salt", "Marsh", "Ibarra", "Kell", "Strand", "Ojo", "Wick", "Pardoe", "Yun"];
+/** People the story speaks of by name: nobody else in a town is called the same. */
+const SPOKEN_FOR: ReadonlySet<string> = new Set([
+	"Wren Salt",
+	"Bram Holm",
+	"Paz Reyes",
+	"Noor Lind",
+	"Ines Brine",
+	"Emil Moreau",
+	"Yuki Mare",
+	"Idris Holm",
+	"Anders Tanaka",
+]);
 /** Trades for households that run a business, by what it is. */
 export const TRADES: Record<string, string> = { fish: "Fisher", farm: "Farmer", mine: "Miner", port: "Docker", comms: "Radio Operator", drones: "Drone Pilot" };
-/** And for those that don't. */
+/** And for those that don't. Each is called on by some visitor's card (incidents.ts) or by the story. */
 const CALLINGS = ["Teacher", "Doctor", "Lawyer", "Engineer", "Scientist", "Journalist", "Diplomat", "Cook", "Carpenter", "Sailor", "Musician", "Baker"];
 
-export const nameOf = (id: number) => `${pick(FIRST, frac(Math.sin(id * 5.31) * 7919.3))} ${pick(LAST, frac(Math.sin(id * 9.77) * 3571.9))}`;
+/** A number from 0 up to 1 that is always the same for the same person and the same `salt`. */
+export const roll = (id: number, salt: number) => frac(Math.sin(id * salt + salt * 0.37) * 43758.5453);
+/** One of a list, always the same one for the same person and `salt`. */
+export const chosen = <T>(list: readonly T[], id: number, salt: number): T => pick(list, roll(id, salt));
+
+export const nameOf = (id: number) => {
+	const first = pick(FIRST, frac(Math.sin(id * 5.31) * 7919.3));
+	const at = Math.floor(frac(Math.sin(id * 9.77) * 3571.9) * LAST.length) % LAST.length;
+	// A name the story has given to somebody takes the next surname along.
+	for (let n = 0; n < LAST.length; n++) {
+		const name = `${first} ${LAST[(at + n) % LAST.length]}`;
+		if (!SPOKEN_FOR.has(name)) return name;
+	}
+	return `${first} ${LAST[at]}`;
+};
 export const callingOf = (id: number) => pick(CALLINGS, frac(Math.sin(id * 2.13) * 6131.7));

@@ -1,2 +1,9 @@
 node_modules
 dist
+coverage
+*.log
+.DS_Store
+# What the browser suite and the performance probe leave behind
+test-results
+*.tsbuildinfo
+.eslintcache

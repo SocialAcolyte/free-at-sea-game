@@ -3,6 +3,7 @@
  * charges in materials, and what is kept of a finished run. The items, prices, levels and story are `saga.ts`'s;
  * this file is how the game reads them. Nothing here draws or keeps time.
  */
+import type { KitSave } from "./living";
 import { ITEMS, type ItemId, itemIn, levelOf as sagaLevel, materialsFor, MAX_LEVEL, START, statsAt, xpFor } from "./saga";
 
 export type { ItemId };
@@ -93,6 +94,10 @@ export interface BodySave {
 	opened: number;
 	ending: number;
 	done?: boolean;
+	/** What has been learned, what is held and worn and what each has left in it, and the skills. */
+	kit?: KitSave;
+	/** Where the player has been within sight of: the chart's fog, six cells to a character. */
+	chart?: string;
 }
 
 /** A finished Survival, kept apart from any save: the story every later community is founded on. */
@@ -101,6 +106,8 @@ export interface Legend {
 	days: number;
 	residents: number;
 	detail: string;
+	/** What the survivor chose that a town founded after still turns on: who was told, and what is owed. */
+	choices?: Record<string, string>;
 }
 const LEGEND_KEY = "free-at-sea:legend:1";
 export const loadLegend = (): Legend | null => {

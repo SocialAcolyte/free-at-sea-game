@@ -1,0 +1,93 @@
+/**
+ * What every part of the interface shares: the page's elements, the game in play, and what the player has chosen
+ * and set, remembered between visits.
+ */
+import { createAudio } from "../game/audio";
+import type { Game } from "../game/game";
+import { setVolume } from "./volume";
+
+const PREFS_KEY = "free-at-sea:prefs:1";
+
+export const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector) as T;
+export const $$ = <T extends HTMLElement>(selector: string, within: ParentNode = document) => [...within.querySelectorAll<T>(selector)];
+export const canvas = $<HTMLCanvasElement>("canvas[data-tessellate]");
+export const body = document.body;
+
+export interface Prefs {
+	map?: string;
+	place?: string;
+	mode?: string;
+	rule?: string;
+	play?: string;
+	weather?: string;
+	name?: string;
+	muted?: boolean;
+	/** The Mayor's tour has been seen; the Colonist's first steps have. */
+	toured?: boolean;
+	walked?: boolean;
+	/** Loudness, 0 to 1. */
+	volume?: number;
+	/** How far the view turns for a drag on foot, against the game's own: 1 is as built. */
+	look?: number;
+	invert?: boolean;
+	/** Soft draws fewer pixels. */
+	quality?: "sharp" | "soft";
+	/** Unset follows the system's setting. */
+	motion?: "full" | "reduced";
+}
+
+export const prefs: Prefs = (() => {
+	try {
+		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Prefs;
+	} catch {
+		return {};
+	}
+})();
+export const remember = () => {
+	try {
+		localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+	} catch {}
+};
+export const forget = () => {
+	try {
+		localStorage.removeItem(PREFS_KEY);
+	} catch {}
+};
+
+export const audio = createAudio();
+audio.setMuted(prefs.muted ?? false);
+setVolume(prefs.volume ?? 1);
+
+/** The game in play and the few things the page's parts ask of each other. */
+export const app = {
+	game: null as Game | null,
+	/** Goes to another base: set once the scene is up. */
+	goTo: null as ((n: number) => void) | null,
+	/** Opens or shuts the bag's list: set once it is built. */
+	bagToggle: null as (() => void) | null,
+	/** The game stands still while a sheet is over it. */
+	paused: false,
+	/** Draws a frame now: for when nothing else would. */
+	redraw: (() => {}) as () => void,
+};
+
+/** Whether the things on the page should keep still: the player's own setting, or the system's. */
+export const calm = () => (prefs.motion ? prefs.motion === "reduced" : matchMedia("(prefers-reduced-motion: reduce)").matches);
+export const applyMotion = () => body.toggleAttribute("data-calm", calm());
+applyMotion();
+matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", applyMotion);
+
+/** A finger rather than a mouse and keys. */
+export const touch = () => matchMedia("(any-pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
+
+export const signed = (v: number, fmt: (n: number) => string) => `${v > 0 ? "+" : "−"}${fmt(Math.abs(v))}`;
+
+/** Text that is safe inside markup and inside an attribute. */
+export const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+
+/** Replays an element's entry animation. */
+export const again = (el: HTMLElement, attr = "data-on") => {
+	el.removeAttribute(attr);
+	void el.offsetWidth;
+	el.setAttribute(attr, "");
+};

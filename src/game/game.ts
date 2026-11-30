@@ -7,11 +7,11 @@ import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
 import { type Area, areasOf, DARK_HOUSE, FOULED_MOOD, FOULED_MOST, foulAt, harbourOf, JAM_MOOD, type Node, previewOf, spoiled } from "./areas";
 import type { GameAudio } from "./audio";
-import type { createCreatures, Swimmer } from "./creatures";
+import { type createCreatures, SHARK, type Swimmer } from "./creatures";
 import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, LURKERS, type Light } from "./lurkers";
 import { LURKER_NAME, prop } from "./props";
-import { CLOSING_LINE, ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaComplete, SURVIVAL_OPENING, soldBetween, survivalEnding, survivorDetail, UNLOCK_AT, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
+import { CLOSING_LINE, ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, soldBetween, survivalEnding, survivorDetail, UNLOCK_AT, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
 import { FRAGMENT, STILL, vertex } from "./shapes";
 import {
 	AFTER_STARVING,
@@ -60,6 +60,11 @@ import { BEATS, type Beat, CHAPTERS, type Choices, type Ending, lostEnding, reco
 import { callingOf, type Mood, nameOf, TRADES } from "./faces";
 import { type Choice, COLLAPSE, type Effect, INCIDENTS, type Incident, odds } from "./incidents";
 import { createFollow } from "./follow";
+import { type Body, createBodies, type Gait, RIGGED } from "./body";
+import { createLiving } from "./living";
+import { type Lore, loreAt, loreBeat, loreCount, loreRead } from "./lore";
+import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourMet, type FavourView, PATIENCE, sayingOf } from "./people";
+import { BOW_LAMP, FIELDS, FIRE, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf } from "./tech";
 import { bearing, CRUISE, fend, type Hull, steer, type Towed, trail, TUG_ROOM } from "./helm";
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createModels, DOCK_DECK, extentOf, turnOf, UPPER_HEIGHT } from "./models";
@@ -250,10 +255,23 @@ export interface Save {
 	uppers?: [number, number][];
 	/** Where the colonist is when they are off the decks: x, z in the town's metres, 1 in the water or 2 on land, and how deep. */
 	me?: [number, number, number, number];
+	/** Campfires ashore: where each is in the world, and the clock time it burns out. */
+	fires?: [number, number, number][];
+	/** The wreck's cargo already brought up, by crate. */
+	crates?: number[];
+	/** The mayor's research: what is done, and what is under way with the seconds it still takes. */
+	research?: { done: string[]; doing: [string, number] | null };
+	/** The day the Supplier last extended credit to a broke town. */
+	lent?: number;
 }
 
 /** What the colonist can be asked to do: by a key, or by a tap on its prompt. */
-export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag";
+/**
+ * `counter` strikes at a shark as it comes in; `tool` puts the next tool in the hand; `light` lights the torch or the lamp, or puts it out;
+ * `fire` lays a campfire or feeds one; `sleep` is the bunk; `make` makes the first thing the workbench can; `trawl` and `arm` work the tug's fittings;
+ * `horn` calls the pod. `bag`, `map` and `tech` are the interface's own: the game does nothing with them.
+ */
+export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech";
 
 export interface Ui {
 	/** The line of readouts. */
@@ -307,7 +325,7 @@ export interface Ui {
 	/** Nudges a readout when it changes. */
 	bump(which: "credits" | "residents"): void;
 	/** Somebody speaks: their face, a scribble, a word for what's on their mind. */
-	talk(person: { id: number; mood: Mood; label: string; name: string; job: string } | null): void;
+	talk(person: { id: number; mood: Mood; label: string; name: string; job: string; bio?: string[]; says?: string } | null): void;
 	/** Something the tour is waiting for has happened. */
 	did(step: "order" | "moor" | "build" | "talk" | "fish" | "collect"): void;
 	/** Someone from outside wants an answer: their card, what they say, and the choices. */
@@ -331,6 +349,14 @@ export interface Ui {
 	say(text: string, x: number, y: number): void;
 	/** Everyone has gone: how it ended. */
 	lost(day: number, ending: Ending): void;
+	/** A shark is coming in: the moment to strike opens at `opens` and is over at `closes`, on the same clock as `now` (seconds). Null when it is past. */
+	counter?(cue: { opens: number; closes: number; now: number } | null): void;
+	/** What is running down just now, each 0 to 1: air, a torch, a fire, warmth, armour. Only those that apply. */
+	meters?(list: { id: string; label: string; value: number; tone: "good" | "warn" | "bad" }[]): void;
+	/** Something has gone into the bag (or, from the tug, the store): for a thing that flies there and a count that ticks. */
+	took?(got: { item: string; label: string; n: number; carried: number; limit: number; stowed: boolean }): void;
+	/** Work under the hand, 0 to 1, with what it is: cutting kelp, prying an oyster. Null when there is none. */
+	work?(doing: { label: string; done: number } | null): void;
 	/** The last rank is reached: the town is a country, by the way it chose. */
 	won(day: number, ending: Ending): void;
 }
@@ -403,13 +429,26 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const grow = scene.cells.getAttribute("aGrow") as THREE.InstancedBufferAttribute;
 	const structures = createStructures(scene);
 	const models = createModels(scene);
+	/** People as they are seen, the hand before the eyes, gear and furniture, and what the water shows a swimmer. */
+	const bodies = createBodies(scene);
+	const hand = bodies.hand();
 	/** Survival: alone, with lives, paying in what is gathered. It is fixed when the world is founded. */
 	const survival = play === "survival";
 	/** How high the land stands at a point in the town's own metres; null where there is none. */
 	const ground = (x: number, z: number) => scenery.ground(x + adrift.x, z + adrift.z);
 	const walled = (x: number, z: number) => scenery.solid(x + adrift.x, z + adrift.z);
 	/** Things to gather, in the world's metres; and what lives on the land. */
-	const finds = createHarvest(scene, { climate: climate.id, ground: scenery.ground, solid: scenery.solid, shoals: seabed.shoals(), taken: world.harvest });
+	/** Where the supply barge went down: on the seabed a little way off the first quay, clear of the land. In the world's metres. */
+	const wreckAt = (() => {
+		const home = world.bases[0]?.at ?? site;
+		for (let k = 0; k < 24; k++) {
+			const [a, r] = [1.1 + k * 0.9, 13 + (k % 4) * 3];
+			const [x, z] = [home.x + r * Math.cos(a), home.z + r * Math.sin(a)];
+			if (scenery.ground(x, z) === null && [0, 1, 2, 3].every((n) => scenery.ground(x + 4 * Math.cos(n * 1.57), z + 4 * Math.sin(n * 1.57)) === null)) return { x, z };
+		}
+		return { x: home.x + 14, z: home.z - 9 };
+	})();
+	const finds = createHarvest(scene, { climate: climate.id, ground: scenery.ground, solid: scenery.solid, shoals: seabed.shoals(), taken: world.harvest, wreck: wreckAt });
 	const lurkers = createLurkers(scene, { ground: scenery.ground, solid: scenery.solid, treeLine: scenery.treeLine });
 	/** Deck → the edge its boarding ladder hangs on. */
 	const ladderOf = new Map<number, number>();
@@ -492,7 +531,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let lastCast = -100;
 	/** The story so far. `telling` is the beat on the card; `dueSince` when each became due this session; `snoozed` when one may come again. */
 	const told = shared?.story ?? save?.story;
-	const story = { seen: new Set<string>(told?.seen ?? []), choices: { ...(told?.choices ?? {}) } as Choices };
+	const story = { seen: new Set<string>(told?.seen ?? []), choices: { ...(told?.choices ?? (play === "mayor" && !save ? loadLegend()?.choices : undefined) ?? {}) } as Choices };
 	let telling: Beat | null = null;
 	const dueSince = new Map<string, number>();
 	const snoozed = new Map<string, number>();
@@ -581,7 +620,25 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		aboard: -1,
 		towing: -1,
 		moving: 0,
-		mesh: null as THREE.Mesh | null,
+		mesh: null as Body | null,
+		/** How they are moving through the water and over the ground, metres a second; where the stroke is in its beat; how far the legs have gone; and whether Shift is down. */
+		vx: 0,
+		vy: 0,
+		vz: 0,
+		wx: 0,
+		wz: 0,
+		stroke: 0,
+		strode: 0,
+		bob: 0,
+		sprint: false,
+		facing: 0,
+		/** Something under the hand that takes a moment: the find, when it began and how long it takes. */
+		work: null as null | { id: number; since: number; lasts: number; label: string; beat: number },
+		/** The tug's trawl is out; the crane is lifting, and what and since when. */
+		trawl: false,
+		lift: null as null | { id: number; crate: number; since: number },
+		/** Asleep in the bunk since. */
+		asleep: -1,
 		/** The wheel and throttle, or the legs: right and ahead, each −1 to 1. A test can hold them. */
 		ix: 0,
 		iy: 0,
@@ -617,10 +674,53 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const aimLine = line();
 	(aimLine.material as THREE.LineBasicMaterial).color.set(0xffd27a);
 	let settlers = save?.settlers ?? 1;
+	/** Campfires ashore, in the world's metres: each burns until a time on the world's clock. */
+	const fires: { wx: number; wz: number; until: number; mesh: THREE.Object3D; lit: boolean }[] = [];
+	/** The wreck's crates already brought up. */
+	const lifted_ = new Set<number>(save?.crates ?? []);
+	/** The mayor's research. */
+	const research = { done: new Set<string>(save?.research?.done ?? []), doing: save?.research?.doing ? { id: save.research.doing[0], left: save.research.doing[1] } : (null as null | { id: string; left: number }) };
+	const studied = (id: keyof typeof RESEARCH_GIVES) => research.done.has(id);
+	const taxRest = () => (studied("clerks") ? RESEARCH_GIVES.clerks : TAX_REST);
+	let lent = save?.lent ?? -1;
+	/** Where the player has been within sight of, on a coarse grid over the world: the chart's fog. */
+	const CHART = { half: 140, cells: 56, sight: 24 } as const;
+	const seen = new Uint8Array(CHART.cells * CHART.cells);
+	{
+		const packed = world.body?.chart ?? "";
+		for (let n = 0; n < seen.length && n < packed.length * 6; n++) seen[n] = ((packed.charCodeAt(Math.floor(n / 6)) - 48) >> (n % 6)) & 1;
+	}
+	/** The fog as a string: six cells to a character. */
+	const packSeen = () => {
+		let out = "";
+		for (let n = 0; n < seen.length; n += 6) {
+			let bits = 0;
+			for (let k = 0; k < 6; k++) bits |= (seen[n + k] ?? 0) << k;
+			out += String.fromCharCode(48 + bits);
+		}
+		return out;
+	};
+	/** Warmth in cold water, 100 to 0, and seconds spent at 0. */
+	let warmth = 100;
+	let frozen = 0;
+	/** A shark fight: the moment to strike that is open, good blows landed so far, and until when a wasted blow leaves the arm useless. */
+	const fight = { cue: null as null | { opens: number; closes: number }, hits: 0, locked: 0 };
+	let podAir = false;
+	let exhale = 0;
+	let vaulted = -10;
+	let horned = -1000;
+	/** Fish taken from each shoal since it last scattered: it gives so many, then is gone a while. */
+	const netted = new Map<number, number>();
+	const SHOAL_HOLDS = 5;
+	let seamsStale = true;
+	let yawWas = 0;
+	/** A clock the tests can run ahead of the frame's. */
+	let skew = 0;
+	let rawNow = 0;
 	let nextCall = 35;
 	/** A friend's call is on the card: nothing else may take it. */
 	let calling = false;
-	const guests: { mesh: THREE.Mesh; until: number }[] = [];
+	const guests: { mesh: Body; until: number }[] = [];
 	const addTug = () => {
 		tugs.push({ x: 0, z: 0, heading: 0, speed: 0, turn: 0, kx: 0, kz: 0, placed: false, job: -1, sent: false, boat: createBoat(scene, "tug"), line: line(), way: null, called: null });
 	};
@@ -633,9 +733,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const count = (id: Use) => [...uses.values()].filter((u) => u === id).length;
 	/** Factories build platforms cheaper and faster. */
 	const works = () => Math.min(5, weight("factory"));
-	const platformCost = (kind: PlatformId) => (mode.creative ? 0 : Math.round((PLATFORMS.find((k) => k.id === kind)?.cost ?? 0) * mode.prices * rule().prices * (1 - 0.1 * works())));
+	const platformCost = (kind: PlatformId) => (mode.creative ? 0 : Math.round((PLATFORMS.find((k) => k.id === kind)?.cost ?? 0) * mode.prices * rule().prices * (1 - 0.1 * works()) * (studied("bulk") ? RESEARCH_GIVES.bulk : 1)));
 	/** A jammed harbour slows the yard as it slows the ports. */
-	const buildTime = () => (BUILD_TIME / (1 + 0.5 * works())) * harbour().jam;
+	const buildTime = () => (BUILD_TIME / (1 + 0.5 * works())) * (1 + (harbour().jam - 1) * (studied("pilots") ? RESEARCH_GIVES.pilots : 1)) * (studied("yard") ? RESEARCH_GIVES.yard : 1);
 
 	const sow = (i: number, growth: number) => {
 		crops.set(i, { growth, watered: -10, rung: growth >= 1 });
@@ -976,7 +1076,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		origin: site,
 		restore: save?.berths,
 		onDock: (i) => {
-			audio.dock();
+			// It seats against its neighbours: a knock, the couplings going home, and the water thrown out of the seam.
+			audio.seat();
+			const seat = hull.spot(i);
+			scene.ripple(seat.x, seat.z, 1.5);
+			seamsStale = true;
 			if (raft.hasBuilding(i)) setTimeout(() => audio.rise(), 380);
 		},
 		onMoored: (i) => {
@@ -1562,7 +1666,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const fly = (now: number) => {
 		for (const [pad, use] of uses) {
 			if (use !== "drones" || raft.state(pad) !== "moored") continue;
-			if (now - (droneAt.get(pad) ?? 0) < DRONE_EVERY / level(pad)) continue;
+			if (now - (droneAt.get(pad) ?? 0) < (DRONE_EVERY * (studied("drones") ? RESEARCH_GIVES.drones : 1)) / level(pad)) continue;
 			const from = raft.spot(pad);
 			const reach: number = DRONE_REACH[level(pad) - 1] ?? 5.4;
 			const within = (to: { x: number; z: number }, by = reach) => Math.hypot(to.x - from.x, to.z - from.z) <= by;
@@ -1763,7 +1867,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		larder = Math.max(0, larder - flow.larderUsed);
 		// Each mine digs into its own heap, and each rig pumps into its own tank: neither is the town's until collected.
 		town.decks.forEach((deck, n) => {
-			if (deck.use === "mine") pile(decks[n] ?? -1, flow.dug[n] ?? 0);
+			if (deck.use === "mine") pile(decks[n] ?? -1, (flow.dug[n] ?? 0) * (studied("seams") ? RESEARCH_GIVES.seams : 1));
 		});
 		// A rig the town has drifted away from pumps nothing: nobody is there to work it.
 		for (const b of sunken("rig")) b.held = Math.min(RIG_HOLD, b.held + (0.5 + oreHere(b.x, b.z)) * RIG_PAY);
@@ -1786,7 +1890,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		due.decks.forEach((row, n) => {
 			// A pen's catch piles up at the pen, before tax, and is paid for when it is collected.
 			const deck = town.decks[n];
-			if (deck?.use === "fish") pile(row.i, creditsOf(deck, town, flow));
+			if (deck?.use === "fish") pile(row.i, creditsOf(deck, town, flow) * (studied("nets") ? RESEARCH_GIVES.nets : 1));
 			else pay(row.i, row.due, row.i);
 		});
 		// The ports are paid for the goods and ore they ship and the food nobody ate; kelp comes up from below. Oil waits at the rig.
@@ -1857,7 +1961,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	const deserved = (house: number, total = weighing()) => {
 		const mine = own(house);
-		return Math.min(1, Math.max(0, 0.66 + mode.mood + (hash(house, 5) - 0.5) * 0.14 + total + (mine.beside - felt.beside) + (mine.dark - felt.dark)));
+		return Math.min(1, Math.max(0, 0.66 + mode.mood + (studied("market") ? RESEARCH_GIVES.market : 0) + (studied("festival") ? RESEARCH_GIVES.festival : 0) + (hash(house, 5) - 0.5) * 0.14 + total + (mine.beside - felt.beside) + (mine.dark - felt.dark)));
 	};
 	/** The one word a household would say is on its mind: the town's, or with `house` its own. */
 	const grumble = (mood: Mood, house = -1) => {
@@ -2059,7 +2163,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const d = Math.hypot(dx, dz);
 			const [fx, fz] = [tug.x, tug.z];
 			// Easing in to where it is going, so it settles there and does not hunt.
-			const pace = TUG_SPEED * (straight ? 1 : Math.min(1, 0.25 + Math.hypot(goal.x - tug.x, goal.z - tug.z) / 1.2));
+			const pace = TUG_SPEED * (studied("tugs") ? RESEARCH_GIVES.tugs : 1) * (straight ? 1 : Math.min(1, 0.25 + Math.hypot(goal.x - tug.x, goal.z - tug.z) / 1.2));
 			const step = Math.min(d, pace * dt);
 			if (d > 1e-3) {
 				tug.x += (dx / d) * step;
@@ -2211,6 +2315,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const worked = choice.needs ? Math.random() < odds(skilled(choice.needs) + (choice.help?.(story.choices) ?? 0)) : choice.ifHappy ? happy() : true;
 		const kept = worked ? choice.set : choice.failSet;
 		if (kept) Object.assign(story.choices, kept);
+		// A favour taken is timed from now; one done pays what it promised in experience.
+		for (const [key, value] of Object.entries(kept ?? {})) {
+			if (!key.startsWith("favour:")) continue;
+			if (value === "taken") story.choices[`${key}:at`] = String(Math.round(clock()));
+			const favour: Favour | undefined = FAVOURS.find((f) => favourKey(f) === key);
+			if (value === "done" && favour?.reward.xp && survival) earned(favour.reward.xp);
+		}
 		if (worked) {
 			audio.choose();
 			if (choice.gain && !mode.creative) {
@@ -2285,7 +2396,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** What Survival is working toward, as the line under the readouts. */
 	const sagaGoals = () => ({
 		label: "be found",
-		chapter: `Colonist · ${body.name}`,
+		chapter: `Colonist · ${body.name} · ${SAGA_ACTS[sagaAct(story.seen) - 1]?.title ?? ""}`,
 		items: [
 			{ label: `Level ${myLevel()} / ${TOP_LEVEL}`, done: myLevel() >= TOP_LEVEL },
 			{ label: `People ${everyone()} / ${LARGE_BASE.residents}`, done: everyone() >= LARGE_BASE.residents },
@@ -2329,7 +2440,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** The last card is answered: Survival is over, and what was said is kept for whoever founds a town after. */
 	const finish = () => {
 		body.done = true;
-		storeLegend({ name: body.name, days: day, residents: everyone(), detail: survivorDetail(story.choices) });
+		storeLegend({ name: body.name, days: day, residents: everyone(), detail: survivorDetail(story.choices), choices: Object.fromEntries(["told", "owed"].flatMap((key) => (story.choices[key] ? [[key, story.choices[key] as string]] : []))) });
 		persist();
 		audio.win();
 		closed = true;
@@ -2342,20 +2453,34 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const opening = SURVIVAL_OPENING[body.opened];
 		if (opening) return showBeat(opening, "opening");
 		const ending = ENDING[body.ending];
+		const gift = loreAt("gift", story.seen);
+		const giver = gift?.giver ? (SAGA_CAST as Record<string, { id: number; name: string; job: string }>)[gift.giver] : undefined;
 		if (finale) {
+			// Whatever is still to be handed over is, before the ending is told.
+			if (gift && body.ending === 0 && time - finale.since > 3) return showBeat(loreBeat(gift, giver), "saga");
 			if (ending && time - finale.since > 7) showBeat(ending, "ending");
 			return;
 		}
 		const view = sagaView();
 		if (endForced || sagaComplete(view)) return beginFinale();
 		const next = nextSagaBeat(view, story.seen);
-		if (!next) return;
+		if (!next) {
+			if (gift) showBeat(loreBeat(gift, giver), "saga");
+			return;
+		}
 		const since = dueSince.get(next.beat.id) ?? time;
 		dueSince.set(next.beat.id, since);
 		if (time - since >= (next.beat.delay ?? 2)) showBeat(next.beat, "saga", next.items ?? null);
 	};
+	/** Something found that has a few lines to read: it goes on a card when they next have a hand free. */
+	let pendingLore: Lore | null = null;
 	const tell = () => {
 		if (time < nextBeat) return;
+		if (pendingLore && (!survival || body.opened >= SURVIVAL_OPENING.length) && !body.done) {
+			const lore = pendingLore;
+			pendingLore = null;
+			return showBeat(loreBeat(lore), "saga");
+		}
 		if (survival) return tellSaga();
 		const view = storyView();
 		for (const beat of storyBeats()) {
@@ -2429,9 +2554,41 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 
 	const upgradeCost = (i: number) => Math.round((spec(uses.get(i) ?? "bare")?.cost ?? 0) * (level(i) === 1 ? 1.5 : 3) * mode.prices * rule().prices);
 	/** Who lives at a house, for their card. */
+	/** How many times each household has been spoken to this session: they do not say the same thing twice running. */
+	const turns = new Map<number, number>();
 	const person = (house: number, mood: Mood) => {
 		const trade = [...owners].find(([, owner]) => owner === house)?.[0];
-		return { id: house, mood, label: grumble(mood, house), name: nameOf(house), job: (trade !== undefined && TRADES[uses.get(trade) ?? ""]) || callingOf(house) };
+		const job = (trade !== undefined && TRADES[uses.get(trade) ?? ""]) || callingOf(house);
+		const label = grumble(mood, house);
+		const turn = turns.get(house) ?? 0;
+		turns.set(house, turn + 1);
+		return { id: house, mood, label, name: nameOf(house), job, bio: [...bioOf(house, job, survival)], says: sayingOf({ id: house, mood, label, job, turn, survival, night: lit === "night" }) };
+	};
+	/** What a favour is told of the town and the asker. */
+	const favourView = (house: number): FavourView => ({
+		play: survival ? "survival" : "mayor",
+		builds: Object.fromEntries(BUILDS.map((b) => [b.id, weight(b.id)])),
+		items: Object.fromEntries(ITEM_IDS.map((id) => [id, have(id)])),
+		level: myLevel(),
+		residents: everyone(),
+		tax,
+		parkNear: raft.around(house).some((j) => uses.get(j) === "grass"),
+	});
+	/** Somebody spoken to may have a favour to ask, to thank for, or to have given up on. True if a card went up. */
+	const favourTalk = (house: number, job: string, mood: Mood) => {
+		if (telling || asking || calling || lost) return false;
+		const view = favourView(house);
+		const over = new Set(FAVOURS.filter((f) => ["done", "soured", "refused"].includes(story.choices[favourKey(f)] ?? "")).map((f) => f.id));
+		const favour = favourFor(house, job, view, over);
+		if (!favour) return false;
+		const key = favourKey(favour);
+		const cards = favourCards(favour, { id: house, name: nameOf(house), job }, mood);
+		const kind = survival ? "saga" : "story";
+		if (!story.choices[key]) showBeat(cards.asks, kind);
+		else if (favourMet(favour, view)) showBeat(cards.thanks, kind, cards.items);
+		else if (clock() - Number(story.choices[`${key}:at`] ?? clock()) > PATIENCE) showBeat(cards.sours, kind);
+		else return false;
+		return true;
 	};
 
 	/** The town's books, for the labels. */
@@ -2563,6 +2720,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			oil: sunk.map((b) => Math.round(b.held)),
 			larder: Math.round(larder * 10) / 10,
 			story: { seen: [...story.seen], choices: { ...story.choices } },
+			fires: fires.filter((f) => f.until > clock()).map((f) => [Math.round(f.wx * 100) / 100, Math.round(f.wz * 100) / 100, Math.round(f.until)]),
+			crates: [...lifted_],
+			research: { done: [...research.done], doing: research.doing ? [research.doing.id, Math.round(research.doing.left)] : null },
+			lent,
 			me: colonist && me.aboard < 0 && !me.move && (me.wet || me.ashore) ? [Math.round(me.x * 100) / 100, Math.round(me.z * 100) / 100, me.wet ? 1 : 2, Math.round(me.depth * 100) / 100] : undefined,
 		};
 		world.body = {
@@ -2581,6 +2742,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			opened: body.opened,
 			ending: body.ending,
 			done: body.done,
+			kit: living.state(),
+			chart: packSeen(),
 		};
 		world.harvest = finds.state();
 		const record = world.bases[index];
@@ -2615,7 +2778,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Set when a finished Survival is carried on as a town: the save is a Mayor's from here. */
 	let retired = false;
 	const myLevel = () => (survival ? levelOf(body.xp) : 1);
-	const kit = () => kitFor(survival, myLevel());
+	/** What the body can do: its level's kit, with what is worn and what practice has added. */
+	const kit = () => {
+		const base = kitFor(survival, myLevel());
+		return { ...base, breath: base.breath + living.breath(), pace: base.pace * living.swimPace() };
+	};
 	const carried = () => [...body.bag.values()].reduce((sum, n) => sum + n, 0);
 	const stored = () => [...body.store.values()].reduce((sum, n) => sum + n, 0);
 	const have = (id: ItemId) => (body.bag.get(id) ?? 0) + (body.store.get(id) ?? 0);
@@ -2642,18 +2809,33 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		dirty = true;
 		return n - left;
 	};
-	/** What a price reads as: credits, or in Survival the materials it takes. And whether it can be met. */
-	/** The level a colonist must reach before the Supplier sells them this; 0 when it is already sold. */
-	const lockedTill = (what: string) => (survival && !mode.creative && myLevel() < (UNLOCK_AT[what] ?? 1) ? (UNLOCK_AT[what] ?? 1) : 0);
+	/** What the colonist has learned, holds and wears. A save from before the tree keeps every build its level had opened. */
+	const living = createLiving({
+		survival,
+		creative: mode.creative,
+		climate: climate.id,
+		level: () => myLevel(),
+		have: (id) => have(id),
+		draw: (id, n) => draw(id, n),
+		billText: (bill) => billText(bill, climate.id),
+		news: (text, tone) => ui.news(text, tone),
+		touch: () => {
+			dirty = true;
+		},
+		saved: kept?.kit ?? null,
+		grandfather: kept !== null && kept !== undefined && (kept.xp ?? 0) > 0,
+	});
+	/** What stands between a colonist and something the Supplier sells: its plan is not learned ("Workbench"), or their level is short ("Level 5"); "" when it is sold. */
+	const lockOf = (what: string) => living.lock(what);
 	const titleOf = (id: string) => [...BUILDS, ...PLATFORMS, ...SEABED].find((kind) => kind.id === id)?.label ?? ({ upper: "Upper Deck", base: "A second base", lane: "Shipping lanes", grass: "Park" } as Record<string, string>)[id] ?? id;
-	const tag = (what: string, cost: number) => (lockedTill(what) ? `Level ${lockedTill(what)}` : survival ? billText(billFor(what, cost), climate.id) : String(cost));
-	const afford = (what: string, cost: number) => mode.creative || (!lockedTill(what) && (survival ? billFor(what, cost).every(([id, n]) => have(id) >= n) : credits >= cost));
+	const tag = (what: string, cost: number) => (lockOf(what) ? lockOf(what) : survival ? billText(billFor(what, cost), climate.id) : String(cost));
+	const afford = (what: string, cost: number) => mode.creative || (!lockOf(what) && (survival ? billFor(what, cost).every(([id, n]) => have(id) >= n) : credits >= cost));
 	/** Pays for something: credits, or in Survival its materials out of the store and the bag. False, and said, if it cannot be met. */
 	const pay = (what: string, cost: number, x: number, y: number) => {
 		if (!survival) return spend(cost, x, y);
-		if (lockedTill(what)) {
+		if (lockOf(what)) {
 			audio.deny();
-			ui.float(`${titleOf(what)}: at level ${lockedTill(what)}`, x, y, "bad");
+			ui.float(lockOf(what) === "Workbench" ? `${titleOf(what)}: learn it at the workbench` : `${titleOf(what)}: at ${lockOf(what).toLowerCase()}`, x, y, "bad");
 			return false;
 		}
 		const bill: Bill = billFor(what, cost);
@@ -2681,8 +2863,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const got = unlockedBetween(before, now);
 		for (const unlock of got) if (unlock.kind === "life") body.lives += unlock.amount;
 		audio.levelUp();
-		const sold = mode.creative ? [] : soldBetween(before, now).filter((id) => !SEABED.some((kind) => kind.id === id && kind.only && kind.only !== climate.id) && !BUILDS.some((kind) => kind.id === id && kind.only && kind.only !== climate.id));
-		ui.news([`Level ${now}`, ...got.map((unlock) => unlock.line), ...(sold.length ? [`The Supplier now sells: ${sold.map(titleOf).join(", ")}`] : [])].join(" · "), "good");
+		const open = mode.creative ? [] : living.opened(before, now);
+		ui.news([`Level ${now}`, ...got.map((unlock) => unlock.line), ...(open.length ? [`Now at the workbench: ${open.slice(0, 4).map((n) => n.name).join(", ")}${open.length > 4 ? ` and ${open.length - 4} more` : ""}`] : [])].join(" · "), "good");
 	};
 	/** Something that has now happened once: the story may be waiting on it. */
 	const first = (what: First) => {
@@ -2701,8 +2883,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const sellsFor = (id: ItemId) => Math.max(1, Math.round(itemPrice(id) * mode.wages));
 	/** Everything in the bag goes into the store: only at a Port or a Dock. */
 	const stow = () => {
-		if (!atHarbour() || carried() === 0) return audio.deny();
+		if (!(atHarbour() || atLocker() || atCache()) || carried() === 0) return audio.deny();
 		const n = carried();
+		hand.play("reach", 0.4);
 		for (const [id, count] of body.bag) body.store.set(id, (body.store.get(id) ?? 0) + count);
 		body.bag.clear();
 		audio.dock();
@@ -2744,7 +2927,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return ui.news(me.ashore ? "Nothing to eat: look for fruit" : "Nothing to eat: cast a net from the quay with F", "bad");
 		}
 		draw(food, 1, atHarbour());
-		body.hunger = Math.min(FED, body.hunger + foodOf(food));
+		body.hunger = Math.min(FED, body.hunger + foodOf(food) * living.meal());
+		hand.play("eat", 0.7);
 		audio.munch();
 		gain("eat");
 	};
@@ -2805,6 +2989,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		} else spot = vaultSpot();
 		if (!spot) return audio.deny();
 		const to = spot;
+		hand.play("pull", to.high ? 0.8 : 0.5);
+		Object.assign(me, { wx: 0, wz: 0, work: null });
 		me.move = {
 			since: time,
 			lasts: to.high ? 0.85 : 0.55,
@@ -2812,7 +2998,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			to: { x: to.x, y: 0.03, z: to.z },
 			arc: to.high ? 0.1 : 0.14,
 			then: () => {
-				Object.assign(me, { x: to.x, z: to.z, wet: true, ashore: false, depth: to.high ? 0.9 : 0.4, rising: true, level: 0, on: -1, y: 0, stair: null, eye: -0.3 });
+				// They go in the way they were facing and carry on under for a moment.
+				const yaw = follow.yaw();
+				Object.assign(me, { x: to.x, z: to.z, wet: true, ashore: false, depth: to.high ? 0.9 : 0.4, rising: true, level: 0, on: -1, y: 0, stair: null, eye: -0.3, vx: -Math.cos(yaw) * 0.5, vy: to.high ? -0.8 : -0.3, vz: -Math.sin(yaw) * 0.5 });
+				bodies.breathe(to.x, -0.2, to.z, to.high ? 12 : 7);
 				audio.plunge(to.high ? 1.6 : 1);
 				scene.ripple(to.x, to.z, to.high ? 1.8 : 1);
 				first("dive");
@@ -2851,6 +3040,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			: { x: out.to.x, y: raft.heightAt(out.to.x, out.to.z, 0) + FREEBOARD + EYE + (out.dock ? DOCK_DECK : 0), z: out.to.z };
 		me.towed = false;
 		audio.water();
+		hand.play("climb", out.kind === "ladder" ? 1.1 : 0.7);
+		Object.assign(me, { vx: 0, vy: 0, vz: 0, work: null });
 		me.move = {
 			since: time,
 			lasts: out.kind === "ladder" ? 1.1 : 0.7,
@@ -2879,26 +3070,133 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		return null;
 	};
-	/** What is within reach to take: a thing on the seabed, afloat or ashore, or a shoal to net from. */
-	const withinReach = (): Find | null => (me.wet || me.ashore ? finds.near(me.x + adrift.x, me.wet ? -me.depth : (ground(me.x, me.z) ?? 0), me.z + adrift.z, REACH, SHOAL_REACH) : null);
+	/** The way the eyes look, as a direction in the world. */
+	const gaze = () => {
+		const [yaw, pitch] = [follow.yaw(), follow.pitch()];
+		return { x: -Math.cos(pitch) * Math.cos(yaw), y: -Math.sin(pitch), z: -Math.cos(pitch) * Math.sin(yaw) };
+	};
+	/** How far the hand reaches for a thing looked at. */
+	const ARM = 1.25;
+	/** What the hand would take: the thing looked at within reach, on the seabed, afloat or ashore, or a shoal to net from. */
+	const withinReach = (): Find | null => {
+		if (!(me.wet || me.ashore) || me.aboard >= 0) return null;
+		const f = gaze();
+		return finds.aimed(me.x + adrift.x, me.wet ? -me.depth : (ground(me.x, me.z) ?? 0) + EYE, me.z + adrift.z, f.x, f.y, f.z, ARM, SHOAL_REACH);
+	};
+	/** What takes a moment to get loose, and the word for doing it. Anything else is simply taken. */
+	const WORK: Record<string, { verb: string; doing: string; seconds: number }> = {
+		"kelp:bed": { verb: "Cut", doing: "Cutting", seconds: 2.4 },
+		"pearl:bed": { verb: "Pry out", doing: "Prying out", seconds: 3 },
+		"ore:bed": { verb: "Work loose", doing: "Working loose", seconds: 2 },
+		"scrap:bed": { verb: "Wrench free", doing: "Wrenching free", seconds: 1.6 },
+		"stone:bed": { verb: "Lift", doing: "Lifting", seconds: 1 },
+		"fruit:land": { verb: "Pick", doing: "Picking", seconds: 0.5 },
+	};
+	const workFor = (find: Find) => {
+		const work = WORK[`${find.item}:${find.lies}`];
+		if (!work) return null;
+		const knife = living.has("knife") && (find.item === "kelp" || find.item === "pearl");
+		return { ...work, seconds: work.seconds * (knife ? 0.35 : 1) * living.work(), knife };
+	};
+	/** What a shoal is fished with: the net or the spear if one is in the hand, else whichever there is, else bare hands. */
+	const shoalTool = (): "net" | "spear" | null => {
+		const held = living.held();
+		if (held === "net" || held === "spear") return held;
+		return living.has("net") ? "net" : living.has("spear") ? "spear" : null;
+	};
+	/** A shoal draws together and loosens on a slow beat: a throw while it is bunched takes one more. */
+	const bunched = (find: Find) => (time / 3.2 + find.id * 0.37) % 1 < 0.3;
+	const netWait = () => (shoalTool() === "spear" ? 0.7 : NET_EVERY);
+	/** The words on the prompt for taking a thing. */
+	const takeWord = (find: Find) => {
+		if (find.lies === "shoal") return shoalTool() === "spear" ? "Spear a fish" : bunched(find) ? "Net now: the shoal is bunched" : "Net a fish";
+		const work = workFor(find);
+		return `${work?.verb ?? "Take"} ${itemName(find.item, find.gives).toLowerCase()}`;
+	};
+	/** A thing comes away in the hand: into the bag (or, lifted by the tug, into the store). `more` is what skill or a tool adds. */
+	const pocket = (find: Find, more = 0, stowed = false) => {
+		if (find.lies === "shoal") {
+			const taken = (netted.get(find.id) ?? 0) + 1;
+			if (taken >= SHOAL_HOLDS) {
+				netted.delete(find.id);
+				finds.take(find.id, clock());
+				ui.news("The shoal has scattered: it gathers again in a while");
+			} else netted.set(find.id, taken);
+		} else finds.take(find.id, clock());
+		let got = find.gives + more;
+		if (stowed) body.store.set(find.item, (body.store.get(find.item) ?? 0) + got);
+		else got = put(find.item, got);
+		body.harvested += got;
+		audio.pickup(find.item);
+		ui.float(`+${got} ${itemName(find.item, got)}`, size.width / 2, size.height * 0.56, "good");
+		ui.took?.({ item: find.item, label: itemName(find.item, got), n: got, carried: carried(), limit: kit().carry, stowed });
+		gain("harvest", got);
+		living.practise("forage", got);
+		dirty = true;
+		// What turns up with it: a page in the scrap, a bottle in the driftwood, something left in the old camp.
+		if (pendingLore || find.lies === "shoal") return;
+		const pick = Math.random();
+		const byWreck = Math.hypot(find.x - wreckAt.x, find.z - wreckAt.z) < 8;
+		const where = find.item === "scrap" && (byWreck || Math.random() < 0.12) ? "wreck" : find.item === "wood" && find.lies !== "bed" && Math.random() < 0.08 ? "beach" : find.lies === "land" && lightOf(cycle) === "day" && story.seen.has("old-camp") && Math.random() < 0.3 ? "camp" : null;
+		if (where) pendingLore = loreAt(where, story.seen, { level: myLevel(), pick }) ?? null;
+	};
 	const gather = () => {
+		if (me.work) return;
 		const find = withinReach();
-		if (!find || (find.lies === "shoal" && time - me.netted < NET_EVERY)) return audio.deny();
+		if (!find) {
+			hand.play("reach", 0.3);
+			return audio.deny();
+		}
+		if (find.lies === "shoal" && time - me.netted < netWait()) return audio.deny();
 		if (carried() >= kit().carry) {
 			audio.deny();
 			return ui.news("The bag is full: stow it at a Port or a Dock", "bad");
 		}
-		finds.take(find.id, clock());
-		const got = put(find.item, find.gives);
-		if (find.lies === "shoal") me.netted = time;
-		body.harvested += got;
-		audio.pickup();
-		ui.float(`+${got} ${itemName(find.item, got)}`, size.width / 2, size.height * 0.56, "good");
-		gain("harvest", got);
+		if (find.lies === "shoal") {
+			const tool = shoalTool();
+			if (tool && living.held() !== tool) hold(tool);
+			hand.play(tool === "spear" ? "thrust" : "throw", 0.4);
+			me.netted = time;
+			return pocket(find, (tool === "net" ? 1 : 0) + (bunched(find) ? 1 : 0));
+		}
+		const work = workFor(find);
+		if (!work) {
+			hand.play("grab", 0.3);
+			return pocket(find);
+		}
+		if (work.knife && living.held() !== "knife") hold("knife");
+		hand.play("reach", 0.25);
+		me.work = { id: find.id, since: time, lasts: work.seconds, label: `${work.doing} ${itemName(find.item, 2).toLowerCase()}`, beat: time };
+	};
+	/** Work under the hand goes on while they stay by it; it is lost if they drift off. */
+	const labour = () => {
+		const work = me.work;
+		if (!work) return;
+		const find = finds.get(work.id);
+		const near = find && finds.ready(work.id) && (me.wet || me.ashore) && Math.hypot(find.x - me.x - adrift.x, find.z - me.z - adrift.z) < ARM + 0.4 && Math.abs(find.y - (me.wet ? -me.depth : (ground(me.x, me.z) ?? 0))) < ARM + 0.4;
+		const done = (time - work.since) / work.lasts;
+		if (!find || !near) {
+			me.work = null;
+			ui.work?.(null);
+			return;
+		}
+		if (done >= 1) {
+			me.work = null;
+			ui.work?.(null);
+			hand.play("grab", 0.3);
+			return pocket(find, find.item === "kelp" && living.has("knife") ? 1 : 0);
+		}
+		if (time - work.beat > 0.45) {
+			work.beat = time;
+			hand.play("swing", 0.4);
+			audio.work();
+			if (me.depth > 0.05) bodies.breathe(find.x - adrift.x, find.y + 0.1, find.z - adrift.z, 1, 0.6);
+		}
+		ui.work?.({ label: work.label, done });
 	};
 	/** A life is lost. The screen goes dark; they wake on the home quay with half of what was in the bag, or it is over. */
-	let fade: null | { since: number; turned: boolean; why: "shark" | "drowned" | "starved" | "lurker" } = null;
-	const loseLife = (why: "shark" | "drowned" | "starved" | "lurker") => {
+	let fade: null | { since: number; turned: boolean; why: "shark" | "drowned" | "starved" | "lurker" | "cold" } = null;
+	const loseLife = (why: "shark" | "drowned" | "starved" | "lurker" | "cold") => {
 		if (fade || lost || !colonist) return;
 		body.lives = Math.max(0, body.lives - 1);
 		me.towed = false;
@@ -2906,12 +3204,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		creatures.calm();
 		audio.bite();
 		fade = { since: time, turned: false, why };
-		const said = { shark: "A shark took you", drowned: "Out of breath", starved: "Nothing left to eat", lurker: `The ${LURKER_NAME}s reached you` }[why];
+		const said = { shark: "A shark took you", drowned: "Out of breath", starved: "Nothing left to eat", lurker: `The ${LURKER_NAME}s reached you`, cold: "The cold took you" }[why];
+		Object.assign(me, { work: null, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0 });
+		fight.cue = null;
+		ui.counter?.(null);
+		ui.work?.(null);
 		ui.fade(body.lives > 0 ? `${said} · ${body.lives} ${body.lives === 1 ? "life" : "lives"} left` : said);
 		dirty = true;
 	};
 	/** Half way through the dark: what the lost life costs, and where they wake. */
-	const wake = (why: "shark" | "drowned" | "starved" | "lurker") => {
+	const wake = (why: "shark" | "drowned" | "starved" | "lurker" | "cold") => {
 		for (const [id, n] of [...body.bag]) {
 			const left = n - Math.ceil(n * LOSS);
 			if (left > 0) body.bag.set(id, left);
@@ -2923,7 +3225,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			audio.lose();
 			clearWorld();
 			ui.fade(null);
-			const how = { shark: "The shark came up from the deep side, and this time nothing came between.", drowned: "The surface was further than the breath.", starved: "The bag was empty and so was the store.", lurker: `It was dark, and the ${LURKER_NAME}s were between you and the water.` }[why];
+			const how = { shark: "The shark came up from the deep side, and this time nothing came between.", drowned: "The surface was further than the breath.", starved: "The bag was empty and so was the store.", lurker: `It was dark, and the ${LURKER_NAME}s were between you and the water.`, cold: "The water was colder than the swim was long." }[why];
 			return ui.lost(day, { title: "Lost at sea", lines: [`Day ${day} · level ${myLevel()} · ${body.nights} night${body.nights === 1 ? "" : "s"}`, how, "The quay is still out there, turning on its anchor."] });
 		}
 		if (body.lives <= 0) {
@@ -2942,11 +3244,25 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		persist();
 	};
 
+	/** Shows on the figure and in the hand what is worn and held. */
+	const syncKit = () => {
+		const held = living.held();
+		hand.hold(held);
+		if (!me.mesh) return;
+		me.mesh.hold(held);
+		for (const id of ["mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots"] as const) me.mesh.wear(id, living.wearing(id));
+	};
+	const hold = (id: string | null) => {
+		living.holdTool(id);
+		syncKit();
+	};
 	/** Puts the colonist on the home quay, looking at their town from close by. */
 	const embark = () => {
 		const home = raft.spot(quay);
 		Object.assign(me, { x: home.x + 0.45, z: home.z + 0.45, aboard: -1, towing: -1, ix: 0, iy: 0, level: 0, on: -1, y: 0, stair: null, wet: false, depth: 0, ashore: false, up: 0, rising: false, towed: false, move: null, trip: false });
-		me.mesh ??= models.figure();
+		Object.assign(me, { vx: 0, vy: 0, vz: 0, wx: 0, wz: 0, work: null, trawl: false, lift: null, asleep: -1 });
+		me.mesh ??= bodies.body();
+		syncKit();
 	};
 	if (colonist) embark();
 	// Saved in the water or on the land: that is where they still are.
@@ -2965,7 +3281,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	if (orders.size) mark();
 	/** Shows where the platform on the line would go if let go now: a post in that berth and a line to it. */
 	const aim = () => {
-		const target = me.towing >= 0 ? raft.dropTarget(me.towing) : null;
+		const target = me.towing >= 0 ? raft.dropTarget(me.towing, towReach()) : null;
 		const key = target ? `${target.q},${target.r}` : "";
 		if (key !== me.aim) {
 			me.aim = key;
@@ -3049,9 +3365,421 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		mark();
 		aim();
 	};
+	// ── The home quay's furniture, the wreck, fires and lights, the bunk, the workbench, the tug's fittings ──────────────
+	/** Where the workbench, the bunk and the lamp post stand on the home quay, from its middle. */
+	const BENCH = [-0.62, 0.3] as const;
+	const BUNK = [0.18, 0.7] as const;
+	const POST = [-0.2, -0.78] as const;
+	const benchAt = () => ({ x: raft.spot(quay).x + BENCH[0], z: raft.spot(quay).z + BENCH[1] });
+	const bunkAt = () => ({ x: raft.spot(quay).x + BUNK[0], z: raft.spot(quay).z + BUNK[1] });
+	const onFoot = () => colonist && !me.wet && !me.ashore && me.aboard < 0 && !me.level && !me.stair && !me.move;
+	const atBench = () => onFoot() && Math.hypot(benchAt().x - me.x, benchAt().z - me.z) < 0.8;
+	const atBunk = () => onFoot() && Math.hypot(bunkAt().x - me.x, bunkAt().z - me.z) < 0.75;
+	for (const [id, off, turn] of [
+		["workbench", BENCH, 1.05],
+		["bunk", BUNK, 0.52],
+		["torchPost", POST, 0],
+	] as const) {
+		const at = raft.spot(quay);
+		bodies.piece(id, "deck", off, turn).position.set(at.x, FREEBOARD, at.z);
+	}
+	/** The barge on the seabed, and its cargo round it: six crates only the tug's crane can bring up. */
+	const wreck = bodies.piece("wreck");
+	wreck.rotation.y = 0.7;
+	const crates = [0, 1, 2, 3, 4, 5].map((n) => {
+		const [a, r] = [n * 1.05 + 0.4, 1.9 + (n % 3) * 0.7];
+		const [wx, wz] = [wreckAt.x + r * Math.cos(a), wreckAt.z + r * Math.sin(a)];
+		const mesh = bodies.piece("crate");
+		mesh.rotation.y = n * 0.9;
+		mesh.visible = !lifted_.has(n);
+		return { n, wx, wz, mesh };
+	});
+	/** What a crate holds. */
+	const CRATE: [ItemId, number][] = [["scrap", 5], ["wood", 3]];
+	/** Sets the wreck, its crates and the fires where they lie from a town that has drifted. */
+	const lay = () => {
+		wreck.position.set(wreckAt.x - adrift.x, floorAt(wreckAt.x, wreckAt.z), wreckAt.z - adrift.z);
+		for (const crate of crates) crate.mesh.position.set(crate.wx - adrift.x, floorAt(crate.wx, crate.wz), crate.wz - adrift.z);
+		const now = clock();
+		for (const fire of fires) {
+			fire.lit = fire.until > now;
+			fire.mesh.position.set(fire.wx - adrift.x, scenery.ground(fire.wx, fire.wz) ?? 0, fire.wz - adrift.z);
+			// Burning, it flickers; out, it is a low ring of stones.
+			fire.mesh.scale.set(1, fire.lit ? 1 + 0.1 * Math.sin(time * 11 + fire.wx) : 0.3, 1);
+		}
+	};
+	const kindle = (wx: number, wz: number, until: number) => {
+		const fire = { wx, wz, until, mesh: bodies.piece("campfire"), lit: true };
+		fires.push(fire);
+		return fire;
+	};
+	for (const [wx, wz, until] of save?.fires ?? []) kindle(wx, wz, until);
+	/** Every light the Gaunts will not stand in, in the world's metres: the one in the hand, each fire, the tug's bow lamp. */
+	const lightsNow = () => {
+		const list: { x: number; z: number; r: number }[] = [];
+		const keeps = living.keeps();
+		if (colonist && keeps > 0 && me.ashore) list.push({ x: me.x + adrift.x, z: me.z + adrift.z, r: keeps });
+		const now = clock();
+		for (const fire of fires) if (fire.until > now) list.push({ x: fire.wx, z: fire.wz, r: FIRE.keeps });
+		const own = tugs[0];
+		if (colonist && own?.placed && living.owned("boatLamp")) list.push({ x: own.x + adrift.x, z: own.z + adrift.z, r: BOW_LAMP.keeps });
+		return list;
+	};
+	/** The burning fire they stand by, if any. */
+	const fireNear = (reach = 2.2) => {
+		if (!me.ashore) return null;
+		const now = clock();
+		return fires.find((fire) => fire.until > now && Math.hypot(fire.wx - me.x - adrift.x, fire.wz - me.z - adrift.z) < reach) ?? null;
+	};
+	const atLocker = () => colonist && me.aboard >= 0 && living.owned("locker");
+	const atCache = () => living.owned("cache") && fireNear() !== null;
+	const towReach = () => (living.owned("boatArm") ? 2 : 1);
+	/** Lays a campfire ashore, or puts a log on the one they stand by. */
+	const layFire = () => {
+		if (!me.ashore) return audio.deny();
+		if (!living.owned("fire")) {
+			audio.deny();
+			return ui.news("A fire needs a fire ring: learn it at the workbench", "bad");
+		}
+		const now = clock();
+		const wood = body.bag.get("wood") ?? 0;
+		const by = fireNear();
+		hand.play("reach", 0.5);
+		if (by) {
+			if (wood < 1) {
+				audio.deny();
+				return ui.news("No driftwood in the bag", "bad");
+			}
+			draw("wood", 1, false);
+			by.until = Math.min(now + FIRE.most, by.until + FIRE.log);
+			audio.flare();
+			return ui.news(`A log on the fire: ${Math.round(by.until - now)} s of it`, "good");
+		}
+		if (wood < FIRE.wood) {
+			audio.deny();
+			return ui.news(`A fire takes ${FIRE.wood} driftwood in the bag`, "bad");
+		}
+		const f = gaze();
+		const flat = Math.hypot(f.x, f.z) || 1;
+		let [wx, wz] = [me.x + adrift.x + (f.x / flat) * 0.45, me.z + adrift.z + (f.z / flat) * 0.45];
+		if ((scenery.ground(wx, wz) ?? 0) < 0.08 || scenery.solid(wx, wz)) [wx, wz] = [me.x + adrift.x, me.z + adrift.z];
+		draw("wood", FIRE.wood, false);
+		// A dead ring near by is lit again; otherwise a new one, and the oldest goes when there are three.
+		const dead = fires.find((fire) => Math.hypot(fire.wx - wx, fire.wz - wz) < 2.5);
+		if (dead) dead.until = now + FIRE.burns;
+		else {
+			if (fires.length >= 3) {
+				const old = fires.shift();
+				if (old) bodies.remove(old.mesh);
+			}
+			kindle(wx, wz, now + FIRE.burns);
+		}
+		audio.flare();
+		dirty = true;
+		ui.news(`The fire is lit: ${FIRE.burns} s. The ${LURKER_NAME}s keep ${FIRE.keeps} m off it`, "good");
+	};
+	/** The hour the bunk can be slept in from, and the hour they wake. */
+	const BEDTIME = 0.55;
+	const MORNING = 0.03;
+	const sleepy = () => cycle >= BEDTIME;
+	const sleep = () => {
+		if (!atBunk()) {
+			audio.deny();
+			return ui.news("The bunk is on the home quay", "bad");
+		}
+		if (!sleepy()) {
+			audio.deny();
+			return ui.news("Not tired: the bunk is for the evening and the night", "bad");
+		}
+		if (telling || asking || calling) return audio.deny();
+		Object.assign(me, { asleep: time, wx: 0, wz: 0 });
+		living.light(false);
+		audio.dusk();
+		ui.fade("Asleep");
+		ui.prompt(null);
+	};
+	/** The night goes by while they sleep: the town works its shifts, the crops grow, hunger comes on at half its pace, and it is morning. */
+	const wakeUp = () => {
+		const passed = 1 - cycle + MORNING;
+		const seconds = passed * DAY_SECONDS;
+		cycle = MORNING;
+		day++;
+		audio.dawn();
+		body.hunger = Math.max(survival ? 6 : 0, body.hunger - passed * FED * 0.5 * living.hunger());
+		for (const crop of crops.values()) crop.growth = Math.min(1, crop.growth + (seconds / mode.grow) * map.crops);
+		for (const [i, crop] of crops) grow.setX(i, crop.growth);
+		grow.needsUpdate = true;
+		if (!lost) for (let n = 0; n < Math.min(12, Math.floor(seconds / SHIFT)); n++) payday();
+		if (research.doing) research.doing.left -= seconds;
+		dawn();
+		lend();
+		body.breath = kit().breath;
+		warmth = 100;
+		dirty = true;
+		ui.fade(`Day ${day}`);
+		ui.news(`Day ${day}: slept through the night`, "good");
+		persist();
+	};
+	/** A town with nothing in the purse is lent a little by the Supplier, once a day: so nobody is ever stuck. */
+	const lend = () => {
+		if (mode.creative || survival || lost || credits >= 40 || lent === day) return;
+		const sum = 80 * (studied("relief") ? 2 : 1);
+		lent = day;
+		credits += sum;
+		ui.bump("credits");
+		ui.news(`The Supplier extends ${sum} credits to see the town through`, "good");
+		dirty = true;
+	};
+	/** A blow at a shark. It counts only as the shark comes in, in the moment before it bites, and only when it is looked at. */
+	const strike = () => {
+		if (!me.wet || me.aboard >= 0 || time < fight.locked) return;
+		const tool = living.held();
+		hand.play(tool === "spear" ? "thrust" : "swing", 0.28);
+		const h = creatures.hunt();
+		const cue = fight.cue;
+		if (h.mode !== "charge" || !cue || time > cue.closes) {
+			// A blow at nothing: the arm is out of place for a moment.
+			fight.locked = time + 0.7;
+			if (h.mode === "charge" || h.mode === "warn" || h.mode === "reel") ui.news("Too soon: wait for it to roll", "bad");
+			return audio.deny();
+		}
+		const off = Math.hypot(h.x - me.x, h.y + me.depth, h.z - me.z) || 1;
+		const f = gaze();
+		const facing = ((h.x - me.x) * f.x + (h.y + me.depth) * f.y + (h.z - me.z) * f.z) / off;
+		if (facing < 0.7) {
+			fight.locked = time + 0.7;
+			ui.news("You struck at empty water: face it", "bad");
+			return audio.deny();
+		}
+		// The later in the moment, the nearer it is and the cleaner the blow.
+		const clean = (time - cue.opens) / Math.max(0.05, cue.closes - cue.opens) > 0.35;
+		const need = tool === "spear" ? 1 : tool === "knife" ? 2 : 3;
+		fight.hits += clean || tool === "spear" ? 1 : 0.5;
+		fight.cue = null;
+		ui.counter?.(null);
+		audio.strike(clean);
+		scene.ripple(h.x, h.z, 0.9);
+		if (fight.hits >= need) {
+			creatures.parry(true, tool === "spear" ? SHARK.rest * 3 : SHARK.rest);
+			hunted = false;
+			fight.hits = 0;
+			body.escaped++;
+			gain("shark");
+			ui.news(tool === "spear" ? "The spear went in: it will not be back for a while" : "It has had enough: the shark turns away", "good");
+		} else {
+			creatures.parry(false);
+			const left = Math.ceil(need - fight.hits);
+			ui.news(`${clean ? "A clean blow" : "A glancing blow"}: it swings wide and comes again · ${left} more`, "good");
+		}
+	};
+	/** Makes the first thing the workbench can make just now. */
+	const make = () => {
+		if (!atBench() && !mode.creative) {
+			audio.deny();
+			return ui.news("The workbench is on the home quay", "bad");
+		}
+		const next = living.ready()[0];
+		if (!next) {
+			audio.deny();
+			const want = living.tech().nodes.find((n) => n.state === "open");
+			return ui.news(want ? `${want.name}: ${want.why}` : "Nothing to make yet", "bad");
+		}
+		hand.play("swing", 0.5);
+		if (living.learn(next.id)) audio.plant();
+		syncKit();
+	};
+	/** What the crane could lift from where the tug lies: a crate of the wreck's, or the nearest thing on the bottom or afloat. */
+	const CRANE = 4.6;
+	const craneTarget = () => {
+		const tug = tugs[me.aboard];
+		if (!tug || !living.owned("boatArm")) return null;
+		const [wx, wz] = [tug.x + adrift.x, tug.z + adrift.z];
+		const crate = crates.filter((c) => !lifted_.has(c.n) && Math.hypot(c.wx - wx, c.wz - wz) < CRANE).sort((p, q) => Math.hypot(p.wx - wx, p.wz - wz) - Math.hypot(q.wx - wx, q.wz - wz))[0];
+		if (crate) return { id: -1, crate: crate.n, label: "a crate off the wreck" };
+		const find = finds.around(wx, wz, CRANE, ["bed", "float"])[0];
+		return find ? { id: find.id, crate: -1, label: itemName(find.item, find.gives).toLowerCase() } : null;
+	};
+	/** The tug's fittings, each a model that rides with the hull. Made when first owned. */
+	const fitted = new Map<string, THREE.Object3D>();
+	const FITTINGS: Record<string, readonly [number, number, number]> = { boatArm: [-0.2, 0.27, 0.1], boatNet: [-0.52, 0.24, 0], boatLamp: [0.5, 0.3, 0] };
+	const fitOut = () => {
+		const own = tugs[0];
+		for (const [id, [ox, oy, oz]] of Object.entries(FITTINGS)) {
+			if (!living.owned(id) || !colonist) {
+				const gone = fitted.get(id);
+				if (gone) gone.visible = false;
+				continue;
+			}
+			let mesh = fitted.get(id);
+			if (!mesh) {
+				mesh = bodies.piece(id as "boatArm" | "boatNet" | "boatLamp", "afloat");
+				fitted.set(id, mesh);
+			}
+			mesh.visible = own?.placed ?? false;
+			if (!own) continue;
+			const [c, s] = [Math.cos(own.heading), Math.sin(own.heading)];
+			mesh.position.set(own.x + c * ox - s * oz, oy, own.z + s * ox + c * oz);
+			// The crane swings out over what it is lifting.
+			mesh.rotation.y = -own.heading + (id === "boatArm" ? (me.lift ? Math.PI * 0.5 + 0.3 * Math.sin(time * 2) : Math.PI) : 0);
+		}
+	};
+	/** A plate across every seam between two moored decks, at walking height. */
+	const seams = bodies.pieces("gangway", 600);
+	const seamAt = new THREE.Matrix4();
+	const seamTurn = new THREE.Quaternion();
+	const UPWARD = new THREE.Vector3(0, 1, 0);
+	const ONE = new THREE.Vector3(1, 1, 1);
+	let seamsAt = -10;
+	const joinUp = () => {
+		seamsStale = false;
+		seamsAt = time;
+		let n = 0;
+		for (const i of hull.list()) {
+			if (hull.state(i) !== "moored") continue;
+			const a = hull.spot(i);
+			for (const j of hull.beside(i)) {
+				if (j <= i || hull.state(j) !== "moored" || n >= 600) continue;
+				const b = hull.spot(j);
+				seamAt.compose(new THREE.Vector3((a.x + b.x) / 2, FREEBOARD + 0.004, (a.z + b.z) / 2), seamTurn.setFromAxisAngle(UPWARD, -Math.atan2(b.z - a.z, b.x - a.x)), ONE);
+				seams.setMatrixAt(n++, seamAt);
+			}
+		}
+		seams.count = n;
+		seams.instanceMatrix.needsUpdate = true;
+	};
+	/** The parts of a colonist's day that are not walking or steering: work under the hand, what burns, the cold, a shark coming in, the chart, the tug's gear. */
+	let fogAt = -1;
+	let coldSaid = false;
+	const tend = (dt: number) => {
+		labour();
+		const went = living.burn(dt, me.wet && me.aboard < 0);
+		if (went) {
+			ui.news(went === "doused" ? "The water put the light out" : went === "torch" ? "The torch has burnt out" : "The lamp is dry: a fish fills it", "bad");
+			syncKit();
+		}
+		// The cold of the north: it comes on in the water and goes off on deck, faster by a fire.
+		if (climate.id === "north-swell") {
+			if (me.wet && me.aboard < 0) warmth = Math.max(0, warmth - dt * (100 / 70) * living.chill());
+			else warmth = Math.min(100, warmth + dt * (100 / 25) * (fireNear(3) ? 3 : 1));
+			if (warmth < 35 && !coldSaid) ui.news("The cold is getting in: get out and warm up", "bad");
+			coldSaid = warmth < 35;
+			frozen = warmth <= 0 && me.wet ? frozen + dt : 0;
+			if (frozen > 25) {
+				frozen = 0;
+				warmth = 40;
+				loseLife("cold");
+			}
+		}
+		// A shark coming in: the moment to strike opens as it rolls, and is over when the jaws are.
+		const h = creatures.hunt();
+		if (me.wet && me.aboard < 0 && !me.move && h.mode === "charge") {
+			const eta = Math.max(0, Math.hypot(h.x - me.x, h.y + me.depth, h.z - me.z) - 0.35) / h.speed;
+			if (!fight.cue && eta <= Math.max(0.45, 0.8 - 0.08 * h.round)) {
+				fight.cue = { opens: time, closes: time + Math.max(0.22, eta - 0.05) };
+				audio.cue();
+			}
+			if (fight.cue) ui.counter?.({ ...fight.cue, now: time });
+		} else if (fight.cue) {
+			fight.cue = null;
+			ui.counter?.(null);
+		}
+		// The chart: everything within sight of where they are has been seen.
+		if (time - fogAt > 0.5) {
+			fogAt = time;
+			const at = tugs[me.aboard] ?? me;
+			const cell = (CHART.half * 2) / CHART.cells;
+			const [cx, cz] = [Math.floor((at.x + adrift.x + CHART.half) / cell), Math.floor((at.z + adrift.z + CHART.half) / cell)];
+			const span = Math.ceil(CHART.sight / cell);
+			for (let x = cx - span; x <= cx + span; x++) {
+				for (let z = cz - span; z <= cz + span; z++) {
+					if (x < 0 || z < 0 || x >= CHART.cells || z >= CHART.cells || Math.hypot(x - cx, z - cz) * cell > CHART.sight) continue;
+					if (!seen[x + z * CHART.cells]) dirty = true;
+					seen[x + z * CHART.cells] = 1;
+				}
+			}
+		}
+		// The tug's gear.
+		const tug = tugs[me.aboard];
+		if (!tug) Object.assign(me, { trawl: false, lift: null });
+		if (tug && me.trawl && Math.abs(tug.speed) > 0.35 && time - me.netted > 1.5) {
+			const shoal = finds.around(tug.x + adrift.x, tug.z + adrift.z, SHOAL_REACH + 0.8, ["shoal"])[0];
+			if (shoal) {
+				me.netted = time;
+				pocket(shoal, 0, true);
+			}
+		}
+		if (tug && me.lift) {
+			const up = (time - me.lift.since) / 2.2;
+			if (Math.abs(tug.speed) > 1) me.lift = null;
+			else if (up >= 1) {
+				const lift = me.lift;
+				me.lift = null;
+				const crate = crates[lift.crate];
+				const find = finds.get(lift.id);
+				if (crate && !lifted_.has(crate.n)) {
+					lifted_.add(crate.n);
+					crate.mesh.visible = false;
+					for (const [item, count] of CRATE) body.store.set(item, (body.store.get(item) ?? 0) + count);
+					audio.seat();
+					ui.news(`A crate off the wreck: ${billText(CRATE, climate.id)}, into the locker`, "good");
+					gain("harvest", 8);
+					dirty = true;
+				} else if (find && finds.ready(find.id)) pocket(find, 0, true);
+			} else if (me.lift.crate >= 0) {
+				// The crate comes up on the hook.
+				const crate = crates[me.lift.crate];
+				if (crate) crate.mesh.position.y = floorAt(crate.wx, crate.wz) * (1 - up);
+			}
+		}
+	};
 	/** E boards the tug, whistles for it or steps off; Space takes a waiting platform in tow or lets it go by a berth. */
 	const act = (what: Act) => {
-		if (!colonist || lost || fade || me.move || what === "bag") return;
+		if (!colonist || lost || fade || me.move || me.asleep >= 0 || what === "bag" || what === "map" || what === "tech") return;
+		if (what === "counter" || (me.wet && fight.cue && (what === "hook" || what === "fish"))) return strike();
+		if (what === "tool") {
+			const held = living.cycle();
+			syncKit();
+			hand.play("raise", 0.3);
+			return ui.news(held ? `In hand: ${nodeOf(held)?.name ?? held}` : "Bare hands");
+		}
+		if (what === "light") {
+			if (me.wet) return audio.deny();
+			const on = living.light();
+			syncKit();
+			if (!on) return;
+			hand.play("raise", 0.5);
+			audio.flare();
+			const burning = living.burning();
+			return ui.news(`${burning?.id === "lamp" ? "The lamp" : "The torch"} is lit: ${Math.round(burning?.seconds ?? 0)} s`, "good");
+		}
+		if (what === "fire") return layFire();
+		if (what === "sleep") return sleep();
+		if (what === "make") return make();
+		if (what === "horn") {
+			if (!me.wet || !living.owned("horn") || time - horned < 120) return audio.deny();
+			horned = time;
+			audio.conch();
+			creatures.summon();
+			return ui.news(`The conch carries: the ${creatures.pod().kind}s will come`, "good");
+		}
+		if (what === "trawl") {
+			if (me.aboard < 0 || !living.owned("boatNet")) return audio.deny();
+			me.trawl = !me.trawl;
+			audio.castOff();
+			return ui.news(me.trawl ? "Trawl shot: drag it through a shoal" : "Trawl hauled", "good");
+		}
+		if (what === "arm") {
+			const target = craneTarget();
+			const tug = tugs[me.aboard];
+			if (!target || !tug || me.lift) return audio.deny();
+			if (Math.abs(tug.speed) > 0.8) {
+				audio.deny();
+				return ui.news("Stop the tug to work the crane", "bad");
+			}
+			me.lift = { id: target.id, crate: target.crate, since: time };
+			audio.tow();
+			return;
+		}
 		if (what === "eat") return eat();
 		if (what === "stow") return stow();
 		if (what === "sell") {
@@ -3066,8 +3794,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (what === "rise") return void (me.rising = true);
 			if (what === "hold") {
 				if (me.towed) return letGo();
-				if (!pod.with || pod.far > 1.8 || !wayOut(false)) return audio.deny();
+				if (!pod.with || pod.far > 1.8) return audio.deny();
 				me.towed = true;
+				hand.play("grab", 0.4);
+				ui.news("On a fin: it goes where you look", "good");
 				audio.dolphin();
 				gain("dolphin");
 				first("dolphin");
@@ -3076,6 +3806,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (what === "feed") {
 				if ((body.bag.get("fish") ?? 0) < 1 || !creatures.feed()) return audio.deny();
 				draw("fish", 1, false);
+				hand.play("throw", 0.4);
 				body.friends++;
 				audio.dolphin();
 				first("dolphin");
@@ -3092,6 +3823,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			own.way = null;
 			audio.horn();
 			return ui.news("Tug coming", "good");
+		}
+		if (what === "feed" && !me.wet) {
+			if (!living.fill()) return audio.deny();
+			audio.water();
+			return ui.news("The lamp is full", "good");
 		}
 		if (me.ashore && what === "fish") return gather();
 		if (me.ashore && what !== "use") return;
@@ -3122,7 +3858,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				if (shore) {
 					// Bow on the sand: over it and ashore.
 					unhook();
-					Object.assign(me, { ...shore, aboard: -1, ashore: true, wet: false, trip: lightOf(cycle) === "day" });
+					Object.assign(me, { ...shore, aboard: -1, ashore: true, wet: false, trip: lightOf(cycle) === "day", wx: 0, wz: 0 });
+					lurkers.landed(shore.x + adrift.x, shore.z + adrift.z);
 					Object.assign(tug, { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
 					ui.helm(null);
 					audio.dock();
@@ -3177,7 +3914,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			for (const other of tugs) if (other.job === i) other.job = -1;
 			mark();
 			audio.tow();
-		} else if (raft.drop(me.towing)) {
+		} else if (raft.drop(me.towing, towReach())) {
 			me.towing = -1;
 			mark();
 			aim();
@@ -3204,9 +3941,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (n !== 0) return;
 			audio.choose();
 			// They come in by boat, look round for a while, and make up their mind.
-			const visitor = models.figure([0.3 + 0.6 * hash(id, 1), 0.3 + 0.5 * hash(id, 2), 0.4 + 0.5 * hash(id, 3)]);
+			const visitor = bodies.body([0.3 + 0.6 * hash(id, 1), 0.3 + 0.5 * hash(id, 2), 0.4 + 0.5 * hash(id, 3)]);
 			const quayAt = raft.spot(quay);
-			visitor.position.set(quayAt.x - 0.2, FREEBOARD, quayAt.z + 0.5);
+			visitor.group.position.set(quayAt.x - 0.2, FREEBOARD, quayAt.z + 0.5);
 			guests.push({ mesh: visitor, until: time + 25 });
 			ui.news(`${who.name} is visiting`, "good");
 			window.setTimeout(() => {
@@ -3253,51 +3990,86 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const letGo = () => {
 		me.towed = false;
 	};
-	/** One frame in the water: on the surface the legs swim them about; under it they go the way they look, and breath runs down. */
+	/**
+	 * One frame in the water. They swim the way they look: along the surface, down when they look down and kick, up when
+	 * they look up. Each stroke is a push and a glide on it; the water takes the way off them when they stop, and the air
+	 * in them lifts them a little. Space and C trim up and down. Under the surface breath runs down.
+	 */
 	const swimStep = (dt: number, ix: number, iy: number) => {
 		const hungry = body.hunger <= 0;
-		const pace = (hungry ? HUNGRY_PACE : 1) * kit().pace;
+		const chilled = warmth <= 0;
+		const pace = (hungry ? HUNGRY_PACE : 1) * (chilled ? 0.6 : 1) * kit().pace;
 		const [yaw, pitch] = [follow.yaw(), follow.pitch()];
 		const under = me.depth > 0.05;
-		let [vx, vy, vz] = [0, 0, 0];
+		const sprint = iy > CRUISE + 0.05;
+		let [wantX, wantY, wantZ] = [0, 0, 0];
+		let thrust = 0;
 		if (me.towed) {
-			// On a dolphin's fin: straight for the nearest way aboard, on the surface.
-			const out = wayOut(false);
-			if (!out || !creatures.pod().with || out.d < 0.25) letGo();
+			if (!creatures.pod().with) letGo();
 			else {
-				const far = Math.hypot(out.x - me.x, out.z - me.z) || 1;
-				[me.hx, me.hz] = [(out.x - me.x) / far, (out.z - me.z) / far];
-				[vx, vz] = [me.hx * TOW, me.hz * TOW];
-				vy = 1.5;
+				// On a fin: it goes where they look, along the surface.
+				[me.hx, me.hz] = [-Math.cos(yaw), -Math.sin(yaw)];
+				const speed = TOW * (living.owned("trust") ? 1.33 : 1);
+				[wantX, wantY, wantZ] = [me.hx * speed, 1.5, me.hz * speed];
+				me.moving = time;
 			}
-		} else {
+		}
+		if (!me.towed) {
 			const n = Math.hypot(ix, iy);
-			if (n > 0.05) {
-				const speed = (under ? DIVE : SWIM) * pace * Math.min(1, Math.max(Math.min(Math.abs(iy), iy < 0 ? CRUISE : 1), Math.abs(ix) * CRUISE));
-				const level = under ? Math.cos(pitch) : 1;
-				// Ahead is where they look: under the water that is up and down as well.
-				vx = ((-Math.cos(yaw) * level * iy + Math.sin(yaw) * ix) / n) * speed;
-				vz = ((-Math.sin(yaw) * level * iy - Math.cos(yaw) * ix) / n) * speed;
-				vy = under ? ((-Math.sin(pitch) * iy) / n) * speed : 0;
+			if (n > 0.05 && !me.work) {
+				const ahead = iy > 0.05 ? (sprint ? 1 : 0.72) : iy < -0.05 ? -0.45 : 0;
+				const side = ix * 0.5;
+				const top = (under ? DIVE * 1.3 : SWIM * 1.6) * pace;
+				// On the surface ahead is along the water, until they look well down and kick: then they go under.
+				const steep = under || (pitch > 0.3 && ahead > 0);
+				const level = steep ? Math.cos(pitch) : 1;
+				wantX = (-Math.cos(yaw) * level * ahead + Math.sin(yaw) * side) * top;
+				wantZ = (-Math.sin(yaw) * level * ahead - Math.cos(yaw) * side) * top;
+				wantY = steep ? -Math.sin(pitch) * ahead * top : 0;
+				if (wantY < 0) wantY *= living.sink();
+				thrust = Math.min(1, Math.abs(ahead) + Math.abs(side));
 				me.moving = time;
 			}
 			const lift = me.rising ? 1 : me.up;
-			// Going down is work; coming up, the air in them helps.
-			if (under || lift < 0) vy += lift * DIVE * pace * (lift > 0 ? 1.6 : 1.15);
+			if (lift && (under || lift < 0)) {
+				wantY += lift * DIVE * pace * (lift > 0 ? 1.5 : 1.1 * living.sink());
+				thrust = Math.max(thrust, 0.6);
+			}
 			if (me.rising && (Math.abs(me.up) > 0.1 || !under)) me.rising = false;
+			// Left alone under water, the air in them lifts them slowly.
+			if (under && thrust === 0 && living.floats()) wantY += 0.09;
 		}
+		// Stroke and glide.
+		if (thrust > 0) me.stroke += dt * (sprint ? 1.45 : 1.05);
+		const beat = Math.max(0, Math.sin(me.stroke * Math.PI * 2));
+		const pulse = thrust > 0 ? 0.6 + 1.6 * beat * beat : 1;
+		const ease = 1 - Math.exp(-dt / (me.towed ? 0.15 : thrust > 0 ? 0.3 : 0.8));
+		me.vx += (wantX * pulse - me.vx) * ease;
+		me.vy += (wantY * pulse - me.vy) * ease;
+		me.vz += (wantZ * pulse - me.vz) * ease;
+		const [vx, vy, vz] = [me.vx, me.vy, me.vz];
+		const fast = Math.hypot(vx, vy, vz);
+		me.bob = (under ? 0.008 : 0.016) * Math.sin(me.stroke * Math.PI * 2) * Math.min(1, fast / 0.6);
 		let [nx, nz] = [me.x + vx * dt, me.z + vz * dt];
 		let depth = Math.max(0, me.depth - vy * dt);
 		// The seabed is a floor; so is land where it shelves under the water, and its flank is a wall.
-		depth = Math.min(depth, -floorAt(nx + adrift.x, nz + adrift.z) - 0.12);
+		const bed = -floorAt(nx + adrift.x, nz + adrift.z) - 0.12;
+		if (depth > bed) {
+			depth = bed;
+			me.vy = Math.max(0, me.vy);
+		}
 		const land = ground(nx, nz);
 		if (land !== null) {
-			if (-depth < land - 0.35) [nx, nz] = [me.x, me.z];
-			else {
+			if (-depth < land - 0.35) {
+				[nx, nz] = [me.x, me.z];
+				me.vx = me.vz = 0;
+			} else {
 				depth = Math.min(depth, Math.max(0, -land - 0.06));
 				if (depth <= 0.05 && land > WADE) {
-					// Shallow enough to stand: they wade out.
-					Object.assign(me, { x: nx, z: nz, wet: false, ashore: true, depth: 0, rising: false, towed: false, trip: lightOf(cycle) === "day" });
+					// Shallow enough to stand: they wade out, keeping the way they had.
+					Object.assign(me, { x: nx, z: nz, wet: false, ashore: true, depth: 0, rising: false, towed: false, trip: lightOf(cycle) === "day", wx: me.vx * 0.6, wz: me.vz * 0.6, vx: 0, vy: 0, vz: 0, work: null });
+					lurkers.landed(nx + adrift.x, nz + adrift.z);
+					audio.water();
 					first("ashore");
 					return;
 				}
@@ -3305,10 +4077,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		// A hull cannot be swum through: along it on the surface, under it from below.
 		if (depth < HULL && hullAt(nx, nz)) {
-			if (!hullAt(nx, me.z)) nz = me.z;
-			else if (!hullAt(me.x, nz)) nx = me.x;
-			else if (me.depth >= HULL - 0.01) {
+			if (!hullAt(nx, me.z)) {
+				nz = me.z;
+				me.vz = 0;
+			} else if (!hullAt(me.x, nz)) {
+				nx = me.x;
+				me.vx = 0;
+			} else if (me.depth >= HULL - 0.01) {
 				depth = HULL;
+				me.vy = Math.min(0, me.vy);
 				// Coming up under the town, they are carried out along the hull toward open water.
 				if (vy > 0) {
 					const b = raft.bounds();
@@ -3316,29 +4093,59 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					const [ux, uz] = off > 0.05 ? [(nx - b.x) / off, (nz - b.z) / off] : [1, 0];
 					[nx, nz] = [nx + ux * SWIM * 1.5 * dt, nz + uz * SWIM * 1.5 * dt];
 				}
-			} else [nx, nz] = [me.x, me.z];
+			} else {
+				[nx, nz] = [me.x, me.z];
+				me.vx = me.vz = 0;
+			}
 		}
+		living.practise("swim", Math.hypot(nx - me.x, nz - me.z, depth - me.depth));
 		Object.assign(me, { x: nx, z: nz, depth });
+		if (fast > 0.1) me.facing = Math.atan2(vx, vz);
 		if (under && depth <= 0.05) {
+			// Through the surface: a breath, and the water closing behind.
 			me.depth = 0;
+			me.vy = 0;
 			me.rising = false;
 			audio.breath();
+			scene.ripple(me.x, me.z, 0.5);
 		}
-		if (!under && depth > 0.05) first("dive");
+		if (!under && depth > 0.05) {
+			first("dive");
+			audio.plunge(0.5);
+			bodies.breathe(eyeAt.x, -0.05, eyeAt.z, 6);
+			exhale = 1.2;
+		}
 		if (me.depth > 0.05) {
+			living.practise("dive", dt);
+			// Air let go as they swim: more of it when they work hard, and a stream when it is nearly gone.
+			exhale -= dt;
+			if (exhale <= 0) {
+				exhale = body.breath < BREATH_LOW ? 0.3 : sprint && thrust > 0 ? 0.7 : 1.6;
+				bodies.breathe(eyeAt.x - Math.cos(yaw) * 0.09, eyeAt.y - 0.05, eyeAt.z - Math.sin(yaw) * 0.09, body.breath < BREATH_LOW ? 1 : 2);
+			}
 			const before = body.breath;
-			body.breath = Math.max(0, body.breath - dt * (hungry ? HUNGRY_BREATH : 1));
+			const pod = creatures.pod();
+			const rate = (hungry ? HUNGRY_BREATH : 1) * (sprint && thrust > 0 ? 1.35 : 1) * living.breathRate() * (chilled ? 1.3 : 1);
+			if (pod.guards) {
+				// With the pod close they are nudged up for air between strokes: breath lasts, and with its trust comes back.
+				body.breath = living.owned("trust") ? Math.min(kit().breath, body.breath + 1.5 * dt) : Math.max(0, body.breath - dt * rate * 0.35);
+				if (!podAir) ui.news(`The ${pod.kind}s stay close: your breath lasts`, "good");
+				podAir = true;
+			} else {
+				podAir = false;
+				body.breath = Math.max(0, body.breath - dt * rate);
+			}
 			if (before > BREATH_LOW && body.breath <= BREATH_LOW) {
 				audio.gasp();
 				ui.news(`Breath low: ${BREATH_LOW} s`, "bad");
 			}
 			if (body.breath <= 0) {
 				// With the pod about, they are pushed up to the air; without, it costs a life.
-				if (creatures.pod().guards) {
+				if (pod.guards) {
 					body.breath = 2.5;
 					me.rising = true;
 					me.up = 0;
-					ui.news(`The ${creatures.pod().kind}s push you to the surface`, "good");
+					ui.news(`The ${pod.kind}s push you to the surface`, "good");
 					audio.dolphin();
 					gain("dolphin");
 					first("dolphin");
@@ -3346,7 +4153,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 		} else body.breath = Math.min(kit().breath, body.breath + BREATH_BACK * dt);
 	};
-	/** One frame on land: at a walk, up what can be climbed, round what is built, and into the sea where it ends. */
+	/** How fast the legs go for a push on the stick: a walk for W, a run for Shift. */
+	const legs = (ix: number, iy: number) => 1.25 * Math.min(1, Math.max(Math.min(Math.abs(iy), iy < 0 ? CRUISE : 1), Math.abs(ix) * CRUISE)) ** 1.8 * living.walkPace() * (body.hunger <= 0 ? HUNGRY_PACE : 1);
+	/** One frame on land: up what can be climbed, round what is built, slower through the wash, and into the sea where it deepens. */
 	const landStep = (dt: number, ix: number, iy: number) => {
 		body.breath = Math.min(kit().breath, body.breath + BREATH_BACK * dt);
 		const here = ground(me.x, me.z);
@@ -3356,23 +4165,33 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return;
 		}
 		const n = Math.hypot(ix, iy);
-		if (n < 0.05) return;
-		const yaw = follow.yaw();
-		const [dx, dz] = [(-Math.cos(yaw) * iy + Math.sin(yaw) * ix) / n, (-Math.sin(yaw) * iy - Math.cos(yaw) * ix) / n];
-		me.moving = time;
-		const pace = 0.8 * (body.hunger <= 0 ? HUNGRY_PACE : 1) * Math.min(1, Math.max(Math.min(Math.abs(iy), iy < 0 ? CRUISE : 1), Math.abs(ix) * CRUISE)) * dt;
+		let [tx, tz] = [0, 0];
+		if (n > 0.05 && !me.work) {
+			const yaw = follow.yaw();
+			const [dx, dz] = [(-Math.cos(yaw) * iy + Math.sin(yaw) * ix) / n, (-Math.sin(yaw) * iy - Math.cos(yaw) * ix) / n];
+			me.moving = time;
+			// Knee deep in the wash, the water drags at the legs.
+			const speed = legs(ix, iy) * (here < 0.04 ? 0.62 : 1);
+			[tx, tz] = [dx * speed, dz * speed];
+		}
+		const ease = 1 - Math.exp(-dt / (n > 0.05 ? 0.12 : 0.09));
+		me.wx += (tx - me.wx) * ease;
+		me.wz += (tz - me.wz) * ease;
+		const going = Math.hypot(me.wx, me.wz);
+		if (going < 0.01) return;
+		me.facing = Math.atan2(me.wx, me.wz);
 		for (const [ux, uz] of [
-			[dx, dz],
-			[dx, 0],
-			[0, dz],
+			[me.wx, me.wz],
+			[me.wx, 0],
+			[0, me.wz],
 		] as const) {
-			const run = Math.hypot(ux, uz) * pace;
+			const run = Math.hypot(ux, uz) * dt;
 			if (run < 1e-6) continue;
-			const [x, z] = [me.x + ux * pace, me.z + uz * pace];
+			const [x, z] = [me.x + ux * dt, me.z + uz * dt];
 			const to = ground(x, z);
 			if (to === null || to < WADE) {
-				// Off the sand and into the sea.
-				Object.assign(me, { x, z, ashore: false, wet: true, depth: 0, rising: false });
+				// Off the sand and into the sea, still going the way they were.
+				Object.assign(me, { x, z, ashore: false, wet: true, depth: 0, rising: false, vx: ux * 0.7, vy: 0, vz: uz * 0.7, wx: 0, wz: 0 });
 				scene.ripple(x, z, 0.4);
 				audio.water();
 				if (survival && me.trip && lightOf(cycle) !== "night" && tripped !== day) {
@@ -3384,8 +4203,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			if (walled(x, z) || (to - here) / run > SLOPE || here - to > DROP) continue;
 			Object.assign(me, { x, z });
+			me.strode += run;
+			if (here < 0.04 && Math.floor(me.strode / 0.4) !== Math.floor((me.strode - run) / 0.4)) scene.ripple(x, z, 0.2);
 			return;
 		}
+		me.wx = me.wz = 0;
 	};
 	/** The day a trip ashore was last counted: one a day. */
 	let tripped = -1;
@@ -3404,13 +4226,31 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const drop = find.y - wy;
 		return [find.lies === "shoal" ? "Shoal" : itemName(find.item), `${Math.max(1, Math.round(find.d))} m`, way, drop < -1 ? `${Math.round(-drop)} m down` : drop > 1 ? `${Math.round(drop)} m up` : ""].filter(Boolean).join(" · ");
 	};
+	/** The colonist as a figure, for when they are seen from above: walking, running, swimming, vaulting, climbing, asleep. */
+	const showBody = () => {
+		if (me.mesh) {
+			// Seen through their own eyes, the colonist never sees themself; from above they are a figure that walks, runs, swims, vaults and climbs.
+			me.mesh.group.visible = above && me.aboard < 0;
+			const speed = me.wet ? Math.hypot(me.vx, me.vy, me.vz) : Math.hypot(me.wx, me.wz);
+			const gait: Gait = me.asleep >= 0 ? "sleep" : me.move ? (me.move.arc < 0 ? "climb" : "vault") : me.wet ? (me.depth > 0.05 ? "dive" : speed > 0.12 ? "swim" : "tread") : me.stair ? "walk" : speed > 0.95 ? "run" : speed > 0.06 ? "walk" : "idle";
+			me.mesh.pose(time, gait, speed);
+			if (me.move) {
+				const at = moveEye();
+				me.mesh.group.position.set(at.x, at.y - EYE, at.z);
+			} else if (me.asleep >= 0) {
+				const bed = bunkAt();
+				me.mesh.group.position.set(bed.x, raft.heightAt(bed.x, bed.z, 0) + FREEBOARD + 0.1, bed.z);
+			} else me.mesh.group.position.set(me.x, me.ashore ? (ground(me.x, me.z) ?? 0) : me.wet ? -0.09 - me.depth : raft.heightAt(me.x, me.z, 0) + FREEBOARD + me.y, me.z);
+			me.mesh.group.rotation.y = me.facing;
+		}
+	};
 	/** Each frame of a colonist's life: where they stand or how the tug answers the wheel, what is on the line, what they can do. */
 	const live = (dt: number) => {
 		const tug = tugs[me.aboard];
 		const [ix, iy] = me.held ? [me.held.ix, me.held.iy] : [me.ix, me.iy];
 		push.x = push.z = 0;
 		if (me.towing >= 0 && raft.state(me.towing) !== "towed") unhook();
-		if (fade) return ui.prompt(null);
+		if (fade || me.asleep >= 0) return ui.prompt(null);
 		if (me.move) {
 			// Over the rail or up the ladder: nothing else until they are there.
 			if (time - me.move.since >= me.move.lasts) {
@@ -3423,7 +4263,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (tug) {
 			const before = tug.heading;
 			const [wasX, wasZ] = [tug.x, tug.z];
-			steer(tug, iy, ix, me.towing >= 0, dt);
+			steer(tug, iy * (me.trawl ? 0.84 : 1), ix, me.towing >= 0, dt, living.owned("engine") ? 1.2 : 1);
 			// Land stops a hull: it can be put bow-on to a beach, and no further.
 			if ([0.6, 0, -0.6].some((d) => (ground(tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d) ?? -9) > -0.3) && ![0.6, 0, -0.6].some((d) => (ground(wasX + Math.cos(before) * d, wasZ + Math.sin(before) * d) ?? -9) > -0.3)) Object.assign(tug, { x: wasX, z: wasZ, heading: before, speed: 0, kx: 0, kz: 0 });
 			const decks = raft.decks();
@@ -3471,14 +4311,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		} else {
 			// An upper deck taken down from under them: back on the deck below.
 			if ((me.level || me.stair) && !uppers.has(me.on)) Object.assign(me, { level: 0, y: 0, stair: null, on: -1 });
-			// On foot: only where there is deck underfoot, sliding along an edge rather than stopping dead.
+			// On foot: the legs take a moment to get going and to stop; only where there is deck underfoot, sliding along an edge rather than stopping dead.
 			const n = Math.hypot(ix, iy);
-			if (n > 0.05) {
+			const sprint = iy > CRUISE + 0.05;
+			let [tx, tz] = [0, 0];
+			if (n > 0.05 && me.asleep < 0) {
 				const yaw = follow.yaw();
 				const [dx, dz] = [(-Math.cos(yaw) * iy + Math.sin(yaw) * ix) / n, (-Math.sin(yaw) * iy - Math.cos(yaw) * ix) / n];
 				me.moving = time;
-				// Walking pace sideways and backwards; ahead, as fast as the stick or Shift asks.
-				const pace = 0.8 * Math.min(1, Math.max(Math.min(Math.abs(iy), iy < 0 ? CRUISE : 1), Math.abs(ix) * CRUISE)) * dt;
+				const speed = legs(ix, iy);
+				[tx, tz] = [dx * speed, dz * speed];
 				// Walking onto the foot of a stair, or its head, takes them onto it.
 				const by = me.level ? me.on : raft.nearestDeck(me.x, me.z).i;
 				if (uppers.has(by)) {
@@ -3487,15 +4329,38 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					const mouth = me.level ? { x0: 0.52, x1: 0.73, z0: 0.33, z1: 0.52 } : { x0: 0.64, x1: 0.83, z0: 0.24, z1: 0.44 };
 					if (at.x > mouth.x0 && at.x < mouth.x1 && at.z > mouth.z0 && at.z < mouth.z1 && going.z < -0.5 && Math.abs(going.x) < 0.75 * -going.z) {
 						me.on = by;
+						me.wx = me.wz = 0;
 						me.stair = me.level ? { s: stairLength - 0.001, dir: -1, seg: flights.length - 1 } : { s: 0.001, dir: 1, seg: 0 };
 						return climb(0, 0);
 					}
 				}
+			}
+			const ease = 1 - Math.exp(-dt / (n > 0.05 ? 0.11 : 0.08));
+			me.wx += (tx - me.wx) * ease;
+			me.wz += (tz - me.wz) * ease;
+			const [sx, sz] = [me.wx * dt, me.wz * dt];
+			if (Math.hypot(sx, sz) > 1e-5) {
 				const ok = (x: number, z: number) => (me.level ? upperFloor(me.on, x, z) : raft.nearestDeck(x, z).d < 1.02);
-				if (ok(me.x + dx * pace, me.z + dz * pace)) Object.assign(me, { x: me.x + dx * pace, z: me.z + dz * pace });
-				else if (ok(me.x + dx * pace, me.z)) me.x += dx * pace;
-				else if (ok(me.x, me.z + dz * pace)) me.z += dz * pace;
-				if (me.mesh) me.mesh.rotation.y = Math.atan2(dx, dz);
+				const [fromX, fromZ] = [me.x, me.z];
+				if (ok(me.x + sx, me.z + sz)) Object.assign(me, { x: me.x + sx, z: me.z + sz });
+				else {
+					// At a run, a rail with open water beyond is taken in stride.
+					const rail = sprint && time - vaulted > 0.8 ? vaultSpot() : null;
+					if (rail && (rail.x - me.x) * me.wx + (rail.z - me.z) * me.wz > 0.5 * Math.hypot(rail.x - me.x, rail.z - me.z) * Math.hypot(me.wx, me.wz)) {
+						vaulted = time;
+						jump();
+						return ui.prompt(null);
+					}
+					if (ok(me.x + sx, me.z)) {
+						me.x += sx;
+						me.wz *= 0.5;
+					} else if (ok(me.x, me.z + sz)) {
+						me.z += sz;
+						me.wx *= 0.5;
+					} else me.wx = me.wz = 0;
+				}
+				me.strode += Math.hypot(me.x - fromX, me.z - fromZ);
+				if (Math.hypot(me.wx, me.wz) > 0.05) me.facing = Math.atan2(me.wx, me.wz);
 			}
 			// A deck that has gone from under them: back onto the nearest.
 			const under = raft.nearestDeck(me.x, me.z);
@@ -3503,27 +4368,33 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			body.breath = Math.min(kit().breath, body.breath + BREATH_BACK * dt);
 		}
 		if (tug) body.breath = Math.min(kit().breath, body.breath + BREATH_BACK * dt);
-		if (me.mesh) {
-			// Seen through their own eyes, the colonist never sees themself; from above they are a figure on the deck, in the water or on the sand.
-			me.mesh.visible = above && !tug && !me.move;
-			const stride = time - me.moving < 0.15 ? Math.abs(Math.sin(time * 11)) * 0.008 : 0;
-			me.mesh.position.set(me.x, me.ashore ? (ground(me.x, me.z) ?? 0) + stride : me.wet ? -0.09 - me.depth : FREEBOARD + me.y + stride, me.z);
-		}
 		// What every prompt ends with: the bag, and something to eat when there is room for it.
 		const food = ITEM_IDS.some((id) => foodOf(id) > 0 && (atHarbour() ? have(id) : (body.bag.get(id) ?? 0)) > 0);
+		const tooled = living.kit().tools.length > 0;
+		const inHandNow = living.held();
+		const toolKey: { key?: string; label: string; act?: Act }[] = tooled ? [{ key: "Q", label: inHandNow ? `In hand: ${nodeOf(inHandNow)?.name ?? inHandNow}` : "Bare hands", act: "tool" as const }] : [];
+		const canLight = !me.wet && (living.has("torch") || living.owned("lamp"));
+		const lightKey: { key?: string; label: string; act?: Act }[] = canLight ? [{ key: "L", label: living.lit() ? "Put the light out" : living.held() === "lamp" || !living.has("torch") ? "Light the lamp" : "Light the torch", act: "light" as const }] : [];
 		const kitchen: { key?: string; label: string; act?: Act }[] = [...((food || (!me.wet && !me.ashore && larder >= 1)) && body.hunger <= FED - 4 ? [{ key: "R", label: "Eat", act: "eat" as const }] : []), { key: "B", label: "Bag", act: "bag" as const }];
 		if (!tug && me.wet) {
 			const out = wayOut();
 			const pod = creatures.pod();
 			const find = withinReach();
 			const under = me.depth > 0.05;
+			bodies.point(find && find.lies !== "shoal" && !me.work ? { x: find.x - adrift.x, y: find.y, z: find.z - adrift.z } : null, time);
+			if (me.work) return ui.prompt([{ label: `${me.work.label} · ${Math.round(Math.min(1, (time - me.work.since) / me.work.lasts) * 100)}%` }, { label: "Stay by it" }]);
+			const hunt = creatures.hunt().mode;
+			if (fight.cue) return ui.prompt([{ key: "Space", label: living.held() === "spear" ? "Thrust" : "Strike", act: "counter" as const }]);
+			if (hunt === "charge" || hunt === "warn" || hunt === "reel") return ui.prompt([{ label: "Face the shark" }, { key: "Space", label: "Strike as it rolls", act: "counter" as const }, ...toolKey]);
 			return ui.prompt([
-				...(me.towed ? [{ key: "H", label: "Let go", act: "hold" as const }] : []),
+				...(me.towed ? [{ key: "H", label: "Let go", act: "hold" as const }, { label: "It goes where you look" }] : []),
 				...(out && out.d <= 0.001 && me.depth <= 0.5 ? [{ key: "E", label: out.kind === "ladder" ? "Climb the ladder" : out.kind === "dock" ? "Climb onto the dock" : "Climb aboard the tug", act: "use" as const }] : !me.towed ? [{ key: "E", label: tugs[0]?.called ? "Whistle again" : "Call the tug", act: "use" as const }] : []),
-				...(find ? [find.lies === "shoal" ? (time - me.netted < NET_EVERY ? { label: "Net is out" } : { key: "F", label: "Net a fish", act: "fish" as const }) : { key: "F", label: `Take ${itemName(find.item, find.gives)}`, act: "fish" as const }] : []),
-				...(pod.with && pod.far < 1.8 && !me.towed && wayOut(false) ? [{ key: "H", label: `Hold a ${pod.kind}`, act: "hold" as const }] : []),
+				...(find ? [find.lies === "shoal" && time - me.netted < netWait() ? { label: "Net is out" } : { key: "F", label: takeWord(find), act: "fish" as const }] : []),
+				...(living.owned("horn") && !pod.with && time - horned >= 120 ? [{ key: "N", label: "Blow the conch", act: "horn" as const }] : []),
+				...(pod.with && pod.far < 1.8 && !me.towed ? [{ key: "H", label: `Hold a ${pod.kind}`, act: "hold" as const }] : []),
 				...(pod.with && pod.far < 2.5 && (body.bag.get("fish") ?? 0) > 0 ? [{ key: "G", label: "Feed it a fish", act: "feed" as const }] : []),
-				...(me.towed ? [] : under ? [{ key: "Space", label: "Surface", act: "rise" as const }, { key: "C", label: "Down" }, { key: "W", label: "Swim ahead" }] : [{ key: "C", label: "Dive", act: "dive" as const }, { key: "W A S D", label: "Swim" }]),
+				...(me.towed ? [] : under ? [{ key: "W", label: "Swim where you look" }, { key: "Space", label: "Surface", act: "rise" as const }] : [{ key: "W", label: "Swim: look down to dive" }, { key: "Shift", label: "Fast" }]),
+				...toolKey,
 				...(under && hullAt(me.x, me.z) ? [{ label: "Under the hull" }] : []),
 				...(under ? [] : kitchen),
 			]);
@@ -3532,14 +4403,25 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const find = withinReach();
 			const own = tugs[0];
 			const near = own ? Math.hypot(own.x - me.x, own.z - me.z) <= BOARD_REACH : false;
+			bodies.point(find && !me.work ? { x: find.x - adrift.x, y: find.y, z: find.z - adrift.z } : null, time);
+			if (me.work) return ui.prompt([{ label: `${me.work.label} · ${Math.round(Math.min(1, (time - me.work.since) / me.work.lasts) * 100)}%` }]);
+			const by = fireNear();
+			const wood = body.bag.get("wood") ?? 0;
 			return ui.prompt([
-				...(find ? [{ key: "F", label: `Take ${itemName(find.item, find.gives)}`, act: "fish" as const }] : []),
+				...(find ? [{ key: "F", label: takeWord(find), act: "fish" as const }] : []),
+				...lightKey,
+				...(living.owned("fire") && (by ? wood >= 1 : wood >= FIRE.wood) ? [{ key: "V", label: by ? "Put a log on the fire" : "Lay a fire", act: "fire" as const }] : []),
+				...(by ? [{ label: `Fire: ${Math.round(by.until - clock())} s` }] : []),
+				...(atCache() && carried() > 0 ? [{ key: "T", label: "Stow at the cache", act: "stow" as const }] : []),
+				...(living.owned("lamp") && (body.bag.get("fish") ?? 0) > 0 ? [{ key: "G", label: "Fill the lamp", act: "feed" as const }] : []),
+				...toolKey,
 				near ? { key: "E", label: "Board the tug", act: "use" } : own?.called ? { key: "E", label: "Whistle again", act: "use" } : { key: "E", label: "Call the tug", act: "use" },
 				{ key: "W A S D", label: "Walk" },
 				{ label: "Walk into the sea to swim" },
 				...kitchen,
 			]);
 		}
+		bodies.point(null);
 		const target = aim();
 		if (!lost && time > nextCall) ring();
 		const own = tugs[0];
@@ -3557,13 +4439,18 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					{ label: "Stair: walk onto its head" },
 				]);
 			const stairHere = uppers.has(raft.nearestDeck(me.x, me.z).i);
+			const ready = atBench() ? living.ready()[0] : undefined;
 			ui.prompt([
+				...(atBench() ? [ready ? { key: "K", label: `Make: ${ready.name}`, act: "make" as const } : { key: "Tab", label: "Workbench", act: "tech" as const }] : []),
+				...(atBunk() ? [sleepy() ? { key: "Z", label: "Sleep till morning", act: "sleep" as const } : { label: "Bunk: sleep here from evening" }] : []),
 				...(stairHere ? [{ label: "Stair: walk onto its foot" }] : []),
 				...(casting ? [netOut() > 0 ? { label: `Net is out · ${Math.ceil(netOut())} s` } : { key: "F", label: "Fish", act: "fish" as const }] : []),
 				near ? { key: "E", label: "Board the tug", act: "use" } : own?.called ? { key: "E", label: "Whistle again", act: "use" } : { key: "E", label: "Call the tug", act: "use" },
-				...(rail ? [{ key: "J", label: rail.dock ? "Step into the water" : "Vault the rail", act: "jump" as const }] : []),
+				...(rail ? [{ key: "J", label: rail.dock ? "Step into the water" : "Vault the rail: or run at it", act: "jump" as const }] : []),
 				...(atHarbour() && carried() > 0 ? [{ key: "T", label: "Stow the bag", act: "stow" as const }] : []),
+				...lightKey,
 				{ key: "W A S D", label: "Walk" },
+				{ key: "Shift", label: "Run" },
 				{ key: "Drag", label: "Look" },
 				...kitchen,
 			]);
@@ -3573,8 +4460,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const lying = hauled ? -1 : raft.waitingNear(tug.x, tug.z, HOOK_REACH);
 		const ashore = raft.nearestDeck(tug.x, tug.z).d <= STEP_REACH;
 		const beach = ashore ? null : shoreSpot(tug);
+		const crane = hauled ? null : craneTarget();
 		ui.prompt([
 			...(beach ? [{ key: "E", label: "Step ashore", act: "use" as const }] : []),
+			...(living.owned("boatNet") ? [{ key: "N", label: me.trawl ? "Haul the trawl" : "Shoot the trawl", act: "trawl" as const }] : []),
+			...(me.lift ? [{ label: "Crane lifting" }] : crane ? [{ key: "X", label: `Crane: lift ${crane.label}`, act: "arm" as const }] : []),
+			...(atLocker() && carried() > 0 ? [{ key: "T", label: "Stow in the locker", act: "stow" as const }] : []),
 			...(Math.abs(tug.speed) < 1.2 ? [{ key: "J", label: "Jump in", act: "jump" as const }] : []),
 			...(hauled
 				? [target ? { key: "Space", label: target.own ? "Moor in its berth" : "Moor in this berth", act: "hook" as const } : { label: "No berth in reach" }]
@@ -3645,7 +4536,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const mood = taxMood(now);
 		const sadAt = (shift: number) => [...homes.keys()].filter((house) => moodOf(deserved(house, total + shift)) === "sad").length;
 		// A step now is free if it belongs to the decision being made, or the last one has sunk in.
-		const sore = !mode.creative && !flurry && rested < TAX_REST && churn < TAX_UNREST_MOST ? TAX_UNREST : 0;
+		const sore = !mode.creative && !flurry && rested < taxRest() && churn < TAX_UNREST_MOST ? TAX_UNREST : 0;
 		const step = (key: keyof Rates, by: number) => {
 			const rate = now[key] + by;
 			if (rate < 0 || rate > TAX_MAX) return null;
@@ -3662,9 +4553,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			mood: mood * 100,
 			sad: sadAt(0),
 			unrest: -TAX_UNREST * churn * 100,
-			wait: sore ? Math.ceil(TAX_REST - rested) : 0,
+			wait: sore ? Math.ceil(taxRest() - rested) : 0,
 			penalty: TAX_UNREST * 100,
-			rest: TAX_REST,
+			rest: taxRest(),
 			step: TAX_STEP,
 			rows: RATES.map((key) => ({ key, rate: now[key], income: made[key], down: step(key, -TAX_STEP), up: step(key, TAX_STEP) })),
 		};
@@ -3675,13 +4566,21 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let spoke = -100;
 	let watched = 0;
 	let shoreNear = Infinity;
+	let radioDay = -1;
 	const shore = (dt: number) => {
 		const light = lightOf(cycle);
 		const at = colonist ? (tugs[me.aboard] ?? me) : raft.bounds();
-		const who = lost || !scenery.hasLand() ? null : { x: at.x + adrift.x, z: at.z + adrift.z, ashore: colonist && me.ashore && me.aboard < 0 && !fade };
+		const who = lost || !scenery.hasLand() ? null : { x: at.x + adrift.x, z: at.z + adrift.z, ashore: colonist && me.ashore && me.aboard < 0 && !fade, lights: lightsNow() };
 		const seen = lurkers.tick(dt, light, who);
 		shoreNear = seen.out > 0 ? seen.near : Infinity;
-		if (seen.hit && colonist && me.ashore) loseLife("lurker");
+		if (seen.hit && colonist && me.ashore) {
+			const took = living.absorb("lurker");
+			if (took) {
+				audio.bite();
+				syncKit();
+				ui.news(took.spent ? `The ${took.name.toLowerCase()} took the blow, and is done for` : `The ${took.name.toLowerCase()} took the blow`, "bad");
+			} else loseLife("lurker");
+		}
 		const was = lit;
 		lit = light;
 		if (!colonist || lost) return;
@@ -3691,6 +4590,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			ui.news(pick(NIGHT_LINES, 0, 6), "bad");
 			spoke = time;
 		}
+		// The radio from the scrap, once a night, heard afloat.
+		if (light === "night" && !me.ashore && !me.wet && radioDay !== day && story.seen.has("radio") && !pendingLore) {
+			radioDay = day;
+			pendingLore = loreAt("radio", story.seen, { level: myLevel(), pick: Math.random() }) ?? null;
+		}
 		if (light !== "night" || seen.out === 0 || time - spoke < (me.ashore ? 7 : 24)) return;
 		spoke = time;
 		if (me.ashore) {
@@ -3698,9 +4602,23 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			ui.news(pick(NIGHT_LINES, 6, NIGHT_LINES.length), "bad");
 		} else if (seen.near < 40) ui.news(named_(WATCH_LINES[watched++ % WATCH_LINES.length] ?? ""));
 	};
-	/** The body through a frame: the dark after a life is lost, and hunger. */
+	let slept = false;
+	/** The body through a frame: sleep, the dark after a life is lost, and hunger. */
 	let hungry = false;
 	const bodily = (dt: number) => {
+		if (me.asleep >= 0) {
+			const t = time - me.asleep;
+			if (t > 1.4 && !slept) {
+				slept = true;
+				wakeUp();
+			}
+			if (t > 3) {
+				me.asleep = -1;
+				slept = false;
+				ui.fade(null);
+			}
+			return;
+		}
 		if (fade) {
 			const t = time - fade.since;
 			if (!fade.turned && t > 0.9) {
@@ -3715,7 +4633,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return;
 		}
 		if (lost || (survival && (body.opened < SURVIVAL_OPENING.length || body.done))) return;
-		body.hunger = Math.max(0, body.hunger - (dt * FED) / DAY_SECONDS);
+		body.hunger = Math.max(0, body.hunger - ((dt * FED) / DAY_SECONDS) * living.hunger());
 		if (body.hunger < 20 && !hungry) {
 			audio.hungry();
 			ui.news(survival ? "Hungry: eat, or it costs a life" : "Hungry: slower, and short of breath", "bad");
@@ -3740,11 +4658,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const warning = () => {
 		const hunt = creatures.hunt().mode;
 		if (me.wet && hunt === "circle") return "Shark circling";
-		if (me.wet && (hunt === "warn" || hunt === "charge")) return "Shark closing: get out of the water";
+		if (me.wet && fight.cue) return "Strike";
+		if (me.wet && (hunt === "warn" || hunt === "charge" || hunt === "reel")) return "Shark closing: face it, and strike as it rolls";
+		if (climate.id === "north-swell" && me.wet && warmth <= 0) return "Freezing: get out of the water";
+		if (me.ashore && lit === "night" && shoreNear < Infinity && lightsNow().some((l) => Math.hypot(l.x - me.x - adrift.x, l.z - me.z - adrift.z) < l.r)) return `${LURKER_NAME}s ${Math.max(1, Math.round(shoreNear))} m: they keep off the light`;
 		if (me.ashore && lit === "night" && shoreNear < Infinity) return `${LURKER_NAME}s ${Math.max(1, Math.round(shoreNear))} m: get to the water`;
 		if (lit === "night" && me.ashore) return "Night: get to the water";
 		if (lit === "dusk" && (me.ashore || shoreNear < Infinity)) return `Dusk: the ${LURKER_NAME}s come out at dark`;
 		if (body.hunger <= 0) return survival ? "Starving" : "Hungry: slower, and short of breath";
+		if (climate.id === "north-swell" && me.wet && warmth < 35) return "Cold: get out and warm up";
+		const burning = living.burning();
+		if (burning && burning.seconds < 20) return `${burning.id === "torch" ? "Torch" : "Lamp"}: ${Math.ceil(burning.seconds)} s`;
 		return "";
 	};
 	let wasNight = lookFor(map, cycle).light.night > 0.5;
@@ -3753,6 +4677,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	return {
 		/** Advances the game; returns what to hand `scene.frame()`. */
 		tick(now: number, dt: number, width: number, height: number) {
+			rawNow = now;
+			now += skew;
 			time = now;
 			size = { width, height };
 			raft.tick(now, 0);
@@ -3771,6 +4697,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				audio.dawn();
 				dirty = true;
 				dawn();
+				lend();
 			}
 			if (now > weatherUntil) forecast();
 			finds.tick(clock());
@@ -3786,8 +4713,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			if (survival && !finale && body.ending > 0 && !body.done) beginFinale(true);
 			for (const guest of [...guests]) {
+				// A visitor looks about: a few steps one way, a stand, a few steps back.
+				const beat = ((guest.until - time) % 8) / 8;
+				const pacing = beat > 0.25 && beat < 0.5 ? 1 : beat > 0.75 ? -1 : 0;
+				guest.mesh.group.position.x += pacing * 0.09 * dt;
+				guest.mesh.group.rotation.y = pacing >= 0 ? Math.PI / 2 : -Math.PI / 2;
+				guest.mesh.group.position.y = raft.heightAt(guest.mesh.group.position.x, guest.mesh.group.position.z, 0) + FREEBOARD;
+				guest.mesh.pose(time, pacing ? "walk" : "idle", pacing ? 0.09 : 0);
 				if (time < guest.until) continue;
-				models.drop(guest.mesh);
+				bodies.drop(guest.mesh);
 				guests.splice(guests.indexOf(guest), 1);
 			}
 			// A flurry of tax steps closes into one decision; a decision left alone is forgiven in time.
@@ -3799,7 +4733,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				}
 			} else {
 				rested += dt;
-				if (churn > 0 && rested > TAX_REST) churn = Math.max(0, churn - dt / TAX_REST);
+				if (churn > 0 && rested > taxRest()) churn = Math.max(0, churn - dt / taxRest());
 			}
 			for (let n = hanging.length - 1; n >= 0; n--) if (now > (hanging[n]?.until ?? 0)) hanging.splice(n, 1);
 			// Nobody is handed a card while they are in the water, over a rail or in the dark.
@@ -3821,7 +4755,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 
 			if (!lost) {
 				let changed = false;
-				const speed = (dt / mode.grow) * map.crops * (weather === "Storm" ? 0.6 : 1);
+				const speed = (dt / mode.grow) * map.crops * (weather === "Storm" ? 0.6 : 1) * (studied("rotation") ? RESEARCH_GIVES.rotation : 1);
 				for (const [i, crop] of crops) {
 					if (crop.growth >= 1) continue;
 					crop.growth = Math.min(1, crop.growth + speed);
@@ -3897,7 +4831,38 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				dirty = false;
 				persist();
 			}
+			if (colonist) tend(dt);
 			if (colonist) live(dt);
+			if (colonist) showBody();
+			lay();
+			fitOut();
+			if (seamsStale || now - seamsAt > 4) joinUp();
+			if (research.doing && !lost) {
+				research.doing.left -= dt;
+				if (research.doing.left <= 0) {
+					const done = researchOf(research.doing.id);
+					research.done.add(research.doing.id);
+					research.doing = null;
+					audio.levelUp();
+					ui.news(`Research done: ${done?.name ?? ""} · ${done?.gives[0] ?? ""}`, "good");
+					areasStale = true;
+					dirty = true;
+				}
+			}
+			if (colonist && ui.meters) {
+				const list: { id: string; label: string; value: number; tone: "good" | "warn" | "bad" }[] = [];
+				const tone = (v: number): "good" | "warn" | "bad" => (v > 0.5 ? "good" : v > 0.22 ? "warn" : "bad");
+				const air = body.breath / Math.max(1, kit().breath);
+				if (me.wet && (me.depth > 0.05 || air < 0.99)) list.push({ id: "air", label: "Air", value: air, tone: tone(air) });
+				const burning = living.burning();
+				if (burning) list.push({ id: burning.id, label: burning.id === "torch" ? "Torch" : "Lamp", value: burning.left, tone: tone(burning.left) });
+				const by = fireNear(8);
+				if (by) list.push({ id: "fire", label: "Fire", value: Math.min(1, (by.until - clock()) / FIRE.most), tone: tone((by.until - clock()) / FIRE.burns) });
+				if (climate.id === "north-swell" && warmth < 99) list.push({ id: "warmth", label: "Warmth", value: warmth / 100, tone: tone(warmth / 100) });
+				const plate = living.armour();
+				if (plate.most > 0) list.push({ id: "armour", label: "Armour", value: plate.have / plate.most, tone: tone(plate.have / plate.most) });
+				ui.meters(list);
+			}
 			if (colonist) {
 				// Through the colonist's eyes: standing on a deck, or up in the tug's wheelhouse.
 				const tug = tugs[me.aboard];
@@ -3914,6 +4879,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					me.eye += (want - me.eye) * Math.min(1, dt * 12);
 					eye.y = me.eye;
 				} else me.eye = eye.y;
+				// The head rides the stroke in the water and the step on foot.
+				if (!me.move && !tug) eye.y += me.wet ? me.bob : 0.009 * Math.abs(Math.sin((me.strode / 0.36) * Math.PI)) * Math.min(1, Math.hypot(me.wx, me.wz) / 0.6);
 				Object.assign(eyeAt, eye);
 				// A dive: straight down from where they are, as deep as the wheel has set, and never into the seabed.
 				const under = off ? 0 : follow.sunk();
@@ -3922,9 +4889,18 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					eye.y += (deep - eye.y) * under * under * (3 - 2 * under);
 				}
 				// From above the view rides over wherever they are, close in.
-				if (above && !me.move) return { view: follow.update({ x: eye.x, z: eye.z, radius: 2.6 }, dt), look };
-				return { view: follow.update(raft.bounds(), dt, eye), look };
+				const view = above && !me.move ? follow.update({ x: eye.x, z: eye.z, radius: 2.6 }, dt) : follow.update(raft.bounds(), dt, eye);
+				// The right hand, before the eyes: it sways with the stride and the stroke, and trails a turn of the head.
+				const yawNow = follow.yaw();
+				const going = me.wet ? Math.hypot(me.vx, me.vy, me.vz) : Math.hypot(me.wx, me.wz);
+				hand.update(time, dt, { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)) });
+				yawWas = yawNow;
+				bodies.aim(eye, yawNow, follow.pitch(), !above && !tug && !fade && me.asleep < 0 && !lost);
+				bodies.tick(time, dt, me.wet && me.depth > 0.05 && !tug ? eye : null);
+				return { view, look };
 			}
+			bodies.aim({ x: 0, y: 0, z: 0 }, 0, 0, false);
+			bodies.point(null);
 			return { view: follow.update(raft.bounds(), dt), look };
 		},
 		/** Picks what the next tap on a bare deck builds; "clear" strips a deck; null puts the tools away. */
@@ -4075,8 +5051,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (use === "house") {
 				const mood = moodOf(homes.get(i)?.mood ?? 0.7);
 				audio.babble(mood);
-				ui.talk(person(i, mood));
+				const who = person(i, mood);
+				ui.talk(who);
 				ui.did("talk");
+				favourTalk(i, who.job, mood);
 				return;
 			}
 			const crop = crops.get(i);
@@ -4095,7 +5073,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (owner !== undefined && homes.has(owner)) {
 				const mood = moodOf(homes.get(owner)?.mood ?? 0.7);
 				audio.babble(mood);
-				ui.talk(person(owner, mood));
+				const who = person(owner, mood);
+				ui.talk(who);
+				favourTalk(owner, who.job, mood);
 			} else audio.ui();
 		},
 		/** For tests: where things are and what is going on. */
@@ -4138,6 +5118,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			})(),
 			fleet: fleet(),
 			taxes: taxes(),
+			/** What is learned, held and worn; the skills; what burns; the cold; armour; and whether the artist's figure, hand and gear are in. */
+			living: { kit: living.kit(), owned: living.tech().nodes.filter((n) => n.state === "owned").map((n) => n.id), ready: living.ready().map((n) => n.id), skills: living.skills(), lit: living.lit(), burning: living.burning(), keeps: living.keeps(), armour: living.armour(), warmth, rig: RIGGED },
+			/** How the body is moving: through the water, over the ground, where the stroke is, what is under the hand, and whether asleep. */
+			motion: { vx: me.vx, vy: me.vy, vz: me.vz, wx: me.wx, wz: me.wz, stroke: me.stroke, strode: me.strode, facing: me.facing, work: me.work && { ...me.work, done: (time - me.work.since) / me.work.lasts }, asleep: me.asleep >= 0, trawl: me.trawl, lift: me.lift },
+			/** A shark fight: the moment that is open, blows landed, and the arm's lockout. */
+			fight: { cue: fight.cue && { opens: fight.cue.opens - time, closes: fight.cue.closes - time }, hits: fight.hits, locked: Math.max(0, fight.locked - time) },
+			fires: fires.map((f) => ({ x: f.wx - adrift.x, z: f.wz - adrift.z, left: f.until - clock() })),
+			lights: lightsNow(),
+			seams: seams.count,
+			research: { done: [...research.done], doing: research.doing && { ...research.doing } },
+			seen: seen.reduce((sum, v) => sum + v, 0),
 			unrest: { churn, rested, flurry: flurry !== null },
 			/** Every platform on the water: where it is, whether it waits for a line, and how near it is to a moored deck. */
 			tows: raft.tows().map((tow) => ({ ...tow, offDeck: raft.nearestDeck(tow.x, tow.z).d })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), orders: [...orders.keys()].map((i) => ({ i, ...raft.afloat(i), state: raft.state(i) })), berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time, rank: RANKS[rank]?.label, goals: goalsFor(rank + 1), flow, ore, goods, shipped, pressures: pressures(),
@@ -4322,12 +5313,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		sharkStage(stage: "circling" | "closing" | "gone", driven = false) {
 			if (stage === "circling") {
 				hunted = true;
+				fight.hits = 0;
 				audio.fin();
 				ui.news("Shark circling", "bad");
 				first("shark");
 			} else if (stage === "closing") {
 				audio.fin(true);
-				ui.news("Shark closing: get out of the water", "bad");
+				ui.news(living.held() === "spear" ? "Shark closing: face it, and thrust as it rolls" : "Shark closing: face it, and strike as it rolls", "bad");
 			} else if (hunted) {
 				hunted = false;
 				if (fade || lost) return;
@@ -4342,6 +5334,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		bitten() {
 			hunted = false;
+			fight.hits = 0;
+			fight.cue = null;
+			ui.counter?.(null);
+			const took = living.absorb("shark");
+			if (took) {
+				audio.bite();
+				syncKit();
+				return ui.news(took.spent ? `The ${took.name.toLowerCase()} took the bite, and is done for` : `The ${took.name.toLowerCase()} took the bite`, "bad");
+			}
 			loseLife("shark");
 		},
 		podStage(stage: "came" | "left") {
@@ -4442,6 +5443,154 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** For tests: holds the wheel and throttle (or the legs) at a setting whatever the keys say; null lets go. */
 		testDrive(ix: number | null, iy = 0) {
 			me.held = ix === null ? null : { ix, iy };
+		},
+		/**
+		 * The tree. A colonist's is the workbench's: tools, gear, the tug's fittings and the plans for each build, paid in
+		 * what has been gathered. A mayor's is research: paid in credits, one piece at a time, each taking a while.
+		 */
+		tech() {
+			if (colonist) return living.tech();
+			return {
+				branches: [...FIELDS] as string[],
+				nodes: RESEARCH.map((r) => {
+					const done = research.done.has(r.id);
+					const doing = research.doing?.id === r.id;
+					const lacks = r.needs.filter((id) => !research.done.has(id)).map((id) => researchOf(id)?.name ?? id);
+					const cost = mode.creative ? 0 : Math.round(r.cost * mode.prices);
+					const why = done ? "" : doing ? `Under way: ${Math.ceil(research.doing?.left ?? 0)} s` : lacks.length ? `Needs ${lacks.join(", ")}` : rank < r.rank ? `Needs the rank of ${RANKS[r.rank]?.label ?? ""}` : research.doing ? "One piece of research at a time" : credits < cost ? `Costs ${cost} credits` : "";
+					return { id: r.id, name: r.name, branch: r.branch as string, tier: r.tier, needs: [...r.needs], level: r.rank, cost: mode.creative ? `${r.seconds} s` : `${cost} credits · ${r.seconds} s`, can: !done && why === "", why, state: (done ? "owned" : lacks.length || rank < r.rank ? "locked" : "open") as "locked" | "open" | "owned", gives: [...r.gives] };
+				}),
+			};
+		},
+		/** Learns a node of the tree: at the workbench for a colonist; for a mayor it begins the research. False, with the reason said, if it cannot be. */
+		learn(id: string) {
+			if (lost) return false;
+			if (colonist) {
+				if (!atBench() && !mode.creative) {
+					audio.deny();
+					ui.news("The workbench is on the home quay", "bad");
+					return false;
+				}
+				const done = living.learn(id);
+				if (done) {
+					audio.plant();
+					hand.play("swing", 0.5);
+				} else audio.deny();
+				syncKit();
+				return done;
+			}
+			const node = this.tech().nodes.find((n) => n.id === id);
+			const r = researchOf(id);
+			if (!node || !r || !node.can) {
+				audio.deny();
+				if (node?.why) ui.news(`${node.name}: ${node.why}`, "bad");
+				return false;
+			}
+			if (!mode.creative) credits -= Math.round(r.cost * mode.prices);
+			research.doing = { id, left: r.seconds };
+			ui.bump("credits");
+			audio.choose();
+			ui.news(`Research begun: ${r.name} · ${r.seconds} s`, "good");
+			dirty = true;
+			return true;
+		},
+		/** What has been found and read, and what the run is remembered for: for a journal. */
+		journal: () => ({ found: loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), total: loreCount(story.seen).of, remembered: sagaRemembered(story.choices) }),
+		/** What is worn, what can be held and which is in the hand, and the tug's fittings. */
+		kit: () => living.kit(),
+		wearItem(id: string, on: boolean) {
+			living.wearItem(id, on);
+			syncKit();
+		},
+		holdTool(id: string | null) {
+			hold(id);
+		},
+		/**
+		 * The chart, in the world's metres: north is −z. `heading` is the way the player looks or the tug points, as an
+		 * angle from +x toward +z. A mayor has seen everything; a colonist only what has come within sight.
+		 */
+		chart() {
+			const tug = tugs[me.aboard];
+			const at = colonist ? (tug ?? me) : raft.bounds();
+			const b = raft.bounds();
+			const mine = whereIs(index);
+			const cell = (CHART.half * 2) / CHART.cells;
+			const known = (x: number, z: number) => {
+				if (!colonist) return true;
+				const [cx, cz] = [Math.floor((x + CHART.half) / cell), Math.floor((z + CHART.half) / cell)];
+				return cx >= 0 && cz >= 0 && cx < CHART.cells && cz < CHART.cells && seen[cx + cz * CHART.cells] === 1;
+			};
+			type Mark = { kind: "wreck" | "camp" | "find" | "shoal" | "pod" | "shark" | "fire" | "tug" | "lane" | "note"; x: number; z: number; label: string; to?: { x: number; z: number } };
+			const marks: Mark[] = [];
+			if (known(wreckAt.x, wreckAt.z)) marks.push({ kind: "wreck", x: wreckAt.x, z: wreckAt.z, label: crates.some((c) => !lifted_.has(c.n)) ? "The barge: cargo still down" : "The barge" });
+			const now = clock();
+			for (const fire of fires) marks.push({ kind: fire.until > now ? "fire" : "camp", x: fire.wx, z: fire.wz, label: fire.until > now ? `Fire: ${Math.round(fire.until - now)} s` : "Cold fire ring" });
+			const landing = lurkers.landing();
+			if (colonist && landing) marks.push({ kind: "note", x: landing.x, z: landing.z, label: "Came ashore here" });
+			if (colonist) {
+				const [wx, wz] = [at.x + adrift.x, at.z + adrift.z];
+				for (const shoal of finds.around(wx, wz, CHART.half * 3, ["shoal"])) if (known(shoal.x, shoal.z)) marks.push({ kind: "shoal", x: shoal.x, z: shoal.z, label: "Shoal" });
+				for (const find of finds.around(wx, wz, 32, me.ashore ? ["land"] : ["bed", "float", "land"]).slice(0, 14)) marks.push({ kind: "find", x: find.x, z: find.z, label: itemName(find.item) });
+				const pod = creatures.debug().pod;
+				if (pod) marks.push({ kind: "pod", x: pod.x + adrift.x, z: pod.z + adrift.z, label: creatures.pod().kind === "orca" ? "Orcas" : "Dolphins" });
+				const hunt = creatures.hunt();
+				if (hunt.mode !== "none" && hunt.mode !== "away") marks.push({ kind: "shark", x: hunt.x + adrift.x, z: hunt.z + adrift.z, label: "Shark" });
+				const own = tugs[0];
+				if (own?.placed && me.aboard < 0) marks.push({ kind: "tug", x: own.x + adrift.x, z: own.z + adrift.z, label: "Your tug" });
+			}
+			for (const [p, q] of world.lanes) {
+				const [from, to] = [whereIs(p), whereIs(q)];
+				marks.push({ kind: "lane", x: from.x, z: from.z, label: "Shipping lane", to: { x: to.x, z: to.z } });
+			}
+			return {
+				half: CHART.half,
+				height: (x: number, z: number) => scenery.ground(x, z),
+				depth: (x: number, z: number) => -floorAt(x, z),
+				me: { x: at.x + adrift.x, z: at.z + adrift.z, heading: tug ? tug.heading : follow.yaw() + Math.PI, where: (!colonist ? "deck" : tug ? "boat" : me.ashore ? "land" : me.wet ? (me.depth > 0.05 ? "under" : "water") : "deck") as "deck" | "water" | "under" | "land" | "boat" },
+				town: { x: b.x + adrift.x, z: b.z + adrift.z, radius: b.radius },
+				bases: world.bases.map((base, n) => ({ ...whereIs(n), name: base.name, active: n === index })),
+				sites: host.sites.map((s, n) => ({ n, x: s.x, z: s.z, taken: siteTaken(n), good: goodFor(s) })),
+				marks,
+				seen: known,
+				/** How far the nearest base other than this one is, for a scale. */
+				far: Math.hypot(mine.x, mine.z),
+			};
+		},
+		/** For tests: runs the game on by so many seconds at once, the sea's animals with it. Nothing is drawn. */
+		testRun(seconds: number, step = 0.05) {
+			for (let t = 0; t < seconds; t += step) {
+				skew += step;
+				creatures.tick(step, this.focus());
+				this.tick(rawNow, step, size.width, size.height);
+			}
+			return time;
+		},
+		/** For tests: a node of the tree owned outright, with what it needs; the cold set; a fire laid where they stand; the shark's charge begun. */
+		testTech(id: string) {
+			living.grant(id);
+			syncKit();
+			return living.kit();
+		},
+		testWarmth(value: number) {
+			warmth = value;
+		},
+		testFire(seconds: number = FIRE.burns) {
+			return kindle(me.x + adrift.x + 0.4, me.z + adrift.z, clock() + seconds);
+		},
+		testClock: () => ({ time, cycle, day, clock: clock() }),
+		/** For tests: where the bench, the bunk and the wreck are, in the town's metres; and the player put by one of them. */
+		testPlaces: () => ({ bench: benchAt(), bunk: bunkAt(), wreck: { x: wreckAt.x - adrift.x, z: wreckAt.z - adrift.z, floor: floorAt(wreckAt.x, wreckAt.z) }, crates: crates.map((c) => ({ n: c.n, x: c.wx - adrift.x, z: c.wz - adrift.z, up: lifted_.has(c.n) })) }),
+		testGo(where: "bench" | "bunk" | "wreck") {
+			if (!colonist) return;
+			if (where === "wreck") {
+				const own = tugs[0];
+				if (!own) return;
+				Object.assign(own, { x: wreckAt.x - adrift.x + 1, z: wreckAt.z - adrift.z + 1, speed: 0, turn: 0, placed: true });
+				Object.assign(me, { aboard: 0, wet: false, ashore: false, move: null });
+				return;
+			}
+			embark();
+			Object.assign(me, where === "bench" ? benchAt() : bunkAt());
 		},
 		/** The fleet and the yard's order book, for the fleet view. */
 		fleet,
@@ -4704,7 +5853,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (before[which] === v) return;
 			// The first step of a flurry opens a decision; one made before the last has sunk in annoys people.
 			if (!flurry) {
-				flurry = { from: before, quiet: 0, charged: !mode.creative && rested < TAX_REST };
+				flurry = { from: before, quiet: 0, charged: !mode.creative && rested < taxRest() };
 				if (flurry.charged) churn = Math.min(TAX_UNREST_MOST, churn + 1);
 			}
 			flurry.quiet = 0;
@@ -4838,7 +5987,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			cargo.clear();
 			scene.drop(aimLine);
 			aimLine.geometry.dispose();
-			if (me.mesh) models.drop(me.mesh);
+			me.mesh = null;
+			guests.length = 0;
+			bodies.dispose();
 			finds.dispose();
 			lurkers.dispose();
 			if (finale) {
@@ -4847,7 +5998,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			ui.body(null);
 			ui.fade(null);
-			for (const guest of guests) models.drop(guest.mesh);
 			models.dispose();
 			structures.reset();
 			hull.reset();

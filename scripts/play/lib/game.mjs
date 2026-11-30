@@ -1,0 +1,183 @@
+/**
+ * The game, as a test sees it: a page, and the handful of things a scenario does over and over. Start a new world
+ * through the menus, ask the running game a question (`window.__game()` and its `debug()`), wait for something to
+ * be true, read and click what is on the page.
+ */
+import { sleep, until } from "./chrome.mjs";
+
+export { sleep, until };
+
+/** What a page may say on its console without the run failing. Anything else at error level fails the scenario. */
+const QUIET = [
+	// Chrome's own notes about the software GPU and reading pixels back for screenshots.
+	/GPU stall due to ReadPixels/,
+	/Automatic fallback to software WebGL/,
+	/GroupMarkerNotSet/,
+	// No favicon is served.
+	/favicon\.ico/,
+];
+
+const js = (value) => JSON.stringify(value);
+
+export const openGame = async (browser, base, { slot = "play", query = {}, quiet = [] } = {}) => {
+	const page = await browser.newPage();
+	const params = new URLSearchParams({ slot, ...query });
+	const url = `${base}/?${params}`;
+
+	/** Evaluates `expr` with `g` (the game) and `d` (its `debug()`) in scope, and brings the answer back. */
+	const g = async (expr) => {
+		const out = await page.eval(`JSON.stringify((() => { const g = window.__game(); if (!g) throw new Error("no game is running"); const d = g.debug(); return (${expr}); })() ?? null)`);
+		return JSON.parse(out);
+	};
+	/** The same without `debug()`, for calls made many times a second. */
+	const call = async (expr) => JSON.parse(await page.eval(`JSON.stringify((() => { const g = window.__game(); if (!g) throw new Error("no game is running"); return (${expr}); })() ?? null)`));
+	const dom = async (expr) => JSON.parse(await page.eval(`JSON.stringify((() => (${expr}))() ?? null)`));
+
+	let lastText = "";
+	const game = {
+		page,
+		url,
+		g,
+		call,
+		dom,
+		/** Waits until `expr` (with `g` and `d` in scope) is truthy; returns what it was. */
+		waitFor: (expr, { timeout = 15000, what = expr } = {}) => until(() => g(expr), { timeout, what }),
+		/** Waits until a page expression is truthy. */
+		waitDom: (expr, { timeout = 10000, what = expr } = {}) => until(() => dom(expr), { timeout, what }),
+		/** An element's text, on one line; "" if it is not there. */
+		text: (selector) => dom(`(document.querySelector(${js(selector)})?.innerText ?? "").replace(/\\s*\\n+\\s*/g, " | ").trim()`),
+		/** Waits for an element's text to match, and returns the text: the readouts are redrawn a few times a second. */
+		waitText: (selector, pattern, opts = {}) =>
+			until(
+				async () => {
+					const text = await game.text(selector);
+					return pattern.test(text) ? text : (lastText = text) && false;
+				},
+				{ what: `${selector} to read ${pattern}`, ...opts },
+			).catch((error) => {
+				throw new Error(`${error.message}; it reads "${lastText}"`);
+			}),
+		exists: (selector) => dom(`!!document.querySelector(${js(selector)})`),
+		/** Whether an element is there and can be seen: laid out, not hidden, not transparent. */
+		visible: (selector) =>
+			dom(`(() => { const el = document.querySelector(${js(selector)}); if (!el) return false; const box = el.getBoundingClientRect(); const style = getComputedStyle(el); return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0.05; })()`),
+		waitVisible: (selector, opts = {}) => until(() => game.visible(selector), { what: `${selector} to show`, ...opts }),
+		waitHidden: (selector, opts = {}) => until(async () => !(await game.visible(selector)), { what: `${selector} to go`, ...opts }),
+		/**
+		 * Clicks an element the way a player does: the pointer goes to its middle and presses. Fails if it is not
+		 * there, cannot be seen, or something else is on top of it. `{ dom: true }` calls its click handler directly,
+		 * for controls that are scrolled out of a list.
+		 */
+		async click(selector, { dom: direct = false, timeout = 8000 } = {}) {
+			const at = await until(
+				() =>
+					dom(`(() => {
+						const el = document.querySelector(${js(selector)});
+						if (!el) return null;
+						if (${direct}) { el.click(); return { direct: true }; }
+						el.scrollIntoView({ block: "nearest", inline: "nearest" });
+						const box = el.getBoundingClientRect();
+						if (box.width === 0 || box.height === 0) return null;
+						const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+						const top = document.elementFromPoint(x, y);
+						if (!top || !(el === top || el.contains(top) || top.contains(el))) return null;
+						if (el.disabled) return null;
+						return { x, y };
+					})()`),
+				{ timeout, what: `${selector} to be there, in view and uncovered` },
+			);
+			if (!at.direct) await page.click(at.x, at.y);
+		},
+		/** Picks an option, by its label, in one of the start screen's rows (`[data-places]`, `[data-modes]`…). */
+		async choose(group, label) {
+			const done = await dom(`(() => { const row = document.querySelector('[data-${group}]'); const b = [...(row?.querySelectorAll("button") ?? [])].find((b) => b.firstChild?.textContent?.trim().toLowerCase() === ${js(label)}.toLowerCase() || b.textContent.trim().toLowerCase() === ${js(label)}.toLowerCase()); if (!b) return [...(row?.querySelectorAll("button") ?? [])].map((b) => b.textContent.trim()); b.click(); return true; })()`);
+			if (done !== true) throw new Error(`No "${label}" among [data-${group}]: there is ${js(done)}`);
+		},
+		/** Loads the page fresh and waits for the start screen. */
+		async load() {
+			await page.goto(url);
+			await game.waitDom(`document.body.dataset.screen === "menu"`, { timeout: 30000, what: "the start screen" });
+		},
+		/** Reloads the page, as a player closing and reopening the tab; the game saves on the way out. */
+		async reload() {
+			await page.reload();
+			await game.waitDom(`document.body.dataset.screen === "menu"`, { timeout: 30000, what: "the start screen after a reload" });
+		},
+		/**
+		 * A new world through the menus, as a player makes one: New → who you are → (for a Mayor: the world, the
+		 * government) → difficulty → Start → a site on the survey → Establish. `play` is "Mayor" or "Colonist".
+		 */
+		async begin({ play = "Mayor", mode = "Medium", map, place, government, weather, site = 0, name } = {}) {
+			await game.click("[data-new]");
+			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "who"`, { what: "the who-you-are step" });
+			await game.choose("plays", play);
+			if (name) await dom(`(() => { const input = document.querySelector("[data-name]"); input.value = ${js(name)}; input.dispatchEvent(new Event("input")); })()`);
+			const steps = play === "Mayor" ? ["world", "rule", "mode"] : ["mode"];
+			for (const step of steps) {
+				await game.click("[data-next]");
+				await game.waitDom(`document.querySelector("[data-menu]").dataset.step === ${js(step)}`, { what: `the ${step} step` });
+				if (step === "world") {
+					if (place) await game.choose("places", place);
+					if (map) await game.choose("maps", map);
+					if (weather) await game.choose("weathers", weather);
+				}
+				if (step === "rule" && government) await game.choose("rules", government);
+				if (step === "mode") await game.choose("modes", mode);
+			}
+			await game.click("[data-start]");
+			await game.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });
+			await game.click(`[data-site="${site}"]`, { dom: true });
+			await game.click("[data-establish]");
+			await game.started();
+		},
+		/** Continues the saved world from the start screen. */
+		async resume() {
+			await game.waitVisible("[data-continue]", { what: "Continue to be offered" });
+			await game.click("[data-continue]");
+			await game.started();
+		},
+		/** Waits for a game to be running and drawing, and puts the tour away if it came up. */
+		async started() {
+			await game.waitDom(`document.body.dataset.screen === "play" && !!window.__game?.()`, { timeout: 20000, what: "the game to start" });
+			await dom(`document.querySelector("[data-tour-skip]")?.click()`);
+			const t0 = await call("g.debug().time");
+			await until(async () => (await call("g.debug().time")) > t0, { what: "the game's clock to run" });
+		},
+		/** Answers whatever card is up (a story beat or a visitor) with choice `n`, and waits for it to go. */
+		async answer(n = 0) {
+			await call(`g.testAnswer(${n})`);
+		},
+		/** Runs `n` shifts now. */
+		async shifts(n = 1) {
+			for (let k = 0; k < n; k++) await call("g.testShift()");
+		},
+		/**
+		 * Orders `n` platforms of a kind and waits for the tugs to moor them all. Returns the decks that are now
+		 * moored and bare. Use with `?fast=10`: a tug crossing the water at its own pace takes most of a minute.
+		 */
+		async order(n = 1, kind = "flotation", { timeout = 60000 } = {}) {
+			// The town has only so many open berths at a time: order what there is room for, wait, and go again.
+			for (let left = n; left > 0; ) {
+				const before = await g("d.areas.length");
+				let placed = 0;
+				while (placed < left && (await call(`g.testOrder(${js(kind)})`)) >= 0) placed++;
+				if (!placed) throw new Error(`No open berth for a ${kind}: ${left} of ${n} still to order`);
+				await game.waitFor(`d.areas.length >= ${before + placed} && d.orders.length === 0`, { timeout, what: `${placed} ${kind} to be moored` });
+				left -= placed;
+			}
+			return g(`d.areas.filter((a) => a.use === "bare").map((a) => a.i)`);
+		},
+		/** Where a moored deck is on the screen. */
+		deckAt: (i) => call(`g.testScreen(${i})`),
+		/** Holds a key down for a while. */
+		async hold(name, ms) {
+			await page.keyDown(name);
+			await sleep(ms);
+			await page.keyUp(name);
+		},
+		/** Errors the page has raised that are not on the quiet list. */
+		problems: () => page.errors.filter((line) => ![...QUIET, ...quiet].some((pattern) => pattern.test(line))),
+		close: () => page.close(),
+	};
+	return game;
+};

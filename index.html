@@ -11,23 +11,27 @@
 		<div aria-hidden="true" class="ground"></div>
 		<canvas data-tessellate aria-hidden="true"></canvas>
 
+		<!-- The start screen: the title in the sky, one question at a time on the water. -->
 		<main class="menu" data-menu data-step="start">
 			<h1 class="title">Free at Sea</h1>
+			<button type="button" class="settings-open" data-settings-open>Settings</button>
 			<div class="choices">
-				<p class="step-name" data-step-name></p>
+				<p class="step-name"><span data-step-name></span><i data-step-count></i></p>
 				<div class="step" data-step-of="start">
 					<div class="row go">
 						<button type="button" class="start" data-new>New World</button>
 						<button type="button" class="start" data-continue hidden>Continue</button>
 					</div>
+					<p class="saved" data-saved></p>
 				</div>
 				<div class="step" data-step-of="who">
 					<div class="row" role="radiogroup" aria-label="Who you are" data-plays></div>
 				</div>
-				<div class="step" data-step-of="world">
-					<div class="row" role="radiogroup" aria-label="Place" data-places></div>
-					<div class="row" role="radiogroup" aria-label="Climate" data-maps></div>
-					<div class="row" role="radiogroup" aria-label="Weather" data-weathers></div>
+				<div class="step world" data-step-of="world">
+					<p class="pick"><span>Place</span><span class="row" role="radiogroup" aria-label="Place" data-places></span></p>
+					<p class="pick"><span>Climate</span><span class="row" role="radiogroup" aria-label="Climate" data-maps></span></p>
+					<p class="pick"><span>Weather</span><span class="row" role="radiogroup" aria-label="Weather" data-weathers></span></p>
+					<div class="about"><p data-on data-world-about></p></div>
 				</div>
 				<div class="step" data-step-of="rule">
 					<div class="row" role="radiogroup" aria-label="Government" data-rules></div>
@@ -44,85 +48,178 @@
 			</div>
 		</main>
 
-		<section class="survey" data-survey>
+		<!-- The survey: six sites to compare, then Establish. -->
+		<section class="survey" data-survey aria-label="Survey">
 			<div class="sites" data-sites></div>
-			<button type="button" class="below" data-below aria-pressed="false">Look below</button>
-			<button type="button" class="start" data-establish>Establish</button>
+			<p class="about site-about" data-site-about></p>
+			<p class="survey-acts">
+				<button type="button" class="start" data-establish>Establish</button>
+				<button type="button" class="below" data-below aria-pressed="false">Look below</button>
+			</p>
 		</section>
 
-		<p class="hud" data-hud>
-			<span data-explain="rank"><b data-rank></b></span>
-			<span data-explain="bases" data-hud-bases hidden><i data-base></i></span>
-			<span data-hud-credits data-explain="credits">Credits <b data-credits></b></span>
-			<span data-hud-residents data-explain="residents">Residents <b data-residents></b></span>
-			<span data-explain="jobs">Jobs <b data-jobs></b></span>
-			<span data-explain="mood">Mood <span class="mini" data-mood></span><b data-sad></b></span>
-			<span data-explain="power">Power <b data-power></b></span>
-			<span data-explain="food">Food <b data-food></b> <i data-larder></i></span>
-			<span data-explain="stock" data-hud-stock hidden>Ore <b data-ore></b> Goods <b data-goods></b></span>
-			<span data-explain="collect" data-hud-collect hidden>Collect <b data-collect></b></span>
-			<span data-explain="harbour">Harbour <b data-harbour></b> <i data-jam></i></span>
-			<span data-explain="drift">Platforms <b data-platforms></b> <i data-drift></i></span>
-			<span data-explain="tugs">Tugs <b data-tugs></b> <i data-orders></i></span>
-			<span>Day <b data-day></b> <i data-phase></i></span>
-			<span class="hanging" data-effects></span>
-			<span class="goals" data-goals></span>
-		</p>
-		<nav class="corner">
+		<!-- Top left: the readouts. A Mayor's town; a Colonist's own body, with the town behind a word. -->
+		<div class="status" data-status>
+			<div class="hud" data-hud role="group" aria-label="Readouts">
+				<div class="town">
+					<p class="lead">
+						<span class="rank" data-explain="rank"><b data-rank></b></span>
+						<span data-hud-credits data-explain="credits">Credits <b data-credits></b></span>
+						<span data-hud-residents data-explain="residents">Residents <b data-residents></b></span>
+						<span data-explain="mood">Mood <span class="mini" role="img" data-mood></span><em data-sad></em></span>
+						<span class="when">Day <b data-day></b> <i data-phase></i></span>
+					</p>
+					<p class="quiet">
+						<span data-explain="jobs">Jobs <b data-jobs></b></span>
+						<span data-explain="power">Power <b data-power></b></span>
+						<span data-explain="food">Food <b data-food></b> <i data-larder></i></span>
+						<span data-explain="stock" data-hud-stock hidden>Ore <b data-ore></b> Goods <b data-goods></b></span>
+						<span data-explain="collect" data-hud-collect hidden>Collect <b data-collect></b></span>
+						<span data-explain="harbour" data-hud-harbour hidden>Harbour <b data-harbour></b> <i data-jam></i></span>
+						<span data-explain="drift">Platforms <b data-platforms></b> <i data-drift></i></span>
+						<span data-explain="tugs" data-hud-tugs hidden>Tugs <b data-tugs></b> <i data-orders></i></span>
+						<span data-explain="bases" data-hud-bases hidden><i data-base></i></span>
+						<span class="hanging" data-effects></span>
+					</p>
+				</div>
+				<div class="self" data-self hidden>
+					<p class="vitals">
+						<span>Lives <b data-self-lives></b></span>
+						<span data-self-breath hidden>Breath <b data-self-seconds></b> <span class="bar"><i data-self-air></i></span></span>
+						<span data-self-fed>Fed <span class="bar"><i data-self-food></i></span> <i data-self-fedword></i></span>
+						<span>Bag <b data-self-bag></b> <i data-self-store></i></span>
+						<span data-self-levels hidden>Level <b data-self-level></b> <span class="bar"><i data-self-progress></i></span> <i data-self-xp></i></span>
+						<span class="when">Day <b data-self-day></b> <i data-self-phase></i></span>
+					</p>
+					<p class="meters" data-meters></p>
+					<p class="self-lines">
+						<span class="warn" data-self-warn role="alert"></span>
+						<span class="hint" data-self-hint></span>
+					</p>
+				</div>
+				<p class="goals" data-goals></p>
+			</div>
+		</div>
+
+		<!-- Top right: the words that open things. -->
+		<nav class="corner" data-corner aria-label="Lists">
+			<button type="button" data-town-open aria-expanded="false" data-about-title="Town" data-about="The town's readouts: credits, residents, power, food">Town</button>
 			<button type="button" data-hall-open aria-expanded="false" data-about-title="Town Hall" data-about="Tax rates, the government and laws">Town Hall</button>
 			<button type="button" data-bases-open aria-expanded="false" data-about-title="Bases" data-about="Every base: what it makes and needs|Go to another, found one on a surveyed site, open a shipping lane|Credits, rank and the story are shared">Bases</button>
 			<button type="button" data-bag-open aria-expanded="false" data-about-title="Bag" data-about="What you carry and what is stowed at the quay|Eat, and at a Port or a Dock stow and sell|Half of what is carried is lost with a life; the store is safe">Bag</button>
 			<button type="button" data-fleet-open aria-expanded="false" data-about-title="Fleet" data-about="Every tug and what it is doing|The yard's orders: seconds left to build, which tug has each|Cancel an order, move it to the front, or send a tug to it">Fleet</button>
-			<button type="button" data-below aria-pressed="false" data-about-title="Below" data-about="Takes the view under the water, mirrored in the surface|The same heading and angle from underneath: the hulls, the anchors|Drag up to tip the view down at the seabed|The Supplier then lists seabed builds: tap the bottom to place one|As a colonist on a deck it is a look below where you stand: scroll for depth|In the water it dives, and brings you back up">Below</button>
 			<button type="button" data-sea-open aria-expanded="false" data-about-title="Sea" data-about="Anchors and drift|Set the wave height and hold a weather">Sea</button>
-			<button type="button" data-tour-open data-about-title="Tour" data-about="Walks through the first steps again">Tour</button>
+			<button type="button" data-tech-open hidden data-about-title="Tech" data-about="What can be learned, and what each thing needs">Tech</button>
+			<button type="button" data-journal-open hidden data-about-title="Journal" data-about="What has been found and read, and what is remembered">Journal</button>
+			<button type="button" data-chart-open hidden data-about-title="Map" data-about="A chart of the water and the land: the town, the bases, the sites, what has been found">Map</button>
+			<button type="button" data-below aria-pressed="false" data-about-title="Below" data-about="Takes the view under the water, mirrored in the surface|The same heading and angle from underneath: the hulls, the anchors|Drag up to tip the view down at the seabed|The Supplier then lists seabed builds: tap the bottom to place one|As a colonist on a deck it is a look below where you stand: scroll for depth|In the water it dives, and brings you back up">Below</button>
 			<button type="button" data-play-switch></button>
-			<button type="button" data-sound aria-pressed="true">Sound</button>
-			<button type="button" data-quit>Menu</button>
+			<button type="button" data-menu-open aria-haspopup="dialog">Menu</button>
 		</nav>
 
-		<section class="hall" data-hall aria-label="Town Hall" hidden></section>
-		<section class="hall" data-sea aria-label="Sea" hidden></section>
-		<section class="hall" data-fleet aria-label="Fleet" hidden></section>
-		<section class="hall" data-bases aria-label="Bases" hidden></section>
-		<section class="hall" data-bag aria-label="Bag" hidden></section>
+		<section class="panel" data-hall aria-label="Town Hall" hidden><header><h2>Town Hall</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body></div></section>
+		<section class="panel" data-sea aria-label="Sea" hidden><header><h2>Sea</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body></div></section>
+		<section class="panel" data-fleet aria-label="Fleet" hidden><header><h2>Fleet</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body></div></section>
+		<section class="panel" data-bases aria-label="Bases" hidden><header><h2>Bases</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body></div></section>
+		<section class="panel" data-bag aria-label="Bag" hidden><header><h2>Bag</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body></div></section>
+		<section class="panel" data-town aria-label="Town" hidden><header><h2>Town</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body><p class="acts"><button type="button" data-list="hall">Town Hall</button><button type="button" data-list="bases">Bases</button><button type="button" data-list="fleet">Fleet</button><button type="button" data-list="sea">Sea</button></p></div></section>
 
-		<p class="tour" data-tour hidden><span data-tour-text></span> <button type="button" data-tour-skip>Skip</button></p>
+		<!-- Under the readouts, in the middle: the news line, the tour's one instruction, a visitor's card. -->
+		<p class="news" data-news role="status"></p>
+		<p class="tour" data-tour hidden><i data-tour-count></i><span data-tour-text aria-live="polite"></span><button type="button" data-tour-skip>Skip</button></p>
+		<aside class="talk incident" data-incident aria-live="assertive" hidden></aside>
 
+		<!-- Bottom left: whoever is talking, the Supplier and his list, and for a Colonist what the keys do here. -->
 		<aside class="talk" data-talk aria-live="polite">
 			<span class="who" data-talk-face></span>
 			<span class="said">
 				<strong data-talk-name></strong>
 				<span class="job"><span data-talk-job></span><em data-talk-label></em></span>
+				<span class="bio" data-talk-bio></span>
 				<span data-talk-words></span>
+				<q data-talk-says></q>
 			</span>
 		</aside>
-		<button type="button" class="supplier" data-supplier aria-expanded="false" data-about-title="Supplier" data-about="Opens the list of what can be built|Point at an item for its numbers, pick it, then tap a deck or berth"><span class="mini" data-supplier-face></span>Supplier</button>
-		<nav class="build" data-build aria-label="Build"></nav>
+		<p class="hand" data-hand aria-live="polite"></p>
+		<button type="button" class="supplier" data-supplier aria-expanded="false" data-about-title="Supplier" data-about="Opens the list of what can be built|Pick an item, then tap a deck or berth"><span class="mini" data-supplier-face></span>Supplier</button>
+		<nav class="build" data-build aria-label="Supplier"></nav>
+		<div class="prompt" data-prompt data-prompts role="group" aria-label="Keys"></div>
+		<div class="stick" data-stick aria-hidden="true"><i>▲</i><i>▶</i><i>▼</i><i>◀</i><b data-stick-knob>●</b></div>
 
-		<aside class="talk incident" data-incident aria-live="assertive" hidden></aside>
-		<p class="news" data-news role="status"></p>
+		<!-- Bottom middle: the tug's instruments. The middle of the view: the mark the hand reaches for, and the counter's ring. -->
 		<p class="helm" data-helm hidden>
 			<span><b data-helm-knots></b> <i data-helm-way></i></span>
 			<span><b data-helm-heading></b> <i data-helm-point></i></span>
 			<span data-helm-engine></span>
 			<span data-helm-towing hidden>Tow <b data-helm-tow></b> <i data-helm-berth></i></span>
 		</p>
-		<p class="self" data-self hidden>
-			<span>Lives <b data-self-lives></b></span>
-			<span data-self-breath hidden>Breath <span class="bar"><i data-self-air></i></span> <i data-self-seconds></i></span>
-			<span data-self-fed>Fed <span class="bar"><i data-self-food></i></span></span>
-			<span>Bag <b data-self-bag></b> <i data-self-store></i></span>
-			<span data-self-levels hidden>Level <b data-self-level></b> <i data-self-xp></i></span>
-			<span class="warn" data-self-warn></span>
-			<span class="hint" data-self-hint></span>
-		</p>
-		<p class="prompt" data-prompt aria-live="polite"></p>
-		<div class="stick" data-stick aria-hidden="true"><i>▲</i><i>▶</i><i>▼</i><i>◀</i><b data-stick-knob>●</b></div>
+		<i class="dot" aria-hidden="true"></i>
+		<p class="work" data-work hidden><span class="bar"><i data-work-done></i></span><b data-work-label></b></p>
+		<div class="cue" data-cue hidden>
+			<svg viewBox="-60 -60 120 120" aria-hidden="true"><circle class="mark" r="18" /><circle class="ring" data-cue-ring r="54" /></svg>
+			<b data-cue-word aria-live="assertive"></b>
+		</div>
+
 		<p class="tip" data-tip aria-hidden="true"></p>
 		<div class="floats" data-floats aria-hidden="true"></div>
 		<p class="banner" data-banner role="status"></p>
-		<div class="fade" data-fade aria-live="assertive"><p data-fade-text></p></div>
+
+		<!-- The sheets: the map, the tech tree, the Menu with its settings, and the controls. -->
+		<section class="sheet chart" data-chart role="dialog" aria-label="Map" hidden>
+			<canvas data-chart-canvas aria-label="Chart"></canvas>
+			<header><h2>Map</h2><button type="button" data-sheet-close>Close</button></header>
+			<p class="chart-note" data-chart-note aria-live="polite"></p>
+			<p class="chart-acts"><button type="button" data-chart-me>Find me</button><button type="button" data-chart-out>Further</button><button type="button" data-chart-in>Closer</button></p>
+		</section>
+		<section class="sheet tech" data-tech role="dialog" aria-label="Tech" hidden>
+			<header><h2>Tech</h2><button type="button" data-sheet-close>Close</button></header>
+			<div class="tree" data-tree></div>
+			<div class="node" data-tech-node aria-live="polite"></div>
+		</section>
+		<section class="sheet journal" data-journal role="dialog" aria-label="Journal" hidden>
+			<header><h2>Journal</h2><button type="button" data-sheet-close>Close</button><i data-journal-count></i></header>
+			<div class="found" data-journal-list></div>
+			<div class="page" data-journal-page aria-live="polite"></div>
+		</section>
+		<section class="sheet pause" data-pause role="dialog" aria-label="Menu" hidden>
+			<header><h2>Menu</h2><button type="button" data-sheet-close>Resume</button></header>
+			<div class="columns">
+				<div class="group lists" data-pause-lists>
+					<h3>Lists</h3>
+					<button type="button" data-list="town">Town</button>
+					<button type="button" data-list="hall">Town Hall</button>
+					<button type="button" data-list="bases">Bases</button>
+					<button type="button" data-list="bag">Bag</button>
+					<button type="button" data-list="fleet">Fleet</button>
+					<button type="button" data-list="sea">Sea</button>
+					<button type="button" data-list="tech" hidden>Tech</button>
+					<button type="button" data-list="chart" hidden>Map</button>
+					<button type="button" data-list="journal" hidden>Journal</button>
+				</div>
+				<div class="group" data-pause-game>
+					<h3>Game</h3>
+					<button type="button" data-help-open>Help</button>
+					<button type="button" data-tour-open>Tour</button>
+					<button type="button" data-quit>Leave</button>
+					<small>Leave saves, and goes to the start screen</small>
+					<button type="button" data-reset>Reset save</button>
+					<span class="sure" data-reset-sure hidden>Erase the saved world<button type="button" data-reset-yes>Erase</button><button type="button" data-reset-no>Keep</button></span>
+				</div>
+				<div class="group">
+					<h3>Settings</h3>
+					<div class="rows" data-settings></div>
+					<small data-settings-note></small>
+				</div>
+			</div>
+		</section>
+		<section class="sheet help" data-help role="dialog" aria-label="Controls" hidden>
+			<header><h2>Controls</h2><button type="button" data-sheet-close>Close</button></header>
+			<p class="view" data-help-view></p>
+			<dl data-help-keys></dl>
+			<p class="notes" data-help-notes></p>
+		</section>
+
+		<div class="fade" data-fade aria-live="assertive"><p data-fade-text></p><p class="fade-when">Day <b data-fade-day></b> <i data-fade-phase></i></p></div>
 		<section class="over closing" data-closing hidden>
 			<p data-closing-day></p>
 			<p class="ending" data-closing-lines></p>

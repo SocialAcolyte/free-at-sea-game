@@ -1,0 +1,230 @@
+import { describe, expect, it } from "vitest";
+import { ASTERN, bearing, CRUISE, fend, FULL, type Hull, LADEN, post, ROPE, steer, TOW_ROOM, type Towed, trail, TUG_ROOM } from "@/game/helm";
+
+const hull = (extra: Partial<Hull> = {}): Hull => ({ x: 0, z: 0, heading: 0, speed: 0, turn: 0, kx: 0, kz: 0, ...extra });
+const DT = 1 / 60;
+const run = (h: Hull, throttle: number, rudder: number, seconds: number, laden = false, dt = DT) => {
+	for (let t = 0; t < seconds; t += dt) steer(h, throttle, rudder, laden, dt);
+	return h;
+};
+
+describe("the throttle", () => {
+	it("gathers way to full ahead, and no more", () => {
+		const h = run(hull(), 1, 0, 12);
+		expect(h.speed).toBeCloseTo(FULL, 2);
+		expect(h.x).toBeGreaterThan(20);
+		expect(h.z).toBeCloseTo(0);
+		expect(run(hull(), 5, 0, 12).speed).toBeCloseTo(FULL, 2);
+	});
+
+	it("goes astern slower than ahead, and backwards", () => {
+		const h = run(hull(), -1, 0, 12);
+		expect(h.speed).toBeCloseTo(-ASTERN, 2);
+		expect(h.x).toBeLessThan(0);
+	});
+
+	it("gives a share of the speed for a share of the throttle", () => {
+		expect(run(hull(), CRUISE, 0, 12).speed).toBeCloseTo(FULL * CRUISE, 2);
+	});
+
+	it("is slower with a platform on the line, and slower to get going", () => {
+		expect(run(hull(), 1, 0, 20, true).speed).toBeCloseTo(FULL * LADEN, 2);
+		expect(run(hull(), 1, 0, 1, true).speed).toBeLessThan(run(hull(), 1, 0, 1).speed * LADEN);
+	});
+
+	it("coasts to a dead stop with the engine stopped", () => {
+		const h = run(hull({ speed: FULL }), 0, 0, 1);
+		expect(h.speed).toBeGreaterThan(0);
+		expect(h.speed).toBeLessThan(FULL);
+		expect(run(h, 0, 0, 20).speed).toBe(0);
+	});
+
+	it("stops sooner with the engine against it than coasting", () => {
+		const coast = run(hull({ speed: FULL }), 0, 0, 1).speed;
+		const brake = run(hull({ speed: FULL }), -1, 0, 1).speed;
+		expect(brake).toBeLessThan(coast);
+	});
+
+	it("goes the way the bow points", () => {
+		const h = run(hull({ heading: Math.PI / 2 }), 1, 0, 5);
+		expect(h.x).toBeCloseTo(0);
+		expect(h.z).toBeGreaterThan(5);
+	});
+
+	it("comes out much the same at any frame rate", () => {
+		const [fine, coarse] = [run(hull(), 1, 0.5, 4, false, 1 / 120), run(hull(), 1, 0.5, 4, false, 1 / 30)];
+		expect(coarse.x).toBeCloseTo(fine.x, 0);
+		expect(coarse.z).toBeCloseTo(fine.z, 0);
+		expect(coarse.heading).toBeCloseTo(fine.heading, 1);
+	});
+});
+
+describe("the rudder", () => {
+	it("turns to starboard for a positive rudder, toward +z", () => {
+		const h = run(hull(), 1, 1, 2);
+		expect(h.heading).toBeGreaterThan(0);
+		expect(h.z).toBeGreaterThan(0);
+		expect(run(hull(), 1, -1, 2).heading).toBeCloseTo(-h.heading);
+	});
+
+	it("bites harder the faster the hull is going", () => {
+		const slow = run(hull(), 0, 1, 1).heading;
+		const fast = run(hull({ speed: FULL }), 1, 1, 1).heading;
+		expect(slow).toBeGreaterThan(0);
+		expect(fast).toBeGreaterThan(slow * 2);
+	});
+
+	it("works the other way going astern", () => {
+		expect(run(hull({ speed: -ASTERN }), -1, 1, 1.5).heading).toBeLessThan(0);
+	});
+
+	it("turns a laden tug more slowly", () => {
+		expect(run(hull({ speed: 1.5 }), 0.6, 1, 1, true).heading).toBeLessThan(run(hull({ speed: 1.5 }), 0.6, 1, 1).heading);
+	});
+
+	it("scrubs way off in a hard turn", () => {
+		expect(run(hull(), 1, 1, 12).speed).toBeLessThan(run(hull(), 1, 0, 12).speed);
+	});
+
+	it("is not pushed past hard over", () => {
+		expect(run(hull(), 1, 40, 3).heading).toBeCloseTo(run(hull(), 1, 1, 3).heading);
+	});
+});
+
+describe("a bump", () => {
+	it("sets the hull back to arm's length from a deck, takes its way off and shoves it away", () => {
+		const h = hull({ x: -1, speed: 2 });
+		const hit = fend(h, [{ x: 0, z: 0 }], TUG_ROOM);
+		expect(hit).toBeCloseTo(2);
+		expect(Math.hypot(h.x, h.z)).toBeCloseTo(TUG_ROOM);
+		expect(h.speed).toBeLessThan(0.5);
+		expect(h.kx).toBeLessThan(0);
+	});
+
+	it("slides along on a glancing blow, keeping most of its way", () => {
+		const h = hull({ x: 0, z: -1.4, speed: 2 });
+		fend(h, [{ x: 0, z: 0 }], TUG_ROOM);
+		expect(h.speed).toBeCloseTo(2);
+		expect(h.z).toBeCloseTo(-TUG_ROOM);
+	});
+
+	it("is no bump at all for a hull that is clear, or going away", () => {
+		const clear = hull({ x: -3, speed: 2 });
+		expect(fend(clear, [{ x: 0, z: 0 }], TUG_ROOM)).toBe(0);
+		expect(clear).toEqual(hull({ x: -3, speed: 2 }));
+		const leaving = hull({ x: -1, speed: -2 });
+		expect(fend(leaving, [{ x: 0, z: 0 }], TUG_ROOM)).toBe(0);
+		expect(leaving.speed).toBe(-2);
+		expect(leaving.x).toBeCloseTo(-TUG_ROOM);
+	});
+
+	it("leaves a hull clear of everything, between two decks as well", () => {
+		const solid = [
+			{ x: 0, z: 0 },
+			{ x: 3.2, z: 0 },
+		];
+		const h = hull({ x: 1.3, z: 0.2, speed: 1 });
+		fend(h, solid, TUG_ROOM);
+		expect(Math.hypot(h.x - 0, h.z)).toBeGreaterThanOrEqual(TUG_ROOM - 1e-6);
+		for (const v of Object.values(h)) expect(Number.isFinite(v)).toBe(true);
+	});
+
+	it("copes with a hull dead on a deck's middle", () => {
+		const h = hull({ speed: 1 });
+		fend(h, [{ x: 0, z: 0 }], TUG_ROOM);
+		for (const v of Object.values(h)) expect(Number.isFinite(v)).toBe(true);
+		expect(Math.hypot(h.x, h.z)).toBeCloseTo(TUG_ROOM);
+	});
+
+	it("fades: the shove is gone in a couple of seconds", () => {
+		const h = hull({ kx: 1, kz: -1 });
+		run(h, 0, 0, 3);
+		expect(Math.hypot(h.kx, h.kz)).toBeLessThan(0.01);
+	});
+
+	it("never lets a tug driven at a raft get inside it", () => {
+		const solid = [0, 1, 2, 3].flatMap((q) => [0, 1, 2].map((r) => ({ x: 6 + Math.sqrt(3) * (q + r / 2), z: 1.5 * r - 1.5 })));
+		const h = hull({ x: 0, z: 0.4 });
+		for (let t = 0; t < 20; t += DT) {
+			steer(h, 1, Math.sin(t) * 0.3, false, DT);
+			fend(h, solid, TUG_ROOM);
+			for (const c of solid) expect(Math.hypot(h.x - c.x, h.z - c.z)).toBeGreaterThanOrEqual(TUG_ROOM - 0.05);
+		}
+	});
+});
+
+describe("a tow", () => {
+	const tow = (extra: Partial<Towed> = {}): Towed => ({ x: -3, z: 0, vx: 0, vz: 0, ...extra });
+
+	it("makes fast behind the wheelhouse", () => {
+		const at = post(hull({ x: 2, z: 3, heading: Math.PI / 2 }));
+		expect(at.x).toBeCloseTo(2);
+		expect(at.z).toBeLessThan(3);
+	});
+
+	it("is never further from the post than the line is long", () => {
+		const h = hull();
+		const t = tow();
+		for (let s = 0; s < 15; s += DT) {
+			steer(h, 1, Math.sin(s * 0.7), true, DT);
+			trail(t, h, [], DT);
+			const at = post(h);
+			expect(Math.hypot(at.x - t.x, at.z - t.z)).toBeLessThanOrEqual(ROPE + 1e-6);
+		}
+		// It followed.
+		expect(Math.hypot(t.x - h.x, t.z - h.z)).toBeLessThan(ROPE + 1);
+	});
+
+	it("is only ever pulled: a slack line moves nothing", () => {
+		const t = tow({ x: -1.5 });
+		trail(t, hull(), [], DT);
+		expect(t).toEqual(tow({ x: -1.5 }));
+	});
+
+	it("carries its own way on after the tug stops, and loses it", () => {
+		const t = tow({ x: -2, vx: 1 });
+		const h = hull({ x: 40 });
+		trail(t, hull({ x: 0.3 }), [], DT);
+		expect(t.x).toBeGreaterThan(-2);
+		const free = tow({ x: -2, vx: 1 });
+		for (let s = 0; s < 10; s += DT) trail(free, { ...h, x: free.x + 1 }, [], DT);
+		expect(Math.abs(free.vx)).toBeLessThan(0.01);
+	});
+
+	it("keeps off the decks and off its own tug", () => {
+		const solid = [{ x: -3, z: 1 }];
+		const t = tow({ x: -3, z: 0.2, vz: 1 });
+		trail(t, hull(), solid, DT);
+		expect(Math.hypot(t.x - (solid[0]?.x ?? 0), t.z - (solid[0]?.z ?? 0))).toBeGreaterThanOrEqual(TOW_ROOM - 1e-6);
+		const close = tow({ x: -0.5, z: 0 });
+		trail(close, hull(), [], DT);
+		expect(Math.hypot(close.x, close.z)).toBeGreaterThanOrEqual(1.5 - 1e-6);
+	});
+
+	it("does nothing in a frame that takes no time", () => {
+		const t = tow({ x: -30, vx: 2 });
+		trail(t, hull(), [], 0);
+		expect(t).toEqual(tow({ x: -30, vx: 2 }));
+	});
+});
+
+describe("a bearing", () => {
+	it("reads north for −z and clockwise from there", () => {
+		expect(bearing(0, -1)).toEqual({ degrees: 0, point: "N" });
+		expect(bearing(1, 0)).toEqual({ degrees: 90, point: "E" });
+		expect(bearing(0, 1)).toEqual({ degrees: 180, point: "S" });
+		expect(bearing(-1, 0)).toEqual({ degrees: 270, point: "W" });
+		expect(bearing(1, -1)).toEqual({ degrees: 45, point: "NE" });
+		expect(bearing(-1, 1)).toEqual({ degrees: 225, point: "SW" });
+	});
+
+	it("is always a point of the compass and under 360", () => {
+		for (let a = 0; a < 7; a += 0.01) {
+			const b = bearing(Math.sin(a), -Math.cos(a));
+			expect(b.degrees).toBeGreaterThanOrEqual(0);
+			expect(b.degrees).toBeLessThan(360);
+			expect(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]).toContain(b.point);
+		}
+		expect(bearing(-0.001, -1).point).toBe("N");
+	});
+});

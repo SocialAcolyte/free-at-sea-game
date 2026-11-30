@@ -421,7 +421,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		return path;
 	};
 	/** The nearest free berth within reach of a hauled platform, its own or another; null if none is near. */
-	const dropTarget = (i: number) => {
+	const dropTarget = (i: number, far = 1) => {
 		const tow = tows.get(i);
 		const own = berth.get(i);
 		if (!tow || !own) return null;
@@ -442,7 +442,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 				}
 			}
 		}
-		return bestD > REACH ? null : { ...best, d: bestD };
+		return bestD > REACH * far ? null : { ...best, d: bestD };
 	};
 
 	return {
@@ -774,10 +774,10 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			makeWay(x, z, 2.2, time, i);
 		},
 		/** Lets a hauled platform go: it slides into the nearest free berth within reach, its own or another. False if none is near. */
-		drop(i: number) {
+		drop(i: number, far = 1) {
 			const tow = tows.get(i);
 			const own = berth.get(i);
-			const best = dropTarget(i);
+			const best = dropTarget(i, far);
 			if (!tow || !own || !best) return false;
 			stamp++;
 			taken.delete(`${own.q},${own.r}`);

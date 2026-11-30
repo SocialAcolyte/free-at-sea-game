@@ -13,8 +13,10 @@ import { FREEBOARD } from "@/lab/tessellate/layout";
 import { createScene, lightAt } from "@/lab/tessellate/scene";
 import { createBoat } from "./game/boat";
 import { createCreatures, createZoo } from "./game/creatures";
+import { BOAT_ARM_AT, BOAT_LAMP_AT, BOAT_NET_AT, BUNK_SLEEP, createBoatArm, type FitId, FLAME_AT, gear } from "./game/gear";
 import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } from "./game/props";
 import { createModels, type LinkKind, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
+import { createBody, createHand, type Gait, type GearId, type HandAction, type ToolId } from "./game/rig";
 import { createScenery } from "./game/scenery";
 import { createSeabed, SEABED } from "./game/seabed";
 import { FRAGMENT, painted, STILL, vertex } from "./game/shapes";
@@ -55,7 +57,7 @@ const still = scene.shader(vertex(0, 0.15), FRAGMENT);
 const zoo = query.has("zoo") ? createZoo(scene) : null;
 Object.assign(window, { __zoo: zoo });
 // `dress` lays out a small town to walk through, `upper` shows the upper decks, `water` puts boats and splashes on open sea.
-const special = zoo || ["dress", "upper", "water", "life", "props"].some((key) => query.has(key));
+const special = zoo || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet"].some((key) => query.has(key));
 const builds = special ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
 const GAP = 2.5;
 const deck = painted(new THREE.CylinderGeometry(0.955, 0.955, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
@@ -243,7 +245,162 @@ if (query.has("props")) {
 	});
 	for (const id of [...items, "ladder", "sternLadder"] as PropId[]) tally.push(`${id}: ${prop(id).getAttribute("position").count / 3}`);
 }
-if (query.has("place")) createScenery(scene).show(query.get("place") ?? "islands");
+// `rig` stands the jointed body up in its gaits: `rig=all` one of each in a row, or `rig=walk` (a comma list) with
+// `strip=8&dt=0.06` laying one gait out at eight moments `dt` apart, so a whole stride shows at once. `t` holds the
+// clock (each body is walked up to its moment from rest), `speed` and `pitch` are passed to `pose`, `wear` and `hold`
+// dress it, `face` turns it, `old` stands the old stiff figure beside it.
+const GAITS: Gait[] = ["idle", "walk", "run", "swim", "tread", "dive", "vault", "climb", "fall", "sleep", "sit", "hurt"];
+const SPEEDS: Partial<Record<Gait, number>> = { walk: 0.56, run: 0.8, swim: 0.4, dive: 0.4, climb: 0.12 };
+const GROUND = 0.3;
+const bodies: { body: ReturnType<typeof createBody>; gait: Gait; at: number; done: boolean }[] = [];
+const sunOf = (p: number) => {
+	const el = (lightAt(p).elevation * Math.PI) / 180;
+	return new THREE.Vector3(Math.cos(el) * Math.cos(3.55), Math.sin(el), Math.cos(el) * Math.sin(3.55));
+};
+const stage = (w: number, d: number, tint: [number, number, number] = [0.74, 0.75, 0.74]) => scene.adopt(new THREE.Mesh(painted(new THREE.BoxGeometry(w, 1, d).translate(0, GROUND - 0.5, 0), tint), scene.shader(STILL, FRAGMENT)));
+const standBody = (x: number, z: number, gait: Gait, at = 0, tint?: [number, number, number], y = GROUND) => {
+	const body = createBody(tint);
+	body.group.position.set(x, y, z);
+	body.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));
+	scene.adopt(body.group);
+	bodies.push({ body, gait, at, done: false });
+	return body;
+};
+if (query.has("rig")) {
+	stage(8, 2.4);
+	const list = (query.get("rig") || "all") === "all" ? GAITS : (query.get("rig") as string).split(",") as Gait[];
+	const strip = num("strip", 1);
+	list.forEach((gait, row) => {
+		for (let k = 0; k < strip; k++) {
+			const x = strip > 1 ? (k - (strip - 1) / 2) * num("gap", 0.19) : (row - (list.length - 1) / 2) * num("gap", 0.22);
+			const z = strip > 1 ? (row - (list.length - 1) / 2) * 0.3 : 0;
+			// Water gaits are held up where they can be seen, as if the stage's top were the surface.
+			const lift = gait === "swim" || gait === "tread" ? 0.07 : gait === "dive" ? 0.06 : gait === "sleep" ? 0 : 0;
+			const body = standBody(x, z, gait, num("t", 0) + k * num("dt", 0.08), row % 2 ? [0.3, 0.5, 0.8] : undefined, GROUND + lift);
+			body.group.rotation.y = num("face", 0);
+			for (const id of query.get("wear")?.split(",") ?? []) body.wear(id as GearId, true);
+			if (query.get("hold")) body.hold(query.get("hold") as ToolId);
+			if (gait === "vault") scene.adopt(new THREE.Mesh(painted(new THREE.BoxGeometry(0.16, 0.075, 0.008).translate(-0.02, 0.0375, 0), [0.95, 0.95, 0.93]), scene.shader(STILL, FRAGMENT))).position.set(x, GROUND, z + 0.05 - 0.1 * Math.min(1, (num("t", 0) + k * num("dt", 0.08)) / 0.75));
+			if (gait === "climb") scene.adopt(new THREE.Mesh(prop("ladder"), scene.shader(STILL, FRAGMENT))).position.set(x, GROUND + 0.3, z + 0.02 + 0.024);
+		}
+	});
+	if (query.has("old")) {
+		const who = models.figure();
+		who.material = scene.shader(STILL, FRAGMENT);
+		who.position.set(-((strip > 1 ? strip : list.length) / 2) * 0.22 - 0.12, GROUND, 0);
+	}
+}
+// `hand` looks through the colonist's eyes on a deck, with the right hand in view: `hand=swing&t=0.2` holds an action
+// `t` seconds in (`hand=idle` just rests), `hold` puts a tool in it, `moving`, `turning`, `under` and `wet` are its sway.
+const hand = query.has("hand") ? createHand() : null;
+if (hand) {
+	scene.adopt(hand.group);
+	hand.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));
+	if (query.get("hold")) hand.hold(query.get("hold") as ToolId);
+	if (query.has("suit")) hand.wear("wetsuit", true);
+	for (const [x, z] of [[0, 0], [1.732, 0], [0.866, 1.5]] as const) {
+		scene.adopt(new THREE.Mesh(deck, still)).position.set(x, 0, z);
+	}
+	models.put(1, { x: 1.732, z: 0 }, "house", 2, 0, true);
+	models.dress(1, { x: 1.732, z: 0 }, "house", ["water", "water", "deck", "deck", "water", "water"]);
+	models.dress(2, { x: 0, z: 0 }, "bare", ["deck", "deck", "water", "water", "water", "water"]);
+	models.put(3, { x: 0.866, z: 1.5 }, "farm", 1, 0, true);
+	models.dress(3, { x: 0.866, z: 1.5 }, "farm", ["water", "water", "water", "deck", "deck", "water"]);
+	const play = query.get("hand") || "idle";
+	const sway = { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0) };
+	if (query.has("t")) {
+		// Walked up to the moment: half a second of rest, then the action, a sixtieth at a time.
+		for (let at = 0; at <= 0.5 + num("t", 0) + 1e-6; at += 1 / 60) {
+			if (play !== "idle" && Math.abs(at - 0.5) < 1 / 120) hand.play(play as HandAction, query.has("for") ? num("for", 1) : undefined);
+			hand.update(at, 1 / 60, sway);
+		}
+	}
+}
+// `gear` lays out what `gear.ts` makes: `gear=all` the tools, the worn gear and the home pod's fittings on a stage with
+// people among them; `gear=boat` the tug with its crane, net and lamp (`net=out` shoots the net; `slew`, `lift`,
+// `knuckle`, `drop` pose the crane); `gear=join` two decks with a gangway and a coupling between them; `gear=wreck`.
+let craneArm: ReturnType<typeof createBoatArm> | null = null;
+if (query.has("gear")) {
+	const what = query.get("gear") || "all";
+	const land = scene.shader(STILL, FRAGMENT);
+	const lay = (id: ToolId | GearId | FitId, x: number, z: number, turn = 0, y = GROUND) => {
+		const mesh = scene.adopt(new THREE.Mesh(gear(id), land));
+		mesh.position.set(x, y, z);
+		mesh.rotation.y = turn;
+		tally.push(`${id}: ${gear(id).getAttribute("position").count / 3}`);
+		return mesh;
+	};
+	if (what === "all") {
+		stage(3, 1.6, [0.74, 0.75, 0.74]);
+		(["knife", "spear", "torch", "net", "lamp", "hammer"] as ToolId[]).forEach((id, n) => lay(id, (n - 2.5) * 0.13, 0.42));
+		(["mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots"] as GearId[]).forEach((id, n) => lay(id, (n - 3.5) * 0.13, 0.24));
+		standBody(-0.56, 0.3, "idle");
+		lay("bunk", -0.55, -0.15);
+		const sleeper = standBody(-0.55 + BUNK_SLEEP.x, -0.15 + BUNK_SLEEP.z, "sleep", 0, [0.3, 0.5, 0.8], GROUND + BUNK_SLEEP.y);
+		sleeper.group.rotation.y = BUNK_SLEEP.turn;
+		lay("workbench", -0.1, -0.2);
+		standBody(-0.1, -0.1, "idle", 0, [0.8, 0.3, 0.3]).group.rotation.y = Math.PI;
+		lay("campfire", 0.3, -0.1);
+		const sitter = standBody(0.3, -0.02, "sit", 0, [0.3, 0.6, 0.4]);
+		sitter.group.rotation.y = Math.PI;
+		void FLAME_AT;
+		lay("torchPost", 0.5, -0.2);
+		standBody(0.56, -0.12, "idle", 0, [0.6, 0.4, 0.7]).hold("torch");
+		lay("crate", 0.72, -0.15, 0.3);
+		lay("crate", 0.81, -0.13, -0.2);
+		lay("crate", 0.76, -0.14, 0.9, GROUND + 0.07);
+	} else if (what === "boat") {
+		const tug = createBoat(scene, "tug");
+		tug.moveTo(0, 0);
+		const afloat = scene.shader(vertex(1, 1), FRAGMENT);
+		const fit = (id: FitId, at: { x: number; y: number; z: number }) => {
+			scene.adopt(new THREE.Mesh(gear(id), afloat)).position.set(at.x, at.y, at.z);
+			tally.push(`${id}: ${gear(id).getAttribute("position").count / 3}`);
+		};
+		fit(query.get("net") === "out" ? "boatNetOut" : "boatNet", BOAT_NET_AT);
+		fit("boatLamp", BOAT_LAMP_AT);
+		craneArm = createBoatArm(afloat);
+		craneArm.group.position.set(BOAT_ARM_AT.x, BOAT_ARM_AT.y, BOAT_ARM_AT.z);
+		scene.adopt(craneArm.group);
+		if (query.has("slew")) craneArm.pose(num("slew", 0), num("lift", 0.6), num("knuckle", -1), num("drop", 0.05));
+		const who = createBody();
+		who.group.position.set(-0.36, 0.217, -0.1);
+		who.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));
+		scene.adopt(who.group);
+		bodies.push({ body: who, gait: "idle", at: 0, done: false });
+	} else if (what === "join") {
+		const centres = [{ x: -0.866, z: 0 }, { x: 0.866, z: 0 }, { x: 0, z: 1.5 }];
+		centres.forEach((at, n) => {
+			scene.adopt(new THREE.Mesh(deck, still)).position.set(at.x, 0, at.z);
+			models.dress(700 + n, at, "bare", n === 0 ? ["deck", "deck", "water", "water", "water", "water"] : n === 1 ? ["water", "water", "deck", "deck", "water", "water"] : ["water", "water", "water", "water", "deck", "deck"]);
+		});
+		if (!query.has("bare")) {
+			const afloat = scene.shader(vertex(0, 0.15), FRAGMENT);
+			[[0, 0, 0], [-0.433, 0.75, -Math.PI / 3], [0.433, 0.75, (-2 * Math.PI) / 3]].forEach(([x, z, turn]) => {
+				for (const id of ["gangway", "coupling"] as FitId[]) {
+					const mesh = scene.adopt(new THREE.Mesh(gear(id), afloat));
+					mesh.position.set(x as number, FREEBOARD, z as number);
+					mesh.rotation.y = turn as number;
+				}
+			});
+		}
+		const who = models.figure();
+		who.position.set(-0.3, FREEBOARD, 0.02);
+	} else {
+		stage(8, 5, [0.62, 0.58, 0.46]);
+		lay(what as FitId, 0, 0);
+		standBody(0, 1.6, "idle");
+	}
+}
+// `place` shows a place's land on its own, dressed for `climate` (a map's id). `eye=x,z` stands the camera on the land there
+// at a settler's eye height, looking along `yaw` (radians) and tipped by `pitch`; `night` is how dark, as the game's lurkers see it.
+const scenery = query.has("place") ? createScenery(scene) : null;
+scenery?.show(query.get("place") ?? "islands", query.get("climate") ?? undefined);
+if (scenery) {
+	Object.assign(window, { __scenery: scenery, __sceneryInfo: scenery.info() });
+	tally.push(JSON.stringify(scenery.info()));
+}
+const eye = query.get("eye")?.split(",").map(Number) as [number, number] | undefined;
 if (query.has("survey")) createSurvey(scene, [{ x: 0, z: 0 } as never, { x: 8, z: 0 } as never]).select(1);
 
 const [az, el, distance, lookX, lookZ, cy] = [num("az", 1.1), num("el", 0.62), num("d", builds.length * 2.6 + 6), num("cx", 0), num("cz", 0), num("cy", 0.5)];
@@ -267,6 +424,17 @@ const draw = (time: number) => {
 		splashed += 0.9;
 	}
 	zoo?.tick(time, num("turn", 0));
+	for (const one of bodies) {
+		const speed = query.has("speed") ? num("speed", 0) : (SPEEDS[one.gait] ?? 0);
+		if (query.has("t")) {
+			// Walked up to its moment from rest, so a one-shot is keyed from its start and a stride is where it would be.
+			if (one.done) continue;
+			one.body.pose(-0.5, "idle", 0);
+			for (let at = 0; at <= one.at + 1e-6; at += 1 / 60) one.body.pose(at, one.gait, speed, num("pitch", 0));
+			one.done = true;
+		} else one.body.pose(time + one.at, one.gait, speed, num("pitch", 0));
+	}
+	if (hand && !query.has("t")) hand.update(time, 1 / 60, { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0) });
 	// Each creature holds its state; the last goes through all of them, a few seconds each.
 	const lurk = (clock: number) =>
 		lurkers.forEach(({ made, state }) => {
@@ -280,8 +448,30 @@ const draw = (time: number) => {
 	// `follow` keeps the first boat in the middle of the picture.
 	const [cx, cz] = query.has("follow") && boats[0] ? [boats[0].x + Math.cos(boats[0].heading) * boats[0].speed * time + lookX, boats[0].z + Math.sin(boats[0].heading) * boats[0].speed * time + lookZ] : [lookX, lookZ];
 	scene.frame(time, 0, (camera) => {
-		camera.position.set(cx + Math.cos(el) * Math.cos(az) * distance, cy + Math.sin(el) * distance, cz + Math.cos(el) * Math.sin(az) * distance);
 		camera.up.set(0, 1, 0);
+		if (hand) {
+			// Through the colonist's eyes on the middle deck, the hand kept on the camera.
+			const [yaw, pitch] = [num("yaw", 0.35), num("pitch", -0.12)];
+			camera.position.set(num("ex", 0.1), FREEBOARD + 0.13, num("ez", 0.1));
+			camera.fov = num("fov", 68);
+			camera.near = 0.025;
+			camera.updateProjectionMatrix();
+			camera.lookAt(camera.position.x + Math.cos(yaw) * Math.cos(pitch), camera.position.y + Math.sin(pitch), camera.position.z + Math.sin(yaw) * Math.cos(pitch));
+			hand.follow(camera);
+			return;
+		}
+		if (eye && scenery) {
+			// Through a settler's eyes, stood on the land.
+			const [yaw, pitch] = [num("yaw", 0), num("pitch", 0)];
+			const y = (scenery.ground(eye[0], eye[1]) ?? 0) + num("tall", 0.13);
+			camera.position.set(eye[0], y, eye[1]);
+			camera.fov = num("fov", 68);
+			camera.near = 0.025;
+			camera.updateProjectionMatrix();
+			camera.lookAt(eye[0] + Math.cos(yaw) * Math.cos(pitch), y + Math.sin(pitch), eye[1] + Math.sin(yaw) * Math.cos(pitch));
+			return;
+		}
+		camera.position.set(cx + Math.cos(el) * Math.cos(az) * distance, cy + Math.sin(el) * distance, cz + Math.cos(el) * Math.sin(az) * distance);
 		camera.fov = num("fov", 22);
 		camera.updateProjectionMatrix();
 		camera.lookAt(cx, cy, cz);

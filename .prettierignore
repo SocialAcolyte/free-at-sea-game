@@ -1,0 +1,16 @@
+dist
+node_modules
+coverage
+test-results
+package-lock.json
+tsconfig.json
+
+# The game's source is close to this style but is not machine-formatted, and is being edited by several hands:
+# it is left alone until its owners choose to run the formatter over it. `npm run format:check:src` shows the drift.
+src
+index.html
+gallery.html
+
+# Other owners
+site
+scripts/trailer

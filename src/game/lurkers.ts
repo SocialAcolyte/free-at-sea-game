@@ -37,6 +37,8 @@ export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine 
 	const slid = { x: 0, z: 0 };
 	let time = 0;
 	let rest = 0;
+	/** Where somebody last came ashore: they wait for them there the next night. */
+	let landing: { x: number; z: number } | null = null;
 	const dry = (x: number, z: number) => {
 		const h = ground(x, z);
 		return h !== null && h >= DRY && !solid(x, z);
@@ -70,7 +72,10 @@ export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine 
 		 * One frame. `who` is the player in the world, and whether they stand on land. Returns how many are out, how far
 		 * the nearest is, and whether one has reached them.
 		 */
-		tick(dt: number, light: Light, who: { x: number; z: number; ashore: boolean } | null) {
+		tick(dt: number, light: Light, who: { x: number; z: number; ashore: boolean; lights?: readonly { x: number; z: number; r: number }[] } | null) {
+			const lights = who?.lights ?? [];
+			/** Whether a point is inside somebody's light: they will not stand in it. */
+			const bright = (x: number, z: number) => lights.some((l) => Math.hypot(l.x - x, l.z - z) < l.r);
 			time += dt;
 			const out = made.filter((lurker) => lurker.out);
 			let hit = false;
@@ -81,7 +86,11 @@ export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine 
 					if (time - lurker.since > 2.5) lurker.out = false;
 				}
 			} else {
-				if (out.length === 0 && time > rest && treeLine(who.x, who.z, LURKERS.sight).length + (who.ashore ? 1 : 0) > 0) place(who.x, who.z, LURKERS.apart);
+				if (out.length === 0 && time > rest && treeLine(who.x, who.z, LURKERS.sight).length + (who.ashore ? 1 : 0) > 0) {
+					// They remember a landing place, if it is within sight of whoever is about.
+					const from = landing && !who.ashore && Math.hypot(landing.x - who.x, landing.z - who.z) < LURKERS.sight ? landing : who;
+					place(from.x, from.z, from === who ? LURKERS.apart : 2.5);
+				}
 				for (const lurker of made) {
 					if (!lurker.out) continue;
 					const [dx, dz] = [who.x - lurker.x, who.z - lurker.z];
@@ -104,14 +113,22 @@ export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine 
 							[0, dz / d],
 						] as const) {
 							const [nx, nz] = [lurker.x + ux * step, lurker.z + uz * step];
-							if (!dry(nx, nz) || made.some((other) => other !== lurker && other.out && Math.hypot(other.x - nx, other.z - nz) < 0.35)) continue;
+							if (!dry(nx, nz) || bright(nx, nz) || made.some((other) => other !== lurker && other.out && Math.hypot(other.x - nx, other.z - nz) < 0.35)) continue;
 							[lurker.x, lurker.z] = [nx, nz];
 							moved = true;
 							break;
 						}
 					}
+					// Caught in a light that has come to them, they back out of it.
+					if (bright(lurker.x, lurker.z)) {
+						const l = lights.find((q) => Math.hypot(q.x - lurker.x, q.z - lurker.z) < q.r);
+						const off = l ? Math.hypot(lurker.x - l.x, lurker.z - l.z) || 1 : 1;
+						const [bx, bz] = l ? [lurker.x + ((lurker.x - l.x) / off) * LURKERS.pace * 1.6 * dt, lurker.z + ((lurker.z - l.z) / off) * LURKERS.pace * 1.6 * dt] : [lurker.x, lurker.z];
+						if (dry(bx, bz)) [lurker.x, lurker.z] = [bx, bz];
+						moved = true;
+					}
 					lurker.state = hunting && moved ? "chasing" : following && moved ? "stalking" : "watching";
-					if (hunting && d < LURKERS.hit) hit = true;
+					if (hunting && d < LURKERS.hit && !bright(who.x, who.z)) hit = true;
 				}
 				if (hit) {
 					// One blow and they draw back: the shore is left alone for a moment.
@@ -130,6 +147,11 @@ export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine 
 			}
 			return { out: made.filter((lurker) => lurker.out).length, near, hit };
 		},
+		/** Somebody has come ashore here: it is remembered. */
+		landed(x: number, z: number) {
+			landing = { x, z };
+		},
+		landing: () => landing,
 		shift(dx: number, dz: number) {
 			slid.x = dx;
 			slid.z = dz;

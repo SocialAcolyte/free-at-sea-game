@@ -51,9 +51,9 @@ const TOW_OFF_TUG = 1.5;
 const ease = (dt: number, seconds: number) => 1 - Math.exp(-dt / seconds);
 
 /** One frame at the wheel. `throttle` and `rudder` run −1 to 1: astern to ahead, port to starboard. */
-export const steer = (hull: Hull, throttle: number, rudder: number, laden: boolean, dt: number) => {
+export const steer = (hull: Hull, throttle: number, rudder: number, laden: boolean, dt: number, power = 1) => {
 	const t = Math.max(-1, Math.min(1, throttle));
-	const top = (t >= 0 ? FULL : ASTERN) * (laden ? LADEN : 1);
+	const top = (t >= 0 ? FULL : ASTERN) * (laden ? LADEN : 1) * power;
 	const want = t * top;
 	const against = want * hull.speed < 0;
 	const seconds = (t === 0 ? COAST : against || Math.abs(want) < Math.abs(hull.speed) ? BRAKE : GATHER) * (laden ? 1.5 : 1);

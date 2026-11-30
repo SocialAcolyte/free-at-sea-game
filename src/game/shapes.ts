@@ -152,3 +152,84 @@ void main() {
 	vTint = aTint;
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sculpting: the same helpers the props are made with, for anything modelled about its own joints.
+// ---------------------------------------------------------------------------------------------------------------
+
+export type Paint = Rgb | ((x: number, y: number, z: number) => Rgb);
+export const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+export const smooth = (lo: number, hi: number, v: number) => {
+	const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+	return t * t * (3 - 2 * t);
+};
+/** Paint that can change over a part: a dark back and pale belly, a sleeve ending in a cuff. */
+export const tinted = (geometry: THREE.BufferGeometry, paint: Paint) => {
+	const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+	const at = flat.getAttribute("position");
+	const tint = new Float32Array(at.count * 3);
+	for (let i = 0; i < at.count; i++) tint.set(typeof paint === "function" ? paint(at.getX(i), at.getY(i), at.getZ(i)) : paint, i * 3);
+	flat.setAttribute("aTint", new THREE.BufferAttribute(tint, 3));
+	flat.deleteAttribute("uv");
+	return flat;
+};
+/** Flat faces from corner points: each face a triangle or a fan, wound so it looks away from `inside`. */
+export const faces = (points: readonly Xyz[], list: readonly (readonly number[])[], inside: Xyz = [0, -1e3, 0]) => {
+	const at: number[] = [];
+	const v = () => new THREE.Vector3();
+	const [a, b, c, n, mid, from] = [v(), v(), v(), v(), v(), v().set(...inside)];
+	for (const face of list) {
+		for (let k = 1; k < face.length - 1; k++) {
+			a.set(...(points[face[0] as number] as Xyz));
+			b.set(...(points[face[k] as number] as Xyz));
+			c.set(...(points[face[k + 1] as number] as Xyz));
+			n.subVectors(b, a).cross(mid.subVectors(c, a));
+			mid.copy(a).add(b).add(c).divideScalar(3).sub(from);
+			const order = n.dot(mid) < 0 ? [a, c, b] : [a, b, c];
+			for (const corner of order) at.push(corner.x, corner.y, corner.z);
+		}
+	}
+	const g = new THREE.BufferGeometry();
+	g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+	g.computeVertexNormals();
+	return g;
+};
+/** A body turned about the y axis from [radius, y] stations, then pressed to a width (x) and depth (z). */
+export const spun = (stations: readonly (readonly [number, number])[], around = 8, width = 1, depth = 1) => {
+	const g = new THREE.LatheGeometry(
+		stations.map(([r, y]) => new THREE.Vector2(Math.max(r, 1e-5), y)),
+		around,
+	).toNonIndexed();
+	g.scale(width, 1, depth);
+	g.computeVertexNormals();
+	return g;
+};
+/** A body turned about the x axis from [x, radius] stations, then pressed to a height and width. */
+export const turned = (stations: readonly (readonly [number, number])[], height = 1, width = 1, around = 8) => {
+	const g = new THREE.LatheGeometry(
+		stations.map(([x, r]) => new THREE.Vector2(Math.max(r, 1e-5), x)),
+		around,
+	).toNonIndexed();
+	g.rotateZ(-Math.PI / 2);
+	g.scale(1, height, width);
+	g.computeVertexNormals();
+	return g;
+};
+/** An outline in the x-y plane given thickness along z, centred on z. */
+export const cut = (outline: readonly (readonly [number, number])[], thick: number) =>
+	new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth: thick, bevelEnabled: false }).translate(0, 0, -thick / 2);
+/** An outline seen from above ([x, z] corners) given height from `bottom`. */
+export const raised = (outline: readonly (readonly [number, number])[], bottom: number, height: number) =>
+	new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: height, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, bottom, 0);
+/** A round bar from one point to another, narrowing if asked: a limb, a pipe, a handle. */
+export const tube = (a: Xyz, b: Xyz, r: number, r2 = r, sides = 6) => {
+	const [from, to] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
+	const along = to.clone().sub(from);
+	const g = new THREE.CylinderGeometry(r2, r, along.length(), sides);
+	g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize()));
+	const mid = from.add(to).multiplyScalar(0.5);
+	return g.translate(mid.x, mid.y, mid.z);
+};
+/** Part of a cylinder's wall about the y axis, open at both ends: a shin plate, a hood, a trough. `from` 0 faces +z. */
+export const arc = (r: number, h: number, from: number, sweep: number, x = 0, y = 0, z = 0, sides = 5, r2 = r) =>
+	new THREE.CylinderGeometry(r2, r, h, sides, 1, true, from, sweep).translate(x, y, z);
