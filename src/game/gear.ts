@@ -706,9 +706,9 @@ const makeArm = () => {
 };
 
 /** Where a pose leaves each piece of the crane, about the mounting point, with y up and the crane slewed to face +x. */
-const armLayout = (lift: number, knuckle: number, drop: number) => {
+const armLayout = (lift: number, knuckle: number, drop: number, extend = 1) => {
 	const knee = { x: Math.cos(lift) * BOAT_ARM.boom, y: BOAT_ARM.pivot + Math.sin(lift) * BOAT_ARM.boom };
-	const tip = { x: knee.x + Math.cos(lift + knuckle) * BOAT_ARM.jib, y: knee.y + Math.sin(lift + knuckle) * BOAT_ARM.jib };
+	const tip = { x: knee.x + Math.cos(lift + knuckle) * BOAT_ARM.jib * extend, y: knee.y + Math.sin(lift + knuckle) * BOAT_ARM.jib * extend };
 	const along = (from: { x: number; y: number }, angle: number, x: number, y: number) => ({ x: from.x + Math.cos(angle) * x - Math.sin(angle) * y, y: from.y + Math.sin(angle) * x + Math.cos(angle) * y });
 	const rams = [
 		[{ x: 0.022, y: 0.038 }, along({ x: 0, y: BOAT_ARM.pivot }, lift, 0.075, -0.016)],
@@ -740,10 +740,18 @@ export const createBoatArm = (material: THREE.Material) => {
 	const [base, boom, jib, line, hook] = [mesh(parts.base), mesh(parts.boom), mesh(parts.jib), mesh(parts.line), mesh(parts.hook)];
 	const rams = [0, 1].map(() => ({ barrel: mesh(parts.barrel), rod: mesh(parts.rod) }));
 	turret.add(base, boom, jib, line, hook, ...rams.flatMap((ram) => [ram.barrel, ram.rod]));
-	let last = { slew: 0, lift: 0, knuckle: 0, drop: 0 };
-	const pose = (slew: number, lift: number, knuckle: number, drop = 0) => {
-		last = { slew, lift, knuckle, drop };
-		const at = armLayout(lift, knuckle, drop);
+	let last = { slew: 0, lift: 0, knuckle: 0, drop: 0, extend: 1 };
+	// The jib telescopes: a second, slimmer section slides out of it.
+	const inner = mesh(parts.jib);
+	inner.scale.set(1, 0.7, 0.7);
+	turret.add(inner);
+	const pose = (slew: number, lift: number, knuckle: number, drop = 0, extend = 1) => {
+		last = { slew, lift, knuckle, drop, extend };
+		const at = armLayout(lift, knuckle, drop, extend);
+		const out = Math.max(0, extend - 1) * BOAT_ARM.jib;
+		inner.visible = out > 0.002;
+		inner.position.set(at.knee.x + Math.cos(lift + knuckle) * out, at.knee.y + Math.sin(lift + knuckle) * out, 0);
+		inner.rotation.z = lift + knuckle;
 		turret.rotation.y = slew;
 		boom.position.set(0, BOAT_ARM.pivot, 0);
 		boom.rotation.z = lift;
@@ -769,7 +777,7 @@ export const createBoatArm = (material: THREE.Material) => {
 		pose,
 		/** The hook's lifting point, in the group's frame. */
 		hookAt(out = new THREE.Vector3()) {
-			const at = armLayout(last.lift, last.knuckle, last.drop);
+			const at = armLayout(last.lift, last.knuckle, last.drop, last.extend);
 			return out.set(at.tip.x, at.tip.y - 0.008 - at.fall - 0.026, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), last.slew);
 		},
 	};

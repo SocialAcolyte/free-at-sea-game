@@ -172,9 +172,115 @@ const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 	return mergeGeometries(parts);
 };
 
-export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "cargo") => {
-	const mesh = scene.extra(geometryFor(kind), VERTEX, FRAGMENT);
+/** The colonist's other boats, each bow to +x, at the same scale as the tug. */
+export type Vessel = "tug" | "dinghy" | "skiff" | "sub";
+const MINT: Rgb = [0.3, 0.7, 0.62];
+const CREAM: Rgb = [0.97, 0.93, 0.84];
+const CORAL: Rgb = [0.95, 0.48, 0.42];
+const SUNNY: Rgb = [0.98, 0.8, 0.28];
+/** A sailing dinghy: a round little clinker hull in mint with a cream gunwale, a thwart, a tiller, and the mast. The sail and boom are their own piece (see `sailOf`) so they can swing. */
+const dinghy = () =>
+	mergeGeometries([
+		p(slab(plan(0.95, 0.46), -0.08, 0.1), DARK),
+		...[0, 1, 2].map((n) => p(slab(plan(0.98 - n * 0.015, 0.48 - n * 0.012), 0.02 + n * 0.05, 0.05), n % 2 ? shade(MINT, 0.9) : MINT)),
+		p(sheered(slab(ring_(plan(1.0, 0.5), plan(0.92, 0.42)), 0.17, 0.035)), CREAM),
+		p(slab(plan(0.86, 0.38), 0.05, 0.02), WOOD),
+		p(box(0.06, 0.02, 0.4, 0.05, 0.13, 0), WOOD),
+		p(box(0.06, 0.02, 0.36, -0.28, 0.12, 0), WOOD),
+		// The centreboard, the rudder and its tiller.
+		p(box(0.18, 0.2, 0.012, 0.05, -0.12, 0), DARK),
+		p(box(0.08, 0.2, 0.012, -0.5, -0.02, 0), CORAL),
+		p(box(0.26, 0.016, 0.016, -0.38, 0.17, 0), WOOD),
+		// The mast, a little brass at its foot, and a pennant at the top that streams with the wind is on the sail piece.
+		p(post(0.016, 1.05, 0.18, 0.62, 0, 6), CREAM),
+		p(post(0.026, 0.03, 0.18, 0.14, 0, 6), BRASS),
+		// A fender, a bucket and a coil of line: a boat someone loves.
+		p(ring(0.04, 0.014, 0, 0, 0, 8).rotateX(Math.PI / 2).translate(-0.12, 0.08, 0.1), ROPE),
+		p(post(0.035, 0.05, -0.15, 0.085, -0.1, 7), CORAL),
+	]);
+/** The dinghy's sail and boom, about the mast (its origin is the mast's foot): a fat triangle of sail with a stripe, a boom, and a pennant at the masthead. */
+export const sailOf = () =>
+	mergeGeometries([
+		p(box(0.5, 0.025, 0.025, -0.25, 0.08, 0), WOOD),
+		...sailBands(),
+		p(box(0.14, 0.04, 0.004, -0.07, 1.04, 0), CORAL),
+	]);
+/** The sail as bands up the luff, so its stripes are crisp: cream, with a coral band and a mint one near the head. Both faces. */
+const sailBands = () => {
+	const cuts = [0.1, 0.38, 0.46, 0.62, 0.68, 1.05];
+	const tints: Rgb[] = [CREAM, CORAL, CREAM, MINT, CREAM];
+	const width = (y: number) => 0.5 * (1.05 - y) / 0.95;
+	return tints.flatMap((tint, n) => {
+		const [lo, hi] = [cuts[n] as number, cuts[n + 1] as number];
+		const [a, b, c, d] = [[0, lo, 0], [-width(lo), lo, 0], [-width(hi), hi, 0], [0, hi, 0]] as const;
+		return [faces3(a, b, c), faces3(a, c, d), faces3(a, c, b), faces3(a, d, c)].map((g) => painted(g, tint));
+	});
+};
+/** One flat triangle, both of whose sides show by being drawn twice. */
+const faces3 = (a: readonly [number, number, number], b: readonly [number, number, number], c: readonly [number, number, number]) => {
+	const g = new THREE.BufferGeometry();
+	g.setAttribute("position", new THREE.Float32BufferAttribute([...a, ...b, ...c], 3));
+	g.computeVertexNormals();
+	return g;
+};
+/** An outboard skiff: a low grey-blue hull with an orange stripe, a console amidships, and the motor on the transom. */
+const skiff = () =>
+	mergeGeometries([
+		p(slab(plan(1.25, 0.5), -0.07, 0.09), DARK),
+		p(slab(plan(1.28, 0.52), 0.02, 0.11), [0.32, 0.42, 0.52]),
+		p(slab(plan(1.29, 0.53), 0.1, 0.025), [0.95, 0.52, 0.16]),
+		p(sheered(slab(ring_(plan(1.3, 0.54), plan(1.2, 0.45)), 0.125, 0.03)), WHITE),
+		p(slab(plan(1.18, 0.44), 0.05, 0.02), [0.75, 0.77, 0.78]),
+		p(box(0.16, 0.16, 0.2, 0.0, 0.15, 0), WHITE),
+		p(box(0.1, 0.07, 0.2, 0.06, 0.25, 0), WINDOW),
+		p(box(0.18, 0.08, 0.3, -0.25, 0.1, 0), [0.25, 0.3, 0.38]),
+		// The outboard: cowling, leg and propeller.
+		p(box(0.12, 0.14, 0.12, -0.66, 0.2, 0), DARK),
+		p(box(0.05, 0.2, 0.04, -0.66, 0.04, 0), DARK),
+		p(blob(0.03, -0.66, -0.07, 0, [1.4, 1, 1], 6, 4), BRASS),
+		p(ring(0.05, 0.016, 0.62, 0.15, 0.0, 8).rotateY(Math.PI / 2), DARK),
+	]);
+/** A two-seat mini-sub: a round yellow hull with a clear dome forward, thrusters either side, a claw under the bow, a light, and a short sail with a mast. */
+const sub = () =>
+	mergeGeometries([
+		p(blob(0.4, -0.06, 0.12, 0, [1.7, 0.85, 0.85], 12, 8), SUNNY),
+		p(blob(0.4, -0.06, 0.12, 0, [1.705, 0.2, 0.86], 12, 4), shade(SUNNY, 0.8)),
+		p(blob(0.24, 0.42, 0.18, 0, [1, 0.9, 0.95], 10, 8), WINDOW),
+		p(box(0.24, 0.16, 0.14, -0.15, 0.48, 0), SUNNY),
+		p(post(0.012, 0.22, -0.15, 0.65, 0, 5), DARK),
+		p(blob(0.03, -0.15, 0.77, 0, [1, 1, 1], 5, 4), LAMP),
+		...[-1, 1].flatMap((side) => [p(new THREE.CylinderGeometry(0.07, 0.08, 0.26, 8).rotateZ(Math.PI / 2).translate(-0.55, 0.06, side * 0.32), DARK), p(ring(0.075, 0.012, -0.69, 0.06, side * 0.32, 8).rotateY(Math.PI / 2), BRASS), p(box(0.12, 0.03, 0.12, -0.4, 0.06, side * 0.26), shade(SUNNY, 0.75))]),
+		p(box(0.2, 0.05, 0.36, -0.78, 0.12, 0), shade(SUNNY, 0.75)),
+		p(box(0.2, 0.3, 0.03, -0.78, 0.2, 0), shade(SUNNY, 0.75)),
+		// The claw, folded under the bow, and a lamp beside the dome.
+		p(beam([0.3, -0.12, 0], [0.55, -0.2, 0], 0.025), DARK),
+		...[-1, 1].map((side) => p(beam([0.55, -0.2, 0], [0.66, -0.16, side * 0.06], 0.018), DARK)),
+		p(blob(0.04, 0.55, 0.32, 0.18), LAMP),
+	]);
+
+/** The helm's wheel, a unit across the rim, its axle along +z: eight spokes with handles, a hub, a brass cap. */
+export const helmWheel = () => {
+	const WOOD: Rgb = [0.5, 0.31, 0.16];
+	return mergeGeometries([
+		painted(new THREE.TorusGeometry(1, 0.075, 6, 28), WOOD),
+		painted(new THREE.CylinderGeometry(0.17, 0.17, 0.2, 10).rotateX(Math.PI / 2), shade(WOOD, 0.8)),
+		painted(new THREE.CylinderGeometry(0.1, 0.1, 0.24, 8).rotateX(Math.PI / 2), [0.85, 0.66, 0.26]),
+		...Array.from({ length: 8 }, (_, n) => painted(new THREE.BoxGeometry(0.07, 1.3, 0.06).translate(0, 0.65, 0).rotateZ((n * Math.PI) / 4), WOOD)),
+		...Array.from({ length: 8 }, (_, n) => painted(new THREE.CylinderGeometry(0.05, 0.065, 0.26, 6).translate(0, 1.42, 0).rotateZ((n * Math.PI) / 4), shade(WOOD, 1.15))),
+	]);
+};
+
+export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "cargo" | "dinghy" | "skiff" | "sub") => {
+	const mesh = scene.extra(kind === "dinghy" ? dinghy() : kind === "skiff" ? skiff() : kind === "sub" ? sub() : geometryFor(kind), VERTEX, FRAGMENT);
 	mesh.scale.setScalar(SCALE);
+	// A dinghy's sail swings about the mast as it is trimmed to the wind, and the hull heels to it.
+	const sail = kind === "dinghy" ? scene.extra(sailOf(), VERTEX, FRAGMENT) : null;
+	mesh.rotation.order = "YXZ";
+	if (sail) {
+		mesh.remove(sail);
+		mesh.add(sail);
+		sail.position.set(0.18, 0.14, 0);
+	}
 	let heading = 0;
 	return {
 		/** Puts the boat at a point on the water, turning its bow the way it has just moved. */
@@ -196,9 +302,19 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 		stern() {
 			return new THREE.Vector3(-0.62, 0.46, 0).multiplyScalar(SCALE).applyEuler(mesh.rotation).add(mesh.position);
 		},
+		/** Sets the sail: the boom's angle off the centreline (positive to port), and how far the hull heels (radians, positive to port). */
+		trim(boom: number, heel: number) {
+			if (sail) sail.rotation.y = boom;
+			mesh.rotation.x = heel;
+		},
+		/** How far below the surface the hull is, for a sub. */
+		sink(depth: number) {
+			mesh.position.y = -depth;
+		},
 		remove() {
 			scene.drop(mesh);
 			mesh.geometry.dispose();
+			sail?.geometry.dispose();
 		},
 	};
 };

@@ -1043,23 +1043,7 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	grip.add(fire);
 	let holding: ToolId | null = null;
 
-	// The tug's wheel, low in the view at the helm: a rim on eight spokes round a hub, turned as the wheel is put over.
-	const WOOD: Rgb = [0.48, 0.3, 0.16];
-	const wheel = new THREE.Group();
-	wheel.add(
-		mesh([
-			p(new THREE.TorusGeometry(1, 0.07, 5, 24), WOOD),
-			p(new THREE.CylinderGeometry(0.16, 0.16, 0.16, 8).rotateX(Math.PI / 2), shade(WOOD, 0.8)),
-			...Array.from({ length: 8 }, (_, n) => p(box(0.06, 1.26, 0.05, 0, 0, 0).rotateZ((n * Math.PI) / 4), WOOD)),
-			...Array.from({ length: 8 }, (_, n) => p(blob(0.06, 1.2 * Math.sin((n * Math.PI) / 4), 1.2 * Math.cos((n * Math.PI) / 4), 0, [1, 1.8, 1], 5, 3), shade(WOOD, 1.1))),
-		]),
-	);
-	const WHEEL = { x: -0.004, y: -0.04, z: -0.085, r: 0.023, tilt: -0.55 };
-	wheel.scale.setScalar(WHEEL.r);
-	wheel.position.set(WHEEL.x, WHEEL.y, WHEEL.z);
-	wheel.visible = false;
-	group.add(wheel);
-	let [helmAngle, helmOn] = [0, 0];
+	let helmOn = 0;
 
 	let action: Exclude<HandAction, "idle"> | null = null;
 	let [began, lasts, clock] = [0, 1, 0];
@@ -1125,7 +1109,7 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		 * view is turning in radians a second, positive to the left (the hand trails it), `wet` darkens the sleeve, and
 		 * `under` lets the arm drift as it does under water, washes its colour out and puts a torch out.
 		 */
-		update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: number | null; alight?: boolean }) {
+		update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: { angle: number; grip: [number, number, number] | null } | null; alight?: boolean }) {
 			clock = time;
 			const step = Math.min(Math.max(dt, 0), 0.1);
 			let move: Grasp = STILL;
@@ -1134,23 +1118,17 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 				if (u >= 1 || u < 0) action = null;
 				else move = at(u);
 			}
-			// At the helm: the wheel comes up into the view and the fist closes on its rim, a little right of the top,
-			// and goes round with it as it is put over (`helm` is the wheel, -1 hard left to 1 hard right).
-			const atHelm = sway.helm !== undefined && sway.helm !== null;
-			helmOn += ((atHelm ? 1 : 0) - helmOn) * Math.min(1, step * 6);
-			helmAngle += ((atHelm ? (sway.helm as number) : 0) * 1.6 - helmAngle) * Math.min(1, step * 4);
-			wheel.visible = helmOn > 0.02;
+			// At the helm the fist closes on the wheel's rim, wherever that lies in the view (`helm.grip`, in the hand's
+			// own frame), and goes round with it.
+			const onRim = sway.helm?.grip ?? null;
+			helmOn += ((onRim ? 1 : 0) - helmOn) * Math.min(1, step * 6);
 			// Both hands are wanted on the wheel: what was held is put by.
 			for (const [id, tool] of tools) tool.visible = id === holding && helmOn < 0.5;
-			wheel.position.set(WHEEL.x, WHEEL.y - 0.03 * (1 - helmOn), WHEEL.z);
-			wheel.rotation.set(WHEEL.tilt, 0, -helmAngle, "XYZ");
-			if (helmOn > 0.02 && !action) {
-				// The rim point the fist holds: up and right on the wheel, carried round by the turn, in the wheel's tilted plane.
-				const a = Math.PI / 2 - 0.75 - helmAngle;
-				const [rx, ry] = [WHEEL.r * Math.cos(a), WHEEL.r * Math.sin(a)];
-				const [hx, hy, hz] = [WHEEL.x + rx, WHEEL.y + ry * Math.cos(WHEEL.tilt), WHEEL.z + ry * Math.sin(WHEEL.tilt)];
+			if (onRim && helmOn > 0.02 && !action) {
+				const [hx, hy, hz] = onRim;
 				const k = helmOn;
-				move = { x: k * (hx - HAND_REST.x), y: k * (hy - HAND_REST.y), z: k * (hz - HAND_REST.z) + 0.004 * k, yaw: 0.1 * k, pitch: 0.2 * k, roll: (0.55 - 0.5 * helmAngle) * k, tip: -0.2 * k, flex: 0.15 * k, curl: k > 0.5 ? 1 : null };
+				const turnOf = sway.helm?.angle ?? 0;
+				move = { x: k * (hx - HAND_REST.x), y: k * (hy - HAND_REST.y), z: k * (hz - HAND_REST.z), yaw: 0.1 * k, pitch: 0.25 * k, roll: (0.55 - 0.45 * turnOf) * k, tip: -0.2 * k, flex: 0.15 * k, curl: k > 0.5 ? 1 : null };
 			}
 			const hold = holding ? HOLDS[holding] : null;
 			stride += step * (5.5 + 3.5 * sway.moving) * Math.min(1, sway.moving * 3);

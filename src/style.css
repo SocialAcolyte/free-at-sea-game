@@ -3740,3 +3740,31 @@ body[data-calm] *::after {
 body[data-calm] button:active {
 	translate: none;
 }
+
+/* Other players' names, over their boats or heads: words only, lifted off the scene by a shadow. */
+[data-peers] {
+	position: fixed;
+	inset: 0;
+	z-index: 2;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+[data-peers] span {
+	position: absolute;
+	top: 0;
+	left: 0;
+	font-family: var(--hero);
+	font-size: 0.82rem;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	color: var(--paper);
+	text-shadow:
+		0 1px 2px oklch(0.12 0.035 250 / 0.9),
+		0 0 8px oklch(0.12 0.035 250 / 0.6);
+}
+
+body:not([data-screen="play"]) [data-peers] {
+	display: none;
+}

@@ -43,6 +43,9 @@ The start screen asks who you are.
   rail, `C` dives, `Space` surfaces, `E` uses whatever is nearest (a ladder, the tug), `R` eats, `T` stows the bag,
   `B` opens it. At the helm, stopped, `X` takes the tug's crane: `A D` swing it, `W S` reach, `Space` drops the
   hook on what is under it. A shark is struck with `Space` when the ring at the middle of the view meets its mark.
+  The tech tree's Boat branch adds a sailing dinghy, a skiff and a mini-sub; `Y` beside the quay changes boat. The
+  dinghy sails on the wind (`A D` the tiller, `S` spills the wind); the sub dives with `C`, comes up with `Space`
+  and takes what is in front of its claw with `F`.
   The Supplier is paid in what you gather. Be off the island by dark. Level 100 with a large base ends it, and the
   town can be carried on as its Mayor.
 - **Mayor.** Pick a place, a climate, a government and a difficulty, then a site on the survey. Open the Supplier,
@@ -51,6 +54,19 @@ The start screen asks who you are.
   Bases the other towns and the lanes between them. Below takes the view under the water.
 
 `?` in the game lists every control.
+
+## Play together
+
+Everybody on the same Wi-Fi can be on the water at once. On one machine:
+
+```sh
+npm run lan        # builds, then serves the game and a relay on port 5196
+```
+
+It prints the address to open on the other machines (`http://<this machine>:5196`). Each player starts their own
+game; the others' boats, swimmers and towns appear where they are, with their names over them. Only where people
+are is shared: each world, its bag and its town stay its own. Served any other way (`npm run dev`, a static host)
+the game is single-player and does not try to connect.
 
 ## Test it
 
@@ -164,6 +180,7 @@ The handles that jump the game to a state:
 | `testSwim(on, depth?)`, `testAshore(x?, z?)`, `testFind(item, lies)` | Into the water, onto the land, or beside the nearest find of a kind                                                 |
 | `testShark()`, `testPod()`                                           | The nearest shark comes; the dolphins come                                                                          |
 | `testShallows(over?)`                                                | Into the water over the nearest seagrass meadow, `over` units above it; null where the place has none               |
+| `testVessel(id)`                                                     | Puts the colonist's boat out as "tug", "dinghy", "skiff" or "sub", wherever the tug lies, aboard it                 |
 | `testGive(item, n, stowed?)`, `testBody({ lives, hunger, breath })`  | Things into the bag or the store; the body's numbers set                                                            |
 | `testXp(n)`, `testLevel(n)`                                          | Experience added; set to what a level takes                                                                         |
 | `testNight(at)`                                                      | The clock put to a point of the day (0.6 dusk, 0.72 night, 0.93 dawn: a colonist's dusk lasts 50 s and night 130 s) |

@@ -51,7 +51,7 @@ const TOW_OFF_TUG = 1.5;
 const ease = (dt: number, seconds: number) => 1 - Math.exp(-dt / seconds);
 
 /** One frame at the wheel. `throttle` and `rudder` run −1 to 1: astern to ahead, port to starboard. */
-export const steer = (hull: Hull, throttle: number, rudder: number, laden: boolean, dt: number, power = 1) => {
+export const steer = (hull: Hull, throttle: number, rudder: number, laden: boolean, dt: number, power = 1, agility = 1) => {
 	const t = Math.max(-1, Math.min(1, throttle));
 	const top = (t >= 0 ? FULL : ASTERN) * (laden ? LADEN : 1) * power;
 	const want = t * top;
@@ -62,7 +62,7 @@ export const steer = (hull: Hull, throttle: number, rudder: number, laden: boole
 	// The rudder needs water moving past it; going astern it works the other way.
 	const grip = GRIP + (1 - GRIP) * Math.min(1, Math.abs(hull.speed) / 1.6);
 	const way = hull.speed < -0.05 ? -1 : 1;
-	const swing = Math.max(-1, Math.min(1, rudder)) * TURN * grip * way * (laden ? 0.7 : 1);
+	const swing = Math.max(-1, Math.min(1, rudder)) * TURN * agility * grip * way * (laden ? 0.7 : 1);
 	hull.turn += (swing - hull.turn) * ease(dt, 0.28);
 	hull.heading += hull.turn * dt;
 	// A hard turn scrubs way off.
@@ -149,4 +149,35 @@ const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 export const bearing = (dx: number, dz: number) => {
 	const degrees = (Math.round((Math.atan2(dx, -dz) * 180) / Math.PI) + 360) % 360;
 	return { degrees, point: POINTS[Math.round(degrees / 45) % 8] as string };
+};
+
+/**
+ * The colonist's boats: how much of the tug's speed each makes and how quickly it turns; whether it can take a
+ * platform in tow; whether it sails (then its speed is the wind's, by `pointOfSail`); whether it dives.
+ */
+export const VESSELS = {
+	tug: { name: "Tug", power: 1, turn: 1, tows: true, sails: false, dives: false },
+	dinghy: { name: "Sailing dinghy", power: 1.25, turn: 1.25, tows: false, sails: true, dives: false },
+	skiff: { name: "Skiff", power: 1.6, turn: 1.5, tows: false, sails: false, dives: false },
+	sub: { name: "Mini-sub", power: 0.8, turn: 0.9, tows: false, sails: false, dives: true },
+} as const;
+export type VesselId = keyof typeof VESSELS;
+/** Seconds a sub can stay under on its battery, and how much faster it charges again on the surface. */
+export const SUB = { battery: 90, charge: 3, rate: 0.9 } as const;
+
+/**
+ * What a sail makes of the wind at a heading. `windFrom` is the bearing the wind blows from. Returns the share of
+ * full speed (0 head to wind, best on a broad reach), the point of sail, and which side the boom swings to and how
+ * far (radians, positive to starboard, +z when the bow points along +x): it goes out on the side away from the wind,
+ * and further as the wind comes aft.
+ */
+export const pointOfSail = (heading: number, windFrom: number) => {
+	const off = Math.atan2(Math.sin(windFrom - heading), Math.cos(windFrom - heading));
+	const angle = Math.abs(off);
+	// Within about forty degrees of the wind the sail only flaps.
+	const share = angle < 0.7 ? 0.08 * (angle / 0.7) : angle < 1.1 ? 0.08 + 0.72 * ((angle - 0.7) / 0.4) : angle < 2.4 ? 0.8 + 0.25 * Math.sin(((angle - 1.1) / 1.3) * Math.PI * 0.5) : 1.05 - 0.3 * ((angle - 2.4) / (Math.PI - 2.4));
+	const name = angle < 0.7 ? "In irons" : angle < 1.2 ? "Close-hauled" : angle < 1.9 ? "Beam reach" : angle < 2.7 ? "Broad reach" : "Running";
+	// The boom goes out on the side away from the wind: in close, right out when running.
+	const boom = -Math.sign(off || 1) * (0.15 + 1.25 * Math.min(1, Math.max(0, (angle - 0.6) / 2.3)));
+	return { share, name, boom };
 };

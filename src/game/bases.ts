@@ -88,6 +88,8 @@ export interface WorldSave {
 	body?: BodySave;
 	/** What has been gathered from the world and is not back yet: each find and the clock time it returns. */
 	harvest?: [number, number][];
+	/** The stilt villages out on the water (villages.ts): those found, and the caches taken from them. */
+	villages?: { seen: string[]; taken: string[] };
 }
 
 /** What a site is best for, as a word for the list of bases. */

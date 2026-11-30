@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "lan": "npm run build && node scripts/net/serve.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "lint:strict": "eslint . --max-warnings 0",

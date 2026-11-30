@@ -1,0 +1,211 @@
+/**
+ * Other people on the same Wi-Fi, sailing the same sea: each page says where its player is, and hears where the
+ * others are, through the relay in `scripts/net/serve.mjs`. Nothing here draws: the game asks `peers()` who is about
+ * and puts them in the world itself.
+ *
+ * A game that was not served by the relay (the dev server, the browser suite, a copy opened anywhere else) has nobody
+ * to sail with and never tries to connect, unless it is handed a `url`. One that loses the relay carries on alone,
+ * says nothing, and tries again every few seconds.
+ */
+
+/** One player as the others see them. */
+export interface Presence {
+	id: string;
+	name: string;
+	play: "survival" | "mayor";
+	x: number;
+	y: number;
+	z: number;
+	heading: number;
+	/** What they are aboard, if anything. */
+	vessel: string | null;
+	tint: [number, number, number];
+	/** Where their town is: its middle, and the decks it is made of. */
+	base?: { x: number; z: number; decks: [number, number][] } | null;
+}
+
+/** The longest gap between two of our updates, at the most: ten a second. */
+export const SEND_EVERY = 100;
+/** Somebody not heard from for this long has left, whether or not the relay said so. */
+export const FORGET_AFTER = 5000;
+/** How often a lost or missing relay is tried again. */
+export const RETRY_EVERY = 5000;
+/** The tag the relay adds to the page it serves. */
+export const NET_META = "free-at-sea-net";
+
+const OPEN = 1;
+
+interface Options {
+	url?: string;
+	WebSocketImpl?: typeof WebSocket;
+	now?: () => number;
+}
+
+/** The relay that served this page, or null if it was served some other way. */
+const relayUrl = (): string | null => {
+	if (typeof document === "undefined" || typeof location === "undefined" || !location.host) return null;
+	const meta = document.querySelector(`meta[name="${NET_META}"]`);
+	if (!meta) return null;
+	const path = meta.getAttribute("content") || "/net";
+	return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path.startsWith("/") ? path : `/${path}`}`;
+};
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+/** Positions to the millimetre: what is sent is no longer than it needs to be. */
+const rounded = <T>(value: T): T => {
+	if (typeof value === "number") return round(value) as T;
+	if (Array.isArray(value)) return value.map(rounded) as T;
+	if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, rounded(v)])) as T;
+	return value;
+};
+
+const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+const pair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
+
+/** A player as another page described them, or null if what came is not one. Only the known fields are kept. */
+const presence = (m: Record<string, unknown>): Presence | null => {
+	const { id, name, play, x, y, z, heading, vessel, tint, base } = m;
+	if (typeof id !== "string" || !id || typeof name !== "string") return null;
+	if (play !== "survival" && play !== "mayor") return null;
+	if (!finite(x) || !finite(y) || !finite(z) || !finite(heading)) return null;
+	if (vessel !== null && typeof vessel !== "string") return null;
+	if (!Array.isArray(tint) || tint.length !== 3) return null;
+	const [r, g, b] = tint as unknown[];
+	if (!finite(r) || !finite(g) || !finite(b)) return null;
+	const out: Presence = { id, name, play, x, y, z, heading, vessel, tint: [r, g, b] };
+	if (base === null) out.base = null;
+	else if (base !== undefined) {
+		const town = base as Record<string, unknown>;
+		if (typeof base !== "object" || !finite(town.x) || !finite(town.z) || !Array.isArray(town.decks) || !town.decks.every(pair)) return null;
+		out.base = { x: town.x, z: town.z, decks: town.decks.map(([dx, dz]) => [dx, dz]) };
+	}
+	return out;
+};
+
+export const createNet = (options: Options = {}) => {
+	const now = options.now ?? (() => performance.now());
+	const url = options.url ?? relayUrl();
+	const Impl = options.WebSocketImpl ?? (typeof WebSocket === "undefined" ? undefined : WebSocket);
+
+	let socket: WebSocket | null = null;
+	let self: string | null = null;
+	let lastTry = -Infinity;
+	let lastSent = -Infinity;
+	let closed = false;
+	let told = false;
+	const counts = { tries: 0, sent: 0, heard: 0, ignored: 0 };
+	const others = new Map<string, { p: Presence; heard: number }>();
+	const listeners = { join: [] as ((p: Presence) => void)[], leave: [] as ((p: Presence) => void)[] };
+
+	const drop = (id: string) => {
+		const other = others.get(id);
+		if (!other) return;
+		others.delete(id);
+		for (const fn of listeners.leave) fn(other.p);
+	};
+
+	const lost = (which: WebSocket) => {
+		if (socket !== which) return;
+		socket = null;
+		self = null;
+		try {
+			which.close();
+		} catch {}
+	};
+
+	const hear = (data: unknown) => {
+		let m: unknown;
+		try {
+			m = typeof data === "string" ? JSON.parse(data) : null;
+		} catch {
+			m = null;
+		}
+		if (!m || typeof m !== "object" || Array.isArray(m)) return void counts.ignored++;
+		const message = m as Record<string, unknown>;
+		if (message.t === "hello" && typeof message.id === "string" && message.id) {
+			self = message.id;
+			if (!told) console.info(`Free at Sea: sailing with others on this network, as ${self}.`);
+			told = true;
+			return;
+		}
+		if (message.t === "gone" && typeof message.id === "string") return drop(message.id);
+		if (message.t !== "me" || message.id === self) return void counts.ignored++;
+		const p = presence(message);
+		if (!p) return void counts.ignored++;
+		counts.heard++;
+		const known = others.has(p.id);
+		others.set(p.id, { p, heard: now() });
+		if (!known) for (const fn of listeners.join) fn(p);
+	};
+
+	const connect = () => {
+		if (closed || socket || !url || !Impl || now() - lastTry < RETRY_EVERY) return;
+		lastTry = now();
+		counts.tries++;
+		let next: WebSocket;
+		try {
+			next = new Impl(url);
+		} catch {
+			return;
+		}
+		socket = next;
+		next.onmessage = (event: MessageEvent) => {
+			if (socket === next) hear(event.data);
+		};
+		next.onclose = () => lost(next);
+		next.onerror = () => lost(next);
+	};
+
+	/** Lets go of anybody not heard from lately, and tries the relay again if it is time to. */
+	const tick = () => {
+		const t = now();
+		for (const [id, other] of others) if (t - other.heard > FORGET_AFTER) drop(id);
+		connect();
+	};
+
+	connect();
+
+	return {
+		connected: () => !!socket && socket.readyState === OPEN && self !== null,
+		self: () => self,
+		/** Where we are, for the others. Called every frame; at most ten a second go out. */
+		send(me: Omit<Presence, "id">) {
+			tick();
+			if (!socket || socket.readyState !== OPEN || self === null) return;
+			const t = now();
+			if (t - lastSent < SEND_EVERY) return;
+			lastSent = t;
+			try {
+				socket.send(JSON.stringify({ t: "me", ...rounded(me), id: self }));
+				counts.sent++;
+			} catch {
+				lost(socket);
+			}
+		},
+		/** Everyone else heard from in the last five seconds. */
+		peers(): Presence[] {
+			tick();
+			return [...others.values()].map((other) => other.p);
+		},
+		on(event: "join" | "leave", fn: (p: Presence) => void) {
+			listeners[event].push(fn);
+		},
+		/** Leaves the network for good: everybody else leaves the world, and nothing is tried again. */
+		close() {
+			closed = true;
+			if (socket) lost(socket);
+			for (const id of [...others.keys()]) drop(id);
+		},
+		debug: () => ({
+			url,
+			connected: !!socket && socket.readyState === OPEN && self !== null,
+			self,
+			peers: [...others.keys()],
+			lastTry: Number.isFinite(lastTry) ? lastTry : null,
+			closed,
+			...counts,
+		}),
+	};
+};
+
+export type Net = ReturnType<typeof createNet>;

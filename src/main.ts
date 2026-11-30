@@ -5,6 +5,7 @@
  * (`supplier`), the sheets (`sheets`, `chart`, `tech`), the first steps (`tour`) and the start screen's parts (`start`).
  */
 import "@fontsource/anton";
+import { Vector3 } from "three";
 import { onFrame, reducedMotion } from "@/lab/lib/motion";
 import type { Mood } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
@@ -14,6 +15,7 @@ import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
 import { CRUISE } from "./game/helm";
 import { type Act, createGame, type Game } from "./game/game";
+import { createNet } from "./game/net";
 import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
@@ -301,6 +303,39 @@ const start = async () => {
 		}
 	};
 
+	// Others on the same network, when the game is served by the relay (scripts/net/serve.mjs): each one's boat or
+	// figure is drawn where they are, with their name over it, and their coming and going is said.
+	const net = createNet();
+	net.on("join", (peer) => ui.news(`${peer.name} is on the water with you`, "good"));
+	net.on("leave", (peer) => ui.news(`${peer.name} has gone`));
+	const names = document.createElement("div");
+	names.setAttribute("data-peers", "");
+	document.body.append(names);
+	const nameAt = new Map<string, HTMLElement>();
+	const projected = new Vector3();
+	const together = (playing: Game, box: DOMRect) => {
+		net.send(playing.presence());
+		const anchors = playing.showPeers(net.peers());
+		const here = new Set(anchors.map((a) => a.id));
+		for (const [id, label] of nameAt) {
+			if (here.has(id)) continue;
+			label.remove();
+			nameAt.delete(id);
+		}
+		for (const anchor of anchors) {
+			let label = nameAt.get(anchor.id);
+			if (!label) {
+				label = document.createElement("span");
+				names.append(label);
+				nameAt.set(anchor.id, label);
+			}
+			label.textContent = anchor.name;
+			projected.set(anchor.x, anchor.y, anchor.z).project(scene.camera);
+			const shown = projected.z < 1 && Math.abs(projected.x) < 1.1 && Math.abs(projected.y) < 1.1;
+			label.hidden = !shown;
+			if (shown) label.style.transform = `translate(${((projected.x + 1) / 2) * box.width}px, ${((1 - projected.y) / 2) * box.height}px) translate(-50%, -100%)`;
+		}
+	};
 	const loop = onFrame(canvas, (time, dt) => {
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
@@ -322,6 +357,7 @@ const start = async () => {
 		lastView = step?.view;
 		scene.frame(t, 0, step?.view, look);
 		canvas.setAttribute("data-live", "");
+		if (game) together(game, box);
 
 		slow = dt > SLOW_FRAME ? slow + 1 : Math.max(slow - 1, 0);
 		if (slow > 45) {
@@ -689,7 +725,7 @@ const start = async () => {
 		if (/^[1-9]$/.test(event.key) && !event.repeat && answerCard(Number(event.key) - 1)) return;
 		if (event.key === "Home") eye()?.home();
 		if (game?.colonist && !event.repeat) {
-			const KEYS: Record<string, string> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow", q: "tool", l: "light", v: "fire", z: "sleep", k: "make", x: "arm" };
+			const KEYS: Record<string, string> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow", q: "tool", l: "light", v: "fire", z: "sleep", k: "make", x: "arm", y: "boat" };
 			// N is the horn in the water and the trawl at the helm.
 			const what = key === "n" ? (game.swimming() ? "horn" : "trawl") : KEYS[key];
 			if (what) act(what);

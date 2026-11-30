@@ -3,6 +3,7 @@
  * work there and how they feel about it, the town's taxes and laws, and the weather.
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
 import { type Area, areasOf, DARK_HOUSE, FOULED_MOOD, FOULED_MOST, foulAt, harbourOf, JAM_MOOD, type Node, previewOf, spoiled } from "./areas";
@@ -12,7 +13,7 @@ import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, type Light } from "./lurkers";
 import { LURKER_NAME, prop } from "./props";
 import { ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
-import { FRAGMENT, vertex } from "./shapes";
+import { FRAGMENT, painted, STILL, vertex } from "./shapes";
 import {
 	AFTER_STARVING,
 	type Bill,
@@ -53,7 +54,7 @@ import {
 	TUG_REACH,
 	WADE,
 } from "./survive";
-import { createBoat } from "./boat";
+import { createBoat, helmWheel } from "./boat";
 import { type Books, creditsOf, type Deck, explain, type Flow, flowOf, fmt, habitatLift, needLine, platformLines, seabedLines, shortages, siteLines, specOf, statLines, sunOf, type Town, tradeOf, type Use, worthOf } from "./economy";
 import { BEATS, type Beat, CHAPTERS, type Choices, type Ending, lostEnding, recognition, remembered, type StoryView, wonEnding } from "./story";
 import { callingOf, type Mood, nameOf, TRADES } from "./faces";
@@ -64,11 +65,12 @@ import { createLiving } from "./living";
 import { type Lore, loreAt, loreBeat, loreCount, loreRead } from "./lore";
 import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourMet, type FavourView, PATIENCE, sayingOf } from "./people";
 import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf } from "./tech";
-import { bearing, CRUISE, fend, type Hull, steer, type Towed, trail, TUG_ROOM } from "./helm";
+import { bearing, CRUISE, fend, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createModels, DOCK_DECK, extentOf, turnOf, UPPER_HEIGHT } from "./models";
 import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
+import { createVillages, planVillages, villageGround } from "./villages";
 import { floorAt, SEABED } from "./seabed";
 import { clearWorld, goodFor, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
@@ -177,6 +179,10 @@ const TAX_UNREST_MOST = 3;
 const BOARD_REACH = 3;
 const STEP_REACH = 2.8;
 const HOOK_REACH = 4;
+/** Where the villages' seed starts, before the climate's own is added. */
+const VILLAGE_SEED = 8090;
+/** How near a cache must be to be taken, and how near a village to be found. */
+const [CACHE_REACH, VILLAGE_FOUND] = [0.45, 1.2];
 /** A colonist's eye level above the deck: they stand about 0.14 tall. */
 const EYE = 0.13;
 /** Keys the structures pool files berth markers under. */
@@ -283,7 +289,7 @@ export interface Save {
  * `fire` lays a campfire or feeds one; `sleep` is the bunk; `make` makes the first thing the workbench can; `trawl` and `arm` work the tug's fittings;
  * `horn` calls the pod. `bag`, `map` and `tech` are the interface's own: the game does nothing with them.
  */
-export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech";
+export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech" | "boat";
 
 export interface Ui {
 	/** The line of readouts. */
@@ -449,7 +455,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Survival: alone, with lives, paying in what is gathered. It is fixed when the world is founded. */
 	const survival = play === "survival";
 	/** How high the land stands at a point in the town's own metres; null where there is none. */
-	const ground = (x: number, z: number) => scenery.ground(x + adrift.x, z + adrift.z);
+	const ground = (x: number, z: number) => scenery.ground(x + adrift.x, z + adrift.z) ?? villageGround(villageList, x + adrift.x, z + adrift.z);
 	const walled = (x: number, z: number) => scenery.solid(x + adrift.x, z + adrift.z);
 	/** Things to gather, in the world's metres; and what lives on the land. */
 	/** Where the supply barge went down: on the seabed a little way off the first quay, clear of the land. In the world's metres. */
@@ -462,6 +468,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		return { x: home.x + 14, z: home.z - 9 };
 	})();
+	// The stilt villages: the same for everyone in a climate (the seed is the climate's), so players on one network share
+	// them; any that would stand on one of this world's towns are left out.
+	const villageList = planVillages(VILLAGE_SEED + [...climate.id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7), { reach: 140, count: 9, isLand: (x, z) => scenery.ground(x, z) !== null, keepClear: [] }).filter((v) => world.bases.every((base) => Math.hypot(base.site >= 0 ? (host.sites[base.site]?.x ?? 1e9) - v.x : 1e9, base.site >= 0 ? (host.sites[base.site]?.z ?? 1e9) - v.z : 1e9) > v.extent + 8));
+	const villages = createVillages(scene, villageList);
+	const villageLog = { seen: new Set(world.villages?.seen ?? []), taken: new Set(world.villages?.taken ?? []) };
+	villages.setTaken([...villageLog.taken]);
 	const finds = createHarvest(scene, { climate: climate.id, ground: scenery.ground, solid: scenery.solid, shoals: seabed.shoals(), taken: world.harvest, wreck: wreckAt, meadows: scenery.meadows() });
 	const lurkers = createLurkers(scene, { ground: scenery.ground, solid: scenery.solid, treeLine: scenery.treeLine });
 	/** Deck → the edge its boarding ladder hangs on. */
@@ -607,6 +619,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		way: { path: { x: number; z: number }[]; gx: number; gz: number; at: number; stamp: number } | null;
 		/** The colonist's tug, whistled for: where it is to come to. */
 		called: { x: number; z: number } | null;
+		/** How far under the surface it is: only a sub goes down. */
+		depth?: number;
 	};
 	const tugs: Tug[] = [];
 	/** Colonist: living in the town. The player is a figure on the decks, the first tug is theirs to drive, and people come because they are asked. The style can be changed in play. */
@@ -654,6 +668,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		lift: null as null | { id: number; crate: number; since: number },
 		/** Working the tug's crane by hand: how far it is swung (radians, toward port), how far out it reaches (0 folded to 1 at full stretch). */
 		crane: null as null | { slew: number; reach: number },
+		/** Which of their boats the colonist has out, a sub's battery in seconds, and the dinghy's boom as trimmed. */
+		vessel: "tug" as VesselId,
+		battery: SUB.battery as number,
+		boom: 0,
 		/** Asleep in the bunk since. */
 		asleep: -1,
 		/** The wheel and throttle, or the legs: right and ahead, each −1 to 1. A test can hold them. */
@@ -1238,6 +1256,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		outposts.shift(adrift.x, adrift.z);
 		finds.shift(adrift.x, adrift.z);
 		lurkers.shift(adrift.x, adrift.z);
+		villages.shift(adrift.x, adrift.z);
 	};
 	/** Rates the water under the town again, and says so when it has changed. */
 	const rate = (quiet = false) => {
@@ -3008,6 +3027,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			todo: todo.state(),
 		};
 		world.harvest = finds.state();
+		world.villages = { seen: [...villageLog.seen], taken: [...villageLog.taken] };
 		const record = world.bases[index];
 		if (record) {
 			record.save = data;
@@ -3900,7 +3920,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** What the crane could lift from where the tug lies: a crate of the wreck's, or the nearest thing on the bottom or afloat. */
 	const CRANE = 4.6;
 	/** How far from the hook, across the water, a thing can be and still be hooked. */
-	const UNDER_HOOK = 0.55;
+	const UNDER_HOOK = 0.9;
 	const craneTarget = () => {
 		const tug = tugs[me.aboard];
 		if (!tug || !living.owned("boatArm")) return null;
@@ -3922,9 +3942,46 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** The tug's fittings, each a model that rides with the hull. Made when first owned. */
 	const fitted = new Map<string, THREE.Object3D>();
 	const FITTINGS: Record<string, readonly [number, number, number]> = { boatArm: [-0.2, 0.27, 0.1], boatNet: [-0.52, 0.24, 0], boatLamp: [0.5, 0.3, 0] };
+	/**
+	 * The wheel in the wheelhouse, a hand's breadth ahead of and below the eye, facing it: it stands with the boat, not
+	 * with the view, and turns as the boat is turning (so a storm's kick shows in it). The fist is put on its rim.
+	 */
+	let wheel: THREE.Mesh | null = null;
+	let wheelTurn = 0;
+	let lastGrip: [number, number, number] = [0, 0, 0];
+	const RIM = new THREE.Vector3();
+	const WHEEL_AT = { ahead: 0.09, down: 0.05, r: 0.024 };
+	const hideWheel = () => {
+		if (wheel) wheel.visible = false;
+	};
+	const placeWheel = (tug: (typeof tugs)[number], eye: { x: number; y: number; z: number }) => {
+		wheel ??= scene.adopt(new THREE.Mesh(helmWheel(), scene.shader(STILL, FRAGMENT)));
+		wheel.frustumCulled = false;
+		wheel.visible = true;
+		const [c, s] = [Math.cos(tug.heading), Math.sin(tug.heading)];
+		wheel.position.set(eye.x + c * WHEEL_AT.ahead, eye.y - WHEEL_AT.down, eye.z + s * WHEEL_AT.ahead);
+		wheel.scale.setScalar(WHEEL_AT.r);
+		// Face the eye from a little below, so its rim tips back toward the helmsman.
+		wheel.lookAt(eye.x - c * 0.05, eye.y + 0.02, eye.z - s * 0.05);
+		wheelTurn += (Math.max(-1, Math.min(1, tug.turn / 1.45)) * 2.4 - wheelTurn) * 0.2;
+		wheel.rotateZ(-wheelTurn);
+		// The fist holds the rim a little right of the top, and is carried round with it.
+		wheel.updateMatrixWorld(true);
+		const grip = bodies.toView(wheel.localToWorld(RIM.set(Math.cos(Math.PI / 2 - 0.6), Math.sin(Math.PI / 2 - 0.6), 0.1)));
+		lastGrip = [grip.x, grip.y, grip.z];
+		return { angle: wheelTurn / 2.4, grip: lastGrip };
+	};
 	/** The crane, posed as it is worked: stowed, swung and reached out by hand, the wire paid down to what it lifts. */
 	let crane: ReturnType<typeof bodies.arm> | null = null;
-	const cranePose = { slew: STOWED.slew, lift: STOWED.lift, knuckle: STOWED.knuckle, drop: 0 };
+	const cranePose = { slew: STOWED.slew, lift: STOWED.lift, knuckle: STOWED.knuckle, drop: 0, extend: 1 };
+	/** A ring on the water under the hook: white, and gold when something is in reach of it. */
+	let hookRing: { plain: THREE.Mesh; lit: THREE.Mesh } | null = null;
+	const ringOf = (tint: [number, number, number]) => {
+		const ring = scene.adopt(new THREE.Mesh(painted(new THREE.TorusGeometry(1, 0.028, 4, 48).rotateX(Math.PI / 2), tint), scene.shader(vertex(1, 0.4), FRAGMENT)));
+		ring.frustumCulled = false;
+		ring.visible = false;
+		return ring;
+	};
 	const hookWorld = new THREE.Vector3();
 	/** Where the hook hangs over the water now, in the town's frame; null with no crane fitted. */
 	const hookOver = () => {
@@ -3934,7 +3991,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	const fitOut = () => {
 		const own = tugs[0];
-		if (living.owned("boatArm") && colonist) {
+		if (living.owned("boatArm") && colonist && me.vessel === "tug") {
 			crane ??= bodies.arm();
 			crane.group.visible = own?.placed ?? false;
 			if (own) {
@@ -3942,13 +3999,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const [c, s] = [Math.cos(own.heading), Math.sin(own.heading)];
 				crane.group.position.set(own.x + c * ox - s * oz, oy - 0.06, own.z + s * ox + c * oz);
 				crane.group.rotation.y = -own.heading;
-				crane.group.scale.setScalar(1.9);
-				// Out and working when it is taken in hand; folded away when not.
-				const want = me.crane ? { slew: me.crane.slew, lift: 0.95 - 0.75 * me.crane.reach, knuckle: -1.75 + 1.55 * me.crane.reach } : STOWED;
-				const k = Math.min(1, 0.08);
+				crane.group.scale.setScalar(2.2);
+				// Out and working when it is taken in hand, the boom unfolding and then the jib running out; folded away when not.
+				const unfold = me.crane ? Math.min(1, me.crane.reach) : 0;
+				const want = me.crane ? { slew: me.crane.slew, lift: 0.95 - 0.75 * unfold, knuckle: -1.75 + 1.55 * unfold, extend: 1 + 1.6 * Math.max(0, me.crane.reach - 1) } : { ...STOWED, extend: 1 };
+				const k = Math.min(1, 0.1);
 				cranePose.slew += (want.slew - cranePose.slew) * k;
 				cranePose.lift += (want.lift - cranePose.lift) * k;
 				cranePose.knuckle += (want.knuckle - cranePose.knuckle) * k;
+				cranePose.extend += (want.extend - cranePose.extend) * k;
 				// The wire goes down to what is on the hook, and comes up with it.
 				let drop = 0;
 				if (me.lift && me.crane) {
@@ -3960,12 +4019,24 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					if (hook) drop = Math.max(0, hook.y + cranePose.drop - from * (1 - up)) * (up < 0.15 ? up / 0.15 : 1);
 				}
 				cranePose.drop += (drop - cranePose.drop) * 0.3;
-				crane.pose(cranePose.slew, cranePose.lift, cranePose.knuckle, cranePose.drop);
+				crane.pose(cranePose.slew, cranePose.lift, cranePose.knuckle, cranePose.drop, cranePose.extend);
+				// The ring under the hook, while the crane is in hand.
+				hookRing ??= { plain: ringOf([0.95, 0.95, 0.9]), lit: ringOf([1, 0.8, 0.2]) };
+				const hook = me.crane && !me.lift ? hookOver() : null;
+				const target = hook ? craneTarget() : null;
+				for (const [ring, on] of [[hookRing.plain, hook && !target], [hookRing.lit, hook && target]] as const) {
+					ring.visible = Boolean(on);
+					if (hook && on) {
+						ring.position.set(hook.x, 0.02, hook.z);
+						ring.scale.setScalar(UNDER_HOOK * (target ? 0.92 + 0.08 * Math.sin(time * 6) : 1));
+					}
+				}
 			}
 		} else if (crane) crane.group.visible = false;
+		if (hookRing && (!crane?.group.visible || !me.crane)) hookRing.plain.visible = hookRing.lit.visible = false;
 		for (const [id, [ox, oy, oz]] of Object.entries(FITTINGS)) {
 			if (id === "boatArm") continue;
-			if (!living.owned(id) || !colonist) {
+			if (!living.owned(id) || !colonist || me.vessel !== "tug") {
 				const gone = fitted.get(id);
 				if (gone) gone.visible = false;
 				continue;
@@ -4017,6 +4088,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let gutterAt = 0;
 	const tend = (dt: number) => {
 		labour();
+		visitVillages();
 		const went = living.burn(dt, me.wet && me.aboard < 0);
 		if (went) {
 			audio.snuff();
@@ -4124,10 +4196,119 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 		}
 	};
+	/** The wind over the water: the bearing it blows from, wandering slowly through the day, and how hard, by the weather. */
+	const windNow = () => ({ from: 0.8 + 0.6 * Math.sin(time / 240) + 0.2 * Math.sin(time / 53), strength: weather === "Storm" ? 1.35 : weather === "Windy" ? 1.15 : 0.85 });
+	let subSaid = false;
+	/** The helm's word for how the boat is going: the point of sail in the dinghy, depth and battery in a sub under, else the engine. */
+	const helmWord = (tug: (typeof tugs)[number], iy: number, pushing: boolean) => {
+		if (me.vessel === "dinghy") {
+			const wind = windNow();
+			return `${iy < -0.05 ? "Sail spilled" : pointOfSail(tug.heading, wind.from).name} · wind from the ${bearing(Math.cos(wind.from), Math.sin(wind.from)).point}`;
+		}
+		if (me.vessel === "sub" && (tug.depth ?? 0) > 0.02) return `${shown(tug.depth ?? 0)} m down · battery ${Math.ceil(me.battery)} s`;
+		if (pushing) return "Pushing the town";
+		if (iy > CRUISE + 0.05) return "Full ahead";
+		if (iy > 0.05) return "Ahead";
+		if (iy < -0.05) return tug.speed > 0.3 ? "Braking" : "Astern";
+		return Math.abs(tug.speed) > 0.1 ? "Coasting" : "Stopped";
+	};
+	/** The boats the colonist owns, in the order Y goes through them; the one after the boat they have out, or null with only the tug. */
+	const VESSEL_ORDER: readonly VesselId[] = ["tug", "dinghy", "skiff", "sub"];
+	const nextVessel = (): VesselId | null => {
+		const owned = VESSEL_ORDER.filter((id) => id === "tug" || living.owned(id) || mode.creative);
+		if (owned.length < 2) return null;
+		return owned[(owned.indexOf(me.vessel) + 1) % owned.length] ?? null;
+	};
+	/** Beside the home quay, stopped and on the surface: where one boat is left and another taken out. */
+	const atQuay = (tug: (typeof tugs)[number]) => Math.abs(tug.speed) < 0.4 && (tug.depth ?? 0) < 0.05 && me.towing < 0 && Math.hypot(raft.spot(quay).x - tug.x, raft.spot(quay).z - tug.z) < 3.4;
+	const changeBoat = (to?: VesselId) => {
+		const tug = tugs[0];
+		const next = to ?? nextVessel();
+		if (!tug || me.aboard !== 0 || !next || (!to && !atQuay(tug))) return audio.deny();
+		Object.assign(me, { vessel: next, crane: null, lift: null, trawl: false, boom: 0 });
+		tug.boat.remove();
+		tug.boat = createBoat(scene, next);
+		tug.boat.moveTo(tug.x, tug.z);
+		tug.boat.face(-tug.heading);
+		tug.depth = 0;
+		audio.horn();
+		ui.news(`Out in the ${VESSELS[next].name.toLowerCase()}`, "good");
+	};
+	/** What lies on the bottom in front of the sub's claw: within reach of the bow and near its depth. */
+	const clawTarget = (tug: (typeof tugs)[number]) => {
+		const [x, z] = [tug.x + Math.cos(tug.heading) * 0.45 + adrift.x, tug.z + Math.sin(tug.heading) * 0.45 + adrift.z];
+		const find = finds.around(x, z, 0.9, ["bed"]).find((f) => Math.abs(f.y + (tug.depth ?? 0)) < 1.4 && finds.ready(f.id));
+		return find ? { find, label: itemName(find.item, find.gives).toLowerCase() } : null;
+	};
+	/** What the music plays to, and how full: a celebration at the end, a storm, under the water, out on a boat, night, a Mayor's town, or the harbour. */
+	const moodNow = (night: number): ["festival" | "storm" | "below" | "sailing" | "night" | "town" | "harbour", number] => {
+		const tug = colonist ? tugs[me.aboard] : undefined;
+		if (finale) return ["festival", 1];
+		if (weather === "Storm") return ["storm", 0.7];
+		if (below || (colonist && me.wet && me.depth > 0.3) || (tug?.depth ?? 0) > 0.3) return ["below", 0.5];
+		if (tug && Math.abs(tug.speed) > 0.6) return ["sailing", Math.min(1, Math.abs(tug.speed) / 3)];
+		if (night > 0.6) return ["night", 0.4];
+		if (!colonist) return ["town", Math.min(1, residents / 200)];
+		return ["harbour", 0.5];
+	};
+	/** The village the colonist is in or beside, and a cache within reach of their hand. In the world's frame. */
+	const villageHere = () => {
+		if (!colonist) return null;
+		const at = tugs[me.aboard] ?? me;
+		const [wx, wz] = [at.x + adrift.x, at.z + adrift.z];
+		const near = villages.near(wx, wz, VILLAGE_FOUND)[0] ?? null;
+		if (!near) return null;
+		const cache = me.aboard < 0 ? (near.loot.find((c) => !villageLog.taken.has(c.id) && Math.hypot(c.x - wx, c.z - wz) < CACHE_REACH) ?? null) : null;
+		return { village: near.village, cache };
+	};
+	/** Finding a village for the first time: its name and its story, on a card, and something for the finding. */
+	const visitVillages = () => {
+		const here = villageHere();
+		if (!here || villageLog.seen.has(here.village.id) || telling || fade || lost) return;
+		villageLog.seen.add(here.village.id);
+		dirty = true;
+		gain("harvest", 6);
+		audio.levelUp();
+		const who = here.village.resident;
+		ui.incident({ who: { id: 9000 + villageLog.seen.size, name: who?.name ?? here.village.name, job: who ? here.village.name : "Found", mood: who ? "happy" : "fine" }, says: [here.village.lore, ...(who?.says.slice(0, 1) ?? [])].join(" "), choices: [{ label: "Look round", note: `${here.village.loot.filter((c) => !villageLog.taken.has(c.id)).length} caches left`, dim: false }] }, () => ui.incident(null));
+	};
+	/** Takes the cache in reach: what is in it goes into the bag, as far as there is room. */
+	const takeCache = () => {
+		const here = villageHere();
+		if (!here?.cache) return false;
+		for (const [item, n] of here.cache.items) put(item, n);
+		villageLog.taken.add(here.cache.id);
+		villages.take(here.cache.id);
+		hand.play("grab", 0.4);
+		audio.seat();
+		ui.news(`From the cache: ${here.cache.items.map(([item, n]) => `${n} ${itemName(item, n).toLowerCase()}`).join(", ")}`, "good");
+		dirty = true;
+		return true;
+	};
+	/** The other players on the network, as drawn: see `showPeers`. */
+	const peers = new Map<string, { kind: VesselId | null; boat: ReturnType<typeof createBoat> | null; figure: THREE.Mesh | null; decks: THREE.Mesh | null; deckKey: string }>();
+	const dropPeer = (drawn: { boat: ReturnType<typeof createBoat> | null; figure: THREE.Mesh | null; decks: THREE.Mesh | null }) => {
+		drawn.boat?.remove();
+		if (drawn.figure) models.drop(drawn.figure);
+		if (drawn.decks) scene.drop(drawn.decks);
+	};
 	/** E boards the tug, whistles for it or steps off; Space takes a waiting platform in tow or lets it go by a berth. */
 	const act = (what: Act) => {
 		if (!colonist || lost || fade || me.move || me.asleep >= 0 || what === "bag" || what === "map" || what === "tech") return;
 		if (what === "counter" || (me.wet && fight.cue && (what === "hook" || what === "fish"))) return strike();
+		if ((what === "fish" || what === "use") && me.aboard < 0 && !me.wet && villageHere()?.cache && takeCache()) return;
+		if (what === "boat") {
+			changeBoat();
+			return;
+		}
+		if (what === "fish" && me.aboard === 0 && me.vessel === "sub") {
+			const tug = tugs[0];
+			const got = tug && (tug.depth ?? 0) > 0.3 ? clawTarget(tug) : null;
+			if (!got) return audio.deny();
+			pocket(got.find, 0, true);
+			return;
+		}
+		if ((what === "arm" || what === "trawl") && me.aboard >= 0 && me.vessel !== "tug") return audio.deny();
 		if (what === "tool") {
 			const held = living.cycle();
 			syncKit();
@@ -4193,6 +4374,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			for (const id of ITEM_IDS) if (foodOf(id) <= 0 && have(id) > 0) sell(id, have(id));
 			return;
 		}
+		// Not out of a sub that is under: the hatch stays shut.
+		if (what === "jump" && me.aboard === 0 && (tugs[0]?.depth ?? 0) > 0.05) return audio.deny();
 		if (what === "jump") return jump();
 		if (me.wet) {
 			const pod = creatures.pod();
@@ -4311,6 +4494,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return;
 		}
 		if (!tug) return;
+		if (!VESSELS[me.vessel].tows) return;
 		if (me.towing < 0) {
 			const i = raft.waitingNear(tug.x, tug.z, HOOK_REACH);
 			if (i < 0) return audio.deny();
@@ -4686,10 +4870,32 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// At the crane the keys work the crane, and the tug lies where it is.
 			if (me.crane) {
 				me.crane.slew -= ix * dt * 1.3;
-				me.crane.reach = Math.min(1, Math.max(0, me.crane.reach + iy * dt * 0.7));
+				me.crane.reach = Math.min(2, Math.max(0, me.crane.reach + iy * dt * 0.8));
 				if (Math.abs(tug.speed) > 1) me.crane = null;
 			}
-			steer(tug, me.crane ? 0 : iy * (me.trawl ? 0.84 : 1), (me.crane ? 0 : ix) + kick, me.towing >= 0, dt, (living.owned("engine") ? 1.2 : 1) * inWeather(STORM.helm, weather));
+			// Each boat has its own speed and handiness; a sail goes as the wind lets it, and S spills the wind from it.
+			const vessel = VESSELS[me.vessel];
+			const wind = windNow();
+			const sail = vessel.sails ? pointOfSail(tug.heading, wind.from) : null;
+			const power = (living.owned("engine") && me.vessel === "tug" ? 1.2 : 1) * inWeather(STORM.helm, weather) * vessel.power * (sail ? sail.share * wind.strength : 1);
+			const throttle = me.crane ? 0 : sail ? (iy < -0.05 ? 0 : Math.max(CRUISE, iy)) : iy * (me.trawl ? 0.84 : 1);
+			steer(tug, throttle, (me.crane ? 0 : ix) + kick, me.towing >= 0, dt, power, vessel.turn);
+			if (sail) {
+				// The boom swings across as the wind comes over, and she heels to it the harder she is pressed.
+				me.boom += ((iy < -0.05 ? sail.boom * 1.4 : sail.boom) - me.boom) * Math.min(1, dt * 2.5);
+				const heel = Math.sign(me.boom) * Math.min(0.32, 0.3 * sail.share * wind.strength * Math.min(1, Math.abs(tug.speed) / 2)) * (iy < -0.05 ? 0.3 : 1);
+				tug.boat.trim(me.boom, heel);
+			}
+			// A sub goes down while C is held and up while Space is, no deeper than half a metre off the bottom, on its battery.
+			if (vessel.dives) {
+				const floor = floorAt(tug.x + adrift.x, tug.z + adrift.z);
+				const flat = me.battery <= 0;
+				tug.depth = Math.min(Math.max(0, -floor - 0.5), Math.max(0, (tug.depth ?? 0) + (flat ? -1.2 : -me.up * 0.9) * dt));
+				if (tug.depth > 0.05) me.battery = Math.max(0, me.battery - dt);
+				else me.battery = Math.min(SUB.battery, me.battery + dt * SUB.charge);
+				if (flat && tug.depth > 0.05 && !subSaid) ui.news("The battery is flat: coming up", "bad");
+				subSaid = flat && tug.depth > 0.05;
+			} else tug.depth = 0;
 			// Land stops a hull: it can be put bow-on to a beach, and no further.
 			if ([0.6, 0, -0.6].some((d) => (ground(tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d) ?? -9) > -0.3) && ![0.6, 0, -0.6].some((d) => (ground(wasX + Math.cos(before) * d, wasZ + Math.sin(before) * d) ?? -9) > -0.3)) Object.assign(tug, { x: wasX, z: wasZ, heading: before, speed: 0, kx: 0, kz: 0 });
 			const decks = raft.decks();
@@ -4721,6 +4927,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			tug.boat.moveTo(tug.x, tug.z);
 			tug.boat.face(-tug.heading);
+			tug.boat.sink(tug.depth ?? 0);
 			tug.line.visible = me.towing >= 0;
 			if (me.towing >= 0) stretch(tug.line, tug.boat.stern(), { x: me.tow.x, y: FREEBOARD + 0.05, z: me.tow.z });
 			// Bow against a deck with the engine ahead, it pushes the whole town: as far as nothing holds it.
@@ -4839,6 +5046,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				...(living.owned("fire") && (by ? wood >= 1 : wood >= FIRE.wood) ? [{ key: "V", label: by ? "Put a log on the fire" : "Lay a fire", act: "fire" as const }] : []),
 				...(by ? [{ label: `Fire: ${Math.round(by.until - clock())} s` }] : []),
 				...(atCache() && carried() > 0 ? [{ key: "T", label: "Stow at the cache", act: "stow" as const }] : []),
+				...(villageHere()?.cache ? [{ key: "F", label: `Open the ${villageHere()?.village.name ?? ""} cache`, act: "fish" as const }] : villageHere() ? [{ label: villageHere()?.village.name ?? "" }] : []),
 				...(living.owned("lamp") && (body.bag.get("fish") ?? 0) > 0 ? [{ key: "G", label: "Fill the lamp", act: "feed" as const }] : []),
 				...toolKey,
 				near ? { key: "E", label: "Board the tug", act: "use" } : own?.called ? { key: "E", label: "Whistle again", act: "use" } : { key: "E", label: "Call the tug", act: "use" },
@@ -4883,29 +5091,32 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return;
 		}
 		const hauled = me.towing >= 0;
-		const lying = hauled ? -1 : raft.waitingNear(tug.x, tug.z, HOOK_REACH);
+		const lying = hauled || !VESSELS[me.vessel].tows ? -1 : raft.waitingNear(tug.x, tug.z, HOOK_REACH);
+		const next = nextVessel();
 		const ashore = raft.nearestDeck(tug.x, tug.z).d <= STEP_REACH;
 		const beach = ashore ? null : shoreSpot(tug);
 		const crane = hauled ? null : craneTarget();
 		ui.prompt([
 			...(beach ? [{ key: "E", label: "Step ashore", act: "use" as const }] : []),
-			...(living.owned("boatNet") ? [{ key: "N", label: me.trawl ? "Haul the trawl" : "Shoot the trawl", act: "trawl" as const }] : []),
+			...(next && atQuay(tug) ? [{ key: "Y", label: `Change to the ${VESSELS[next].name.toLowerCase()}`, act: "boat" as const }] : []),
+			...(me.vessel === "sub" ? [{ key: "C", label: "Dive" }, { key: "Space", label: "Surface" }, ...((tug.depth ?? 0) > 0.3 ? [{ key: "F", label: clawTarget(tug) ? `Claw: ${clawTarget(tug)?.label}` : "Claw", act: "fish" as const }] : [])] : []),
+			...(living.owned("boatNet") && me.vessel === "tug" ? [{ key: "N", label: me.trawl ? "Haul the trawl" : "Shoot the trawl", act: "trawl" as const }] : []),
 			...(me.lift
 				? [{ label: "Crane lifting" }]
 				: me.crane
 					? [{ key: "Space", label: crane ? `Hook ${crane.label}` : "Swing the hook over something", act: "hook" as const }, { key: "A D", label: "Swing" }, { key: "W S", label: "Reach" }, { key: "X", label: "Stow the crane", act: "arm" as const }]
-					: living.owned("boatArm")
+					: living.owned("boatArm") && me.vessel === "tug"
 						? [{ key: "X", label: crane ? `Work the crane: ${crane.label} in reach` : "Work the crane", act: "arm" as const }]
 						: []),
 			...(atLocker() && carried() > 0 ? [{ key: "T", label: "Stow in the locker", act: "stow" as const }] : []),
-			...(Math.abs(tug.speed) < 1.2 ? [{ key: "J", label: "Jump in", act: "jump" as const }] : []),
+			...(Math.abs(tug.speed) < 1.2 && (tug.depth ?? 0) < 0.05 ? [{ key: "J", label: "Jump in", act: "jump" as const }] : []),
 			...(hauled
 				? [target ? { key: "Space", label: target.own ? "Moor in its berth" : "Moor in this berth", act: "hook" as const } : { label: "No berth in reach" }]
 				: lying >= 0
 					? [ready(lying) ? { key: "Space", label: "Take in tow", act: "hook" as const } : { label: `Yard needs ${Math.ceil(leftToBuild(lying))} s more` }]
 					: []),
 			...(ashore ? [{ key: "E", label: hauled ? "Step off, leave the tow" : "Step off", act: "use" as const }] : []),
-			...(!hauled && lying < 0 && !ashore && !me.crane && !me.lift ? [{ key: "W S", label: "Engine" }, { key: "A D", label: "Rudder" }, { key: "Shift", label: "Full ahead" }] : []),
+			...(!hauled && lying < 0 && !ashore && !me.crane && !me.lift ? (me.vessel === "dinghy" ? [{ key: "A D", label: "Tiller" }, { key: "S", label: "Spill the wind" }] : [{ key: "W S", label: "Engine" }, { key: "A D", label: "Rudder" }, { key: "Shift", label: "Full ahead" }]) : []),
 		]);
 		const compass = bearing(Math.cos(tug.heading), Math.sin(tug.heading));
 		const order = hauled ? orders.get(me.towing) : undefined;
@@ -4914,7 +5125,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			astern: tug.speed < -0.05,
 			degrees: compass.degrees,
 			point: compass.point,
-			engine: way.state === "Pushed" ? "Pushing the town" : iy > CRUISE + 0.05 ? "Full ahead" : iy > 0.05 ? "Ahead" : iy < -0.05 ? (tug.speed > 0.3 ? "Braking" : "Astern") : Math.abs(tug.speed) > 0.1 ? "Coasting" : "Stopped",
+			engine: helmWord(tug, iy, way.state === "Pushed"),
 			tow: hauled ? (PLATFORMS.find((kind) => kind.id === order?.kind)?.label ?? "Platform") : null,
 			berth: hauled ? (target ? `${shown(target.d)} m` : "Out of reach") : null,
 		});
@@ -5192,6 +5403,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (night && !wasNight) audio.dusk();
 			wasNight = night;
 			audio.setNight(look.light.night);
+			audio.setMood(...moodNow(look.light.night));
 			audio.setSea(calm);
 			storm(dt, look.light.night);
 
@@ -5314,7 +5526,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const eye = me.move
 					? moveEye()
 					: tug
-						? { x: tug.x + Math.cos(tug.heading) * 0.32, y: raft.heightAt(tug.x, tug.z, 1) + 0.62, z: tug.z + Math.sin(tug.heading) * 0.32 }
+						? (() => {
+								// The helm's place in each boat: the wheelhouse, the dinghy's stern sheets, the skiff's console, the sub's dome.
+								const [ahead, up] = ({ tug: [0.32, 0.62], dinghy: [-0.16, 0.3], skiff: [-0.08, 0.36], sub: [0.24, 0.16] } as const)[me.vessel];
+								const deep = tug.depth ?? 0;
+								return { x: tug.x + Math.cos(tug.heading) * ahead, y: (deep > 0.02 ? -deep : raft.heightAt(tug.x, tug.z, 1)) + up, z: tug.z + Math.sin(tug.heading) * ahead };
+							})()
 						: { x: me.x, y: raft.heightAt(me.x, me.z, 0) + FREEBOARD + EYE + me.y + (!me.level && !me.stair && uses.get(raft.nearestDeck(me.x, me.z).i) === "dock" ? DOCK_DECK : 0), z: me.z };
 				if (!me.move && !tug && (me.wet || me.ashore)) {
 					// Swimming, the eye rides at the waterline or goes under with them; ashore, it follows the ground.
@@ -5340,7 +5557,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// A swimmer under way pulls with the arm, stroke after stroke, quicker the faster they go.
 				const stroking = me.wet && !tug && !me.move && time - me.moving < 0.2 && going > 0.08;
 				if (stroking && !hand.busy && time >= fight.locked && !fight.cue) hand.play("stroke", Math.max(0.6, 1.05 - 0.35 * Math.min(1, going / 0.9)));
-				hand.update(time, dt, { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)), helm: tug && !me.move ? me.ix : null, alight: living.burning()?.id === "torch" });
+				const helm = tug && !me.move && !above && (me.vessel === "tug" || me.vessel === "skiff") ? placeWheel(tug, eye) : (hideWheel(), null);
+				hand.update(time, dt, { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)), helm, alight: living.burning()?.id === "torch" });
 				yawWas = yawNow;
 				bodies.aim(eye, yawNow, follow.pitch(), !above && !fade && me.asleep < 0 && !lost);
 				bodies.tick(time, dt, me.wet && me.depth > 0.05 && !tug ? eye : null);
@@ -5538,6 +5756,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			shark: creatures.hunt(),
 			/** What moves on the builds: the crane's hook, tractors, pump wheels; each about its deck's middle. */
 			movers: models.movers(),
+			/** The stilt villages: how many, which are found, what is taken, and the one in reach. */
+			villages: { count: villageList.length, list: villageList.map((v) => ({ id: v.id, name: v.name, kind: v.kind, x: v.x, z: v.z, extent: v.extent, jetty: v.jetty.tie, caches: v.loot.map((c) => ({ id: c.id, x: c.x, z: c.z })) })), seen: [...villageLog.seen], taken: [...villageLog.taken], here: villageHere()?.village.name ?? null, cache: villageHere()?.cache?.id ?? null },
+			/** The helm's wheel, if it is showing: where it is and how far it is turned; and the crane's ring. */
+			wheel: wheel?.visible ? { x: wheel.position.x, y: wheel.position.y, z: wheel.position.z, turn: wheelTurn, eye: { ...eyeAt }, grip: lastGrip } : null,
 			pod: creatures.pod(),
 			/** The land: the light, what is out on it, and how near. */
 			shore: { light: lit, near: shoreNear, out: lurkers.debug(), land: scenery.hasLand(), lights: lightsNow(), shining: litNow, meadows: scenery.meadowCount() },
@@ -5569,7 +5791,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			boat: (() => {
 				const tug = tugs[me.aboard];
 				const target = me.towing >= 0 ? raft.dropTarget(me.towing) : null;
-				return tug ? { x: tug.x, z: tug.z, heading: tug.heading, speed: tug.speed, turn: tug.turn, input: me.held ?? { ix: me.ix, iy: me.iy }, tow: me.towing >= 0 ? { ...me.tow, offDeck: raft.nearestDeck(me.tow.x, me.tow.z).d, line: Math.hypot(me.tow.x - tug.x, me.tow.z - tug.z) } : null, target } : null;
+				return tug ? { vessel: me.vessel, depth: tug.depth ?? 0, battery: me.battery, boom: me.boom, wind: windNow(), x: tug.x, z: tug.z, heading: tug.heading, speed: tug.speed, turn: tug.turn, input: me.held ?? { ix: me.ix, iy: me.iy }, tow: me.towing >= 0 ? { ...me.tow, offDeck: raft.nearestDeck(me.tow.x, me.tow.z).d, line: Math.hypot(me.tow.x - tug.x, me.tow.z - tug.z) } : null, target } : null;
 			})(),
 			fleet: fleet(),
 			taxes: taxes(),
@@ -5856,6 +6078,25 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return find;
 		},
 		/** For tests: into the water over the nearest thick seagrass, `over` units above it (or at the surface if it is shallower than that); null if the place has none. */
+		/** For tests: ashore on village `n`'s jetty (or beside cache `cache` of it), in the world's frame; null if there is no such village. */
+		testVillage(n = 0, cache = -1) {
+			const v = villageList[n];
+			if (!v || !colonist) return null;
+			const at = cache >= 0 ? v.loot[cache] : { x: v.jetty.x, z: v.jetty.z };
+			if (!at) return null;
+			// On the deck beside it: from the spot, toward the village's middle, until there is deck underfoot.
+			let spot = { x: at.x, z: at.z };
+			for (let k = 0; k <= 10 && villageGround(villageList, spot.x, spot.z) === null; k++) spot = { x: at.x + ((v.x - at.x) * k) / 20, z: at.z + ((v.z - at.z) * k) / 20 };
+			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, move: null, wet: false, ashore: true, depth: 0 });
+			return { name: v.name, ground: ground(me.x, me.z) };
+		},
+		/** For tests: puts the colonist's chosen boat out wherever the tug lies, aboard it. */
+		testVessel(id: VesselId) {
+			if (!colonist) return null;
+			if (me.aboard !== 0) Object.assign(me, { aboard: 0, wet: false, ashore: false, move: null });
+			changeBoat(id);
+			return me.vessel;
+		},
 		testShallows(over = 0.25) {
 			if (!colonist) return null;
 			const spot = scenery.meadowNear(me.x + adrift.x, me.z + adrift.z, 600);
@@ -6354,6 +6595,69 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			dirty = true;
 		},
 		/** What the sea's animals keep company with: the colonist or their tug, or the town as a whole. */
+		/** Where this player is, for the others on the network: in the world's own frame, and in what. */
+		presence() {
+			const tug = colonist ? tugs[me.aboard] : undefined;
+			const at = tug ?? (colonist ? me : null);
+			const centre = raft.bounds();
+			const [x, z] = at ? [at.x, at.z] : [centre.x, centre.z];
+			const y = tug ? -(tug.depth ?? 0) : colonist ? (me.wet ? -me.depth : me.ashore ? (ground(me.x, me.z) ?? 0) : FREEBOARD + me.y) : 0;
+			return {
+				name: colonist ? body.name : (world.bases[index]?.name ?? "A town"),
+				play: survival ? ("survival" as const) : ("mayor" as const),
+				x: x + adrift.x,
+				y,
+				z: z + adrift.z,
+				heading: tug ? tug.heading : follow.yaw() + Math.PI,
+				vessel: tug ? me.vessel : null,
+				tint: [0.95, 0.72, 0.1] as [number, number, number],
+				base: { x: centre.x + adrift.x, z: centre.z + adrift.z, decks: raft.decks().slice(0, 60).map((deck) => [Math.round((deck.x + adrift.x) * 100) / 100, Math.round((deck.z + adrift.z) * 100) / 100] as [number, number]) },
+			};
+		},
+		/**
+		 * The other players on the network, drawn where they are: their boat if they are in one, else a figure on the
+		 * water or the decks, and the footprint of their town. Returns where each one's name goes, in the scene's frame.
+		 */
+		showPeers(list: readonly { id: string; name: string; x: number; y: number; z: number; heading: number; vessel: string | null; tint: [number, number, number]; base?: { decks: [number, number][] } | null }[]) {
+			const seen = new Set<string>();
+			const anchors: { id: string; name: string; x: number; y: number; z: number }[] = [];
+			for (const peer of list) {
+				seen.add(peer.id);
+				let drawn = peers.get(peer.id);
+				const kind = peer.vessel && peer.vessel in VESSELS ? (peer.vessel as VesselId) : null;
+				if (!drawn || drawn.kind !== kind) {
+					if (drawn) dropPeer(drawn);
+					drawn = { kind, boat: kind ? createBoat(scene, kind) : null, figure: kind ? null : models.figure(peer.tint), decks: null, deckKey: "" };
+					peers.set(peer.id, drawn);
+				}
+				const [x, z] = [peer.x - adrift.x, peer.z - adrift.z];
+				if (drawn.boat) {
+					drawn.boat.moveTo(x, z);
+					drawn.boat.face(-peer.heading);
+					drawn.boat.sink(Math.max(0, -peer.y));
+				}
+				if (drawn.figure) {
+					drawn.figure.position.set(x, peer.y, z);
+					drawn.figure.rotation.y = -peer.heading + Math.PI / 2;
+				}
+				// Their town: a deck's footprint for each of their decks, redrawn only when it changes.
+				const key = JSON.stringify(peer.base?.decks ?? []);
+				if (key !== drawn.deckKey) {
+					drawn.deckKey = key;
+					if (drawn.decks) scene.drop(drawn.decks);
+					const decks = peer.base?.decks ?? [];
+					drawn.decks = decks.length ? scene.adopt(new THREE.Mesh(mergeGeometries(decks.map(([dx, dz]) => painted(new THREE.CylinderGeometry(0.95, 0.95, 0.18, 6).rotateY(Math.PI / 6).translate(dx, FREEBOARD - 0.09, dz), [0.78, 0.76, 0.7]))), scene.shader(STILL, FRAGMENT))) : null;
+				}
+				if (drawn.decks) drawn.decks.position.set(-adrift.x, 0, -adrift.z);
+				anchors.push({ id: peer.id, name: peer.name, x, y: Math.max(peer.y, 0) + (drawn.boat ? 0.9 : 0.25), z });
+			}
+			for (const [id, drawn] of peers) {
+				if (seen.has(id)) continue;
+				dropPeer(drawn);
+				peers.delete(id);
+			}
+			return anchors;
+		},
 		/** How fast the sea's animals run against the clock: slowed while a shark can be struck. */
 		pace: () => (fight.cue && time >= fight.cue.opens && time <= fight.cue.closes ? COUNTER_PACE : 1),
 		focus() {
@@ -6481,6 +6785,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				scene.drop(finale.plane);
 				if (finale.boat) scene.drop(finale.boat);
 			}
+			for (const gone of [wheel, hookRing?.plain, hookRing?.lit]) if (gone) scene.drop(gone);
+			for (const drawn of peers.values()) dropPeer(drawn);
+			peers.clear();
+			villages.dispose();
 			ui.body(null);
 			ui.fade(null);
 			models.dispose();

@@ -1,40 +1,17 @@
 /**
  * Everything you hear, synthesised: the sea (the lab's Descent ambience: brown noise breathing on a slow swell),
- * a small looping tune for kalimba, pad and bass, and the game's sound effects.
+ * the music (music.ts: a piece for each mood the game is in), and the game's sound effects.
  */
+import { createMusic, type GameMusic, type Mood } from "./music";
 
 const BPM = 84;
 const STEP = 60 / BPM / 4;
-const LOOKAHEAD = 0.35;
 
-/** Semitones from C: one chord a bar. */
-const CHORDS = [
-	{ root: 0, pad: [4, 7, 14] },
-	{ root: -3, pad: [0, 4, 7] },
-	{ root: 5, pad: [9, 12, 16] },
-	{ root: 7, pad: [11, 14, 16] },
-] as const;
-/** C major pentatonic across two octaves, as semitones from C5. */
+/** C major pentatonic across two octaves, as semitones from C5: what a run of harvest chimes climbs. */
 const SCALE = [-12, -10, -8, -5, -3, 0, 2, 4, 7, 9, 12, 14] as const;
 
 const hz = (semitones: number, base = 523.25) => base * 2 ** (semitones / 12);
 
-const mulberry = (seed: number) => () => {
-	seed = (seed + 0x6d2b79f5) | 0;
-	let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-	t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-
-/** An eight-slot bar of scale steps (null rests) that wanders by step, the way a hummed tune does. */
-const phrase = (random: () => number, from: number, rests: number) => {
-	let at = from;
-	return Array.from({ length: 8 }, (_, slot) => {
-		if (slot > 0 && random() < rests) return null;
-		at = Math.min(SCALE.length - 2, Math.max(2, at + Math.round((random() - 0.5) * 4)));
-		return at;
-	});
-};
 
 export const createAudio = () => {
 	let ctx: AudioContext | null = null;
@@ -48,22 +25,10 @@ export const createAudio = () => {
 	let noise: AudioBuffer | null = null;
 	let analyser: AnalyserNode | null = null;
 	let muted = false;
-	let night = 0;
-	let step = 0;
-	let nextStep = 0;
-	let timer = 0;
 	let combo = 0;
 	let lastHarvest = 0;
-	const random = mulberry(8090);
-	/** A A′ B A: four bars that come back, so it sounds written. */
-	let tune: (number | null)[][] = [];
-	const compose = () => {
-		const a = phrase(random, 6, 0.4);
-		const b = phrase(random, 8, 0.3);
-		tune = [a, a.map((n, i) => (i === 6 && n !== null ? Math.min(n + 1, SCALE.length - 1) : n)), b, a];
-	};
-	compose();
-
+	let tunes: GameMusic | null = null;
+	let mood: Mood = "harbour";
 	/** One enveloped oscillator note. */
 	const note = (
 		dest: AudioNode,
@@ -113,49 +78,6 @@ export const createAudio = () => {
 		note(dest, at, freq, { gain, decay: 0.9 });
 		note(dest, at, freq * 3, { gain: gain * 0.22, decay: 0.12 });
 		note(dest, at, freq * 5.4, { gain: gain * 0.08, decay: 0.05 });
-	};
-
-	const bar = (at: number, index: number) => {
-		if (!ctx || !music || !echo) return;
-		const chord = CHORDS[index % CHORDS.length] ?? CHORDS[0];
-		const length = STEP * 16;
-		for (const interval of chord.pad) {
-			for (const detune of [-0.06, 0.06]) {
-				note(music, at, hz(chord.root + interval + detune, 130.81), {
-					type: "triangle",
-					gain: 0.022 + 0.008 * night,
-					attack: 1.1,
-					decay: length * 1.15,
-				});
-			}
-		}
-		note(music, at, hz(chord.root, 65.41), { gain: 0.11, attack: 0.02, decay: 1.4 });
-		note(music, at + STEP * 10, hz(chord.root, 65.41), { gain: 0.07, attack: 0.02, decay: 0.9 });
-	};
-
-	const schedule = () => {
-		if (!ctx || !music || !echo) return;
-		while (nextStep < ctx.currentTime + LOOKAHEAD) {
-			const inBar = step % 16;
-			const barIndex = Math.floor(step / 16);
-			if (inBar === 0) {
-				if (barIndex % 16 === 0 && barIndex > 0) compose();
-				bar(nextStep, barIndex);
-			}
-			if (inBar % 2 === 0) {
-				const line = tune[barIndex % 4] ?? [];
-				const degree = line[inBar / 2];
-				// After dark the tune thins out and drops an octave.
-				if (degree !== null && degree !== undefined && Math.random() > night * 0.45) {
-					const semis = (SCALE[degree] ?? 0) - 12 * Math.round(night);
-					const swing = inBar % 4 === 2 ? STEP * 0.18 : 0;
-					kalimba(echo, nextStep + swing, hz(semis), inBar % 8 === 0 ? 0.1 : 0.075);
-				}
-			}
-			if (inBar % 4 === 2 && night < 0.5) puff(music, nextStep, 6500, { gain: 0.012, decay: 0.05, q: 0.8, type: "highpass" });
-			nextStep += STEP;
-			step++;
-		}
 	};
 
 	const build = () => {
@@ -233,9 +155,10 @@ export const createAudio = () => {
 		drops.connect(hiss).connect(rain).connect(master);
 		drops.start();
 
-		nextStep = context.currentTime + 0.3;
-		timer = window.setInterval(schedule, 90);
-		schedule();
+		// The music: pieces for each mood the game is in (music.ts), in place of the one small tune this file played.
+		tunes = createMusic(context, music, echo);
+		tunes.setMood(mood);
+		tunes.start();
 	};
 
 	const now = () => ctx?.currentTime ?? 0;
@@ -265,9 +188,18 @@ export const createAudio = () => {
 		},
 		/** 0 by day, 1 at night: the tune quietens and the sea comes forward. */
 		setNight(value: number) {
-			night = value;
 			if (ctx && music) music.gain.setTargetAtTime(0.85 - 0.25 * value, ctx.currentTime, 1);
 		},
+		/** What the music plays to: out sailing, in harbour, night, below the water, a storm, a Mayor's town, a celebration. Said every frame; it changes on a bar line. */
+		setMood(next: Mood, intensity = 0.5) {
+			if (next !== mood) {
+				mood = next;
+				tunes?.setMood(next);
+			}
+			tunes?.setIntensity(intensity);
+		},
+		/** For tests: which piece is playing, and where it is. */
+		music: () => tunes?.debug() ?? null,
 		/** Rain on the water, 0 to 1. */
 		setRain(amount: number) {
 			if (ctx && rain) rain.gain.setTargetAtTime(0.05 * amount, ctx.currentTime, 1.5);
@@ -579,7 +511,8 @@ export const createAudio = () => {
 				[4, 7, 12, 16].forEach((s, i) => kalimba(d, t + i * 0.08, hz(s), 0.07));
 			}),
 		stop() {
-			clearInterval(timer);
+			tunes?.dispose();
+			tunes = null;
 		},
 	};
 };

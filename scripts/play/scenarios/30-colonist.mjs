@@ -337,6 +337,66 @@ export default [
 		},
 	},
 	{
+		name: "boats",
+		about: "The dinghy sails on the wind and says its point of sail; the skiff outruns the tug and cannot tow; the sub dives on its battery, says its depth, and comes up to charge",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.setWeather("Windy"), g.testNight(0.2), g.testTech("dinghy"), g.testTech("skiff"), g.testTech("sub"), g.testGo("wreck")]`);
+			equal(await game.call(`g.testVessel("dinghy")`), "dinghy", "out in the dinghy");
+			await game.call(`[g.testDrive(0, 1), g.testRun(5)]`);
+			const sailing = await game.g(`({ speed: d.boat.speed, boom: d.boat.boom, helm: document.querySelector("[data-helm]")?.innerText ?? "" })`);
+			more(sailing.speed, 0.3, "the dinghy under sail");
+			matches(sailing.helm, /IN IRONS|CLOSE-HAULED|BEAM REACH|BROAD REACH|RUNNING/i, "the point of sail at the helm");
+			truthy(Math.abs(sailing.boom) > 0.1, "the boom swung out");
+			equal(await game.call(`g.testVessel("skiff")`), "skiff", "out in the skiff");
+			await game.call(`[g.testDrive(0, 1), g.testRun(4)]`);
+			const skiff = await game.g(`d.boat.speed`);
+			await game.call(`g.testVessel("tug")`);
+			await game.call(`[g.testDrive(0, 1), g.testRun(4)]`);
+			more(skiff, await game.g(`d.boat.speed`), "the skiff outruns the tug");
+			equal(await game.call(`g.testVessel("sub")`), "sub", "out in the sub");
+			await game.call(`[g.testDrive(0, 0), g.swim(-1), g.testRun(4), g.swim(0)]`);
+			const under = await game.g(`({ depth: d.boat.depth, battery: d.boat.battery, helm: document.querySelector("[data-helm]")?.innerText ?? "" })`);
+			more(under.depth, 1, "the sub under");
+			less(under.battery, 90, "its battery running down");
+			await game.waitText("[data-helm]", /M DOWN/i);
+			await game.call(`[g.swim(1), g.testRun(8), g.swim(0)]`);
+			const up = await game.g(`({ depth: d.boat.depth, battery: d.boat.battery })`);
+			less(up.depth, 0.05, "back on the surface");
+			more(up.battery, under.battery, "charging again");
+			await game.call(`g.testDrive(null)`);
+		},
+	},
+	{
+		name: "villages",
+		about: "Stilt villages lie out on the water: one can be walked on from its jetty, is found with a card, and has caches whose things go into the bag; taken stays taken after a reload",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.25)]`);
+			atLeast(await game.g(`d.villages.count`), 5, "villages on the sea");
+			const on = await game.call(`g.testVillage(0)`);
+			truthy(on && on.ground !== null, "the jetty is something to stand on");
+			await game.call(`g.testRun(0.5)`);
+			const found = await game.g(`({ seen: d.villages.seen, here: d.villages.here, wet: d.swimmer.wet })`);
+			equal(found.wet, false, "standing, not swimming");
+			includes(found.seen, "village-0", "the village is found");
+			await game.waitText("[data-card], [data-incident]", new RegExp(found.here, "i"));
+			await clearCards(game);
+			await game.call(`[g.testVillage(0, 0), g.testRun(0.3)]`);
+			equal(await game.g(`d.villages.cache`), "village-0:0", "the first cache in reach");
+			const before = await game.g(`d.body.carried`);
+			await game.call(`[g.act("fish"), g.testRun(0.3)]`);
+			const after = await game.g(`({ carried: d.body.carried, taken: d.villages.taken })`);
+			more(after.carried, before, "the cache's things in the bag");
+			includes(after.taken, "village-0:0", "the cache taken");
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			includes(await game.g(`d.villages.taken`), "village-0:0", "still taken after a reload");
+			includes(await game.g(`d.villages.seen`), "village-0", "still found after a reload");
+		},
+	},
+	{
 		name: "dolphins",
 		about: "The pod comes to a swimmer; G feeds one a fish and they stay longer; with the pod there a shark does not get its bite; H takes a fin",
 		async run(ctx) {

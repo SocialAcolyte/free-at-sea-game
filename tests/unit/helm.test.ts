@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASTERN, bearing, CRUISE, fend, FULL, type Hull, LADEN, post, ROPE, steer, TOW_ROOM, type Towed, trail, TUG_ROOM } from "@/game/helm";
+import { ASTERN, bearing, CRUISE, fend, FULL, type Hull, LADEN, pointOfSail, post, ROPE, steer, TOW_ROOM, type Towed, trail, TUG_ROOM, VESSELS } from "@/game/helm";
 
 const hull = (extra: Partial<Hull> = {}): Hull => ({ x: 0, z: 0, heading: 0, speed: 0, turn: 0, kx: 0, kz: 0, ...extra });
 const DT = 1 / 60;
@@ -226,5 +226,52 @@ describe("a bearing", () => {
 			expect(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]).toContain(b.point);
 		}
 		expect(bearing(-0.001, -1).point).toBe("N");
+	});
+});
+
+describe("sailing", () => {
+	const WIND = Math.PI / 2; // from +z
+	it("stops head to wind and goes fastest on a reach", () => {
+		const head = pointOfSail(WIND, WIND);
+		const beam = pointOfSail(0, WIND);
+		const broad = pointOfSail(-Math.PI / 4, WIND);
+		const run = pointOfSail(-Math.PI / 2, WIND);
+		expect(head.name).toBe("In irons");
+		expect(head.share).toBeLessThan(0.1);
+		expect(beam.name).toBe("Beam reach");
+		expect(broad.name).toBe("Broad reach");
+		expect(run.name).toBe("Running");
+		expect(broad.share).toBeGreaterThan(run.share);
+		expect(beam.share).toBeGreaterThan(pointOfSail(WIND - 0.9, WIND).share);
+	});
+	it("is the same either side of the wind, the boom out on the side away from it", () => {
+		const port = pointOfSail(WIND + 1.6, WIND);
+		const starboard = pointOfSail(WIND - 1.6, WIND);
+		expect(port.share).toBeCloseTo(starboard.share, 6);
+		expect(Math.sign(port.boom)).toBe(-Math.sign(starboard.boom));
+		// Wind from starboard (+z when the bow points along +x): the boom goes out to port, -z.
+		expect(pointOfSail(0, WIND).boom).toBeLessThan(0);
+	});
+	it("lets the boom further out as the wind comes aft", () => {
+		expect(Math.abs(pointOfSail(-Math.PI / 2, WIND).boom)).toBeGreaterThan(Math.abs(pointOfSail(0, WIND).boom));
+	});
+	it("gives each boat its handling, and only the tug tows", () => {
+		expect(VESSELS.skiff.power).toBeGreaterThan(VESSELS.tug.power);
+		expect(
+			Object.entries(VESSELS)
+				.filter(([, v]) => v.tows)
+				.map(([id]) => id),
+		).toEqual(["tug"]);
+		expect(VESSELS.sub.dives).toBe(true);
+		const quick = steer;
+		const [a, b] = [
+			{ x: 0, z: 0, heading: 0, speed: 2, turn: 0, kx: 0, kz: 0 },
+			{ x: 0, z: 0, heading: 0, speed: 2, turn: 0, kx: 0, kz: 0 },
+		];
+		for (let t = 0; t < 1; t += DT) {
+			quick(a, 1, 1, false, DT, 1, 1);
+			quick(b, 1, 1, false, DT, 1, VESSELS.skiff.turn);
+		}
+		expect(b.heading).toBeGreaterThan(a.heading);
 	});
 });

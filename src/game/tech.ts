@@ -96,6 +96,9 @@ export const TREE: readonly TechNode[] = [
 	node("boatLamp", "Bow lamp", "Boat", 2, ["locker"], 6, [["scrap", 2], ["shell", 1], ["fish", 1]], "fitting", [`Beached at night, the Gaunts keep ${shown(BOW_LAMP.keeps)} m off the tug`]),
 	node("boatArm", "Crane arm", "Boat", 3, ["boatNet"], 9, [["scrap", 5], ["wood", 2]], "fitting", ["Lifts what lies under or beside the tug into the locker", "Brings up the wreck's cargo, which no swimmer can", "A platform on the line seats from twice as far"]),
 	node("engine", "Tuned engine", "Boat", 3, ["boatNet"], 13, [["scrap", 4], ["ore", 2]], "fitting", ["The tug is a fifth faster"]),
+	node("dinghy", "Sailing dinghy", "Boat", 2, ["locker"], 4, [["wood", 4], ["kelp", 3]], "fitting", ["A small boat that sails on the wind: no engine, no noise", "Y at the quay changes boat", "Fastest on a reach; head to wind she stops"]),
+	node("skiff", "Outboard skiff", "Boat", 3, ["boatNet"], 8, [["scrap", 4], ["wood", 3]], "fitting", ["Half as fast again as the tug, and quick to turn", "Too light to tow"]),
+	node("sub", "Mini-sub", "Boat", 4, ["engine"], 16, [["scrap", 8], ["ore", 3], ["pearl", 1]], "fitting", ["Down to the seabed: C dives, Space comes up", "F works the claw: what lies in front of it goes in the locker", "A battery for 90 s under, charged again on the surface"]),
 	// ── Building ──
 	plans("street", "Causeway plans", "Building", 1, [], [["wood", 2]], "Streets: decks beside one earn more"),
 	plans("fish", "Fish pens", "Building", 1, [], [["kelp", 2], ["wood", 1]], "Pens: food, and a catch to collect"),

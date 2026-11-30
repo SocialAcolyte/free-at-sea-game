@@ -33,7 +33,7 @@ export interface Hand {
 	/** Whether an action is still running. */
 	readonly busy?: boolean;
 	/** `helm`, when given, is the tug's wheel (-1 to 1): the wheel shows and the fist is on it. */
-	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: number | null; alight?: boolean }): void;
+	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: { angle: number; grip: [number, number, number] | null } | null; alight?: boolean }): void;
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 }
 interface RigFile {
@@ -326,6 +326,11 @@ export const createBodies = (scene: TessellateScene) => {
 			const mesh = scene.adopt(new THREE.Mesh(geometry, ride === "afloat" ? afloat : ride === "deck" ? onDeck : material));
 			all.add(mesh);
 			return mesh;
+		},
+		/** A point of the world in the frame the first-person hand is drawn in. */
+		toView(point: THREE.Vector3) {
+			holder.updateMatrixWorld(true);
+			return holder.worldToLocal(point);
 		},
 		/** The tug's knuckle-boom crane, in pieces that can be posed (see `createBoatArm`), riding the swell with the tug. */
 		arm() {
