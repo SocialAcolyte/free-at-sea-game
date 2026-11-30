@@ -497,11 +497,16 @@ const start = async () => {
 		loop.redraw();
 	};
 
-	$("[data-start]").addEventListener("click", () => play(false));
+	// A world that fails to open says so, rather than leaving the menu sitting there.
+	const failed = (error: unknown) => {
+		console.error("Free at Sea: could not open the world", error);
+		ui.news("Could not open the world: reload and try again", "bad");
+	};
+	$("[data-start]").addEventListener("click", () => void play(false).catch(failed));
 	const resume = $<HTMLButtonElement>("[data-continue]");
 	resume.hidden = !saved;
 	$("[data-saved]").textContent = savedLine(saved);
-	resume.addEventListener("click", () => play(true));
+	resume.addEventListener("click", () => void play(true).catch(failed));
 	$("[data-over-again]").addEventListener("click", () => location.reload());
 	// After Survival: carry this world on as its Mayor, or found a new community from the start screen.
 	$("[data-closing-mayor]").addEventListener("click", () => {
