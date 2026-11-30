@@ -1336,7 +1336,8 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 	const ring = () => {
 		nextCall = time + 45 + Math.random() * 40;
 		const room = [...uses].reduce((sum, [i, use]) => sum + (use === "house" && raft.state(i) === "moored" ? holds(i) : 0), 0);
-		if (asking || room <= settlers) return;
+		// Nobody ashore hears from the town until it has a mast to call from.
+		if (asking || room <= settlers || weight("comms") === 0) return;
 		const id = 8000 + Math.floor(Math.random() * 900);
 		const who = { id, name: nameOf(id), job: callingOf(id), mood: "happy" as Mood };
 		audio.babble("happy");

@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import { createScene, lightAt } from "@/lab/tessellate/scene";
 import { createBoat } from "./game/boat";
+import { createZoo } from "./game/creatures";
 import { createModels, type LinkKind } from "./game/models";
 import { createScenery } from "./game/scenery";
 import { createSeabed, SEABED } from "./game/seabed";
@@ -43,7 +44,10 @@ scene.cells.instanceCount = 0;
 const models = createModels(scene);
 // Lit and floated the way the models are, so they sit on these decks as they do on the game's.
 const still = scene.shader(vertex(0, 0.15), FRAGMENT);
-const builds = (query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL;
+// `zoo` shows the sea animals instead: one of each, swimming on the spot above the water. `turn` faces them another way.
+const zoo = query.has("zoo") ? createZoo(scene) : null;
+Object.assign(window, { __zoo: zoo });
+const builds = zoo ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
 const GAP = 2.5;
 const deck = painted(new THREE.CylinderGeometry(0.955, 0.955, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
 const float = painted(new THREE.CylinderGeometry(0.42, 0.42, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
@@ -94,6 +98,7 @@ const light = lightAt(num("p", 0.3));
 const draw = (time: number) => {
 	scene.resize();
 	models.tick(time);
+	zoo?.tick(time, num("turn", 0));
 	scene.frame(time, 0, (camera) => {
 		camera.position.set(cx + Math.cos(el) * Math.cos(az) * distance, cy + Math.sin(el) * distance, cz + Math.cos(el) * Math.sin(az) * distance);
 		camera.up.set(0, 1, 0);
