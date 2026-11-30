@@ -218,6 +218,8 @@ export default [
 				}
 				const find = await game.call(`g.testFind(${JSON.stringify(item)}, ${JSON.stringify(lies)})`);
 				truthy(find, `a ${item} lying ${lies}`);
+				// The handle sets them down a step to the east of it: turn to face it, as the hand takes what is looked at.
+				await game.call(`g.camera.face(Math.PI)`);
 				await game.waitFor(`d.swimmer.reach && d.swimmer.reach.id === ${find.id}`, { what: `the ${item} (${lies}) to be within reach` });
 				const where = await game.g(WHERE);
 				equal([where.wet, where.ashore], [lies !== "land", lies === "land"], `where the swimmer is for a ${item} lying ${lies}`);
@@ -518,6 +520,7 @@ export default [
 			await game.call(`[g.testGive("shell", 3), g.testGive("wood", 2, true)]`);
 			const find = await game.call(`g.testFind("shell", "bed")`);
 			truthy(find, "a shell on the seabed");
+			await game.call(`g.camera.face(Math.PI)`);
 			await game.waitFor(`d.swimmer.reach && d.swimmer.reach.id === ${find.id}`);
 			await game.page.press("f");
 			await game.waitFor(`d.body.bag.shell === ${3 + find.gives}`, { what: "the shell to be taken" });

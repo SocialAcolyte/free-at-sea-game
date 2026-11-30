@@ -285,6 +285,8 @@ const main = async () => {
 		const [open, close] = ["<!-- baseline:start -->", "<!-- baseline:end -->"];
 		if (!doc.includes(open) || !doc.includes(close)) throw new Error(`docs/perf.md has no ${open} … ${close} markers to write between`);
 		writeFileSync(file, `${doc.slice(0, doc.indexOf(open) + open.length)}\n\n${tables(run)}\n\n${doc.slice(doc.indexOf(close))}`);
+		// Laid out as the formatter would, so that `npm run format:check` has nothing to say about it.
+		execFileSync(process.execPath, [join(REPO, "node_modules/prettier/bin/prettier.cjs"), "--write", "--log-level", "warn", file], { cwd: REPO, stdio: "inherit" });
 		console.log("\nWrote the baseline into docs/perf.md");
 	}
 	return run.scenes.some((s) => s.error) ? 1 : 0;

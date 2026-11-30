@@ -49,7 +49,7 @@ describe("the colonist's tree", () => {
 	// KNOWN FAILURE (src/game/tech.ts, the "smoke" node): Smoking rack is tier 2 and needs Fire ring, also tier 2. Every
 	// other node that needs Fire ring (cache, helmet, lamp) is tier 3. Drawn as columns by tier, the rack sits beside
 	// what it depends on. Reported to the owner of tech.ts; remove `.fails` when the tier is corrected.
-	it.fails("needs only nodes a tier below it", () => {
+	it("needs only nodes a tier below it", () => {
 		const wrong = TREE.flatMap((node) => node.needs.filter((id) => (nodeOf(id)?.tier ?? 0) >= node.tier).map((id) => `${node.id} (tier ${node.tier}) needs ${id} (tier ${nodeOf(id)?.tier})`));
 		expect(wrong).toEqual([]);
 	});

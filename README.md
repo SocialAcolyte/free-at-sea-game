@@ -59,9 +59,11 @@ npm run test:play -- --list       # their names and what each checks
 npm run test:play -- colonist     # those with "colonist" in the name
 npm run test:play -- mayor/pay ending
 npm run test:play -- --headed swim   # watch one
+npm run test:play -- --build      # build first and test that: use this while the source is being edited
 ```
 
-The browser suite starts its own Vite server on port 5194 (so a dev server on 5190 is left alone), launches Chrome
+The browser suite starts its own Vite server on port 5194 (so a dev server on 5190 is left alone, and with hot
+reload off, so that saving a file does not reload the page being played), launches Chrome
 headless, and plays: it founds towns through the menus, orders platforms, builds, runs shifts, swims, dives, is
 bitten, reloads the page and continues. A scenario fails on a failed assertion, on running out of time, or on any
 error on the page's console. For each failure a screenshot, the game's `debug()` and the console are written to

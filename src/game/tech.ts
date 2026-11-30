@@ -65,7 +65,7 @@ export const TREE: readonly TechNode[] = [
 	node("torch", "Torch", "Land", 1, [], 1, [["wood", 1], ["kelp", 1]], "tool", [`Burns ${TORCH.burns} seconds once lit`, `The Gaunts keep ${TORCH.keeps} m off its light`, "Burnt out, it is gone: make another"]),
 	node("fire", "Fire ring", "Land", 2, ["torch"], 3, [["stone", 2]], "knack", [`Lay a campfire ashore for ${FIRE.wood} driftwood`, `It burns ${FIRE.burns} seconds; each log adds ${FIRE.log}`, `The Gaunts keep ${FIRE.keeps} m off, and it warms you`]),
 	node("boots", "Rope sandals", "Land", 2, ["torch"], 4, [["kelp", 3], ["wood", 1]], "gear", ["Walk and run a fifth faster on land and deck"], { slot: "feet" }),
-	node("smoke", "Smoking rack", "Land", 2, ["fire"], 5, [["wood", 3], ["stone", 2]], "knack", ["Every meal feeds half as much again"]),
+	node("smoke", "Smoking rack", "Land", 3, ["fire"], 5, [["wood", 3], ["stone", 2]], "knack", ["Every meal feeds half as much again"]),
 	node("cache", "Beach cache", "Land", 3, ["fire"], 7, [["wood", 4], ["stone", 2]], "knack", ["Stow the bag at a burning campfire", "What is stowed is never lost with a life"]),
 	node("helmet", "Drum-lid helmet", "Land", 3, ["fire"], 8, [["scrap", 3], ["kelp", 1]], "gear", ["Takes one blow before it is spent"], { slot: "head" }),
 	node("lamp", "Oil lamp", "Land", 3, ["fire"], 9, [["scrap", 2], ["shell", 1], ["fish", 2]], "tool", [`Burns ${LAMP.burns} seconds on a fill`, `The Gaunts keep ${LAMP.keeps} m off`, "One fish fills it again"]),
