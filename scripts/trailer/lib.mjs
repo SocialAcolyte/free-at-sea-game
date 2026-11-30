@@ -33,6 +33,8 @@ const CLOCK = `(() => {
 	window.__vt = {
 		get on() { return on; },
 		start() { if (on) return; vt = real.now(); epoch = real.date() - vt; on = true; },
+		/** Runs every one-shot timer that is waiting, now: what the game leaves to a timeout (a visitor making up their mind) happens at once. */
+		fire() { for (const [id, t] of [...timers]) { if (t.every) continue; timers.delete(id); try { t.fn(); } catch (e) { console.warn(e); } } },
 		stop() { on = false; for (const a of document.getAnimations()) { try { a.play(); } catch {} } const f = frames; frames = []; for (const [, cb] of f) real.raf(cb); },
 		step(ms) {
 			vt += ms;
@@ -44,11 +46,13 @@ const CLOCK = `(() => {
 	};
 })();`;
 
-export const open = async (url, { port = 9460, width = 1280, height = 720, scale = 1.5, mute = true, tap = "" } = {}) => {
-	const dir = mkdtempSync(join(tmpdir(), "fas-trailer-"));
+export const open = async (url, { port = 9460, width = 1280, height = 720, scale = 1.5, mute = true, tap = "", attach = false, keep = false } = {}) => {
+	const dir = attach ? "" : mkdtempSync(join(tmpdir(), "fas-trailer-"));
 	const args = ["--headless=new", "--use-angle=metal", "--enable-unsafe-swiftshader", "--hide-scrollbars", `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, `--window-size=${width},${height}`, "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"];
 	if (mute) args.push("--mute-audio");
-	const proc = spawn(CHROME, [...args, "about:blank"], { stdio: "ignore" });
+	// `attach` joins a Chrome already running on that port (the lab: scripts/trailer/lab.mjs), `keep` leaves it running after.
+	const proc = attach ? null : spawn(CHROME, [...args, "about:blank"], { stdio: "ignore", detached: keep });
+	if (keep) proc.unref();
 	let target;
 	for (let n = 0; n < 80 && !target; n++) {
 		await sleep(250);
@@ -83,8 +87,10 @@ export const open = async (url, { port = 9460, width = 1280, height = 720, scale
 	// The game holds still for anyone who asks for less motion, and headless Chrome inherits that from the machine.
 	await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 	await send("Page.addScriptToEvaluateOnNewDocument", { source: CLOCK + tap });
-	await send("Page.navigate", { url });
-	await sleep(3000);
+	if (!attach) {
+		await send("Page.navigate", { url });
+		await sleep(3000);
+	}
 
 	const page = {
 		logs,
@@ -122,6 +128,7 @@ export const open = async (url, { port = 9460, width = 1280, height = 720, scale
 			try {
 				ws.close();
 			} catch {}
+			if (attach || keep) return;
 			proc.kill();
 			await sleep(300);
 			try {
@@ -184,8 +191,10 @@ export const open = async (url, { port = 9460, width = 1280, height = 720, scale
 		},
 
 		/** Hides the interface (or shows it again) for a cinematic shot. */
-		async hud(show) {
-			await page.eval(`(() => { let s = document.getElementById('trailer-css'); if (!s) { s = document.createElement('style'); s.id = 'trailer-css'; document.head.append(s); } s.textContent = ${JSON.stringify(show ? HUD_ON : HUD_OFF)}; })()`);
+		async hud(show, keep = []) {
+			// `keep` names what stays when the rest is hidden: the counter's ring ("[data-cue]"), a sheet, the prompt.
+			const off = HUD_OFF.replace(":not([data-closing])", ":not([data-closing])" + keep.map((sel) => `:not(${sel})`).join(""));
+			await page.eval(`(() => { let s = document.getElementById('trailer-css'); if (!s) { s = document.createElement('style'); s.id = 'trailer-css'; document.head.append(s); } s.textContent = ${JSON.stringify(show ? HUD_ON : off)}; })()`);
 		},
 
 		/** Runs the game for `seconds` of its own time without recording: settles a scene before the take. */
@@ -207,13 +216,19 @@ export const open = async (url, { port = 9460, width = 1280, height = 720, scale
 			mkdirSync(dir, { recursive: true });
 			await page.eval(`window.__vt.start()`);
 			const n = Math.round(seconds * FPS);
+			// `speed` above 1 is a time-lapse: that many frames of the game to each one kept. 0.5 is slow motion: one
+			// sixtieth of a second to each frame. `each` may return false to end the take early.
+			const steps = Math.max(1, Math.round(2 * speed));
 			for (let f = 0; f < n; f++) {
-				if (each) await each(f / FPS, f);
-				// `speed` above 1 is a time-lapse: that many frames of the game to each one kept.
-				await page.eval(`(() => { for (let i = 0; i < ${2 * speed}; i++) window.__vt.step(1000 / 60); })()`);
+				if (each && (await each(f / FPS, f)) === false) return f;
+				await page.eval(`(() => { for (let i = 0; i < ${steps}; i++) window.__vt.step(1000 / 60); })()`);
 				await page.shot(join(dir, String(f).padStart(5, "0") + ".jpg"), "jpeg", 95);
 			}
 			return n;
+		},
+		/** Extra style for a take, on top of `hud()`: "" takes it away. */
+		async css(text) {
+			await page.eval(`(() => { let s = document.getElementById('trailer-extra'); if (!s) { s = document.createElement('style'); s.id = 'trailer-extra'; document.head.append(s); } s.textContent = ${JSON.stringify(text)}; })()`);
 		},
 	};
 	return page;

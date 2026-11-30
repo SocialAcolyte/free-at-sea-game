@@ -9,7 +9,7 @@
 // Nothing here touches the game's own files: the build is run with flags, and its output is changed after.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -26,12 +26,21 @@ const ffmpeg = (...args) => run(FFMPEG, ["-hide_banner", "-loglevel", "error", "
 const walk = (dir, base = dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name), base) : [relative(base, join(dir, e.name))]));
 /** The same file in two places without two copies on disk, where the disk allows it. */
 const place = (from, to) => {
-	rmSync(to, { force: true });
+	// Under another name first, then moved over the old one: whoever is being served the file never gets half of it.
+	const tmp = join(dirname(to), `.tmp-${process.pid}`);
+	rmSync(tmp, { force: true });
 	try {
-		linkSync(from, to);
+		linkSync(from, tmp);
 	} catch {
-		copyFileSync(from, to);
+		copyFileSync(from, tmp);
 	}
+	renameSync(tmp, to);
+};
+/** Makes a file with ffmpeg under another name and moves it into place. */
+const made = (to, ...args) => {
+	const tmp = join(dirname(to), `.tmp-${process.pid}-${to.slice(to.lastIndexOf("."))}`.replace("-.", "."));
+	ffmpeg(...args, tmp);
+	renameSync(tmp, to);
 };
 /** A page drawn by Chrome and saved as a PNG: for turning the SVG icon and the social image into pictures. */
 const shoot = (html, width, height, out, clear = false) => {
@@ -53,7 +62,11 @@ icon(32, join(SITE, "favicon.png"));
 
 // ---------------------------------------------------------------------------------------------- the game
 if (!flags.has("--no-game")) {
-	const PLAY = join(SITE, "play");
+	// Built beside where it will live and swapped in whole at the end: someone playing the old one from the site's
+	// server while this runs is never handed half of a new one.
+	const LIVE = join(SITE, "play");
+	const PLAY = join(SITE, ".play-next");
+	rmSync(PLAY, { recursive: true, force: true });
 	// The game's own build, told only where it will live: a relative base, so it works under any path and from a folder.
 	run(join(ROOT, "node_modules/.bin/vite"), ["build", "--base", "./", "--outDir", PLAY, "--emptyOutDir"], { cwd: ROOT });
 
@@ -146,9 +159,15 @@ self.addEventListener("fetch", (event) => {
 	for (const f of ["start.command", "start.sh"]) execFileSync("chmod", ["+x", join(pack, f)]);
 	mkdirSync(join(SITE, "download"), { recursive: true });
 	const zip = join(SITE, "download/free-at-sea.zip");
-	rmSync(zip, { force: true });
-	run("zip", ["-r", "-9", "-X", zip, "free-at-sea"], { cwd: stage });
+	run("zip", ["-r", "-9", "-X", join(stage, "next.zip"), "free-at-sea"], { cwd: stage });
+	copyFileSync(join(stage, "next.zip"), zip + ".next");
+	renameSync(zip + ".next", zip);
 	rmSync(stage, { recursive: true, force: true });
+	const old = join(SITE, ".play-old");
+	rmSync(old, { recursive: true, force: true });
+	if (existsSync(LIVE)) renameSync(LIVE, old);
+	renameSync(PLAY, LIVE);
+	rmSync(old, { recursive: true, force: true });
 	console.log(`play: ${files.length} files${fromFile ? ", opens from a file too" : ""}; zip ${(statSync(zip).size / 1e6).toFixed(2)} MB`);
 	// The landing page says how big the download is.
 	const index = join(SITE, "index.html");
@@ -159,7 +178,7 @@ self.addEventListener("fetch", (event) => {
 if (!flags.has("--no-media")) {
 	const OUT = join(SITE, "media");
 	mkdirSync(OUT, { recursive: true });
-	for (const f of ["trailer.mp4", "trailer.webm", "loop.mp4", "loop.webm"]) {
+	for (const f of ["trailer.mp4", "trailer.webm", "trailer-15.mp4", "trailer-15.webm", "loop.mp4", "loop.webm"]) {
 		if (existsSync(join(MEDIA, f))) place(join(MEDIA, f), join(OUT, f));
 		else console.log(`media/${f} is missing: make the trailer first (scripts/trailer/README.md)`);
 	}
@@ -167,8 +186,8 @@ if (!flags.has("--no-media")) {
 	for (const [name, from] of sources) {
 		for (const width of [960, 1920]) {
 			const scale = `scale=${width}:-2:flags=lanczos`;
-			ffmpeg("-i", from, "-vf", scale, "-q:v", width === 960 ? "5" : "4", "-update", "1", join(OUT, `${name}-${width}.jpg`));
-			ffmpeg("-i", from, "-vf", `${scale},format=yuv420p`, "-c:v", "libsvtav1", "-crf", "27", "-preset", "4", "-frames:v", "1", join(OUT, `${name}-${width}.avif`));
+			made(join(OUT, `${name}-${width}.jpg`), "-i", from, "-vf", scale, "-q:v", width === 960 ? "5" : "4", "-update", "1", "-f", "image2");
+			made(join(OUT, `${name}-${width}.avif`), "-i", from, "-vf", `${scale},format=yuv420p`, "-c:v", "libsvtav1", "-crf", "27", "-preset", "4", "-frames:v", "1", "-f", "avif");
 		}
 	}
 	// The social image: the dawn still under the title, in the game's face. The only words on it are the name.
@@ -176,7 +195,10 @@ if (!flags.has("--no-media")) {
 	const font = pathToFileURL(join(SITE, "fonts/anton.woff2")).href;
 	const card = join(OUT, "og.png");
 	shoot(`<!doctype html><style>@font-face{font-family:Anton;src:url("${font}")}html,body{margin:0}body{width:1200px;height:630px;background:#16384a url("${still}") center 60%/cover;display:grid;place-items:start center}h1{margin:54px 0 0;font:400 132px/1 Anton,sans-serif;letter-spacing:.02em;text-transform:uppercase;color:#fff;text-shadow:0 2px 30px rgba(20,50,70,.45)}</style><h1>Free at Sea</h1>`, 1200, 630, card);
-	ffmpeg("-i", card, "-q:v", "3", "-update", "1", join(OUT, "og.jpg"));
-	rmSync(card);
+	made(join(OUT, "og.jpg"), "-i", card, "-q:v", "3", "-update", "1", "-f", "image2");
+	// Pictures of stills that are no longer made go, so the folder holds only what the site shows.
+	const kept = new Set([...sources.flatMap(([name]) => [960, 1920].flatMap((w) => [`${name}-${w}.jpg`, `${name}-${w}.avif`])), "og.jpg", "trailer.mp4", "trailer.webm", "trailer-15.mp4", "trailer-15.webm", "loop.mp4", "loop.webm"]);
+	for (const f of readdirSync(OUT)) if (!kept.has(f)) rmSync(join(OUT, f), { force: true });
+	rmSync(card, { force: true });
 	console.log(`media: ${sources.length} pictures, ${(walk(OUT).reduce((sum, f) => sum + statSync(join(OUT, f)).size, 0) / 1e6).toFixed(1)} MB`);
 }
