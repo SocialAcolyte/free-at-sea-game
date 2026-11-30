@@ -1,0 +1,187 @@
+# Free at Sea
+
+A seasteading game in the browser. One person on a length of quay off a tropical island gathers what the sea and
+the shore give up, builds a floating town deck by deck, and is found. After that, anybody can be a Mayor: found a
+town on the water you choose, run its power, food, harbour and taxes, and grow it into a country.
+
+Built with [Vite](https://vite.dev), TypeScript and [three.js](https://threejs.org). No server: saves are in the
+browser.
+
+> **`src/lab/` is adapted from a friend's private project** (the sea, the sky, the hex pontoons and their shaders).
+> Do not publish this repository, or a build of it, without their say-so.
+
+## Run it
+
+Node 22 or newer.
+
+```sh
+npm install
+npm run dev        # http://localhost:5190
+```
+
+| Command                | What it does                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `npm run dev`          | The game, with hot reload, on port 5190                                       |
+| `npm run build`        | Type check, then a production bundle in `dist/`                               |
+| `npm run preview`      | Serves `dist/`                                                                |
+| `npm run typecheck`    | `tsc --noEmit`                                                                |
+| `npm run lint`         | ESLint (`lint:strict` fails on warnings too)                                  |
+| `npm run format:check` | Prettier over the tooling, tests and docs (`format` writes)                   |
+| `npm test`             | Unit tests (Vitest): the pure logic, in about three seconds                   |
+| `npm run test:play`    | The browser suite: the game played in headless Chrome, in about seven minutes |
+| `npm run perf`         | The performance probe; baseline in [`docs/perf.md`](docs/perf.md)             |
+| `npm run check`        | All of the above except `perf`, in order                                      |
+
+`gallery.html` (http://localhost:5190/gallery.html) is a viewer for the game's models, for whoever is drawing them.
+
+## Play it
+
+The start screen asks who you are.
+
+- **Colonist.** The story. You begin with three lives, ten credits, a quay, one bare deck and a tug, off an island
+  nobody sleeps on. `W A S D` walks and swims, drag looks, `F` fishes or takes what is in reach, `J` vaults the
+  rail, `C` dives, `Space` surfaces, `E` uses whatever is nearest (a ladder, the tug), `R` eats, `T` stows the bag,
+  `B` opens it. The Supplier is paid in what you gather. Be off the island by dark. Level 100 with a large base
+  ends it, and the town can be carried on as its Mayor.
+- **Mayor.** Pick a place, a climate, a government and a difficulty, then a site on the survey. Open the Supplier,
+  pick a platform and tap a berth; pick a build and tap a deck. Readouts along the top explain themselves when
+  pointed at. Town Hall has the taxes and laws, Sea the anchors and weather, Fleet the tugs and the yard's orders,
+  Bases the other towns and the lanes between them. Below takes the view under the water.
+
+`?` in the game lists every control.
+
+## Test it
+
+```sh
+npm test                          # unit tests
+npm run test:play                 # every browser scenario
+npm run test:play -- --list       # their names and what each checks
+npm run test:play -- colonist     # those with "colonist" in the name
+npm run test:play -- mayor/pay ending
+npm run test:play -- --headed swim   # watch one
+```
+
+The browser suite starts its own Vite server on port 5194 (so a dev server on 5190 is left alone), launches Chrome
+headless, and plays: it founds towns through the menus, orders platforms, builds, runs shifts, swims, dives, is
+bitten, reloads the page and continues. A scenario fails on a failed assertion, on running out of time, or on any
+error on the page's console. For each failure a screenshot, the game's `debug()` and the console are written to
+`test-results/`. Chrome is looked for in the usual places; set `CHROME_PATH` if yours is elsewhere. Other options
+are at the top of `scripts/play/run.mjs`.
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md) says where a new test goes and how to write one.
+
+## Layout
+
+```
+index.html, src/main.ts        The page and its wiring: the start screen, the frame loop, keys and pointer
+src/style.css                  All of the page's styling
+src/ui/                        The interface, a file to a part: readouts and cards (hud), the Supplier's list,
+                               the corner's panels, the sheets (menu, map, tech tree, journal), the tour
+src/game/game.ts               The simulation: one town in play, everything that happens in it
+src/game/                      What game.ts is made of (see below)
+src/lab/                       The sea, sky and pontoons: adapted from a friend's project (see the note above)
+gallery.html, src/gallery.ts   A viewer for the models
+tests/unit/                    Unit tests, a file to a module
+scripts/play/                  The browser suite: lib/ (Chrome, the server, the game driver) and scenarios/
+scripts/perf/                  The performance probe
+docs/                          architecture.md, perf.md
+```
+
+In `src/game/`, the modules that are plain arithmetic and data, and have unit tests:
+
+| Module                             | What it is                                                                                                                          |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `world.ts`                         | The tables: climates, difficulties, builds and their costs, ranks, governments, laws, every constant; the day's light; survey sites |
+| `economy.ts`                       | What one shift makes of a town (`flowOf`): power, food, ore, goods, shipping; what each deck pays; every label's numbers            |
+| `areas.ts`                         | What a deck gets from where it stands: neighbours, power reach, fouled water, the harbour's berths                                  |
+| `lanes.ts`                         | Routes across the water round the decks, on the hex grid                                                                            |
+| `helm.ts`                          | The tug under the player's hand: throttle, rudder, bumps, the tow line                                                              |
+| `story.ts`, `incidents.ts`         | The Mayor's story beats and the visitors who want something                                                                         |
+| `saga.ts`                          | The Colonist's story: items, what builds cost in them, levels, what a level brings, the cards, the ending                           |
+| `people.ts`, `lore.ts`, `faces.ts` | Residents' bios, sayings and favours; things to find and read; faces and names                                                      |
+| `tech.ts`, `living.ts`             | What a colonist can learn to make, and what they have learned, hold and wear                                                        |
+| `survive.ts`                       | The body's limits, the bag, bills in materials, the legend kept of a finished run                                                   |
+| `bases.ts`                         | The saved world: every base, the lanes, loading and migrating saves                                                                 |
+| `harvest.ts`                       | Where everything to gather lies (tested through a stand-in scene)                                                                   |
+
+And the ones that draw, which only the browser suite exercises: `raft.ts` (the decks, berths and platforms on the
+water), `models.ts` and `shapes.ts` (every build's geometry), `structures.ts`, `props.ts`, `gear.ts`, `rig.ts` and
+`body.ts` (things and people), `seabed.ts`, `scenery.ts` and `flora.ts` (the bottom, the land and what grows on
+it), `creatures.ts` and `lurkers.ts` (what lives in the sea and on the island), `boat.ts`, `outposts.ts`,
+`survey.ts`, `follow.ts` (the camera) and `audio.ts`.
+
+[`docs/architecture.md`](docs/architecture.md) describes how they fit together.
+
+## Address parameters
+
+| Parameter        | What it does                                                                       |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `?slot=name`     | A separate save, named. Tests use one each so that they never touch a real game    |
+| `?fast=10`       | Tugs move that many times faster, so a platform is moored in seconds               |
+| `?events=1`      | Visitors and disasters begin almost at once (6 s and 25 s in, not 90 s and 200 s)  |
+| `?t=0.7`         | The time of day a new town opens at, 0 dawn to 1 the next dawn (0.74 is night)     |
+| `?weather=storm` | A new town opens in a storm                                                        |
+| `?fake`          | Stand-in data for the map, the tech tree and the kit, for working on the interface |
+
+They combine: `http://localhost:5190/?slot=try&fast=10&events=1`.
+
+## Test handles
+
+The running game is `window.__game()` (null on the start screen). From the browser's console:
+
+```js
+const g = __game();
+g.debug(); // everything, as a plain object
+g.testCredits(5000); // and so on
+```
+
+`debug()` returns, among other things: `play` ("mayor", "colonist" or "survival"), `credits`, `residents`, `rank`,
+`time`; `areas` (every moored deck: its index `i`, `use`, `level`, neighbours, power line, notes); `flow` (the
+economy's last shift, as `economy.ts` returns it); `pressures` (what weighs on mood); `taxes`; `orders`, `fleet`,
+`tugs`, `berths`; `drift` and `anchoring`; `bases` and `lanes`; `layers` (upper decks); `sunk` and `seabedBuilds`;
+`stock`, `oil`, `larder`; `harbour`; `story` (chapter, beats seen, choices, the card that is up); `camera`; and for a
+colonist `me`, `swimmer` (in the water or ashore, depth, the way out, what is in reach), `body` (lives, breath,
+hunger, bag, store, experience, level, kit, firsts), `harvest`, `shark`, `pod`, `shore` and `saga`.
+
+The handles that jump the game to a state:
+
+| Handle                                                               | What it does                                                                                        |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `testOrder(kind?)`                                                   | Orders a platform ("flotation", "street", "dock") for the first open berth; returns its index or -1 |
+| `testBuildAt(i, use)`, `testBuild(use)`                              | Fits a moored deck out (or strips it with "bare"); the first bare deck                              |
+| `testUpper(i?)`                                                      | Stands an upper deck over a deck; returns its index or -1 if refused                                |
+| `testShift()`                                                        | Runs a shift (a payday) now                                                                         |
+| `testCollect(i?)`, `testCast()`                                      | Collects a producer's stock (or everything); casts a net off the quay                               |
+| `testCredits(n)`, `testRank(n)`                                      | Adds credits; raises the rank                                                                       |
+| `testBeat(id?)`, `testAnswer(n)`                                     | Brings a story beat on; answers the card that is up                                                 |
+| `testDrift(dx, dz)`, `testSeabed(kind, x, z)`                        | Moves the town over the water; drops a seabed build                                                 |
+| `testScreen(i)`, `testPoint(x, z)`                                   | Where a deck, or a point of the world's water, is on screen                                         |
+| `testExtents()`                                                      | How tall each build stands at each level                                                            |
+| `testSwim(on, depth?)`, `testAshore(x?, z?)`, `testFind(item, lies)` | Into the water, onto the land, or beside the nearest find of a kind                                 |
+| `testShark()`, `testPod()`                                           | The nearest shark comes; the dolphins come                                                          |
+| `testGive(item, n, stowed?)`, `testBody({ lives, hunger, breath })`  | Things into the bag or the store; the body's numbers set                                            |
+| `testXp(n)`, `testLevel(n)`                                          | Experience added; set to what a level takes                                                         |
+| `testNight(at)`                                                      | The clock put to a point of the day (0.62 dusk, 0.74 night, 0.97 just before dawn)                  |
+| `testOpening()`, `testEnding()`                                      | The opening cards skipped; the ending brought on whatever the base                                  |
+| `testDrive(ix, iy)`                                                  | Holds the wheel and throttle at a setting; `null` lets go                                           |
+| `hurryCall()`                                                        | Brings a friend's call on now                                                                       |
+
+Newer handles (`testClock`, `testFire`, `testGo`, `testPlaces`, `testRun`, `testTech`, `testWarmth`) are documented
+where they are defined, at the foot of `src/game/game.ts`. `window.__audio`, `__creatures`, `__ui`, `__sheet` and
+`__shop` are the page's other parts, for the same purpose.
+
+## Saves
+
+Everything is in the browser's `localStorage`:
+
+| Key                                            | What it holds                                                                                                                                                                                                                    |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `free-at-sea:save:12<slot>`                    | The world: the climate, place and difficulty; what every base shares (credits, day, rank, story, how it is played); every base's own town; the lanes; the colonist's body and bag; what has been gathered and when it comes back |
+| `free-at-sea:save:11<slot>`, `…:save:10<slot>` | Older saves. 11 is the same world from before swimming. 10 is one town from before there were bases: it is loaded as a world of one. Read only when there is nothing newer                                                       |
+| `free-at-sea:legend:1`                         | A finished Colonist's run (name, days, people, one sentence): every later Mayor's first card is about them                                                                                                                       |
+| `free-at-sea:prefs:1`                          | What was last chosen on the start screen, sound, quality, whether the tour has been seen                                                                                                                                         |
+
+The game saves when the page is left (`pagehide`), when Quit is pressed, and when the view goes from one base to
+another. Continue on the start screen is offered when a world with at least one played base is found. Starting a
+new world, or losing a Colonist's last life, clears the save. `src/game/bases.ts` has the shapes (`WorldSave`,
+`Shared`, `BaseRecord`) and the loading; `Save` in `src/game/game.ts` is one base's town.

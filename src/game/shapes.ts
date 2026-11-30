@@ -26,6 +26,24 @@ void main() {
 	// Most windows light up at night, not all.
 	float home = step(.3, hash21(floor(vWorld.xz * 7.) + floor(vWorld.y * 6.)));
 	col += pane * home * vec3(1., .66, .34) * uNight * 1.5;
+	// Below the surface the light is the water's: it goes blue and dim with depth (red first), the sun comes down in
+	// moving bars across whatever faces up, and to an eye that is under too, things are lost in the water sooner than
+	// in air. Seen from above the fall-off is gentler, so the bottom can still be read.
+	if (vWorld.y < 0.) {
+		float deep = -vWorld.y * mix(.42, 1., uUnder);
+		col *= mix(vec3(1.), vec3(.4, .8, .96), 1. - exp(-deep * .22)) * exp(-deep * .035) * (1. + .75 * uUnder);
+		vec2 q = (vWorld.xz + vWorld.y * .25) * 4.2;
+		q += vec2(sin(q.y * 1.3 + uTime * .9), cos(q.x * 1.1 - uTime * .8)) * .6;
+		float bars = sin(q.x * 2.1 + uTime * 1.3) * sin(q.y * 2.3 - uTime * 1.1);
+		q += vec2(cos(q.y * .7 - uTime * .5), sin(q.x * .9 + uTime * .6));
+		bars += sin(q.x * 3.7 - uTime * 1.7) * sin(q.y * 3.1 + uTime * 1.4) * .6;
+		float sunbars = pow(clamp(.5 + .32 * bars, 0., 1.), 3.) * 2.4 - .32;
+		col *= 1. + sunbars * max(N.y, 0.) * exp(vWorld.y * .07) * (1. - uNight) * mix(.35, 1., uUnder);
+		if (uUnder > .5) {
+			float far = length(vWorld - cameraPosition);
+			col = mix(murk() * (.55 + .45 * exp(vWorld.y * .12)), col, exp(-far * .028));
+		}
+	}
 	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);
 }`;
 

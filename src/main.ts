@@ -399,6 +399,8 @@ const start = async () => {
 		// The lab's opening shot gives the camera its heading: draw it once more in case no frame has run yet.
 		scene.resize();
 		scene.frame(clock, 0, undefined, look);
+		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
+		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
 		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined }));
 		// The Supplier lists only what this climate allows.
 		stock(map.id);

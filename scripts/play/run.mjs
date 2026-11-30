@@ -9,7 +9,7 @@
  *
  * Options:
  *   --url <address>   test a server that is already running, instead of starting Vite on port 5194
- *   --build           serve the production bundle in dist/ (run `npm run build` first)
+ *   --build           build the production bundle first and test that: a fixed copy, unmoved by edits made mid-run
  *   --root <dir>      start Vite for another checkout of the game
  *   --headed          show the browser
  *   --gpu <which>     "metal" (the default on a Mac) or "swiftshader" (software; the default elsewhere)

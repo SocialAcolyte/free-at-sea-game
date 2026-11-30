@@ -125,7 +125,7 @@ void main() {
 	float reach = uGlow.w / (1. + dot(to, to) * 900.);
 	col += paint * vec3(1.5, .9, .42) * reach * (.3 + .7 * max(dot(N, normalize(to)), 0.));
 	// Under water the colour goes out of things.
-	col = mix(col, col * vec3(.42, .78, .95) + vec3(0., .012, .03) * (1. - uNight), uUnder);
+	col = mix(col, col * vec3(.86, .94, 1.) + paint * vec3(.14, .1, .07) * (1. - .7 * uNight), uUnder);
 	col = pow(1. - exp(-col * 1.25), vec3(1. / 2.2));
 	// A lamp or a flame shows as itself, whatever the hour.
 	gl_FragColor = vec4(mix(col, mix(min(vTint, 1.), vec3(1., .8, .45), .3) * (1. - .7 * uUnder), lamp), 1.);

@@ -1111,7 +1111,7 @@ const wreck = (): Part[] => {
 		[-0.75, 0.1, 2.0, 0.4, 1.7],
 	];
 	const drum = (x: number, z: number, turn: number, tint: Rgb, y = 0.045) => [p(tube([-0.075, 0, 0], [0.075, 0, 0], 0.05, 0.05, 7).rotateY(turn).translate(x, y, z), tint), p(tube([-0.02, 0, 0], [0.02, 0, 0], 0.052, 0.052, 7).rotateY(turn).translate(x, y, z), shade(tint, 0.6))];
-	const frond = (x: number, z: number, h: number, lean: number) => p(box(0.05, h, 0.012, 0, h / 2, 0).rotateZ(lean).rotateY(x * 7 + z).translate(x, 0, z), h > 0.7 ? KELP : shade(KELP, 1.25));
+	const frond = (x: number, z: number, h: number, lean: number) => p(new THREE.ConeGeometry(0.07, h, 3).scale(1, 1, 0.25).translate(0, h / 2, 0).rotateZ(lean).rotateY(x * 7 + z).translate(x, 0, z), h > 0.7 ? KELP : shade(KELP, 1.25));
 	return [
 		// The ground it has made for itself: a low mound of the seabed's own sand, so it sits in the bottom whatever the slope.
 		tinted(blob(3.3, 0, -0.34, 0, [1, 0.12, 0.62], 10, 4), (x, _y, z) => (Math.sin(x * 3.1 + z * 1.7) * Math.sin(z * 4.3 - x) > 0.1 ? SILT : MUD)),

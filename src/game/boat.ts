@@ -55,6 +55,17 @@ const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 	const hull = HULLS[kind];
 	const tyre = (x: number, z: number) => p(ring(0.085, 0.034, x, 0.2, z, 8), DARK);
 	const parts = [
+		// Under the water: a skeg, the rudder, a brass propeller, and weed along the turn of the bilge.
+		p(box(0.5, 0.05, 0.03, -0.5, -0.135, 0), DARK),
+		p(box(0.11, 0.2, 0.014, -0.86, -0.06, 0), DARK),
+		p(post(0.012, 0.12, -0.74, -0.09, 0, 5).rotateZ(0), DARK),
+		...[0, 2.094, 4.189].map((a) => p(box(0.012, 0.085, 0.045, 0, 0.045, 0).rotateY(0.5).rotateX(a).translate(-0.765, -0.09, 0), BRASS)),
+		p(blob(0.022, -0.775, -0.09, 0, [1.4, 1, 1], 6, 4), BRASS),
+		...Array.from({ length: 12 }, (_, n) => {
+			const [x, side] = [-0.7 + (n >> 1) * 0.24, n % 2 ? 1 : -1];
+			const long = 0.05 + 0.07 * Math.abs(Math.sin(n * 1.9));
+			return p(box(0.03, long, 0.006, x + 0.05 * Math.sin(n), -0.12 - long / 2, side * 0.25 * (x > 0.4 ? 0.6 : 1)), n % 3 ? [0.17, 0.4, 0.24] : [0.3, 0.5, 0.22]);
+		}),
 		// The hull: dark below the waterline, a white boot stripe, the paint, a rubbing strake, and a bulwark round the deck.
 		p(slab(plan(1.7, 0.68), -0.12, 0.2), DARK),
 		p(slab(plan(1.75, 0.725), 0.075, 0.03), WHITE),
@@ -88,11 +99,10 @@ const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 		p(box(0.012, 0.014, 0.03, -0.146, 0.43, 0.035), BRASS),
 		p(box(0.06, 0.02, 0.14, -0.16, 0.32, 0.08), DARK),
 		p(box(0.008, 0.16, 0.008, -0.138, 0.46, -0.1), BRASS),
-		// A skirting round the foot of the house, a rail round its roof, and the horn.
+		// A skirting round the foot of the house, and the horn on its side (the roof is kept clear: the helm looks out over it).
 		p(box(0.515, 0.03, 0.395, 0.12, 0.325, 0), shade(hull, 0.8)),
-		...[-1, 1].flatMap((side) => [p(box(0.5, 0.008, 0.008, 0.12, 0.775, side * 0.185), DARK), ...[-0.1, 0.12, 0.34].map((x) => p(box(0.008, 0.045, 0.008, x, 0.752, side * 0.185), DARK))]),
-		p(wheel(0.016, 0.07, 0, 0, 0, 6).rotateY(Math.PI / 2).translate(0.3, 0.75, -0.1), BRASS),
-		p(wheel(0.026, 0.012, 0, 0, 0, 6).rotateY(Math.PI / 2).translate(0.34, 0.75, -0.1), BRASS),
+		p(wheel(0.016, 0.07, 0, 0, 0, 6).rotateY(Math.PI / 2).translate(0.3, 0.64, -0.22), BRASS),
+		p(wheel(0.026, 0.012, 0, 0, 0, 6).rotateY(Math.PI / 2).translate(0.34, 0.64, -0.22), BRASS),
 		// The wheel, seen through the forward windows, and a wiper's worth of frame down the middle of them.
 		p(box(0.022, 0.14, 0.02, 0.385, 0.55, 0), WHITE),
 		p(box(0.64, 0.04, 0.48, 0.14, 0.69), hull),

@@ -1867,6 +1867,36 @@ const DRESS: Record<string, () => Part[]> = {
 	"bare-water": () => rail(0.8, STEEL),
 	// and opens for the gangway where another deck lies alongside.
 	"bare-deck": () => gate(STEEL),
+	// What a hull wears below the water, for whoever swims under it: weed hanging from the turn of the bilge and in
+	// tufts across the flat of the bottom, growth in patches up the sides, zinc blocks, and a length of chain hanging
+	// from a ring in the middle. Drawn once for the whole deck, not for an edge.
+	under: () => {
+		const [BOTTOM, R] = [-0.96, 0.93];
+		const WEED: Rgb = [0.17, 0.4, 0.24];
+		return [
+			...Array.from({ length: 18 }, (_, n) => {
+				const a = n * 0.349 + 0.1 * Math.sin(n * 2.3);
+				const long = 0.07 + 0.16 * Math.abs(Math.sin(n * 1.7));
+				const r = R * 0.866 * (0.92 + 0.06 * Math.sin(n * 3.1));
+				return p(new THREE.ConeGeometry(0.022, long, 3).scale(1, 1, 0.3).rotateX(Math.PI).rotateY(-a).translate(r * Math.cos(a), BOTTOM - long / 2, r * Math.sin(a)), n % 3 ? WEED : LEAF2);
+			}),
+			...Array.from({ length: 9 }, (_, n) => {
+				const [a, r] = [n * 2.4, 0.15 + 0.07 * n];
+				const long = 0.05 + 0.08 * Math.abs(Math.sin(n * 2.9));
+				return p(new THREE.ConeGeometry(0.03, long, 3).scale(1, 1, 0.3).rotateX(Math.PI).rotateY(n).translate(r * Math.cos(a), BOTTOM - long / 2, r * Math.sin(a)), n % 2 ? WEED : [0.5, 0.24, 0.22]);
+			}),
+			// Growth on the sides, thickest just under the waterline.
+			...Array.from({ length: 6 }, (_, n) => {
+				const a = n * 1.047 + 0.3;
+				return p(blob(0.09, 0.84 * Math.cos(a), -0.44 - 0.1 * (n % 3), 0.84 * Math.sin(a), [1.4, 0.8, 0.5], 5, 3).rotateY(0), n % 2 ? WEED : [0.24, 0.3, 0.26]);
+			}),
+			...[0.5, 2.6, 4.7].map((a) => p(box(0.1, 0.03, 0.05, 0.5 * Math.cos(a), BOTTOM - 0.015, 0.5 * Math.sin(a)), [0.7, 0.72, 0.72])),
+			// The ring and its chain.
+			p(box(0.1, 0.04, 0.1, 0, BOTTOM - 0.02, 0), DARK),
+			...Array.from({ length: 7 }, (_, n) => p(box(n % 2 ? 0.03 : 0.018, 0.09, n % 2 ? 0.018 : 0.03, 0.012 * Math.sin(n), BOTTOM - 0.08 - n * 0.08, 0), n % 2 ? DARK : STEEL)),
+			p(blob(0.045, 0, BOTTOM - 0.68, 0, [1, 1.3, 1], 5, 3), [0.3, 0.2, 0.16]),
+		];
+	},
 	// The way to a front door: flagstones from the rim walk in toward it, between two low lights. Laid the way the build faces.
 	front: () => [
 		...[0, 1, 2, 3].map((n) => p(patch([[-0.05 + (n % 2) * 0.02, 0.5 + n * 0.068], [0.05 + (n % 2) * 0.02, 0.5 + n * 0.068], [0.05 + (n % 2) * 0.02, 0.555 + n * 0.068], [-0.05 + (n % 2) * 0.02, 0.555 + n * 0.068]], 0.007), n % 2 ? SAND : SAND2)),
@@ -2196,6 +2226,8 @@ export const createModels = (scene: TessellateScene) => {
 				const key = pieceFor(use, sides[n] ?? "water", owner * 7 + n * 5);
 				if (key) pieces.push([key, (-n * Math.PI) / 3]);
 			}
+			// Every hull that floats has its underside (a dock is planks on the water).
+			if (use !== "dock") pieces.push(["under", 0]);
 			// The front walk turns with the build: houses face different ways.
 			if (DOORS.has(use)) pieces.push(["front", use === "house" ? (Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) * Math.PI) / 3 - TURN : -TURN]);
 			dressed.set(owner, { x: at.x, z: at.z, pieces });

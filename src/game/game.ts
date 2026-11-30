@@ -3639,6 +3639,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const a = hull.spot(i);
 			for (const j of hull.beside(i)) {
 				if (j <= i || hull.state(j) !== "moored" || n >= 600) continue;
+				// A street already carries its road across the seam, and two parks their lawn: no plate over those.
+				const [ua, ub] = [uses.get(i) ?? "bare", uses.get(j) ?? "bare"];
+				if (ua === "street" || ub === "street" || (ua === "grass" && ub === "grass")) continue;
 				const b = hull.spot(j);
 				seamAt.compose(new THREE.Vector3((a.x + b.x) / 2, FREEBOARD + 0.004, (a.z + b.z) / 2), seamTurn.setFromAxisAngle(UPWARD, -Math.atan2(b.z - a.z, b.x - a.x)), ONE);
 				seams.setMatrixAt(n++, seamAt);

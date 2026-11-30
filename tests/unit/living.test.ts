@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest";
+import { createLiving, type KitSave, rankOf, SKILL } from "@/game/living";
+import type { ItemId } from "@/game/saga";
+import { ARMOUR, GEAR, LAMP, nodeOf, SMOKED, TORCH, TREE } from "@/game/tech";
+
+/** A colonist with a store of things, and what the game would be told. */
+const colonist = (extra: { level?: number; survival?: boolean; creative?: boolean; store?: Partial<Record<ItemId, number>>; saved?: KitSave | null; grandfather?: boolean; climate?: string } = {}) => {
+	const store = new Map<ItemId, number>(Object.entries(extra.store ?? {}) as [ItemId, number][]);
+	const news: string[] = [];
+	let touched = 0;
+	const living = createLiving({
+		survival: extra.survival ?? true,
+		creative: extra.creative ?? false,
+		climate: extra.climate ?? "lagoon",
+		level: () => extra.level ?? 1,
+		have: (id) => store.get(id) ?? 0,
+		draw: (id, n) => {
+			const taken = Math.min(n, store.get(id) ?? 0);
+			store.set(id, (store.get(id) ?? 0) - taken);
+			return taken;
+		},
+		billText: (bill) => bill.map(([id, n]) => `${n} ${id}`).join(" · "),
+		news: (text) => void news.push(text),
+		touch: () => void touched++,
+		saved: extra.saved,
+		grandfather: extra.grandfather,
+	});
+	return { living, store, news, touched: () => touched };
+};
+const plenty = Object.fromEntries(["wood", "scrap", "stone", "shell", "kelp", "ore", "pearl", "fish", "fruit"].map((id) => [id, 99])) as Record<ItemId, number>;
+const node = (id: string) => {
+	const found = nodeOf(id);
+	if (!found) throw new Error(`no node ${id}`);
+	return found;
+};
+
+describe("a skill's rank", () => {
+	it("starts at nothing, takes one step more each time, and stops at ten", () => {
+		expect(rankOf(0, 10)).toBe(0);
+		expect(rankOf(9.9, 10)).toBe(0);
+		expect(rankOf(10, 10)).toBe(1);
+		expect(rankOf(29.9, 10)).toBe(1);
+		expect(rankOf(30, 10)).toBe(2);
+		expect(rankOf(60, 10)).toBe(3);
+		expect(rankOf(1e9, 10)).toBe(SKILL.most);
+		for (let done = 0; done < 3000; done += 7) expect(rankOf(done + 7, SKILL.swim)).toBeGreaterThanOrEqual(rankOf(done, SKILL.swim));
+	});
+});
+
+describe("learning", () => {
+	it("begins with nothing owned, and the first node open", () => {
+		const { living } = colonist({ store: plenty });
+		expect(living.owned("knife")).toBe(false);
+		const knife = living.tech().nodes.find((n) => n.id === "knife");
+		expect(knife).toMatchObject({ state: "open", can: true, why: "" });
+		expect(living.ready().map((n) => n.id)).toContain("knife");
+	});
+
+	it("takes the node's price from what has been gathered, and says so", () => {
+		const { living, store, news, touched } = colonist({ store: { shell: 5, wood: 5 } });
+		expect(living.learn("knife")).toBe(true);
+		for (const [item, n] of node("knife").bill) expect(store.get(item)).toBe(5 - n);
+		expect(living.owned("knife")).toBe(true);
+		expect(living.held()).toBe("knife");
+		expect(news.at(-1)).toMatch(/^Learned: Shell knife/);
+		expect(touched()).toBeGreaterThan(0);
+	});
+
+	it("refuses what cannot be paid for, and takes nothing", () => {
+		const { living, store, news } = colonist({ store: { shell: 1 } });
+		expect(living.learn("knife")).toBe(false);
+		expect(store.get("shell")).toBe(1);
+		expect(news.at(-1)).toMatch(/Short/);
+		expect(living.tech().nodes.find((n) => n.id === "knife")).toMatchObject({ state: "open", can: false });
+	});
+
+	it("refuses a node before what it needs, and before its level", () => {
+		const { living, news } = colonist({ store: plenty, level: 1 });
+		expect(living.learn("net")).toBe(false);
+		expect(news.at(-1)).toMatch(/Needs Shell knife/);
+		living.learn("knife");
+		// The net opens at level 2.
+		expect(node("net").level).toBeGreaterThan(1);
+		expect(living.learn("net")).toBe(false);
+		expect(news.at(-1)).toMatch(/Level/);
+		expect(living.tech().nodes.find((n) => n.id === "net")?.state).toBe("locked");
+	});
+
+	it("does not learn the same thing twice, nor something that is not in the tree", () => {
+		const { living, store } = colonist({ store: plenty });
+		expect(living.learn("knife")).toBe(true);
+		const left = store.get("shell");
+		expect(living.learn("knife")).toBe(false);
+		expect(store.get("shell")).toBe(left);
+		expect(living.learn("no such thing")).toBe(false);
+	});
+
+	it("can learn the whole tree, in tier order, at level 100 with enough gathered", () => {
+		const { living } = colonist({ store: Object.fromEntries(Object.keys(plenty).map((id) => [id, 9999])), level: 100 });
+		for (const n of [...living.tree].sort((a, b) => a.tier - b.tier || a.level - b.level)) expect(living.learn(n.id), n.id).toBe(true);
+		expect(living.tech().nodes.every((n) => n.state === "owned")).toBe(true);
+		expect(living.ready()).toEqual([]);
+	});
+
+	it("is free in Creative, whatever the level", () => {
+		const { living, store } = colonist({ creative: true, store: {} });
+		expect(living.learn("knife")).toBe(true);
+		expect(store.size).toBe(0);
+		expect(living.sells("hall")).toBe(true);
+	});
+
+	it("leaves out, in each climate, what belongs to another", () => {
+		for (const climate of ["lagoon", "high-seas", "north-swell"]) {
+			const { living } = colonist({ climate });
+			for (const n of living.tree) expect(!n.only || n.only === climate).toBe(true);
+		}
+		expect(TREE.some((n) => n.only)).toBe(true);
+	});
+});
+
+describe("what the Supplier sells", () => {
+	it("is everything to a Mayor's colonist, and only what has a plan learned to a survivor", () => {
+		expect(colonist({ survival: false }).living.sells("hall")).toBe(true);
+		const { living } = colonist({ store: plenty, level: 100 });
+		const plan = TREE.find((n) => n.kind === "build" && n.needs.length === 0) ?? TREE.find((n) => n.kind === "build");
+		if (!plan) throw new Error("no plans in the tree");
+		expect(living.sells(plan.id)).toBe(false);
+		expect(living.lock(plan.id)).toBe("Workbench");
+		// Something with no plan in the tree is sold from the start.
+		expect(living.sells("no plan for this")).toBe(true);
+		expect(living.lock("no plan for this")).toBe("");
+	});
+
+	it("says the level a plan waits for", () => {
+		const late = [...TREE].filter((n) => n.kind === "build").sort((a, b) => b.level - a.level)[0];
+		if (!late) throw new Error("no plans in the tree");
+		expect(colonist({ level: 1 }).living.lock(late.id)).toBe(`Level ${late.level}`);
+	});
+
+	it("is, for a save from before the tree, every plan up to the level reached", () => {
+		const { living } = colonist({ level: 12, grandfather: true });
+		for (const n of living.tree.filter((n) => n.kind === "build")) expect(living.sells(n.id), n.id).toBe(n.level <= 12);
+		expect(living.owned("knife")).toBe(false);
+	});
+});
+
+describe("gear", () => {
+	const kitted = () => {
+		const made = colonist({ store: Object.fromEntries(Object.keys(plenty).map((id) => [id, 9999])), level: 100 });
+		for (const n of [...made.living.tree].sort((a, b) => a.tier - b.tier || a.level - b.level)) made.living.learn(n.id);
+		return made;
+	};
+
+	it("is put on when it is made, one piece to a slot", () => {
+		const { living } = kitted();
+		const worn = living.state().worn.map((id) => node(id).slot);
+		expect(new Set(worn).size).toBe(worn.length);
+		expect(living.wearing("mask")).toBe(true);
+		living.wearItem("mask", false);
+		expect(living.wearing("mask")).toBe(false);
+	});
+
+	it("adds what it says: breath for a mask, pace for fins and boots", () => {
+		const { living } = kitted();
+		const bare = colonist().living;
+		expect(bare.breath()).toBe(0);
+		expect(bare.swimPace()).toBe(1);
+		expect(bare.walkPace()).toBe(1);
+		expect(bare.meal()).toBe(1);
+		living.wearItem("mask", true);
+		expect(living.breath()).toBeGreaterThanOrEqual(GEAR.mask);
+		living.wearItem("fins", true);
+		expect(living.swimPace()).toBeCloseTo(1 + GEAR.fins);
+		expect(living.meal()).toBe(SMOKED);
+	});
+
+	it("takes the blows its armour has in it, and no more", () => {
+		const { living } = kitted();
+		const all = Object.values(ARMOUR).reduce((a, b) => a + b, 0);
+		let taken = 0;
+		for (let n = 0; n < all + 3; n++) if (living.absorb("shark")) taken++;
+		expect(taken).toBe(all);
+		expect(living.absorb("lurker")).toBeNull();
+		expect(living.has("vest")).toBe(false);
+		// Spent armour is made again at its node's price.
+		expect(living.tech().nodes.find((n) => n.id === "vest")?.state).not.toBe("owned");
+		expect(living.learn("vest")).toBe(true);
+		expect(living.has("vest")).toBe(true);
+	});
+});
+
+describe("a light", () => {
+	const lit = (tool: "torch" | "lamp") => {
+		const made = colonist({ store: Object.fromEntries(Object.keys(plenty).map((id) => [id, 9999])), level: 100 });
+		for (const n of [...made.living.tree].sort((a, b) => a.tier - b.tier || a.level - b.level)) made.living.learn(n.id);
+		made.living.holdTool(tool);
+		made.living.light(true);
+		return made.living;
+	};
+
+	it("keeps the Gaunts off while it burns, and burns out", () => {
+		const living = lit("torch");
+		expect(living.lit()).toBe(true);
+		expect(living.keeps()).toBe(TORCH.keeps);
+		expect(living.burning()?.left).toBeCloseTo(1);
+		expect(living.burn(TORCH.burns / 2, false)).toBeNull();
+		expect(living.burning()?.left).toBeCloseTo(0.5, 1);
+		expect(living.burn(TORCH.burns, false)).toBe("torch");
+		expect(living.lit()).toBe(false);
+		expect(living.keeps()).toBe(0);
+	});
+
+	it("is put out by the water, if it is a torch", () => {
+		const living = lit("torch");
+		expect(living.burn(0.1, true)).toBe("doused");
+		expect(living.lit()).toBe(false);
+	});
+
+	it("burns longer as a lamp, and is filled again with a fish", () => {
+		const living = lit("lamp");
+		expect(living.keeps()).toBe(LAMP.keeps);
+		living.burn(LAMP.burns * 0.9, false);
+		expect(living.burning()?.left).toBeLessThan(0.2);
+		living.fill();
+		expect(living.burning()?.left).toBeCloseTo(1);
+	});
+});
+
+describe("practice", () => {
+	it("raises a skill's rank, and what the rank is worth", () => {
+		const { living, news } = colonist();
+		expect(living.skills()).toMatchObject({ swim: 0, dive: 0, forage: 0 });
+		living.practise("forage", SKILL.forage);
+		expect(living.skills().forage).toBe(1);
+		expect(living.work()).toBeCloseTo(0.95);
+		expect(news.length).toBe(1);
+		living.practise("forage", 1e6);
+		expect(living.work()).toBeCloseTo(0.5);
+	});
+});
+
+describe("the save", () => {
+	it("brings back what was learned, worn and held, and how much each has left", () => {
+		const first = colonist({ store: plenty, level: 100 });
+		for (const id of ["knife", "mask", "torch"]) expect(first.living.learn(id), id).toBe(true);
+		first.living.holdTool("torch");
+		first.living.light(true);
+		first.living.burn(30, false);
+		first.living.practise("swim", 100);
+		const saved = JSON.parse(JSON.stringify(first.living.state())) as KitSave;
+		const again = colonist({ saved }).living;
+		expect(again.state()).toEqual(saved);
+		expect(again.owned("mask") && again.wearing("mask")).toBe(true);
+		expect(again.held()).toBe("torch");
+		// A light is not left burning in a save.
+		expect(again.lit()).toBe(false);
+		expect(again.skills().swim).toBe(first.living.skills().swim);
+	});
+
+	it("opens a save that never had a kit", () => {
+		expect(colonist({ saved: null }).living.state()).toEqual({ tech: [], left: [], worn: [], held: null, skills: [0, 0, 0] });
+	});
+});

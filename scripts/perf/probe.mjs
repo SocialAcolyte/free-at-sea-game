@@ -8,7 +8,8 @@
  *   npm run perf -- --no-bundle  scenes only
  *   npm run perf -- start town   only the scenes whose names match
  *
- * Options: --url, --root, --gpu, --headed as for the browser suite; --seconds <n> to measure each scene for
+ * Options: --url, --root, --gpu, --headed and --build as for the browser suite (--build measures the minified
+ * production bundle, which is what the baseline in docs/perf.md is taken from); --seconds <n> to measure each scene for
  * longer than the default 5.
  *
  * How it measures. The game exposes no handle on its renderer, so nothing is read from three's `renderer.info`.
@@ -252,7 +253,7 @@ const tables = (run) => {
 
 const main = async () => {
 	const gpu = option("gpu") ?? process.env.PLAY_GPU ?? (process.platform === "darwin" ? "metal" : "swiftshader");
-	const server = await serve({ url: option("url"), root: option("root") });
+	const server = await serve({ url: option("url"), root: option("root"), build: flag("build") });
 	let run;
 	try {
 		const measured = await scenes(server.url, gpu);
@@ -261,7 +262,7 @@ const main = async () => {
 			machine: `${cpus()[0]?.model ?? "unknown CPU"}, ${Math.round(totalmem() / 2 ** 30)} GB`,
 			browser: measured.version,
 			gpu,
-			server: option("url") ? `served from ${option("url")}` : "Vite dev server (unminified modules)",
+			server: option("url") ? `served from ${option("url")}` : flag("build") ? "the production bundle" : "Vite dev server (unminified modules)",
 			scenes: measured.scenes,
 		};
 	} finally {

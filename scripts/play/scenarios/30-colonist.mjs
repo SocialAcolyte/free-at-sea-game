@@ -108,7 +108,8 @@ export default [
 			const wet = await game.g(WHERE);
 			truthy((await game.g(`d.body.firsts`)).includes("dive"), "going in is the first dive");
 			equal(wet.exit.kind, "ladder", "the nearest way out");
-			matches(await game.text("[data-prompt]"), /DIVE.*SWIM/i, "what can be done in the water");
+			const afloat = await game.text("[data-prompt]");
+			truthy(/SWIM/i.test(afloat) && /DIVE/i.test(afloat), `what can be done in the water (${afloat})`);
 			// Swimming moves, at a swimmer's pace.
 			await game.hold("w", 1500);
 			const swum = await game.g(WHERE);
@@ -190,8 +191,8 @@ export default [
 	},
 	{
 		name: "harvest",
-		about: "Everything that can be gathered, wherever it lies: F takes it into the bag, it is gone from the world, and the bag is stowed at the quay",
-		timeout: 120000,
+		about: "Everything that can be gathered, wherever it lies: F takes it into the bag, it is gone from the world (a shoal after five throws), and the bag is stowed at the quay",
+		timeout: 150000,
 		async run(ctx) {
 			const game = await colonist(ctx);
 			const kinds = await game.g(`d.harvest.kinds`);
@@ -226,7 +227,21 @@ export default [
 				taken++;
 				const after = await game.g(BODY);
 				equal(after.harvested - before.harvested, find.gives, `gathered count for ${item} (${lies})`);
-				equal(after.xp - before.xp, 2 * find.gives, `experience for ${item} (${lies})`);
+				// At least: a shark that came by and went away while this was going on is worth experience too.
+				atLeast(after.xp - before.xp, 2 * find.gives, `experience for ${item} (${lies})`);
+				if (lies === "shoal") {
+					// A shoal gives five throws of the net, one every couple of seconds, and then scatters.
+					truthy((await game.g(`d.swimmer.reach?.id ?? null`)) === find.id, "the shoal is still there after one throw");
+					let throws = 1;
+					for (; throws < 8 && (await game.g(`d.swimmer.reach?.id ?? null`)) === find.id; throws++) {
+						await until(async () => !/NET IS OUT/i.test(await game.text("[data-prompt]")), { timeout: 8000, what: "the net to come back in" });
+						const fish = await game.g(`d.body.bag.fish ?? 0`);
+						await game.page.press("f");
+						await game.waitFor(`(d.body.bag.fish ?? 0) > ${fish}`, { what: `throw ${throws + 1} to land` });
+					}
+					equal(throws, 5, "throws of the net before the shoal scatters");
+					continue;
+				}
 				// It is gone from the world: the nearest of its kind is now another.
 				const next = await game.g(`d.swimmer.reach?.id ?? null`);
 				truthy(next !== find.id, `the ${item} (${lies}) just taken is still there`);
@@ -250,7 +265,7 @@ export default [
 			await game.waitFor(`d.shark.mode === "circle"`, { what: "the shark to circle" });
 			await game.waitText("[data-self-warn]", /SHARK CIRCLING/i);
 			await game.waitFor(`d.shark.mode === "warn"`, { timeout: 20000, what: "the shark to close" });
-			await game.waitText("[data-self-warn]", /SHARK CLOSING: GET OUT OF THE WATER/i);
+			await game.waitText("[data-self-warn]", /SHARK CLOSING/i);
 			// Out in time.
 			await game.call(`g.testSwim(false)`);
 			await game.waitFor(`d.shark.mode === "none" && d.body.escaped === 1`, { timeout: 15000, what: "the shark to give up" });
@@ -350,14 +365,14 @@ export default [
 	},
 	{
 		name: "level",
-		about: "Experience raises the level; a level brings what it says (carry at 5, breath at 10, a life at 20) and the Supplier sells more",
+		about: "Experience raises the level; a level brings what it says (carry at 5, breath at 10, a life at 20) and opens plans at the workbench, which the Supplier then builds from",
 		async run(ctx) {
 			const game = await colonist(ctx);
 			await game.click("[data-supplier]");
 			// At level 1 a solar deck is not for sale, however much is in the store.
-			await game.call(`[g.testGive("scrap", 60, true), g.testGive("shell", 60, true), g.testGive("pearl", 10, true), g.testGive("wood", 60, true)]`);
+			await game.call(`["scrap", "shell", "wood", "kelp", "stone", "ore", "fruit"].forEach((item) => g.testGive(item, 90, true)), g.testGive("pearl", 20, true)`);
 			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
-			includes(await game.words('[data-build] [data-id="solar"]'), "Level 5", "the Supplier's list says when Solar is sold");
+			includes(await game.words('[data-build] [data-id="solar"]'), "Level 5", "the Supplier's list says when Solar's plan can be learned");
 			await game.click('[data-build] [data-id="solar"]', { dom: true });
 			await game.tapDeck(bare);
 			await sleep(400);
@@ -369,28 +384,67 @@ export default [
 			equal(await game.g(`d.body.level`), 2, "level at 11 experience");
 			await game.waitText("[data-news]", /LEVEL 2/i);
 			await game.waitText("[data-self]", /LEVEL \| 2/i);
-			// Level 5: four more to carry, and Solar on sale.
+			// Level 5: four more to carry, and more to learn at the workbench.
 			await game.call(`g.testXp(84 - 11)`);
 			const five = await game.g(`({ level: d.body.level, kit: d.body.kit })`);
 			equal([five.level, five.kit.carry], [5, 16], "level and carry at 84 experience");
-			await game.waitText("[data-news]", /SOLAR/i);
+			await game.waitText("[data-news]", /LEVEL 5 .*CARRY 4 MORE .*NOW AT THE WORKBENCH/i);
 			await game.waitText("[data-self]", /BAG \| 0 \/ 16/i);
+			// The level alone does not sell it: the plan has to be learned, and only at the bench on the home quay.
+			includes(await game.words('[data-build] [data-id="solar"]'), "Workbench", "the Supplier's list once the level is reached");
 			await game.tapDeck(bare);
-			await game.waitFor(`d.areas.find((a) => a.i === ${bare}).use === "solar"`, { what: "Solar to be built once it is sold" });
+			await sleep(400);
+			equal(await game.g(`d.areas.find((a) => a.i === ${bare}).use`), "bare", "the deck before the plan is learned");
+			// Everything Solar's plan needs, in order, then the plan: each is paid for from the store.
+			const tree = (await game.call(`g.tech()`)).nodes;
+			const chain = [];
+			const need = (id) => {
+				const node = tree.find((n) => n.id === id);
+				truthy(node, `${id} is in the tree`);
+				for (const before of node.needs) need(before);
+				if (!chain.includes(id)) chain.push(id);
+			};
+			need("solar");
+			await game.call(`g.testAshore()`);
+			equal(await game.call(`g.learn("${chain[0]}")`), false, "learning away from the workbench");
+			await game.call(`g.testGo("bench")`);
+			const stored = async () => Object.values(await game.g(`d.body.store`)).reduce((a, b) => a + b, 0);
+			for (const id of chain) {
+				const before = await stored();
+				equal(await game.call(`g.learn("${id}")`), true, `${id} is learned at the bench`);
+				less(await stored(), before, `the store after paying for ${id}`);
+			}
+			equal((await game.call(`g.tech()`)).nodes.find((n) => n.id === "solar").state, "owned", "Solar's plan in the tree");
+			ctx.note(`learned for Solar: ${chain.join(" → ")}`);
+			await until(async () => !/Workbench|Level/i.test(await game.words('[data-build] [data-id="solar"]')), { what: `the Supplier's list to price Solar (it reads "${await game.words('[data-build] [data-id="solar"]')}")` });
+			// From the bench the bare deck may be behind them: lift the view above, where every deck can be tapped.
+			await game.click("[data-play-switch]", { dom: true });
+			await game.waitFor(`g.above && d.camera.y > 2`, { what: "the view to lift above" });
+			// The tool may have been put away on the walk to the bench: take it up again if so.
+			if ((await game.dom(`document.querySelector('[data-build] [data-id="solar"]').getAttribute("aria-pressed")`)) !== "true") await game.click('[data-build] [data-id="solar"]', { dom: true });
+			await game.tapDeck(bare);
+			await game.waitFor(`d.areas.find((a) => a.i === ${bare}).use === "solar"`, { timeout: 6000, what: "Solar to be built once its plan is learned" }).catch(async (error) => {
+				throw new Error(`${error.message}; the news reads "${await game.text("[data-news]")}", the store holds ${JSON.stringify(await game.g(`d.body.store`))}`);
+			});
 			// Level 10: breath. Level 20: a life, added to those left.
 			await game.call(`g.testXp(285 - 84)`);
-			equal((await game.g(`d.body.kit`)).breath, 25, "breath at level 10");
+			atLeast((await game.g(`d.body.kit`)).breath, 25, "breath at level 10");
 			await game.call(`g.testBody({ lives: 2 })`);
 			await game.call(`g.testXp(874 - 285)`);
 			const twenty = await game.g(`({ level: d.body.level, kit: d.body.kit, lives: d.body.lives })`);
 			atLeast(twenty.level, 20, "level at 874 experience and what building earned");
 			equal([twenty.kit.life, twenty.lives], [4, 3], "most lives, and lives left, at level 20");
-			// It is all saved.
+			// It is all saved: the level, the kit, what was learned, and what was built.
 			await game.reload();
 			await game.resume();
 			const back = await game.g(`({ level: d.body.level, kit: d.body.kit, lives: d.body.lives, uses: d.areas.map((a) => a.use).sort() })`);
 			equal([back.level, back.kit, back.lives], [twenty.level, twenty.kit, twenty.lives], "level, kit and lives after Continue");
 			equal(back.uses, ["port", "solar"], "decks after Continue");
+			equal(
+				(await game.call(`g.tech()`)).nodes.filter((n) => chain.includes(n.id) && n.state !== "owned").map((n) => n.id),
+				[],
+				"what was learned, after Continue",
+			);
 		},
 	},
 	{

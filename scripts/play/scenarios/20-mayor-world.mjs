@@ -190,7 +190,7 @@ export default [
 	},
 	{
 		name: "upper",
-		about: "An upper deck goes over a low build and not over a tall one; a house is built on it; nothing that needs the water is",
+		about: "An upper deck goes over a low build and not over one taller than its clearance; a house is built on it; nothing that needs the water is",
 		async run(ctx) {
 			const game = await town(ctx);
 			const decks = await game.g(`Object.fromEntries(d.areas.map((a) => [a.use, a.i]))`);
@@ -204,11 +204,14 @@ export default [
 			equal(purse - (await game.g(`d.credits`)), 60, "what an upper deck costs");
 			const layer = await game.g(`d.layers[0]`);
 			equal([layer.under, layer.below, layer.above], [decks.farm, "farm", "bare"], "the layer");
-			// A house stands too tall to go under one.
-			const house = await game.deckAt(decks.house);
-			await game.page.click(house.x, house.y);
-			await sleep(400);
-			equal(await game.g(`d.layers.length`), 1, "upper decks after tapping a house");
+			// Nothing that stands taller than the clearance can go under one. Which builds those are is the models' business:
+			// ask for their heights, put the tallest on a deck, and see it refused.
+			const heights = await game.call(`g.testExtents().map(([id, levels]) => [id, levels[0][0]])`);
+			const [tall, height] = heights.filter(([id]) => !["port", "aquarium", "station"].includes(id)).sort((p, q) => q[1] - p[1])[0];
+			more(height, 0.9, `the tallest build (${tall}) against the clearance under an upper deck`);
+			await game.call(`[g.testBuildAt(${decks.fish}, "bare"), g.testBuildAt(${decks.fish}, "${tall}")]`);
+			equal(await game.call(`g.testUpper(${decks.fish})`), -1, `an upper deck over a ${tall}, ${height} tall`);
+			equal(await game.g(`d.layers.length`), 1, "upper decks after one was refused");
 			// A house goes on the upper deck; a fish pen does not.
 			equal(await game.call(`g.testBuildAt(${layer.upper}, "fish")`), false, "a fish pen on an upper deck");
 			await game.click('[data-build] [data-id="house"]', { dom: true });
@@ -219,6 +222,7 @@ export default [
 			const flow = await game.g(`({ jobs: d.flow.jobs, residents: d.residents, farms: d.flow.foodBy.farms })`);
 			more(flow.farms, 0, "the farm underneath still grows");
 			atLeast(flow.residents, 15, "three houses' residents");
+			less(flow.jobs, 99, "jobs");
 			// It counts as a platform for the anchors.
 			equal(await game.g(`d.anchoring.need`), 8, "platforms to hold with an upper deck");
 		},

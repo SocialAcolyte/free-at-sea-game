@@ -217,9 +217,110 @@ const NURSERY: Rgb[] = [
 	[0.98, 0.9, 0.4],
 ];
 
+// ---------------------------------------------------------------------------------------------------------------
+// The bottom at a diver's scale. None of this changes `floorAt`: the ground's paint and its ripples (which only ever
+// stand a hand's breadth above the true floor) and everything growing and lying on it are there to be looked at.
+// ---------------------------------------------------------------------------------------------------------------
+
+const lattice = (x: number, z: number, seed: number) => {
+	const v = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453;
+	return v - Math.floor(v);
+};
+/** Smooth noise, 0 to 1. */
+const noise = (x: number, z: number, seed = 0) => {
+	const [ix, iz] = [Math.floor(x), Math.floor(z)];
+	const [fx, fz] = [x - ix, z - iz];
+	const [ux, uz] = [fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)];
+	const [a, b, c, d] = [lattice(ix, iz, seed), lattice(ix + 1, iz, seed), lattice(ix, iz + 1, seed), lattice(ix + 1, iz + 1, seed)];
+	return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+};
+const ramp = (lo: number, hi: number, v: number) => {
+	const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+	return t * t * (3 - 2 * t);
+};
+const blend = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const GRIT: Rgb = [0.74, 0.74, 0.62];
+const MAT: Rgb = [0.2, 0.36, 0.24];
+const PALE_SAND: Rgb = [0.78, 0.78, 0.64];
+const DARK_SAND: Rgb = [0.4, 0.46, 0.42];
+/** What the ground is at a point: how much of it is bare rock, shell grit, a mat of weed; and the sand's ripples (-1 trough to 1 crest). */
+const groundAt = (x: number, z: number) => {
+	const ore = oreAt(x, z);
+	const rock = Math.max(ramp(0.55, 0.7, ore), ramp(0.66, 0.8, noise(x * 0.09, z * 0.09, 3)));
+	const silt = ramp(0.35, 0.7, noise(x * 0.06, z * 0.06, 1));
+	const grit = ramp(0.68, 0.85, noise(x * 0.5, z * 0.5, 5)) * (1 - rock);
+	const mat = ramp(0.62, 0.8, noise(x * 0.3, z * 0.3, 7) * 0.7 + 0.3 * fishAt(x, z)) * (1 - rock);
+	// Ripples run across the set of the swell, bending a little, and die out on rock and under weed.
+	const bend = noise(x * 0.13, z * 0.13, 9) * 5;
+	const ripple = Math.sin((x * 0.8 + z * 0.6) * 7 + bend) * (1 - rock) * (1 - mat) * (0.4 + 0.6 * (1 - silt));
+	return { ore, rock, silt, grit, mat, ripple };
+};
+/** The ground's paint at a point, and how far its surface stands above the true floor (never more than 0.09). */
+const surfaceAt = (x: number, z: number): { paint: Rgb; lift: number } => {
+	const g = groundAt(x, z);
+	let paint = blend(blend(PALE_SAND, DARK_SAND, 0.5 - 0.5 * g.ripple), SILT, g.silt * 0.6);
+	paint = blend(paint, GRIT, g.grit * 0.7);
+	paint = blend(paint, MAT, g.mat * 0.8);
+	// Rock is dark and broken; where the ground is rich the ore shows in it.
+	const broken = noise(x * 1.9, z * 1.9, 11);
+	paint = blend(paint, blend(ROCK, [0.34, 0.37, 0.38], broken), g.rock);
+	if (g.ore > 0.6 && lattice(Math.floor(x * 1.4), Math.floor(z * 1.4), 13) < (g.ore - 0.5) * 0.5) paint = ORE;
+	const lift = 0.02 + 0.02 * (g.ripple + 1) + 0.05 * g.rock * broken + 0.02 * g.mat;
+	return { paint, lift };
+};
+
+/** Unit pieces of what grows and lies on the bottom, each about its own foot. */
+const DECOR = {
+	rock: () => [painted(blob(0.5, 0, 0.16, 0, [1, 0.6, 0.85], 6, 4), ROCK), painted(blob(0.3, 0.3, 0.1, 0.2, [1, 0.6, 1], 5, 3), [0.3, 0.33, 0.35]), painted(blob(0.2, -0.1, 0.3, -0.05, [1, 0.5, 1], 5, 3), MAT)],
+	// A ledge: slabs lying one on another, weed along the top.
+	ledge: () => [painted(box(1, 0.16, 0.6, 0, 0.08, 0), ROCK), painted(box(0.8, 0.14, 0.5, 0.08, 0.22, 0.03).rotateY(0.2), [0.3, 0.33, 0.35]), painted(box(0.5, 0.1, 0.36, -0.1, 0.33, 0).rotateY(-0.3), ROCK), painted(box(0.4, 0.02, 0.28, -0.1, 0.39, 0).rotateY(-0.3), MAT)],
+	weed: () => [0, 1.05, 2.1].flatMap((a, n) => [painted(new THREE.ConeGeometry(0.07, 1 - n * 0.2, 3).scale(1, 1, 0.2).rotateZ(0.12 * (n - 1)).rotateY(a).translate(0.05 * Math.cos(a), 0.5 - n * 0.1, 0.05 * Math.sin(a)), n === 1 ? KELP2 : KELP)]),
+	redweed: () => [0, 1.6, 3.2, 4.6].map((a, n) => painted(new THREE.ConeGeometry(0.1, 0.7 + 0.1 * n, 3).scale(1, 1, 0.25).rotateZ(0.3).rotateY(a).translate(0.08 * Math.cos(a), 0.36, 0.08 * Math.sin(a)), n % 2 ? [0.5, 0.2, 0.22] : [0.62, 0.3, 0.2])),
+	shell: () => [painted(blob(0.5, 0, 0.14, 0, [1, 0.4, 0.8], 5, 3), GRIT), painted(blob(0.3, 0.5, 0.1, 0.4, [1, 0.4, 0.8], 5, 3), [0.9, 0.8, 0.74])],
+	star: () => [0, 1, 2, 3, 4].map((n) => painted(new THREE.ConeGeometry(0.16, 0.5, 4).scale(1, 1, 0.35).rotateX(Math.PI / 2).translate(0, 0.04, 0.24).rotateY(n * 1.2566), n % 2 ? [0.95, 0.5, 0.2] : [0.9, 0.42, 0.18])),
+	urchin: () => [painted(blob(0.3, 0, 0.26, 0, [1, 0.8, 1], 6, 4), [0.12, 0.1, 0.16]), ...[0, 1, 2, 3, 4, 5, 6].map((n) => painted(new THREE.ConeGeometry(0.03, 0.5, 3).translate(0, 0.45, 0).rotateX(0.9 * ((n % 3) - 1) + 0.3).rotateY(n * 0.9), [0.2, 0.16, 0.26]))],
+	// Corals: a branching stag, a brain, a fan.
+	stag: () => [0, 1, 2, 3, 4].map((n) => painted(new THREE.ConeGeometry(0.09, 0.8 - 0.08 * n, 4).translate(0, 0.4 - 0.04 * n, 0).rotateZ(0.5 * Math.sin(n * 2.2)).rotateX(0.5 * Math.cos(n * 1.7)).rotateY(n * 1.3), n % 2 ? (CORALS[0] as Rgb) : [1, 0.6, 0.62])),
+	brain: () => [painted(blob(0.5, 0, 0.3, 0, [1, 0.72, 1], 7, 5), CORALS[1] as Rgb), painted(blob(0.3, 0.42, 0.18, 0.2, [1, 0.72, 1], 6, 4), [0.95, 0.75, 0.4]), painted(blob(0.52, 0, 0.04, 0, [1.1, 0.2, 1.1], 7, 3), ROCK)],
+	fan: () => [painted(new THREE.CircleGeometry(0.5, 7, 0, Math.PI).translate(0, 0.12, 0), CORALS[2] as Rgb), painted(box(0.05, 0.6, 0.03, 0, 0.3, 0), [0.5, 0.26, 0.6]), painted(box(0.03, 0.4, 0.03, 0.2, 0.3, 0).rotateZ(-0.5), [0.5, 0.26, 0.6]), painted(box(0.03, 0.4, 0.03, -0.2, 0.3, 0).rotateZ(0.5), [0.5, 0.26, 0.6])],
+	// Kelp: a stipe a unit tall with blades off it and a float at each; it is stretched to its height.
+	kelp: () => [
+		painted(box(0.035, 1, 0.035, 0, 0.5, 0), [0.3, 0.34, 0.16]),
+		...[0.15, 0.3, 0.45, 0.6, 0.75, 0.9].flatMap((y, n) => [painted(new THREE.ConeGeometry(0.055, 0.34, 3).scale(1, 1, 0.2).rotateZ(n % 2 ? -1.1 : 1.1).translate(n % 2 ? 0.15 : -0.15, y + 0.03, 0).rotateY(n * 1.9), n % 3 ? KELP : KELP2), painted(blob(0.03, 0, y, 0, [1, 1, 1], 4, 3), [0.5, 0.5, 0.2])]),
+	],
+	// Something small adrift in the water, to swim past.
+	mote: () => [painted(new THREE.OctahedronGeometry(0.5, 0), [0.75, 0.85, 0.85])],
+};
+type Decor = keyof typeof DECOR;
+/** How many of each can be near at once. */
+const ROOM: Record<Decor, number> = { rock: 220, ledge: 40, weed: 420, redweed: 160, shell: 260, star: 50, urchin: 50, stag: 110, brain: 110, fan: 90, kelp: 240, mote: 520 };
+const SWAYS: Partial<Record<Decor, number>> = { weed: 0.22, redweed: 0.18, kelp: 0.16, fan: 0.05, mote: 0 };
+/** Stands still, many at once; what grows bends to the swell, more the higher up it. */
+const rooted = (sway: number, drift = false) => `
+attribute vec3 aTint;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	mat4 m = modelMatrix * instanceMatrix;
+	vec4 w = m * vec4(position, 1.);
+	vec3 foot = m[3].xyz;
+	float up = position.y * position.y * ${sway.toFixed(2)} * length(m[1].xyz);
+	w.x += up * sin(uTime * 1.1 + foot.x * .7 + foot.z * .4 + position.y * 2.);
+	w.z += up * cos(uTime * .9 + foot.z * .6 + position.y * 1.6) * .7;
+	${drift ? "w.xyz += vec3(sin(uTime * .31 + foot.z * 3.), sin(uTime * .23 + foot.x * 2.) * .5, cos(uTime * .27 + foot.x * 3.)) * .12;" : ""}
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(m) * normal);
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
 export const createSeabed = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
-	const step = 6;
+	// The whole bed, coarsely: its paint is the same as the fine ground's that is laid over it near the eye, and it lies
+	// a hand's breadth under the true floor so that the fine ground is always the one on top.
+	const step = 3;
 	const position: number[] = [];
 	const tint: number[] = [];
 	for (let x = -REACH; x < REACH; x += step) {
@@ -229,19 +330,19 @@ export const createSeabed = (scene: TessellateScene) => {
 				[x + step, z],
 				[x, z + step],
 				[x + step, z + step],
-			].map(([cx, cz]) => new THREE.Vector3(cx as number, floor(cx as number, cz as number), cz as number));
+			].map(([cx, cz]) => new THREE.Vector3(cx as number, floor(cx as number, cz as number) - 0.1, cz as number));
 			const [a, b, c, d] = corners as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 			for (const [p, q, r] of [
 				[a, c, b],
 				[b, c, d],
 			] as const) {
+				// Rich ground is dark rock shot through with ore, a facet at a time, so it reads from above; the rest takes the fine ground's paint.
 				const [mx, mz] = [(p.x + q.x + r.x) / 3, (p.z + q.z + r.z) / 3];
 				const ore = oreAt(mx, mz);
-				// Rich ground is dark rock shot through with ore; the rest is sand and silt.
-				const paint = ore > 0.6 ? (hashed(mx * 7 + mz) < (ore - 0.5) * 0.9 ? ORE : ROCK) : hashed(mx + mz * 3) < 0.5 ? SAND : SILT;
+				const rich: Rgb | null = ore > 0.6 ? (hashed(mx * 7 + mz) < (ore - 0.5) * 0.9 ? ORE : ROCK) : null;
 				for (const v of [p, q, r]) {
 					position.push(v.x, v.y, v.z);
-					tint.push(...paint);
+					tint.push(...(rich ?? surfaceAt(v.x + 0.37, v.z + 0.21).paint));
 				}
 			}
 		}
@@ -251,27 +352,157 @@ export const createSeabed = (scene: TessellateScene) => {
 	ground.setAttribute("aTint", new THREE.Float32BufferAttribute(tint, 3));
 	ground.computeVertexNormals();
 
-	// Reefs and kelp where the fishing is good.
+	// Reefs and kelp where the fishing is good: each a mound of rock with coral on it, or a stand of kelp. They show
+	// from above as they always did, and close to they are made of pieces a diver's size.
 	const growth: THREE.BufferGeometry[] = [ground];
+	const at = (parts: THREE.BufferGeometry[], x: number, y: number, z: number, size: number, tall = size, turn = 0) => parts.map((g) => g.scale(size, tall, size).rotateY(turn).translate(x, y, z));
 	for (let n = 0; n < 900; n++) {
 		const [x, z] = [(hashed(n) - 0.5) * 2 * REACH, (hashed(n + 0.5) - 0.5) * 2 * REACH];
 		const rich = fishAt(x, z);
 		if (hashed(n + 0.25) > rich * rich) continue;
 		const y = floor(x, z);
 		const s = 0.6 + hashed(n + 0.7) * 1.2;
-		if (n % 3 === 0) growth.push(painted(box(0.14, 3 * s, 0.5, x, y + 1.5 * s, z), KELP), painted(box(0.5, 2.2 * s, 0.14, x + 0.5, y + 1.1 * s, z + 0.3), KELP));
-		else growth.push(painted(cone(0.7 * s, 1.1 * s, x, y + 0.5 * s, z, 6), CORALS[n % CORALS.length] as Rgb), painted(new THREE.SphereGeometry(0.45 * s, 7, 5).translate(x + 0.7 * s, y + 0.3 * s, z), CORALS[(n + 1) % CORALS.length] as Rgb));
+		if (n % 3 === 0) {
+			for (let k = 0; k < 6; k++) {
+				const [a, r] = [k * 1.05 + n, 0.25 + 0.5 * hashed(n + k * 0.13)];
+				growth.push(...at(DECOR.kelp(), x + r * Math.cos(a), y, z + r * Math.sin(a), 0.9 + 0.4 * hashed(k + n), (1.8 + 2.2 * hashed(n * 3 + k)) * s, a));
+			}
+		} else {
+			growth.push(painted(blob(0.9 * s, x, y + 0.05, z, [1, 0.42, 0.85], 7, 4), ROCK), painted(blob(0.5 * s, x + 0.6 * s, y + 0.02, z + 0.3 * s, [1, 0.5, 1], 6, 3), [0.3, 0.33, 0.35]));
+			for (let k = 0; k < 7; k++) {
+				const [a, r] = [k * 0.9 + n, (0.15 + 0.6 * hashed(n + k * 0.31)) * s];
+				const kind = (["stag", "brain", "fan"] as const)[(n + k) % 3] as "stag" | "brain" | "fan";
+				growth.push(...at(DECOR[kind](), x + r * Math.cos(a), y + 0.3 * s * (1 - r / s), z + r * Math.sin(a), (0.25 + 0.3 * hashed(k * 7 + n)) * s, undefined, a * 3));
+			}
+		}
 	}
 	const bed = scene.adopt(new THREE.Mesh(mergeGeometries(growth), material));
+
+	// Near the eye, the ground is laid again finely and what lives on it is stood round: both follow whoever is looking.
+	const [FINE, SPAN] = [0.2, 124];
+	const patch = new THREE.BufferGeometry();
+	const patchAt = new Float32Array((SPAN + 1) * (SPAN + 1) * 3);
+	const patchTint = new Float32Array((SPAN + 1) * (SPAN + 1) * 3);
+	const order: number[] = [];
+	for (let i = 0; i < SPAN; i++) for (let j = 0; j < SPAN; j++) order.push(i * (SPAN + 1) + j, (i + 1) * (SPAN + 1) + j, i * (SPAN + 1) + j + 1, i * (SPAN + 1) + j + 1, (i + 1) * (SPAN + 1) + j, (i + 1) * (SPAN + 1) + j + 1);
+	patch.setIndex(order);
+	patch.setAttribute("position", new THREE.BufferAttribute(patchAt, 3));
+	patch.setAttribute("aTint", new THREE.BufferAttribute(patchTint, 3));
+	patch.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(patchAt.length), 3));
+	const fine = scene.adopt(new THREE.Mesh(patch, material));
+	fine.visible = false;
+	const decor = Object.fromEntries(
+		(Object.keys(DECOR) as Decor[]).map((kind) => {
+			const mesh = scene.adopt(new THREE.InstancedMesh(mergeGeometries(DECOR[kind]().map((g) => (g.index ? g.toNonIndexed() : g))), scene.shader(rooted(SWAYS[kind] ?? 0, kind === "mote"), FRAGMENT), ROOM[kind]));
+			mesh.frustumCulled = false;
+			mesh.count = 0;
+			return [kind, mesh];
+		}),
+	) as unknown as Record<Decor, THREE.InstancedMesh>;
+	/** What the water is: null leaves each stretch of bottom to be coral garden or kelp as it falls. */
+	let waters: "warm" | "cold" | null = null;
+	const laid = { x: 1e9, z: 1e9 };
+	const placing = new THREE.Matrix4();
+	const turned = new THREE.Quaternion();
+	const UP = new THREE.Vector3(0, 1, 0);
+	const [spot, size] = [new THREE.Vector3(), new THREE.Vector3()];
+	/** Lays the fine ground and stands the growth round a point of the world. */
+	const lay = (cx: number, cz: number) => {
+		laid.x = cx;
+		laid.z = cz;
+		const [x0, z0] = [Math.round(cx / FINE) * FINE - (SPAN / 2) * FINE, Math.round(cz / FINE) * FINE - (SPAN / 2) * FINE];
+		for (let i = 0; i <= SPAN; i++) {
+			for (let j = 0; j <= SPAN; j++) {
+				const [x, z] = [x0 + j * FINE, z0 + i * FINE];
+				const { paint, lift } = surfaceAt(x, z);
+				// The edge comes down to the coarse ground, so the join does not show.
+				const edge = Math.min(1, Math.min(i, j, SPAN - i, SPAN - j) / 8);
+				const n = (i * (SPAN + 1) + j) * 3;
+				patchAt[n] = x;
+				patchAt[n + 1] = floor(x, z) + 0.012 + lift * edge;
+				patchAt[n + 2] = z;
+				patchTint.set(paint, n);
+			}
+		}
+		(patch.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+		(patch.getAttribute("aTint") as THREE.BufferAttribute).needsUpdate = true;
+		patch.computeVertexNormals();
+		for (const mesh of Object.values(decor)) mesh.count = 0;
+		const put = (kind: Decor, x: number, y: number, z: number, w: number, h: number, turn: number) => {
+			const mesh = decor[kind];
+			if (mesh.count >= ROOM[kind]) return;
+			placing.compose(spot.set(x, y, z), turned.setFromAxisAngle(UP, turn), size.set(w, h, w));
+			mesh.setMatrixAt(mesh.count++, placing);
+		};
+		const [CELL, NEAR] = [1, 13];
+		for (let gx = Math.floor((cx - NEAR) / CELL); gx <= Math.floor((cx + NEAR) / CELL); gx++) {
+			for (let gz = Math.floor((cz - NEAR) / CELL); gz <= Math.floor((cz + NEAR) / CELL); gz++) {
+				for (let k = 0; k < 4; k++) {
+					const [x, z] = [(gx + lattice(gx, gz, k + 20)) * CELL, (gz + lattice(gx, gz, k + 30)) * CELL];
+					const far = Math.hypot(x - cx, z - cz);
+					if (far > NEAR) continue;
+					// Things come up out of the bottom as they are neared, so none pops into being.
+					const grown = ramp(NEAR, NEAR - 3, far);
+					const [pick, big, turn] = [lattice(gx, gz, k + 40), lattice(gx, gz, k + 50), lattice(gx, gz, k + 60) * 6.283];
+					const g = groundAt(x, z);
+					const y = floor(x, z) + 0.01;
+					const garden = waters === "warm" ? 1 : waters === "cold" ? 0 : ramp(0.45, 0.6, noise(x * 0.035, z * 0.035, 17));
+					const life = 0.35 + 0.65 * fishAt(x, z);
+					if (g.rock > 0.5) {
+						if (pick < 0.3) put("rock", x, y, z, (0.12 + 0.5 * big * big) * grown, (0.12 + 0.6 * big * big) * grown, turn);
+						else if (pick < 0.36) put("ledge", x, y, z, (0.5 + 0.9 * big) * grown, (0.5 + 0.7 * big) * grown, turn);
+						else if (pick < 0.46) put("urchin", x, y, z, 0.09 * grown, 0.09 * grown, turn);
+						else if (pick < 0.6 * life) put(garden > 0.5 ? "fan" : "redweed", x, y, z, (0.2 + 0.25 * big) * grown, (0.2 + 0.3 * big) * grown, turn);
+					} else if (g.mat > 0.4) {
+						if (pick < 0.75) put("weed", x, y, z, (0.14 + 0.16 * big) * grown, (0.12 + 0.3 * big) * grown, turn);
+						else if (pick < 0.85) put("redweed", x, y, z, 0.2 * grown, (0.15 + 0.15 * big) * grown, turn);
+						else if (garden < 0.5 && pick < 0.85 + 0.15 * life) put("kelp", x, y, z, 0.6 + 0.4 * big, (0.8 + 2.4 * big) * grown, turn);
+					} else if (pick < 0.07) put("rock", x, y, z, (0.06 + 0.2 * big * big) * grown, (0.06 + 0.2 * big * big) * grown, turn);
+					else if (pick < 0.07 + 0.2 * g.grit + 0.03) put("shell", x, y, z, (0.03 + 0.035 * big) * grown, (0.03 + 0.035 * big) * grown, turn);
+					else if (pick < 0.13) put("star", x, y, z, 0.07 * grown, 0.07 * grown, turn);
+					else if (pick < 0.13 + 0.16 * garden * life) put((["stag", "brain", "fan"] as const)[Math.floor(big * 2.99)] as Decor, x, y, z, (0.12 + 0.3 * big) * grown, (0.12 + 0.3 * big) * grown, turn);
+					else if (pick < 0.13 + 0.1 * (1 - garden) * life) put("kelp", x, y, z, 0.6 + 0.4 * big, (0.7 + 2.6 * big) * grown, turn);
+					else if (pick < 0.36) put("weed", x, y, z, 0.1 * grown, (0.06 + 0.1 * big) * grown, turn);
+				}
+				// Motes hang in the water over every cell, at their own heights.
+				for (let k = 0; k < 2; k++) {
+					const [x, z] = [(gx + lattice(gx, gz, k + 70)) * CELL, (gz + lattice(gx, gz, k + 80)) * CELL];
+					if (Math.hypot(x - cx, z - cz) > 7.5) continue;
+					const bottom = floor(x, z);
+					const s = 0.008 + 0.012 * lattice(gx, gz, k + 95);
+					put("mote", x, bottom + 0.15 + (-0.25 - bottom) * lattice(gx, gz, k + 90) ** 1.6, z, s, s, 0);
+				}
+			}
+		}
+		for (const mesh of Object.values(decor)) mesh.instanceMatrix.needsUpdate = true;
+	};
+	// Something always drawn, to learn where the eye is: the fine ground and the growth are only there for an eye
+	// near or under the surface, and are laid again when it has moved on a few strokes.
+	const watcher = scene.adopt(new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, -400, 0, 0, -400, 0, 0, -400, 0], 3)), new THREE.MeshBasicMaterial({ visible: true, colorWrite: false, depthWrite: false })));
+	watcher.frustumCulled = false;
+	let close = false;
+	watcher.onBeforeRender = (_renderer, _scene, camera) => {
+		if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
+		const eye = camera.position;
+		close = eye.y < 3.5;
+		if (close && Math.hypot(eye.x + slid.x - laid.x, eye.z + slid.z - laid.z) > 2.2) lay(eye.x + slid.x, eye.z + slid.z);
+	};
 
 	// Shoals: each a ring of fish that swims round its own middle.
 	const fish = (tintOf: Rgb) =>
 		mergeGeometries(
-			Array.from({ length: 14 }, (_, k) => {
-				const a = (k / 14) * Math.PI * 2;
-				const r = 2.2 + hashed(k) * 1.6;
-				const body = [painted(box(0.7, 0.26, 0.12, 0, 0, 0), tintOf), painted(cone(0.2, 0.3, -0.45, 0, 0, 4).rotateZ(-Math.PI / 2).translate(-0.9, 0, 0), tintOf)];
-				return body.map((g) => g.rotateY(-a - Math.PI / 2).translate(r * Math.cos(a), (hashed(k + 0.3) - 0.5) * 1.6, r * Math.sin(a)));
+			Array.from({ length: 46 }, (_, k) => {
+				const a = (k / 46) * Math.PI * 2 + hashed(k + 0.6) * 0.5;
+				const r = 1.6 + hashed(k) * 2.2;
+				const big = 0.75 + 0.6 * hashed(k + 0.9);
+				// A fish: a deep little body, darker along the back, a forked tail and a fin.
+				const body = [
+					painted(blob(0.11, 0, 0, 0, [1.5, 0.75, 0.42], 6, 4), tintOf),
+					painted(blob(0.085, 0.01, 0.035, 0, [1.4, 0.5, 0.36], 5, 3), [tintOf[0] * 0.6, tintOf[1] * 0.6, tintOf[2] * 0.7]),
+					painted(cone(0.07, 0.11, 0, 0, 0, 3).scale(1, 1, 0.25).rotateZ(-Math.PI / 2).translate(-0.2, 0, 0), tintOf),
+					painted(cone(0.035, 0.07, 0.02, 0.09, 0, 3).scale(1, 1, 0.25), tintOf),
+				];
+				return body.map((g) => g.scale(big, big, big).rotateY(-a - Math.PI / 2).translate(r * Math.cos(a), (hashed(k + 0.3) - 0.5) * 1.8, r * Math.sin(a)));
 			}).flat(),
 		);
 	const kinds = FISHES.map(fish);
@@ -323,6 +554,8 @@ export const createSeabed = (scene: TessellateScene) => {
 			slid.x = dx;
 			slid.z = dz;
 			bed.position.set(-dx, 0, -dz);
+			fine.position.set(-dx, 0, -dz);
+			for (const mesh of Object.values(decor)) mesh.position.set(-dx, 0, -dz);
 			for (const shoal of shoals) shoal.mesh.position.set(shoal.x - dx, shoal.mesh.position.y, shoal.z - dz);
 			for (const there of built.values()) there.mesh.position.set(there.x - dx, 0, there.z - dz);
 		},
@@ -349,6 +582,8 @@ export const createSeabed = (scene: TessellateScene) => {
 		},
 		tick(dt: number) {
 			for (const { mesh, spin } of shoals) mesh.rotation.y += spin * dt;
+			fine.visible = close;
+			for (const mesh of Object.values(decor)) mesh.visible = close && mesh.count > 0;
 		},
 		/** Thins a shoal: fishing is failing. `left` is the share of fish that stay, 0 to 1. */
 		thin(left: number) {
@@ -357,6 +592,11 @@ export const createSeabed = (scene: TessellateScene) => {
 			});
 		},
 		bed,
+		/** Says what the water is, so the right things grow in it: coral in warm water, kelp in cold. Without it each stretch of bottom is one or the other as it falls. */
+		waters(kind: "warm" | "cold" | null) {
+			waters = kind;
+			laid.x = 1e9;
+		},
 		/** Every shoal: where its middle is in the world, and how deep it swims. */
 		shoals: () => shoals.map((shoal) => ({ x: shoal.x, y: shoal.mesh.position.y, z: shoal.z })),
 	};

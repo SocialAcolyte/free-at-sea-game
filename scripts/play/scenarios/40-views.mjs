@@ -2,7 +2,7 @@
  * The two ways of looking (above the town, or through somebody's eyes on its decks) in the two ways of playing,
  * and the change from one to the other in a town that is already running.
  */
-import { atLeast, equal, falsy, less, matches, more, truthy } from "../lib/expect.mjs";
+import { atLeast, equal, falsy, less, matches, more } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
 /** Whether the canvas is drawing something: a WebGL frame with more than one colour in it. */
@@ -100,7 +100,7 @@ export default [
 			await game.waitFor(`g.above && d.camera.y > 2`, { what: "the view to lift above the survivor" });
 			equal(await game.g(`[d.play, g.survival]`), ["survival", true], "still Survival from above");
 			equal(await game.dom(`document.querySelector("[data-play-switch]").textContent.trim()`), "On foot", "what the switch offers from above");
-			truthy(await game.visible("[data-self]"), "the body's readouts stay from above");
+			await game.waitVisible("[data-self]", { what: "the body's readouts to show from above" });
 			await game.click("[data-play-switch]", { dom: true });
 			await game.waitFor(`!g.above && d.camera.y < 2`, { what: "the view to come back behind their eyes" });
 			const eyes = await game.g(`d.camera.yaw`);

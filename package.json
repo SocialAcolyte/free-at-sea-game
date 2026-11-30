@@ -16,7 +16,7 @@
     "test:watch": "vitest",
     "test:play": "node scripts/play/run.mjs",
     "perf": "node scripts/perf/probe.mjs",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run test:play"
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run test:play -- --build"
   },
   "dependencies": {
     "@fontsource/anton": "^5.3.0",
