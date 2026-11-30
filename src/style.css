@@ -2300,7 +2300,8 @@ body:not([data-screen="play"]) [data-pause-game] {
 	display: block;
 	padding: 0;
 	overflow: hidden;
-	background: oklch(0.12 0.035 250 / 0.88);
+	/* Dark enough that the scene under it is a shape, not a second picture competing with the words. */
+	background: oklch(0.12 0.035 250 / 0.96);
 }
 
 .tree {
@@ -2357,16 +2358,16 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 .tree .name {
 	font-family: var(--hero);
-	font-size: 15px;
+	font-size: 16px;
 	letter-spacing: 0.04em;
 }
 
 .tree .sub {
 	font-family: var(--sans);
-	font-size: 9px;
+	font-size: 10.5px;
 	font-weight: 600;
-	letter-spacing: 0.1em;
-	opacity: 0.82;
+	letter-spacing: 0.08em;
+	opacity: 0.95;
 }
 
 .tree .branch {

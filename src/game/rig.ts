@@ -1125,7 +1125,7 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		 * view is turning in radians a second, positive to the left (the hand trails it), `wet` darkens the sleeve, and
 		 * `under` lets the arm drift as it does under water, washes its colour out and puts a torch out.
 		 */
-		update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: number | null }) {
+		update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: number | null; alight?: boolean }) {
 			clock = time;
 			const step = Math.min(Math.max(dt, 0), 0.1);
 			let move: Grasp = STILL;
@@ -1140,6 +1140,8 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			helmOn += ((atHelm ? 1 : 0) - helmOn) * Math.min(1, step * 6);
 			helmAngle += ((atHelm ? (sway.helm as number) : 0) * 1.6 - helmAngle) * Math.min(1, step * 4);
 			wheel.visible = helmOn > 0.02;
+			// Both hands are wanted on the wheel: what was held is put by.
+			for (const [id, tool] of tools) tool.visible = id === holding && helmOn < 0.5;
 			wheel.position.set(WHEEL.x, WHEEL.y - 0.03 * (1 - helmOn), WHEEL.z);
 			wheel.rotation.set(WHEEL.tilt, 0, -helmAngle, "XYZ");
 			if (helmOn > 0.02 && !action) {
@@ -1191,9 +1193,11 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 				plumb.copy(arm.quaternion).multiply(wrist.quaternion).invert();
 				tool.quaternion.copy(plumb).multiply(swing.setFromEuler(turn.set(0.12 * bob * Math.cos(stride) + 0.06 * Math.sin(time * 1.3), 0.5, 0.1 * bob * Math.sin(stride) - 0.3 * lag, "YXZ")));
 			}
+			// A torch burns, and lights the view, only when it has been lit; a lamp is a light either way.
+			const alight = sway.alight ?? true;
 			if (holding === "torch" || holding === "lamp") {
-				fire.visible = holding === "torch" && drift < 0.5;
-				const bright = holding === "torch" ? flicker(fire, time, HOLDS.torch.size / ARM) * (1 - drift) : 1;
+				fire.visible = holding === "torch" && drift < 0.5 && alight && helmOn < 0.5;
+				const bright = holding === "torch" ? (alight ? flicker(fire, time, HOLDS.torch.size / ARM) * (1 - drift) : 0) : 1;
 				grip.updateWorldMatrix(true, false);
 				const size = HOLDS[holding].size / ARM;
 				own?.glow(lit.set(...(HELD[holding].light as [number, number, number])).multiplyScalar(size).applyMatrix4(grip.matrixWorld), bright * 2.2);

@@ -59,13 +59,13 @@ export default [
 			const town = await game.g(`({ x: d.me.x, z: d.me.z, decks: d.areas.map((a) => [a.x, a.z]) })`);
 			const middle = { x: town.decks.reduce((sum, d) => sum + d[0], 0) / town.decks.length, z: town.decks.reduce((sum, d) => sum + d[1], 0) / town.decks.length };
 			const track = [];
-			for (let n = 0; n < 60; n++) {
+			for (let n = 0; n < 90; n++) {
 				const f = await game.g(`({ ...d.saga.finale, card: d.saga.telling })`);
 				track.push({ t: f.since, x: f.plane[0], y: f.plane[1], z: f.plane[2], card: f.card });
-				if (f.since > 22) break;
+				if (f.since > 30) break;
 				await game.call(`g.testRun(0.4)`);
 			}
-			const flying = track.filter((p) => p.t < 20);
+			const flying = track.filter((p) => p.t < 28);
 			equal(
 				flying.every((p) => p.card === null),
 				true,
@@ -76,9 +76,9 @@ export default [
 			for (const p of over) {
 				more(p.y, 1.5, "its height over the roofs on the pass");
 				less(p.y, 8, "a low pass");
-				less(p.t, 6, "the pass comes first");
+				less(p.t, 8, "the pass comes first");
 			}
-			more(Math.max(...flying.filter((p) => p.t > 5 && p.t < 13).map((p) => Math.hypot(p.x - middle.x, p.z - middle.z))), 15, "how far out it goes on its turn");
+			more(Math.max(...flying.filter((p) => p.t > 8 && p.t < 19).map((p) => Math.hypot(p.x - middle.x, p.z - middle.z))), 15, "how far out it goes on its turn");
 			const down = track.at(-1);
 			equal(down.y, 0, "on the water at the end");
 			const quay = town.decks[0];

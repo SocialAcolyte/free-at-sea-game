@@ -8,6 +8,7 @@
  */
 import * as THREE from "three";
 import type { TessellateScene } from "@/lab/tessellate/scene";
+import { createBoatArm } from "./gear";
 import { box, FRAGMENT, painted, type Rgb, STILL, vertex, vertexMany } from "./shapes";
 
 export type Gait = "idle" | "walk" | "run" | "swim" | "tread" | "dive" | "vault" | "climb" | "fall" | "sleep" | "sit" | "hurt";
@@ -32,7 +33,7 @@ export interface Hand {
 	/** Whether an action is still running. */
 	readonly busy?: boolean;
 	/** `helm`, when given, is the tug's wheel (-1 to 1): the wheel shows and the fist is on it. */
-	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: number | null }): void;
+	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: number | null; alight?: boolean }): void;
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 }
 interface RigFile {
@@ -325,6 +326,13 @@ export const createBodies = (scene: TessellateScene) => {
 			const mesh = scene.adopt(new THREE.Mesh(geometry, ride === "afloat" ? afloat : ride === "deck" ? onDeck : material));
 			all.add(mesh);
 			return mesh;
+		},
+		/** The tug's knuckle-boom crane, in pieces that can be posed (see `createBoatArm`), riding the swell with the tug. */
+		arm() {
+			const made = createBoatArm(afloat);
+			scene.adopt(made.group);
+			all.add(made.group);
+			return made;
 		},
 		/** Many of one piece that ride the swell, each under its own middle: couplings between decks. */
 		pieces(id: GearPiece, count: number) {

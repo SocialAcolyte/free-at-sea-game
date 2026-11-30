@@ -400,7 +400,7 @@ export const NIGHT_LINES: readonly string[] = [
 	"The light is going. The water is that way",
 	"You can hear them on the path down",
 	"The {lurkers} are out. Get your feet wet",
-	"A {lurker} is standing where you left your pile",
+	"A {lurker} is standing on the path you came down by",
 	"They are between you and the trees. Not yet between you and the sea",
 	"Do not look for it. Swim",
 	"It stops where the sand goes dark. Get past that",

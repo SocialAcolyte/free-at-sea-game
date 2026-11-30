@@ -310,6 +310,33 @@ export default [
 		},
 	},
 	{
+		name: "crane",
+		about: "At the wreck, X takes the tug's crane in hand; swung and reached out over a crate with the wheel and throttle, Space hooks it, and it comes up into the locker",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.2), g.testTech("boatArm"), g.testGo("wreck")]`);
+			await game.call(`g.act("arm")`);
+			truthy(await game.g(`d.motion.crane !== null`), "the crane is in hand");
+			// Swing it round until the hook is over a crate, reaching out as it goes.
+			let near = Infinity;
+			for (let n = 0; n < 160 && near > 0.45; n++) {
+				await game.call(`[g.testDrive(1, ${n % 40 < 20 ? 0.4 : -0.4}), g.testRun(0.1)]`);
+				near = await game.g(`Math.min(...g.testPlaces().crates.filter((c) => !c.up).map((c) => Math.hypot(c.x - d.motion.hook[0], c.z - d.motion.hook[2])))`);
+			}
+			await game.call(`g.testDrive(0, 0)`);
+			less(near, 0.55, "the hook brought over a crate");
+			await game.call(`g.act("hook")`);
+			truthy(await game.g(`d.motion.lift !== null && d.motion.lift.crate >= 0`), "the hook goes down to the crate");
+			await game.call(`g.testRun(3)`);
+			const after = await game.g(`({ lift: d.motion.lift, scrap: d.body.store.scrap ?? 0, up: g.testPlaces().crates.filter((c) => c.up).length })`);
+			equal(after.lift, null, "the lift is over");
+			equal(after.up, 1, "one crate up");
+			more(after.scrap, 0, "scrap from the crate in the locker");
+			await game.call(`g.act("arm")`);
+			equal(await game.g(`d.motion.crane`), null, "the crane stowed");
+		},
+	},
+	{
 		name: "dolphins",
 		about: "The pod comes to a swimmer; G feeds one a fish and they stay longer; with the pod there a shark does not get its bite; H takes a fin",
 		async run(ctx) {

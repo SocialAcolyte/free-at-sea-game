@@ -68,6 +68,7 @@ import { bearing, CRUISE, fend, type Hull, steer, type Towed, trail, TUG_ROOM } 
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createModels, DOCK_DECK, extentOf, turnOf, UPPER_HEIGHT } from "./models";
 import type { createSeabed, SeabedId } from "./seabed";
+import { STOWED } from "./gear";
 import { floorAt, SEABED } from "./seabed";
 import { clearWorld, goodFor, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
@@ -651,6 +652,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** The tug's trawl is out; the crane is lifting, and what and since when. */
 		trawl: false,
 		lift: null as null | { id: number; crate: number; since: number },
+		/** Working the tug's crane by hand: how far it is swung (radians, toward port), how far out it reaches (0 folded to 1 at full stretch). */
+		crane: null as null | { slew: number; reach: number },
 		/** Asleep in the bunk since. */
 		asleep: -1,
 		/** The wheel and throttle, or the legs: right and ahead, each −1 to 1. A test can hold them. */
@@ -2507,12 +2510,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** The end of Survival: a seaplane comes round and lands by the quay, and later a press launch ties up beside it. */
 	let finale: null | { since: number; plane: THREE.Mesh; boat: THREE.Mesh | null; boatSince: number; heard: number; way: ReturnType<typeof arrival> | null; heading: number; bank: number } = null;
 	let endForced = false;
+	/** The seaplane drawn this many times its model, which is a small floatplane. */
+	const PLANE_SCALE = 1.7;
 	/** Whether the Colonist's ending is being told or is over: the town is held as it stands, so the closing screen says what the player saw. */
 	const ending = () => survival && (finale !== null || body.ending > 0 || body.done);
 	/** Seconds the seaplane takes from first being heard to lying beside the quay; and when in that it is over the town, lines up, and touches the water. */
-	const ARRIVAL = { lasts: 20, over: 3.6, lined: 14.2, down: 16.4 } as const;
+	const ARRIVAL = { lasts: 28, over: 6.5, lined: 20, down: 23 } as const;
 	const beginFinale = (landed = false) => {
 		const plane = scene.adopt(new THREE.Mesh(prop("seaplane"), scene.shader(vertex(1, 0.6), FRAGMENT)));
+		// A Twin Otter on floats, the island-hopper: about twenty metres across the wings.
+		plane.scale.setScalar(PLANE_SCALE);
 		finale = { since: landed ? time - 60 : time, plane, boat: null, boatSince: 0, heard: landed ? 2 : 0, way: null, heading: 0, bank: 0 };
 		if (landed) return;
 		ui.news("An engine, low, coming in over the town", "good");
@@ -2537,13 +2544,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const at = (along: number, across: number, y: number, t: number) => ({ x: b.x + dx * along + sx * across, y, z: b.z + dz * along + sz * across, t });
 		const far = b.radius;
 		return [
-			at(0, -(far + 46), top + 5, 0),
-			at(0, -(far + 14), top + 1.2, 2.3),
+			at(0, -(far + 36), top + 4, 0),
+			at(0, -(far + 12), top + 1.2, 4),
 			at(0, 0, top, ARRIVAL.over),
-			at(1, far + 12, top + 0.8, 5),
-			at(far * 0.4 + 8, far + 24, top + 2.6, 7.2),
-			at(far + 22, far + 20, top + 2.8, 9.6),
-			at(far + 30, far * 0.3 + 4, top + 1.4, 12),
+			at(1, far + 12, top + 0.8, 8.6),
+			at(far * 0.4 + 8, far + 24, top + 2.6, 11.8),
+			at(far + 22, far + 20, top + 2.8, 15),
+			at(far + 30, far * 0.3 + 4, top + 1.4, 17.8),
 			{ ...at(0, 0, 1.1, ARRIVAL.lined), x: rest.x + dx * 21 + sx * 0.4, z: rest.z + dz * 21 + sz * 0.4 },
 			{ ...at(0, 0, 0, ARRIVAL.down), x: rest.x + dx * 10, z: rest.z + dz * 10 },
 			{ ...at(0, 0, 0, ARRIVAL.lasts - 1.2), x: rest.x + dx * 1.2 - sx * 0.1, z: rest.z + dz * 1.2 - sz * 0.1 },
@@ -3892,10 +3899,21 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	/** What the crane could lift from where the tug lies: a crate of the wreck's, or the nearest thing on the bottom or afloat. */
 	const CRANE = 4.6;
+	/** How far from the hook, across the water, a thing can be and still be hooked. */
+	const UNDER_HOOK = 0.55;
 	const craneTarget = () => {
 		const tug = tugs[me.aboard];
 		if (!tug || !living.owned("boatArm")) return null;
-		const [wx, wz] = [tug.x + adrift.x, tug.z + adrift.z];
+		// Worked by hand, the crane takes what is under its hook; otherwise whatever is nearest within its reach.
+		const hook = me.crane ? hookOver() : null;
+		if (me.crane && !hook) return null;
+		const [wx, wz] = hook ? [hook.x + adrift.x, hook.z + adrift.z] : [tug.x + adrift.x, tug.z + adrift.z];
+		if (hook) {
+			const crate = crates.find((c) => !lifted_.has(c.n) && Math.hypot(c.wx - wx, c.wz - wz) < UNDER_HOOK);
+			if (crate) return { id: -1, crate: crate.n, label: "a crate off the wreck" };
+			const find = finds.around(wx, wz, UNDER_HOOK, ["bed", "float"])[0];
+			return find ? { id: find.id, crate: -1, label: itemName(find.item, find.gives).toLowerCase() } : null;
+		}
 		const crate = crates.filter((c) => !lifted_.has(c.n) && Math.hypot(c.wx - wx, c.wz - wz) < CRANE).sort((p, q) => Math.hypot(p.wx - wx, p.wz - wz) - Math.hypot(q.wx - wx, q.wz - wz))[0];
 		if (crate) return { id: -1, crate: crate.n, label: "a crate off the wreck" };
 		const find = finds.around(wx, wz, CRANE, ["bed", "float"])[0];
@@ -3904,9 +3922,49 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** The tug's fittings, each a model that rides with the hull. Made when first owned. */
 	const fitted = new Map<string, THREE.Object3D>();
 	const FITTINGS: Record<string, readonly [number, number, number]> = { boatArm: [-0.2, 0.27, 0.1], boatNet: [-0.52, 0.24, 0], boatLamp: [0.5, 0.3, 0] };
+	/** The crane, posed as it is worked: stowed, swung and reached out by hand, the wire paid down to what it lifts. */
+	let crane: ReturnType<typeof bodies.arm> | null = null;
+	const cranePose = { slew: STOWED.slew, lift: STOWED.lift, knuckle: STOWED.knuckle, drop: 0 };
+	const hookWorld = new THREE.Vector3();
+	/** Where the hook hangs over the water now, in the town's frame; null with no crane fitted. */
+	const hookOver = () => {
+		if (!crane?.group.visible) return null;
+		crane.group.updateMatrixWorld(true);
+		return crane.group.localToWorld(crane.hookAt(hookWorld));
+	};
 	const fitOut = () => {
 		const own = tugs[0];
+		if (living.owned("boatArm") && colonist) {
+			crane ??= bodies.arm();
+			crane.group.visible = own?.placed ?? false;
+			if (own) {
+				const [ox, oy, oz] = FITTINGS.boatArm as readonly [number, number, number];
+				const [c, s] = [Math.cos(own.heading), Math.sin(own.heading)];
+				crane.group.position.set(own.x + c * ox - s * oz, oy - 0.06, own.z + s * ox + c * oz);
+				crane.group.rotation.y = -own.heading;
+				crane.group.scale.setScalar(1.9);
+				// Out and working when it is taken in hand; folded away when not.
+				const want = me.crane ? { slew: me.crane.slew, lift: 0.95 - 0.75 * me.crane.reach, knuckle: -1.75 + 1.55 * me.crane.reach } : STOWED;
+				const k = Math.min(1, 0.08);
+				cranePose.slew += (want.slew - cranePose.slew) * k;
+				cranePose.lift += (want.lift - cranePose.lift) * k;
+				cranePose.knuckle += (want.knuckle - cranePose.knuckle) * k;
+				// The wire goes down to what is on the hook, and comes up with it.
+				let drop = 0;
+				if (me.lift && me.crane) {
+					const hook = hookOver();
+					const up = Math.min(1, (time - me.lift.since) / 2.2);
+					const crate = crates[me.lift.crate];
+					const find = me.lift.crate < 0 ? finds.get(me.lift.id) : null;
+					const from = crate ? floorAt(crate.wx, crate.wz) : (find?.y ?? 0);
+					if (hook) drop = Math.max(0, hook.y + cranePose.drop - from * (1 - up)) * (up < 0.15 ? up / 0.15 : 1);
+				}
+				cranePose.drop += (drop - cranePose.drop) * 0.3;
+				crane.pose(cranePose.slew, cranePose.lift, cranePose.knuckle, cranePose.drop);
+			}
+		} else if (crane) crane.group.visible = false;
 		for (const [id, [ox, oy, oz]] of Object.entries(FITTINGS)) {
+			if (id === "boatArm") continue;
 			if (!living.owned(id) || !colonist) {
 				const gone = fitted.get(id);
 				if (gone) gone.visible = false;
@@ -3922,7 +3980,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const [c, s] = [Math.cos(own.heading), Math.sin(own.heading)];
 			mesh.position.set(own.x + c * ox - s * oz, oy, own.z + s * ox + c * oz);
 			// The crane swings out over what it is lifting.
-			mesh.rotation.y = -own.heading + (id === "boatArm" ? (me.lift ? Math.PI * 0.5 + 0.3 * Math.sin(time * 2) : Math.PI) : 0);
+			mesh.rotation.y = -own.heading;
 		}
 	};
 	/** A plate across every seam between two moored decks, at walking height. */
@@ -4034,7 +4092,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		// The tug's gear.
 		const tug = tugs[me.aboard];
-		if (!tug) Object.assign(me, { trawl: false, lift: null });
+		if (!tug) Object.assign(me, { trawl: false, lift: null, crane: null });
 		if (tug && me.trawl && Math.abs(tug.speed) > 0.35 && time - me.netted > 1.5) {
 			const shoal = finds.around(tug.x + adrift.x, tug.z + adrift.z, SHOAL_REACH + 0.8, ["shoal"])[0];
 			if (shoal) {
@@ -4103,12 +4161,27 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return ui.news(me.trawl ? "Trawl shot: drag it through a shoal" : "Trawl hauled", "good");
 		}
 		if (what === "arm") {
-			const target = craneTarget();
 			const tug = tugs[me.aboard];
-			if (!target || !tug || me.lift) return audio.deny();
+			if (!tug || !living.owned("boatArm") || me.lift) return audio.deny();
+			// X takes the crane in hand, or puts it away.
+			if (me.crane) {
+				me.crane = null;
+				return ui.news("Crane stowed");
+			}
 			if (Math.abs(tug.speed) > 0.8) {
 				audio.deny();
 				return ui.news("Stop the tug to work the crane", "bad");
+			}
+			me.crane = { slew: Math.PI / 2, reach: 0.6 };
+			audio.tow();
+			return ui.news("At the crane: A D swing it, W S reach out or in, Space drops the hook", "good");
+		}
+		if (what === "hook" && me.crane && me.aboard >= 0) {
+			if (me.lift) return audio.deny();
+			const target = craneTarget();
+			if (!target) {
+				audio.deny();
+				return ui.news("Nothing under the hook: swing it over something", "bad");
 			}
 			me.lift = { id: target.id, crate: target.crate, since: time };
 			audio.tow();
@@ -4610,7 +4683,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const [wasX, wasZ] = [tug.x, tug.z];
 			// In a storm the engine has less to give and the wheel kicks in the hand.
 			const kick = (1 - inWeather(1 - STORM.kick, weather)) * (0.7 * Math.sin(time * 1.9 + 0.4) + 0.3 * Math.sin(time * 4.3)) * Math.min(1, Math.abs(tug.speed) / 1.2);
-			steer(tug, iy * (me.trawl ? 0.84 : 1), ix + kick, me.towing >= 0, dt, (living.owned("engine") ? 1.2 : 1) * inWeather(STORM.helm, weather));
+			// At the crane the keys work the crane, and the tug lies where it is.
+			if (me.crane) {
+				me.crane.slew -= ix * dt * 1.3;
+				me.crane.reach = Math.min(1, Math.max(0, me.crane.reach + iy * dt * 0.7));
+				if (Math.abs(tug.speed) > 1) me.crane = null;
+			}
+			steer(tug, me.crane ? 0 : iy * (me.trawl ? 0.84 : 1), (me.crane ? 0 : ix) + kick, me.towing >= 0, dt, (living.owned("engine") ? 1.2 : 1) * inWeather(STORM.helm, weather));
 			// Land stops a hull: it can be put bow-on to a beach, and no further.
 			if ([0.6, 0, -0.6].some((d) => (ground(tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d) ?? -9) > -0.3) && ![0.6, 0, -0.6].some((d) => (ground(wasX + Math.cos(before) * d, wasZ + Math.sin(before) * d) ?? -9) > -0.3)) Object.assign(tug, { x: wasX, z: wasZ, heading: before, speed: 0, kx: 0, kz: 0 });
 			const decks = raft.decks();
@@ -4811,7 +4890,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		ui.prompt([
 			...(beach ? [{ key: "E", label: "Step ashore", act: "use" as const }] : []),
 			...(living.owned("boatNet") ? [{ key: "N", label: me.trawl ? "Haul the trawl" : "Shoot the trawl", act: "trawl" as const }] : []),
-			...(me.lift ? [{ label: "Crane lifting" }] : crane ? [{ key: "X", label: `Crane: lift ${crane.label}`, act: "arm" as const }] : []),
+			...(me.lift
+				? [{ label: "Crane lifting" }]
+				: me.crane
+					? [{ key: "Space", label: crane ? `Hook ${crane.label}` : "Swing the hook over something", act: "hook" as const }, { key: "A D", label: "Swing" }, { key: "W S", label: "Reach" }, { key: "X", label: "Stow the crane", act: "arm" as const }]
+					: living.owned("boatArm")
+						? [{ key: "X", label: crane ? `Work the crane: ${crane.label} in reach` : "Work the crane", act: "arm" as const }]
+						: []),
 			...(atLocker() && carried() > 0 ? [{ key: "T", label: "Stow in the locker", act: "stow" as const }] : []),
 			...(Math.abs(tug.speed) < 1.2 ? [{ key: "J", label: "Jump in", act: "jump" as const }] : []),
 			...(hauled
@@ -4820,7 +4905,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					? [ready(lying) ? { key: "Space", label: "Take in tow", act: "hook" as const } : { label: `Yard needs ${Math.ceil(leftToBuild(lying))} s more` }]
 					: []),
 			...(ashore ? [{ key: "E", label: hauled ? "Step off, leave the tow" : "Step off", act: "use" as const }] : []),
-			...(!hauled && lying < 0 && !ashore ? [{ key: "W S", label: "Engine" }, { key: "A D", label: "Rudder" }, { key: "Shift", label: "Full ahead" }] : []),
+			...(!hauled && lying < 0 && !ashore && !me.crane && !me.lift ? [{ key: "W S", label: "Engine" }, { key: "A D", label: "Rudder" }, { key: "Shift", label: "Full ahead" }] : []),
 		]);
 		const compass = bearing(Math.cos(tug.heading), Math.sin(tug.heading));
 		const order = hauled ? orders.get(me.towing) : undefined;
@@ -5255,7 +5340,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// A swimmer under way pulls with the arm, stroke after stroke, quicker the faster they go.
 				const stroking = me.wet && !tug && !me.move && time - me.moving < 0.2 && going > 0.08;
 				if (stroking && !hand.busy && time >= fight.locked && !fight.cue) hand.play("stroke", Math.max(0.6, 1.05 - 0.35 * Math.min(1, going / 0.9)));
-				hand.update(time, dt, { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)), helm: tug && !me.move ? me.ix : null });
+				hand.update(time, dt, { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)), helm: tug && !me.move ? me.ix : null, alight: living.burning()?.id === "torch" });
 				yawWas = yawNow;
 				bodies.aim(eye, yawNow, follow.pitch(), !above && !fade && me.asleep < 0 && !lost);
 				bodies.tick(time, dt, me.wet && me.depth > 0.05 && !tug ? eye : null);
@@ -5451,6 +5536,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			body: { lives: body.lives, breath: body.breath, hunger: body.hunger, bag: Object.fromEntries(body.bag), store: Object.fromEntries(body.store), carried: carried(), friends: body.friends, xp: body.xp, level: myLevel(), kit: kit(), nights: body.nights, harvested: body.harvested, escaped: body.escaped, firsts: [...body.firsts], name: body.name, opened: body.opened, ending: body.ending, done: body.done, fading: fade !== null, lost },
 			harvest: finds.debug(),
 			shark: creatures.hunt(),
+			/** What moves on the builds: the crane's hook, tractors, pump wheels; each about its deck's middle. */
+			movers: models.movers(),
 			pod: creatures.pod(),
 			/** The land: the light, what is out on it, and how near. */
 			shore: { light: lit, near: shoreNear, out: lurkers.debug(), land: scenery.hasLand(), lights: lightsNow(), shining: litNow, meadows: scenery.meadowCount() },
@@ -5489,7 +5576,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			/** What is learned, held and worn; the skills; what burns; the cold; armour; and whether the artist's figure, hand and gear are in. */
 			living: { kit: living.kit(), owned: living.tech().nodes.filter((n) => n.state === "owned").map((n) => n.id), ready: living.ready().map((n) => n.id), skills: living.skills(), lit: living.lit(), burning: living.burning(), keeps: living.keeps(), armour: living.armour(), warmth, rig: RIGGED },
 			/** How the body is moving: through the water, over the ground, where the stroke is, what is under the hand, and whether asleep. */
-			motion: { vx: me.vx, vy: me.vy, vz: me.vz, wx: me.wx, wz: me.wz, stroke: me.stroke, strode: me.strode, facing: me.facing, work: me.work && { ...me.work, done: (time - me.work.since) / me.work.lasts }, asleep: me.asleep >= 0, trawl: me.trawl, lift: me.lift },
+			motion: { vx: me.vx, vy: me.vy, vz: me.vz, wx: me.wx, wz: me.wz, stroke: me.stroke, strode: me.strode, facing: me.facing, work: me.work && { ...me.work, done: (time - me.work.since) / me.work.lasts }, asleep: me.asleep >= 0, trawl: me.trawl, lift: me.lift, crane: me.crane, hook: hookOver()?.toArray() ?? null },
 			/** A shark fight: the moment that is open, blows landed, and the arm's lockout. */
 			fight: { cue: fight.cue && { opens: fight.cue.opens - time, closes: fight.cue.closes - time }, hits: fight.hits, locked: Math.max(0, fight.locked - time) },
 			fires: fires.map((f) => ({ x: f.wx - adrift.x, z: f.wz - adrift.z, left: f.until - clock() })),
@@ -6236,7 +6323,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			waves = Math.min(3, Math.max(0, value));
 		},
 		setWeather(kind: Weather | null) {
-			forced = kind;
+			// Any case will do: "storm" is the Storm.
+			forced = kind === null ? null : ((kind.charAt(0).toUpperCase() + kind.slice(1).toLowerCase()) as Weather);
 			weatherUntil = 0;
 		},
 		setTax(which: "tax" | "fishTax" | "mineTax", value: number) {

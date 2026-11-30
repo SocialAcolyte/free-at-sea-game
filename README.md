@@ -41,8 +41,10 @@ The start screen asks who you are.
 - **Colonist.** The story. You begin with three lives, ten credits, a quay, one bare deck and a tug, off an island
   nobody sleeps on. `W A S D` walks and swims, drag looks, `F` fishes or takes what is in reach, `J` vaults the
   rail, `C` dives, `Space` surfaces, `E` uses whatever is nearest (a ladder, the tug), `R` eats, `T` stows the bag,
-  `B` opens it. The Supplier is paid in what you gather. Be off the island by dark. Level 100 with a large base
-  ends it, and the town can be carried on as its Mayor.
+  `B` opens it. At the helm, stopped, `X` takes the tug's crane: `A D` swing it, `W S` reach, `Space` drops the
+  hook on what is under it. A shark is struck with `Space` when the ring at the middle of the view meets its mark.
+  The Supplier is paid in what you gather. Be off the island by dark. Level 100 with a large base ends it, and the
+  town can be carried on as its Mayor.
 - **Mayor.** Pick a place, a climate, a government and a difficulty, then a site on the survey. Open the Supplier,
   pick a platform and tap a berth; pick a build and tap a deck. Readouts along the top explain themselves when
   pointed at. Town Hall has the taxes and laws, Sea the anchors and weather, Fleet the tugs and the yard's orders,

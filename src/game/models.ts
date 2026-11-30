@@ -590,21 +590,7 @@ const farm = (level: number): Part[] => {
 					[0.08, 0.13],
 				].flatMap(([x, z], n) => [p(blob(0.018, x as number, 0.02, z as number, [1.2, 1, 1]), n === 1 ? ORANGE : WHITE), p(box(0.008, 0.01, 0.008, (x as number) + 0.02, 0.04, z as number), RED)]),
 			]),
-			...onCorner(5, [
-				// The tractor.
-				...at(
-					[
-						p(box(0.12, 0.04, 0.05, 0.01, 0.055, 0), RED),
-						p(box(0.05, 0.06, 0.06, -0.035, 0.1, 0), WINDOW),
-						p(box(0.06, 0.008, 0.07, -0.035, 0.134, 0), RED),
-						...[-1, 1].flatMap((side) => [p(wheel(0.04, 0.02, -0.035, 0.04, side * 0.042, 8), DARK), p(wheel(0.024, 0.016, 0.055, 0.024, side * 0.036, 6), DARK)]),
-						p(box(0.008, 0.06, 0.008, 0.045, 0.105, 0.018), DARK),
-					],
-					0.02,
-					-0.11,
-					0.5,
-				),
-			]),
+			// The tractor works the rows: see `tractorParts`.
 			...[3, 5].flatMap(rail),
 		);
 	}
@@ -623,7 +609,8 @@ const farm = (level: number): Part[] => {
 			...onEdge(3, [0, 1].flatMap((n) => [p(box(0.05, 0.05, 0.05, -0.14 + n * 0.07, 0.035, 0.02), n % 2 ? YELLOW : TRIM), p(box(0.06, 0.012, 0.06, -0.14 + n * 0.07, 0.066, 0.02), SLATE), p(box(0.04, 0.012, 0.04, -0.14 + n * 0.07, 0.006, 0.02), TRUNK)]), 0.6),
 			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([pump.x + sx * 0.06, 0, pump.z + sz * 0.06], [pump.x + sx * 0.012, 0.6, pump.z + sz * 0.012], 0.01), STEEL))),
 			...[0.2, 0.4].map((y) => p(box(0.12 - y * 0.16, 0.008, 0.12 - y * 0.16, pump.x, y, pump.z), STEEL)),
-			...at([...[0, 1, 2, 3, 4, 5].map((n) => p(new THREE.BoxGeometry(0.035, 0.13, 0.008).translate(0, 0.085, 0).rotateZ((n * Math.PI) / 3), TRIM)), p(wheel(0.02, 0.02, 0, 0, 0, 6), RED), p(box(0.012, 0.012, 0.16, 0, 0, -0.08), STEEL), p(box(0.008, 0.07, 0.07, 0, 0, -0.16), RED)], pump.x, pump.z, pump.turn, 0.62),
+			// The wheel turns in the wind (see `pumpWheel`); its shaft and vane stand still.
+			...at([p(box(0.012, 0.012, 0.16, 0, 0, -0.08), STEEL), p(box(0.008, 0.07, 0.07, 0, 0, -0.16), RED)], pump.x, pump.z, pump.turn, 0.62),
 		);
 	}
 	return parts;
@@ -746,10 +733,7 @@ const port = (level: number): Part[] => {
 		p(box(0.13, 0.11, 0.13, 0.36, h - 0.055), WHITE),
 		p(box(0.1, 0.05, 0.134, 0.385, h - 0.05), WINDOW),
 		p(box(0.012, 0.05, 0.1, 0.428, h - 0.05), WINDOW),
-		...[-0.08, 0.08].map((dx) => p(box(0.005, 0.36, 0.005, 0.86 + dx, h - 0.15, 0), DARK)),
-		p(box(0.14, 0.02, 0.1, 0.86, h + 0.02), DARK),
-		p(box(0.26, 0.014, 0.12, 0.86, h - 0.33), YELLOW),
-		...crate(0.86, h - 0.405, 0, RED, 0.24),
+		// The hook's carriage, its falls and its load run along the boom: see `HOOK`.
 		p(blob(0.03, tip, h + 0.1, 0), LAMP),
 		p(box(0.008, h - 0.06, 0.03, x1 - 0.026, h / 2, 0.22), DARK),
 		...stack(-0.38, 0.52, [ORANGE, TEAL]),
@@ -776,6 +760,29 @@ const port = (level: number): Part[] => {
 	}
 	return parts;
 };
+
+/** The port crane's hook: the carriage on the boom, the two falls (a unit long, stretched to the drop), and what hangs from them. Each about its own top. */
+const HOOK = {
+	carriage: (): Part[] => [p(box(0.14, 0.02, 0.1, 0, 0.02, 0), DARK)],
+	falls: (): Part[] => [-0.08, 0.08].map((dx) => p(box(0.005, 1, 0.005, dx, -0.5, 0), DARK)),
+	load: (): Part[] => [p(box(0.26, 0.014, 0.12, 0, 0, 0), YELLOW), ...crate(0, -0.075, 0, RED, 0.24)],
+};
+/** The farm's tractor, nose to +x, about the middle of its wheelbase on the ground. */
+const tractorParts = (): Part[] => [
+	p(box(0.12, 0.04, 0.05, 0.01, 0.055, 0), RED),
+	p(box(0.05, 0.06, 0.06, -0.035, 0.1, 0), WINDOW),
+	p(box(0.06, 0.008, 0.07, -0.035, 0.134, 0), RED),
+	...[-1, 1].flatMap((side) => [p(wheel(0.04, 0.02, -0.035, 0.04, side * 0.042, 8), DARK), p(wheel(0.024, 0.016, 0.055, 0.024, side * 0.036, 6), DARK)]),
+	p(box(0.008, 0.06, 0.008, 0.045, 0.105, 0.018), DARK),
+	// A harrow behind it.
+	p(box(0.03, 0.012, 0.11, -0.1, 0.02, 0), STEEL),
+	...[-0.04, 0, 0.04].map((z) => p(box(0.006, 0.02, 0.006, -0.1, 0.006, z), DARK)),
+];
+/** The wind pump's wheel, turning about z: six sails round a hub. */
+const pumpWheel = (): Part[] => [...[0, 1, 2, 3, 4, 5].map((n) => p(new THREE.BoxGeometry(0.035, 0.13, 0.008).translate(0, 0.085, 0).rotateZ((n * Math.PI) / 3), TRIM)), p(wheel(0.02, 0.02, 0, 0, 0, 6), RED)];
+/** Where a build's moving parts are, about its deck's middle: the crane's boom height, the pump's hub. */
+const portHeight = (level: number) => (level >= 2 ? 0.95 : 0.75);
+const PUMP = () => cornerAt(3, 0.8);
 
 const comms = (level: number): Part[] => {
 	// A red and white lattice mast with dishes and aerials, its equipment hut, and a fence round the foot.
@@ -2073,7 +2080,9 @@ export const createModels = (scene: TessellateScene) => {
 		}
 		return made;
 	};
-	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number; build: string; lift: number }>();
+	/** A part of a build that moves on its own: the crane's hook, a tractor, a pump's wheel. */
+	type Mover = { kind: "carriage" | "falls" | "load" | "tractor" | "pump"; mesh: THREE.Mesh; level: number };
+	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number; build: string; lift: number; movers: Mover[] }>();
 	/** Upper decks, by the deck each stands over. */
 	const raised = new Map<number, { mesh: THREE.Mesh; born: number }>();
 	/** Whether a street's hub stands at a place. */
@@ -2125,6 +2134,7 @@ export const createModels = (scene: TessellateScene) => {
 		scene.drop(there.mesh);
 		for (const drone of there.drones) scene.drop(drone);
 		for (const rotor of there.rotors) scene.drop(rotor.mesh);
+		for (const mover of there.movers) scene.drop(mover.mesh);
 		standing.delete(owner);
 	};
 
@@ -2190,7 +2200,15 @@ export const createModels = (scene: TessellateScene) => {
 							return { mesh: rotor, h, r };
 						})
 					: [];
-			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build, lift: up });
+			// Moving parts, each a mesh of its own; they come out once the build has risen.
+			const moving = (kind: Mover["kind"], parts: () => Part[]): Mover => {
+				const part = scene.adopt(new THREE.Mesh(geometryFor(`mover:${kind}`, parts), material));
+				part.visible = false;
+				part.position.set(at.x, FREEBOARD + up, at.z);
+				return { kind, mesh: part, level };
+			};
+			const movers: Mover[] = build === "port" ? [moving("carriage", HOOK.carriage), moving("falls", HOOK.falls), moving("load", HOOK.load)] : build === "farm" ? [...(level >= 2 ? [moving("tractor", tractorParts)] : []), ...(level >= 3 ? [moving("pump", pumpWheel)] : [])] : [];
+			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build, lift: up, movers });
 		},
 		/** Stands an upper deck over deck `owner`, its stair on edge `edge`; null takes it down. */
 		upper(owner: number, at: { x: number; z: number } | null, edge = 0, now = 0, instant = false) {
@@ -2289,16 +2307,56 @@ export const createModels = (scene: TessellateScene) => {
 			if (dressed.delete(owner)) stale = true;
 			lift(owner);
 		},
+		/** Every moving part standing, where it is: for tests. */
+		movers: () => [...standing.values()].flatMap((there) => there.movers.map((m) => ({ build: there.build, kind: m.kind, shown: m.mesh.visible, x: m.mesh.position.x - there.mesh.position.x, y: m.mesh.position.y, z: m.mesh.position.z - there.mesh.position.z }))),
 		tick(now: number) {
 			if (stale) lay();
+			/** The moving parts of one build at a moment: the crane at its round of work, the tractor up and down the rows, the pump's wheel in the wind. */
+			function work(movers: Mover[], mesh: THREE.Mesh, t: number, up: boolean, lift: number) {
+				const [bx, by, bz] = [mesh.position.x, FREEBOARD + lift, mesh.position.z];
+				// The crane's round, sixteen seconds: out along the boom over the water, lower, lift; back over the stacks, lower, lift.
+				const round = ((t % 16) + 16) % 16;
+				const ease = (u: number) => u * u * (3 - 2 * u);
+				const [quay, water] = [-0.12, 0.92];
+				const runAt = round < 4 ? quay + (water - quay) * ease(round / 4) : round < 8 ? water : round < 12 ? water + (quay - water) * ease((round - 8) / 4) : quay;
+				const dip = (u: number, deep: number) => 0.33 + (deep - 0.33) * Math.sin(Math.PI * Math.min(1, Math.max(0, u)));
+				const drop = round >= 4 && round < 8 ? dip((round - 4) / 4, 0.62) : round >= 12 ? dip((round - 12) / 4, 0.5) : 0.33;
+				for (const mover of movers) {
+					mover.mesh.visible = up;
+					if (!up) continue;
+					const h = portHeight(mover.level);
+					if (mover.kind === "carriage") mover.mesh.position.set(bx + runAt, by + h, bz);
+					else if (mover.kind === "falls") {
+						mover.mesh.position.set(bx + runAt, by + h + 0.01, bz);
+						mover.mesh.scale.y = drop + 0.01;
+					} else if (mover.kind === "load") {
+						// It swings a little as it is carried.
+						const swing = 0.04 * Math.sin(t * 2.1) * (round < 4 || (round >= 8 && round < 12) ? 1 : 0.3);
+						mover.mesh.position.set(bx + runAt + swing * drop, by + h - drop, bz);
+						mover.mesh.rotation.z = -swing * 0.6;
+					} else if (mover.kind === "tractor") {
+						// Up and down the headland between the rows, turning at each end.
+						const a = t * 0.35;
+						const [x, z] = [0.4 * Math.sin(a), 0.02 + 0.025 * Math.sin(2 * a)];
+						const [vx, vz] = [0.4 * Math.cos(a), 0.05 * Math.cos(2 * a)];
+						mover.mesh.position.set(bx + x, by, bz + z);
+						mover.mesh.rotation.y = -Math.atan2(vz, vx);
+					} else {
+						const c = PUMP();
+						mover.mesh.position.set(bx + c.x, by + 0.62, bz + c.z);
+						mover.mesh.rotation.set(0, c.turn, t * 2.2, "YXZ");
+					}
+				}
+			}
 			for (const there of raised.values()) {
 				if (there.mesh.scale.y === 1) continue;
 				const e = Math.min((now - there.born) / RISE, 1);
 				there.mesh.scale.y = e >= 1 ? 1 : Math.max(0.01, e * e * (3 - 2 * e));
 			}
-			for (const { mesh, born, drones: fleet, rotors, seed, lift: up } of standing.values()) {
+			for (const { mesh, born, drones: fleet, rotors, seed, lift: up, movers } of standing.values()) {
 				const e = Math.min((now - born) / RISE, 1);
 				if (mesh.scale.y !== 1) mesh.scale.y = e >= 1 ? 1 : Math.max(0.01, e * e * (3 - 2 * e));
+				if (movers.length) work(movers, mesh, now + seed * 7, e >= 1, up);
 				fleet.forEach((drone, n) => {
 					// Each drone flies its own loop over the pad.
 					const a = now * (0.7 + 0.13 * n) + seed + n * 2.2;

@@ -20,7 +20,7 @@ const detail = $("[data-tech-node]");
 /** The chart's own lengths: a ring's radius, where a name starts and its line ends, a column, a row, the gap between branches. */
 const R = 19;
 const LABEL = R + 9;
-const END = LABEL + 140;
+const END = LABEL + 150;
 const COL = 250;
 const ROW = 54;
 const BAND = 36;
@@ -69,8 +69,8 @@ const view = { x: 0, y: 0, k: 1 };
 const ruler = document.createElement("canvas").getContext("2d");
 const fit = (text: string, wide: number) => {
 	if (!ruler) return text;
-	ruler.font = `600 9px system-ui, sans-serif`;
-	const size = (words: string) => ruler.measureText(words.toUpperCase()).width + words.length * 0.9;
+	ruler.font = `600 10.5px system-ui, sans-serif`;
+	const size = (words: string) => ruler.measureText(words.toUpperCase()).width + words.length * 0.84;
 	if (size(text) <= wide) return text;
 	let cut = text;
 	while (cut.length > 1 && size(`${cut}…`) > wide) cut = cut.slice(0, -1);

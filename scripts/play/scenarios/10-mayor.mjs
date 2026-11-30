@@ -18,6 +18,23 @@ const ONLY = { Tropics: ["aquarium"], "High Seas": ["wind", "lighthouse"], Arcti
 
 export default [
 	{
+		name: "moving-parts",
+		about: "The port's crane works: its hook runs out along the boom over the water and back, lowering its load at each end",
+		async run(ctx) {
+			const game = await creative(ctx);
+			const at = async () => game.g(`Object.fromEntries(d.movers.filter((m) => m.build === "port").map((m) => [m.kind, m]))`);
+			const start = await at();
+			truthy(start.carriage?.shown && start.load?.shown, "the hook and its load are out once the port has risen");
+			const seen = [];
+			for (let n = 0; n < 16; n++) {
+				await game.call(`g.testRun(1)`);
+				seen.push(await at());
+			}
+			more(Math.max(...seen.map((m) => m.carriage.x)) - Math.min(...seen.map((m) => m.carriage.x)), 0.8, "how far the hook runs along the boom");
+			more(Math.max(...seen.map((m) => m.load.y)) - Math.min(...seen.map((m) => m.load.y)), 0.15, "how far the load is lowered");
+		},
+	},
+	{
 		name: "found",
 		about: "New → Mayor → world, government, difficulty → survey → Establish: a quay, a bare deck, a tug, credits, the first card",
 		async run(ctx) {
