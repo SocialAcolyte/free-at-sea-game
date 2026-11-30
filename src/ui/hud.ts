@@ -91,7 +91,53 @@ export interface Extras {
 	meters(list: { id: string; label: string; value: number; tone: "good" | "warn" | "bad" }[]): void;
 	took(got: { item: string; label: string; n: number; carried: number; limit: number; stowed: boolean }): void;
 	work(doing: { label: string; done: number } | null): void;
+	todo(list: Todo[]): void;
 }
+interface Todo {
+	id: string;
+	label: string;
+	done: number;
+	of: number;
+	reward: string;
+}
+
+/** What the tech tree asks of the Colonist's readouts: their level, and whether the workbench is in reach just now. */
+export const selfNow = { level: null as number | null, bench: false };
+
+/**
+ * The small standing goals, under the goal line: each a name, a thin line that fills and "2 of 3". One that is met
+ * says what it brought, for a few seconds, and goes.
+ */
+const todo = (() => {
+	const into = $("[data-todo]");
+	const met = new Map<string, number>();
+	const LINGER = 6000;
+	let key = "";
+	let timer = 0;
+	const show = (list: Todo[]) => {
+		const now = performance.now();
+		for (const each of list) if (each.done >= each.of && !met.has(each.id)) met.set(each.id, now);
+		for (const id of [...met.keys()]) if (!list.some((each) => each.id === id && each.done >= each.of)) met.delete(id);
+		const shown = list.filter((each) => now - (met.get(each.id) ?? now) < LINGER).slice(0, 3);
+		const next = shown.map((each) => `${each.id}|${each.label}|${each.done}|${each.of}|${each.reward}`).join();
+		if (next === key) return;
+		key = next;
+		into.hidden = shown.length === 0;
+		const had = new Set($$("[data-todo-item][data-met]", into).map((item) => item.dataset.todoItem));
+		into.innerHTML = shown
+			.map((each) => {
+				const share = Math.round((100 * Math.min(each.done, each.of)) / Math.max(1, each.of));
+				return each.done >= each.of
+					? `<p data-todo-item="${esc(each.id)}" data-met ${had.has(each.id) ? "" : "data-on"}><span>${esc(each.label)}</span><b>${esc(each.reward)}</b></p>`
+					: `<p data-todo-item="${esc(each.id)}"><span>${esc(each.label)}</span><span class="bar"><i style="width:${share}%"></i></span><em>${each.done} of ${each.of}</em></p>`;
+			})
+			.join("");
+		// A met one is taken away when its few seconds are up, whether or not the game speaks again.
+		clearTimeout(timer);
+		if (shown.some((each) => each.done >= each.of)) timer = window.setTimeout(() => show(list), LINGER + 50);
+	};
+	return show;
+})();
 
 /**
  * The counter's tell: a ring at the middle of the view closes on a mark, and the press must meet it while the two
@@ -143,6 +189,7 @@ const cue = (() => {
 export const cueUp = () => cue.up;
 
 export const ui: Ui & Extras = {
+	todo,
 	// What was just taken rises beside the bag's count, which nudges as it ticks.
 	took(got) {
 		const at = $("[data-self-bag]");
@@ -384,6 +431,7 @@ export const ui: Ui & Extras = {
 	prompt(actions) {
 		const into = el.prompt;
 		const key = JSON.stringify(actions ?? []);
+		selfNow.bench = actions?.some((action) => action.act === "tech" || action.act === "make") ?? false;
 		if (into.dataset.key === key) return;
 		into.dataset.key = key;
 		if (actions?.some((action) => action.act)) tour.did("ready");
@@ -432,6 +480,7 @@ export const ui: Ui & Extras = {
 	},
 	body(state) {
 		el.self.hidden = state === null;
+		selfNow.level = state?.level?.level ?? null;
 		if (!state) return;
 		put("[data-self-lives]", `${state.lives}`);
 		$("[data-self-lives]").parentElement?.toggleAttribute("data-short", state.lives <= 1);

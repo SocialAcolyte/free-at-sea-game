@@ -6,6 +6,7 @@
  */
 import { UNLOCK_AT } from "./saga";
 import type { Bill, ItemId } from "./survive";
+import { shown } from "./world";
 
 export type Branch = "Water" | "Land" | "Boat" | "Building" | "People";
 export const BRANCHES: readonly Branch[] = ["Water", "Land", "Boat", "Building", "People"];
@@ -33,11 +34,30 @@ export interface TechNode {
 
 const node = (id: string, name: string, branch: Branch, tier: number, needs: string[], level: number, bill: [ItemId, number][], kind: NodeKind, gives: string[], more: Partial<TechNode> = {}): TechNode => ({ id, name, branch, tier, needs, level, bill, kind, gives, ...more });
 
-/** A night is about 45 seconds of dark after 25 of dusk: a torch sees out most of one, a lamp all of it, and a fire needs feeding. Seconds a torch burns, a lamp burns on one fill, a campfire burns when laid, and what each log adds; and how far the Gaunts keep from each. */
-export const TORCH = { burns: 40, keeps: 3 } as const;
-export const LAMP = { burns: 110, keeps: 4.5 } as const;
-export const FIRE = { burns: 50, log: 20, most: 140, keeps: 5.5, wood: 3 } as const;
-export const BOW_LAMP = { keeps: 7 } as const;
+/**
+ * Lights, against a Colonist's night of 130 seconds after 50 of dusk (`world.ts`: `DAY_PARTS`). A torch is a third of a
+ * night and gutters through its last quarter; a fire is laid for a minute and must be fed, half a minute a log; a lamp
+ * sees out the whole night on one fill and does not gutter. Distances are world units (a person is 0.14 tall): a torch
+ * holds the Gaunts four body-lengths off, near enough to see their eyes. `keeps` is that distance; `low` is the share of
+ * it left as the light dies.
+ */
+export const TORCH = { burns: 50, keeps: 0.6, gutter: 0.25, low: 0.5 } as const;
+export const LAMP = { burns: 160, keeps: 0.95, fades: 10, low: 0.6 } as const;
+export const FIRE = { burns: 60, log: 30, most: 180, keeps: 1.2, wood: 3, fades: 15, low: 0.5 } as const;
+export const BOW_LAMP = { keeps: 1.6 } as const;
+/** How far gone a torch with `seconds` left is: 0 while it burns well, rising to 1 through its last quarter. */
+export const guttering = (seconds: number) => Math.max(0, Math.min(1, 1 - seconds / (TORCH.burns * TORCH.gutter)));
+/** How far a torch with `seconds` left keeps the Gaunts off at moment `t`: steady, then shrinking and flickering to `low` of it, then nothing. */
+export const torchReach = (seconds: number, t = 0) => {
+	if (seconds <= 0) return 0;
+	const g = guttering(seconds);
+	if (g <= 0) return TORCH.keeps;
+	const flicker = 0.5 * (Math.sin(t * 17) + Math.sin(t * 7.3 + 1));
+	return TORCH.keeps * Math.max(TORCH.low * 0.85, 1 - (1 - TORCH.low) * g + 0.14 * g * flicker);
+};
+/** A lamp dims over its last seconds, without the flicker; a fire sinks as it burns down. */
+export const lampReach = (seconds: number) => (seconds <= 0 ? 0 : LAMP.keeps * (seconds >= LAMP.fades ? 1 : LAMP.low + ((1 - LAMP.low) * seconds) / LAMP.fades));
+export const fireReach = (seconds: number) => (seconds <= 0 ? 0 : FIRE.keeps * (seconds >= FIRE.fades ? 1 : FIRE.low + ((1 - FIRE.low) * seconds) / FIRE.fades));
 /** Breath a mask and a bottle add, the share fins add to a swimmer's pace and boots to a walker's, and how much slower a suit lets the cold in. */
 export const GEAR = { mask: 8, tank: 25, fins: 0.25, boots: 0.2, suit: 3, belt: 0.5 } as const;
 /** Blows each piece of armour takes before it is spent. */
@@ -62,18 +82,18 @@ export const TREE: readonly TechNode[] = [
 	node("belt", "Weight belt", "Water", 4, ["fins"], 13, [["stone", 3], ["kelp", 2]], "knack", ["Go down half as fast again", "No drifting up when you stop"]),
 	node("trust", "The pod's trust", "Water", 4, ["horn"], 14, [["fish", 6]], "knack", ["A fin tows you a third faster", "Near the pod your breath comes back under water"]),
 	// ── Land ──
-	node("torch", "Torch", "Land", 1, [], 1, [["wood", 1], ["kelp", 1]], "tool", [`Burns ${TORCH.burns} seconds once lit`, `The Gaunts keep ${TORCH.keeps} m off its light`, "Burnt out, it is gone: make another"]),
-	node("fire", "Fire ring", "Land", 2, ["torch"], 3, [["stone", 2]], "knack", [`Lay a campfire ashore for ${FIRE.wood} driftwood`, `It burns ${FIRE.burns} seconds; each log adds ${FIRE.log}`, `The Gaunts keep ${FIRE.keeps} m off, and it warms you`]),
+	node("torch", "Torch", "Land", 1, [], 1, [["wood", 1], ["kelp", 1]], "tool", [`Burns ${TORCH.burns} seconds once lit`, `The Gaunts keep ${shown(TORCH.keeps)} m off its light`, "It gutters before it dies: they press in", "Burnt out, it is gone: make another"]),
+	node("fire", "Fire ring", "Land", 2, ["torch"], 3, [["stone", 2]], "knack", [`Lay a campfire ashore for ${FIRE.wood} driftwood`, `It burns ${FIRE.burns} seconds; each log adds ${FIRE.log}`, `The Gaunts keep ${shown(FIRE.keeps)} m off, and it warms you`]),
 	node("boots", "Rope sandals", "Land", 2, ["torch"], 4, [["kelp", 3], ["wood", 1]], "gear", ["Walk and run a fifth faster on land and deck"], { slot: "feet" }),
 	node("smoke", "Smoking rack", "Land", 3, ["fire"], 5, [["wood", 3], ["stone", 2]], "knack", ["Every meal feeds half as much again"]),
 	node("cache", "Beach cache", "Land", 3, ["fire"], 7, [["wood", 4], ["stone", 2]], "knack", ["Stow the bag at a burning campfire", "What is stowed is never lost with a life"]),
 	node("helmet", "Drum-lid helmet", "Land", 3, ["fire"], 8, [["scrap", 3], ["kelp", 1]], "gear", ["Takes one blow before it is spent"], { slot: "head" }),
-	node("lamp", "Oil lamp", "Land", 3, ["fire"], 9, [["scrap", 2], ["shell", 1], ["fish", 2]], "tool", [`Burns ${LAMP.burns} seconds on a fill`, `The Gaunts keep ${LAMP.keeps} m off`, "One fish fills it again"]),
+	node("lamp", "Oil lamp", "Land", 3, ["fire"], 9, [["scrap", 2], ["shell", 1], ["fish", 2]], "tool", [`Burns ${LAMP.burns} seconds on a fill`, `The Gaunts keep ${shown(LAMP.keeps)} m off, steady to the last`, "One fish fills it again"]),
 	node("greaves", "Shin plates", "Land", 4, ["helmet"], 11, [["scrap", 3], ["kelp", 2]], "gear", ["Take one blow before they are spent"], { slot: "legs" }),
 	// ── Boat ──
 	node("locker", "Deck locker", "Boat", 1, [], 2, [["wood", 3], ["scrap", 1]], "fitting", ["Stow the bag aboard the tug", "It is the same store as the quay's"]),
 	node("boatNet", "Trawl net", "Boat", 2, ["locker"], 5, [["kelp", 6], ["wood", 2]], "fitting", ["Shoot it at the helm and drag it through a shoal", "A fish every second and a half, into the locker", "The tug is a sixth slower with it out"]),
-	node("boatLamp", "Bow lamp", "Boat", 2, ["locker"], 6, [["scrap", 2], ["shell", 1], ["fish", 1]], "fitting", [`Beached at night, the Gaunts keep ${BOW_LAMP.keeps} m off the tug`]),
+	node("boatLamp", "Bow lamp", "Boat", 2, ["locker"], 6, [["scrap", 2], ["shell", 1], ["fish", 1]], "fitting", [`Beached at night, the Gaunts keep ${shown(BOW_LAMP.keeps)} m off the tug`]),
 	node("boatArm", "Crane arm", "Boat", 3, ["boatNet"], 9, [["scrap", 5], ["wood", 2]], "fitting", ["Lifts what lies under or beside the tug into the locker", "Brings up the wreck's cargo, which no swimmer can", "A platform on the line seats from twice as far"]),
 	node("engine", "Tuned engine", "Boat", 3, ["boatNet"], 13, [["scrap", 4], ["ore", 2]], "fitting", ["The tug is a fifth faster"]),
 	// ── Building ──

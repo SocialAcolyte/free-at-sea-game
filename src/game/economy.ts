@@ -67,6 +67,7 @@ import {
 	STREET_TRADE,
 	ANCHOR_HOLDS,
 	FOUNDATION_HOLDS,
+	shown,
 } from "./world";
 
 /** What a deck is: bare, or something built. */
@@ -386,7 +387,7 @@ export const statLines = (use: Use, level: number, books: Books, live?: { holds:
 	} else if (use === "comms") {
 		out.push("All income +25%, then +10% for each level after the first", "Tidal waves take 10% of outer decks, not 28%", "Mood +3 per level, to +8", needs);
 	} else if (use === "drones") {
-		out.push(`Collects from farms, fish pens and mines within ${fmt(DRONE_REACH[level - 1] ?? 5.4)} m, and rigs below`, `One pickup every ${fmt(2 / level)} s`, "Mood +3 per level, to +10", needs);
+		out.push(`Collects from farms, fish pens and mines within ${shown(DRONE_REACH[level - 1] ?? 5.4)} m, and rigs below`, `One pickup every ${fmt(2 / level)} s`, "Mood +3 per level, to +10", needs);
 	} else if (use === "school" || use === "clinic") {
 		out.push("Mood +2.5 per level, to +10 with the other services", "From 250 residents: one service level per 125, or mood −15", needs);
 	} else if (use === "hall") {
@@ -425,13 +426,13 @@ export const seabedLines = (kind: string, fish: number, ore: number, books: Book
 const seabedBase = (kind: string, fish: number, ore: number, books: Books, where: string): string[] => {
 	const take = (made: number, rate: number) => fmt((made * rate * books.lift) / 100);
 	if (kind === "kelp") return [`Lands ${fmt(KELP_FOOD * (0.5 + fish))} food / shift ${where}`, `Also pays ${take(KELP_FOOD * (0.5 + fish), books.fishTax)} credits / shift at ${books.fishTax}% fish tax`, "No jobs, no power", "Eases ecosystem strain"];
-	if (kind === "habitat") return [`Fish pens +${Math.round(HABITAT_LIFT * 100)}% each, to +${Math.round(HABITAT_MOST * 100)}% in all`, "A pen within 7 m: +8% more, to +24%", "Eases ecosystem strain"];
+	if (kind === "habitat") return [`Fish pens +${Math.round(HABITAT_LIFT * 100)}% each, to +${Math.round(HABITAT_MOST * 100)}% in all`, `A pen within ${shown(7)} m: +8% more, to +24%`, "Eases ecosystem strain"];
 	if (kind === "rig")
 		return [
-			`Makes ${RIG_POWER} power for decks within 6 m`,
+			`Makes ${RIG_POWER} power for decks within ${shown(6)} m`,
 			`Oil: ${take(RIG_PAY * (0.5 + ore), books.mineTax)} credits / shift ${where} at ${books.mineTax}% mining tax`,
 			`Oil piles up, to ${RIG_HOLD}: tap the water over it to collect, or a Drone pad does`,
-			"Within 8 m: fish pens −25%, houses mood −4, reefs and kelp spoiled",
+			`Within ${shown(8)} m: fish pens −25%, houses mood −4, reefs and kelp spoiled`,
 			"Mood −3 each, to −12 · adds ecosystem strain",
 		];
 	if (kind === "coral") return [`Fish pens +${Math.round(HABITAT_LIFT * 100)}% each, to +${Math.round(HABITAT_MOST * 100)}% with habitats`, `Mood +${fmt(CORAL_MOOD * 100)} each, to +${fmt(CORAL_MOST * 100)}`, "Eases ecosystem strain"];
@@ -551,7 +552,7 @@ export const explain = {
 			`Needed ${fmt(flow.powerUsed)}: houses ${fmt(flow.powerTo.houses)} · workplaces ${fmt(flow.powerTo.works)}`,
 			flow.powered < 1 ? `Short: fish pens, mines and factories run at ${Math.round(flow.powered * 100)}%` : "Enough: nothing is slowed",
 			flow.powered < 1 && `Mood −${fmt(BLACKOUT * 100 * (1 - flow.powered))}. Build more power`,
-			`Reach: ${POWER_REACH} decks from Solar, Wind or a Port, 6 m from a rig. Streets carry it at no cost`,
+			`Reach: ${POWER_REACH} decks from Solar, Wind or a Port, ${shown(6)} m from a rig. Streets carry it at no cost`,
 			flow.offGrid > 0 && `${flow.offGrid} off the grid: works run at ${Math.round(OFF_GRID * 100)}%, houses mood −12. Point at a deck to see why`,
 		]),
 	food: (flow: Flow, larder = 0): string[] =>
@@ -561,7 +562,7 @@ export const explain = {
 			`Needed ${fmt(flow.foodEaten)}: each resident eats ${FOOD_EACH} a shift`,
 			flow.fed < 1 ? `Short: mood −${fmt(HUNGER * 100 * (1 - flow.fed))}. Fish by hand, build Fish or a Farm` : `Spare ${fmt(flow.foodSpare)}: sold at ${FOOD_PRICE} each before tax`,
 			`Larder ${fmt(larder)} / ${LARDER}: filled by fishing by hand, eaten only when a shift runs short`,
-			`Fish by hand: tap open water within ${CAST_REACH} m of a deck, every ${CAST_EVERY} s, for ${CAST_FOOD[0]} to ${CAST_FOOD[1]} food and ${CAST_PAY[0]} to ${CAST_PAY[1]} credits`,
+			`Fish by hand: tap open water within ${shown(CAST_REACH)} m of a deck, every ${CAST_EVERY} s, for ${CAST_FOOD[0]} to ${CAST_FOOD[1]} food and ${CAST_PAY[0]} to ${CAST_PAY[1]} credits`,
 		]),
 	stock: (town: Town, flow: Flow, heaps = 0): string[] => [
 		`Ore ${fmt(town.ore)} · Goods ${fmt(town.goods)} · room for ${fmt(flow.store)} of each`,

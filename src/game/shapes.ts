@@ -8,6 +8,7 @@ export type Rgb = readonly [number, number, number];
  * red above 1.2 is a lamp, blue above 1.2 is a window pane (dark glass by day, lit after dark).
  */
 export const FRAGMENT = `
+#define NIGHT_DARK .62
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vTint;
@@ -21,16 +22,22 @@ void main() {
 	float pane = step(1.2, vTint.b) * (1. - lamp);
 	vec3 paint = mix(min(vTint, 1.), vec3(.1, .16, .22), pane);
 	vec3 col = paint * (uSunCol * sun * .66 + ambient * .7);
+	// Night is dark: what the moon and the sky give is cut down, so that a lamp or a flame is what shows a thing.
+	col *= 1. - NIGHT_DARK * uNight;
 	// A lamp glows in its own colour: the standard lamp tint comes out the warm white it always was, a flame stays a flame.
 	col += lamp * min(vTint, 1.) * vec3(1., .72, .6) * (.25 + 1.6 * uNight);
 	// Most windows light up at night, not all.
 	float home = step(.3, hash21(floor(vWorld.xz * 7.) + floor(vWorld.y * 6.)));
 	col += pane * home * vec3(1., .66, .34) * uNight * 1.5;
+	// A flame or a lamp near by lights it.
+	col += lamplit(paint, vWorld, N);
 	// Below the surface the light is the water's: it goes blue and dim with depth (red first), the sun comes down in
 	// moving bars across whatever faces up, and to an eye that is under too, things are lost in the water sooner than
 	// in air. Seen from above the fall-off is gentler, so the bottom can still be read.
-	if (vWorld.y < 0.) {
-		float deep = -vWorld.y * mix(.42, 1., uUnder);
+	// The surface is the swell's own, wherever it has been lifted or dropped to: a deck in a trough is not under water.
+	float sunk = (vWorld.y < uCalm * .82 ? swell(vWorld.xz, 1.).x : -1e3) - vWorld.y;
+	if (sunk > 0.) {
+		float deep = sunk * mix(.42, 1., uUnder);
 		col *= mix(vec3(1.), vec3(.4, .8, .96), 1. - exp(-deep * .22)) * exp(-deep * .035) * (1. + .75 * uUnder);
 		vec2 q = (vWorld.xz + vWorld.y * .25) * 4.2;
 		q += vec2(sin(q.y * 1.3 + uTime * .9), cos(q.x * 1.1 - uTime * .8)) * .6;
@@ -38,7 +45,7 @@ void main() {
 		q += vec2(cos(q.y * .7 - uTime * .5), sin(q.x * .9 + uTime * .6));
 		bars += sin(q.x * 3.7 - uTime * 1.7) * sin(q.y * 3.1 + uTime * 1.4) * .6;
 		float sunbars = pow(clamp(.5 + .32 * bars, 0., 1.), 3.) * 2.4 - .32;
-		col *= 1. + sunbars * max(N.y, 0.) * exp(vWorld.y * .07) * (1. - uNight) * mix(.35, 1., uUnder);
+		col *= 1. + sunbars * max(N.y, 0.) * exp(vWorld.y * .07) * (1. - uNight) * (1. - .85 * uOvercast) * mix(.35, 1., uUnder);
 		if (uUnder > .5) {
 			float far = length(vWorld - cameraPosition);
 			col = mix(murk() * (.55 + .45 * exp(vWorld.y * .12)), col, exp(-far * .028));

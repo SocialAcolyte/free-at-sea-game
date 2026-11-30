@@ -189,6 +189,61 @@ export default [
 		},
 	},
 	{
+		name: "bases-seen",
+		about: "Another base, seen from the one in play, is drawn as what is built there: its decks, its builds at their real heights, where it lies; and the lane's boats go round the land between",
+		timeout: 200000,
+		async run(ctx) {
+			const game = await town(ctx, { place: "Islands", map: undefined });
+			await game.call(`g.testRank(2)`);
+			const home = await game.g(`({ decks: d.areas.length, tallest: Math.max(...d.areas.map((a) => (a.use === "bare" ? 0 : g.testExtents()[a.use]?.[a.level - 1]?.height ?? 0))) })`);
+			equal(await game.g(`d.outposts`), [], "nothing else to draw with one base");
+			const site = await game.g(`g.bases().sites.find((s) => !s.taken).n`);
+			await game.click("[data-bases-open]");
+			await game.waitVisible("[data-bases]");
+			await game.click(`[data-bases] [data-found="${site}"]`, { dom: true });
+			await game.waitFor(`d.bases.length === 2 && d.bases[1].active`, { timeout: 20000, what: "the second base to open" });
+			// From the new base, home is drawn from its save.
+			const seen = await game.g(`d.outposts`);
+			equal(
+				seen.map((o) => o.n),
+				[0],
+				"the base drawn from the second",
+			);
+			more(seen[0].vertices, home.decks * 60, "there is more of it than a silhouette");
+			more(seen[0].width, 4, "its footprint, in world units");
+			more(seen[0].height, 0.9, "it stands as tall as its houses");
+			const far = Math.hypot(seen[0].x - (await game.g(`g.focus().x + d.drift.x`)), seen[0].z - (await game.g(`g.focus().z + d.drift.z`)));
+			more(far, 30, "how far off it lies");
+			// Looked at, it is on the screen.
+			await game.call(`g.camera.face(Math.atan2(${seen[0].z} - (g.focus().z + g.debug().drift.z), ${seen[0].x} - (g.focus().x + g.debug().drift.x)))`);
+			await sleep(1500);
+			const at = await game.call(`g.testPoint(${seen[0].x}, ${seen[0].z})`);
+			truthy(at && at.x > 100 && at.x < 1180 && at.y > 50 && at.y < 700, `where it is on screen (${JSON.stringify(at)})`);
+			// A lane: its boats keep to the water.
+			equal(await game.call(`g.connect(0, 1)`), true, "the lane is opened");
+			await game.call(`g.testRun(2)`);
+			const lane = await game.g(`d.cargo[0]`);
+			atLeast(lane.route.length, 2, "the lane has a way worked out");
+			let highest = -9;
+			for (let n = 0; n < 40; n++) {
+				await game.call(`g.testRun(3)`);
+				for (const boat of (await game.g(`d.cargo[0].boats`)) ?? []) highest = Math.max(highest, boat.ground ?? -9);
+			}
+			less(highest, -0.3, "the shallowest water under a cargo boat over two minutes");
+			// Home again: the second base, two decks of it, is what is drawn now.
+			if (!(await game.visible("[data-bases]"))) await game.click("[data-bases-open]");
+			await game.click(`[data-bases] [data-go="0"]`, { dom: true });
+			await game.waitFor(`d.bases[0].active && d.areas.length === ${home.decks}`, { timeout: 20000, what: "the home base to open" });
+			const back = await game.g(`d.outposts`);
+			equal(
+				back.map((o) => o.n),
+				[1],
+				"the base drawn from home",
+			);
+			less(back[0].vertices, seen[0].vertices, "a new base is less to draw than the town");
+		},
+	},
+	{
 		name: "upper",
 		about: "An upper deck goes over a low build and not over one taller than its clearance; a house is built on it; nothing that needs the water is",
 		async run(ctx) {

@@ -230,8 +230,92 @@ export const LARDER = 30;
 /** How long the yard takes to build one, in seconds. */
 export const BUILD_TIME = 7;
 
-/** Real seconds in one day. */
+/** Real seconds in one day of a Mayor's town. A Colonist's day is longer: see `DAY_PARTS`. */
 export const DAY_SECONDS = 210;
+
+/**
+ * The one rule for a length said to the player. The world is built to the decks: a deck is 1.73 units across and a
+ * person stands 0.14 units tall, so a unit is about twelve metres. Every "N m" on the screen is world units times
+ * this: a person is 1.7 m, a deck 21 m, a torch's light 7 m.
+ */
+export const METRE = 12;
+/** A length in world units as the metres the player is told: whole metres, to the nearest 5 past 60 and 10 past 300. */
+export const shown = (units: number) => {
+	const m = units * METRE;
+	const to = Math.abs(m) >= 300 ? 10 : Math.abs(m) >= 60 ? 5 : 1;
+	return Math.round(m / to) * to;
+};
+
+/** Where in the day's turn dusk begins, night falls and the dawn comes up. */
+export const DUSK = 0.6;
+export const NIGHT = 0.72;
+export const DAWN = 0.93;
+/**
+ * The day's shape: real seconds each part takes. A Mayor's day turns evenly (the sky's own pace). A Colonist's dusk and
+ * night are held: 50 s of dusk to get off the land or lay a fire, then 130 s of dark, against 126 s of daylight. The
+ * turn of the sky is the same; only how long it takes to get through each part differs.
+ */
+export const DAY_PARTS = {
+	mayor: [
+		[0, DUSK, DUSK * DAY_SECONDS],
+		[DUSK, NIGHT, (NIGHT - DUSK) * DAY_SECONDS],
+		[NIGHT, DAWN, (DAWN - NIGHT) * DAY_SECONDS],
+		[DAWN, 1, (1 - DAWN) * DAY_SECONDS],
+	],
+	colonist: [
+		[0, DUSK, DUSK * DAY_SECONDS],
+		[DUSK, NIGHT, 50],
+		[NIGHT, DAWN, 130],
+		[DAWN, 1, 20],
+	],
+} as const satisfies Record<string, readonly (readonly [number, number, number])[]>;
+export type DayShape = keyof typeof DAY_PARTS;
+/** Real seconds in a whole day of a shape. */
+export const dayLength = (shape: DayShape) => DAY_PARTS[shape].reduce((sum, [, , seconds]) => sum + seconds, 0);
+/** Real seconds from dawn to a point of the day (0 to 1). */
+export const secondsInto = (cycle: number, shape: DayShape) => {
+	const c = Math.max(0, Math.min(1, cycle));
+	let sum = 0;
+	for (const [from, to, seconds] of DAY_PARTS[shape]) sum += (seconds * Math.max(0, Math.min(c, to) - from)) / (to - from);
+	return sum;
+};
+/** Real seconds from one point of the day on to another, which may be in the next day (`to` past 1). */
+export const secondsBetween = (from: number, to: number, shape: DayShape) => (to >= 1 ? dayLength(shape) - secondsInto(from, shape) + secondsInto(to - 1, shape) : secondsInto(to, shape) - secondsInto(from, shape));
+/** The day moved on by `dt` real seconds from a point of it: the new point, which is 1 or more once the day has turned. */
+export const dayAfter = (cycle: number, dt: number, shape: DayShape) => {
+	let [c, left] = [cycle, Math.max(0, dt)];
+	for (let guard = 0; guard < 64 && left > 0; guard++) {
+		const at = ((c % 1) + 1) % 1;
+		const part = DAY_PARTS[shape].find(([from, to]) => at >= from && at < to) ?? DAY_PARTS[shape][0];
+		const rate = (part[1] - part[0]) / part[2];
+		const room = (part[1] - at) / rate;
+		if (left < room) return c + left * rate;
+		c += part[1] - at;
+		left -= room;
+	}
+	return c;
+};
+
+/**
+ * What a storm does to a colonist, besides how it looks: the share of their pace a swimmer keeps on the surface (under
+ * it the water is quiet: a reason to dive), the share of breath that comes back in the breaking sea, the share of the
+ * tug's power left and how hard the wheel kicks, the share of every flame's reach the rain leaves, and how much faster
+ * the Gaunts come. Wind does half of each.
+ */
+export const STORM = { swim: 0.7, air: 0.5, helm: 0.8, kick: 0.35, light: 0.75, bold: 1.15 } as const;
+/** How much of a storm's effect a weather has: none, half, all. */
+export const roughOf = (weather: Weather) => (weather === "Storm" ? 1 : weather === "Windy" ? 0.5 : 0);
+/** A storm's factor at a roughness: 1 in clear weather, the storm's own in a storm. */
+export const inWeather = (factor: number, weather: Weather) => 1 + (factor - 1) * roughOf(weather);
+
+/** The longest step of time anything in the game is moved on by at once: a longer frame is taken in steps of this. */
+export const MAX_STEP = 0.1;
+/** A stretch of time as steps no longer than `MAX_STEP`: what a long frame, or a jump of the clock, is taken in. */
+export const stepsOf = (dt: number, most = MAX_STEP): number[] => {
+	if (!(dt > 0)) return [];
+	const n = Math.ceil(dt / most - 1e-9);
+	return Array.from({ length: n }, () => dt / n);
+};
 
 const mix3 = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 const times = (a: Rgb, b: Rgb): Rgb => [a[0] * b[0], a[1] * b[1], a[2] * b[2]];

@@ -245,8 +245,9 @@ export const createAudio = () => {
 
 	document.addEventListener("visibilitychange", () => {
 		if (!ctx) return;
-		if (document.hidden) ctx.suspend();
-		else if (!muted) ctx.resume();
+		// A context that is closing or not yet allowed to start refuses: there is nothing to do about it.
+		if (document.hidden) void ctx.suspend().catch(() => {});
+		else if (!muted) void ctx.resume().catch(() => {});
 	});
 
 	return {
@@ -523,6 +524,54 @@ export const createAudio = () => {
 			play((d, t) => {
 				note(d, t, 196, { gain: 0.05, attack: 0.5, decay: 2.2, slide: 185 });
 				note(d, t + 0.3, 277, { gain: 0.035, attack: 0.6, decay: 2.2, slide: 262 });
+			}),
+		/** A torch guttering: the flame catches at nothing, sputters, and drops. Harder the nearer its end (`gone` 0 to 1). */
+		gutter: (gone = 0.5) =>
+			play((d, t) => {
+				for (let n = 0; n < 2 + Math.round(gone * 2); n++) puff(d, t + n * 0.07 + Math.random() * 0.03, 1800 + Math.random() * 1400, { gain: 0.035 + 0.03 * gone, decay: 0.05, q: 1.5 });
+				puff(d, t + 0.05, 320, { gain: 0.05 + 0.05 * gone, decay: 0.35, type: "lowpass" });
+			}),
+		/** A light going out: a last hiss and a low drop. */
+		snuff: () =>
+			play((d, t) => {
+				puff(d, t, 4200, { gain: 0.07, decay: 0.5, type: "highpass" });
+				note(d, t, 147, { gain: 0.06, attack: 0.02, decay: 0.9, slide: 73 });
+			}),
+		/** Thunder: a crack, then the roll after it. `near` 0 far off to 1 overhead. */
+		thunder: (near = 0.6) =>
+			play((d, t) => {
+				const late = 0.15 + (1 - near) * 1.2;
+				if (near > 0.5) puff(d, t + late, 2600, { gain: 0.16 * near, decay: 0.12, type: "highpass" });
+				puff(d, t + late + 0.03, 240, { gain: 0.3 + 0.25 * near, decay: 1.1, type: "lowpass" });
+				for (let n = 0; n < 5; n++) puff(d, t + late + 0.3 + n * 0.42 + Math.random() * 0.15, 150 - n * 14, { gain: (0.22 + 0.12 * near) * (1 - n * 0.16), decay: 0.9, type: "lowpass" });
+				note(d, t + late, 52, { gain: 0.1 + 0.08 * near, attack: 0.05, decay: 2.4, slide: 34 });
+			}),
+		/** A seaplane's engine over `seconds`: it rises as it comes, falls away past, and `level` (0 to 1) is how near the pass is. */
+		engine: (seconds = 4, level = 1) =>
+			play((d, t) => {
+				if (!ctx) return;
+				const amp = ctx.createGain();
+				const tone = ctx.createBiquadFilter();
+				tone.type = "lowpass";
+				tone.frequency.setValueAtTime(500, t);
+				tone.frequency.linearRampToValueAtTime(1500, t + seconds * 0.5);
+				tone.frequency.linearRampToValueAtTime(420, t + seconds);
+				amp.gain.setValueAtTime(0.0001, t);
+				amp.gain.exponentialRampToValueAtTime(0.085 * level, t + seconds * 0.5);
+				amp.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+				// A radial's beat: two saws a few cycles apart, sliding down as it goes past.
+				for (const [freq, type] of [[92, "sawtooth"], [97, "sawtooth"], [184, "square"]] as const) {
+					const osc = ctx.createOscillator();
+					osc.type = type;
+					osc.frequency.setValueAtTime(freq * 1.06, t);
+					osc.frequency.linearRampToValueAtTime(freq * 1.1, t + seconds * 0.45);
+					osc.frequency.linearRampToValueAtTime(freq * 0.88, t + seconds * 0.62);
+					osc.frequency.linearRampToValueAtTime(freq * 0.84, t + seconds);
+					osc.connect(tone);
+					osc.start(t);
+					osc.stop(t + seconds + 0.05);
+				}
+				tone.connect(amp).connect(d);
 			}),
 		/** A level gained. */
 		levelUp: () =>

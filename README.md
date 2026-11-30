@@ -147,26 +147,28 @@ hunger, bag, store, experience, level, kit, firsts), `harvest`, `shark`, `pod`, 
 
 The handles that jump the game to a state:
 
-| Handle                                                               | What it does                                                                                        |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `testOrder(kind?)`                                                   | Orders a platform ("flotation", "street", "dock") for the first open berth; returns its index or -1 |
-| `testBuildAt(i, use)`, `testBuild(use)`                              | Fits a moored deck out (or strips it with "bare"); the first bare deck                              |
-| `testUpper(i?)`                                                      | Stands an upper deck over a deck; returns its index or -1 if refused                                |
-| `testShift()`                                                        | Runs a shift (a payday) now                                                                         |
-| `testCollect(i?)`, `testCast()`                                      | Collects a producer's stock (or everything); casts a net off the quay                               |
-| `testCredits(n)`, `testRank(n)`                                      | Adds credits; raises the rank                                                                       |
-| `testBeat(id?)`, `testAnswer(n)`                                     | Brings a story beat on; answers the card that is up                                                 |
-| `testDrift(dx, dz)`, `testSeabed(kind, x, z)`                        | Moves the town over the water; drops a seabed build                                                 |
-| `testScreen(i)`, `testPoint(x, z)`                                   | Where a deck, or a point of the world's water, is on screen                                         |
-| `testExtents()`                                                      | How tall each build stands at each level                                                            |
-| `testSwim(on, depth?)`, `testAshore(x?, z?)`, `testFind(item, lies)` | Into the water, onto the land, or beside the nearest find of a kind                                 |
-| `testShark()`, `testPod()`                                           | The nearest shark comes; the dolphins come                                                          |
-| `testGive(item, n, stowed?)`, `testBody({ lives, hunger, breath })`  | Things into the bag or the store; the body's numbers set                                            |
-| `testXp(n)`, `testLevel(n)`                                          | Experience added; set to what a level takes                                                         |
-| `testNight(at)`                                                      | The clock put to a point of the day (0.62 dusk, 0.74 night, 0.97 just before dawn)                  |
-| `testOpening()`, `testEnding()`                                      | The opening cards skipped; the ending brought on whatever the base                                  |
-| `testDrive(ix, iy)`                                                  | Holds the wheel and throttle at a setting; `null` lets go                                           |
-| `hurryCall()`                                                        | Brings a friend's call on now                                                                       |
+| Handle                                                               | What it does                                                                                                        |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `testOrder(kind?)`                                                   | Orders a platform ("flotation", "street", "dock") for the first open berth; returns its index or -1                 |
+| `testBuildAt(i, use)`, `testBuild(use)`                              | Fits a moored deck out (or strips it with "bare"); the first bare deck                                              |
+| `testUpper(i?)`                                                      | Stands an upper deck over a deck; returns its index or -1 if refused                                                |
+| `testShift()`                                                        | Runs a shift (a payday) now                                                                                         |
+| `testCollect(i?)`, `testCast()`                                      | Collects a producer's stock (or everything); casts a net off the quay                                               |
+| `testCredits(n)`, `testRank(n)`                                      | Adds credits; raises the rank                                                                                       |
+| `testBeat(id?)`, `testAnswer(n)`                                     | Brings a story beat on; answers the card that is up                                                                 |
+| `testDrift(dx, dz)`, `testSeabed(kind, x, z)`                        | Moves the town over the water; drops a seabed build                                                                 |
+| `testScreen(i)`, `testPoint(x, z)`                                   | Where a deck, or a point of the world's water, is on screen                                                         |
+| `testExtents()`                                                      | How tall each build stands at each level                                                                            |
+| `testSwim(on, depth?)`, `testAshore(x?, z?)`, `testFind(item, lies)` | Into the water, onto the land, or beside the nearest find of a kind                                                 |
+| `testShark()`, `testPod()`                                           | The nearest shark comes; the dolphins come                                                                          |
+| `testGive(item, n, stowed?)`, `testBody({ lives, hunger, breath })`  | Things into the bag or the store; the body's numbers set                                                            |
+| `testXp(n)`, `testLevel(n)`                                          | Experience added; set to what a level takes                                                                         |
+| `testNight(at)`                                                      | The clock put to a point of the day (0.6 dusk, 0.72 night, 0.93 dawn: a colonist's dusk lasts 50 s and night 130 s) |
+| `testRun(seconds, step?)`                                            | Runs the game on, in steps no longer than a frame may be (0.1 s)                                                    |
+| `testOpening()`, `testEnding()`                                      | The opening cards skipped; the ending brought on whatever the base                                                  |
+| `testDrive(ix, iy)`                                                  | Holds the wheel and throttle at a setting; `null` lets go                                                           |
+| `hurryCall()`                                                        | Brings a friend's call on now                                                                                       |
+| `testSettle(n)`, `testCount(what, by?)`                              | So many people live in a colonist's town (as far as there is room); something counted toward a standing goal        |
 
 Newer handles (`testClock`, `testFire`, `testGo`, `testPlaces`, `testRun`, `testTech`, `testWarmth`) are documented
 where they are defined, at the foot of `src/game/game.ts`. `window.__audio`, `__creatures`, `__ui`, `__sheet` and

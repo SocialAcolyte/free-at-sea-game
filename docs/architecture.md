@@ -86,6 +86,7 @@ not an instruction about elements:
 | `news(text, tone)`, `banner(text)`, `float(…)`, `floatFace(…)`, `bump(which)` | Things that pass                                                                                      |
 | `fade(text)`                                                                  | The screen goes dark over a line, or clears: a life lost                                              |
 | `did(step)`                                                                   | Something the tour was waiting for has happened                                                       |
+| `todo?(list)`                                                                 | A colonist's standing goals, up to three: label, how far along, what it pays. Said when it changes    |
 | `lost(day, ending)`, `won(day, ending)`, `closing(ending)`                    | How it ended                                                                                          |
 
 A second implementation of `Ui` that records what it is told would let `game.ts` be driven without a page.
@@ -152,7 +153,9 @@ which is why going to another base can take everything of the last one out again
 `debug().objects` to check that it did). The renderer itself is not exposed, so nothing outside can read
 `renderer.info`; `docs/perf.md` says what that costs the performance probe.
 
-Lengths are metres. A deck is a hexagon whose neighbours' middles are √3 apart (`lanes.ts`: `centreOf`). The
+Lengths in the code are world units. A deck is a hexagon whose neighbours' middles are √3 units apart (`lanes.ts`:
+`centreOf`) and a person stands 0.14 units tall, so a unit is about twelve metres: every length said to the player
+goes through `shown(units)` in `world.ts` (units × `METRE`, 12), and nothing else decides what a "metre" is. The
 world's origin is the middle of the map; a town that has drifted keeps its decks where they were and slides the
 world under it instead (`adrift`, and `shift(dx, dz)` on everything that lies in the world).
 

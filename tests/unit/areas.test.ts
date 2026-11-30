@@ -34,7 +34,7 @@ import {
 	TRAFFIC_PER_RESIDENT,
 } from "@/game/areas";
 import type { Use } from "@/game/economy";
-import { BUILDS } from "@/game/world";
+import { BUILDS, shown } from "@/game/world";
 import { ringed, row } from "./helpers";
 
 const area = (nodes: Node[], i: number, sunk: { kind: string; x: number; z: number }[] = []) => {
@@ -233,8 +233,8 @@ describe("fouling", () => {
 	});
 
 	it("says why a spot would be spoiled, in the words `spoiled` goes by", () => {
-		expect(foulAt(1, 0, mine, [])).toBe(`Within ${MINE_FOUL} m of Mining: spoiled`);
-		expect(foulAt(40, 0, mine, [{ kind: "rig", x: 42, z: 0 }])).toBe(`Within ${RIG_FOUL} m of an Oil Rig: spoiled`);
+		expect(foulAt(1, 0, mine, [])).toBe(`Within ${shown(MINE_FOUL)} m of Mining: spoiled`);
+		expect(foulAt(40, 0, mine, [{ kind: "rig", x: 42, z: 0 }])).toBe(`Within ${shown(RIG_FOUL)} m of an Oil Rig: spoiled`);
 		expect(foulAt(40, 0, mine, [])).toBe("");
 		for (let x = 0; x < 12; x += 0.37) expect(foulAt(x, 0, mine, []) !== "").toBe(spoiled({ kind: "kelp", x, z: 0 }, mine, []));
 	});

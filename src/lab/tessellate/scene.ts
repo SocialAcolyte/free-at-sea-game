@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { clamp, lerp, smoothstep } from "@/lab/lib/motion";
 import { buildPlan, joined } from "./layout";
-import common from "./shaders/common.glsl?raw";
+import { LAMPLIGHT, lightUniforms, MAX_LIGHTS, type PointLight } from "./lights";
+import commonRaw from "./shaders/common.glsl?raw";
 import hexFrag from "./shaders/hex.frag?raw";
 import hexVert from "./shaders/hex.vert?raw";
 import shadow from "./shaders/shadow.glsl?raw";
@@ -92,6 +93,24 @@ const PARTS = { deck: 0, chamfer: 1, wall: 2 } as const;
 /** Deck inset: the chamfer runs from here out to the full radius. */
 const DECK = 0.93;
 
+/** Game: flames and lamps, and lightning, are read by every shader: their uniforms and the light itself go in front. */
+const common = `${LAMPLIGHT}\n${commonRaw}`;
+
+/** Game: what the weather does to the picture; anything left out stays as it was. */
+export interface Weathered {
+	/** Cloud: 0 clear, about 0.35 broken cloud, 1 a storm's lid. */
+	overcast?: number;
+	/** How hard it blows, 0 to 1: white horses on the sea. */
+	wind?: number;
+	/** How hard it rains, 0 to 1: rings on the water, and a veil over the distance. */
+	rain?: number;
+	/** How far the cloud has been carried, in its own units: add to it faster when it blows. */
+	drift?: readonly [number, number];
+	/** Lightning this frame, 0 to 1, and the way it lies from the eye (x, z). */
+	flash?: number;
+	flashFrom?: readonly [number, number];
+}
+
 const mix3 = (a: Rgb, b: Rgb, t: number): Rgb => [
 	lerp(a[0], b[0], t),
 	lerp(a[1], b[1], t),
@@ -119,6 +138,16 @@ export const lightAt = (p: number): Sky => {
 		elevation: lerp(a.elevation, b.elevation, t),
 		night: lerp(a.night, b.night, t),
 	};
+};
+
+/** Game: the height of the sea at a point, as `swell()` in the shaders has it (all three trains). */
+const seaAt = (x: number, z: number, time: number, calm: number) => {
+	const train = (dx: number, dz: number, length: number, amp: number, speed: number) => {
+		const k = (Math.PI * 2) / length;
+		const n = Math.hypot(dx, dz);
+		return amp * calm * Math.sin((k * (dx * x + dz * z)) / n - speed * time);
+	};
+	return (train(1, 0.35, 46, 0.5, 0.52) + train(0.8, -0.6, 24, 0.22, 0.78) + train(-0.2, 1, 13, 0.085, 1.1)) * smoothstep(900, 250, Math.hypot(x, z));
 };
 
 /** A chamfered hexagonal prism of circumradius 1, heights resolved per instance from `aTier`. */
@@ -269,6 +298,12 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		uRipples: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 		uWakes: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 		uNight: { value: 0 },
+		// Game: flames, lamps and lightning (shared with the few materials that keep uniforms of their own), and the weather.
+		...lightUniforms,
+		uOvercast: { value: 0 },
+		uWind: { value: 0 },
+		uRain: { value: 0 },
+		uCloud: { value: new THREE.Vector2() },
 		uSunDir: { value: new THREE.Vector3() },
 		uSunCol: { value: new THREE.Vector3() },
 		uZenith: { value: new THREE.Vector3() },
@@ -283,7 +318,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	// sea's own blue, red first. The lab's `haze` is kept under another name and chosen between by `uUnder`.
 	const submerged = `${common.replace("vec3 haze(", "vec3 hazeAir(")}
 uniform float uUnder;
-vec3 murk() { return uDeep * 4.2 + uHorizon * .06; }
+vec3 murk() { return (uDeep * 4.2 + uHorizon * .06) * (1. - .5 * uOvercast); }
 vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	if (uUnder < .5) return hazeAir(col, eye, world);
 	float d = length(world - eye);
@@ -378,6 +413,9 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		uniforms.uHorizon.value.set(...light.horizon);
 		uniforms.uDeep.value.set(...light.deep);
 		uniforms.uNight.value = light.night;
+		uniforms.uDark.value = light.night;
+		// Game: a flame shows by how dark it is: all of it at dusk and after, a little under a storm's cloud, hardly at noon.
+		uniforms.uLampShow.value = Math.max(lerp(0.1, 1, smoothstep(0, 0.45, light.night)), 0.1 + 0.4 * uniforms.uOvercast.value);
 
 		// Low and oblique among the loose pontoons, rising to a plan view of the finished city.
 		const rise = smoothstep(0.05, 0.78, p);
@@ -399,8 +437,9 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		camera.up.copy(up);
 		camera.lookAt(target);
 		view?.(camera);
-		// Game: a camera the game has taken below the waterline sees the sea from underneath.
-		const under = camera.position.y < 0;
+		// Game: a camera the game has taken below the surface sees the sea from underneath. The surface is the swell's
+		// where the camera is, not still water: on a deck in a storm the eye goes below zero in every trough.
+		const under = camera.position.y < seaAt(camera.position.x, camera.position.z, time, uniforms.uCalm.value);
 		uniforms.uUnder.value = under ? 1 : 0;
 		deep.visible = under;
 
@@ -455,7 +494,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		camera.updateProjectionMatrix();
 	};
 
-	return {
+	const api = {
 		// Game: what the raft needs to pick cells and steer them one by one.
 		camera,
 		plan,
@@ -469,6 +508,33 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		/** Game: boat `n`'s wake: where it is, where its bow points and how fast it is going. Speed 0 lays none. */
 		wake(n: number, x: number, z: number, heading: number, speed: number) {
 			uniforms.uWakes.value[n]?.set(x, z, heading, speed);
+		},
+		/**
+		 * Game: the flames and lamps alight this frame, at most eight (the first eight are kept): where each is in the
+		 * world, its colour and how far it reaches. They light everything near them and cast no shadows. Call each
+		 * frame, or once: the list stays until it is given again. Nothing is the default.
+		 */
+		lights(list: readonly PointLight[]) {
+			const count = Math.min(list.length, MAX_LIGHTS);
+			for (let n = 0; n < count; n++) {
+				const light = list[n] as PointLight;
+				uniforms.uLights.value[n]?.set(light.x, light.y, light.z, Math.max(light.reach, 1e-3));
+				uniforms.uLightCols.value[n]?.set(light.r, light.g, light.b);
+			}
+			uniforms.uLightCount.value = count;
+		},
+		/** Game: the weather's hold on the sky, the haze and the sea. `src/game/weather.ts` drives it. */
+		weather(now: Weathered) {
+			if (now.overcast !== undefined) uniforms.uOvercast.value = clamp(now.overcast);
+			if (now.wind !== undefined) uniforms.uWind.value = clamp(now.wind);
+			if (now.rain !== undefined) uniforms.uRain.value = clamp(now.rain);
+			if (now.drift) uniforms.uCloud.value.set(now.drift[0], now.drift[1]);
+			if (now.flash !== undefined) uniforms.uFlash.value = clamp(now.flash);
+			if (now.flashFrom) uniforms.uFlashDir.value.set(now.flashFrom[0], now.flashFrom[1]).normalize();
+		},
+		/** Game: a material of the game's own making, sharing the scene's uniforms and lit however it likes; it casts no shadow. */
+		plain(vertex: string, fragment: string, extra: THREE.ShaderMaterialParameters = {}) {
+			return material(vertex, fragment, extra);
 		},
 		/** Game: thins the sea's surface so what is under it shows; 1 is the lab's opaque water. */
 		seeBelow(alpha: number) {
@@ -531,6 +597,9 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			renderer.dispose();
 		},
 	};
+	// Game: in development the scene can be reached from the console, to try lights and weather by hand.
+	if (import.meta.env.DEV) Object.assign(globalThis, { __scene: api });
+	return api;
 };
 
 export type TessellateScene = ReturnType<typeof createScene>;

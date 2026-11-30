@@ -1533,6 +1533,27 @@ void main() {
 	float foam = clamp(max(edge, max(wash * .85, run * .7)), 0., 1.) * smoothstep(-1.2, -.5, land);
 	col = mix(col, (uHorizon * .85 + uSunCol * .16) * (.55 + .45 * lit), foam);
 	a = max(a, foam * .92);
+	// A flame near by: its colour on the wet sand and the thin water, and a glint where a ripple turns it to the eye.
+	if (uLightCount > 0) {
+		vec2 tilt = vec2(vnoise(p * 9. + uTime * vec2(.3, .2)), vnoise(p * 9. - uTime * vec2(.2, .35) + 4.)) - .5;
+		vec3 N = normalize(vec3(tilt.x * .5, 1., tilt.y * .5));
+		vec3 warm = vec3(0.);
+		float glint = 0.;
+		for (int i = 0; i < 8; i++) {
+			if (i >= uLightCount) break;
+			vec3 to = uLights[i].xyz - vWorld;
+			float d = length(to);
+			float reach = uLights[i].w;
+			if (d > reach * 4.) continue;
+			vec3 L = to / d;
+			warm += uLightCols[i] * lampFall(d, reach * 1.2) * (.35 + .65 * max(L.y, 0.));
+			float g = pow(max(dot(reflect(-V, N), L), 0.), 50.) * lampFall(d, reach * 4.);
+			warm += uLightCols[i] * g * 1.3;
+			glint += g;
+		}
+		col += warm * uLampShow * (mix(uShoal, uBed, thin * .8) + foam * .3 + .03);
+		a = max(a, min(glint * uLampShow, 1.) * .8);
+	}
 	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), a);
 }`;
 /** How many points across the square of land heights, and how low a height it holds. */

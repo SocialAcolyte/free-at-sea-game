@@ -3,7 +3,7 @@
  * what each has left in it (a torch's burn, a lamp's oil, a vest's plates), and the skills that grow with use.
  * Plain state and rules: nothing here draws, and the game says when time passes.
  */
-import { ARMOUR, BRANCHES, FITTING_IDS, GEAR, GEAR_IDS, type HeldId, LAMP, nodeOf, planned, SMOKED, SPENDS, type TechNode, TOOL_IDS, TORCH, treeFor } from "./tech";
+import { ARMOUR, BRANCHES, FITTING_IDS, GEAR, GEAR_IDS, type HeldId, LAMP, lampReach, nodeOf, planned, SMOKED, SPENDS, type TechNode, TOOL_IDS, TORCH, torchReach, treeFor } from "./tech";
 import type { Bill, ItemId } from "./survive";
 
 /** The living state as saved, with the body. */
@@ -194,9 +194,10 @@ export const createLiving = (ctx: Ctx) => {
 			return true;
 		},
 		lit: () => lit && (held === "torch" || held === "lamp") && (left.get(held) ?? 0) > 0,
-		/** How far the Gaunts keep from the light in the hand: 0 with none. */
-		keeps() {
-			return lit && held === "torch" && (left.get("torch") ?? 0) > 0 ? TORCH.keeps : lit && held === "lamp" && (left.get("lamp") ?? 0) > 0 ? LAMP.keeps : 0;
+		/** How far the Gaunts keep from the light in the hand at moment `t`: 0 with none. A torch's shrinks and flickers as it gutters. */
+		keeps(t = 0) {
+			if (!lit || (held !== "torch" && held !== "lamp")) return 0;
+			return held === "torch" ? torchReach(left.get("torch") ?? 0, t) : lampReach(left.get("lamp") ?? 0);
 		},
 		/** The light in the hand, as a share of its burn left; null when nothing is lit. */
 		burning() {

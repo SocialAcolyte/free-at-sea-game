@@ -513,6 +513,118 @@ export default [
 		},
 	},
 	{
+		name: "torch-night",
+		about: "A night ashore with a torch, from dusk to burn-out: the Gaunts come to the edge of its light, a few body-lengths off; press in as it gutters; hang back a moment when it dies; then come",
+		timeout: 150000,
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.setWeather("Clear"), g.testTech("torch"), g.testAshore()]`);
+			await game.waitFor(`d.swimmer.ashore`);
+			await clearCards(game);
+			// Dusk: 50 seconds of it for a colonist, and nothing hunts yet.
+			await game.call(`g.testNight(0.61)`);
+			const dusk = await game.call(`g.testClock()`);
+			await game.call(`g.testRun(20)`);
+			const later = await game.call(`g.testClock()`);
+			close((later.cycle - dusk.cycle) / (later.clock - dusk.clock), 0.12 / 50, 0.0003, "the pace of the day through a colonist's dusk");
+			equal(await game.g(`d.shore.light`), "dusk", "still dusk twenty seconds on");
+			// Lit just before dark.
+			await game.call(`g.testNight(0.715)`);
+			await game.call(`g.act("light")`);
+			const lit = await game.g(`({ lit: d.living.lit, burning: d.living.burning, lights: d.shore.lights })`);
+			equal(lit.lit, true, "the torch is lit");
+			close(lit.burning.seconds, 50, 1, "seconds a torch burns");
+			close(lit.lights[0].r, 0.6, 0.001, "how far its light keeps them, in world units");
+			await game.waitText("[data-self-warn]", /TORCH|GAUNTS|DUSK/i);
+			// The night, sampled once a second until the light is gone.
+			const seen = [];
+			for (let t = 0; t < 70; t++) {
+				await game.call(`g.testRun(1)`);
+				const now = await game.g(`({ near: d.shore.near, r: d.shore.lights[0]?.r ?? 0, left: d.living.burning?.seconds ?? 0, lives: d.body.lives, light: d.shore.light, out: d.shore.out.length, ashore: d.swimmer.ashore })`);
+				seen.push({ t, ...now });
+				if (now.left <= 0 && (now.lives < 3 || !now.ashore)) break;
+			}
+			const held = seen.filter((s) => s.left > 14 && s.near !== null && s.near < 0.75);
+			atLeast(held.length, 8, `seconds the Gaunts stood at the edge of the steady light (${seen.map((s) => (s.near === null ? "-" : s.near.toFixed(2))).join(" ")})`);
+			for (const s of held) atLeast(s.near, 0.59, `nearest Gaunt against a steady torch at ${s.t} s`);
+			less(Math.max(...held.map((s) => s.near)) / 0.14, 5.5, "body-lengths off at the edge of the light");
+			// Guttering: the light sinks and they come in with it, never touching while it burns.
+			const dying = seen.filter((s) => s.left > 0 && s.left < 12);
+			atLeast(dying.length, 8, "seconds of guttering seen");
+			less(Math.min(...dying.map((s) => s.r)), 0.42, "how small the light gets");
+			less(Math.min(...dying.map((s) => s.near ?? 9)), 0.45, "how near they press");
+			equal(
+				dying.every((s) => s.lives === 3),
+				true,
+				"no blow lands while the torch burns",
+			);
+			truthy(
+				seen.some((s) => s.left > 0 && s.left < 12.5),
+				"the guttering was seen",
+			);
+			// Burnt out: they come.
+			await game.waitFor(`d.body.lives === 2`, { timeout: 20000, what: "the Gaunts to reach them once the light is out" });
+			const out = seen.find((s) => s.left <= 0);
+			truthy(out, "the torch burnt out within the night");
+			equal(out.light, "night", "it is still night when the torch dies: one torch is not a whole night");
+		},
+	},
+	{
+		name: "reload-aboard",
+		about: "Leave the page at the tug's wheel, off the town: Continue puts them back aboard where the tug lay",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`g.testGo("wreck")`);
+			await game.waitFor(`d.me.aboard === 0`, { what: "to be aboard the tug" });
+			await game.call(`g.testRun(1)`);
+			const before = await game.g(`({ aboard: d.me.aboard, tug: d.tugs[0], offDeck: d.tugs[0].offDeck })`);
+			more(before.offDeck, 4, "the tug lies well off the town");
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(1)`);
+			const after = await game.g(`({ aboard: d.me.aboard, tug: d.tugs[0], where: ${WHERE} })`);
+			equal(after.aboard, 0, "aboard after Continue");
+			equal([after.where.wet, after.where.ashore], [false, false], "not in the water or on the land");
+			close(after.tug.x, before.tug.x, 0.1, "the tug's east after Continue");
+			close(after.tug.z, before.tug.z, 0.1, "the tug's south after Continue");
+			close(Math.cos(after.tug.heading - before.tug.heading), 1, 0.01, "the tug's heading after Continue");
+			await game.waitText("[data-prompt]", /./);
+		},
+	},
+	{
+		name: "quay-delivery",
+		about: "The colonist's own tug left lying at the quay is not in the way: a fleet tug brings the platform in round it; and with no fleet tug an unclaimed platform is taken back, its mark cleared, and said",
+		timeout: 240000,
+		query: { fast: "10" },
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.testCredits(100000), g.setWeather("Clear"), g.testNight(0.2)]`);
+			// With only their own tug: nobody will tow it for them. It is said, then taken back, and nothing stays marked.
+			const first = await game.call(`g.testOrder("flotation")`);
+			atLeast(first, 0, "a platform ordered");
+			equal(await game.g(`d.orders[0].paid ?? 0`), 0, "a test order records nothing paid, since nothing is charged");
+			await game.call(`[g.testRun(95), g.testNight(0.2)]`);
+			equal(await game.g(`d.orders.length`), 1, "still waiting at ninety-five seconds");
+			await game.call(`[g.testRun(95), g.testNight(0.2)]`);
+			equal(await game.g(`[d.orders.length, d.tows.length]`), [0, 0], "taken back after three minutes: no order, nothing on the water");
+			equal(await game.g(`d.areas.length`), 2, "the town's decks, unchanged");
+			// A second port keeps a fleet tug. The colonist's own lies where it was left, by the quay, right where platforms take shape.
+			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
+			equal(await game.call(`g.testBuildAt(${bare}, "port")`), true, "a second port");
+			await game.waitFor(`d.tugs.length === 2`, { what: "the port's tug" });
+			const parked = await game.g(`d.tugs[0]`);
+			const second = await game.call(`g.testOrder("flotation")`);
+			const lying = await game.g(`d.tows[0]`);
+			less(Math.hypot(lying.x - parked.x, lying.z - parked.z), 2.6, "the platform takes shape beside the colonist's tug");
+			for (let n = 0; n < 12 && (await game.g(`d.areas.length`)) < 3; n++) await game.call(`[g.testRun(5), g.testNight(0.2)]`);
+			equal(await game.g(`[d.areas.length, d.orders.length]`), [3, 0], "the platform is moored and the order closed");
+			truthy((await game.g(`d.areas.map((a) => a.i)`)).includes(second), "it is the platform that was ordered");
+			const moved = await game.g(`d.tugs[0]`);
+			equal(moved.job, -1, "the colonist's tug was given no job");
+			more(Math.hypot(moved.x - lying.x, moved.z - lying.z), 1.5, "the colonist's tug was eased clear of where the platform lay");
+		},
+	},
+	{
 		name: "reload-water",
 		about: "Leave the page while under water with things in the bag: Continue puts the swimmer back where they were, with what they had",
 		async run(ctx) {

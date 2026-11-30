@@ -4,6 +4,7 @@
  * the decks as a graph and reads back, for each, its numbers and the reasons in words.
  */
 import type { Use } from "./economy";
+import { shown } from "./world";
 
 /** Decks power travels from where it is made. Stepping onto a street is free: streets carry it as far as they run. */
 export const POWER_REACH = 3;
@@ -143,14 +144,14 @@ export const areasOf = (nodes: readonly Node[], sunk: readonly Sunk[]): Map<numb
 			}
 			if (rigsNear) {
 				near -= PEN_BY_RIG * rigsNear;
-				notes.push({ text: `Oil rig within ${RIG_FOUL} m: catch ${pct(-PEN_BY_RIG * rigsNear)}`, good: false, from: -1 });
+				notes.push({ text: `Oil rig within ${shown(RIG_FOUL)} m: catch ${pct(-PEN_BY_RIG * rigsNear)}`, good: false, from: -1 });
 			}
 			near = Math.max(PEN_LEAST, near);
 			const reefs = sunk.filter((b) => reefKind(b.kind) && !spoiled(b, nodes, sunk) && Math.hypot(b.x - n.x, b.z - n.z) <= REEF_REACH).length;
 			if (reefs) {
 				const lift = Math.min(REEF_NEAR_MOST, REEF_NEAR * reefs);
 				near += lift;
-				notes.push({ text: `Reef within ${REEF_REACH} m: catch ${pct(lift)}`, good: true, from: -1 });
+				notes.push({ text: `Reef within ${shown(REEF_REACH)} m: catch ${pct(lift)}`, good: true, from: -1 });
 			}
 		} else if (n.use === "farm") {
 			let pen = false;
@@ -181,7 +182,7 @@ export const areasOf = (nodes: readonly Node[], sunk: readonly Sunk[]): Map<numb
 			}
 			if (rigsNear) {
 				mood += HOUSE_BY_RIG * rigsNear;
-				notes.push({ text: `Oil rig within ${RIG_FOUL} m: mood ${pts(HOUSE_BY_RIG * rigsNear)}`, good: false, from: -1 });
+				notes.push({ text: `Oil rig within ${shown(RIG_FOUL)} m: mood ${pts(HOUSE_BY_RIG * rigsNear)}`, good: false, from: -1 });
 			}
 			mood = Math.min(HOUSE_BEST, Math.max(HOUSE_WORST, mood));
 		}
@@ -206,7 +207,7 @@ export const spoiled = (b: Sunk, nodes: readonly Node[], sunk: readonly Sunk[]) 
 
 /** Why a spot on the seabed would be spoiled, or "". */
 export const foulAt = (x: number, z: number, nodes: readonly Node[], sunk: readonly Sunk[]) =>
-	nodes.some((n) => n.use === "mine" && Math.hypot(n.x - x, n.z - z) <= MINE_FOUL) ? `Within ${MINE_FOUL} m of Mining: spoiled` : sunk.some((rig) => rig.kind === "rig" && Math.hypot(rig.x - x, rig.z - z) <= RIG_FOUL) ? `Within ${RIG_FOUL} m of an Oil Rig: spoiled` : "";
+	nodes.some((n) => n.use === "mine" && Math.hypot(n.x - x, n.z - z) <= MINE_FOUL) ? `Within ${shown(MINE_FOUL)} m of Mining: spoiled` : sunk.some((rig) => rig.kind === "rig" && Math.hypot(rig.x - x, rig.z - z) <= RIG_FOUL) ? `Within ${shown(RIG_FOUL)} m of an Oil Rig: spoiled` : "";
 
 /** The harbour: ships it can turn round, the traffic it has, and how badly it is jammed (1 is clear). */
 export const harbourOf = (ports: number, docks: number, residents: number, cargo: number) => {

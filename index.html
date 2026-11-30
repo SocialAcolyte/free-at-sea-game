@@ -98,6 +98,7 @@
 					</p>
 				</div>
 				<p class="goals" data-goals></p>
+				<div class="todo" data-todo hidden></div>
 			</div>
 		</div>
 
@@ -172,9 +173,10 @@
 			<p class="chart-acts"><button type="button" data-chart-me>Find me</button><button type="button" data-chart-out>Further</button><button type="button" data-chart-in>Closer</button></p>
 		</section>
 		<section class="sheet tech" data-tech role="dialog" aria-label="Tech" hidden>
-			<header><h2>Tech</h2><button type="button" data-sheet-close>Close</button></header>
-			<div class="tree" data-tree></div>
+			<header><h2>Tech</h2><button type="button" data-sheet-close>Close</button><span class="tree-acts"><button type="button" data-tree-next>Next</button><button type="button" data-tree-out>Further</button><button type="button" data-tree-in>Closer</button></span></header>
+			<svg class="tree" data-tree role="group" aria-label="Tree"></svg>
 			<div class="node" data-tech-node aria-live="polite"></div>
+			<svg class="tree-over" data-tree-over aria-hidden="true"></svg>
 		</section>
 		<section class="sheet journal" data-journal role="dialog" aria-label="Journal" hidden>
 			<header><h2>Journal</h2><button type="button" data-sheet-close>Close</button><i data-journal-count></i></header>

@@ -199,11 +199,15 @@ void main() {
 	float sun = max(dot(N, uSunDir), 0.) * lit;
 	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5);
 	vec3 col = albedo * (uSunCol * sun * .66 + ambient * .7) * ao;
+	// Game: night is dark, so that lamps and flames are what light a deck.
+	col *= 1. - .45 * uNight;
 
 	vec3 R = reflect(-V, N);
 	float fres = .04 + .5 * pow(1. - max(dot(N, V), 0.), 4.);
 	col += gloss * (sky(vec3(R.x, abs(R.y), R.z)) * fres + uSunCol * pow(max(dot(R, uSunDir), 0.), 180.) * .9 * lit);
 	col += glow;
+	// Game: a flame or a lamp near by.
+	col += lamplit(albedo, vWorld, N) * ao;
 
 	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);
 }

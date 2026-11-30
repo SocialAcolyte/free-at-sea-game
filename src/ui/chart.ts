@@ -3,6 +3,7 @@
  * bands, a coastline, the land's relief by hue), what has not been seen lies under fog, and over it go the town, the
  * bases, the survey sites, the marks and the player. It pans, zooms, and says what a tapped mark is and how far.
  */
+import { shown as metresOf } from "../game/world";
 import { $, app, audio } from "./app";
 import { type Chart, chartOf } from "./fake";
 import { onSheet, sheetOpen, toggleSheet } from "./sheets";
@@ -12,8 +13,10 @@ const cv = $<HTMLCanvasElement>("[data-chart-canvas]");
 const note = $("[data-chart-note]");
 const ctx = cv.getContext("2d");
 
-const N = 448;
-const F = 128;
+const N = 576;
+const F = 160;
+/** The picture reaches this much further than the world's own square, so that it can thin out clear of everything in it. */
+const REACH = 1.6;
 const PAPER = "#f4efe3";
 const INK = "rgba(18, 30, 52, 0.9)";
 const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
@@ -32,6 +35,18 @@ let frame = 0;
 const mix = (a: number[], b: number[], t: number) => [0, 1, 2].map((i) => (a[i] ?? 0) + ((b[i] ?? 0) - (a[i] ?? 0)) * t);
 const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
+/**
+ * How much of the chart there is at a point of its picture (each way −1 to 1), 0 to 1. It has no edge: it thins out
+ * into the scene along a rough, rounded line, as a wash of colour does, so that even a world seen whole does not show
+ * as a square.
+ */
+const wash = (u: number, v: number) => {
+	const d = (Math.abs(u) ** 3 + Math.abs(v) ** 3) ** (1 / 3);
+	const a = Math.atan2(v, u);
+	const rough = 0.05 * Math.sin(a * 3 + 0.7) + 0.035 * Math.sin(a * 7 - 1.3) + 0.022 * Math.sin(a * 13 + 2.1) + 0.02 * Math.sin(u * 9 + v * 6);
+	return clamp((0.93 - d - rough) / 0.17) ** 1.4;
+};
+
 /** The picture under everything: sampled once for a world. */
 const survey = (chart: Chart) => {
 	const picture = document.createElement("canvas");
@@ -40,7 +55,7 @@ const survey = (chart: Chart) => {
 	if (!pen) return picture;
 	const image = pen.createImageData(N, N);
 	const high = new Float32Array(N * N);
-	const at = (i: number) => -chart.half + ((i + 0.5) / N) * chart.half * 2;
+	const at = (i: number) => (((i + 0.5) / N) * 2 - 1) * chart.half * REACH;
 	for (let j = 0; j < N; j++)
 		for (let i = 0; i < N; i++) {
 			const h = chart.height(at(i), at(j));
@@ -78,13 +93,10 @@ const survey = (chart: Chart) => {
 			}
 			// A little grain, as paper has.
 			const grain = ((Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1) * 7;
-			// The chart has no edge: it thins out into the scene.
-			const edge = Math.min(i, j, N - 1 - i, N - 1 - j) / (N * 0.12);
-			const wobble = 0.5 + 0.3 * Math.sin(i * 0.043 + j * 0.021) + 0.2 * Math.cos(j * 0.057 - i * 0.013);
 			image.data[k * 4] = clamp((c[0] ?? 0) + grain, 0, 255);
 			image.data[k * 4 + 1] = clamp((c[1] ?? 0) + grain, 0, 255);
 			image.data[k * 4 + 2] = clamp((c[2] ?? 0) + grain, 0, 255);
-			image.data[k * 4 + 3] = 255 * clamp(edge - wobble * 0.3) ** 1.6;
+			image.data[k * 4 + 3] = 255 * wash(((i + 0.5) / N) * 2 - 1, ((j + 0.5) / N) * 2 - 1);
 		}
 	pen.putImageData(image, 0, 0);
 	return picture;
@@ -96,13 +108,13 @@ const mist = (chart: Chart) => {
 	const image = pen.createImageData(F, F);
 	for (let j = 0; j < F; j++)
 		for (let i = 0; i < F; i++) {
-			const [x, z] = [-chart.half + ((i + 0.5) / F) * chart.half * 2, -chart.half + ((j + 0.5) / F) * chart.half * 2];
+			const [u, v] = [((i + 0.5) / F) * 2 - 1, ((j + 0.5) / F) * 2 - 1];
+			const [x, z] = [u * chart.half * REACH, v * chart.half * REACH];
 			const k = (j * F + i) * 4;
-			const edge = clamp(Math.min(i, j, F - 1 - i, F - 1 - j) / (F * 0.12) - 0.3) ** 1.6;
 			image.data[k] = 20;
 			image.data[k + 1] = 34;
 			image.data[k + 2] = 56;
-			image.data[k + 3] = chart.seen(x, z) ? 0 : 214 * edge;
+			image.data[k + 3] = chart.seen(x, z) ? 0 : 214 * wash(u, v);
 		}
 	pen.putImageData(image, 0, 0);
 };
@@ -236,8 +248,9 @@ const things = (chart: Chart) => [
 const far = (chart: Chart, x: number, z: number) => {
 	const [dx, dz] = [x - chart.me.x, z - chart.me.z];
 	const point = POINTS[Math.round(((Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8] ?? "";
-	const d = Math.hypot(dx, dz);
-	return d < 1 ? "Here" : `${Math.round(d)} m ${point}`;
+	// The world's lengths are said in the game's own metres: a person 1.7 m tall, a deck 21 m across.
+	const metres = metresOf(Math.hypot(dx, dz));
+	return metres < 3 ? "Here" : `${metres} m ${point}`;
 };
 
 const draw = () => {
@@ -264,7 +277,7 @@ const draw = () => {
 	const sy = (z: number) => h / 2 + (z - view.z) * view.scale;
 	ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 	ctx.clearRect(0, 0, w, h);
-	const [left, top, side] = [sx(-chart.half), sy(-chart.half), chart.half * 2 * view.scale];
+	const [left, top, side] = [sx(-chart.half * REACH), sy(-chart.half * REACH), chart.half * REACH * 2 * view.scale];
 	ctx.imageSmoothingEnabled = true;
 	ctx.imageSmoothingQuality = "high";
 	ctx.drawImage(base, left, top, side, side);
@@ -336,8 +349,9 @@ const draw = () => {
 	ctx.restore();
 
 	// A scale bar of a round length, and north.
-	const metres = [5, 10, 20, 50, 100, 200, 500, 1000].find((m) => m * view.scale >= 64) ?? 1000;
-	const [bx, by, bw] = [20, w < 520 ? h - 72 : h - 30, metres * view.scale];
+	const unit = metresOf(1000) / 1000;
+	const metres = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((m) => (m / unit) * view.scale >= 64) ?? 5000;
+	const [bx, by, bw] = [20, w < 520 ? h - 72 : h - 30, (metres / unit) * view.scale];
 	ctx.beginPath();
 	ctx.moveTo(bx, by - 5);
 	ctx.lineTo(bx, by);

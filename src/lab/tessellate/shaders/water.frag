@@ -92,20 +92,42 @@ void main() {
 	}
 	// White horses when it blows: foam breaking on the leading face of the highest crests, in gusts that come and go,
 	// pulled out into streaks downwind.
+	// Game: a wind of the weather's own raises them on any sea.
 	float caps = 0.;
-	if (uCalm > 1.15) {
+	float blow = max(smoothstep(1.15, 1.9, uCalm), uWind * .8);
+	if (blow > 0.) {
 		vec2 wind = normalize(vec2(1., .35));
-		float high = smoothstep(.15, .8, w.x / (.8 * uCalm + .02));
+		float high = smoothstep(.15 - .2 * uWind, .8 - .2 * uWind, w.x / (.8 * uCalm + .02));
 		float lead = smoothstep(.05, -.05, dot(w.yz, wind) / uCalm);
 		float gust = smoothstep(.3, .55, vnoise(p * .23 + uTime * vec2(.21, .09)) * .6 + vnoise(p * .61 - uTime * vec2(.1, .16)) * .4 + .1 * sin(uTime * .37 + p.x * .11));
 		// Each crest breaks in patches a boat's length across, which slide through and are gone.
-		float patches = smoothstep(.52, .8, vnoise(p * 1.3 + uTime * vec2(.4, .13)));
-		float breaking = min(high * (.3 + .7 * lead) * gust * smoothstep(1.15, 1.9, uCalm) * 2.4, 1.) * patches;
+		float patches = smoothstep(.52 - .22 * uWind, .8 - .22 * uWind, vnoise(p * 1.3 + uTime * vec2(.4, .13)));
+		float breaking = min(high * (.3 + .7 * lead) * gust * blow * 2.4, 1.) * patches;
 		float torn = vnoise(vec2(dot(p, wind) * 2. - uTime * .9, dot(p, vec2(-wind.y, wind.x)) * 6.5) + warp) * .5 + lace * .5;
 		caps = smoothstep(1.02 - breaking * .52, 1.2 - breaking * .52, torn) / (1. + dist * .006);
 	}
 	cover = min(cover, 1.25);
 	float foam = max(smoothstep(1.05 - cover * .75, 1.23 - cover * .75, lace) * smoothstep(0., .12, cover), caps) * (.8 + .2 * lace);
+
+	// Game: rain. Each drop a ring that opens and is gone, near the eye; farther off they run together into a roughness.
+	float pocked = 0.;
+	if (uRain > .01 && dist < 16.) {
+		float near = 1. - smoothstep(5., 16., dist);
+		for (int i = 0; i < 2; i++) {
+			vec2 g = p * (i == 0 ? 9. : 14.3) + float(i) * 17.3;
+			vec2 id = floor(g);
+			float h = hash21(id);
+			if (h > .25 + .75 * uRain) continue;
+			float age = fract(uTime * (1.1 + .6 * h) + h * 9.);
+			vec2 d = fract(g) - .5 - (vec2(hash21(id + 3.1), hash21(id + 7.7)) - .5) * .5;
+			float len = length(d) + 1e-4;
+			float x = len - age * .42;
+			float ring = exp(-x * x * 500.) * (1. - age) * (1. - age);
+			push += d / len * ring * cos(x * 40.) * 1.1 * near;
+			pocked += ring * near;
+		}
+	}
+	rip *= 1. + 1.2 * uRain;
 
 	vec3 N = normalize(vec3(-w.y - rip.x - push.x, 1., -w.z - rip.y - push.y));
 	// Game: from underneath. Straight up, and for about 48 degrees round it, the sky shows through the surface, broken by
@@ -122,7 +144,7 @@ void main() {
 		vec3 above = mix(uHorizon, uZenith, .35 + .4 * c) * 1.25 + uSunCol * (pow(sun, 60.) * .5 + pow(sun, 8.) * .08);
 		vec3 mirror = murk() * (.75 + .9 * (1. - c));
 		vec3 under = mix(mirror, above, window);
-		under = mix(under, uHorizon * .9 + uSunCol * .1, min(foam * .5 + churn * .25, .7));
+		under = mix(under, uHorizon * .9 + uSunCol * .1, min(foam * .5 + churn * .25 + pocked * .5, .7));
 		gl_FragColor = vec4(grade(haze(under, cameraPosition, vWorld)), 1.);
 		return;
 	}
@@ -141,7 +163,26 @@ void main() {
 	col *= 1. - clamp(dot(push, normalize(uSunDir.xz + 1e-4)), -.7, .7) * .3 * lit;
 	// Game: churned water is full of air, paler and greener than the sea round it.
 	col = mix(col, (uDeep * 2.6 + vec3(.02, .1, .09) + uHorizon * .12) * (.45 + .55 * lit), min(churn, 1.) * .5);
-	col = mix(col, (uHorizon * .85 + uSunCol * .16) * (.55 + .45 * lit), foam * .85);
+	// Game: under cloud the sky is as pale as foam, so foam is painted paler than the sky there.
+	col = mix(col, (uHorizon * .85 + uSunCol * .16) * (.55 + .45 * lit) * (1. + 1.1 * uOvercast), foam * .85);
+
+	// Game: a flame near the water: a pool of its colour round it, and its glint broken on the waves toward the eye.
+	if (uLightCount > 0) {
+		for (int i = 0; i < 8; i++) {
+			if (i >= uLightCount) break;
+			vec3 to = uLights[i].xyz - vWorld;
+			float d = length(to);
+			float reach = uLights[i].w;
+			if (d > reach * 5.) continue;
+			vec3 L = to / d;
+			float pool = lampFall(d, reach * 1.3) * (.3 + .7 * max(dot(N, L), 0.));
+			// Its glint is broken by the finest ripple, so it is a scatter of sparks and not a second lamp.
+			vec3 Ng = normalize(N + vec3(rip.x, 0., rip.y) * 2.5 + vec3(vnoise(p * 23. + uTime * 1.3) - .5, 0., vnoise(p * 23. - uTime * 1.1 + 5.) - .5) * .5);
+			float glint = pow(max(dot(reflect(-V, Ng), L), 0.), 260.) * lampFall(d, reach * 5.);
+			col += uLightCols[i] * uLampShow * (pool * (uDeep * 5. + vec3(.05, .07, .07) + foam * .4) + glint * .9);
+		}
+	}
+	col += pocked * (uHorizon * .16 + .01);
 
 	// Game: the surface thins to glass when looking below.
 	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), uSeaAlpha);

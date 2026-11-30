@@ -28,7 +28,7 @@ import { panel, panelOpen } from "./ui/panels";
 import { quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
 import { chooser, savedLine, siteAbout, siteTable } from "./ui/start";
 import { putAway, shop, shopOpen, stock } from "./ui/supplier";
-import { toggleTech } from "./ui/tech";
+import { techKey, toggleTech } from "./ui/tech";
 import { tour } from "./ui/tour";
 
 const SLOW_FRAME = 1 / 38;
@@ -682,7 +682,7 @@ const start = async () => {
 			return toggleTech();
 		}
 		if (sheetOpen()) {
-			if (chartKey(event.key)) event.preventDefault();
+			if (chartKey(event.key) || techKey(event.key)) event.preventDefault();
 			return;
 		}
 		// A card's answers, by the number beside each.

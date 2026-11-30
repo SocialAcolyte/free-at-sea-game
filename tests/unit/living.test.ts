@@ -210,6 +210,23 @@ describe("a light", () => {
 		expect(living.keeps()).toBe(0);
 	});
 
+	it("holds them less far off as the torch gutters, and no distance once it is out", () => {
+		const living = lit("torch");
+		living.burn(TORCH.burns * (1 - TORCH.gutter) - 1, false);
+		expect(living.keeps(0.4)).toBe(TORCH.keeps);
+		living.burn(TORCH.burns * TORCH.gutter * 0.5 + 1, false);
+		const half = [0, 0.2, 0.4, 0.6].map((t) => living.keeps(t));
+		for (const r of half) {
+			expect(r).toBeLessThan(TORCH.keeps);
+			expect(r).toBeGreaterThan(TORCH.keeps * TORCH.low * 0.8);
+		}
+		expect(new Set(half.map((r) => r.toFixed(3))).size).toBeGreaterThan(1);
+		living.burn(TORCH.burns * TORCH.gutter * 0.5 - 0.5, false);
+		expect(Math.max(...[0, 0.2, 0.4, 0.6].map((t) => living.keeps(t)))).toBeLessThan(Math.max(...half));
+		expect(living.burn(1, false)).toBe("torch");
+		expect(living.keeps(1)).toBe(0);
+	});
+
 	it("is put out by the water, if it is a torch", () => {
 		const living = lit("torch");
 		expect(living.burn(0.1, true)).toBe("doused");

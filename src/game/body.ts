@@ -22,12 +22,15 @@ export interface Body {
 	pose(time: number, gait: Gait, speed: number): void;
 	wear(id: GearId, on: boolean): void;
 	hold(id: ToolId | null): void;
+	/** Where the flame or lamp in the hand is, in the world; null with neither held. The artist's figure has it. */
+	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 }
 export interface Hand {
 	group: THREE.Group;
 	hold(id: ToolId | null): void;
 	play(action: HandAction, seconds?: number): void;
 	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number }): void;
+	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 }
 interface RigFile {
 	createBody?: (tint?: [number, number, number]) => Body;

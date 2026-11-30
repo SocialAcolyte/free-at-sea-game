@@ -3,6 +3,21 @@ import { extentOf } from "@/game/models";
 import { SEABED } from "@/game/seabed";
 import {
 	BUILDS,
+	DAWN,
+	DAY_PARTS,
+	DAY_SECONDS,
+	dayAfter,
+	dayLength,
+	DUSK,
+	inWeather,
+	MAX_STEP,
+	METRE,
+	NIGHT,
+	secondsBetween,
+	secondsInto,
+	shown,
+	stepsOf,
+	STORM,
 	CURRENT_EDGE,
 	CURRENT_IN,
 	DRONE_REACH,
@@ -289,5 +304,105 @@ describe("sites", () => {
 		expect(pips(1.15, 0.5, 1.8)).toBe(3);
 		expect(pips(-10, 0.5, 1.8)).toBe(1);
 		expect(pips(10, 0.5, 1.8)).toBe(5);
+	});
+});
+
+describe("a metre, as the player is told it", () => {
+	it("is a twelfth of a world unit: a person is about 1.7 m, a deck about 21", () => {
+		expect(METRE).toBe(12);
+		expect(shown(0.14)).toBe(2);
+		expect(0.14 * METRE).toBeCloseTo(1.68);
+		expect(shown(Math.sqrt(3))).toBe(21);
+	});
+
+	it("is said in whole metres, and more coarsely the farther off", () => {
+		expect(shown(0.6)).toBe(7);
+		expect(shown(1.2)).toBe(14);
+		expect(shown(6.3)).toBe(75);
+		expect(shown(7)).toBe(85);
+		expect(shown(65)).toBe(780);
+		expect(shown(0)).toBe(0);
+		for (const units of [0.1, 0.5, 2, 9, 40, 300]) expect(Math.abs(shown(units) - units * METRE)).toBeLessThanOrEqual(units * METRE >= 300 ? 5 : units * METRE >= 60 ? 2.5 : 0.5);
+	});
+});
+
+describe("the day's shape", () => {
+	it("is the same turn of the sky for both, with dusk before night before dawn", () => {
+		expect(DUSK).toBeLessThan(NIGHT);
+		expect(NIGHT).toBeLessThan(DAWN);
+		for (const shape of ["mayor", "colonist"] as const) {
+			const parts = DAY_PARTS[shape];
+			expect(parts[0][0]).toBe(0);
+			expect(parts.at(-1)?.[1]).toBe(1);
+			parts.forEach(([from], n) => expect(from).toBe(n ? parts[n - 1]?.[1] : 0));
+		}
+	});
+
+	it("leaves a Mayor's day as it was: 210 seconds, turning evenly", () => {
+		expect(dayLength("mayor")).toBeCloseTo(DAY_SECONDS);
+		for (const c of [0.1, 0.5, 0.65, 0.8, 0.95]) {
+			expect(secondsInto(c, "mayor")).toBeCloseTo(c * DAY_SECONDS);
+			expect(dayAfter(c, 7, "mayor")).toBeCloseTo(c + 7 / DAY_SECONDS);
+		}
+	});
+
+	it("gives a Colonist a dusk of 50 s and a night of 130 s, with the daylight as long as it was", () => {
+		expect(secondsInto(DUSK, "colonist")).toBeCloseTo(DUSK * DAY_SECONDS);
+		expect(secondsBetween(DUSK, NIGHT, "colonist")).toBeCloseTo(50);
+		expect(secondsBetween(NIGHT, DAWN, "colonist")).toBeCloseTo(130);
+		expect(dayLength("colonist")).toBeCloseTo(126 + 50 + 130 + 20);
+		// The night is more than a third of the day, where it was a fifth.
+		expect(130 / dayLength("colonist")).toBeGreaterThan(0.38);
+	});
+
+	it("moves on by real seconds, through the parts and over the turn of the day", () => {
+		for (const shape of ["mayor", "colonist"] as const) {
+			let c = 0;
+			let seconds = 0;
+			while (c < 1) {
+				c = dayAfter(c, 0.1, shape);
+				seconds += 0.1;
+			}
+			expect(seconds).toBeCloseTo(dayLength(shape), 0);
+			// One long step lands where many short ones do.
+			let fine = 0.55;
+			for (let n = 0; n < 900; n++) fine = dayAfter(fine, 0.1, shape);
+			expect(dayAfter(0.55, 90, shape)).toBeCloseTo(fine, 6);
+		}
+		expect(dayAfter(DUSK, 50, "colonist")).toBeCloseTo(NIGHT);
+		expect(dayAfter(NIGHT, 65, "colonist")).toBeCloseTo((NIGHT + DAWN) / 2);
+		expect(dayAfter(0.99, 30, "colonist")).toBeGreaterThan(1);
+	});
+
+	it("says how long a sleep is: from any hour to the next morning", () => {
+		expect(secondsBetween(NIGHT, 1.03, "colonist")).toBeCloseTo(130 + 20 + 0.03 * DAY_SECONDS);
+		expect(secondsBetween(0.55, 1.03, "mayor")).toBeCloseTo(0.48 * DAY_SECONDS);
+	});
+});
+
+describe("a long frame", () => {
+	it("is taken in steps no longer than the longest allowed, that add up to it", () => {
+		expect(stepsOf(0)).toEqual([]);
+		expect(stepsOf(-1)).toEqual([]);
+		expect(stepsOf(0.016)).toEqual([0.016]);
+		expect(stepsOf(MAX_STEP)).toEqual([MAX_STEP]);
+		for (const dt of [0.25, 1, 5, 44.44]) {
+			const steps = stepsOf(dt);
+			expect(Math.max(...steps)).toBeLessThanOrEqual(MAX_STEP + 1e-9);
+			expect(steps.reduce((sum, step) => sum + step, 0)).toBeCloseTo(dt);
+		}
+		expect(stepsOf(1, 0.02)).toHaveLength(50);
+	});
+});
+
+describe("a storm, for a colonist", () => {
+	it("costs something of everything, and wind half of it", () => {
+		for (const [key, factor] of Object.entries(STORM)) {
+			if (key === "bold") expect(factor).toBeGreaterThan(1);
+			else expect(factor, key).toBeLessThan(1);
+			expect(inWeather(factor, "Clear")).toBe(1);
+			expect(inWeather(factor, "Storm")).toBeCloseTo(factor);
+			expect(inWeather(factor, "Windy")).toBeCloseTo((1 + factor) / 2);
+		}
 	});
 });

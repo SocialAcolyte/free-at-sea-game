@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ITEMS, MAX_LEVEL, UNLOCK_AT } from "@/game/saga";
 import { SEABED } from "@/game/seabed";
-import { BRANCHES, FIELDS, FITTING_IDS, GEAR_IDS, nodeOf, planned, RESEARCH, RESEARCH_GIVES, researchOf, SPENDS, TOOL_IDS, TREE, treeFor } from "@/game/tech";
-import { BUILDS, MAPS, PLATFORMS, RANKS } from "@/game/world";
+import { BOW_LAMP, BRANCHES, FIELDS, FIRE, fireReach, FITTING_IDS, GEAR_IDS, guttering, LAMP, lampReach, nodeOf, planned, RESEARCH, RESEARCH_GIVES, researchOf, SPENDS, TOOL_IDS, TORCH, torchReach, TREE, treeFor } from "@/game/tech";
+import { LURKERS } from "@/game/lurkers";
+import { BUILDS, DAWN, DUSK, MAPS, NIGHT, PLATFORMS, RANKS, secondsBetween, shown } from "@/game/world";
 
 const SOLD = [...BUILDS, ...PLATFORMS, ...SEABED].map((b) => b.id as string).concat("upper", "base", "lane");
 /** Whether following `needs` from each node ever comes back to it. */
@@ -133,5 +134,72 @@ describe("the mayor's research", () => {
 	it("has a number for what each piece gives, and a piece for each number", () => {
 		expect(Object.keys(RESEARCH_GIVES).sort()).toEqual(RESEARCH.map((r) => r.id).sort());
 		for (const [id, value] of Object.entries(RESEARCH_GIVES)) expect(value, id).toBeGreaterThan(0);
+	});
+});
+
+describe("lights against the night", () => {
+	const night = secondsBetween(NIGHT, DAWN, "colonist");
+	const dusk = secondsBetween(DUSK, NIGHT, "colonist");
+
+	it("makes a torch a good part of a night and never all of it; a fire something to feed; a lamp the whole night", () => {
+		expect(TORCH.burns / night).toBeGreaterThan(0.3);
+		expect(TORCH.burns / night).toBeLessThan(0.5);
+		expect(FIRE.burns).toBeLessThan(night * 0.6);
+		expect(FIRE.burns + 2 * FIRE.log).toBeLessThan(night);
+		expect(FIRE.most).toBeGreaterThan(night);
+		expect(LAMP.burns).toBeGreaterThan(night);
+		expect(LAMP.burns).toBeLessThan(night + dusk);
+	});
+
+	it("holds the Gaunts a few body-lengths off, each light farther than the last, and never within their reach", () => {
+		const body = 0.14;
+		expect(TORCH.keeps / body).toBeGreaterThan(3);
+		expect(TORCH.keeps / body).toBeLessThan(6);
+		expect([TORCH.keeps, LAMP.keeps, FIRE.keeps, BOW_LAMP.keeps]).toEqual([TORCH.keeps, LAMP.keeps, FIRE.keeps, BOW_LAMP.keeps].slice().sort((a, b) => a - b));
+		expect(BOW_LAMP.keeps / body).toBeLessThan(13);
+		// Even at its last, and in a storm's rain, a flame is wider than an arm is long.
+		for (let left = 0.05; left < TORCH.burns; left += 0.05) for (const t of [0, 0.3, 1.1, 2.7]) expect(torchReach(left, t) * 0.75).toBeGreaterThan(LURKERS.hit * 0.9);
+	});
+
+	it("says its distances in the game's metres", () => {
+		const lines = (id: string) => (nodeOf(id)?.gives ?? []).join(" | ");
+		expect(lines("torch")).toContain(`keep ${shown(TORCH.keeps)} m off`);
+		expect(lines("torch")).toContain(`${TORCH.burns} seconds`);
+		expect(lines("fire")).toContain(`keep ${shown(FIRE.keeps)} m off`);
+		expect(lines("lamp")).toContain(`keep ${shown(LAMP.keeps)} m off`);
+		expect(lines("boatLamp")).toContain(`keep ${shown(BOW_LAMP.keeps)} m off`);
+	});
+
+	it("gutters a torch through its last quarter: steady, then sinking and flickering, then out", () => {
+		const from = TORCH.burns * TORCH.gutter;
+		expect(guttering(TORCH.burns)).toBe(0);
+		expect(guttering(from + 0.01)).toBe(0);
+		expect(guttering(from / 2)).toBeCloseTo(0.5);
+		expect(guttering(0)).toBe(1);
+		for (const t of [0, 1, 2.5]) expect(torchReach(from + 1, t)).toBe(TORCH.keeps);
+		expect(torchReach(0, 3)).toBe(0);
+		// It sinks: the mean over a second falls all the way down, to about half.
+		const mean = (left: number) => Array.from({ length: 60 }, (_, n) => torchReach(left, n / 60)).reduce((sum, r) => sum + r, 0) / 60;
+		let last: number = TORCH.keeps;
+		for (let left = from - 1; left > 0.5; left -= 1) {
+			expect(mean(left)).toBeLessThan(last + 1e-9);
+			last = mean(left);
+		}
+		expect(last / TORCH.keeps).toBeLessThan(0.62);
+		expect(last / TORCH.keeps).toBeGreaterThan(0.4);
+		// It flickers: at one moment and the next it is not the same, more so the nearer the end.
+		const swing = (left: number) => Math.max(...[0, 0.1, 0.2, 0.3, 0.4, 0.5].map((t) => torchReach(left, t))) - Math.min(...[0, 0.1, 0.2, 0.3, 0.4, 0.5].map((t) => torchReach(left, t)));
+		expect(swing(from * 0.2)).toBeGreaterThan(swing(from * 0.8));
+		expect(swing(from * 0.2)).toBeGreaterThan(0.03);
+	});
+
+	it("dims a lamp and sinks a fire only at the last, without the flicker", () => {
+		expect(lampReach(LAMP.burns)).toBe(LAMP.keeps);
+		expect(lampReach(LAMP.fades)).toBe(LAMP.keeps);
+		expect(lampReach(LAMP.fades / 2)).toBeCloseTo(LAMP.keeps * (LAMP.low + (1 - LAMP.low) / 2));
+		expect(lampReach(0)).toBe(0);
+		expect(fireReach(FIRE.burns)).toBe(FIRE.keeps);
+		expect(fireReach(FIRE.fades / 2)).toBeCloseTo(FIRE.keeps * (FIRE.low + (1 - FIRE.low) / 2));
+		expect(fireReach(-3)).toBe(0);
 	});
 });

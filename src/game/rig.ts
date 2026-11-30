@@ -36,6 +36,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { LAMPLIGHT, lightUniforms } from "@/lab/tessellate/lights";
 import { flame, FRAME, HELD, held, worn } from "./gear";
 import { arc, blob, box, mix, painted, post, type Rgb, shade, smooth, spun, taper, tinted } from "./shapes";
 
@@ -97,6 +98,7 @@ void main() {
 	${front ? "gl_Position.z = (gl_Position.z / gl_Position.w * .02 - .98) * gl_Position.w;" : ""}
 }`;
 const FRAGMENT = `
+${LAMPLIGHT}
 uniform vec3 uSun;
 uniform vec3 uSunCol;
 uniform vec3 uZenith;
@@ -118,14 +120,21 @@ void main() {
 	// Light comes back up off the deck and the sand: what faces down and away is not left blue.
 	ambient += vec3(.11, .085, .06) * (1. - .85 * uNight) * (1. - .5 * (N.y * .5 + .5));
 	vec3 col = paint * (uSunCol * max(dot(N, uSun), 0.) * .66 + ambient * .7);
+	// Night is dark, as it is for everything else: a flame is what shows a body. A body nobody has told the hour
+	// (\`light\` never called) takes it from the scene, and goes as dim and blue as the land round it.
+	col *= 1. - .55 * uNight;
+	col *= mix(vec3(1.), vec3(.05, .065, .1), max(uDark - uNight, 0.));
 	// Seen from this close, a thing needs its form: faces turned from the eye fall off a little.
 	col *= 1. - uForm * .42 * (1. - pow(max(dot(N, normalize(cameraPosition - vWorld)), 0.), .7));
 	// A flame or a lamp in the hand lights what is near it.
 	vec3 to = uGlow.xyz - vWorld;
-	float reach = uGlow.w / (1. + dot(to, to) * 900.);
+	// The scene's own lights do it when there are any (scene.lights); alone, the hand's flame still warms the hand.
+	float reach = uLightCount > 0 ? 0. : uGlow.w / (1. + dot(to, to) * 900.);
 	col += paint * vec3(1.5, .9, .42) * reach * (.3 + .7 * max(dot(N, normalize(to)), 0.));
+	col += lamplit(paint, vWorld, N);
 	// Under water the colour goes out of things.
 	col = mix(col, col * vec3(.86, .94, 1.) + paint * vec3(.14, .1, .07) * (1. - .7 * uNight), uUnder);
+	if (uFlash > 0.) col = flashed(col);
 	col = pow(1. - exp(-col * 1.25), vec3(1. / 2.2));
 	// A lamp or a flame shows as itself, whatever the hour.
 	gl_FragColor = vec4(mix(col, mix(min(vTint, 1.), vec3(1., .8, .45), .3) * (1. - .7 * uUnder), lamp), 1.);
@@ -152,6 +161,8 @@ const makeSkin = (front: boolean) => {
 			uSoak: { value: 0 },
 			uGlow: { value: new THREE.Vector4(0, 0, 0, 0) },
 			uForm: { value: front ? 1 : 0 },
+			// The scene's flames, lamps and lightning: the same uniforms, shared.
+			...lightUniforms,
 		},
 		vertexShader: VERTEX(front),
 		fragmentShader: FRAGMENT,

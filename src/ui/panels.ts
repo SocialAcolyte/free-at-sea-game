@@ -4,7 +4,7 @@
  */
 import { fmt, policyLines, taxLines } from "../game/economy";
 import type { ItemId } from "../game/survive";
-import { effects, GOVERNMENTS, LAWS, TAX_STEP } from "../game/world";
+import { effects, GOVERNMENTS, LAWS, shown as metresOf, TAX_STEP } from "../game/world";
 import { $, app, audio, body, esc, signed as sign } from "./app";
 import { kitOf } from "./fake";
 import { ui } from "./hud";
@@ -269,7 +269,7 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 			<h3>Bases</h3>
 			<div class="rows">${view.bases
 				.map(
-					(base) => `<p class="line" data-about-title="${esc(base.name)}" data-about="${esc([`Good for: ${base.good}`, base.active ? "You are here" : `${Math.round(base.far)} m away`, base.anchored ? "Anchored" : "Not held: it drifts while you are there", base.lanes.length ? `Lanes to: ${base.lanes.map((k) => view.bases[k]?.name).join(", ")}` : "No lanes"].join("|"))}"><span>${esc(base.name)} · ${esc(base.good)}${base.active ? " · Here" : ""}</span><b>${base.residents} residents · ${base.platforms} platforms</b><span class="acts">${[
+					(base) => `<p class="line" data-about-title="${esc(base.name)}" data-about="${esc([`Good for: ${base.good}`, base.active ? "You are here" : `${metresOf(base.far)} m away`, base.anchored ? "Anchored" : "Not held: it drifts while you are there", base.lanes.length ? `Lanes to: ${base.lanes.map((k) => view.bases[k]?.name).join(", ")}` : "No lanes"].join("|"))}"><span>${esc(base.name)} · ${esc(base.good)}${base.active ? " · Here" : ""}</span><b>${base.residents} residents · ${base.platforms} platforms</b><span class="acts">${[
 						base.active ? "" : `<button type="button" data-go="${base.n}" data-about-title="Go to ${esc(base.name)}" data-about="Saves this base and takes the view to that one|This one carries on from what it last made">Go to</button>`,
 						...base.connect.map((lane) => `<button type="button" data-lane="${base.n}" data-to="${lane.to}" ${lane.why ? "data-dear" : ""} data-about-title="Lane to ${esc(lane.name)}" data-about="${esc([lane.why, "A shipping lane between the two", "Each shift it carries spare power and food to the end that is short", "Ore goes to the end with a Factory; goods to the end whose ports have room"].filter(Boolean).join("|"))}">Lane to ${esc(lane.name)}${lane.cost ? ` · ${lane.cost}` : ""}</button>`),
 					].join("")}</span></p>
@@ -281,7 +281,7 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 					? `<h3>Open sites</h3><div class="rows">${open
 							.map(
 								(site) =>
-									`<p class="line" data-about-title="Site ${site.n + 1}" data-about="${esc([site.why, ...site.lines, "A new base is a quay, one deck and one anchor"].filter(Boolean).join("|"))}"><span>Site ${site.n + 1} · ${esc(site.good)}</span><b>${Math.round(site.far)} m</b><span class="acts"><button type="button" data-found="${site.n}" ${site.why ? "data-dear" : ""}>Found${site.cost ? ` · ${site.cost}` : ""}</button></span></p>`,
+									`<p class="line" data-about-title="Site ${site.n + 1}" data-about="${esc([site.why, ...site.lines, "A new base is a quay, one deck and one anchor"].filter(Boolean).join("|"))}"><span>Site ${site.n + 1} · ${esc(site.good)}</span><b>${metresOf(site.far)} m</b><span class="acts"><button type="button" data-found="${site.n}" ${site.why ? "data-dear" : ""}>Found${site.cost ? ` · ${site.cost}` : ""}</button></span></p>`,
 							)
 							.join("")}</div>`
 					: ""

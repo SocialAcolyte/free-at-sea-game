@@ -4,6 +4,7 @@
  * this file is how the game reads them. Nothing here draws or keeps time.
  */
 import type { KitSave } from "./living";
+import type { TodoSave } from "./todo";
 import { ITEMS, type ItemId, itemIn, levelOf as sagaLevel, materialsFor, MAX_LEVEL, START, statsAt, xpFor } from "./saga";
 
 export type { ItemId };
@@ -98,6 +99,8 @@ export interface BodySave {
 	kit?: KitSave;
 	/** Where the player has been within sight of: the chart's fog, six cells to a character. */
 	chart?: string;
+	/** The standing goals: what has been counted, which three stand, which are done. */
+	todo?: TodoSave;
 }
 
 /** A finished Survival, kept apart from any save: the story every later community is founded on. */

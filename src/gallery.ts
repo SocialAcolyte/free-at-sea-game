@@ -7,6 +7,9 @@
  * `props` lays out everything in `props.ts`: the things to pick up in a row on a beach with a settler beside them, both ladders
  * hung where they belong, the ending's vessels on the water, and the island creature in each of its states (`lurk` names one
  * state for all of them, `own` gives it its own material, `t` holds the clock still).
+ * `lights` stands flames about: `x,y,z,r,g,b,reach` for each, with `;` between (colour and reach may be left off: a torch's).
+ * `weather` is `storm` or `windy`, from the first frame (`strike=2` holds a lightning flash from that second on, `under` in
+ * metres puts the eye below the surface). With `p` for the hour: `p=1` is night.
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -22,6 +25,7 @@ import { createScenery } from "./game/scenery";
 import { createSeabed, floorAt, SEABED } from "./game/seabed";
 import { FRAGMENT, painted, STILL, vertex } from "./game/shapes";
 import { createSurvey } from "./game/survey";
+import { createWeather, type WeatherKind } from "./game/weather";
 import type { BuildId } from "./game/world";
 
 const ALL: BuildId[] = ["house", "grass", "fish", "farm", "mine", "port", "comms", "drones", "hall", "school", "clinic", "solar", "factory", "street", "dock", "aquarium", "wind", "lighthouse", "station"] as BuildId[];
@@ -558,7 +562,25 @@ const eye = query.get("eye")?.split(",").map(Number) as [number, number] | undef
 if (query.has("survey")) createSurvey(scene, [{ x: 0, z: 0 } as never, { x: 8, z: 0 } as never]).select(1);
 
 const [az, el, distance, lookX, lookZ, cy] = [num("az", 1.1), num("el", 0.62), num("d", builds.length * 2.6 + 6), num("cx", 0), num("cz", 0), num("cy", 0.5)];
-const light = lightAt(num("p", 0.3));
+const kind: WeatherKind = query.get("weather") === "storm" ? "Storm" : query.get("weather") === "windy" ? "Windy" : "Clear";
+// The game dims the day under weather and roughens the sea: the same here.
+const dim = kind === "Storm" ? 0.55 : kind === "Windy" ? 0.9 : 1;
+const clear = lightAt(num("p", 0.3));
+const shadeBy = (c: readonly [number, number, number], by: number) => [c[0] * by, c[1] * by, c[2] * by] as const;
+const light = { ...clear, sun: shadeBy(clear.sun, dim * dim), zenith: shadeBy(clear.zenith, dim), horizon: shadeBy(clear.horizon, dim) };
+const rough = num("calm", 0.3) * (kind === "Storm" ? 2 : kind === "Windy" ? 1.35 : 1);
+const weather = query.has("weather") ? createWeather(scene) : null;
+// Weather that has been on a while, not one coming on.
+if (weather) for (let n = 0; n < 80; n++) weather.update(n * 0.25 - 20, 0.25, { kind, eye: { x: 0, y: 2, z: 0 }, night: light.night, under: false, calm: rough });
+let struck: number | null = null;
+scene.lights(
+	(query.get("lights") ?? "")
+		.split(";")
+		.filter(Boolean)
+		.map((one) => one.split(",").map(Number))
+		.map(([x = 0, y = 0.4, z = 0, r = 1.25, g = 0.72, b = 0.3, reach = 0.8]) => ({ x, y, z, r, g, b, reach })),
+);
+Object.assign(window, { __weather: weather });
 let splashed = 0;
 let held = false;
 const draw = (time: number) => {
@@ -634,7 +656,18 @@ const draw = (time: number) => {
 		camera.fov = num("fov", 22);
 		camera.updateProjectionMatrix();
 		camera.lookAt(cx, cy, cz);
-	}, { light, calm: num("calm", 0.3) });
+		if (query.has("under")) camera.position.y = -num("under", 1);
+		if (weather) {
+			// A held strike: the clock the weather is given stops a moment after it.
+			if (query.has("strike") && struck === null && time >= num("strike", 2)) {
+				// In front of the camera, a little to one side.
+				weather.strike(Math.atan2(lookZ - camera.position.z, lookX - camera.position.x) + num("bolt", 0.25));
+				weather.update(time, 0, { kind, eye: camera.position, night: light.night, under: camera.position.y < 0, calm: rough });
+				struck = time;
+			}
+			weather.update(struck === null ? time : struck + num("held", 0.02), struck === null ? 1 / 60 : 0, { kind, eye: camera.position, night: light.night, under: camera.position.y < 0, calm: rough });
+		}
+	}, { light, calm: rough });
 };
 let frames = 0;
 const loop = (ms: number) => {
