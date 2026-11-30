@@ -51,7 +51,7 @@ const body = document.body;
 
 const prefs = (() => {
 	try {
-		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; place?: string; mode?: string; rule?: string; play?: string; name?: string; muted?: boolean; toured?: boolean };
+		return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { map?: string; place?: string; mode?: string; rule?: string; play?: string; weather?: string; name?: string; muted?: boolean; toured?: boolean };
 	} catch {
 		return {};
 	}
@@ -782,7 +782,7 @@ const start = async () => {
 	const seabed = createSeabed(scene);
 	// Whales, dolphins, sharks and the rest: on the start screen they keep to the middle of the water, in a game to the town.
 	const creatures = createCreatures(scene, {
-		climate: () => game?.town().climate ?? maps.get().id,
+		climate: () => game?.town().climate ?? theMap().id,
 		whale: () => audio.whale(),
 		dolphin: () => audio.dolphin(),
 		splash: (size) => audio.splash(size),
@@ -831,11 +831,10 @@ const start = async () => {
 		},
 		policyLines,
 	);
-	// Survival is the first chapter; Mayor and Colonist are what came after it.
+	// The colonist's own story comes first; a Mayor's towns are what came after it. (Inside, the colonist's game is "survival".)
 	const PLAYS = [
-		{ id: "survival", label: "Survival" },
+		{ id: "survival", label: "Colonist" },
 		{ id: "mayor", label: "Mayor" },
-		{ id: "colonist", label: "Colonist" },
 	] as const;
 	const naming = $("[data-name-row]");
 	const named = $<HTMLInputElement>("[data-name]");
@@ -849,27 +848,60 @@ const start = async () => {
 	const plays = chooser(
 		$("[data-plays]"),
 		PLAYS,
-		prefs.play,
+		prefs.play === "survival" ? "survival" : prefs.play ? "mayor" : undefined,
 		(play) => {
 			prefs.play = play.id;
 			remember();
 			naming.hidden = play.id !== "survival";
+			settle(thePlace());
 		},
 		(play) => playLines(play.id),
 	);
 	naming.hidden = plays.get().id !== "survival";
-	// The start screen asks one thing at a time.
+	// A colonist's story is always the tropical islands; a Mayor picks the map.
+	const lone = () => plays.get().id === "survival";
+	const theMap = () => (lone() ? (MAPS.find((m) => m.id === "lagoon") ?? maps.get()) : maps.get());
+	const thePlace = () => (lone() ? "islands" : places.get().id);
+	settle(thePlace());
+	// The weather a Mayor's world opens in; "As it comes" leaves it to the climate.
+	const WEATHER_OPENS = [
+		{ id: "auto", label: "As it comes" },
+		{ id: "Clear", label: "Clear" },
+		{ id: "Windy", label: "Windy" },
+		{ id: "Storm", label: "Storm" },
+	] as const;
+	const WEATHER_LINES: Record<string, string[]> = {
+		auto: ["The weather follows the climate"],
+		Clear: ["Holds the weather clear", "Solar at full", "The current runs slow"],
+		Windy: ["Holds a steady wind", "Wind turbines at their best", "The current runs faster"],
+		Storm: ["Holds a storm", "Hard on residents and on anchors", "For those who want it rough"],
+	};
+	const weathers = chooser(
+		$("[data-weathers]"),
+		WEATHER_OPENS,
+		prefs.weather,
+		(weather) => {
+			prefs.weather = weather.id;
+			remember();
+		},
+		(weather) => WEATHER_LINES[weather.id] ?? [],
+	);
+	// The start screen asks one thing at a time: who you are, then what that one chooses.
 	const menu = $("[data-menu]");
-	const STEPS = ["", "The world", "Government", "Difficulty", "How you play"];
-	const step = (to: number) => {
-		const n = Math.min(STEPS.length - 1, Math.max(0, to));
-		menu.dataset.step = String(n);
-		$("[data-step-name]").textContent = STEPS[n] ?? "";
+	const NAMES: Record<string, string> = { start: "", who: "Who you are", world: "The world", rule: "Government", mode: "Difficulty" };
+	const path = () => (lone() ? ["start", "who", "mode"] : ["start", "who", "world", "rule", "mode"]);
+	const step = (by: number) => {
+		const steps = path();
+		const at = Math.max(0, steps.indexOf(menu.dataset.step ?? "start"));
+		const to = steps[Math.min(steps.length - 1, Math.max(0, at + by))] ?? "start";
+		menu.dataset.step = to;
+		menu.toggleAttribute("data-last", to === steps[steps.length - 1]);
+		$("[data-step-name]").textContent = NAMES[to] ?? "";
 		audio.start().then(() => audio.ui());
 	};
 	$("[data-new]").addEventListener("click", () => step(1));
-	$("[data-next]").addEventListener("click", () => step(Number(menu.dataset.step) + 1));
-	$("[data-back]").addEventListener("click", () => step(Number(menu.dataset.step) - 1));
+	$("[data-next]").addEventListener("click", () => step(1));
+	$("[data-back]").addEventListener("click", () => step(-1));
 	const modes = chooser(
 		$("[data-modes]"),
 		MODES,
@@ -881,7 +913,7 @@ const start = async () => {
 		modeLines,
 	);
 
-	let look = lookFor(maps.get(), maps.get().opens);
+	let look = lookFor(theMap(), theMap().opens);
 	let slow = 0;
 	let clock = 0;
 
@@ -964,7 +996,7 @@ const start = async () => {
 		if (game) seabed.thin(game.fishLeft());
 		const step = game?.tick(t, dt, box.width, box.height) ?? scouting?.step(dt);
 		// On the start screen the sea wears whichever climate is chosen.
-		const target = step?.look ?? lookFor(maps.get(), maps.get().opens);
+		const target = step?.look ?? lookFor(theMap(), theMap().opens);
 		look = mixLook(look, target, 1 - Math.exp(-(game ? 3 : 2.2) * dt));
 		scene.frame(t, 0, step?.view, look);
 		canvas.setAttribute("data-live", "");
@@ -984,18 +1016,27 @@ const start = async () => {
 	const swap = $<HTMLButtonElement>("[data-play-switch]");
 	const style = (colonist: boolean, survival = false) => {
 		body.dataset.play = colonist ? "colonist" : "mayor";
-		// Survival is lived on foot like a colonist's, and cannot be left for another way of playing.
 		body.toggleAttribute("data-survival", survival);
-		swap.hidden = survival;
-		swap.textContent = colonist ? "Mayor" : "Colonist";
-		swap.dataset.aboutTitle = colonist ? "Play as Mayor" : "Play as Colonist";
-		swap.dataset.about = (colonist ? ["The view goes back above the town", "Your tug rejoins the fleet", "A platform on your line waits for a tug", "Every house fills"] : ["Puts you on the home quay, on foot", "The first tug becomes yours to drive", "The town keeps who lives there now", "New residents come only when a friend visits"]).join("|");
+		// Whoever is playing, the corner offers the other view: on foot, or from above.
+		const high = survival ? (game?.above ?? false) : !colonist;
+		body.toggleAttribute("data-above", survival && high);
+		swap.hidden = false;
+		swap.textContent = high ? "On foot" : "Above";
+		swap.dataset.aboutTitle = high ? "See it on foot" : "See it from above";
+		swap.dataset.about = (survival
+			? high
+				? ["Back behind your own eyes"]
+				: ["The view lifts above you", "You still walk, swim and gather", "Drag turns it, the wheel brings it closer"]
+			: high
+				? ["Puts you on the home quay, on foot", "The first tug becomes yours to drive", "The town keeps who lives there now", "New residents come only when a friend visits"]
+				: ["The view goes back above the town", "Your tug rejoins the fleet", "A platform on your line waits for a tug", "Every house fills"]
+		).join("|");
 	};
 	swap.addEventListener("click", () => {
 		if (!game) return;
-		const to = game.colonist ? "mayor" : "colonist";
-		game.setPlay(to);
-		style(game.colonist);
+		if (game.survival) game.setAbove(!game.above);
+		else game.setPlay(game.colonist ? "mayor" : "colonist");
+		style(game.colonist, game.survival);
 		held.clear();
 		ui.tip(null);
 		audio.choose();
@@ -1009,19 +1050,22 @@ const start = async () => {
 		if (!base) return;
 		const play = world.shared?.play ?? plays.get().id;
 		style(play === "colonist" || play === "survival", play === "survival");
-		const map = MAPS.find((m) => m.id === world.map) ?? maps.get();
+		const map = MAPS.find((m) => m.id === world.map) ?? theMap();
 		const mode = MODES.find((m) => m.id === world.mode) ?? modes.get();
 		audio.setSea(map.calm);
 		audio.rise();
 		// The lab's opening shot gives the camera its heading: draw it once more in case no frame has run yet.
 		scene.resize();
 		scene.frame(clock, 0, undefined, look);
-		game = createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? rules.get().id, play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined });
+		game = createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined });
 		// The Supplier lists only what this climate allows.
 		for (const button of document.querySelectorAll<HTMLButtonElement>("[data-build] button[data-only]")) button.hidden = button.dataset.only !== map.id;
 		scouting = null;
 		body.dataset.screen = "play";
 		if (below) game.setBelow(true);
+		// A Mayor's new world opens in the weather they chose.
+		if (fresh && play !== "survival" && weathers.get().id !== "auto") game.setWeather(weathers.get().id as "Clear" | "Windy" | "Storm");
+		style(play === "colonist" || play === "survival", play === "survival");
 		loop.redraw();
 		// Survival opens on its own story; the tour is the town's.
 		if (!prefs.toured && fresh && play !== "survival") tour.start();
@@ -1044,7 +1088,7 @@ const start = async () => {
 		if (game || scouting) return;
 		await audio.start();
 		const from = resume ? saved : null;
-		const place = from?.place ?? places.get().id;
+		const place = from?.place ?? thePlace();
 		const blocked = scenery.show(place);
 		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
 		clearWater(scene, blocked, true);
@@ -1061,7 +1105,7 @@ const start = async () => {
 		const camera = createFollow(scene.camera, { x: 0, z: 0, radius: 30 });
 		camera.turnBy(0, 70);
 		let chosen = 0;
-		const map = maps.get();
+		const map = theMap();
 		scouting = {
 			camera,
 			step: (dt) => {

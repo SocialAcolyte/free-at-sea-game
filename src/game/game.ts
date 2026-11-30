@@ -557,6 +557,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const tugs: Tug[] = [];
 	/** Colonist: living in the town. The player is a figure on the decks, the first tug is theirs to drive, and people come because they are asked. The style can be changed in play. */
 	let colonist = play === "colonist" || survival;
+	/** The colonist seen from above instead of through their own eyes: only the view changes. */
+	let above = false;
 	const me = {
 		/** In the water, and how far under its surface; or on the land. */
 		wet: false,
@@ -2283,7 +2285,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** What Survival is working toward, as the line under the readouts. */
 	const sagaGoals = () => ({
 		label: "be found",
-		chapter: `Survival · ${body.name}`,
+		chapter: `Colonist · ${body.name}`,
 		items: [
 			{ label: `Level ${myLevel()} / ${TOP_LEVEL}`, done: myLevel() >= TOP_LEVEL },
 			{ label: `People ${everyone()} / ${LARGE_BASE.residents}`, done: everyone() >= LARGE_BASE.residents },
@@ -3477,10 +3479,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		if (tug) body.breath = Math.min(kit().breath, body.breath + BREATH_BACK * dt);
 		if (me.mesh) {
-			// Seen through their own eyes, the colonist never sees themself.
-			me.mesh.visible = false;
+			// Seen through their own eyes, the colonist never sees themself; from above they are a figure on the deck, in the water or on the sand.
+			me.mesh.visible = above && !tug && !me.move;
 			const stride = time - me.moving < 0.15 ? Math.abs(Math.sin(time * 11)) * 0.008 : 0;
-			me.mesh.position.set(me.x, FREEBOARD + me.y + stride, me.z);
+			me.mesh.position.set(me.x, me.ashore ? (ground(me.x, me.z) ?? 0) + stride : me.wet ? -0.09 - me.depth : FREEBOARD + me.y + stride, me.z);
 		}
 		// What every prompt ends with: the bag, and something to eat when there is room for it.
 		const food = ITEM_IDS.some((id) => foodOf(id) > 0 && (atHarbour() ? have(id) : (body.bag.get(id) ?? 0)) > 0);
@@ -3894,6 +3896,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					const deep = Math.max(-follow.plunge(), floorAt(eye.x + adrift.x, eye.z + adrift.z) + 0.6);
 					eye.y += (deep - eye.y) * under * under * (3 - 2 * under);
 				}
+				// From above the view rides over wherever they are, close in.
+				if (above && !me.move) return { view: follow.update({ x: eye.x, z: eye.z, radius: 2.6 }, dt), look };
 				return { view: follow.update(raft.bounds(), dt, eye), look };
 			}
 			return { view: follow.update(raft.bounds(), dt), look };
@@ -4236,6 +4240,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** Whether the player lives in the town: then the keys move them, not the camera. */
 		get colonist() {
 			return colonist;
+		},
+		/** Whether the colonist is being watched from above. */
+		get above() {
+			return colonist && above;
+		},
+		/** Lifts the view above the colonist, or puts it back behind their eyes. Nothing else changes. */
+		setAbove(on: boolean) {
+			if (!colonist) return;
+			above = on;
 		},
 		/** Changes how the game is played, in play. To colonist: the player is put on the home quay, the first tug becomes theirs, and the town holds who it holds now. To mayor: the view goes back above, anything on their line is left lying for the fleet, and their tug rejoins it. */
 		setPlay(next: "mayor" | "colonist") {

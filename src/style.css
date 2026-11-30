@@ -1078,11 +1078,11 @@ canvas[data-live] {
 	min-height: 1em;
 }
 
-[data-step="0"] [data-step-of="0"],
-[data-step="1"] [data-step-of="1"],
-[data-step="2"] [data-step-of="2"],
-[data-step="3"] [data-step-of="3"],
-[data-step="4"] [data-step-of="4"] {
+[data-step="start"] [data-step-of="start"],
+[data-step="who"] [data-step-of="who"],
+[data-step="world"] [data-step-of="world"],
+[data-step="rule"] [data-step-of="rule"],
+[data-step="mode"] [data-step-of="mode"] {
 	display: grid;
 }
 
@@ -1101,9 +1101,9 @@ canvas[data-live] {
 	animation: bob 3.2s ease-in-out infinite;
 }
 
-[data-step="0"] .nav,
-[data-step="4"] [data-next],
-.menu:not([data-step="4"]) .nav [data-start] {
+[data-step="start"] .nav,
+[data-last] [data-next],
+.menu:not([data-last]) .nav [data-start] {
 	display: none;
 }
 

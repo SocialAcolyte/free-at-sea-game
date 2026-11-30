@@ -486,9 +486,9 @@ const PLACE_LINES: Record<string, string[]> = {
 export const placeLines = (id: string): string[] => PLACE_LINES[id] ?? [];
 
 const PLAY_LINES: Record<string, string[]> = {
-	survival: ["Chapter one: alone on a quay, with three lives", "Swim, dive and gather: the Supplier is paid in materials", "Eat or starve, and be off the land by dark", "Reach level 100 with a large base to be found"],
-	mayor: ["What came after: run a town from above", "Tugs tow platforms in by themselves", "Every house fills as soon as it is built"],
-	colonist: ["What came after: walk the decks as one resident", "Drive the tug and tow platforms yourself, swim and gather", "Residents come only when a friend visits and likes the town"],
+	survival: ["Alone on a quay off a tropical island, with three lives", "Swim, dive and gather: the Supplier is paid in materials", "Eat or starve, and be off the land by dark", "Seen through your own eyes, or from above"],
+	mayor: ["What came after: found a town on the map you choose", "Pick its government, climate and weather", "Run it from above, or walk its decks"],
+	colonist: ["Walk the decks as one resident", "Drive the tug and tow platforms yourself, swim and gather", "Residents come only when a friend visits and likes the town"],
 };
 export const playLines = (id: string): string[] => PLAY_LINES[id] ?? [];
 

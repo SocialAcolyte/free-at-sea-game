@@ -11,29 +11,30 @@
 		<div aria-hidden="true" class="ground"></div>
 		<canvas data-tessellate aria-hidden="true"></canvas>
 
-		<main class="menu" data-menu data-step="0">
+		<main class="menu" data-menu data-step="start">
 			<h1 class="title">Free at Sea</h1>
 			<div class="choices">
 				<p class="step-name" data-step-name></p>
-				<div class="step" data-step-of="0">
+				<div class="step" data-step-of="start">
 					<div class="row go">
 						<button type="button" class="start" data-new>New World</button>
 						<button type="button" class="start" data-continue hidden>Continue</button>
 					</div>
 				</div>
-				<div class="step" data-step-of="1">
+				<div class="step" data-step-of="who">
+					<div class="row" role="radiogroup" aria-label="Who you are" data-plays></div>
+				</div>
+				<div class="step" data-step-of="world">
 					<div class="row" role="radiogroup" aria-label="Place" data-places></div>
 					<div class="row" role="radiogroup" aria-label="Climate" data-maps></div>
+					<div class="row" role="radiogroup" aria-label="Weather" data-weathers></div>
 				</div>
-				<div class="step" data-step-of="2">
+				<div class="step" data-step-of="rule">
 					<div class="row" role="radiogroup" aria-label="Government" data-rules></div>
 				</div>
-				<div class="step" data-step-of="3">
+				<div class="step" data-step-of="mode">
 					<div class="row" role="radiogroup" aria-label="Difficulty" data-modes></div>
-				</div>
-				<div class="step" data-step-of="4">
-					<div class="row" role="radiogroup" aria-label="How you play" data-plays></div>
-					<label class="naming" data-name-row hidden>Survivor <input type="text" data-name maxlength="18" placeholder="A name" autocomplete="off" spellcheck="false" /></label>
+					<label class="naming" data-name-row hidden>Colonist <input type="text" data-name maxlength="18" placeholder="A name" autocomplete="off" spellcheck="false" /></label>
 				</div>
 				<div class="row nav">
 					<button type="button" data-back>Back</button>
