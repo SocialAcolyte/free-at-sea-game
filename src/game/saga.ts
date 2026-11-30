@@ -161,7 +161,19 @@ export const materialsFor = (build: string, credits: number): Partial<Record<Ite
  *   base      each base founded after the first           beat      each story card answered
  *   lane      each lane opened between two bases          ashore    each trip ashore ended back on the water by dark
  */
-export const XP: Record<string, number> = { harvest: 2, eat: 1, build: 25, upgrade: 30, resident: 40, night: 60, dolphin: 15, shark: 20, base: 400, beat: 30, lane: 150, ashore: 10 };
+export const XP: Record<string, number> = { harvest: 2, eat: 1, build: 25, upgrade: 30, resident: 40, night: 60, dolphin: 15, shark: 20, base: 400, beat: 4, lane: 150, ashore: 10 };
+
+/**
+ * The level at which the Supplier will sell each thing to a colonist: what a lone pair of hands can raise first, then
+ * what takes a few people, then what takes a town. Anything not listed is sold from the start.
+ */
+export const UNLOCK_AT: Record<string, number> = {
+	street: 2, fish: 2, farm: 3, grass: 3, solar: 5, kelp: 6, upper: 8, habitat: 8, comms: 10, coral: 10, mine: 12,
+	drones: 15, wind: 15, foundation: 18, factory: 20, school: 25, clinic: 30, lighthouse: 30, port: 35, station: 40,
+	aquarium: 40, base: 40, lane: 45, rig: 45, hall: 50,
+};
+/** What the Supplier starts selling between two levels. */
+export const soldBetween = (from: number, to: number): string[] => Object.entries(UNLOCK_AT).filter(([, level]) => level > from && level <= to).map(([id]) => id);
 
 export const MAX_LEVEL = 100;
 /** Total XP at level 100. */

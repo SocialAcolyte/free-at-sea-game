@@ -1659,3 +1659,8 @@ body:not([data-play="colonist"]) [data-bag-open] {
 		top: calc(var(--hud-end, 6.2rem) + 3rem);
 	}
 }
+
+/* With the Supplier's list open, the prompts move up out of its way. */
+[data-shop] .prompt {
+	bottom: 10.5rem;
+}

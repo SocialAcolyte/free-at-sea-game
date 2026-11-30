@@ -11,7 +11,7 @@ import type { createCreatures, Swimmer } from "./creatures";
 import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, LURKERS, type Light } from "./lurkers";
 import { LURKER_NAME, prop } from "./props";
-import { CLOSING_LINE, ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaComplete, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
+import { CLOSING_LINE, ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaComplete, SURVIVAL_OPENING, soldBetween, survivalEnding, survivorDetail, UNLOCK_AT, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
 import { FRAGMENT, STILL, vertex } from "./shapes";
 import {
 	AFTER_STARVING,
@@ -2643,11 +2643,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return n - left;
 	};
 	/** What a price reads as: credits, or in Survival the materials it takes. And whether it can be met. */
-	const tag = (what: string, cost: number) => (survival ? billText(billFor(what, cost), climate.id) : String(cost));
-	const afford = (what: string, cost: number) => mode.creative || (survival ? billFor(what, cost).every(([id, n]) => have(id) >= n) : credits >= cost);
+	/** The level a colonist must reach before the Supplier sells them this; 0 when it is already sold. */
+	const lockedTill = (what: string) => (survival && !mode.creative && myLevel() < (UNLOCK_AT[what] ?? 1) ? (UNLOCK_AT[what] ?? 1) : 0);
+	const titleOf = (id: string) => [...BUILDS, ...PLATFORMS, ...SEABED].find((kind) => kind.id === id)?.label ?? ({ upper: "Upper Deck", base: "A second base", lane: "Shipping lanes", grass: "Park" } as Record<string, string>)[id] ?? id;
+	const tag = (what: string, cost: number) => (lockedTill(what) ? `Level ${lockedTill(what)}` : survival ? billText(billFor(what, cost), climate.id) : String(cost));
+	const afford = (what: string, cost: number) => mode.creative || (!lockedTill(what) && (survival ? billFor(what, cost).every(([id, n]) => have(id) >= n) : credits >= cost));
 	/** Pays for something: credits, or in Survival its materials out of the store and the bag. False, and said, if it cannot be met. */
 	const pay = (what: string, cost: number, x: number, y: number) => {
 		if (!survival) return spend(cost, x, y);
+		if (lockedTill(what)) {
+			audio.deny();
+			ui.float(`${titleOf(what)}: at level ${lockedTill(what)}`, x, y, "bad");
+			return false;
+		}
 		const bill: Bill = billFor(what, cost);
 		const lacking: Bill = bill.filter(([id, n]) => have(id) < n).map(([id, n]) => [id, n - have(id)]);
 		if (lacking.length) {
@@ -2673,7 +2681,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const got = unlockedBetween(before, now);
 		for (const unlock of got) if (unlock.kind === "life") body.lives += unlock.amount;
 		audio.levelUp();
-		ui.news([`Level ${now}`, ...got.map((unlock) => unlock.line)].join(" · "), "good");
+		const sold = mode.creative ? [] : soldBetween(before, now).filter((id) => !SEABED.some((kind) => kind.id === id && kind.only && kind.only !== climate.id) && !BUILDS.some((kind) => kind.id === id && kind.only && kind.only !== climate.id));
+		ui.news([`Level ${now}`, ...got.map((unlock) => unlock.line), ...(sold.length ? [`The Supplier now sells: ${sold.map(titleOf).join(", ")}`] : [])].join(" · "), "good");
 	};
 	/** Something that has now happened once: the story may be waiting on it. */
 	const first = (what: First) => {
@@ -2710,14 +2719,29 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		ui.bump("credits");
 		audio.coin();
 	};
+	/** What a meal out of the town's larder is worth to a hungry colonist. */
+	const LARDER_MEAL = 20;
 	/** Eats one of something, or of whatever food there is: out of the bag, or the store too when standing at it. */
 	const eat = (id?: ItemId) => {
 		const reach = (item: ItemId) => (atHarbour() ? have(item) : (body.bag.get(item) ?? 0));
 		const food = id ?? ITEM_IDS.filter((item) => foodOf(item) > 0 && reach(item) > 0).sort((a, b) => foodOf(a) - foodOf(b))[0];
-		if (!food || foodOf(food) <= 0 || reach(food) <= 0) return audio.deny();
 		if (body.hunger > FED - 4) {
 			audio.deny();
 			return ui.news("Not hungry", "bad");
+		}
+		if (!food || foodOf(food) <= 0 || reach(food) <= 0) {
+			// Nothing carried: on the decks there is the town's larder to eat from.
+			if (!id && !me.wet && !me.ashore && larder >= 1) {
+				larder -= 1;
+				body.hunger = Math.min(FED, body.hunger + LARDER_MEAL);
+				audio.munch();
+				ui.news("Ate from the larder", "good");
+				gain("eat");
+				dirty = true;
+				return;
+			}
+			audio.deny();
+			return ui.news(me.ashore ? "Nothing to eat: look for fruit" : "Nothing to eat: cast a net from the quay with F", "bad");
 		}
 		draw(food, 1, atHarbour());
 		body.hunger = Math.min(FED, body.hunger + foodOf(food));
@@ -3084,10 +3108,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			if (netOut() > 0) return audio.deny();
 			// A cast from the quay lands food for the larder; often there is a fish in it for the bag as well.
-			if (Math.random() < 0.35 + 0.5 * castYield(spot.x, spot.z).rich && put("fish", 1)) {
+			if (put("fish", 1)) {
 				body.harvested++;
 				gain("harvest");
-			}
+				ui.float("+1 fish in the bag", size.width / 2, size.height * 0.52, "good");
+			} else ui.news("Bag full: the catch goes to the larder", "bad");
 			return cast(spot.x, spot.z, size.width / 2, size.height * 0.6);
 		}
 		if (what === "use") {
@@ -3486,7 +3511,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		// What every prompt ends with: the bag, and something to eat when there is room for it.
 		const food = ITEM_IDS.some((id) => foodOf(id) > 0 && (atHarbour() ? have(id) : (body.bag.get(id) ?? 0)) > 0);
-		const kitchen: { key?: string; label: string; act?: Act }[] = [...(food && body.hunger < 70 ? [{ key: "R", label: "Eat", act: "eat" as const }] : []), { key: "B", label: "Bag", act: "bag" as const }];
+		const kitchen: { key?: string; label: string; act?: Act }[] = [...((food || (!me.wet && !me.ashore && larder >= 1)) && body.hunger <= FED - 4 ? [{ key: "R", label: "Eat", act: "eat" as const }] : []), { key: "B", label: "Bag", act: "bag" as const }];
 		if (!tug && me.wet) {
 			const out = wayOut();
 			const pod = creatures.pod();
