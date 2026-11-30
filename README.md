@@ -46,6 +46,9 @@ The start screen asks who you are.
   The tech tree's Boat branch adds a sailing dinghy, a skiff and a mini-sub; `Y` beside the quay changes boat. The
   dinghy sails on the wind (`A D` the tiller, `S` spills the wind); the sub dives with `C`, comes up with `Space`
   and takes what is in front of its claw with `F`.
+  Eyes, Above and Below in the corner pick the view; it lifts above by itself at full speed (Shift) in a boat and
+  comes back to your own eyes in the water. In Creative everything is learned and fitted from the start and nothing
+  kills you. The sea goes on as far as you sail: its weather is the region's, and villages lie further out.
   The Supplier is paid in what you gather. Be off the island by dark. Level 100 with a large base ends it, and the
   town can be carried on as its Mayor.
 - **Mayor.** Pick a place, a climate, a government and a difficulty, then a site on the survey. Open the Supplier,
@@ -63,8 +66,9 @@ Everybody on the same Wi-Fi can be on the water at once. On one machine:
 npm run lan        # builds, then serves the game and a relay on port 5196
 ```
 
-It prints the address to open on the other machines (`http://<this machine>:5196`). Each player starts their own
-game; the others' boats, swimmers and towns appear where they are, with their names over them. Only where people
+It prints the address to open on the other machines (`http://<this machine>:5196`). The start screen lists the
+worlds saved in this browser (each its own sea; New world makes another), the characters to play as, and who else is
+on the network, with the name they will see over you. Each player starts their own game; the others' boats, swimmers and towns appear where they are, with their names over them. Only where people
 are is shared: each world, its bag and its town stay its own. Served any other way (`npm run dev`, a static host)
 the game is single-player and does not try to connect.
 

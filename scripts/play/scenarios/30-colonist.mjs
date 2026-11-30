@@ -397,6 +397,61 @@ export default [
 		},
 	},
 	{
+		name: "creative",
+		about: "A Creative colonist has every tool, piece of gear, fitting and boat from the start, and nothing kills them: a shark's bite and an empty breath cost no life",
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`g.testRun(0.5)`);
+			const kit = await game.g(`({ owned: d.living.owned, lives: d.body.lives })`);
+			for (const id of ["knife", "spear", "torch", "lamp", "boatArm", "boatNet", "dinghy", "skiff", "sub", "fins", "mask"]) includes(kit.owned, id, `${id} from the start`);
+			await game.call(`[g.testSwim(true, 1), g.testBody({ breath: 0 }), g.testRun(3)]`);
+			equal(await game.g(`d.body.lives`), kit.lives, "no life lost to an empty breath");
+			await game.call(`g.testShark()`);
+			await game.call(`g.testRun(30)`);
+			equal(await game.g(`d.body.lives`), kit.lives, "no life lost to a shark");
+			equal(await game.g(`d.body.fading ?? false`), false, "not fading out");
+		},
+	},
+	{
+		name: "auto-view",
+		about: "Flat out in a boat the view lifts above, and comes down to the helm as the throttle eases; into the water it is back behind their own eyes, whatever it was; the corner marks the view in use",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.setWeather("Clear"), g.testGo("wreck")]`);
+			await game.call(`[g.testDrive(0, 1), g.testRun(1)]`);
+			equal(await game.g(`d.camera.above`), true, "above at full speed");
+			await game.waitFor(`document.querySelector('[data-view="above"]').getAttribute("aria-pressed") === "true"`, { what: "the corner to mark Above" });
+			await game.call(`[g.testDrive(0, 0.5), g.testRun(1)]`);
+			equal(await game.g(`d.camera.above`), false, "back at the helm at cruising speed");
+			await game.call(`[g.testDrive(0, 0), g.testRun(2), g.setAbove(true), g.testSwim(true), g.testRun(0.5)]`);
+			equal(await game.g(`d.camera.above`), false, "behind their own eyes in the water");
+			await game.call(`g.testDrive(null)`);
+		},
+	},
+	{
+		name: "villagers",
+		about: "A lived-in village has people about its decks and boats at its jetty; one can be talked to with E, and says something",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.25)]`);
+			// The first home village somebody lives in.
+			const lived = await game.call(`(() => { for (let k = 0; k < 9; k++) { const r = g.testVillage(k); if (r) { for (let i = 0; i < 20; i++) g.testRun(0.1); const p = g.debug().npcs[0]; if (p && p.people && p.people.length) return k; } } return -1; })()`);
+			atLeast(lived, 0, "a village with people in it");
+			const { people, planned } = await game.g(`d.npcs[0]`);
+			more(people.length, 0, "people drawn about the village");
+			// Stand beside the first villager drawn and talk.
+			const drawn = people.find((p) => planned.villagers.some((v) => v.id === p.id));
+			truthy(drawn, "a villager among those drawn");
+			const who = { ...drawn, name: planned.villagers.find((v) => v.id === drawn.id).name };
+			await game.call(`[g.testAshore(${who.x}, ${who.z}), g.testRun(0.2)]`);
+			await game.call(`g.act("use")`);
+			await game.waitText("[data-news]", new RegExp(`${who.name}:`, "i"), { timeout: 4000 });
+		},
+	},
+	{
 		name: "dolphins",
 		about: "The pod comes to a swimmer; G feeds one a fish and they stay longer; with the pod there a shark does not get its bite; H takes a fin",
 		async run(ctx) {

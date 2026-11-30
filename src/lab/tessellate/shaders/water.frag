@@ -2,6 +2,8 @@ uniform float uSeaAlpha;
 // Game: rings spreading from splashes (x, z, start time, strength) and the wakes of boats under way (x, z, heading, speed).
 uniform vec4 uRipples[12];
 uniform vec4 uWakes[8];
+// Game: how far each boat has come on its present course: its wake reaches no further astern than that.
+uniform float uWakeTrail[8];
 varying vec3 vWorld;
 
 void main() {
@@ -57,7 +59,8 @@ void main() {
 		vec2 d = p - k.xy;
 		vec2 f = vec2(cos(k.z), sin(k.z));
 		float back = -dot(d, f);
-		if (back < -1.1 || back > 17.) continue;
+		if (back < -1.1 || back > 17. || back > uWakeTrail[i] + .3) continue;
+		float tail = 1. - smoothstep(uWakeTrail[i] - 1.2, uWakeTrail[i] + .3, back);
 		vec2 across = vec2(-f.y, f.x);
 		float side = dot(d, across);
 		float aside = abs(side);
@@ -71,8 +74,8 @@ void main() {
 		float ragged = aside + (warp - .5) * (.16 + aft * .06);
 		float width = .2 + aft * .05;
 		float ribbon = (1. - smoothstep(width * .4, width, ragged)) * smoothstep(.3, .7, back);
-		cover += ribbon * exp(-aft * (.8 - .45 * way)) * (.25 + .75 * way) * 1.25;
-		churn += ribbon * exp(-aft * (.34 - .14 * way)) * way;
+		cover += ribbon * exp(-aft * (.8 - .45 * way)) * (.25 + .75 * way) * 1.25 * tail;
+		churn += ribbon * exp(-aft * (.34 - .14 * way)) * way * tail;
 		// The arms of the V, opening out astern: not a line but a herringbone of short waves slanting off the track,
 		// ragged along its edges. Tilt, with foam only on the crests nearest the boat.
 		float off = aside - (.14 + run * .35) + (warp - .5) * .12;
@@ -80,11 +83,11 @@ void main() {
 		float arm = exp(-off * off / (wide * wide));
 		float reach = (.35 + .65 * way) * exp(-run * .2) * smoothstep(0., .6, run);
 		float comb = cos((aside * .82 - back * .57) * 9.5);
-		push += (across * sign(side) * .82 + f * .57) * comb * arm * reach * .85;
-		cover += arm * max(comb, 0.) * reach * way * exp(-run * .9) * .75;
+		push += (across * sign(side) * .82 + f * .57) * comb * arm * reach * .85 * tail;
+		cover += arm * max(comb, 0.) * reach * way * exp(-run * .9) * .75 * tail;
 		// The waves that follow between the arms, square to the boat's track.
 		float within = 1. - smoothstep(.2, 1., aside / (.14 + run * .35));
-		push -= f * cos(back * 5.2) * within * way * exp(-run * .28) * smoothstep(.4, 1.2, back) * .5;
+		push -= f * cos(back * 5.2) * within * way * exp(-run * .28) * smoothstep(.4, 1.2, back) * .5 * tail;
 		// The bow wave: a curl of white each side of the stem.
 		float bx = (back + .42) / .26;
 		float bz = (aside - .2) / .09;

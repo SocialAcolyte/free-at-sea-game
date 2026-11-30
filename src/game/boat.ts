@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { prop, STERN_LADDER_AT } from "./props";
-import { beam, blob, box, FRAGMENT, LAMP, painted, post, type Rgb, ring, shade, tinted, vertex, wheel, WINDOW } from "./shapes";
+import { beam, blob, box, FRAGMENT, LAMP, painted, post, type Rgb, ring, shade, tinted, vertex, wheel } from "./shapes";
 
 const VERTEX = vertex(1, 1);
 
@@ -50,6 +50,11 @@ const WOOD: Rgb = [0.7, 0.55, 0.36];
 const ROPE: Rgb = [0.82, 0.72, 0.52];
 const BRASS: Rgb = [0.9, 0.72, 0.25];
 const p = painted;
+/**
+ * Boat glass: dark and plain. The town's window tint lights up at night by where each pane is in the world, and on
+ * a hull that moves and rolls that made every pane flicker.
+ */
+const GLASS: Rgb = [0.1, 0.16, 0.22];
 
 const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 	const hull = HULLS[kind];
@@ -89,13 +94,13 @@ const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 		p(ring(0.012, 0.005, 0.605, 0.325, 0.02, 6).rotateX(0), DARK),
 		// The wheelhouse: a band of windows between corner posts, a door aft, and its roof with a visor.
 		p(box(0.5, 0.36, 0.38, 0.12, 0.49), WHITE),
-		p(box(0.52, 0.13, 0.4, 0.12, 0.55), WINDOW),
+		p(box(0.52, 0.13, 0.4, 0.12, 0.55), GLASS),
 		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.035, 0.14, 0.035, 0.12 + sx * 0.245, 0.55, sz * 0.185), WHITE))),
 		...[-0.07, 0.31].map((x) => p(box(0.02, 0.14, 0.41, x, 0.55, 0), WHITE)),
 		// The door aft: a frame, the door with its round light and handle, a step, and a grab rail beside it.
 		p(box(0.012, 0.27, 0.15, -0.133, 0.445, 0.08), WHITE),
 		p(box(0.014, 0.24, 0.12, -0.136, 0.44, 0.08), shade(hull, 0.8)),
-		p(wheel(0.028, 0.006, 0, 0, 0, 8).rotateY(Math.PI / 2).translate(-0.144, 0.5, 0.08), WINDOW),
+		p(wheel(0.028, 0.006, 0, 0, 0, 8).rotateY(Math.PI / 2).translate(-0.144, 0.5, 0.08), GLASS),
 		p(box(0.012, 0.014, 0.03, -0.146, 0.43, 0.035), BRASS),
 		p(box(0.06, 0.02, 0.14, -0.16, 0.32, 0.08), DARK),
 		p(box(0.008, 0.16, 0.008, -0.138, 0.46, -0.1), BRASS),
@@ -232,7 +237,7 @@ const skiff = () =>
 		p(sheered(slab(ring_(plan(1.3, 0.54), plan(1.2, 0.45)), 0.125, 0.03)), WHITE),
 		p(slab(plan(1.18, 0.44), 0.05, 0.02), [0.75, 0.77, 0.78]),
 		p(box(0.16, 0.16, 0.2, 0.0, 0.15, 0), WHITE),
-		p(box(0.1, 0.07, 0.2, 0.06, 0.25, 0), WINDOW),
+		p(box(0.1, 0.07, 0.2, 0.06, 0.25, 0), GLASS),
 		p(box(0.18, 0.08, 0.3, -0.25, 0.1, 0), [0.25, 0.3, 0.38]),
 		// The outboard: cowling, leg and propeller.
 		p(box(0.12, 0.14, 0.12, -0.66, 0.2, 0), DARK),
@@ -245,7 +250,7 @@ const sub = () =>
 	mergeGeometries([
 		p(blob(0.4, -0.06, 0.12, 0, [1.7, 0.85, 0.85], 12, 8), SUNNY),
 		p(blob(0.4, -0.06, 0.12, 0, [1.705, 0.2, 0.86], 12, 4), shade(SUNNY, 0.8)),
-		p(blob(0.24, 0.42, 0.18, 0, [1, 0.9, 0.95], 10, 8), WINDOW),
+		p(blob(0.24, 0.42, 0.18, 0, [1, 0.9, 0.95], 10, 8), GLASS),
 		p(box(0.24, 0.16, 0.14, -0.15, 0.48, 0), SUNNY),
 		p(post(0.012, 0.22, -0.15, 0.65, 0, 5), DARK),
 		p(blob(0.03, -0.15, 0.77, 0, [1, 1, 1], 5, 4), LAMP),
@@ -307,6 +312,10 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 			if (sail) sail.rotation.y = boom;
 			mesh.rotation.x = heel;
 		},
+		/** Nose up (positive) or down, radians: a sub climbing or diving. */
+		pitch(angle: number) {
+			mesh.rotation.z = angle;
+		},
 		/** How far below the surface the hull is, for a sub. */
 		sink(depth: number) {
 			mesh.position.y = -depth;
@@ -314,7 +323,13 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 		remove() {
 			scene.drop(mesh);
 			mesh.geometry.dispose();
-			sail?.geometry.dispose();
+			(mesh.material as THREE.Material).dispose();
+			if (sail) {
+				// The sail went into the scene's list of extras on its own: it is taken out of that too.
+				scene.drop(sail);
+				sail.geometry.dispose();
+				(sail.material as THREE.Material).dispose();
+			}
 		},
 	};
 };

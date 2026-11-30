@@ -127,6 +127,14 @@ export const createOutposts = (scene: TessellateScene) => {
 			const [dx, dz] = record.save?.drift ?? [0, 0];
 			marks.set(n, { mesh, x: record.at.x + dx, z: record.at.z + dz });
 		},
+		/** Takes base `n` away. */
+		clear(n: number) {
+			const old = marks.get(n);
+			if (!old) return;
+			scene.drop(old.mesh);
+			old.mesh.geometry.dispose();
+			marks.delete(n);
+		},
 		/** For tests: each base drawn, where it lies in the world, how much there is of it and how tall it stands. */
 		debug: () =>
 			[...marks].map(([n, mark]) => {

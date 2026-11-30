@@ -21,11 +21,15 @@ export interface Presence {
 	vessel: string | null;
 	tint: [number, number, number];
 	/** Where their town is: its middle, and the decks it is made of. */
-	base?: { x: number; z: number; decks: [number, number][] } | null;
+	base?: { x: number; z: number; decks: [number, number][]; town?: Town } | null;
+	/** Who they look like: a look's id from skins.ts. */
+	look?: string;
+	/** False while they are on the start screen, not yet in a game. */
+	playing?: boolean;
 }
 
 /** The longest gap between two of our updates, at the most: ten a second. */
-export const SEND_EVERY = 100;
+export const SEND_EVERY = 50;
 /** Somebody not heard from for this long has left, whether or not the relay said so. */
 export const FORGET_AFTER = 5000;
 /** How often a lost or missing relay is tried again. */
@@ -60,11 +64,25 @@ const rounded = <T>(value: T): T => {
 };
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+/** A player's town as it is built: each deck's berth (its index and hex coordinates from the town's founding point), what is on it and at what level. Enough to draw it as the towns of other bases are drawn. */
+export interface Town {
+	berths: [number, number, number][];
+	uses: [number, string][];
+	levels: [number, number][];
+}
+const townOf = (t: unknown): Town | null => {
+	if (!t || typeof t !== "object") return null;
+	const { berths, uses, levels } = t as Record<string, unknown>;
+	if (!Array.isArray(berths) || !Array.isArray(uses) || !Array.isArray(levels) || berths.length > 400 || uses.length > 400 || levels.length > 400) return null;
+	const ok = berths.every((b) => Array.isArray(b) && b.length >= 3 && finite(b[0]) && finite(b[1]) && finite(b[2])) && uses.every((u) => Array.isArray(u) && finite(u[0]) && typeof u[1] === "string" && u[1].length < 24) && levels.every((l) => Array.isArray(l) && finite(l[0]) && finite(l[1]));
+	if (!ok) return null;
+	return { berths: (berths as number[][]).map((b) => [b[0], b[1], b[2]] as [number, number, number]), uses: (uses as [number, string][]).map(([i, u]) => [i, u]), levels: (levels as [number, number][]).map(([i, l]) => [i, l]) };
+};
 const pair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
 
 /** A player as another page described them, or null if what came is not one. Only the known fields are kept. */
 const presence = (m: Record<string, unknown>): Presence | null => {
-	const { id, name, play, x, y, z, heading, vessel, tint, base } = m;
+	const { id, name, play, x, y, z, heading, vessel, tint, base, look, playing } = m;
 	if (typeof id !== "string" || !id || typeof name !== "string") return null;
 	if (play !== "survival" && play !== "mayor") return null;
 	if (!finite(x) || !finite(y) || !finite(z) || !finite(heading)) return null;
@@ -78,7 +96,11 @@ const presence = (m: Record<string, unknown>): Presence | null => {
 		const town = base as Record<string, unknown>;
 		if (typeof base !== "object" || !finite(town.x) || !finite(town.z) || !Array.isArray(town.decks) || !town.decks.every(pair)) return null;
 		out.base = { x: town.x, z: town.z, decks: town.decks.map(([dx, dz]) => [dx, dz]) };
+		const built = townOf(town.town);
+		if (built) out.base.town = built;
 	}
+	if (typeof look === "string" && look.length < 40) out.look = look;
+	if (playing === false) out.playing = false;
 	return out;
 };
 

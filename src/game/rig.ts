@@ -39,6 +39,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { LAMPLIGHT, lightUniforms } from "@/lab/tessellate/lights";
 import { flame, FRAME, HELD, held, worn } from "./gear";
 import { arc, blob, box, mix, painted, post, type Rgb, shade, smooth, spun, taper, tinted } from "./shapes";
+import type { Build, Look } from "./skins";
 
 export type Gait = "idle" | "walk" | "run" | "swim" | "tread" | "dive" | "vault" | "climb" | "fall" | "sleep" | "sit" | "hurt";
 export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer";
@@ -212,10 +213,39 @@ const { ankle: ANKLE, shin: SHIN, thigh: THIGH, upper: UPPER, fore: FORE } = FRA
 /** The hips' joint above the ground, standing straight. */
 const STAND = ANKLE + SHIN + THIGH - FRAME.hipY;
 
+/**
+ * How a build is drawn against the colonist as they have always been ("plain"): its size overall, how far apart the
+ * shoulders and the hips' joints are set, and the cut of the clothes over them, let out or taken in across the chest,
+ * the waist and the hips. A woman is a little shorter, narrower at the shoulder and wider at the hip; a man broader
+ * across the shoulders. Only the width of the frame changes: the limbs keep their lengths, so every gait plants its
+ * feet and hands where it always has.
+ */
+const BUILDS: Record<Build | "plain", { size: number; shoulder: number; stance: number; chest: number; waist: number; hip: number; bust: boolean }> = {
+	plain: { size: 1, shoulder: 1, stance: 1, chest: 1, waist: 1, hip: 1, bust: false },
+	male: { size: 1, shoulder: 1.05, stance: 1, chest: 1.07, waist: 1.02, hip: 1, bust: false },
+	female: { size: 0.95, shoulder: 0.94, stance: 1.08, chest: 0.92, waist: 0.88, hip: 1.12, bust: true },
+};
+/** The cut of a body's clothes, and the colour of its trousers. */
+interface Cut {
+	chest: number;
+	waist: number;
+	hip: number;
+	bust: boolean;
+	trousers: Rgb;
+}
+const PLAIN: Cut = { ...BUILDS.plain, trousers: TROUSERS };
+/** Lets a part out or takes it in across (x), by how high up it each point is. */
+const across = (part: Part, by: (y: number) => number) => {
+	const at = part.getAttribute("position");
+	for (let i = 0; i < at.count; i++) at.setX(i, at.getX(i) * by(at.getY(i)));
+	part.computeVertexNormals();
+	return part;
+};
+
 /** What a body wears, by joint: once in its clothes and once in a wetsuit. */
-const dressed = (tint: Rgb, suit: boolean, SKIN: Rgb): Record<"pelvis" | "torso" | "head" | "upper" | "fore" | "thigh" | "shin" | "foot", Part[]> => {
+const dressed = (tint: Rgb, suit: boolean, SKIN: Rgb, cut: Cut = PLAIN): Record<"pelvis" | "torso" | "head" | "upper" | "fore" | "thigh" | "shin" | "foot", Part[]> => {
 	const cloth = suit ? NEOPRENE : tint;
-	const legs = suit ? NEOPRENE : TROUSERS;
+	const legs = suit ? NEOPRENE : cut.trousers;
 	/** A wetsuit carries its owner's colour in a panel down each side. */
 	const striped = (base: Rgb, half: number) => (x: number): Rgb => (suit && Math.abs(x) > half ? tint : base);
 	const torso = spun(
@@ -233,6 +263,8 @@ const dressed = (tint: Rgb, suit: boolean, SKIN: Rgb): Record<"pelvis" | "torso"
 		1,
 		0.64,
 	);
+	// The jacket follows the build: from the hips, in at the waist, out (or in) across the chest.
+	if (cut.chest !== 1 || cut.waist !== 1 || cut.hip !== 1) across(torso, (y) => (y < 0.013 ? cut.hip + (cut.waist - cut.hip) * smooth(0.002, 0.013, y) : cut.waist + (cut.chest - cut.waist) * smooth(0.013, 0.028, y)));
 	return {
 		pelvis: [
 			tinted(
@@ -246,17 +278,21 @@ const dressed = (tint: Rgb, suit: boolean, SKIN: Rgb): Record<"pelvis" | "torso"
 						[0, 0.0085],
 					],
 					8,
-					1,
+					cut.hip,
 					0.64,
 				),
-				striped(legs, 0.015),
+				striped(legs, 0.015 * cut.hip),
 			),
-			...(suit ? [] : [p(spun([[0.0196, 0.0055], [0.0196, 0.009]], 8, 1, 0.64), LEATHER), p(box(0.005, 0.0042, 0.002, 0, 0.0072, 0.0126), BRASS)]),
+			...(suit ? [] : [p(spun([[0.0196, 0.0055], [0.0196, 0.009]], 8, cut.hip, 0.64), LEATHER), p(box(0.005, 0.0042, 0.002, 0, 0.0072, 0.0126), BRASS)]),
 		],
 		torso: [
-			tinted(torso, (x, y, z) => (suit ? (Math.abs(x) > 0.015 && y < 0.034 ? tint : NEOPRENE) : y < 0.0035 ? shade(tint, 0.78) : z > 0.0118 && Math.abs(x) < 0.0016 && y < 0.037 ? shade(tint, 0.55) : tint)),
-			// A collar standing round the neck, and a pocket on the chest.
-			...(suit ? [p(post(0.0068, 0.004, 0, 0.0415, 0, 8), shade(NEOPRENE, 1.6))] : [p(taper(0.0082, 0.0074, 0.005, 0, 0.0425, 0, 8), shade(tint, 0.78)), p(box(0.008, 0.006, 0.0012, -0.0095, 0.027, 0.0132), shade(tint, 0.82)), p(box(0.008, 0.006, 0.0012, 0.0095, 0.012, 0.012), shade(tint, 0.82))]),
+			tinted(torso, (x, y, z) => (suit ? (Math.abs(x) > 0.015 * cut.waist && y < 0.034 ? tint : NEOPRENE) : y < 0.0035 ? shade(tint, 0.78) : z > 0.0118 && Math.abs(x) < 0.0016 && y < 0.037 ? shade(tint, 0.55) : tint)),
+			// A woman's bust, under the jacket or the suit.
+			...(cut.bust ? [-1, 1].map((side) => p(blob(0.0056, side * 0.0068, 0.0245, 0.0104, [1, 0.86, 0.78], 6, 4), cloth)) : []),
+			// A collar standing round the neck, and a pocket on the chest (only the lower one where there is a bust).
+			...(suit
+				? [p(post(0.0068, 0.004, 0, 0.0415, 0, 8), shade(NEOPRENE, 1.6))]
+				: [p(taper(0.0082, 0.0074, 0.005, 0, 0.0425, 0, 8), shade(tint, 0.78)), ...(cut.bust ? [] : [p(box(0.008, 0.006, 0.0012, -0.0095 * cut.chest, 0.027, 0.0132), shade(tint, 0.82))]), p(box(0.008, 0.006, 0.0012, 0.0095 * cut.waist, 0.012, 0.012), shade(tint, 0.82))]),
 		],
 		head: [
 			p(post(0.0052, 0.009, 0, 0.0035, 0, 6), SKIN),
@@ -284,7 +320,7 @@ const dressed = (tint: Rgb, suit: boolean, SKIN: Rgb): Record<"pelvis" | "torso"
 		foot: suit
 			? [p(blob(0.006, 0, 0, 0, [1, 1, 1], 6, 4), SOLE), p(box(0.0118, 0.007, 0.02, 0, -0.0055, 0.0035), SOLE), p(blob(0.0062, 0, -0.0057, 0.0135, [0.95, 0.58, 1], 6, 4), SOLE)]
 			: [
-					p(blob(0.006, 0, 0, 0, [1, 1, 1], 6, 4), TROUSERS),
+					p(blob(0.006, 0, 0, 0, [1, 1, 1], 6, 4), cut.trousers),
 					p(box(0.0124, 0.0064, 0.021, 0, -0.0044, 0.0035), SHOE),
 					p(blob(0.0064, 0, -0.005, 0.0138, [0.96, 0.6, 1], 6, 4), SHOE),
 					p(box(0.013, 0.002, 0.0255, 0, -0.008, 0.0048), SOLE),
@@ -306,6 +342,80 @@ const hoodParts = (): Part[] => [
 	// A little larger than the head and set back on it, so the face stands clear of its edge.
 	p(blob(FRAME.skull + 0.001, 0, FRAME.head + 0.0004, -0.0034, [1, 1.02, 1], 8, 6), NEOPRENE),
 	p(post(0.0074, 0.006, 0, 0.003, -0.0005, 6), NEOPRENE),
+];
+/**
+ * Hair as a shell over the skull, `r` round the head's middle (raised `y` and set back `z` from it): from the crown
+ * down to `front` at the brow and `back` at the nape, in radians from the crown, and between the two over the ears.
+ */
+const scalp = (r: number, front: number, back: number, y: number, z: number, around = 12, up = 5) => {
+	const at: number[] = [];
+	const index: number[] = [];
+	for (let j = 0; j <= up; j++) {
+		for (let i = 0; i <= around; i++) {
+			const phi = (i / around) * Math.PI * 2;
+			const theta = (j / up) * (front + ((back - front) * (1 - Math.sin(phi))) / 2);
+			at.push(-r * Math.cos(phi) * Math.sin(theta), r * Math.cos(theta), r * Math.sin(phi) * Math.sin(theta));
+		}
+	}
+	for (let j = 0; j < up; j++) {
+		for (let i = 0; i < around; i++) {
+			const [a, b] = [j * (around + 1) + i, (j + 1) * (around + 1) + i];
+			index.push(a, b, a + 1, b, b + 1, a + 1);
+		}
+	}
+	const shell = new THREE.BufferGeometry();
+	shell.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+	shell.setIndex(index);
+	shell.computeVertexNormals();
+	return shell.translate(0, FRAME.head + y, z);
+};
+const PI = Math.PI;
+const SKULL = FRAME.skull;
+/**
+ * Each head of hair but the cap, in the head's frame (origin the neck joint, face toward +z). Each reads from above as
+ * its own shape: a tuft on top, a tight crop, a knot at the crown, a sheet down the back, a rope down the back, a
+ * round mop, a bare crown. `tie` is the jacket's colour, for what holds a braid.
+ */
+const HAIRDOS: Record<Exclude<Look["hair"], "cap">, (hair: Rgb, tie: Rgb) => Part[]> = {
+	short: (hair) => [p(scalp(SKULL * 1.1, 0.32 * PI, 0.64 * PI, 0.0006, -0.0008), hair), p(blob(0.0066, 0, FRAME.head + 0.0148, 0.007, [1.5, 0.7, 1.1], 6, 4), hair)],
+	crop: (hair) => [p(scalp(SKULL * 1.06, 0.28 * PI, 0.55 * PI, 0.0004, -0.0004), hair)],
+	bun: (hair) => [p(scalp(SKULL * 1.07, 0.3 * PI, 0.6 * PI, 0.0006, -0.0006), hair), p(blob(0.0074, 0, FRAME.head + 0.0135, -0.0098, [1, 0.92, 1], 7, 5), hair)],
+	long: (hair) => [
+		p(scalp(SKULL * 1.07, 0.3 * PI, 0.66 * PI, 0.0006, -0.0006), hair),
+		// Down the back to between the shoulder blades, and a lock each side of the face to below the chin.
+		p(blob(0.0122, 0, FRAME.head - 0.013, -0.0158, [1.15, 2.1, 0.42], 8, 5), hair),
+		...[-1, 1].map((side) => p(blob(0.0046, side * 0.0152, FRAME.head - 0.006, -0.0025, [0.85, 2.5, 1.35], 6, 4), hair)),
+	],
+	braid: (hair, tie) => [
+		p(scalp(SKULL * 1.07, 0.3 * PI, 0.6 * PI, 0.0006, -0.0006), hair),
+		...[0, 1, 2, 3, 4].map((k) => p(blob(0.0034 - k * 0.0002, (k % 2 ? 1 : -1) * 0.0007, FRAME.head - 0.008 - k * 0.0062, -0.0182 + k * 0.0004, [1, 1.25, 1], 6, 4), hair)),
+		p(blob(0.0024, 0, FRAME.head - 0.038, -0.0162, [1, 0.8, 1], 6, 4), tie),
+		p(blob(0.0026, 0, FRAME.head - 0.0425, -0.0158, [1, 1.4, 1], 6, 4), hair),
+	],
+	curls: (hair) => [
+		p(scalp(SKULL * 1.07, 0.34 * PI, 0.62 * PI, 0.0006, -0.0006), hair),
+		...(
+			[
+				[0, 0.0148, -0.002],
+				[0, 0.01, -0.012],
+				[0.0135, 0.009, -0.004],
+				[-0.0135, 0.009, -0.004],
+				[0.0145, 0.001, -0.009],
+				[-0.0145, 0.001, -0.009],
+				[0.007, -0.002, -0.0155],
+				[-0.007, -0.002, -0.0155],
+				[0.0075, 0.0128, 0.0068],
+				[-0.0075, 0.0128, 0.0068],
+			] as const
+		).map(([x, y, z]) => p(blob(0.0068, x, FRAME.head + y, z, [1, 1, 1], 7, 5), hair)),
+	],
+	// What is left round the back, above the ears.
+	bald: (hair) => [p(arc(SKULL + 0.0009, 0.0055, PI / 2 + 0.15, PI - 0.3, 0, FRAME.head + 0.0015, -0.0003, 7, SKULL), hair)],
+};
+/** A full beard round the jaw from below the mouth, and a moustache over it. */
+const beardParts = (hair: Rgb): Part[] => [
+	p(new THREE.SphereGeometry(SKULL + 0.0008, 10, 4, PI / 2 - 1.2, 2.4, 0.64 * PI, 0.3 * PI).scale(1, 1.1, 1.08).translate(0, FRAME.head, 0.0002), hair),
+	p(box(0.0088, 0.0017, 0.0024, 0, FRAME.head - 0.0054, 0.0156), hair),
 ];
 
 /** Every angle a pose holds. Arms: swung forward, held out, turned about their own length, bent. Legs: thigh forward, out, knee, ankle. */
@@ -352,16 +462,17 @@ const plant = (pose: Pose, side: "L" | "R", z: number, y: number, tip = 0) => {
 const scratch = { m: new THREE.Matrix4(), n: new THREE.Matrix4(), e: new THREE.Euler(), q: new THREE.Quaternion(), a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), x: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3() };
 /**
  * Sets an arm's shoulder and elbow so its hand comes to a point given in the body's own frame (the group's), with
- * the elbow carried toward `pole` (given in the chest's frame). Uses the pose's hips and spine as they stand.
+ * the elbow carried toward `pole` (given in the chest's frame). Uses the pose's hips and spine as they stand, and
+ * the shoulders as far out as the build sets them.
  */
-const reach = (pose: Pose, side: "L" | "R", target: THREE.Vector3, pole: readonly [number, number, number]) => {
+const reach = (pose: Pose, side: "L" | "R", target: THREE.Vector3, pole: readonly [number, number, number], shoulderX: number = FRAME.shoulderX) => {
 	const s = side === "L" ? 1 : -1;
 	const { m, n, e, q, a, b, c, d, x, y, z } = scratch;
 	// The chest's frame, from the hips' and the spine's.
 	m.makeRotationFromEuler(e.set(pose.pitch, pose.yaw, pose.roll, "XYZ")).setPosition(pose.px, pose.py, pose.pz);
 	n.makeRotationFromEuler(e.set(pose.lean, pose.twist, pose.side, "XYZ")).setPosition(0, FRAME.waist, 0);
 	m.multiply(n).invert();
-	a.copy(target).applyMatrix4(m).sub(b.set(s * FRAME.shoulderX, FRAME.shoulderY, 0));
+	a.copy(target).applyMatrix4(m).sub(b.set(s * shoulderX, FRAME.shoulderY, 0));
 	const hand = FORE + 0.003;
 	const far = Math.min(Math.max(a.length(), 0.008), UPPER + hand - 1e-4);
 	a.normalize();
@@ -384,9 +495,13 @@ const reach = (pose: Pose, side: "L" | "R", target: THREE.Vector3, pole: readonl
 	pose[`e${side}`] = bend;
 };
 
-/** Where a gait wants every joint at a moment: `phase` is its stride (radians), `shot` how far through a one-shot (0 to 1). */
-const want = (gait: Gait, time: number, phase: number, speed: number, shot: number, pitch: number): Pose => {
+/**
+ * Where a gait wants every joint at a moment: `phase` is its stride (radians), `shot` how far through a one-shot (0 to
+ * 1). `form` is the build: a smaller one still puts its hands and feet on the ladder's rungs and the rail where they are.
+ */
+const want = (gait: Gait, time: number, phase: number, speed: number, shot: number, pitch: number, form = BUILDS.plain): Pose => {
 	const pose: Pose = { ...REST };
+	const [k, shoulderX] = [1 / form.size, FRAME.shoulderX * form.shoulder];
 	const [s, c] = [Math.sin(phase), Math.cos(phase)];
 	const breath = Math.sin(time * 1.7);
 	const standing = () => {
@@ -567,12 +682,12 @@ const want = (gait: Gait, time: number, phase: number, speed: number, shot: numb
 			const hu = frac(phase / TAU + (side === "L" ? 0 : 0.5));
 			const up = smooth(0.62, 0.98, hu);
 			const hy = hu < 0.62 ? lerp(0.128, 0.094, hu / 0.62) : lerp(0.094, 0.128, up);
-			reach(pose, side, scratch.d.set(sign * 0.019, hy, 0.022 - 0.008 * bump(0.62, 1, hu)).clone(), [sign * 0.9, -1, -0.4]);
+			reach(pose, side, scratch.d.set(sign * 0.019, hy, 0.022 - 0.008 * bump(0.62, 1, hu)).multiplyScalar(k).clone(), [sign * 0.9, -1, -0.4], shoulderX);
 			// The foot opposite goes with it.
 			const fu = frac(phase / TAU + (side === "L" ? 0.5 : 0));
 			const step = smooth(0.62, 0.98, fu);
 			const fy = fu < 0.62 ? lerp(0.034, 0, fu / 0.62) : lerp(0, 0.034, step);
-			plant(pose, side, 0.011 - 0.006 * bump(0.62, 1, fu), fy, 0.15);
+			plant(pose, side, (0.011 - 0.006 * bump(0.62, 1, fu)) * k, fy * k, 0.15);
 		}
 	} else if (gait === "vault") {
 		// Over a rail: a step and a crouch, the right hand down on the rail, both legs swung up and across to the left
@@ -607,10 +722,10 @@ const want = (gait: Gait, time: number, phase: number, speed: number, shot: numb
 			pose[`b${side}`] = lerp(0.03, side === "L" ? 0.12 : -0.05, over);
 		}
 		// The hand: out to the rail as it comes, on it while the body passes over, away behind as they land.
-		const rail = scratch.d.set(-0.024, 0.078, 0.05 - 0.1 * t).clone();
+		const rail = scratch.d.set(-0.024, 0.078, 0.05 - 0.1 * t).multiplyScalar(k).clone();
 		const held_ = smooth(0.06, 0.2, t) * (1 - smooth(0.74, 0.9, t));
 		const loose: Pose = { ...pose, aR: 0.25, oR: 0.14, eR: 0.5, wR: 0 };
-		reach(pose, "R", rail, [-0.7, -0.2, -1]);
+		reach(pose, "R", rail, [-0.7, -0.2, -1], shoulderX);
 		for (const key of ["aR", "oR", "eR", "wR"] as const) pose[key] = lerp(loose[key], pose[key], held_);
 	} else if (gait === "hurt") {
 		// A flinch: the body jerks back and round, the head ducks away, the arms come up, the knees give.
@@ -641,16 +756,23 @@ const CARRY: Partial<Record<ToolId, Partial<Pose>>> = {
 };
 const CARRIES: Partial<Record<Gait, number>> = { idle: 1, walk: 1, run: 0.75, sit: 0.8, hurt: 0.5 };
 
-export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material) {
+/**
+ * A person. Without a `look`, the colonist (the default yellow) is always the same person and everyone else is whoever
+ * their colour makes them. With one (`skins.ts`), the look decides everything, `tint` included: the build, the skin,
+ * the hair and a beard, the jacket (and the cap and a wetsuit's panels in its colour) and the trousers.
+ */
+export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material, look?: Look) {
 	const own = material ? null : makeSkin(false);
 	const skin = material ?? (own as ReturnType<typeof makeSkin>).material;
 	const mesh = (parts: Part[]) => meshOf(parts, skin);
-	// The colonist (the default yellow) is always the same person; everyone else is whoever their colour makes them.
-	const own_ = tint[0] === 0.95 && tint[1] === 0.72 && tint[2] === 0.1;
-	const complexion = own_ ? (SKINS[0] as Rgb) : (SKINS[Math.floor(lot(tint, 1) * SKINS.length)] as Rgb);
-	const hair = own_ ? (HAIRS[0] as Rgb) : (HAIRS[Math.floor(lot(tint, 2) * HAIRS.length)] as Rgb);
-	const long = !own_ && lot(tint, 3) > 0.5;
-	const [clothes, suit] = [dressed(tint, false, complexion), dressed(tint, true, complexion)];
+	const own_ = !look && tint[0] === 0.95 && tint[1] === 0.72 && tint[2] === 0.1;
+	const complexion = look ? look.skin : own_ ? (SKINS[0] as Rgb) : (SKINS[Math.floor(lot(tint, 1) * SKINS.length)] as Rgb);
+	const hair = look ? look.hairTint : own_ ? (HAIRS[0] as Rgb) : (HAIRS[Math.floor(lot(tint, 2) * HAIRS.length)] as Rgb);
+	const long = look ? look.build === "female" : !own_ && lot(tint, 3) > 0.5;
+	const coat: Rgb = look ? look.jacket : tint;
+	const form = BUILDS[look ? look.build : "plain"];
+	const cut: Cut = { ...form, trousers: look ? look.trousers : TROUSERS };
+	const [clothes, suit] = [dressed(coat, false, complexion, cut), dressed(coat, true, complexion, cut)];
 	/** A joint that wears either its clothes or its wetsuit. */
 	const both: [THREE.Mesh, THREE.Mesh][] = [];
 	const wearing = (part: keyof typeof clothes) => {
@@ -661,19 +783,24 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	};
 
 	const group = new THREE.Group();
-	const pelvis = jointAt(group, 0, STAND, 0, ...wearing("pelvis"));
+	// The whole figure at its build's size, standing on the group's origin as before.
+	const figure = jointAt(group, 0, 0, 0);
+	figure.scale.setScalar(form.size);
+	const pelvis = jointAt(figure, 0, STAND, 0, ...wearing("pelvis"));
 	pelvis.rotation.order = "XYZ";
 	const spine = jointAt(pelvis, 0, FRAME.waist, 0, ...wearing("torso"));
 	const neck = jointAt(spine, 0, FRAME.neck, 0, mesh(clothes.head));
-	const cap = mesh(capParts(tint, hair, long));
+	// The cap, or a head of hair: whichever it is, a helmet or a wetsuit's hood goes on in its place.
+	const cap = mesh(look && look.hair !== "cap" ? HAIRDOS[look.hair](hair, coat) : capParts(coat, hair, long));
 	const hood = mesh(hoodParts());
 	neck.add(cap, hood);
+	if (look?.beard) neck.add(mesh(beardParts(hair)));
 
 	const limb = (side: number) => {
-		const shoulder = jointAt(spine, side * FRAME.shoulderX, FRAME.shoulderY, 0, ...wearing("upper"));
+		const shoulder = jointAt(spine, side * FRAME.shoulderX * form.shoulder, FRAME.shoulderY, 0, ...wearing("upper"));
 		shoulder.rotation.order = "XZY";
 		const elbow = jointAt(shoulder, 0, -UPPER, 0, ...wearing("fore"));
-		const hip = jointAt(pelvis, side * FRAME.hipX, FRAME.hipY, 0, ...wearing("thigh"));
+		const hip = jointAt(pelvis, side * FRAME.hipX * form.stance, FRAME.hipY, 0, ...wearing("thigh"));
 		hip.rotation.order = "XZY";
 		const knee = jointAt(hip, 0, -THIGH, 0, ...wearing("shin"));
 		const foot = jointAt(knee, 0, -SHIN, 0, ...wearing("foot"));
@@ -736,7 +863,7 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	return {
 		group,
 		/** Standing height, cap and all. */
-		height: 0.141,
+		height: 0.141 * form.size,
 		/**
 		 * Works the joints for a moment of a gait: see the note at the top of this file for where each gait keeps the
 		 * origin and how the one-shots are keyed. `speed` is over the ground or through the water, in world units a
@@ -757,7 +884,7 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			fresh = false;
 			phase += dt * cadence(gait, speed) * TAU;
 			const shot = gait === "vault" ? Math.min((time - started) / VAULT_SECONDS, 1) : gait === "hurt" ? Math.min((time - started) / HURT_SECONDS, 1) : 0;
-			const goal = want(gait, time, phase, speed, shot, pitch);
+			const goal = want(gait, time, phase, speed, shot, pitch, form);
 			// The free arm carries what it holds.
 			const carry = holding ? CARRY[holding] : undefined;
 			const carries = CARRIES[gait] ?? 0;

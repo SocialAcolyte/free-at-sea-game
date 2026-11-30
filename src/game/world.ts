@@ -469,6 +469,19 @@ const drift = (x: number, z: number, seed: number) => {
 export const fishAt = (x: number, z: number) => smoothstep(0.2, 0.8, drift(x / 34, z / 34, 11));
 export const oreAt = (x: number, z: number) => smoothstep(0.25, 0.85, drift(x / 26, z / 26, 47));
 
+/**
+ * The weather over a point of the sea at a moment: storm cells and windy belts some sixty units across, drifting
+ * slowly east and north (about a unit every eight seconds), so that one place can be in a storm while another lies
+ * calm, and a boat can sail into one or out of it. `storms` is the map's share of stormy weather; the same point and
+ * time give the same weather to everyone.
+ */
+export const weatherAt = (x: number, z: number, seconds: number, storms: number): Weather => {
+	const [wx, wz] = [x - seconds * 0.12, z - seconds * 0.05];
+	const v = 0.65 * drift(wx / 58, wz / 58, 71) + 0.35 * drift(wx / 23, wz / 23, 73);
+	if (v > 0.74 - storms * 0.55) return "Storm";
+	if (v > 0.58 - storms * 0.3) return "Windy";
+	return "Clear";
+};
 /** What the water at a point of the world is good for: a town that drifts is re-rated as it goes. */
 export const siteAt = (x: number, z: number, blocked: (x: number, z: number) => boolean): Site => {
 	const near = (r: number) => [0, 1, 2, 3, 4, 5, 6, 7].some((k) => blocked(x + r * Math.cos(k * 0.785), z + r * Math.sin(k * 0.785)));

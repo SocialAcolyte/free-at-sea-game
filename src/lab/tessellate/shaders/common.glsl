@@ -1,4 +1,6 @@
 uniform float uTime;
+// Game: the middle of the sea's mesh, which goes with the eye so the sea never ends; the swell itself stays where it is in the world.
+uniform vec2 uSeaCentre;
 uniform vec3 uSunDir;
 uniform vec3 uSunCol;
 uniform vec3 uZenith;

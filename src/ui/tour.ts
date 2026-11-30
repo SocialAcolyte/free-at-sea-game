@@ -31,13 +31,14 @@ const MAYOR: readonly Step[] = [
 
 /** Survival's first minutes: over the rail, the first finds, the first thing made. After that the story's own cards lead. */
 const COLONIST: readonly Step[] = [
-	{ wait: "look", text: "Drag to look around." },
+	{ wait: "aim", text: "You are alone on a quay at sea. Gather what the water gives, make tools at the workbench, build a town of floating decks, and be found.", after: 10 },
+	{ wait: "look", text: "Drag to look around.", touch: "Drag to look around." },
 	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
-	{ wait: "swim", text: "Run at the rail to vault it, or press J.", touch: "Tap Vault the rail." },
+	{ wait: "swim", text: "Into the sea: run at the rail, or press J.", touch: "Tap Vault the rail." },
 	{ wait: "take", text: "Look at driftwood or scrap in the water. F takes it.", touch: "Look at driftwood or scrap in the water and tap Take." },
-	{ wait: "learn", text: "E climbs the ladder. At the workbench, K makes what you can; Tab is the whole tree.", touch: "Climb the ladder. At the workbench, Menu, Tech is the tree: learn the first thing." },
-	{ wait: "bag", text: "B opens the bag: what you carry, wear and hold.", touch: "Tap Bag: what you carry, wear and hold." },
-	{ wait: "end", text: "The line under your readouts is what comes next. ? lists every key.", touch: "The line under your readouts is what comes next. Menu, Help lists the rest.", after: 12 },
+	{ wait: "learn", text: "Swim to the ladder and E climbs it. At the workbench K makes the first thing you can.", touch: "Climb the ladder. At the workbench, Menu, Tech: learn the first thing." },
+	{ wait: "board", text: "E calls your tug, and E again boards it. W drives, A D steer, Shift is full speed.", touch: "Tap Call the tug, then Board. Push the stick to drive." },
+	{ wait: "end", text: "The line under your readouts is what to do next. ? lists every key.", touch: "The line under your readouts is what to do next. Menu, Help lists the rest.", after: 10 },
 ];
 
 /** A Mayor who goes on foot gets the short of it. */
@@ -90,6 +91,7 @@ setInterval(() => {
 	const wait = steps[at]?.wait;
 	if (wait === "swim" && app.game?.swimming()) tour.did("swim");
 	if (wait === "learn" && learned() > owned) tour.did("learn");
+	if (wait === "board" && app.game?.aboard()) tour.did("board");
 }, 600);
 
 export const tour = {

@@ -9,13 +9,14 @@
 import * as THREE from "three";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { createBoatArm } from "./gear";
+import type { Look } from "./skins";
 import { box, FRAGMENT, painted, type Rgb, STILL, vertex, vertexMany } from "./shapes";
 
 export type Gait = "idle" | "walk" | "run" | "swim" | "tread" | "dive" | "vault" | "climb" | "fall" | "sleep" | "sit" | "hurt";
 export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer";
 export type GearId = "mask" | "fins" | "tank" | "wetsuit" | "vest" | "helmet" | "greaves" | "boots";
 export type HandAction = "idle" | "reach" | "grab" | "swing" | "thrust" | "throw" | "pull" | "raise" | "stroke" | "climb" | "eat";
-export type GearPiece = ToolId | GearId | "bunk" | "workbench" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
+export type GearPiece = ToolId | GearId | "bunk" | "workbench" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
 
 export interface Body {
 	group: THREE.Group;
@@ -37,7 +38,7 @@ export interface Hand {
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 }
 interface RigFile {
-	createBody?: (tint?: [number, number, number]) => Body;
+	createBody?: (tint?: [number, number, number], material?: THREE.Material, look?: Look) => Body;
 	createHand?: () => Hand;
 }
 interface GearFile {
@@ -275,10 +276,10 @@ export const createBodies = (scene: TessellateScene) => {
 
 	return {
 		/** A person: the artist's articulated figure, or the stand-in. It is in the scene until dropped. */
-		body(tint: Rgb = [0.95, 0.72, 0.1]): Body {
+		body(tint: Rgb = [0.95, 0.72, 0.1], look?: Look): Body {
 			let body: Body | null = null;
 			try {
-				body = rig?.createBody?.([tint[0], tint[1], tint[2]]) ?? null;
+				body = rig?.createBody?.([tint[0], tint[1], tint[2]], undefined, look) ?? null;
 			} catch {
 				body = null;
 			}

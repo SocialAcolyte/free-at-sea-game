@@ -3,46 +3,47 @@ import { extentOf } from "@/game/models";
 import { SEABED } from "@/game/seabed";
 import {
 	BUILDS,
+	CURRENT_EDGE,
+	CURRENT_IN,
 	DAWN,
 	DAY_PARTS,
 	DAY_SECONDS,
 	dayAfter,
 	dayLength,
-	DUSK,
-	inWeather,
-	MAX_STEP,
-	METRE,
-	NIGHT,
-	secondsBetween,
-	secondsInto,
-	shown,
-	stepsOf,
-	STORM,
-	CURRENT_EDGE,
-	CURRENT_IN,
 	DRONE_REACH,
-	FIXED,
+	DUSK,
+	effects,
 	fishAt,
+	FIXED,
 	GOVERNMENTS,
 	HOUSE_HOLDS,
+	inWeather,
 	LAWS,
 	LEVEL_WORTH,
 	lookFor,
 	MAPS,
 	MAX_LEVEL,
+	MAX_STEP,
+	METRE,
 	MODES,
+	NIGHT,
 	oreAt,
 	phaseAt,
 	pips,
 	PLATFORMS,
 	RANKS,
+	secondsBetween,
+	secondsInto,
+	shown,
 	siteAt,
+	stepsOf,
+	STORM,
 	surveySites,
 	TAX_MAX,
 	TAX_STEP,
 	UPPER_BUILDS,
+	weatherAt,
 	WIND,
-	effects,
 } from "@/game/world";
 
 const unique = (list: readonly string[]) => new Set(list).size === list.length;
@@ -404,5 +405,29 @@ describe("a storm, for a colonist", () => {
 			expect(inWeather(factor, "Storm")).toBeCloseTo(factor);
 			expect(inWeather(factor, "Windy")).toBeCloseTo((1 + factor) / 2);
 		}
+	});
+});
+
+describe("the weather by region", () => {
+	const share = (storms: number, kind: string, t = 0) => {
+		let n = 0;
+		for (let x = -400; x < 400; x += 9) for (let z = -400; z < 400; z += 9) if (weatherAt(x, z, t, storms) === kind) n++;
+		return n / (89 * 89);
+	};
+	it("is the same for the same place and time, and differs across the sea", () => {
+		expect(weatherAt(12, -40, 300, 0.2)).toBe(weatherAt(12, -40, 300, 0.2));
+		const seen = new Set<string>();
+		for (let x = -400; x < 400; x += 20) seen.add(weatherAt(x, 0, 0, 0.2));
+		expect(seen.size).toBe(3);
+	});
+	it("has more storms on a stormier map, and storms are the rarest", () => {
+		expect(share(0.25, "Storm")).toBeGreaterThan(share(0.05, "Storm"));
+		expect(share(0.15, "Storm")).toBeLessThan(share(0.15, "Clear"));
+		expect(share(0.15, "Storm")).toBeGreaterThan(0.02);
+	});
+	it("moves on: a place's weather changes over a few minutes", () => {
+		let changed = 0;
+		for (let x = -200; x < 200; x += 13) if (weatherAt(x, 30, 0, 0.2) !== weatherAt(x, 30, 600, 0.2)) changed++;
+		expect(changed).toBeGreaterThan(2);
 	});
 });

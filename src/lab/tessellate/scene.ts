@@ -141,13 +141,15 @@ export const lightAt = (p: number): Sky => {
 };
 
 /** Game: the height of the sea at a point, as `swell()` in the shaders has it (all three trains). */
+/** Game: where the sea's disc is centred now: under the eye, so the sea goes on wherever it goes. */
+const seaCentre = { x: 0, z: 0 };
 const seaAt = (x: number, z: number, time: number, calm: number) => {
 	const train = (dx: number, dz: number, length: number, amp: number, speed: number) => {
 		const k = (Math.PI * 2) / length;
 		const n = Math.hypot(dx, dz);
 		return amp * calm * Math.sin((k * (dx * x + dz * z)) / n - speed * time);
 	};
-	return (train(1, 0.35, 46, 0.5, 0.52) + train(0.8, -0.6, 24, 0.22, 0.78) + train(-0.2, 1, 13, 0.085, 1.1)) * smoothstep(900, 250, Math.hypot(x, z));
+	return (train(1, 0.35, 46, 0.5, 0.52) + train(0.8, -0.6, 24, 0.22, 0.78) + train(-0.2, 1, 13, 0.085, 1.1)) * smoothstep(900, 250, Math.hypot(x - seaCentre.x, z - seaCentre.z));
 };
 
 /** A chamfered hexagonal prism of circumradius 1, heights resolved per instance from `aTier`. */
@@ -289,6 +291,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 	const sunCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2);
 	const uniforms = {
 		uTime: { value: 0 },
+		uSeaCentre: { value: new THREE.Vector2(0, 0) },
 		uProgress: { value: 0 },
 		uSpread: { value: SPREAD },
 		uCalm: { value: 1 },
@@ -297,6 +300,8 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		uUnder: { value: 0 },
 		uRipples: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 		uWakes: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+		// Game: how far each wake reaches astern (see `wake`).
+		uWakeTrail: { value: Array.from({ length: 8 }, () => 0) },
 		uNight: { value: 0 },
 		// Game: flames, lamps and lightning (shared with the few materials that keep uniforms of their own), and the weather.
 		...lightUniforms,
@@ -354,6 +359,8 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		// Game: both faces, so the surface is there from underneath too.
 		material(waterVert, waterFrag, { side: THREE.DoubleSide }),
 	);
+	// Game: it is drawn wherever the eye is, so it is never out of view.
+	sea.frustumCulled = false;
 
 	const hexes = hexPrism();
 	hexes.instanceCount = plan.count + spare;
@@ -437,6 +444,10 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		camera.up.copy(up);
 		camera.lookAt(target);
 		view?.(camera);
+		// Game: the sea's disc goes with the eye, a step at a time, so it never runs out.
+		seaCentre.x = Math.round(camera.position.x / 2) * 2;
+		seaCentre.z = Math.round(camera.position.z / 2) * 2;
+		uniforms.uSeaCentre.value.set(seaCentre.x, seaCentre.z);
 		// Game: a camera the game has taken below the surface sees the sea from underneath. The surface is the swell's
 		// where the camera is, not still water: on a deck in a storm the eye goes below zero in every trough.
 		const under = camera.position.y < seaAt(camera.position.x, camera.position.z, time, uniforms.uCalm.value);
@@ -505,9 +516,10 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			const rings = uniforms.uRipples.value;
 			rings[splashes++ % rings.length]?.set(x, z, uniforms.uTime.value, strength);
 		},
-		/** Game: boat `n`'s wake: where it is, where its bow points and how fast it is going. Speed 0 lays none. */
-		wake(n: number, x: number, z: number, heading: number, speed: number) {
+		/** Game: boat `n`'s wake: where it is, where its bow points and how fast it is going (0 lays none), and how far astern it reaches: the way it has come on this course. */
+		wake(n: number, x: number, z: number, heading: number, speed: number, trail = 17) {
 			uniforms.uWakes.value[n]?.set(x, z, heading, speed);
+			uniforms.uWakeTrail.value[n] = trail;
 		},
 		/**
 		 * Game: the flames and lamps alight this frame, at most eight (the first eight are kept): where each is in the

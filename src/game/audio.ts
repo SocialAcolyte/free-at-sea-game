@@ -28,6 +28,7 @@ export const createAudio = () => {
 	let combo = 0;
 	let lastHarvest = 0;
 	let tunes: GameMusic | null = null;
+	let hum: { amp: GainNode; tone: BiquadFilterNode; oscs: OscillatorNode[]; kind: "tug" | "skiff" | "sub" } | null = null;
 	let mood: Mood = "harbour";
 	/** One enveloped oscillator note. */
 	const note = (
@@ -197,6 +198,37 @@ export const createAudio = () => {
 				tunes?.setMood(next);
 			}
 			tunes?.setIntensity(intensity);
+		},
+		/**
+		 * The colonist's own motor while it runs: `level` 0 (off) to 1 (flat out), `kind` the boat. A tug thuds, a skiff
+		 * whines, a sub hums low and muffled; the pitch rises with the speed. Said every frame.
+		 */
+		motor(level: number, kind: "tug" | "skiff" | "sub" | null) {
+			if (!ctx || !fx) return;
+			const t = ctx.currentTime;
+			if (!hum && kind && level > 0.01) {
+				const amp = ctx.createGain();
+				amp.gain.value = 0;
+				const tone = ctx.createBiquadFilter();
+				tone.type = "lowpass";
+				const oscs = [ctx.createOscillator(), ctx.createOscillator()];
+				oscs[0]!.type = "sawtooth";
+				oscs[1]!.type = "square";
+				for (const osc of oscs) {
+					osc.connect(tone);
+					osc.start();
+				}
+				tone.connect(amp).connect(fx);
+				hum = { amp, tone, oscs, kind };
+			}
+			if (!hum) return;
+			const base = { tug: 46, skiff: 110, sub: 38 }[kind ?? hum.kind];
+			const on = kind ? Math.min(1, Math.max(0, level)) : 0;
+			hum.oscs[0]?.frequency.setTargetAtTime(base * (1 + 0.8 * on), t, 0.2);
+			hum.oscs[1]?.frequency.setTargetAtTime(base * 0.5 * (1 + 0.8 * on) * 1.01, t, 0.2);
+			hum.tone.frequency.setTargetAtTime(kind === "sub" ? 260 + 260 * on : 420 + 900 * on, t, 0.2);
+			hum.amp.gain.setTargetAtTime(muted ? 0 : on * (kind === "skiff" ? 0.035 : 0.05), t, 0.25);
+			if (kind) hum.kind = kind;
 		},
 		/** For tests: which piece is playing, and where it is. */
 		music: () => tunes?.debug() ?? null,

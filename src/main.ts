@@ -16,6 +16,7 @@ import { createFollow } from "./game/follow";
 import { CRUISE } from "./game/helm";
 import { type Act, createGame, type Game } from "./game/game";
 import { createNet } from "./game/net";
+import { createLobby } from "./ui/lobby";
 import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
@@ -23,7 +24,8 @@ import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites }
 import { $, $$, app, audio, body, canvas, prefs, remember } from "./ui/app";
 import { chartKey, toggleChart } from "./ui/chart";
 import { FAKE } from "./ui/fake";
-import { answerCard, cueUp, ui } from "./ui/hud";
+import { answerCard, cueUp, currentPrompts, ui } from "./ui/hud";
+import { createTouch } from "./ui/touch";
 import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
 import { panel, panelOpen } from "./ui/panels";
@@ -313,9 +315,13 @@ const start = async () => {
 	document.body.append(names);
 	const nameAt = new Map<string, HTMLElement>();
 	const projected = new Vector3();
+	createLobby(net, $("[data-step-of=start]"));
+	/** On the start screen, still: the others see this one as choosing. */
+	const waiting = () => net.send({ name: prefs.player || "A player", play: "survival", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
 	const together = (playing: Game, box: DOMRect) => {
-		net.send(playing.presence());
-		const anchors = playing.showPeers(net.peers());
+		const me = playing.presence();
+		net.send({ ...me, name: prefs.player || me.name, look: prefs.skin });
+		const anchors = playing.showPeers(net.peers().filter((peer) => peer.playing !== false));
 		const here = new Set(anchors.map((a) => a.id));
 		for (const [id, label] of nameAt) {
 			if (here.has(id)) continue;
@@ -336,6 +342,18 @@ const start = async () => {
 			if (shown) label.style.transform = `translate(${((projected.x + 1) / 2) * box.width}px, ${((1 - projected.y) / 2) * box.height}px) translate(-50%, -100%)`;
 		}
 	};
+	// On a phone or a tablet: a pad to move, a side to look with, and the prompt line's actions as buttons.
+	const touch = createTouch({
+		hold: (key, down) => (down ? held.add(key) : held.delete(key)),
+		act: (name) => {
+			if (name === "bag") return app.bagToggle?.();
+			if (name === "tech") return toggleSheet("tech");
+			act(name);
+		},
+		look: (dx, dy) => game?.camera.turnBy(dx * (prefs.look ?? 1), dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1)),
+		prompts: currentPrompts,
+	});
+	let shownView = "";
 	const loop = onFrame(canvas, (time, dt) => {
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
@@ -358,6 +376,14 @@ const start = async () => {
 		scene.frame(t, 0, step?.view, look);
 		canvas.setAttribute("data-live", "");
 		if (game) together(game, box);
+		else waiting();
+		touch.show(Boolean(game?.colonist) && !sheetOpen() && !shopOpen());
+		touch.update();
+		// The game may change the view by itself (full speed, into the water): the marks follow.
+		if (game?.survival && `${game.above}${below}` !== shownView) {
+			shownView = `${game.above}${below}`;
+			style(game.colonist, game.survival);
+		}
 
 		slow = dt > SLOW_FRAME ? slow + 1 : Math.max(slow - 1, 0);
 		if (slow > 45) {
@@ -373,13 +399,36 @@ const start = async () => {
 
 	/** How the game is being played shows in the corner as the other way, to change to. */
 	const swap = $<HTMLButtonElement>("[data-play-switch]");
+	const views = $("[data-views]");
+	const viewButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-view]")];
+	const markViews = () => {
+		const now = below ? "below" : game?.above ? "above" : "eyes";
+		for (const button of viewButtons) button.setAttribute("aria-pressed", String(button.dataset.view === now));
+	};
+	for (const button of viewButtons)
+		button.addEventListener("click", () => {
+			if (!game) return;
+			const want = button.dataset.view;
+			if (want === "below") {
+				if (!below) lookBelow(true);
+			} else {
+				if (below) lookBelow(false);
+				game.setAbove(want === "above");
+			}
+			style(game.colonist, game.survival);
+			held.clear();
+		});
 	const style = (colonist: boolean, survival = false) => {
 		body.dataset.play = colonist ? "colonist" : "mayor";
 		body.toggleAttribute("data-survival", survival);
 		// Whoever is playing, the corner offers the other view: on foot, or from above.
 		const high = survival ? (game?.above ?? false) : !colonist;
 		body.toggleAttribute("data-above", survival && high);
-		swap.hidden = false;
+		// A Colonist picks a view by name, Eyes, Above or Below, the one in use marked; a Mayor keeps the one switch.
+		views.hidden = !survival;
+		for (const button of document.querySelectorAll<HTMLElement>("[data-corner] > [data-below]")) button.hidden = survival;
+		swap.hidden = survival;
+		markViews();
 		swap.textContent = high ? "On foot" : "Above";
 		swap.dataset.aboutTitle = high ? "See it on foot" : "See it from above";
 		swap.dataset.about = (survival
@@ -437,7 +486,7 @@ const start = async () => {
 		scene.frame(clock, 0, undefined, look);
 		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
 		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
-		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined }));
+		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
 		// The Supplier lists only what this climate allows.
 		stock(map.id);
 		scouting = null;
@@ -523,6 +572,9 @@ const start = async () => {
 		$("[data-establish]").onclick = () => {
 			const site = sites[chosen];
 			if (!site) return;
+			// Not on top of someone else's town on this network: two towns on one spot stand through each other.
+			const there = net.peers().find((peer) => peer.base && Math.hypot(peer.base.x - site.x, peer.base.z - site.z) < 8);
+			if (there) return ui.news(`${there.name}'s town is on that site: pick another`, "bad");
 			survey.remove();
 			if (below) lookBelow(false);
 			// The first base, on the chosen site: the other five stay surveyed, to found later.

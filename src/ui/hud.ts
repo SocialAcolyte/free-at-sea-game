@@ -185,6 +185,9 @@ const cue = (() => {
 		},
 	};
 })();
+/** What the prompt line says now: the touch controls make their buttons from it. */
+let lastPrompts: readonly { key?: string; label: string; act?: string }[] = [];
+export const currentPrompts = () => lastPrompts.map((p) => ({ ...p }));
 /** Whether the counter's ring is on screen: a press then answers it. */
 export const cueUp = () => cue.up;
 
@@ -429,6 +432,7 @@ export const ui: Ui & Extras = {
 		};
 	},
 	prompt(actions) {
+		lastPrompts = actions ?? [];
 		const into = el.prompt;
 		const key = JSON.stringify(actions ?? []);
 		selfNow.bench = actions?.some((action) => action.act === "tech" || action.act === "make") ?? false;

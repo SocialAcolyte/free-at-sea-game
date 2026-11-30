@@ -3768,3 +3768,108 @@ body[data-calm] button:active {
 body:not([data-screen="play"]) [data-peers] {
 	display: none;
 }
+
+/* The Colonist's views: three words in the corner, the one in use bright and underlined. */
+.views {
+	display: inline-flex;
+	gap: 0.9rem;
+}
+
+.views [data-view][aria-pressed="false"] {
+	opacity: 0.62;
+}
+
+.views [data-view][aria-pressed="true"] {
+	color: var(--gold);
+	text-decoration: underline;
+	text-underline-offset: 0.3em;
+	text-decoration-thickness: 2px;
+}
+
+/* The start screen's lists: single player worlds and who is on the network. Words in a row; the world in use underlined. */
+.lobby {
+	margin-top: 1.4rem;
+	display: grid;
+	gap: 0.5rem;
+	font-family: var(--sans);
+}
+
+.lobby-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.4rem 1.1rem;
+	margin: 0;
+}
+
+.lobby-head {
+	font-family: var(--hero);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	opacity: 0.7;
+	min-width: 8.5rem;
+}
+
+.lobby button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	padding: 0.2rem 0;
+	cursor: pointer;
+}
+
+.lobby [data-worlds] {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 0.4rem 1rem;
+}
+
+.lobby [aria-pressed="true"] {
+	color: var(--gold);
+	text-decoration: underline;
+	text-underline-offset: 0.3em;
+}
+
+.lobby input {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	border-bottom: 1px solid currentColor;
+	padding: 0.15rem 0;
+	min-width: 10rem;
+}
+
+.lobby [data-lobby-people],
+.lobby [data-looks] {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 0.3rem 1.4rem;
+}
+
+/* With the touch controls up, their buttons are the prompt line's actions: the line itself is not shown twice. */
+body:has(.touch[data-on]) [data-prompt] {
+	display: none;
+}
+
+/* Each list a heading and its words beside it, the words wrapping under one another rather than under the heading. */
+.lobby {
+	width: min(46rem, 92vw);
+	margin-inline: auto;
+}
+
+.lobby-row {
+	display: grid;
+	grid-template-columns: 8.5rem 1fr;
+	align-items: baseline;
+}
+
+.lobby-row > :not(.lobby-head) {
+	grid-column: 2;
+	justify-self: start;
+}
+
+.lobby-row > [data-world-new] {
+	margin-top: -0.2rem;
+}

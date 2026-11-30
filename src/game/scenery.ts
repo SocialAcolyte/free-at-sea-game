@@ -1512,8 +1512,8 @@ const SHALLOWS_VERTEX = `
 varying vec3 vWorld;
 
 void main() {
-	vec2 p = position.xz;
-	float h = swell(p, 1.).x * smoothstep(900., 250., length(p));
+	vec2 p = position.xz + uSeaCentre;
+	float h = swell(p, 1.).x * smoothstep(900., 250., length(position.xz));
 	vWorld = vec3(p.x, h, p.y);
 	gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
 }`;
@@ -1672,7 +1672,7 @@ export const createScenery = (scene: TessellateScene) => {
 	};
 	const look = { uLand: { value: null as THREE.Texture | null }, uLandBox: { value: new THREE.Vector4(0, 0, 0, 0) }, uShoal: { value: new THREE.Vector3() }, uBed: { value: new THREE.Vector3() }, uClear: { value: 0.5 } };
 	/** The sea's own mesh, found beside ours in the scene: the shallows are drawn over its very faces. */
-	const seaOf = (beside: THREE.Object3D) => beside.parent?.children.find((child): child is THREE.Mesh => child !== shallows && ((child as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.vertexShader?.includes("smoothstep(900., 250., length(p))") === true) ?? null;
+	const seaOf = (beside: THREE.Object3D) => beside.parent?.children.find((child): child is THREE.Mesh => child !== shallows && ((child as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.vertexShader?.includes("smoothstep(900., 250., length(position.xz))") === true) ?? null;
 	/** Lays the shallows over the land now standing: its height over a square of the world, for the sea to read. */
 	const lay = (clim: Climate, beside: THREE.Object3D) => {
 		let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];

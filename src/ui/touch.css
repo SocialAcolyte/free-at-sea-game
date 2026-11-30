@@ -1,0 +1,212 @@
+/*
+ * The Colonist's controls for a finger (src/ui/touch.ts). Words on the scene, as everywhere else: the pad is the
+ * stick's four arrows and its knob, the right thumb's words are the prompts' own in the Anton face, and every hit area
+ * is invisible. Nothing here reaches above the news line, which sits under --hud-end.
+ *
+ *   bottom left   the pad, where the stick was (the stick stands down while this is up)
+ *   right half    looking about, under everything else on the page
+ *   bottom right  what the prompts offer now, the nearest the thumb first; Surface and Dive in the water
+ */
+.touch {
+	display: contents;
+	--touch-top: calc(var(--hud-end) + 3.5rem);
+	--touch-left: max(var(--edge), calc(env(safe-area-inset-left, 0px) + 0.5rem));
+	--touch-right: max(var(--edge), calc(env(safe-area-inset-right, 0px) + 0.5rem));
+	--touch-bottom: env(safe-area-inset-bottom, 0px);
+	--pad-w: 9rem;
+}
+
+.touch :is(.touch-look, .touch-pad, .touch-right) {
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.touch:not([data-on]) > *,
+body:is([data-sheet], [data-shop]) .touch > *,
+body:not([data-screen="play"]) .touch > * {
+	display: none;
+}
+
+/* The stick in index.html is the same thing for the same thumb. */
+body:has(.touch[data-on]) .stick {
+	display: none;
+}
+
+/* ───────────── Looking: the right half below the news line, beneath every word and card. ───────────── */
+.touch-look {
+	position: fixed;
+	z-index: 2;
+	top: var(--touch-top);
+	right: 0;
+	bottom: 0;
+	left: 50%;
+}
+
+/* ───────────── The pad. ───────────── */
+.touch-pad {
+	position: fixed;
+	z-index: 3;
+	left: var(--touch-left);
+	bottom: calc(var(--floor) + var(--touch-bottom));
+	width: var(--pad-w);
+	height: 8rem;
+	display: grid;
+	place-items: center;
+	cursor: grab;
+}
+
+.touch-ring {
+	position: relative;
+	width: 7rem;
+	height: 7rem;
+	display: grid;
+	place-items: center;
+	font-size: 0.75rem;
+	text-shadow: var(--glow);
+	opacity: 0.6;
+	pointer-events: none;
+	transition: opacity 0.2s;
+}
+
+.touch-pad[data-held] .touch-ring {
+	opacity: 1;
+	transition: none;
+}
+
+.touch-ring i {
+	position: absolute;
+	font-style: normal;
+}
+
+.touch-ring i:nth-child(1) {
+	top: 0;
+}
+
+.touch-ring i:nth-child(2) {
+	right: 0;
+}
+
+.touch-ring i:nth-child(3) {
+	bottom: 0;
+}
+
+.touch-ring i:nth-child(4) {
+	left: 0;
+}
+
+.touch-knob {
+	font-size: 1.1rem;
+	font-weight: 400;
+}
+
+/* ───────────── What the right thumb is offered. ───────────── */
+.touch-right {
+	position: fixed;
+	z-index: 3;
+	right: var(--touch-right);
+	bottom: calc(0.75rem + var(--touch-bottom));
+	max-width: min(18rem, calc(100vw - var(--touch-left) - var(--touch-right) - var(--pad-w) - 0.75rem));
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	pointer-events: none;
+}
+
+body[data-helm-on] .touch-right {
+	bottom: calc(3.4rem + var(--touch-bottom));
+}
+
+.touch-acts,
+.touch-holds {
+	display: flex;
+	flex-direction: column-reverse;
+	align-items: flex-end;
+}
+
+.touch-holds {
+	flex-direction: column;
+}
+
+.touch-act,
+.touch-hold {
+	display: block;
+	min-height: 3rem;
+	padding: 0.45rem 0 0.45rem 1.5rem;
+	font-family: var(--hero);
+	font-size: 1.45rem;
+	letter-spacing: 0.04em;
+	line-height: 1.05;
+	text-align: right;
+	text-transform: uppercase;
+	text-wrap: balance;
+	text-shadow: var(--glow);
+	pointer-events: auto;
+	touch-action: none;
+	transition:
+		color 0.1s,
+		scale 0.1s;
+}
+
+.touch-act {
+	color: var(--good);
+}
+
+.touch-act[data-act="counter"] {
+	color: var(--gold);
+	font-size: 1.9rem;
+}
+
+.touch-hold {
+	color: var(--paper);
+}
+
+.touch-hold[hidden] {
+	display: none;
+}
+
+.touch-hold i {
+	margin-right: 0.4em;
+	font-family: var(--sans);
+	font-size: 0.7em;
+	font-style: normal;
+	vertical-align: 0.15em;
+}
+
+.touch-act[data-pressed],
+.touch-hold[data-pressed] {
+	color: var(--paper);
+	scale: 0.94;
+	transition: none;
+}
+
+.touch-hold[data-pressed] {
+	color: var(--good);
+}
+
+/* Landscape on a phone: too short for one column, so Surface and Dive stand beside the words, at the edge. */
+@media (max-height: 30rem) {
+	.touch {
+		--touch-top: calc(var(--hud-end) + 2.8rem);
+		--pad-w: 8.5rem;
+	}
+
+	.touch-right {
+		flex-direction: row;
+		align-items: flex-end;
+		gap: 1.2rem;
+		max-width: min(28rem, calc(100vw - var(--touch-left) - var(--touch-right) - var(--pad-w) - 0.75rem));
+	}
+
+	.touch-act,
+	.touch-hold {
+		min-height: 2.6rem;
+		padding-block: 0.3rem;
+		font-size: 1.25rem;
+	}
+
+	.touch-act[data-act="counter"] {
+		font-size: 1.6rem;
+	}
+}

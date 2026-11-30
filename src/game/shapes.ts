@@ -27,7 +27,9 @@ void main() {
 	// A lamp glows in its own colour: the standard lamp tint comes out the warm white it always was, a flame stays a flame.
 	col += lamp * min(vTint, 1.) * vec3(1., .72, .6) * (.25 + 1.6 * uNight);
 	// Most windows light up at night, not all.
-	float home = step(.3, hash21(floor(vWorld.xz * 7.) + floor(vWorld.y * 6.)));
+	// Which windows are lit is by where a pane is across the water, not how high: a deck rising on the swell would
+	// otherwise switch its windows on and off.
+	float home = step(.3, hash21(floor(vWorld.xz * 7.)));
 	col += pane * home * vec3(1., .66, .34) * uNight * 1.5;
 	// A flame or a lamp near by lights it.
 	col += lamplit(paint, vWorld, N);

@@ -21,6 +21,10 @@ export interface Prefs {
 	play?: string;
 	weather?: string;
 	name?: string;
+	/** The name other players on the network see over this one. */
+	player?: string;
+	/** Who this player looks like: a look's id (skins.ts). */
+	skin?: string;
 	muted?: boolean;
 	/** The Mayor's tour has been seen; the Colonist's first steps have. */
 	toured?: boolean;
