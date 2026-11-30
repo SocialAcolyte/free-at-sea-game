@@ -357,6 +357,40 @@ export const createAudio = () => {
 			play((d, t) => {
 				[7, 4, 0, -5, -12].forEach((s2, i) => note(d, t + i * 0.28, hz(s2 - 12), { type: "triangle", gain: 0.11, decay: 0.6 }));
 			}),
+		/** A whale, far off: a long low note that bends. */
+		whale: () =>
+			play((d, t) => {
+				if (!ctx) return;
+				for (const [at, from, to] of [
+					[0, 150, 92],
+					[1.7, 110, 170],
+					[3.2, 160, 80],
+				] as const) {
+					const osc = ctx.createOscillator();
+					const amp = ctx.createGain();
+					osc.type = "sine";
+					osc.frequency.setValueAtTime(from, t + at);
+					osc.frequency.exponentialRampToValueAtTime(to, t + at + 1.5);
+					amp.gain.setValueAtTime(0, t + at);
+					amp.gain.linearRampToValueAtTime(0.07, t + at + 0.5);
+					amp.gain.exponentialRampToValueAtTime(0.0001, t + at + 1.7);
+					osc.connect(amp).connect(echo ?? d);
+					osc.start(t + at);
+					osc.stop(t + at + 1.8);
+				}
+			}),
+		/** Dolphins: quick clicks and a whistle. */
+		dolphin: () =>
+			play((d, t) => {
+				for (let n = 0; n < 5; n++) note(d, t + n * 0.045, 3200 + Math.random() * 1600, { gain: 0.02, decay: 0.03 });
+				note(d, t + 0.3, 2400, { gain: 0.025, attack: 0.03, decay: 0.28, slide: 4200 });
+			}),
+		/** Something large coming down on the water. */
+		splash: (size = 1) =>
+			play((d, t) => {
+				puff(d, t, 900, { gain: 0.1 * size, decay: 0.5, type: "lowpass" });
+				puff(d, t + 0.04, 3000, { gain: 0.05 * size, decay: 0.3, type: "highpass" });
+			}),
 		/** Payday. */
 		coin: () =>
 			play((d, t) => {

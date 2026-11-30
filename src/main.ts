@@ -9,6 +9,7 @@ import { face, type Mood, scribble } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
 import { createScenery, PLACES } from "./game/scenery";
 import { createSeabed, SEABED, type SeabedId } from "./game/seabed";
+import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
 import { CRUISE } from "./game/helm";
 import { clearSave, createGame, type Game, loadSave, SUPPLIER, type Ui } from "./game/game";
@@ -569,6 +570,13 @@ const start = async () => {
 	);
 	const scenery = createScenery(scene);
 	const seabed = createSeabed(scene);
+	// Whales, dolphins, sharks and the rest: on the start screen they keep to the middle of the water, in a game to the town.
+	const creatures = createCreatures(scene, {
+		climate: () => game?.town().climate ?? maps.get().id,
+		whale: () => audio.whale(),
+		dolphin: () => audio.dolphin(),
+		splash: (size) => audio.splash(size),
+	});
 	// Looking below: the surface thins to glass so the seabed, the ore in it and the fish show.
 	let below = false;
 	let putAway: (() => void) | null = null;
@@ -718,6 +726,7 @@ const start = async () => {
 		const box = canvas.getBoundingClientRect();
 		steer(dt);
 		seabed.tick(dt);
+		creatures.tick(dt, game?.focus() ?? { x: 0, z: 0, radius: 8 });
 		if (game) seabed.thin(game.fishLeft());
 		const step = game?.tick(t, dt, box.width, box.height) ?? scouting?.step(dt);
 		// On the start screen the sea wears whichever climate is chosen.
@@ -1017,7 +1026,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __audio: audio, __game: () => game });
+	Object.assign(window, { __audio: audio, __game: () => game, __creatures: creatures });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

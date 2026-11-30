@@ -259,6 +259,8 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		uSpread: { value: SPREAD },
 		uCalm: { value: 1 },
 		uSeaAlpha: { value: 1 },
+		uRipples: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
+		uWakes: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
 		uNight: { value: 0 },
 		uSunDir: { value: new THREE.Vector3() },
 		uSunCol: { value: new THREE.Vector3() },
@@ -319,6 +321,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		scene.add(mesh);
 	}
 
+	let splashes = 0;
 	/** Game: meshes of its own, drawn with the lab's light but kept out of the hexes' shadow pass. */
 	const extras: THREE.Object3D[] = [];
 
@@ -427,6 +430,15 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		plan,
 		cells: hexes,
 		spare: { start: plan.count, count: spare },
+		/** Game: a splash at a point: rings spread from it and die away. */
+		ripple(x: number, z: number, strength = 1) {
+			const rings = uniforms.uRipples.value;
+			rings[splashes++ % rings.length]?.set(x, z, uniforms.uTime.value, strength);
+		},
+		/** Game: boat `n`'s wake: where it is, where its bow points and how fast it is going. Speed 0 lays none. */
+		wake(n: number, x: number, z: number, heading: number, speed: number) {
+			uniforms.uWakes.value[n]?.set(x, z, heading, speed);
+		},
 		/** Game: thins the sea's surface so what is under it shows; 1 is the lab's opaque water. */
 		seeBelow(alpha: number) {
 			uniforms.uSeaAlpha.value = alpha;

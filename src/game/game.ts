@@ -889,6 +889,7 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 		while (path.length > 1 && Math.hypot((path[0]?.x ?? 0) - tug.x, (path[0]?.z ?? 0) - tug.z) < 0.4) path.shift();
 		return path.length > 1 ? (path[0] ?? goal) : goal;
 	};
+	const wakes = new Map<number, { x: number; z: number; heading: number; speed: number }>();
 	const sail = (dt: number) => {
 		const b = raft.bounds();
 		const lead = (i: number, by: number) => {
@@ -991,6 +992,16 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 			const p = towing ? raft.afloat(job) : null;
 			tug.line.visible = p !== null;
 			if (p) stretch(tug.line, tug.boat.stern(), { x: p.x, y: FREEBOARD + 0.05, z: p.z });
+		});
+		// Every tug under way lays a wake: its speed and heading are read from how it has just moved.
+		tugs.forEach((tug, n) => {
+			const was = wakes.get(n) ?? { x: tug.x, z: tug.z, heading: 0, speed: 0 };
+			const [dx, dz] = [tug.x - was.x, tug.z - was.z];
+			const moved = Math.hypot(dx, dz);
+			const speed = dt > 0 ? was.speed + (Math.min(moved / dt, 6) - was.speed) * Math.min(1, dt * 4) : 0;
+			const heading = moved > 1e-4 ? Math.atan2(dz, dx) : was.heading;
+			wakes.set(n, { x: tug.x, z: tug.z, heading, speed });
+			if (n < 6) scene.wake(n, tug.x, tug.z, heading, speed);
 		});
 		for (const boat of [...boats]) {
 			const age = time - boat.start;
@@ -2003,6 +2014,14 @@ export const createGame = ({ scene, seabed, place, site, government: chosen, pla
 			if (rule().lawless) return;
 			if (!laws.delete(id)) laws.add(id);
 			dirty = true;
+		},
+		/** What the sea's animals keep company with: the colonist or their tug, or the town as a whole. */
+		focus() {
+			if (colonist) {
+				const at = tugs[me.aboard] ?? me;
+				return { x: at.x, z: at.z, radius: 2.5 };
+			}
+			return raft.bounds();
 		},
 		/** The share of fish left in the water, for the view below. */
 		fishLeft,
