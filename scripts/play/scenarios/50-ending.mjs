@@ -5,7 +5,7 @@
 import { atLeast, equal, includes, matches, more, truthy } from "../lib/expect.mjs";
 import { until } from "../lib/game.mjs";
 
-const CLOSING = "Rumours spread all over the world of communities starting their own floating communities.";
+const CLOSING = "Rumours spread around the world, and people began building floating communities of their own.";
 
 export default [
 	{

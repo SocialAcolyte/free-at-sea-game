@@ -990,7 +990,7 @@ export const ENDING: readonly Beat[] = [
 	]),
 ];
 
-export const CLOSING_LINE: string = "Rumours spread all over the world of communities starting their own floating communities.";
+export const CLOSING_LINE: string = "Rumours spread around the world, and people began building floating communities of their own.";
 
 /** The last card of Survival, as story.ts words an ending. The closing line is always last. */
 export const survivalEnding = (choices: Choices, days: number, residents: number): Ending => {

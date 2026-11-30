@@ -534,7 +534,7 @@ describe("the ending", () => {
 
 	it("is a run of cards, then the closing line", () => {
 		expect(ENDING.length).toBeGreaterThan(0);
-		expect(CLOSING_LINE).toBe("Rumours spread all over the world of communities starting their own floating communities.");
+		expect(CLOSING_LINE).toBe("Rumours spread around the world, and people began building floating communities of their own.");
 		for (const run of runs().slice(0, 80)) {
 			const ending = survivalEnding(run.choices, 31, 64);
 			expect(ending.lines.at(-1)).toBe(CLOSING_LINE);
