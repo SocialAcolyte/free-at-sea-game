@@ -131,19 +131,19 @@ export interface BuildSpec {
 export const BUILDS: readonly BuildSpec[] = [
 	{ id: "grass", label: "Park", cost: 8, jobs: 0, pay: 0, power: 0, food: 0, about: "Lifts every household's mood" },
 	{ id: "house", label: "House", cost: 20, jobs: 0, pay: 0, power: -1, food: 0, about: "Residents: they pay rent, eat and work" },
-	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 6, power: -1, food: 6, about: "Fish pens: food, and a catch to sell" },
+	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 6, power: -1, food: 6, about: "Fish pens: food, and a catch that piles up to collect" },
 	{ id: "farm", label: "Farm", cost: 20, jobs: 1, pay: 0, power: 0, food: 4, about: "Food each shift, and a crop to harvest" },
-	{ id: "mine", label: "Mining", cost: 80, jobs: 4, pay: 0, power: -4, food: 0, about: "Digs ore for ports to ship or factories to use" },
-	{ id: "solar", label: "Solar", cost: 45, jobs: 0, pay: 0, power: 10, food: 0, about: "Makes power" },
+	{ id: "mine", label: "Mining", cost: 80, jobs: 4, pay: 0, power: -4, food: 0, about: "Digs ore into a heap: collect it for ports and factories" },
+	{ id: "solar", label: "Solar", cost: 45, jobs: 0, pay: 0, power: 10, food: 0, about: "Makes power for decks within 3; Streets carry it" },
 	{ id: "factory", label: "Factory", cost: 160, jobs: 4, pay: 0, power: -6, food: 0, about: "Turns 2 ore into 1 goods, which ships for twice as much" },
-	{ id: "port", label: "Port", cost: 240, jobs: 3, pay: 12, power: 6, food: 4, about: "Ships ore and goods for credits" },
+	{ id: "port", label: "Port", cost: 240, jobs: 3, pay: 12, power: 6, food: 2, about: "Ships ore and goods; berths for 4 ships a level" },
 	{ id: "comms", label: "Communications", cost: 50, jobs: 1, pay: 0, power: -2, food: 0, about: "Raises all income; warns of tidal waves" },
-	{ id: "drones", label: "Drones", cost: 70, jobs: 2, pay: 0, power: -2, food: 0, about: "Harvests ripe farms for you" },
+	{ id: "drones", label: "Drones", cost: 70, jobs: 2, pay: 0, power: -2, food: 0, about: "Collects from farms, pens and mines in its reach" },
 	{ id: "school", label: "School", cost: 120, jobs: 3, pay: 0, power: -2, food: 0, about: "A service: lifts mood, needed to grow" },
 	{ id: "clinic", label: "Clinic", cost: 140, jobs: 3, pay: 0, power: -3, food: 0, about: "A service: lifts mood, needed to grow" },
 	{ id: "hall", label: "Town Hall", cost: 250, jobs: 4, pay: 0, power: -3, food: 0, about: "Governs 250 residents per level" },
 	{ id: "aquarium", label: "Aquarium", cost: 150, jobs: 3, pay: 22, power: -3, food: 0, about: "Visitors pay to come; lifts mood", only: "lagoon" },
-	{ id: "wind", label: "Wind Turbine", cost: 60, jobs: 0, pay: 0, power: 8, food: 0, about: "Makes power, more in wind and storm", only: "high-seas" },
+	{ id: "wind", label: "Wind Turbine", cost: 60, jobs: 0, pay: 0, power: 8, food: 0, about: "Power for decks within 3, more in wind and storm", only: "high-seas" },
 	{ id: "lighthouse", label: "Lighthouse", cost: 110, jobs: 1, pay: 0, power: -1, food: 0, about: "Ports are paid more; tidal waves take less", only: "high-seas" },
 	{ id: "station", label: "Research Station", cost: 180, jobs: 4, pay: 20, power: -3, food: 0, about: "Grant income; counts as Scientists", only: "north-swell" },
 ];
@@ -212,8 +212,21 @@ export const STREET_TRADE = 1.15;
 /** Streets and docks, for the things that ask what a deck is. */
 export const FIXED: readonly BuildSpec[] = [
 	{ id: "street", label: "Street", cost: 0, jobs: 0, pay: 0, power: 0, food: 0, about: "A causeway: decks beside it earn more" },
-	{ id: "dock", label: "Dock", cost: 0, jobs: 0, pay: 0, power: 0, food: 0, about: "A pier: idle tugs tie up here" },
+	{ id: "dock", label: "Dock", cost: 0, jobs: 0, pay: 0, power: 0, food: 0, about: "A pier on open water: berths for 3 ships" },
 ];
+/** What a producer holds before it must be collected, at level 1: a pen's catch in credits before tax, a mine's heap in ore, a rig's oil in credits before tax. */
+export const FISH_HOLD = 72;
+export const MINE_HOLD = 60;
+export const RIG_HOLD = 420;
+/** Metres a drone pad reaches at each level, and seconds between its pickups at level 1. */
+export const DRONE_REACH = [5.4, 7.2, 9] as const;
+/** Fishing by hand: seconds between casts, how far from a deck a net can be thrown, and what a cast lands in ordinary water where fish are thinnest and thickest. */
+export const CAST_EVERY = 4;
+export const CAST_REACH = 7;
+export const CAST_FOOD = [2, 6] as const;
+export const CAST_PAY = [1, 3] as const;
+/** Food the larder keeps from hand fishing: it is eaten only when a shift runs short. */
+export const LARDER = 30;
 /** How long the yard takes to build one, in seconds. */
 export const BUILD_TIME = 7;
 
@@ -328,7 +341,8 @@ export const MAX_LEVEL = 3;
 export const RENT = 1;
 
 /** Something a rank asks for beyond its residents. */
-export type Need = "fed" | "powered" | "school" | "clinic" | "hall" | "comms" | "content";
+/** `wired`: every consumer has a power line. `harbour`: docks and ports enough for the traffic. `recognised`: the story's last step. */
+export type Need = "fed" | "powered" | "school" | "clinic" | "hall" | "comms" | "content" | "wired" | "harbour" | "recognised";
 
 /**
  * What a town is called as it grows. Each rank takes its residents, everything in `needs`, and `goods` shipped
@@ -337,10 +351,10 @@ export type Need = "fed" | "powered" | "school" | "clinic" | "hall" | "comms" | 
 export const RANKS: readonly { at: number; label: string; needs: readonly Need[]; goods: number; opens: string }[] = [
 	{ at: 0, label: "Base", needs: [], goods: 0, opens: "" },
 	{ at: 20, label: "Colony", needs: ["fed", "powered"], goods: 0, opens: "Tidal waves and visitors from the mainland can now arrive" },
-	{ at: 60, label: "Settlement", needs: ["fed", "powered", "school"], goods: 0, opens: "Envoys now demand tribute: Lawyers and Diplomats can refuse them" },
-	{ at: 150, label: "Town", needs: ["fed", "powered", "clinic"], goods: 40, opens: "The mainland now contests your independence" },
-	{ at: 400, label: "City", needs: ["fed", "powered", "hall", "comms"], goods: 600, opens: "One rank left: Country, and independence" },
-	{ at: 1000, label: "Country", needs: ["fed", "powered", "content"], goods: 3000, opens: "Recognised as a country" },
+	{ at: 60, label: "Settlement", needs: ["fed", "powered", "school", "wired"], goods: 0, opens: "Envoys now demand tribute: Lawyers and Diplomats can refuse them" },
+	{ at: 150, label: "Town", needs: ["fed", "powered", "clinic", "harbour"], goods: 40, opens: "The mainland now contests your independence" },
+	{ at: 400, label: "City", needs: ["fed", "powered", "hall", "comms", "harbour"], goods: 600, opens: "One rank left: Country, and independence" },
+	{ at: 1000, label: "Country", needs: ["fed", "powered", "content", "harbour", "recognised"], goods: 3000, opens: "Recognised as a country" },
 ];
 /** The banner when the last rank is reached. */
 export const WON = "Independence";

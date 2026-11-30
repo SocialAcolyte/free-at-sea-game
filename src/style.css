@@ -1399,3 +1399,22 @@ body[data-below] .build [data-layer="top"] {
 	font-weight: 400;
 	pointer-events: none;
 }
+
+/* How it ended: a few plain lines under the day. */
+.over .ending {
+	display: grid;
+	gap: 0.45em;
+	justify-items: center;
+	max-width: min(36rem, calc(100vw - 2rem));
+	font-family: var(--sans);
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	line-height: 1.35;
+	text-align: center;
+	opacity: 0.9;
+}
+
+.over .ending:empty {
+	display: none;
+}

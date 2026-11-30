@@ -1,13 +1,16 @@
 /**
  * A gallery of every model, for looking at them outside the game: each build at its three levels on a deck of its own.
- * Query: `b` builds (comma list), `az` `el` `d` camera, `p` time of day (0 to 1), `boats`, `links`, `sea` (seabed builds), `survey` (buoys), `place` (a place's land).
+ * Query: `b` builds (comma list), `az` `el` `d` `cx` `cy` `cz` `fov` camera, `p` time of day (0 to 1), `calm` how rough the sea is,
+ * `boats`, `links`, `sea` (seabed builds), `survey` (buoys), `place` (a place's land).
+ * `dress` lays out a small town with every deck dressed for walking (`plain` leaves the dressing off); `upper` shows the
+ * upper decks; `water` sets boats under way and splashes going (`follow` keeps the first boat in view); `life` brings sea animals by.
  */
 import * as THREE from "three";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import { createScene, lightAt } from "@/lab/tessellate/scene";
 import { createBoat } from "./game/boat";
-import { createZoo } from "./game/creatures";
-import { createModels, type LinkKind } from "./game/models";
+import { createCreatures, createZoo } from "./game/creatures";
+import { createModels, type LinkKind, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createScenery } from "./game/scenery";
 import { createSeabed, SEABED } from "./game/seabed";
 import { FRAGMENT, painted, vertex } from "./game/shapes";
@@ -47,7 +50,9 @@ const still = scene.shader(vertex(0, 0.15), FRAGMENT);
 // `zoo` shows the sea animals instead: one of each, swimming on the spot above the water. `turn` faces them another way.
 const zoo = query.has("zoo") ? createZoo(scene) : null;
 Object.assign(window, { __zoo: zoo });
-const builds = zoo ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
+// `dress` lays out a small town to walk through, `upper` shows the upper decks, `water` puts boats and splashes on open sea.
+const special = zoo || ["dress", "upper", "water", "life"].some((key) => query.has(key));
+const builds = special ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
 const GAP = 2.5;
 const deck = painted(new THREE.CylinderGeometry(0.955, 0.955, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
 const float = painted(new THREE.CylinderGeometry(0.42, 0.42, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
@@ -75,6 +80,97 @@ builds.forEach((build, column) => {
 		tally.push(`${build}${level}: ${counts.reduce((a, b) => a + b, 0)}`);
 	}
 });
+if (query.has("dress")) {
+	// A town on the game's own grid: a run of streets with a branch, houses and works along it, two parks, a dock at the end.
+	const town: Record<string, readonly [string, number]> = {
+		"-2,0": ["street", 1], "-1,0": ["street", 1], "0,0": ["street", 1], "1,0": ["street", 1], "2,0": ["street", 1], "3,0": ["dock", 1],
+		"-2,-1": ["house", 1], "-1,-1": ["hall", 2], "0,-1": ["house", 2], "1,-1": ["clinic", 1], "2,-1": ["fish", 1], "3,-1": ["port", 1],
+		"-4,1": ["grass", 2], "-3,1": ["grass", 1], "-2,1": ["house", 3], "-1,1": ["street", 1], "0,1": ["school", 1], "1,1": ["farm", 1], "2,1": ["bare", 1],
+		"-2,2": ["factory", 1], "-1,2": ["house", 1],
+	};
+	const AROUND = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const;
+	const spot = (q: number, r: number) => ({ x: Math.sqrt(3) * (q + r / 2), z: 1.5 * r });
+	Object.entries(town).forEach(([key, [use, level]], owner) => {
+		const [q, r] = key.split(",").map(Number) as [number, number];
+		const at = spot(q, r);
+		if (use !== "dock") {
+			const under = scene.adopt(new THREE.Mesh(use === "street" ? float : deck, still));
+			under.position.set(at.x, 0, at.z);
+			const paint = MIDDLE[use as BuildId];
+			if (paint) scene.adopt(new THREE.Mesh(painted(new THREE.CylinderGeometry(0.67, 0.67, 0.004, 6), paint), still)).position.set(at.x, FREEBOARD + 0.002, at.z);
+		}
+		if (use !== "bare") models.put(owner, at, use as BuildId, level, 0, true);
+		const sides = AROUND.map(([dq, dr]): Side => {
+			const there = town[`${q + dq},${r + dr}`]?.[0];
+			return !there ? "water" : there === "street" ? "street" : there === "grass" ? "park" : "deck";
+		});
+		if (!query.has("plain")) models.dress(owner, at, use, sides);
+	});
+	// Links once everything stands: a path finds the street it leaves from.
+	Object.entries(town).forEach(([key, [use]]) => {
+		const [q, r] = key.split(",").map(Number) as [number, number];
+		const at = spot(q, r);
+		AROUND.slice(0, 3).forEach(([dq, dr]) => {
+			const there = town[`${q + dq},${r + dr}`]?.[0];
+			if (!there) return;
+			const kind: LinkKind | null = use === "grass" && there === "grass" ? "lawn" : use === "street" && there === "street" ? "road" : use === "street" || there === "street" ? "path" : null;
+			models.link(`${key}>${dq},${dr}`, kind, at, spot(q + dq, r + dr));
+		});
+	});
+	// People, for scale.
+	[[0.2, 0.1, 0.4], [-1.9, -0.12, 2], [1.75, 0.2, -1], [5.1, 0.1, 1.2], [-1.5, 1.6, 0.3]].forEach(([x, z, turn], n) => {
+		const who = models.figure(n ? [0.2 + 0.2 * n, 0.5, 0.75 - 0.15 * n] : undefined);
+		who.position.set(x as number, FREEBOARD + (n === 3 ? -0.28 : 0.03), z as number);
+		who.rotation.y = turn as number;
+	});
+	if (query.has("boats")) {
+		const tug = createBoat(scene, "tug");
+		tug.moveTo(spot(3, 0).x + 1.7, 0);
+		tug.face(Math.PI / 2);
+	}
+}
+if (query.has("upper")) {
+	// Each level of upper deck over a deck with a house on it, and someone at the foot of the stair.
+	const material = scene.shader(vertex(0, 0.15), FRAGMENT);
+	[1, 2, 3].forEach((level) => {
+		const at = { x: (level - 2) * 2.3, z: 0 };
+		scene.adopt(new THREE.Mesh(deck, still)).position.set(at.x, 0, at.z);
+		counts.length = 0;
+		const made = upperDeck(level).map((g) => (g.index ? g.toNonIndexed() : g));
+		const merged = new THREE.BufferGeometry();
+		const total = made.reduce((sum, g) => sum + g.getAttribute("position").count, 0);
+		for (const name of ["position", "normal", "aTint"]) {
+			const all = new Float32Array(total * 3);
+			let offset = 0;
+			for (const g of made) {
+				all.set(g.getAttribute(name).array, offset);
+				offset += g.getAttribute(name).count * 3;
+			}
+			merged.setAttribute(name, new THREE.BufferAttribute(all, 3));
+		}
+		scene.adopt(new THREE.Mesh(merged, material)).position.set(at.x, FREEBOARD, at.z);
+		tally.push(`upper${level}: ${total / 3}`);
+		models.put(900 + level, at, "house", 1, 0, true);
+		models.dress(900 + level, at, "house", ["water", "water", "water", "water", "water", "water"]);
+		const who = models.figure();
+		who.position.set(at.x + 0.735, FREEBOARD, at.z + 0.36);
+		const up = models.figure([0.3, 0.5, 0.8]);
+		up.position.set(at.x - 0.1, FREEBOARD + UPPER_HEIGHT, at.z + 0.45);
+	});
+}
+const boats: { x: number; z: number; heading: number; speed: number; move: (x: number, z: number) => void }[] = [];
+if (query.has("water")) {
+	// Boats under way at different speeds, each laying its wake, and splashes going off between them.
+	[[-3, -2.5, 0.25, 2.6], [1, 2.5, 2.9, 1.2], [-1, 0.5, -1.2, 0.5]].forEach(([x, z, heading, speed], n) => {
+		const boat = createBoat(scene, n === 1 ? "mover" : "tug");
+		boat.face(-(heading as number));
+		boats.push({ x: x as number, z: z as number, heading: heading as number, speed: speed as number, move: (bx, bz) => boat.moveTo(bx, bz) });
+	});
+}
+// `life` brings a whale and a pod by at once, for their splashes and spray.
+const life = query.has("life") ? createCreatures(scene, { climate: () => "lagoon" } as Parameters<typeof createCreatures>[1]) : null;
+life?.hurry();
+let before = 0;
 if (query.has("links")) {
 	(["lawn", "road", "path"] as LinkKind[]).forEach((kind, n) => {
 		const x = (n - 1) * GAP * 1.2;
@@ -93,19 +189,35 @@ if (query.has("sea")) {
 if (query.has("place")) createScenery(scene).show(query.get("place") ?? "islands");
 if (query.has("survey")) createSurvey(scene, [{ x: 0, z: 0 } as never, { x: 8, z: 0 } as never]).select(1);
 
-const [az, el, distance, cx, cz, cy] = [num("az", 1.1), num("el", 0.62), num("d", builds.length * 2.6 + 6), num("cx", 0), num("cz", 0), num("cy", 0.5)];
+const [az, el, distance, lookX, lookZ, cy] = [num("az", 1.1), num("el", 0.62), num("d", builds.length * 2.6 + 6), num("cx", 0), num("cz", 0), num("cy", 0.5)];
 const light = lightAt(num("p", 0.3));
+let splashed = 0;
 const draw = (time: number) => {
 	scene.resize();
 	models.tick(time);
+	life?.tick(Math.min(time - before, 0.1), { x: 0, z: 0, radius: 2 } as Parameters<NonNullable<typeof life>["tick"]>[1]);
+	before = time;
+	boats.forEach((boat, n) => {
+		const [x, z] = [boat.x + Math.cos(boat.heading) * boat.speed * time, boat.z + Math.sin(boat.heading) * boat.speed * time];
+		boat.move(x, z);
+		scene.wake(n, x, z, boat.heading, boat.speed);
+	});
+	if (query.has("water") && time > splashed) {
+		// A splash every so often, of different sizes, so rings of every age are on the water at once.
+		const n = Math.round(splashed / 0.9);
+		scene.ripple(4 + 2.2 * Math.cos(n * 2.4), 1.5 * Math.sin(n * 1.7) - 1, 0.5 + (n % 3) * 0.7);
+		splashed += 0.9;
+	}
 	zoo?.tick(time, num("turn", 0));
+	// `follow` keeps the first boat in the middle of the picture.
+	const [cx, cz] = query.has("follow") && boats[0] ? [boats[0].x + Math.cos(boats[0].heading) * boats[0].speed * time + lookX, boats[0].z + Math.sin(boats[0].heading) * boats[0].speed * time + lookZ] : [lookX, lookZ];
 	scene.frame(time, 0, (camera) => {
 		camera.position.set(cx + Math.cos(el) * Math.cos(az) * distance, cy + Math.sin(el) * distance, cz + Math.cos(el) * Math.sin(az) * distance);
 		camera.up.set(0, 1, 0);
 		camera.fov = num("fov", 22);
 		camera.updateProjectionMatrix();
 		camera.lookAt(cx, cy, cz);
-	}, { light, calm: 0.3 });
+	}, { light, calm: num("calm", 0.3) });
 };
 let frames = 0;
 const loop = (ms: number) => {
@@ -116,5 +228,5 @@ requestAnimationFrame(loop);
 
 const note = document.createElement("pre");
 note.textContent = tally.join("  ");
-note.style.cssText = "position:fixed;left:8px;top:4px;margin:0;font:11px monospace;color:#fff;white-space:pre-wrap;max-width:98vw";
+note.style.cssText = "position:fixed;left:8px;top:4px;margin:0;font:11px system-ui, sans-serif;color:#fff;white-space:pre-wrap;max-width:98vw";
 if (!query.has("quiet")) document.body.append(note);

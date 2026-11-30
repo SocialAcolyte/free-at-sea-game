@@ -119,3 +119,36 @@ export const ring = (r: number, tube: number, x: number, y: number, z = 0, aroun
 export const wheel = (r: number, w: number, x: number, y: number, z = 0, sides = 8) => new THREE.CylinderGeometry(r, r, w, sides).rotateX(Math.PI / 2).translate(x, y, z);
 /** A darker or lighter shade of a paint. */
 export const shade = ([r, g, b]: Rgb, k = 0.78): Rgb => [Math.min(r * k, 1), Math.min(g * k, 1), Math.min(b * k, 1)];
+
+/** A flat patch lying face up at height `y`, its corners given in order round it as [x, z]: two triangles for four corners. */
+export const patch = (corners: readonly (readonly [number, number])[], y: number) => {
+	const at: number[] = [];
+	const first = corners[0] as readonly [number, number];
+	for (let n = 1; n < corners.length - 1; n++) {
+		for (const [x, z] of [first, corners[n] as readonly [number, number], corners[n + 1] as readonly [number, number]]) at.push(x, y, z);
+	}
+	const g = new THREE.BufferGeometry();
+	g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+	g.setAttribute("normal", new THREE.Float32BufferAttribute(at.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+	return g;
+};
+
+/** The same ride as `vertex`, for many copies drawn at once: each copy rides the swell under its own middle. */
+export const vertexMany = (chop: number, lean: number) => `
+attribute vec3 aTint;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	mat4 m = modelMatrix * instanceMatrix;
+	vec4 w = m * vec4(position, 1.);
+	vec3 mid = m[3].xyz;
+	vec3 s = swell(mid.xz, ${chop.toFixed(1)});
+	vec2 slope = s.yz * ${lean.toFixed(2)};
+	w.y += s.x + dot(slope, w.xz - mid.xz);
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(m) * normal + vec3(-slope.x, 0., -slope.y));
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;

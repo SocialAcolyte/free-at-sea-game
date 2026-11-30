@@ -190,8 +190,10 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	/** Pontoons not on the water yet: the yard builds from these. */
 	const pool: number[] = [];
 	for (const i of pontoons) {
+		// The lab's one cell that starts locked is the home quay: note it before its timing is overwritten.
+		const home = (plan.timing[i * 2] ?? 0) < 0 && first < 0;
 		for (const j of both(i)) timing.setXY(j, NEVER, NEVER);
-		if ((plan.timing[i * 2] ?? 0) < 0) {
+		if (home) {
 			first = i;
 			continue;
 		}
@@ -292,7 +294,8 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	};
 
 	if (options.restore?.length) {
-		for (const [i, q, r, kind] of options.restore) place(i, q, r, kind);
+		// Saves from before the quay had an id of its own filed it under -1.
+		for (const [i, q, r, kind] of options.restore) place(i < 0 ? first : i, q, r, kind);
 		keep = Math.min(3, order.length);
 	} else {
 		// The home quay and one bare deck beside it.
@@ -688,6 +691,16 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			return true;
 		},
 		/** The moored pontoons on the six sides of moored pontoon `i`. */
+		/** What lies across each of deck `i`'s six edges, edge n facing n × 60° from +x toward +z: a moored pontoon, or -1 for water. */
+		beside(i: number) {
+			const slot = berth.get(i);
+			if (!slot) return [-1, -1, -1, -1, -1, -1];
+			const EDGES = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const;
+			return EDGES.map(([dq, dr]) => {
+				for (const [j, other] of berth) if (j !== i && state.get(j) === "moored" && other.q === slot.q + dq && other.r === slot.r + dr) return j;
+				return -1;
+			});
+		},
 		around(i: number) {
 			const slot = berth.get(i);
 			if (!slot) return [];

@@ -55,8 +55,10 @@
 			<span data-explain="jobs">Jobs <b data-jobs></b></span>
 			<span data-explain="mood">Mood <span class="mini" data-mood></span><b data-sad></b></span>
 			<span data-explain="power">Power <b data-power></b></span>
-			<span data-explain="food">Food <b data-food></b></span>
+			<span data-explain="food">Food <b data-food></b> <i data-larder></i></span>
 			<span data-explain="stock" data-hud-stock hidden>Ore <b data-ore></b> Goods <b data-goods></b></span>
+			<span data-explain="collect" data-hud-collect hidden>Collect <b data-collect></b></span>
+			<span data-explain="harbour">Harbour <b data-harbour></b> <i data-jam></i></span>
 			<span>Platforms <b data-platforms></b></span>
 			<span data-explain="tugs">Tugs <b data-tugs></b> <i data-orders></i></span>
 			<span>Day <b data-day></b> <i data-phase></i></span>
@@ -107,11 +109,13 @@
 		<section class="over" data-over hidden>
 			<h2>Deserted</h2>
 			<p data-over-day></p>
+			<p class="ending" data-over-lines></p>
 			<button type="button" data-over-again>Start over</button>
 		</section>
 		<section class="over" data-won hidden>
 			<h2>Independence</h2>
 			<p data-won-day></p>
+			<p class="ending" data-won-lines></p>
 			<button type="button" data-won-on>Keep playing</button>
 		</section>
 

@@ -95,13 +95,16 @@ const chooser = <T extends { id: string; label: string }>(row: HTMLElement, item
 const tour = (() => {
 	const STEPS = [
 		{ wait: "look", text: "Drag to look around. Scroll or pinch to zoom." },
+		{ wait: "fish", text: "Tap open water beside the quay to cast a net: food for the larder and a few credits. Richer water lands more. As a colonist, stand on the quay and press F." },
 		{ wait: "shop", text: "Open the Supplier. Point at anything in the list to see what it makes and needs. Pick Flotation." },
 		{ wait: "order", text: "Tap a marked berth. The yard builds the platform and a tug tows it in." },
 		{ wait: "moor", text: "Wait for the tug to moor it. You can order more berths meanwhile." },
 		{ wait: "build", text: "Pick House and tap the bare deck. Residents pay rent, eat food and use power." },
 		{ wait: "talk", text: "Tap the house to ask how they are. A household that stays sad leaves." },
+		{ wait: "collect", text: "Order another deck and build Fish. Its catch piles up at the pen and a flag goes up: tap the pen to collect. Mines and rigs work the same; a Drone pad collects for you." },
 		{ wait: "hall", text: "Open Town Hall. Tax is your income: a higher rate pays more and costs mood." },
-		{ wait: "end", text: "Power and Food read made / needed. The line under them lists what the next rank takes. Reach Country to win." },
+		{ wait: "place", text: "Pick any build and point at a bare deck: green marks a good spot, red a bad one, and the lines say why. Mining beside Fish or a House is bad. Press Escape to put it away." },
+		{ wait: "end", text: "Power reaches 3 decks from Solar or a Port; Streets carry it further. Docks on the town's edge keep the Harbour clear. The line under the readouts is this chapter's goal. Reach Country to win." },
 	] as const;
 	const el = $("[data-tour]");
 	const text = $("[data-tour-text]");
@@ -116,7 +119,13 @@ const tour = (() => {
 		void el.offsetWidth;
 		el.style.animation = "";
 		clearTimeout(timer);
-		if (step.wait === "end") timer = window.setTimeout(() => stop(), 12000);
+		if (step.wait === "end") timer = window.setTimeout(() => stop(), 16000);
+		// Pointing is not something the game reports: this step moves on by itself.
+		if (step.wait === "place")
+			timer = window.setTimeout(() => {
+				at++;
+				show();
+			}, 16000);
 	};
 	const stop = () => {
 		at = -1;
@@ -165,6 +174,15 @@ const ui: Ui = (() => {
 	let goaled = "?";
 	let tipped = "";
 	let quiet = 0;
+	/** An ending's lines, one under another. */
+	const told = (into: HTMLElement, lines: string[]) =>
+		into.replaceChildren(
+			...lines.map((line) => {
+				const span = document.createElement("span");
+				span.textContent = line;
+				return span;
+			}),
+		);
 	const drift = (node: HTMLElement, x: number, y: number) => {
 		const box = canvas.getBoundingClientRect();
 		node.style.left = `${box.left + x}px`;
@@ -173,9 +191,9 @@ const ui: Ui = (() => {
 		el.floats.append(node);
 	};
 	return {
-		hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, orders, effects: hanging, power, food, stock }) {
+		hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, orders, effects: hanging, power, food, stock, harbour, collect, larder }) {
 			const pair = (of: { made: number; needed: number }) => `${fmt(of.made)} / ${fmt(of.needed)}`;
-			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}|${hanging.join()}|${pair(power)}|${pair(food)}|${stock ? `${fmt(stock.ore)}/${fmt(stock.goods)}/${stock.store}` : ""}`;
+			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}|${hanging.join()}|${pair(power)}|${pair(food)}|${stock ? `${fmt(stock.ore)}/${fmt(stock.goods)}/${stock.store}` : ""}|${fmt(harbour.traffic)}/${fmt(harbour.capacity)}|${collect}|${Math.round(larder)}`;
 			if (mood !== mooded) {
 				mooded = mood;
 				el.mood.innerHTML = face(7, mood);
@@ -197,6 +215,13 @@ const ui: Ui = (() => {
 			$("[data-hud-stock]").hidden = stock === null;
 			$("[data-ore]").textContent = fmt(stock?.ore ?? 0);
 			$("[data-goods]").textContent = fmt(stock?.goods ?? 0);
+			$("[data-larder]").textContent = larder >= 0.5 ? `Larder ${Math.round(larder)}` : "";
+			$("[data-hud-collect]").hidden = collect === 0;
+			$("[data-collect]").textContent = String(collect);
+			const berths = $("[data-harbour]");
+			berths.textContent = `${fmt(harbour.traffic)} / ${fmt(harbour.capacity)}`;
+			berths.parentElement?.toggleAttribute("data-short", harbour.jam > 1.005);
+			$("[data-jam]").textContent = harbour.jam > 1.005 ? `Congested ×${fmt(harbour.jam)}` : "";
 			$("[data-rank]").textContent = rank;
 			$("[data-orders]").textContent = orders ? `${orders} on order` : "";
 			$("[data-effects]").textContent = hanging.join(" · ");
@@ -230,14 +255,14 @@ const ui: Ui = (() => {
 			drift(span, x, y);
 		},
 		goals(next) {
-			const key = next ? `${next.label}|${next.items.map((item) => `${item.label}${item.done}`).join()}` : "";
+			const key = next ? `${next.chapter}|${next.label}|${next.items.map((item) => `${item.label}${item.done}`).join()}` : "";
 			if (key === goaled) return;
 			goaled = key;
 			const row = $("[data-goals]");
 			row.replaceChildren();
 			if (!next) return;
 			const head = document.createElement("i");
-			head.textContent = `To ${next.label}`;
+			head.textContent = next.chapter ? `${next.chapter} · To ${next.label}` : `To ${next.label}`;
 			row.append(head);
 			for (const item of next.items) {
 				const span = document.createElement("span");
@@ -361,12 +386,14 @@ const ui: Ui = (() => {
 			ui.tip(text, x, y);
 			window.setTimeout(() => ui.tip(null), 1400);
 		},
-		lost(day) {
-			$("[data-over-day]").textContent = `Day ${day} · every household has left`;
+		lost(_day, ending) {
+			$("[data-over-day]").textContent = ending.lines[0] ?? "";
+			told($("[data-over-lines]"), ending.lines.slice(1));
 			$("[data-over]").hidden = false;
 		},
-		won(day) {
-			$("[data-won-day]").textContent = `Day ${day} · recognised as a country`;
+		won(_day, ending) {
+			$("[data-won-day]").textContent = `${ending.title.replace("Independence ", "")} · ${ending.lines[0] ?? ""}`;
+			told($("[data-won-lines]"), ending.lines.slice(1));
 			$("[data-won]").hidden = false;
 		},
 	};
@@ -698,7 +725,7 @@ const start = async () => {
 			const act = button?.dataset.act;
 			// A tapped prompt must not keep the keyboard: Space would press it again.
 			button?.blur();
-			if (act === "use" || act === "hook") game?.act(act);
+			if (act === "use" || act === "hook" || act === "fish") game?.act(act);
 		});
 	})();
 	const steer = (dt: number) => {
@@ -995,6 +1022,7 @@ const start = async () => {
 		if (event.key === "Home") eye()?.home();
 		if (game?.colonist && !event.repeat) {
 			if (event.key.toLowerCase() === "e") game.act("use");
+			if (event.key.toLowerCase() === "f") game.act("fish");
 			if (event.key === " ") {
 				event.preventDefault();
 				game.act("hook");

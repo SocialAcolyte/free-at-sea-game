@@ -31,6 +31,8 @@ export interface Choice {
 	failed?: Effect;
 	/** Works only if the town is, on the whole, happy. */
 	ifHappy?: boolean;
+	/** Extra hands (or fewer) that what the player chose earlier in the story lends this answer. */
+	help?: (choices: Record<string, string>) => number;
 }
 
 export interface Incident {
@@ -40,6 +42,8 @@ export interface Incident {
 	who: { id: number; name: string; job: string; mood: Mood };
 	says: string;
 	choices: Choice[];
+	/** Does not come once the story has gone this way. */
+	unless?: (choices: Record<string, string>) => boolean;
 }
 
 const BLOCKADE: Effect = { label: "Blockade", income: 0.6, seconds: 90 };
@@ -70,10 +74,12 @@ export const INCIDENTS: readonly Incident[] = [
 		from: 60,
 		who: { id: 7001, name: "Envoy Hale", job: "The Mainland", mood: "fine" },
 		says: "You are in our waters. We will have a fifth of what you hold.",
+		// Once recognised, nobody comes for tribute. A case at the Sea Court, or talks, make the matching answer stronger.
+		unless: (c) => Boolean(c.recognised),
 		choices: [
 			{ label: "Pay", share: 0.2, cost: 30 },
-			{ label: "Cite the law of the sea", needs: "Lawyer", won: STOOD_FIRM, failed: BLOCKADE },
-			{ label: "Talk them down", needs: "Diplomat", won: STOOD_FIRM, failed: BLOCKADE },
+			{ label: "Cite the law of the sea", needs: "Lawyer", help: (c) => (c.path === "law" ? 2 : 0), won: STOOD_FIRM, failed: BLOCKADE },
+			{ label: "Talk them down", needs: "Diplomat", help: (c) => (c.path === "treaty" ? 2 : 0), won: STOOD_FIRM, failed: BLOCKADE },
 			{ label: "Refuse", won: BLOCKADE },
 		],
 	},
@@ -83,7 +89,8 @@ export const INCIDENTS: readonly Incident[] = [
 		who: { id: 7002, name: "Ada Fenn", job: "Reef Watch", mood: "sad" },
 		says: "Your works are killing the reef. Stop, or we make noise.",
 		choices: [
-			{ label: "Publish our survey", needs: "Scientist", won: GOOD_PRESS, failed: PROTEST },
+			// Reef Watch remembers a promise kept, and one broken.
+			{ label: "Publish our survey", needs: "Scientist", help: (c) => (c.reef === "ally" || c.pledge === "kept" ? 3 : c.pledge === "broken" ? -1 : c.pledge === "clean" ? 1 : 0), won: GOOD_PRESS, failed: PROTEST },
 			{ label: "Fit filters", needs: "Engineer", cost: 40, won: STOOD_FIRM, failed: PROTEST },
 			{ label: "Ignore them", won: PROTEST },
 		],
@@ -115,6 +122,8 @@ export const INCIDENTS: readonly Incident[] = [
 		from: 150,
 		who: { id: 7005, name: "Minister Voss", job: "Foreign Office", mood: "sad" },
 		says: "Call yourselves a country and we cut your cables.",
+		// Once the town has told Envoy Hale how it means to keep its flag, the story carries this on.
+		unless: (c) => Boolean(c.path),
 		choices: [
 			{ label: "Negotiate recognition", needs: "Diplomat", won: { label: "Recognised", mood: 0.08, income: 1.1, seconds: 180 }, failed: EMBARGO },
 			{ label: "Take it to court", needs: "Lawyer", won: { label: "Recognised", mood: 0.08, income: 1.1, seconds: 180 }, failed: EMBARGO },

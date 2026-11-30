@@ -20,44 +20,92 @@ void main() {
 		vnoise(q + vec2(0., .37)) - vnoise(q - vec2(0., .37)) + .5 * (vnoise(q2 + vec2(0., .3)) - vnoise(q2 - vec2(0., .3)))
 	) * .32 * fine * (.4 + .6 * uCalm);
 
-	// Game: what moves on the water marks it. Each adds a tilt to the surface and some foam.
-	float foam = 0.;
+	// Game: what moves on the water marks it. Wakes and rings mostly tilt the surface, so they show as light and shadow.
+	// Foam is laid as cover and then broken by one lacy pattern: thick cover is white with holes, thin cover threads and flecks.
+	float cover = 0.;
+	float churn = 0.;
 	vec2 push = vec2(0.);
+	float warp = vnoise(p * 2.3 + uTime * vec2(.11, -.07));
+	vec2 lp = p + (warp - .5) * .55;
+	float lace = 1. - abs(2. * vnoise(lp * 5.5 + uTime * vec2(.05, .08)) - 1.);
+	lace = lace * .62 + (1. - abs(2. * vnoise(lp * 12.7 - uTime * vec2(.09, .04)) - 1.)) * .38;
+	// Far off the pattern is finer than a pixel: there it settles to an even grey, so it never sparkles.
+	lace = mix(lace, .62, clamp(dist * .012 - .12, 0., 1.));
 	for (int i = 0; i < 12; i++) {
 		vec4 r = uRipples[i];
 		float age = uTime - r.z;
 		if (r.w <= 0. || age < 0. || age > 7.) continue;
 		vec2 d = p - r.xy;
 		float len = length(d) + 1e-4;
-		float radius = age * 2.1;
-		float fade = r.w * exp(-age * .55) / (1. + radius * .35);
-		// Two rings, the second following the first.
-		float ring = exp(-pow((len - radius) / .32, 2.)) + .5 * exp(-pow((len - radius * .6) / .26, 2.));
-		push += d / len * ring * fade * cos((len - radius) * 8.) * 1.3;
-		foam += ring * fade * .55 + smoothstep(1., 0., len / (.5 + age * .5)) * exp(-age * 2.2) * r.w;
+		float radius = age * 1.9;
+		if (len > radius + 1.8) continue;
+		float fade = r.w * exp(-age * .5) / (1. + radius * .4);
+		// A packet of a few waves riding out, and a train of smaller ones following inside it.
+		float x = len - radius;
+		float y = len - radius * .55;
+		float packet = exp(-x * x / (.2 + age * .14));
+		float train = .4 * exp(-y * y / (.12 + age * .06));
+		push += d / len * (packet * cos(x * 7.5) + train * cos(y * 12.)) * fade * 1.5;
+		// Where it went in: a patch of foam that spreads, thins and is gone in a second or two.
+		float spot = (1. - smoothstep(0., .3 + age * .55, len)) * exp(-age * 1.5) * min(r.w, 1.6);
+		cover += spot * 1.15 + packet * exp(-age * 2.4) * r.w * .35;
+		churn += spot * .7;
 	}
 	for (int i = 0; i < 8; i++) {
 		vec4 k = uWakes[i];
 		if (k.w < .08) continue;
 		vec2 d = p - k.xy;
 		vec2 f = vec2(cos(k.z), sin(k.z));
-		vec2 across = vec2(-f.y, f.x);
 		float back = -dot(d, f);
-		if (back < -.9 || back > 11.) continue;
+		if (back < -1.1 || back > 17.) continue;
+		vec2 across = vec2(-f.y, f.x);
 		float side = dot(d, across);
+		float aside = abs(side);
+		// Astern of the stern, and astern of the bow.
+		float aft = max(back - .45, 0.);
+		float run = max(back + .35, 0.);
+		if (aside > .75 + run * .42) continue;
 		float way = min(k.w / 2.4, 1.);
-		float fade = way * exp(-max(back, 0.) * (.5 - .16 * way));
-		// The two arms of the V, the churned water between them, and a curl of white at the bow.
-		float arms = exp(-pow((abs(side) - (.28 + max(back, 0.) * .34)) / (.1 + max(back, 0.) * .035), 2.)) * step(0., back);
-		float churn = smoothstep(.4 + max(back, 0.) * .06, 0., abs(side)) * exp(-max(back, 0.) * .5) * step(.3, back);
-		float bow = exp(-dot(d - f * .75, d - f * .75) * 5.) * way;
-		foam += (arms * .42 + churn * (.55 + .45 * vnoise(p * 7. + uTime * 2.5))) * fade + bow * .7;
-		push += across * sign(side) * arms * fade * .7;
+		// The wash: a ragged ribbon of churned water straight astern, its foam thinning to lace and then to nothing,
+		// the pale track of aerated water outlasting it. A faster boat leaves a longer one.
+		float ragged = aside + (warp - .5) * (.16 + aft * .06);
+		float width = .2 + aft * .05;
+		float ribbon = (1. - smoothstep(width * .4, width, ragged)) * smoothstep(.3, .7, back);
+		cover += ribbon * exp(-aft * (.8 - .45 * way)) * (.25 + .75 * way) * 1.25;
+		churn += ribbon * exp(-aft * (.34 - .14 * way)) * way;
+		// The arms of the V, opening out astern: not a line but a herringbone of short waves slanting off the track,
+		// ragged along its edges. Tilt, with foam only on the crests nearest the boat.
+		float off = aside - (.14 + run * .35) + (warp - .5) * .12;
+		float wide = .16 + run * .05;
+		float arm = exp(-off * off / (wide * wide));
+		float reach = (.35 + .65 * way) * exp(-run * .2) * smoothstep(0., .6, run);
+		float comb = cos((aside * .82 - back * .57) * 9.5);
+		push += (across * sign(side) * .82 + f * .57) * comb * arm * reach * .85;
+		cover += arm * max(comb, 0.) * reach * way * exp(-run * .9) * .75;
+		// The waves that follow between the arms, square to the boat's track.
+		float within = 1. - smoothstep(.2, 1., aside / (.14 + run * .35));
+		push -= f * cos(back * 5.2) * within * way * exp(-run * .28) * smoothstep(.4, 1.2, back) * .5;
+		// The bow wave: a curl of white each side of the stem.
+		float bx = (back + .42) / .26;
+		float bz = (aside - .2) / .09;
+		cover += exp(-bx * bx - bz * bz) * way;
 	}
-	// White horses on the crests when it blows.
-	float crest = smoothstep(.5, .92, w.x / (.8 * uCalm + .02)) * smoothstep(1.15, 1.9, uCalm);
-	foam += crest * (.35 + .65 * vnoise(p * 2.6 + uTime * vec2(.5, .3))) * fine * 2.;
-	foam = clamp(foam, 0., 1.);
+	// White horses when it blows: foam breaking on the leading face of the highest crests, in gusts that come and go,
+	// pulled out into streaks downwind.
+	float caps = 0.;
+	if (uCalm > 1.15) {
+		vec2 wind = normalize(vec2(1., .35));
+		float high = smoothstep(.15, .8, w.x / (.8 * uCalm + .02));
+		float lead = smoothstep(.05, -.05, dot(w.yz, wind) / uCalm);
+		float gust = smoothstep(.3, .55, vnoise(p * .23 + uTime * vec2(.21, .09)) * .6 + vnoise(p * .61 - uTime * vec2(.1, .16)) * .4 + .1 * sin(uTime * .37 + p.x * .11));
+		// Each crest breaks in patches a boat's length across, which slide through and are gone.
+		float patches = smoothstep(.52, .8, vnoise(p * 1.3 + uTime * vec2(.4, .13)));
+		float breaking = min(high * (.3 + .7 * lead) * gust * smoothstep(1.15, 1.9, uCalm) * 2.4, 1.) * patches;
+		float torn = vnoise(vec2(dot(p, wind) * 2. - uTime * .9, dot(p, vec2(-wind.y, wind.x)) * 6.5) + warp) * .5 + lace * .5;
+		caps = smoothstep(1.02 - breaking * .52, 1.2 - breaking * .52, torn) / (1. + dist * .006);
+	}
+	cover = min(cover, 1.25);
+	float foam = max(smoothstep(1.05 - cover * .75, 1.23 - cover * .75, lace) * smoothstep(0., .12, cover), caps) * (.8 + .2 * lace);
 
 	vec3 N = normalize(vec3(-w.y - rip.x - push.x, 1., -w.z - rip.y - push.y));
 	float fres = .02 + .98 * pow(1. - max(dot(N, V), 0.), 5.);
@@ -71,6 +119,10 @@ void main() {
 	float s = max(dot(R, uSunDir), 0.);
 	col += uSunCol * (pow(s, 380.) * 2.2 + pow(s, 40.) * .06) * fres * 6. * lit;
 
+	// Game: the faces of its own waves that lean to the sun are lighter and the ones that lean away darker, from wherever they are seen.
+	col *= 1. - clamp(dot(push, normalize(uSunDir.xz + 1e-4)), -.7, .7) * .3 * lit;
+	// Game: churned water is full of air, paler and greener than the sea round it.
+	col = mix(col, (uDeep * 2.6 + vec3(.02, .1, .09) + uHorizon * .12) * (.45 + .55 * lit), min(churn, 1.) * .5);
 	col = mix(col, (uHorizon * .85 + uSunCol * .16) * (.55 + .45 * lit), foam * .85);
 
 	// Game: the surface thins to glass when looking below.

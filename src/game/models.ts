@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { beam, blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, ring, shade, taper, vertex, wheel, WINDOW } from "./shapes";
+import { beam, blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW } from "./shapes";
 import type { BuildId } from "./world";
 
 const WALL: Rgb = [0.93, 0.9, 0.82];
@@ -1215,59 +1215,130 @@ const factory = (level: number): Part[] => {
 	return parts;
 };
 
+/** Half a deck across its flat edges, and what a patch needs to meet its neighbours' at the corners. */
+const APOTHEM = 0.827;
+const T30 = Math.tan(Math.PI / 6);
+const SAND: Rgb = [0.8, 0.71, 0.55];
+const SAND2: Rgb = [0.71, 0.62, 0.47];
+const KERB: Rgb = [0.5, 0.5, 0.48];
+const GRAVEL: Rgb = [0.74, 0.68, 0.52];
+const GRAVEL2: Rgb = [0.67, 0.61, 0.46];
+const FLOAT: Rgb = [0.62, 0.64, 0.66];
+/**
+ * Parts drawn for one edge of a hexagon, looking out along +z with the edge lying along x, are turned onto edge `n`:
+ * edge 0 faces +x, and they count round toward +z.
+ */
+const onSide = (n: number, parts: Part[]): Part[] => parts.map((g) => g.rotateY(TURN - (n * Math.PI) / 3));
+/** A band of slabs along an edge, from `z0` out to `z1` from the middle, mitred so six of them close a ring. */
+const band = (z0: number, z1: number, count: number, tints: readonly [Rgb, Rgb], y = 0.006): Part[] =>
+	Array.from({ length: count }, (_, n) => {
+		const [u, v] = [(2 * n) / count - 1, (2 * (n + 1)) / count - 1];
+		return p(patch([[u * z0 * T30, z0], [v * z0 * T30, z0], [v * z1 * T30, z1], [u * z1 * T30, z1]], y), tints[n % 2] as Rgb);
+	});
+/** A short post with a cap: it marks an opening, or keeps carts off the edge. */
+const bollard = (x: number, z: number, y = 0, tint: Rgb = YELLOW, h = 0.06): Part[] => [p(box(0.022, h, 0.022, x, y + h / 2, z), tint), p(box(0.028, 0.012, 0.028, x, y + h + 0.006, z), DARK)];
+/** A plain lamp standard, cheap enough to stand on every other edge. */
+const standard = (x: number, z: number, y = 0, h = 0.22): Part[] => [p(box(0.014, h, 0.014, x, y + h / 2, z), DARK), p(box(0.034, 0.03, 0.034, x, y + h + 0.015, z), LAMP), p(box(0.05, 0.008, 0.05, x, y + h + 0.034, z), DARK)];
+
+/** How far out the promenade's hub reaches: its flat edges are as wide as the roads that leave them. */
+const HUB = 0.62;
 const street = (): Part[] => {
-	// The hub of a causeway: a small paved float with a lamp, a signpost, a bench and bollards. The roads are laid as links.
-	const corners = [1, 3, 5].map((n) => cornerAt(n, 0.33));
+	// The hub of a promenade: a paved hexagon wider than its float, clear through the middle so every way across it is
+	// open, with its furniture stood on the corners between the ways out. Roads and paths are laid as links.
+	const top = 0.03;
+	const wedge = (n: number, r: number, y: number, tint: Rgb) => {
+		const [a, b] = [(n * Math.PI) / 3 + Math.PI / 6, ((n + 1) * Math.PI) / 3 + Math.PI / 6];
+		return p(patch([[0, 0], [r * Math.cos(a), r * Math.sin(a)], [r * Math.cos(b), r * Math.sin(b)]], y), tint);
+	};
+	const on = (n: number, parts: Part[], r = 0.535) => {
+		const c = cornerAt(n, r);
+		return at(parts, c.x, c.z, c.turn, top);
+	};
 	return [
-		p(new THREE.CylinderGeometry(0.4, 0.4, 0.03, 6).translate(0, 0.016, 0), PAVING),
-		p(new THREE.CylinderGeometry(0.13, 0.13, 0.034, 8).translate(0, 0.019, 0), STONE),
-		p(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 8).translate(0, 0.03, 0), TRIM),
-		// A lamp with two arms.
-		p(post(0.011, 0.4, 0, 0.2, 0, 5), DARK),
-		p(box(0.2, 0.012, 0.012, 0, 0.4, 0), DARK),
-		...[-0.09, 0.09].flatMap((x) => [p(blob(0.028, x, 0.375, 0), LAMP), p(cone(0.04, 0.025, x, 0.412, 0, 6), DARK)]),
-		// The signpost.
-		p(post(0.008, 0.24, 0.2, 0.12, -0.14, 4), TRIM),
-		p(new THREE.BoxGeometry(0.11, 0.03, 0.008).translate(0.05, 0, 0).rotateY(0.5).translate(0.2, 0.22, -0.14), TEAL),
-		p(new THREE.BoxGeometry(0.1, 0.03, 0.008).translate(0.05, 0, 0).rotateY(2.8).translate(0.2, 0.18, -0.14), YELLOW),
-		...at(bench(), -0.18, 0.14, 2.2),
-		...corners.flatMap((c) => [p(post(0.016, 0.06, c.x, 0.06, c.z, 6), YELLOW), p(post(0.017, 0.012, c.x, 0.07, c.z, 6), DARK)]),
-		...planter(0.14, 0.22, 3, 0.03),
+		p(new THREE.CylinderGeometry(HUB, HUB, 0.05, 6).translate(0, top - 0.025, 0), KERB),
+		p(new THREE.CylinderGeometry(HUB - 0.05, HUB - 0.1, 0.05, 6).translate(0, top - 0.075, 0), DARK),
+		// Paving: six fields in two shades inside a kerb, and a compass set into the middle.
+		...[0, 1, 2, 3, 4, 5].map((n) => wedge(n, HUB - 0.06, top + 0.003, n % 2 ? SAND : SAND2)),
+		p(new THREE.CylinderGeometry(0.17, 0.17, 0.004, 6).rotateY(Math.PI / 6).translate(0, top + 0.006, 0), TEAL),
+		p(new THREE.CylinderGeometry(0.1, 0.1, 0.004, 6).translate(0, top + 0.009, 0), TRIM),
+		p(new THREE.CylinderGeometry(0.035, 0.035, 0.004, 6).translate(0, top + 0.012, 0), BRASS),
+		// Two lamps across from each other, each with an arm out over the paving.
+		...[1, 4].flatMap((n) => on(n, [p(post(0.02, 0.03, 0, 0.015, 0, 6), DARK), p(post(0.01, 0.42, 0, 0.21, 0, 5), DARK), p(beam([0, 0.41, 0], [0, 0.44, 0.1], 0.012), DARK), p(blob(0.03, 0, 0.415, 0.1), LAMP), p(cone(0.045, 0.026, 0, 0.45, 0.1, 6), DARK)])),
+		// A signpost.
+		...on(0, [
+			p(post(0.008, 0.26, 0, 0.13, 0, 4), TRIM),
+			p(new THREE.BoxGeometry(0.11, 0.03, 0.008).translate(0.05, 0, 0).rotateY(0.5).translate(0, 0.24, 0), TEAL),
+			p(new THREE.BoxGeometry(0.1, 0.03, 0.008).translate(0.05, 0, 0).rotateY(2.8).translate(0, 0.2, 0), YELLOW),
+			p(new THREE.BoxGeometry(0.09, 0.03, 0.008).translate(0.05, 0, 0).rotateY(-1.4).translate(0, 0.16, 0), RED),
+		]),
+		// A palm in a tub, a planter, and a lifebuoy on its post.
+		...on(3, [p(post(0.06, 0.05, 0, 0.025, 0, 7), TILE), ...palm(0, 0, 0.8).map((g) => g.translate(0, 0.04, 0))]),
+		...on(2, [p(box(0.16, 0.05, 0.08, 0, 0.025, 0), STONE), p(box(0.14, 0.02, 0.06, 0, 0.055, 0), LEAF), ...flowers(-0.05, 0, 3, 0.05, 0, 1, 0.04)]),
+		...on(5, [p(box(0.014, 0.15, 0.014, 0, 0.075, 0), TRIM), p(box(0.09, 0.09, 0.01, 0, 0.13, 0.012), TRIM), p(ring(0.032, 0.012, 0, 0.13, 0.022, 8), RED)]),
 	];
 };
 
+/** How high a dock's planks ride: the decks stand 0.36 above still water, the dock 0.08. */
+export const DOCK_DECK = -0.28;
 const dock = (): Part[] => {
-	// A timber pier on braced piles, lower than the decks: bollards, a ladder, barrels and crates, a hut, a dinghy tied alongside.
-	const low = -0.14;
+	// A floating dock, right down on the water: planks on floats held by guide piles, fenders and cleats round every
+	// edge, the middle left clear to walk and its gear stacked on the corners. Gangways up to the decks are dressing.
+	const low = DOCK_DECK;
+	const R = 0.9;
+	const edge = R * 0.866;
+	const wide = (z: number) => Math.min(edge, (R - Math.abs(z)) * 1.732);
+	const on = (n: number, parts: Part[], r: number) => {
+		const c = cornerAt(n, r);
+		return at(parts, c.x, c.z, c.turn, low);
+	};
 	return [
-		p(new THREE.CylinderGeometry(0.92, 0.92, 0.06, 6).translate(0, low, 0), PLANK),
-		...[-0.6, -0.36, -0.12, 0.12, 0.36, 0.6].map((z) => p(box(1.56 - Math.abs(z) * 1.16, 0.006, 0.014, 0, low + 0.032, z), TRUNK)),
-		p(new THREE.CylinderGeometry(0.94, 0.94, 0.03, 6).translate(0, low - 0.035, 0), TRUNK),
-		...[0, 1, 2, 3, 4, 5].flatMap((n) => {
-			const c = cornerAt(n, 0.84);
-			return [p(post(0.045, 0.95, c.x, low - 0.36, c.z, 6), TRUNK), p(post(0.05, 0.02, c.x, low + 0.12, c.z, 6), DARK)];
+		p(new THREE.CylinderGeometry(R, R, 0.05, 6).translate(0, low - 0.025, 0), TRUNK),
+		...Array.from({ length: 12 }, (_, n) => {
+			const [z0, z1] = [-R + (n * R) / 6, -R + ((n + 1) * R) / 6];
+			return p(patch([[-wide(z0), z0], [wide(z0), z0], [wide(z1), z1], [-wide(z1), z1]], low + 0.002), n % 2 ? PLANK : shade(PLANK, 0.88));
 		}),
-		...[0, 2, 4].map((n) => p(beam([cornerAt(n, 0.84).x, low - 0.08, cornerAt(n, 0.84).z], [cornerAt(n + 1, 0.84).x, low - 0.5, cornerAt(n + 1, 0.84).z], 0.025), TRUNK)),
-		...[0.5, 2.5, 4.5].flatMap((n) => {
-			const c = cornerAt(n, 0.72);
-			return [p(post(0.03, 0.08, c.x, low + 0.07, c.z, 6), DARK), p(post(0.042, 0.016, c.x, low + 0.115, c.z, 6), DARK)];
+		// The floats under it, their tops just clear of the water.
+		...[-0.52, 0, 0.52].map((z) => p(box(wide(Math.abs(z) + 0.15) * 2 - 0.06, 0.15, 0.3, 0, low - 0.125, z), FLOAT)),
+		...[0, 1, 2, 3, 4, 5].flatMap((n) =>
+			onSide(n, [
+				// A yellow line inside the edge, two fenders hung over it and two cleats.
+				p(patch([[-(edge - 0.06) * T30, edge - 0.06], [(edge - 0.06) * T30, edge - 0.06], [(edge - 0.03) * T30, edge - 0.03], [-(edge - 0.03) * T30, edge - 0.03]], low + 0.004), YELLOW),
+				...[-0.2, 0.2].map((x) => p(post(0.026, 0.1, x, low - 0.04, edge + 0.03, 5), n % 2 ? WHITE : BUOY)),
+				...[-0.34, 0.34].map((x) => p(box(0.07, 0.022, 0.016, x, low + 0.011, edge - 0.1), DARK)),
+			]),
+		),
+		// Guide piles the dock rides up and down, each in its hoop.
+		...[0, 2, 4].flatMap((n) => {
+			const c = cornerAt(n, R + 0.03);
+			return [
+				p(post(0.04, 1.2, c.x, -0.3, c.z, 6), TRUNK),
+				p(post(0.043, 0.05, c.x, 0.26, c.z, 6), WHITE),
+				p(cone(0.046, 0.045, c.x, 0.322, c.z, 6), DARK),
+				p(new THREE.TorusGeometry(0.058, 0.012, 4, 8).rotateX(TURN).translate(c.x, low + 0.012, c.z), STEEL),
+			];
 		}),
-		// The ladder down to the water.
-		...[-0.05, 0.05].map((z) => p(box(0.012, 0.56, 0.012, 0.81, low - 0.22, z), STEEL)),
-		...[0, 1, 2, 3, 4].map((n) => p(box(0.01, 0.01, 0.1, 0.81, low - 0.04 - n * 0.1, 0), STEEL)),
-		// A harbour hut, with a lifebuoy by the door.
-		...at([...shed(TEAL, WOOD, 0.26, 0.2, 0.17, TRIM), p(ring(0.03, 0.01, 0.115, 0.1, 0.108, 8), RED)], -0.34, -0.36, 0.5, low + 0.03),
-		...crate(-0.34, low + 0.095, 0.34, ORANGE, 0.22, 0.2),
-		...chest(-0.3, low + 0.16, 0.34, 1, BUOY, 0.5),
-		...barrel(0.28, -0.4, WOOD, low + 0.03),
-		...barrel(0.37, -0.44, RED, low + 0.03),
-		p(new THREE.TorusGeometry(0.04, 0.014, 4, 8).rotateX(TURN).translate(0.1, low + 0.045, 0.42), ROPE),
-		...at(lampPost(0, 0, 0.44), -0.58, 0.06, 0, low + 0.03),
-		...at(bench(), 0.02, -0.58, 0, low + 0.03),
-		// The dinghy, made fast.
-		...at(rowboat(WHITE).map((g) => g.scale(1.7, 1.7, 1.7)), 0.2, 1.0, 0.3, -0.37),
-		p(beam([cornerAt(0.5, 0.72).x, low + 0.1, cornerAt(0.5, 0.72).z], [0.26, -0.29, 0.98], 0.006), ROPE),
-		...[-0.3, 0.3].map((z) => p(new THREE.TorusGeometry(0.04, 0.016, 4, 8).rotateY(TURN).translate(-0.81, low - 0.06, z), DARK)),
+		// A harbour hut with a lifebuoy by the door.
+		...on(0, [...shed(TEAL, WOOD, 0.26, 0.2, 0.17, TRIM), p(ring(0.03, 0.01, 0.115, 0.1, 0.108, 8), RED)], 0.56),
+		// Cargo: boxes stacked, barrels, and the harbour's flag.
+		...on(1, [...crate(-0.02, 0.065, 0, ORANGE, 0.24, 0.1), ...crate(0.0, 0.195, 0.01, BLUE, 0.2, -0.2), ...barrel(0.19, 0.05, WOOD), ...barrel(-0.2, 0.07, RED), ...flag(0, -0.13, 0.5, YELLOW)], 0.6),
+		// A lamp and a bench to wait on.
+		...on(2, [...lampPost(0.14, -0.1, 0.42), ...at(bench(), -0.03, 0.08)], 0.62),
+		// Pots, a coil of line and a drum of fuel.
+		...on(3, [
+			...[-0.1, 0.02].flatMap((x, n) => [p(box(0.1, 0.06, 0.08, x, 0.03, 0.01 * n), shade(WOOD, 0.8)), p(box(0.104, 0.012, 0.084, x, 0.06, 0.01 * n), DARK)]),
+			p(new THREE.TorusGeometry(0.04, 0.014, 4, 8).rotateX(TURN).translate(0.16, 0.014, 0.08), ROPE),
+			...barrel(0.15, -0.07, RED, 0, 1.1),
+		], 0.6),
+		// A second lamp, with a lifebuoy on its post.
+		...on(4, [...lampPost(0, 0, 0.42), p(ring(0.032, 0.012, 0, 0.14, 0.02, 8), BUOY)], 0.7),
+		// The catch: boxes of fish and a hand cart.
+		...on(5, [...chest(-0.08, 0, 0, 1.1, GLASS), ...chest(0.05, 0, 0.03, 1.1, BUOY, 0.3), ...chest(-0.02, 0.055, 0.01, 1, GLASS, -0.2), p(box(0.14, 0.012, 0.09, 0.2, 0.05, -0.02), WOOD), p(wheel(0.03, 0.012, 0.2, 0.03, 0.035, 8), DARK), p(wheel(0.03, 0.012, 0.2, 0.03, -0.075, 8), DARK), p(beam([0.27, 0.05, -0.02], [0.36, 0.1, -0.02], 0.01), WOOD)], 0.58),
+		// The dinghy, made fast fore and aft.
+		...onSide(4, [
+			...at(rowboat(WHITE).map((g) => g.scale(1.7, 1.7, 1.7)), 0, edge + 0.17, 0, -0.39),
+			p(beam([-0.34, low + 0.025, edge - 0.1], [-0.2, -0.31, edge + 0.15], 0.006), ROPE),
+			p(beam([0.34, low + 0.025, edge - 0.1], [0.22, -0.31, edge + 0.15], 0.006), ROPE),
+		]),
 	];
 };
 
@@ -1623,29 +1694,234 @@ const RISE = 0.8;
 
 /** What joins two neighbouring decks: lawn between parks, road between streets, a path from a street to a door. */
 export type LinkKind = "lawn" | "road" | "path";
-const FLOAT: Rgb = [0.62, 0.64, 0.66];
+/** A pontoon lying across a walkway laid along x, and the frame that carries the walkway on it. */
+const pontoon = (x: number, r: number, w: number): Part[] => [
+	p(new THREE.CylinderGeometry(r, r, w, 8).rotateX(TURN).translate(x, -0.39 + r, 0), FLOAT),
+	p(new THREE.CylinderGeometry(r + 0.006, r + 0.006, 0.05, 8).rotateX(TURN).translate(x, -0.39 + r, w / 2 - 0.06), shade(FLOAT, 0.7)),
+	p(new THREE.CylinderGeometry(r + 0.006, r + 0.006, 0.05, 8).rotateX(TURN).translate(x, -0.39 + r, -w / 2 + 0.06), shade(FLOAT, 0.7)),
+	p(box(0.05, 0.4 - 2 * r, w * 0.8, x, -0.2 + r - 0.01, 0), DARK),
+];
 const LINKS: Record<LinkKind, () => Part[]> = {
-	// Laid along x, centred between the two decks: grass, a gravel walk through hedges, flowers at their feet.
+	// Laid along x, centred between the two decks: mown grass, a gravel walk between stone edges and clipped hedges, flowers, a low light each side.
 	lawn: () => [
 		p(box(0.62, 0.035, 0.86, 0, 0.018), [0.26, 0.42, 0.18]),
-		p(box(0.62, 0.012, 0.13, 0, 0.042), [0.72, 0.66, 0.5]),
-		...[-0.3, 0.3].flatMap((z) => [p(box(0.5, 0.07, 0.06, 0, 0.06, z), LEAF), p(blob(0.05, -0.25, 0.09, z, [1, 1, 1]), LEAF2), p(blob(0.05, 0.25, 0.09, z, [1, 1, 1]), LEAF2), ...flowers(-0.2, z * 0.6, 4, 0.13, 0, z > 0 ? 0 : 2, 0.01)]),
+		...[-0.32, -0.16, 0.16, 0.32].map((z, n) => p(patch([[-0.31, z - 0.04], [0.31, z - 0.04], [0.31, z + 0.04], [-0.31, z + 0.04]], 0.038), n % 2 ? [0.3, 0.47, 0.2] : [0.23, 0.39, 0.17])),
+		...[0, 1, 2, 3].map((n) => p(patch([[-0.31 + n * 0.155, -0.07], [-0.155 + n * 0.155, -0.07], [-0.155 + n * 0.155, 0.07], [-0.31 + n * 0.155, 0.07]], 0.039), n % 2 ? GRAVEL : GRAVEL2)),
+		...[-0.078, 0.078].map((z) => p(box(0.62, 0.012, 0.016, 0, 0.042, z), STONE)),
+		...[-0.3, 0.3].flatMap((z) => [p(box(0.5, 0.07, 0.06, 0, 0.065, z), LEAF), p(blob(0.05, -0.25, 0.095, z), LEAF2), p(blob(0.05, 0.25, 0.095, z), LEAF2), ...flowers(-0.2, z * 0.68, 4, 0.13, 0, z > 0 ? 0 : 2, 0.03)]),
+		...[-0.12, 0.12].flatMap((z) => [p(box(0.016, 0.06, 0.016, 0, 0.065, z), DARK), p(box(0.024, 0.02, 0.024, 0, 0.105, z), LAMP)]),
 	],
-	// A causeway rides on its own floats: the road deck, a dashed centre line, kerbs with low posts, and the pontoons under it.
-	road: () => [
-		p(box(1.74, 0.05, 0.4, 0, 0.005), PAVING),
-		...[-0.6, -0.2, 0.2, 0.6].map((x) => p(box(0.2, 0.006, 0.03, x, 0.034), WHITE)),
-		...[-0.2, 0.2].flatMap((z) => [p(box(1.74, 0.04, 0.03, 0, 0.04, z), STONE), ...[-0.4, 0, 0.4].map((x) => p(box(0.02, 0.05, 0.02, x, 0.085, z), x ? WHITE : RED))]),
-		...[-0.45, 0.45].flatMap((x) => [p(box(0.5, 0.3, 0.34, x, -0.18), FLOAT), p(box(0.54, 0.03, 0.38, x, -0.04), shade(FLOAT, 0.8))]),
+	// The promenade between two hubs, as wide as their edges so a run of streets is one walk: paving inside kerbs,
+	// railings down both sides, a lamp, a bench with its back to the rail, and the pontoons that carry it.
+	road: () => {
+		const [L, W, top] = [0.7, HUB, 0.03];
+		return [
+			p(box(L, 0.05, W, 0, top - 0.025), KERB),
+			...Array.from({ length: 7 }, (_, n) => p(patch([[-L / 2 + (n * L) / 7, -W / 2 + 0.06], [-L / 2 + ((n + 1) * L) / 7, -W / 2 + 0.06], [-L / 2 + ((n + 1) * L) / 7, W / 2 - 0.06], [-L / 2 + (n * L) / 7, W / 2 - 0.06]], top + 0.003), n % 2 ? SAND2 : SAND)),
+			// A line of set stones down the middle.
+			...[-0.25, -0.083, 0.083, 0.25].map((x) => p(patch([[x - 0.035, 0], [x, -0.022], [x + 0.035, 0], [x, 0.022]], top + 0.006), TEAL)),
+			...[-1, 1].flatMap((side) => [p(box(L, 0.02, 0.05, 0, top + 0.01, side * (W / 2 - 0.03)), STONE), ...fence(-L / 2, side * (W / 2 - 0.02), L / 2, side * (W / 2 - 0.02), 0.075, TRIM, L / 3, 2, top + 0.02)]),
+			...at(standard(0, 0, 0, 0.3), 0.12, -W / 2 + 0.04, 0, top + 0.02),
+			...at(bench(), -0.08, W / 2 - 0.075, Math.PI, top),
+			...planter(0.15, W / 2 - 0.09, 2, top),
+			p(box(L, 0.03, W - 0.1, 0, top - 0.065), DARK),
+			...pontoon(-0.18, 0.13, W - 0.04),
+			...pontoon(0.18, 0.13, W - 0.04),
+		];
+	},
+	// A gangway from a hub onto a deck, drawn from the hub's middle with the deck out along +x so that it rides with the
+	// hub and is level with its paving: planks between stringers, a rope rail each side, a pontoon under the span, and
+	// a hinged flap down onto the deck at the far end, which takes up whatever the two are doing in the swell.
+	path: () => {
+		const [x0, x1, W, top] = [HUB * 0.866 - 0.02, 0.9, 0.3, 0.03];
+		const [L, mid] = [x1 - x0, (x0 + x1) / 2];
+		return [
+			p(box(L, 0.035, W, mid, top - 0.0175), TRUNK),
+			...Array.from({ length: 6 }, (_, n) => p(patch([[x0 + (n * L) / 6, -W / 2 + 0.02], [x0 + ((n + 1) * L) / 6, -W / 2 + 0.02], [x0 + ((n + 1) * L) / 6, W / 2 - 0.02], [x0 + (n * L) / 6, W / 2 - 0.02]], top + 0.003), n % 2 ? PLANK : WOOD)),
+			p(new THREE.BoxGeometry(0.102, 0.01, W - 0.03).rotateZ(-Math.atan2(top + 0.025, 0.085)).translate(x1 + 0.042, top / 2 - 0.0125, 0), STEEL),
+			...[-1, 1].flatMap((side) => [
+				p(box(L, 0.014, 0.02, mid, top + 0.007, side * (W / 2 - 0.01)), TRUNK),
+				...[x0 + 0.04, mid, x1 - 0.01].map((x) => p(box(0.016, 0.09, 0.016, x, top + 0.045, side * (W / 2 - 0.01)), TRUNK)),
+				p(beam([x0 + 0.04, top + 0.08, side * (W / 2 - 0.01)], [mid, top + 0.066, side * (W / 2 - 0.01)], 0.006), ROPE),
+				p(beam([mid, top + 0.066, side * (W / 2 - 0.01)], [x1 - 0.01, top + 0.08, side * (W / 2 - 0.01)], 0.006), ROPE),
+			]),
+			...pontoon(mid, 0.1, W - 0.02),
+		];
+	},
+};
+
+/** What lies across one flat edge of a deck. */
+export type Side = "water" | "deck" | "street" | "park";
+/** The plate that bridges the gap to the deck next door, between two bollards: both decks lay the same one. */
+const plate = (): Part[] => [
+	p(box(0.34, 0.014, 0.17, 0, 0.004, 0.866), STEEL),
+	...[-1, 1].map((side) => p(patch([[-0.17, 0.866 + side * 0.066], [0.17, 0.866 + side * 0.066], [0.17, 0.866 + side * 0.085], [-0.17, 0.866 + side * 0.085]], 0.013), YELLOW)),
+	...bollard(-0.23, 0.795),
+	...bollard(0.23, 0.795),
+];
+/** A railing along an edge at `z`, from one corner to the other or between two points, on a toe board. */
+const rail = (z: number, tint: Rgb, from = -z * T30, to = z * T30, posts = 4): Part[] => [...fence(from, z, to, z, 0.075, tint, (to - from) / posts, 2), p(box(to - from, 0.012, 0.016, (from + to) / 2, 0.006, z), shade(tint, 0.7))];
+const WALK = [0.665, 0.815] as const;
+/**
+ * What a deck wears along one edge, by what the deck is and what lies across that edge. Each is drawn looking out
+ * along +z with the edge along x, and stays under about 150 triangles: every deck in town wears six of them.
+ */
+const DRESS: Record<string, () => Part[]> = {
+	// A built deck: a paved walk round its rim. Railed against open water,
+	"yard-water": () => [...band(...WALK, 6, [SAND, SAND2]), ...rail(0.8, TRIM)],
+	// here and there with a lamp on the rail,
+	"yard-lamp": () => [...band(...WALK, 6, [SAND, SAND2]), ...rail(0.8, TRIM), ...standard(0.8 * T30 * 0.5, 0.8)],
+	// open to the deck next door across a plate, with a planter by it,
+	"yard-deck": () => [...band(...WALK, 6, [SAND, SAND2]), ...plate(), ...planter(0.37, 0.74, 1)],
+	// and gated where a path comes in from the street: a lit post each side, and rail out to the corners.
+	"yard-street": () => [
+		...band(...WALK, 6, [SAND, SAND2]),
+		...[-1, 1].flatMap((side) => [...fence(side * 0.8 * T30, 0.8, side * 0.2, 0.8, 0.075, TRIM, 1, 2), p(box(0.02, 0.15, 0.02, side * 0.2, 0.075, 0.8), TRIM), p(box(0.034, 0.03, 0.034, side * 0.2, 0.165, 0.8), LAMP)]),
 	],
-	// A boardwalk: planks on a float, a rope rail down each side.
-	path: () => [
-		p(box(1.4, 0.05, 0.3, 0, 0.005), PLANK),
-		...[-0.56, -0.28, 0, 0.28, 0.56].map((x) => p(box(0.012, 0.006, 0.3, x, 0.032), TRUNK)),
-		...[-0.14, 0.14].flatMap((z) => [...[-0.5, 0, 0.5].map((x) => p(box(0.018, 0.08, 0.018, x, 0.07, z), TRUNK)), p(beam([-0.5, 0.1, z], [0.5, 0.1, z], 0.006), ROPE)]),
-		p(box(0.6, 0.3, 0.26, 0, -0.18), FLOAT),
-		p(box(0.64, 0.03, 0.3, 0, -0.04), shade(FLOAT, 0.8)),
+	// A park: a gravel walk round the lawn, a rope on timber posts against the water with shrubs along it,
+	"park-water": () => [
+		...band(...WALK, 6, [GRAVEL, GRAVEL2]),
+		...[-1, -0.5, 0, 0.5, 1].map((u) => p(box(0.018, 0.07, 0.018, u * 0.8 * T30, 0.035, 0.8), TRUNK)),
+		p(beam([-0.8 * T30, 0.06, 0.8], [0.8 * T30, 0.06, 0.8], 0.007), ROPE),
+		p(blob(0.06, -0.3, 0.04, 0.63, [1, 0.8, 0.8]), LEAF2),
+		p(blob(0.05, 0.12, 0.035, 0.635, [1.3, 0.8, 0.8]), LEAF),
 	],
+	// the gravel carried on under the lawn that joins two parks,
+	"park-park": () => band(...WALK, 6, [GRAVEL, GRAVEL2]),
+	// a plate across to a deck between clipped hedges,
+	"park-deck": () => [...band(...WALK, 6, [GRAVEL, GRAVEL2]), ...plate(), ...[-0.35, 0.35].map((x) => p(box(0.16, 0.06, 0.05, x, 0.03, 0.79), LEAF))],
+	// and a timber gate onto the path from a street.
+	"park-street": () => [
+		...band(...WALK, 6, [GRAVEL, GRAVEL2]),
+		...[-1, 1].flatMap((side) => [
+			p(box(0.018, 0.07, 0.018, side * 0.8 * T30, 0.035, 0.8), TRUNK),
+			p(box(0.024, 0.16, 0.024, side * 0.2, 0.08, 0.8), TRUNK),
+			p(box(0.034, 0.028, 0.034, side * 0.2, 0.174, 0.8), LAMP),
+			p(beam([side * 0.8 * T30, 0.06, 0.8], [side * 0.2, 0.06, 0.8], 0.007), ROPE),
+		]),
+		p(box(0.46, 0.02, 0.02, 0, 0.2, 0.8), TRUNK),
+	],
+	// A promenade hub: railed against the water, with a bench looking out to sea,
+	"street-water": () => [...rail(HUB * 0.866 - 0.025, TRIM, undefined, undefined, 3).map((g) => g.translate(0, 0.03, 0)), ...at(bench(), 0, HUB * 0.866 - 0.1, 0, 0.03)],
+	// and a crossing painted where a path leaves it for a deck, between bollards.
+	"street-land": () => [
+		...[-0.12, -0.04, 0.04, 0.12].map((x) => p(patch([[x - 0.02, 0.36], [x + 0.02, 0.36], [x + 0.02, HUB * 0.866 - 0.01], [x - 0.02, HUB * 0.866 - 0.01]], 0.0365), WHITE)),
+		...bollard(-0.23, HUB * 0.866 - 0.04, 0.03),
+		...bollard(0.23, HUB * 0.866 - 0.04, 0.03),
+	],
+	// A dock, down on the water: a landing at deck height on legs, and a cleated gangway down from it to the planks.
+	"dock-land": () => {
+		const [topZ, footZ] = [0.53, 0.22];
+		const slope = Math.atan2(-DOCK_DECK, topZ - footZ);
+		const long = Math.hypot(DOCK_DECK, topZ - footZ);
+		return [
+			p(box(0.26, 0.025, 0.41, 0, -0.0125, 0.725), PLANK),
+			...[-0.11, 0.11].map((x) => p(box(0.022, -DOCK_DECK, 0.022, x, DOCK_DECK / 2, topZ + 0.02), TRUNK)),
+			p(new THREE.BoxGeometry(0.17, 0.014, long).rotateX(-slope).translate(0, DOCK_DECK / 2 - 0.004, (topZ + footZ) / 2), STEEL),
+			...[0.15, 0.32, 0.5, 0.68, 0.85].map((u) => p(new THREE.BoxGeometry(0.15, 0.008, 0.012).rotateX(-slope).translate(0, DOCK_DECK * u + 0.008, topZ - (topZ - footZ) * u), YELLOW)),
+			...[-0.085, 0.085].flatMap((x) => [
+				p(beam([x, 0.075, topZ], [x, DOCK_DECK + 0.075, footZ], 0.008), TRIM),
+				p(box(0.01, 0.075, 0.01, x, 0.0375, topZ), TRIM),
+				p(box(0.01, 0.075, 0.01, x, DOCK_DECK + 0.0375, footZ), TRIM),
+			]),
+		];
+	},
+	// A bare deck gets a plain rail against the water, so nobody walks off it.
+	"bare-water": () => rail(0.8, STEEL),
+	// The way to a front door: flagstones from the rim walk in toward it, between two low lights. Laid the way the build faces.
+	front: () => [
+		...[0, 1, 2, 3].map((n) => p(patch([[-0.05 + (n % 2) * 0.02, 0.5 + n * 0.068], [0.05 + (n % 2) * 0.02, 0.5 + n * 0.068], [0.05 + (n % 2) * 0.02, 0.555 + n * 0.068], [-0.05 + (n % 2) * 0.02, 0.555 + n * 0.068]], 0.007), n % 2 ? SAND : SAND2)),
+		...[-0.11, 0.11].flatMap((x) => [p(box(0.016, 0.05, 0.016, x, 0.025, 0.73), DARK), p(box(0.024, 0.02, 0.024, x, 0.06, 0.73), LAMP)]),
+	],
+};
+/** Builds with a front door, which faces +z before the build is turned. */
+const DOORS = new Set(["house", "hall", "school", "clinic", "factory", "aquarium", "station", "lighthouse", "comms"]);
+const pieceFor = (use: string, side: Side, pick: number): string | null => {
+	if (use === "street") return side === "water" ? "street-water" : side === "street" ? null : "street-land";
+	if (use === "dock") return side === "water" ? null : "dock-land";
+	if (use === "bare") return side === "water" ? "bare-water" : null;
+	if (use === "grass") return side === "water" ? "park-water" : side === "street" ? "park-street" : side === "park" ? "park-park" : "park-deck";
+	return side === "water" ? (pick % 3 ? "yard-water" : "yard-lamp") : side === "street" ? "yard-street" : "yard-deck";
+};
+
+/** How far above a deck an upper deck's planks stand. */
+export const UPPER_HEIGHT = 1;
+/**
+ * A second deck carried over the first on columns: a hexagon of planking `UPPER_HEIGHT` up, railed round its edge,
+ * reached by a stair of two flights that doubles back along the inside of edge 0 (the edge facing +x) and comes up
+ * through a well. Higher levels add lamps and seats, then a canopy. Turn the mesh by -n × 60° to put the stair on edge n.
+ */
+export const upperDeck = (level: number): Part[] => {
+	const H = UPPER_HEIGHT;
+	const R = 0.955;
+	const STEPS = 16;
+	const [run, rise] = [0.58 / STEPS, H / 2 / STEPS];
+	// Drawn like an edge's dressing, looking out along +z: the first flight climbs toward +x by the rail, the second comes back inside it.
+	const [outer, inner] = [0.735, 0.625];
+	const well = { x0: -0.34, x1: 0.07, z0: 0.57, z1: 0.68 };
+	const slab = new THREE.Shape([0, 1, 2, 3, 4, 5].map((n) => new THREE.Vector2(R * Math.cos((n * Math.PI) / 3), R * Math.sin((n * Math.PI) / 3))));
+	slab.holes.push(new THREE.Path([new THREE.Vector2(well.x0, well.z0), new THREE.Vector2(well.x0, well.z1), new THREE.Vector2(well.x1, well.z1), new THREE.Vector2(well.x1, well.z0)]));
+	const deckTint: Rgb = [0.82, 0.76, 0.64];
+	const tread = (x: number, y: number, z: number) => p(patch([[x - run / 2 - 0.004, z - 0.045], [x + run / 2 + 0.004, z - 0.045], [x + run / 2 + 0.004, z + 0.045], [x - run / 2 - 0.004, z + 0.045]], y), WOOD);
+	const parts: Part[] = [
+		p(new THREE.ExtrudeGeometry(slab, { depth: 0.05, bevelEnabled: false }).rotateX(TURN).translate(0, H, 0), deckTint),
+		// The stair: open treads between stringers, a landing halfway on two legs, a handrail up each flight.
+		...Array.from({ length: STEPS }, (_, n) => tread(-0.29 + (n + 0.5) * run, (n + 1) * rise, outer)),
+		...Array.from({ length: STEPS }, (_, n) => tread(0.29 - (n + 0.5) * run, H / 2 + (n + 1) * rise, inner)),
+		...[-0.05, 0.05].flatMap((dz) => [p(beam([-0.3, -0.01, outer + dz], [0.29, H / 2 - 0.02, outer + dz], 0.012, 0.03), STEEL), p(beam([0.29, H / 2 - 0.02, inner + dz], [-0.3, H - 0.03, inner + dz], 0.012, 0.03), STEEL)]),
+		p(box(0.15, 0.014, 0.21, 0.365, H / 2 - 0.007, 0.68), WOOD),
+		...[0.59, 0.77].map((z) => p(box(0.018, H / 2, 0.018, 0.43, H / 4, z), STEEL)),
+		p(beam([-0.29, 0.085, outer + 0.05], [0.29, H / 2 + 0.085, outer + 0.05], 0.009), TRIM),
+		...[-0.29, 0, 0.29].map((x) => p(box(0.009, 0.085, 0.009, x, ((x + 0.29) / 0.58) * (H / 2) + 0.0425, outer + 0.05), TRIM)),
+		p(beam([0.29, H / 2 + 0.085, inner - 0.05], [-0.29, H + 0.085, inner - 0.05], 0.009), TRIM),
+		...[0.29, 0].map((x) => p(box(0.009, 0.085, 0.009, x, H / 2 + ((0.29 - x) / 0.58) * (H / 2) + 0.0425, inner - 0.05), TRIM)),
+		...fence(0.44, 0.58, 0.44, 0.78, 0.085, TRIM, 0.2, 2, H / 2),
+		// The rail round the well, open at the head of the stair.
+		...fence(well.x0, well.z0 - 0.005, well.x1 + 0.005, well.z0 - 0.005, 0.08, TRIM, 0.21, 2, H),
+		...fence(well.x1 + 0.005, well.z0 - 0.005, well.x1 + 0.005, well.z1 + 0.005, 0.08, TRIM, 0.2, 2, H),
+		...fence(well.x0 + 0.1, well.z1 + 0.005, well.x1 + 0.005, well.z1 + 0.005, 0.08, TRIM, 0.16, 2, H),
+	];
+	// Everything so far was drawn for an edge: turn it onto edge 0. The rest is drawn round the whole deck.
+	onSide(0, parts);
+	for (let n = 0; n < 6; n++) {
+		const [c, next] = [cornerAt(n, 0.9), cornerAt(n + 1, 0.9)];
+		const along = { x: next.x - c.x, z: next.z - c.z };
+		parts.push(
+			// A column at each corner, braced to the beams each way, and the beam along the edge.
+			p(box(0.05, H - 0.05, 0.05, c.x, (H - 0.05) / 2, c.z), TRIM),
+			p(beam([c.x, H - 0.3, c.z], [c.x + along.x * 0.22, H - 0.07, c.z + along.z * 0.22], 0.022), STEEL),
+			p(beam([next.x, H - 0.3, next.z], [next.x - along.x * 0.22, H - 0.07, next.z - along.z * 0.22], 0.022), STEEL),
+			p(beam([c.x, H - 0.075, c.z], [next.x, H - 0.075, next.z], 0.05, 0.03), STEEL),
+			// The rail round the edge.
+			...onSide(n, fence(-0.81 * T30, 0.81, 0.81 * T30, 0.81, 0.08, TRIM, 0.46, 2, H)),
+		);
+	}
+	for (const n of [0, 1, 2]) parts.push(p(beam([cornerAt(n, 0.88).x, H - 0.08, cornerAt(n, 0.88).z], [cornerAt(n + 3, 0.88).x, H - 0.08, cornerAt(n + 3, 0.88).z], 0.04, 0.03), STEEL));
+	for (let n = -5; n <= 5; n++) {
+		// Seams between the planks, clear of the well.
+		const z = n * 0.15;
+		const half = Math.min(R * 0.866, (R - Math.abs(z)) * 1.732) - 0.03;
+		const [from, to] = z > -0.1 && z < 0.36 ? [-half, 0.55] : [-half, half];
+		parts.push(p(patch([[from, z - 0.004], [to, z - 0.004], [to, z + 0.004], [from, z + 0.004]], H + 0.002), shade(deckTint, 0.8)));
+	}
+	const stand = (n: number, made: Part[], r = 0.7) => {
+		const c = cornerAt(n, r);
+		return at(made, c.x, c.z, c.turn, H);
+	};
+	if (level >= 2) parts.push(...stand(2, lampPost(0, 0, 0.3)), ...stand(5, lampPost(0, 0, 0.3)), ...stand(3, bench(), 0.66), ...stand(4, planter(0, 0, 2)), ...stand(1, planter(0, 0, 4)));
+	if (level >= 3) {
+		// A canopy over the far side from the stair: four posts, a slatted roof, a table and seats under it, a flag.
+		parts.push(
+			...[-0.52, -0.08].flatMap((x) => [-0.3, 0.3].map((z) => p(box(0.022, 0.26, 0.022, x, H + 0.13, z), TRIM))),
+			...awning(-0.3, H + 0.3, -0.36, 0.56, 0.72, 0.05, [TEAL, TRIM], 5),
+			p(post(0.07, 0.008, -0.3, H + 0.07, 0, 8), TRIM),
+			p(post(0.008, 0.07, -0.3, H + 0.035, 0, 4), DARK),
+			...at(bench(), -0.3, -0.16, 0, H),
+			...at(bench(), -0.3, 0.16, Math.PI, H),
+			...flag(-0.62, 0, 0.42, RED, H),
+		);
+	}
+	return parts;
 };
 
 export const createModels = (scene: TessellateScene) => {
@@ -1659,8 +1935,57 @@ export const createModels = (scene: TessellateScene) => {
 		}
 		return made;
 	};
-	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number }>();
+	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number; build: string }>();
+	/** Whether a street's hub stands at a place. */
+	const streetAt = (at: { x: number; z: number }) => {
+		for (const { mesh, build } of standing.values()) if (build === "street" && Math.abs(mesh.position.x - at.x) < 0.2 && Math.abs(mesh.position.z - at.z) < 0.2) return true;
+		return false;
+	};
 	const joined = new Map<string, THREE.Mesh>();
+	// Dressing: every deck wears a piece on each edge, so each kind of piece is drawn once for the whole town.
+	const many = scene.shader(vertexMany(0, 0.15), FRAGMENT);
+	const dressed = new Map<number, { x: number; z: number; pieces: (readonly [string, number])[] }>();
+	const pools = new Map<string, { mesh: THREE.InstancedMesh; room: number }>();
+	const wanted = new Map<string, number>();
+	const placing = new THREE.Matrix4();
+	let stale = false;
+	/** Lays every piece of dressing out again: only when some deck's has changed. */
+	const lay = () => {
+		stale = false;
+		wanted.clear();
+		for (const { pieces } of dressed.values()) for (const [key] of pieces) wanted.set(key, (wanted.get(key) ?? 0) + 1);
+		for (const [key, need] of wanted) {
+			const pool = pools.get(key);
+			if (pool && pool.room >= need) continue;
+			if (pool) scene.drop(pool.mesh);
+			const room = Math.max(24, need * 2);
+			const mesh = scene.adopt(new THREE.InstancedMesh(geometryFor(`dress-${key}`, () => onSide(0, (DRESS[key] as () => Part[])())), many, room));
+			pools.set(key, { mesh, room });
+		}
+		for (const pool of pools.values()) pool.mesh.count = 0;
+		for (const { x, z, pieces } of dressed.values()) {
+			for (const [key, turn] of pieces) {
+				const mesh = pools.get(key)?.mesh;
+				if (!mesh) continue;
+				placing.makeRotationY(turn).setPosition(x, FREEBOARD, z);
+				mesh.setMatrixAt(mesh.count++, placing);
+			}
+		}
+		for (const pool of pools.values()) {
+			pool.mesh.instanceMatrix.needsUpdate = true;
+			pool.mesh.visible = pool.mesh.count > 0;
+		}
+	};
+
+	/** Takes a build off its deck, leaving the deck's dressing. */
+	const lift = (owner: number) => {
+		const there = standing.get(owner);
+		if (!there) return;
+		scene.drop(there.mesh);
+		for (const drone of there.drones) scene.drop(drone);
+		for (const rotor of there.rotors) scene.drop(rotor.mesh);
+		standing.delete(owner);
+	};
 
 	/** A person, small against a deck: boots, trousers, a jacket with a collar, a head and a cap. */
 	const figureParts = (jacket: Rgb): Part[] => [
@@ -1690,7 +2015,7 @@ export const createModels = (scene: TessellateScene) => {
 		drop: (mesh: THREE.Mesh) => scene.drop(mesh),
 		/** Stands a build of the given level on deck `owner`, centred at `at`; it rises unless `instant`. */
 		put(owner: number, at: { x: number; z: number }, build: BuildId, level: number, now: number, instant = false) {
-			this.clear(owner);
+			lift(owner);
 			const kind = build as BuildId | ClimateBuild;
 			const mesh = scene.adopt(new THREE.Mesh(geometryFor(`${build}${level}`, () => MAKERS[kind](level)), material));
 			mesh.position.set(at.x, FREEBOARD, at.z);
@@ -1715,28 +2040,49 @@ export const createModels = (scene: TessellateScene) => {
 							return { mesh: rotor, h, r };
 						})
 					: [];
-			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37 });
+			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build });
 		},
-		/** Lays a link of a kind between two deck centres, replacing whatever was filed under `key`; null lifts it. */
+		/**
+		 * Lays a link of a kind between two deck centres, replacing whatever was filed under `key`; null lifts it. A path
+		 * looks for the street at one of its ends, so lay it once that street has been `put`.
+		 */
 		link(key: string, kind: LinkKind | null, a?: { x: number; z: number }, b?: { x: number; z: number }) {
 			const old = joined.get(key);
 			if (old) scene.drop(old);
 			joined.delete(key);
 			if (!kind || !a || !b) return;
 			const mesh = scene.adopt(new THREE.Mesh(geometryFor(`link-${kind}`, LINKS[kind]), material));
-			mesh.position.set((a.x + b.x) / 2, FREEBOARD, (a.z + b.z) / 2);
-			mesh.rotation.y = Math.atan2(-(b.z - a.z), b.x - a.x);
+			// A path belongs to its street: it is laid from the hub, whichever end that is, and rides with it.
+			const [from, to] = kind === "path" && !streetAt(a) && streetAt(b) ? [b, a] : [a, b];
+			if (kind === "path") mesh.position.set(from.x, FREEBOARD, from.z);
+			else mesh.position.set((a.x + b.x) / 2, FREEBOARD, (a.z + b.z) / 2);
+			mesh.rotation.y = Math.atan2(-(to.z - from.z), to.x - from.x);
 			joined.set(key, mesh);
 		},
+		/**
+		 * Dresses deck `owner`, centred at `at`, for walking: a walk round its rim, rails where an edge faces open water,
+		 * a gate or a gap where a neighbour or a path joins, and the way to its door. `use` is what stands on it (a build's
+		 * id, or "bare"); `sides[n]` is what lies across flat edge n, which faces n × 60° from +x toward +z. It replaces
+		 * whatever the deck wore before, and `clear` takes it off.
+		 */
+		dress(owner: number, at: { x: number; z: number }, use: string, sides: readonly Side[]) {
+			const pieces: (readonly [string, number])[] = [];
+			for (let n = 0; n < 6; n++) {
+				const key = pieceFor(use, sides[n] ?? "water", owner * 7 + n * 5);
+				if (key) pieces.push([key, (-n * Math.PI) / 3]);
+			}
+			// The front walk turns with the build: houses face different ways.
+			if (DOORS.has(use)) pieces.push(["front", use === "house" ? (Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) * Math.PI) / 3 - TURN : -TURN]);
+			dressed.set(owner, { x: at.x, z: at.z, pieces });
+			stale = true;
+		},
+		/** Takes away what stands on deck `owner`, and its dressing. */
 		clear(owner: number) {
-			const there = standing.get(owner);
-			if (!there) return;
-			scene.drop(there.mesh);
-			for (const drone of there.drones) scene.drop(drone);
-			for (const rotor of there.rotors) scene.drop(rotor.mesh);
-			standing.delete(owner);
+			if (dressed.delete(owner)) stale = true;
+			lift(owner);
 		},
 		tick(now: number) {
+			if (stale) lay();
 			for (const { mesh, born, drones: fleet, rotors, seed } of standing.values()) {
 				const e = Math.min((now - born) / RISE, 1);
 				if (mesh.scale.y !== 1) mesh.scale.y = e >= 1 ? 1 : Math.max(0.01, e * e * (3 - 2 * e));

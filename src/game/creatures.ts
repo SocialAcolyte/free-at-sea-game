@@ -615,10 +615,15 @@ const pose = (animal: Animal, time: number, x: number, y: number, z: number, hea
 export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	const { material, spawn } = stock(scene);
 
-	// Spray: fine white drops thrown up by a blow, a leap or a breach, each shrinking as it falls.
-	const drop = new THREE.SphereGeometry(0.03, 5, 4).scale(1, 1.6, 1);
-	drop.setAttribute("aTint", new THREE.BufferAttribute(new Float32Array(drop.getAttribute("position").count * 3).fill(0.97), 3));
+	// Spray: thrown up by a blow, a leap or a breach. Each drop is a sliver drawn out along the way it is flying, so a
+	// burst reads as streaks of water rather than a handful of balls; the smallest hang as mist and the air slows them.
+	const drop = new THREE.OctahedronGeometry(0.02, 0).scale(1, 2.2, 1);
+	const pale = new Float32Array(drop.getAttribute("position").count * 3);
+	for (let n = 0; n < pale.length; n += 3) pale.set([0.86, 0.94, 0.98], n);
+	drop.setAttribute("aTint", new THREE.BufferAttribute(pale, 3));
 	drop.deleteAttribute("uv");
+	const UP = new THREE.Vector3(0, 1, 0);
+	const flying = new THREE.Vector3();
 	const spray = Array.from({ length: SPRAY }, () => {
 		const mesh = scene.adopt(new THREE.Mesh(drop, material));
 		mesh.visible = false;
@@ -633,7 +638,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			const r = Math.sqrt(Math.random()) * out;
 			d.mesh.position.set(x + Math.cos(a) * r * 0.1, y, z + Math.sin(a) * r * 0.1);
 			d.mesh.visible = true;
-			Object.assign(d, { vx: Math.cos(a) * r, vz: Math.sin(a) * r, vy: up * (0.45 + Math.random() * 0.75), size: size * (0.5 + Math.random()), life: 0 });
+			Object.assign(d, { vx: Math.cos(a) * r, vz: Math.sin(a) * r, vy: up * (0.45 + Math.random() * 0.75), size: size * (0.3 + 1.2 * Math.random() ** 2), life: 0 });
 		}
 	};
 
@@ -769,10 +774,19 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				if (!d.mesh.visible) continue;
 				d.life += dt;
 				d.vy -= GRAVITY * dt;
+				// Fine drops are held back by the air; heavy ones fly on.
+				const drag = Math.exp(-dt * Math.max(0, 1.1 - d.size) * 1.6);
+				d.vx *= drag;
+				d.vz *= drag;
+				if (d.vy > 0) d.vy *= drag;
 				d.mesh.position.x += d.vx * dt;
 				d.mesh.position.y += d.vy * dt;
 				d.mesh.position.z += d.vz * dt;
-				d.mesh.scale.setScalar(d.size * Math.max(0.2, 1 - d.life * 0.5));
+				const speed = Math.hypot(d.vx, d.vy, d.vz);
+				const girth = d.size * Math.max(0.2, 1 - d.life * 0.5);
+				// Drawn out along its flight: a streak when fast, a bead as it slows at the top.
+				d.mesh.scale.set(girth, girth * (0.45 + Math.min(speed * 0.5, 1.6)), girth);
+				if (speed > 1e-3) d.mesh.quaternion.setFromUnitVectors(UP, flying.set(d.vx / speed, d.vy / speed, d.vz / speed));
 				if (d.mesh.position.y < -0.03) d.mesh.visible = false;
 			}
 		},
