@@ -385,6 +385,21 @@ const drift = (x: number, z: number, seed: number) => {
 export const fishAt = (x: number, z: number) => smoothstep(0.2, 0.8, drift(x / 34, z / 34, 11));
 export const oreAt = (x: number, z: number) => smoothstep(0.25, 0.85, drift(x / 26, z / 26, 47));
 
+/** What the water at a point of the world is good for: a town that drifts is re-rated as it goes. */
+export const siteAt = (x: number, z: number, blocked: (x: number, z: number) => boolean): Site => {
+	const near = (r: number) => [0, 1, 2, 3, 4, 5, 6, 7].some((k) => blocked(x + r * Math.cos(k * 0.785), z + r * Math.sin(k * 0.785)));
+	// Land close by breaks the swell, and washes soil and ore into the shallows.
+	const lee = near(38);
+	return {
+		x,
+		z,
+		fish: 0.5 + 1.3 * fishAt(x, z),
+		ore: 0.45 + 1.4 * oreAt(x, z) + (lee ? 0.25 : 0),
+		soil: 0.65 + 0.7 * drift(x / 40, z / 40, 83) + (lee ? 0.3 : 0),
+		calm: lee ? 0.6 : 0.9 + 0.4 * drift(x / 50, z / 50, 29),
+	};
+};
+
 /** Six candidate sites clear of any land, spread over the water. */
 export const surveySites = (blocked: (x: number, z: number) => boolean): Site[] => {
 	const sites: Site[] = [];
@@ -394,19 +409,34 @@ export const surveySites = (blocked: (x: number, z: number) => boolean): Site[] 
 		const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
 		const near = (r: number) => [0, 1, 2, 3, 4, 5, 6, 7].some((k) => blocked(x + r * Math.cos(k * 0.785), z + r * Math.sin(k * 0.785)));
 		if (blocked(x, z) || near(12) || sites.some((s) => Math.hypot(s.x - x, s.z - z) < 30)) continue;
-		// Land close by breaks the swell, and washes soil and ore into the shallows.
-		const lee = near(38);
-		sites.push({
-			x,
-			z,
-			fish: 0.5 + 1.3 * fishAt(x, z),
-			ore: 0.45 + 1.4 * oreAt(x, z) + (lee ? 0.25 : 0),
-			soil: 0.65 + 0.7 * drift(x / 40, z / 40, 83) + (lee ? 0.3 : 0),
-			calm: lee ? 0.6 : 0.9 + 0.4 * drift(x / 50, z / 50, 29),
-		});
+		sites.push(siteAt(x, z, blocked));
 	}
 	return sites;
 };
+
+/** Drift: metres a second the current runs in clear weather, what each weather makes of it, and how far from the middle of the map it turns back. */
+export const CURRENT = 0.12;
+export const CURRENT_IN: Record<Weather, number> = { Clear: 1, Windy: 1.6, Storm: 2.5 };
+export const CURRENT_EDGE = [70, 110] as const;
+/** Platforms an Anchor and a Foundation each hold against the current; a town short of hold drags at this share of the current for the share it is short. */
+export const ANCHOR_HOLDS = 4;
+export const FOUNDATION_HOLDS = 8;
+export const DRAG = 0.5;
+/** Metres from the town's edge within which a seabed build still serves it. */
+export const SEABED_REACH = 25;
+/** Metres a second a tug pushing on the town adds, with no anchor down. */
+export const TUG_PUSH = 0.35;
+/** An upper deck: what it costs, and how tall a build may stand under one. */
+export const UPPER_COST = 60;
+export const UPPER_CLEAR = 0.9;
+/** What can be built on an upper deck: nothing that needs the water, the ground or a hull of its own. */
+export const UPPER_BUILDS: readonly BuildId[] = ["house", "solar", "comms", "drones", "school", "clinic", "hall", "lighthouse", "station", "aquarium", "factory", "wind"];
+/** Founding another base: its price for the second (each one after costs as much again), and the rank it takes. */
+export const BASE_COST = 300;
+export const BASE_RANK = 2;
+/** A shipping lane: what it costs, and what one carries each way each shift of power, food, ore and goods. */
+export const LANE_COST = 120;
+export const LANE_CARRIES = { power: 20, food: 20, ore: 10, goods: 10 } as const;
 
 /** A rating out of five for a site's multiplier, between the worst and best there can be. */
 export const pips = (value: number, worst: number, best: number) => Math.max(1, Math.min(5, Math.round(1 + (4 * (value - worst)) / (best - worst))));

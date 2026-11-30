@@ -1924,6 +1924,52 @@ export const upperDeck = (level: number): Part[] => {
 	return parts;
 };
 
+/** Where a stair runs on a deck: a strip inside one edge, drawn here for edge 0 (facing +x). What stands lower than `over` in it is stepped over. */
+const STAIR = { x0: 0.58, x1: 0.8, z0: -0.4, z1: 0.36, over: 0.3 };
+const extents = new Map<string, { height: number; clear: boolean[] }>();
+/**
+ * How tall a build stands at a level, and for each of the deck's six edges whether the build leaves the strip a stair
+ * would take inside that edge clear (edge n faces n × 60° from +x toward +z, for a build that has not been turned).
+ */
+export const extentOf = (build: BuildId, level: number) => {
+	const key = `${build}${level}`;
+	let made = extents.get(key);
+	if (made) return made;
+	let height = 0;
+	const clear = [true, true, true, true, true, true];
+	const hit = (x: number, y: number, z: number) => {
+		if (y <= STAIR.over) return;
+		for (let n = 0; n < 6; n++) {
+			if (!clear[n]) continue;
+			// Turned back onto edge 0.
+			const [c, s] = [Math.cos((n * Math.PI) / 3), Math.sin((n * Math.PI) / 3)];
+			const [lx, lz] = [x * c + z * s, -x * s + z * c];
+			if (lx > STAIR.x0 && lx < STAIR.x1 && lz > STAIR.z0 && lz < STAIR.z1) clear[n] = false;
+		}
+	};
+	for (const part of MAKERS[build as BuildId | ClimateBuild](level)) {
+		const at = part.getAttribute("position");
+		for (let i = 0; i + 2 < at.count; i += 3) {
+			const [ax, ay, az, bx, by, bz, cx, cy, cz] = [at.getX(i), at.getY(i), at.getZ(i), at.getX(i + 1), at.getY(i + 1), at.getZ(i + 1), at.getX(i + 2), at.getY(i + 2), at.getZ(i + 2)];
+			height = Math.max(height, ay, by, cy);
+			// Points across the face, not only its corners: a wide wall can cross the strip with every corner outside it.
+			const steps = Math.min(12, 1 + Math.ceil(Math.max(Math.hypot(bx - ax, bz - az), Math.hypot(cx - ax, cz - az), Math.hypot(cx - bx, cz - bz)) / 0.08));
+			for (let u = 0; u <= steps; u++) {
+				for (let v = 0; v <= steps - u; v++) {
+					const [a, b] = [u / steps, v / steps];
+					hit(ax + (bx - ax) * a + (cx - ax) * b, ay + (by - ay) * a + (cy - ay) * b, az + (bz - az) * a + (cz - az) * b);
+				}
+			}
+		}
+		part.dispose();
+	}
+	made = { height, clear };
+	extents.set(key, made);
+	return made;
+};
+/** How many sixths of a turn deck `owner`'s build is given: houses face different ways, everything else none. */
+export const turnOf = (build: string, owner: number) => (build === "house" ? Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) % 6 : 0);
+
 export const createModels = (scene: TessellateScene) => {
 	const material = scene.shader(vertex(0, 0.15), FRAGMENT);
 	const shared = new Map<string, THREE.BufferGeometry>();
@@ -1935,7 +1981,9 @@ export const createModels = (scene: TessellateScene) => {
 		}
 		return made;
 	};
-	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number; build: string }>();
+	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number; build: string; lift: number }>();
+	/** Upper decks, by the deck each stands over. */
+	const raised = new Map<number, { mesh: THREE.Mesh; born: number }>();
 	/** Whether a street's hub stands at a place. */
 	const streetAt = (at: { x: number; z: number }) => {
 		for (const { mesh, build } of standing.values()) if (build === "street" && Math.abs(mesh.position.x - at.x) < 0.2 && Math.abs(mesh.position.z - at.z) < 0.2) return true;
@@ -2014,11 +2062,11 @@ export const createModels = (scene: TessellateScene) => {
 		},
 		drop: (mesh: THREE.Mesh) => scene.drop(mesh),
 		/** Stands a build of the given level on deck `owner`, centred at `at`; it rises unless `instant`. */
-		put(owner: number, at: { x: number; z: number }, build: BuildId, level: number, now: number, instant = false) {
+		put(owner: number, at: { x: number; z: number }, build: BuildId, level: number, now: number, instant = false, up = 0) {
 			lift(owner);
 			const kind = build as BuildId | ClimateBuild;
 			const mesh = scene.adopt(new THREE.Mesh(geometryFor(`${build}${level}`, () => MAKERS[kind](level)), material));
-			mesh.position.set(at.x, FREEBOARD, at.z);
+			mesh.position.set(at.x, FREEBOARD + up, at.z);
 			// Houses face different ways; everything else lines up with its deck.
 			if (build === "house") mesh.rotation.y = (Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) * Math.PI) / 3;
 			if (!instant) mesh.scale.y = 0.01;
@@ -2026,7 +2074,7 @@ export const createModels = (scene: TessellateScene) => {
 				build === "drones"
 					? Array.from({ length: level + 1 }, () => {
 							const drone = scene.adopt(new THREE.Mesh(geometryFor("drone", droneParts), material));
-							drone.position.set(at.x, FREEBOARD + 1, at.z);
+							drone.position.set(at.x, FREEBOARD + up + 1, at.z);
 							return drone;
 						})
 					: [];
@@ -2035,12 +2083,42 @@ export const createModels = (scene: TessellateScene) => {
 				kind === "wind"
 					? (TURBINES[level] ?? []).map(([x, z, h, r]) => {
 							const rotor = scene.adopt(new THREE.Mesh(geometryFor("rotor", rotorParts), material));
-							rotor.position.set(at.x + x, FREEBOARD + h, at.z + z + NOSE);
+							rotor.position.set(at.x + x, FREEBOARD + up + h, at.z + z + NOSE);
 							rotor.scale.setScalar(instant ? r : 0.01);
 							return { mesh: rotor, h, r };
 						})
 					: [];
-			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build });
+			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build, lift: up });
+		},
+		/** Stands an upper deck over deck `owner`, its stair on edge `edge`; null takes it down. */
+		upper(owner: number, at: { x: number; z: number } | null, edge = 0, now = 0, instant = false) {
+			const old = raised.get(owner);
+			if (old) scene.drop(old.mesh);
+			raised.delete(owner);
+			if (!at) return;
+			const mesh = scene.adopt(new THREE.Mesh(geometryFor("upper1", () => upperDeck(1)), material));
+			mesh.position.set(at.x, FREEBOARD, at.z);
+			mesh.rotation.y = (-edge * Math.PI) / 3;
+			if (!instant) mesh.scale.y = 0.01;
+			raised.set(owner, { mesh, born: instant ? -10 : now });
+		},
+		/** Takes everything these models have put in the scene out of it: the view is going to another town. */
+		dispose() {
+			for (const owner of [...standing.keys()]) lift(owner);
+			for (const there of raised.values()) scene.drop(there.mesh);
+			raised.clear();
+			for (const mesh of joined.values()) scene.drop(mesh);
+			joined.clear();
+			for (const pool of pools.values()) {
+				scene.drop(pool.mesh);
+				pool.mesh.dispose();
+			}
+			pools.clear();
+			dressed.clear();
+			for (const made of shared.values()) made.dispose();
+			shared.clear();
+			material.dispose();
+			many.dispose();
 		},
 		/**
 		 * Lays a link of a kind between two deck centres, replacing whatever was filed under `key`; null lifts it. A path
@@ -2083,19 +2161,24 @@ export const createModels = (scene: TessellateScene) => {
 		},
 		tick(now: number) {
 			if (stale) lay();
-			for (const { mesh, born, drones: fleet, rotors, seed } of standing.values()) {
+			for (const there of raised.values()) {
+				if (there.mesh.scale.y === 1) continue;
+				const e = Math.min((now - there.born) / RISE, 1);
+				there.mesh.scale.y = e >= 1 ? 1 : Math.max(0.01, e * e * (3 - 2 * e));
+			}
+			for (const { mesh, born, drones: fleet, rotors, seed, lift: up } of standing.values()) {
 				const e = Math.min((now - born) / RISE, 1);
 				if (mesh.scale.y !== 1) mesh.scale.y = e >= 1 ? 1 : Math.max(0.01, e * e * (3 - 2 * e));
 				fleet.forEach((drone, n) => {
 					// Each drone flies its own loop over the pad.
 					const a = now * (0.7 + 0.13 * n) + seed + n * 2.2;
 					const r = 0.55 + 0.35 * Math.sin(now * 0.31 + n * 1.7 + seed);
-					drone.position.set(mesh.position.x + r * Math.cos(a), FREEBOARD + 0.9 + 0.28 * n + 0.08 * Math.sin(now * 2.1 + n), mesh.position.z + r * Math.sin(a));
+					drone.position.set(mesh.position.x + r * Math.cos(a), FREEBOARD + up + 0.9 + 0.28 * n + 0.08 * Math.sin(now * 2.1 + n), mesh.position.z + r * Math.sin(a));
 					drone.rotation.y = -a;
 				});
 				rotors.forEach((rotor, n) => {
 					// Rotors go up with their towers, then turn, the bigger ones more slowly.
-					rotor.mesh.position.y = FREEBOARD + rotor.h * mesh.scale.y;
+					rotor.mesh.position.y = FREEBOARD + up + rotor.h * mesh.scale.y;
 					rotor.mesh.scale.setScalar(rotor.r * mesh.scale.y);
 					rotor.mesh.rotation.z = now * (0.9 / rotor.r) + seed + n * 1.9;
 				});

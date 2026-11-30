@@ -37,6 +37,14 @@ export const createSurvey = (scene: TessellateScene, sites: readonly Site[]) => 
 		return mesh;
 	});
 	return {
+		/** Slides the buoys with the world under a town that has drifted `dx`, `dz`; `shown` says which still stand. */
+		shift(dx: number, dz: number, shown?: (n: number) => boolean) {
+			buoys.forEach((mesh, k) => {
+				const site = sites[k];
+				if (site) mesh.position.set(site.x - dx, 0, site.z - dz);
+				if (shown) mesh.visible = shown(k);
+			});
+		},
 		/** Flies the chosen site's flag in yellow. */
 		select(n: number) {
 			buoys.forEach((mesh, k) => {

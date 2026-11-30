@@ -30,10 +30,13 @@ const hashed = (n: number) => {
 	const v = Math.sin(n * 91.7 + 13.1) * 43758.5453;
 	return v - Math.floor(v);
 };
-const floor = (x: number, z: number) => DEPTH + 2.2 * Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05) + 1.2 * Math.sin((x + z) * 0.11) + 2.4 * oreAt(x, z);
+const floor = (x: number, z: number): number => DEPTH + 2.2 * Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05) + 1.2 * Math.sin((x + z) * 0.11) + 2.4 * oreAt(x, z);
+
+/** How deep the seabed lies under a point of the world: its height, below 0. */
+export const floorAt = (x: number, z: number) => floor(x, z);
 
 /** What can be built under the water. `only` names the one climate a build is sold in; without it, it is sold everywhere. */
-export type SeabedId = "kelp" | "habitat" | "rig" | "foundation" | "coral";
+export type SeabedId = "kelp" | "habitat" | "rig" | "foundation" | "coral" | "anchor";
 export interface SeabedSpec {
 	id: SeabedId;
 	label: string;
@@ -46,6 +49,7 @@ export const SEABED: readonly SeabedSpec[] = [
 	{ id: "rig", label: "Oil Rig", cost: 260, only: "north-swell" },
 	{ id: "foundation", label: "Foundation", cost: 70 },
 	{ id: "coral", label: "Coral Nursery", cost: 60, only: "lagoon" },
+	{ id: "anchor", label: "Anchor", cost: 20 },
 ];
 
 const STEEL: Rgb = [0.4, 0.44, 0.48];
@@ -188,6 +192,21 @@ const MAKERS: Record<SeabedId, (y: number) => THREE.BufferGeometry[]> = {
 		p(blob(0.2, 0.2, -0.12, 0.3, [1, 1.2, 1]), [0.95, 0.42, 0.5]),
 		...[0, 1, 2, 3].flatMap((n) => swimmer(1.6 * Math.cos(n * 1.1 + 0.4), y + 1.1 + 0.35 * n, 1.6 * Math.sin(n * 1.1 + 0.4), FISHES[n % FISHES.length] as Rgb, -n * 1.1 - 2, 0.5)),
 	],
+	// A mooring: a concrete sinker with a ring, a length of chain up to a pickup buoy just under the deck it holds.
+	anchor: (y) => [
+		p(box(0.9, 0.5, 0.9, 0.5, y + 0.25, 0.4), CONCRETE),
+		p(box(1.0, 0.1, 1.0, 0.5, y + 0.05, 0.4), [0.48, 0.5, 0.5]),
+		p(box(0.16, 0.2, 0.16, 0.5, y + 0.6, 0.4), STEEL),
+		// The chain lies along the bottom a little way, then rises: drawn as short dark links.
+		...Array.from({ length: 5 }, (_, n) => p(box(0.16, 0.07, 0.1, 0.5 - 0.1 * n, y + 0.1 + 0.05 * (n % 2), 0.9 + 0.22 * n), DARK)),
+		...Array.from({ length: 14 }, (_, n) => {
+			const [u, v] = [n / 14, (n + 1) / 14];
+			const at = (t: number): [number, number, number] => [0.1 * (1 - t) ** 2, y + 0.2 + (-0.75 - y - 0.2) * t ** 1.5, 1.8 * (1 - t) ** 2];
+			return p(beam(at(u), at(v), n % 2 ? 0.06 : 0.09, n % 2 ? 0.09 : 0.06), n % 2 ? DARK : STEEL);
+		}),
+		p(blob(0.2, 0, -0.72, 0, [1, 1.1, 1]), BUOY),
+		p(post(0.24, 0.05, 0, -0.72, 0, 8), DARK),
+	],
 };
 /** What a nursery grows: brighter than the wild reef. */
 const NURSERY: Rgb[] = [
@@ -256,43 +275,77 @@ export const createSeabed = (scene: TessellateScene) => {
 			}).flat(),
 		);
 	const kinds = FISHES.map(fish);
-	const shoals: { mesh: THREE.Mesh; spin: number }[] = [];
+	const shoals: { mesh: THREE.Mesh; spin: number; x: number; z: number }[] = [];
 	for (let n = 0; n < 260 && shoals.length < 34; n++) {
 		const [x, z] = [(hashed(n + 3.3) - 0.5) * 2 * (REACH - 20), (hashed(n + 5.9) - 0.5) * 2 * (REACH - 20)];
 		if (fishAt(x, z) < 0.55) continue;
 		const mesh = scene.adopt(new THREE.Mesh(kinds[n % kinds.length], material));
 		mesh.position.set(x, -2.2 - hashed(n + 1.1) * 3.5, z);
-		shoals.push({ mesh, spin: 0.25 + hashed(n + 2.2) * 0.4 });
+		shoals.push({ mesh, spin: 0.25 + hashed(n + 2.2) * 0.4, x, z });
 	}
 
-	const built = new Map<string, THREE.Mesh>();
+	const built = new Map<string, { mesh: THREE.Mesh; x: number; z: number }>();
+	/** How far the world has slid under the view: everything here is drawn that much back. */
+	const slid = { x: 0, z: 0 };
 	const key = (x: number, z: number) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
 	const ray = new THREE.Raycaster();
 
 	return {
-		/** Stands a seabed build at a point. */
+		/** Stands a seabed build at a point of the world. */
 		place(kind: SeabedId, x: number, z: number) {
 			const y = floor(x, z);
 			const mesh = scene.adopt(new THREE.Mesh(mergeGeometries(MAKERS[kind](y)), material));
-			mesh.position.set(x, 0, z);
-			built.set(key(x, z), mesh);
+			mesh.position.set(x - slid.x, 0, z - slid.z);
+			const old = built.get(key(x, z));
+			if (old) {
+				scene.drop(old.mesh);
+				old.mesh.geometry.dispose();
+			}
+			built.set(key(x, z), { mesh, x, z });
 		},
 		remove(x: number, z: number) {
-			const mesh = built.get(key(x, z));
-			if (!mesh) return;
-			scene.drop(mesh);
-			mesh.geometry.dispose();
+			const there = built.get(key(x, z));
+			if (!there) return;
+			scene.drop(there.mesh);
+			there.mesh.geometry.dispose();
 			built.delete(key(x, z));
 		},
-		/** The point on the seabed under a place on screen (-1 to 1 each way), snapped to a coarse grid. */
+		/** Takes everything built off the seabed: the view is going to another town. */
+		clear() {
+			for (const there of built.values()) {
+				scene.drop(there.mesh);
+				there.mesh.geometry.dispose();
+			}
+			built.clear();
+		},
+		/** Slides the whole seabed under the view: the town above has drifted `dx`, `dz` from where the world's middle was drawn. */
+		shift(dx: number, dz: number) {
+			slid.x = dx;
+			slid.z = dz;
+			bed.position.set(-dx, 0, -dz);
+			for (const shoal of shoals) shoal.mesh.position.set(shoal.x - dx, shoal.mesh.position.y, shoal.z - dz);
+			for (const there of built.values()) there.mesh.position.set(there.x - dx, 0, there.z - dz);
+		},
+		/**
+		 * The point on the seabed under a place on screen (-1 to 1 each way), in the world's own metres, snapped to a
+		 * coarse grid. The ray is followed down to the ground itself, so it works from above the water and from under it.
+		 */
 		pick(camera: THREE.Camera, nx: number, ny: number) {
 			ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
 			const { origin, direction } = ray.ray;
 			if (direction.y >= -0.02) return null;
-			const t = (DEPTH - origin.y) / direction.y;
-			const [x, z] = [origin.x + direction.x * t, origin.z + direction.z * t];
-			if (Math.hypot(x, z) > REACH - 6) return null;
-			return { x: Math.round(x / 2) * 2, z: Math.round(z / 2) * 2 };
+			let t = Math.max(0, (-2.5 - origin.y) / direction.y);
+			for (let n = 0; n < 400; n++) {
+				const [x, y, z] = [origin.x + direction.x * t + slid.x, origin.y + direction.y * t, origin.z + direction.z * t + slid.z];
+				const gap = y - floor(x, z);
+				if (gap <= 0.02) {
+					if (Math.hypot(x, z) > REACH - 6) return null;
+					return { x: Math.round(x / 2) * 2, z: Math.round(z / 2) * 2 };
+				}
+				t += Math.max(0.05, gap * 0.6);
+				if (t > 900) return null;
+			}
+			return null;
 		},
 		tick(dt: number) {
 			for (const { mesh, spin } of shoals) mesh.rotation.y += spin * dt;

@@ -72,6 +72,10 @@ export const createStructures = (scene: TessellateScene) => {
 			owned.delete(owner);
 			shape.needsUpdate = timing.needsUpdate = true;
 		},
+		/** Takes everything down: the scene is going to another town. */
+		reset() {
+			for (const owner of [...owned.keys()]) this.clear(owner);
+		},
 		/** The pattern on pontoon `i`'s own deck. */
 		deck(i: number, pattern: number) {
 			style.setX(i, pattern);

@@ -12,7 +12,8 @@ import { createSeabed, SEABED, type SeabedId } from "./game/seabed";
 import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
 import { CRUISE } from "./game/helm";
-import { clearSave, createGame, type Game, loadSave, SUPPLIER, type Ui } from "./game/game";
+import { createGame, type Game, SUPPLIER, type Ui } from "./game/game";
+import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
 import { climateLines, fmt, modeLines, placeLines, playLines, policyLines, siteLines, taxLines } from "./game/economy";
 import {
@@ -28,7 +29,6 @@ import {
 	pips,
 	type PlatformId,
 	PLATFORMS,
-	type Site,
 	surveySites,
 	TAX_STEP,
 } from "./game/world";
@@ -38,6 +38,14 @@ const SLOW_FRAME = 1 / 38;
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector) as T;
 const canvas = $<HTMLCanvasElement>("canvas[data-tessellate]");
+
+// Where the HUD ends, so news and cards sit under it however many rows it wraps to.
+{
+	const hud = $("[data-hud]");
+	const measure = () => document.documentElement.style.setProperty("--hud-end", `${Math.round(hud.getBoundingClientRect().bottom)}px`);
+	new ResizeObserver(measure).observe(hud);
+	addEventListener("resize", measure);
+}
 const body = document.body;
 
 const prefs = (() => {
@@ -57,6 +65,8 @@ const audio = createAudio();
 audio.setMuted(prefs.muted ?? false);
 
 let game: Game | null = null;
+/** Goes to another base: set once the scene is up. */
+let goTo: ((n: number) => void) | null = null;
 
 /** A row of words, one chosen. */
 const chooser = <T extends { id: string; label: string }>(row: HTMLElement, items: readonly T[], initial: string | undefined, onPick: (item: T) => void, about?: (item: T) => string[]) => {
@@ -104,7 +114,7 @@ const tour = (() => {
 		{ wait: "collect", text: "Order another deck and build Fish. Its catch piles up at the pen and a flag goes up: tap the pen to collect. Mines and rigs work the same; a Drone pad collects for you." },
 		{ wait: "hall", text: "Open Town Hall. Tax is your income: a higher rate pays more and costs mood." },
 		{ wait: "place", text: "Pick any build and point at a bare deck: green marks a good spot, red a bad one, and the lines say why. Mining beside Fish or a House is bad. Press Escape to put it away." },
-		{ wait: "end", text: "Power reaches 3 decks from Solar or a Port; Streets carry it further. Docks on the town's edge keep the Harbour clear. The line under the readouts is this chapter's goal. Reach Country to win." },
+		{ wait: "end", text: "Power reaches 3 decks from Solar or a Port; Streets carry it further. Docks on the town's edge keep the Harbour clear. Each anchor holds 4 platforms: a town with too few drifts, and Sea drops more. The line under the readouts is this chapter's goal. Reach Country to win." },
 	] as const;
 	const el = $("[data-tour]");
 	const text = $("[data-tour-text]");
@@ -191,9 +201,9 @@ const ui: Ui = (() => {
 		el.floats.append(node);
 	};
 	return {
-		hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, orders, effects: hanging, power, food, stock, harbour, collect, larder }) {
+		hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, orders, effects: hanging, power, food, stock, harbour, collect, larder, drift, bases }) {
 			const pair = (of: { made: number; needed: number }) => `${fmt(of.made)} / ${fmt(of.needed)}`;
-			const key = `${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}|${hanging.join()}|${pair(power)}|${pair(food)}|${stock ? `${fmt(stock.ore)}/${fmt(stock.goods)}/${stock.store}` : ""}|${fmt(harbour.traffic)}/${fmt(harbour.capacity)}|${collect}|${Math.round(larder)}`;
+			const key = `${drift.state}${Math.round(drift.knots * 100)}${drift.point}${drift.hold}/${drift.need}|${bases.count}/${bases.lanes}/${bases.name}|${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}|${hanging.join()}|${pair(power)}|${pair(food)}|${stock ? `${fmt(stock.ore)}/${fmt(stock.goods)}/${stock.store}` : ""}|${fmt(harbour.traffic)}/${fmt(harbour.capacity)}|${collect}|${Math.round(larder)}`;
 			if (mood !== mooded) {
 				mooded = mood;
 				el.mood.innerHTML = face(7, mood);
@@ -230,6 +240,14 @@ const ui: Ui = (() => {
 			el.day.textContent = String(day);
 			el.phase.textContent = weather === "Clear" ? phase : `${phase} · ${weather}`;
 			el.sad.textContent = sad ? `${sad} sad` : "";
+			// Drift: how fast and which way the town is going, and what holds it.
+			const moving = drift.state !== "Anchored" && drift.state !== "Aground";
+			const going = $("[data-drift]");
+			// Held, it is one word; moving, its speed and heading and the hold it is short of. Pointing at it says the rest.
+			going.textContent = moving ? `${(Math.round(drift.knots * 100) / 100).toFixed(2)} kn ${drift.point} · Hold ${drift.hold} / ${drift.need}` : drift.state;
+			going.toggleAttribute("data-warn", drift.state !== "Anchored");
+			$("[data-hud-bases]").hidden = bases.count < 2;
+			$("[data-base]").textContent = `${bases.name} · 1 of ${bases.count}${bases.lanes ? ` · ${bases.lanes} lane${bases.lanes === 1 ? "" : "s"}` : ""}`;
 		},
 		prices(costs, credits) {
 			const key = `${credits}|${Object.values(costs).join()}`;
@@ -400,7 +418,7 @@ const ui: Ui = (() => {
 })();
 
 /** One of the corner's lists is open at a time. */
-const PANELS = ["hall", "sea", "fleet"] as const;
+const PANELS = ["hall", "sea", "fleet", "bases"] as const;
 const panel = (name: (typeof PANELS)[number] | null, toggle = true) => {
 	let shown = false;
 	for (const other of PANELS) {
@@ -555,14 +573,25 @@ void hall;
 	const paint = () => {
 		if (!game) return;
 		const sea = game.sea();
+		const hold = game.anchors();
+		const state = hold.state === "Anchored" || hold.state === "Aground" ? hold.state : `${hold.state} · ${(Math.round(hold.knots * 100) / 100).toFixed(2)} kn ${hold.point}`;
 		el.innerHTML = `
+			<div class="rows">
+				<p data-about-title="Drift" data-about="An unanchored town goes with the current|Each anchor down holds 4 platforms, each Foundation 8|Short of hold, it drags at half the current for the share it is short|The water under the town sets its fish, ore, soil and shelter"><span>${state}</span><b>Hold ${hold.hold} / ${hold.need}</b><span class="acts">
+					${hold.anchors ? `<button type="button" data-anchors="${hold.up ? "down" : "up"}" data-about-title="${hold.up ? "Drop anchors" : "Haul up anchors"}" data-about="${hold.up ? "Lets every anchor go where the town lies now" : "Hauls every anchor up: the town goes with the current|Foundations stay where they are"}">${hold.up ? "Drop anchors" : "Haul up"}</button>` : ""}
+					${hold.room ? `<button type="button" data-anchor-add data-about-title="Anchor" data-about="One more anchor, under the first deck nothing holds|Holds 4 platforms">Anchor${hold.cost ? ` · ${hold.cost}` : ""}</button>` : ""}
+				</span></p>
+			</div>
 			<div class="tax" data-about-title="Waves" data-about="Wave height against the climate's own|Changes how the sea looks and sounds, nothing else"><span>Waves</span><button type="button" data-waves="-1" aria-label="Lower waves">−</button><b>${Math.round(sea.waves * 100)}%</b><button type="button" data-waves="1" aria-label="Raise waves">+</button></div>
 			<div class="set">${KINDS.map((kind) => `<button type="button" data-weather="${kind ?? "auto"}" data-about-title="${kind ?? "As it comes"}" data-about="${WEATHERS[kind ?? "auto"]}" aria-pressed="${sea.weather === kind}">${kind ?? "As it comes"}</button>`).join("")}</div>`;
 	};
 	el.addEventListener("click", (event) => {
 		const button = (event.target as Element).closest<HTMLButtonElement>("button");
 		if (!button || !game) return;
-		const { waves, weather } = button.dataset;
+		const { waves, weather, anchors } = button.dataset;
+		if (anchors) game.setAnchors(anchors === "down");
+		if ("anchorAdd" in button.dataset && !game.addAnchor()) audio.deny();
+		ui.tip(null);
 		if (waves) game.setWaves(game.sea().waves + Number(waves) * 0.25);
 		if (weather) game.setWeather(weather === "auto" ? null : (weather as "Clear" | "Windy" | "Storm"));
 		audio.ui();
@@ -573,7 +602,72 @@ void hall;
 		audio.ui();
 		paint();
 	});
+	// The drift changes as the town moves: the line is kept up to date while the list is open.
+	let shown = "";
+	setInterval(() => {
+		if (!game || el.hidden) return;
+		const hold = game.anchors();
+		const key = `${hold.state}${Math.round(hold.knots * 100)}${hold.point}${hold.hold}${hold.need}${hold.up}${hold.room}${hold.cost}`;
+		if (key !== shown && !el.querySelector(":hover")) {
+			shown = key;
+			paint();
+		}
+	}, 500);
 })();
+
+/** Bases: every base with what it makes and needs, the lanes between them, and the sites still open. */
+(() => {
+	const el = $("[data-bases]");
+	const open = $<HTMLButtonElement>("[data-bases-open]");
+	let built = "";
+	const paint = () => {
+		if (!game || el.hidden) return;
+		const view = game.bases();
+		const html = `
+			<div class="rows">${view.bases
+				.map(
+					(base) => `<p data-about-title="${base.name}" data-about="${[`Good for: ${base.good}`, base.active ? "You are here" : `${Math.round(base.far)} m away`, base.anchored ? "Anchored" : "Not held: it drifts while you are there", base.lanes.length ? `Lanes to: ${base.lanes.map((k) => view.bases[k]?.name).join(", ")}` : "No lanes"].join("|")}"><span>${base.name} · ${base.good}</span><b>${base.residents} residents · ${base.platforms} platforms</b><span class="acts">${[
+						base.active ? "" : `<button type="button" data-go="${base.n}" data-about-title="Go to ${base.name}" data-about="Saves this base and takes the view to that one|This one carries on from what it last made">Go to</button>`,
+						...base.connect.map((lane) => `<button type="button" data-lane="${base.n}" data-to="${lane.to}" ${lane.why ? "data-dear" : ""} data-about-title="Lane to ${lane.name}" data-about="${[lane.why, "A shipping lane between the two", "Each shift it carries spare power and food to the end that is short", "Ore goes to the end with a Factory; goods to the end whose ports have room"].filter(Boolean).join("|")}">Lane to ${lane.name}${lane.cost ? ` · ${lane.cost}` : ""}</button>`),
+					].join("")}</span></p>
+					<p class="yield"><span>${base.makes.length ? `Makes ${base.makes.join(" · ")}` : "Makes nothing yet"}</span><span class="${base.needs.length ? "warn" : ""}">${base.needs.length ? `Needs ${base.needs.join(" · ")}` : ""}</span><span>${base.brought.length ? `Lanes bring ${base.brought.join(" · ")}` : ""}</span></p>`,
+				)
+				.join("")}</div>
+			<div class="rows">${view.sites
+				.filter((site) => !site.taken)
+				.map(
+					(site) =>
+						`<p data-about-title="Site ${site.n + 1}" data-about="${[site.why, ...site.lines, "A new base is a quay, one deck and one anchor"].filter(Boolean).join("|")}"><span>Site ${site.n + 1} · ${site.good}</span><b>${Math.round(site.far)} m</b><span class="acts"><button type="button" data-found="${site.n}" ${site.why ? "data-dear" : ""}>Found${site.cost ? ` · ${site.cost}` : ""}</button></span></p>`,
+				)
+				.join("")}</div>`;
+		if (html === built || el.querySelector(":hover")) return;
+		built = html;
+		el.innerHTML = html;
+	};
+	el.addEventListener("click", (event) => {
+		const button = (event.target as Element).closest<HTMLButtonElement>("button");
+		if (!button || !game) return;
+		const { go, lane, to, found } = button.dataset;
+		ui.tip(null);
+		if (go) goTo?.(Number(go));
+		if (lane && to) game.connect(Number(lane), Number(to));
+		if (found) {
+			const made = game.found(Number(found));
+			if (made >= 0) goTo?.(made);
+		}
+		built = "";
+		el.innerHTML = "";
+		paint();
+	});
+	open.addEventListener("click", () => {
+		panel("bases");
+		audio.ui();
+		built = "";
+		paint();
+	});
+	setInterval(paint, 600);
+})();
+
 
 const start = async () => {
 	const { createScene } = await import("@/lab/tessellate/scene");
@@ -581,8 +675,9 @@ const start = async () => {
 	const scene = createScene(canvas, { compact });
 	thinOut(scene);
 	const still = reducedMotion();
-	const save = loadSave();
-	const usable = save;
+	const saved = loadWorld();
+	/** The world in play: its bases, and the survey they were founded from. */
+	let host: WorldHost | null = null;
 
 	const maps = chooser(
 		$("[data-maps]"),
@@ -604,12 +699,13 @@ const start = async () => {
 		dolphin: () => audio.dolphin(),
 		splash: (size) => audio.splash(size),
 	});
-	// Looking below: the surface thins to glass so the seabed, the ore in it and the fish show.
+	// Looking below. On the survey the surface thins to glass so the seabed, the ore in it and the fish show; in a game
+	// the view itself goes under, mirrored in the surface.
 	let below = false;
 	let putAway: (() => void) | null = null;
 	const lookBelow = (on: boolean) => {
 		below = on;
-		scene.seeBelow(on ? 0.22 : 1);
+		scene.seeBelow(on && !game ? 0.22 : 1);
 		body.toggleAttribute("data-below", on);
 		game?.setBelow(on);
 		putAway?.();
@@ -791,37 +887,59 @@ const start = async () => {
 		audio.choose();
 		loop.redraw();
 	});
-	const found = (site: Site, government: string, place: string, from: ReturnType<typeof loadSave>) => {
-		const play = from?.play ?? plays.get().id;
+	/** Opens the base the world says is the one in play. `fresh` is a world just founded. */
+	const enter = (fresh: boolean) => {
+		if (!host) return;
+		const world = host.world;
+		const base = world.bases[world.active];
+		if (!base) return;
+		const play = world.shared?.play ?? plays.get().id;
 		style(play === "colonist");
-		const map = MAPS.find((m) => m.id === from?.map) ?? maps.get();
-		const mode = MODES.find((m) => m.id === from?.mode) ?? modes.get();
+		const map = MAPS.find((m) => m.id === world.map) ?? maps.get();
+		const mode = MODES.find((m) => m.id === world.mode) ?? modes.get();
 		audio.setSea(map.calm);
 		audio.rise();
 		// The lab's opening shot gives the camera its heading: draw it once more in case no frame has run yet.
 		scene.resize();
 		scene.frame(clock, 0, undefined, look);
-		game = createGame({ scene, seabed, place, site, government, play, compact, map, mode, audio, ui, save: from });
+		game = createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? rules.get().id, play, compact, map, mode, audio, ui, save: base.save });
 		// The Supplier lists only what this climate allows.
 		for (const button of document.querySelectorAll<HTMLButtonElement>("[data-build] button[data-only]")) button.hidden = button.dataset.only !== map.id;
 		scouting = null;
 		body.dataset.screen = "play";
+		if (below) game.setBelow(true);
 		loop.redraw();
-		if (!prefs.toured && !from) tour.start();
+		if (!prefs.toured && fresh) tour.start();
+	};
+	/** Saves the base in play, takes it out of the scene and opens another in its place. */
+	goTo = (n: number) => {
+		if (!game || !host || !host.world.bases[n] || n === host.world.active) return;
+		game.dispose();
+		game = null;
+		host.world.active = n;
+		storeWorld(host.world);
+		putAway?.();
+		held.clear();
+		panel(null);
+		enter(false);
+		ui.banner(host.world.bases[n]?.name ?? "");
 	};
 
 	const play = async (resume: boolean) => {
 		if (game || scouting) return;
 		await audio.start();
-		const from = resume ? usable : null;
+		const from = resume ? saved : null;
 		const place = from?.place ?? places.get().id;
 		const blocked = scenery.show(place);
 		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
 		clearWater(scene, blocked, true);
-		if (from) return found(from.site, from.government, place, from);
-		clearSave();
-
 		const sites = surveySites(blocked);
+		if (from) {
+			host = { world: from, sites, blocked };
+			return enter(false);
+		}
+		clearWorld();
+
 		const survey = createSurvey(scene, sites);
 		scene.resize();
 		scene.frame(clock, 0, undefined, look);
@@ -859,7 +977,10 @@ const start = async () => {
 			const site = sites[chosen];
 			if (!site) return;
 			survey.remove();
-			found(site, rules.get().id, place, null);
+			if (below) lookBelow(false);
+			// The first base, on the chosen site: the other five stay surveyed, to found later.
+			host = { world: newWorld(map.id, place, modes.get().id, compact, site, chosen), sites, blocked };
+			enter(true);
 		};
 		body.dataset.screen = "survey";
 		loop.redraw();
@@ -867,7 +988,7 @@ const start = async () => {
 
 	$("[data-start]").addEventListener("click", () => play(false));
 	const resume = $<HTMLButtonElement>("[data-continue]");
-	resume.hidden = !usable;
+	resume.hidden = !saved;
 	resume.addEventListener("click", () => play(true));
 	$("[data-tour-open]").addEventListener("click", () => tour.start());
 	$("[data-over-again]").addEventListener("click", () => location.reload());
@@ -927,7 +1048,7 @@ const start = async () => {
 	canvas.addEventListener("pointermove", (event) => {
 		const last = pointers.get(event.pointerId);
 		if (!last) {
-			if (event.pointerType === "mouse" && game) canvas.style.cursor = game.hover(...local(event)) ? "pointer" : "";
+			if (event.pointerType === "mouse" && game) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
 			return;
 		}
 		const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
@@ -958,7 +1079,8 @@ const start = async () => {
 	}
 	canvas.addEventListener("click", (event) => {
 		if (travelled >= 6) return;
-		game?.tap(...local(event));
+		// Alt reaches the deck under an upper deck.
+		game?.tap(...local(event), event.altKey);
 		loop.redraw();
 	});
 	canvas.addEventListener("pointerleave", () => ui.tip(null));
@@ -997,7 +1119,7 @@ const start = async () => {
 		}
 	};
 	supplier.addEventListener("click", () => shop(!body.hasAttribute("data-shop")));
-	const tools: { id: BuildId | PlatformId | SeabedId | "clear" | "upgrade"; label: string; deep?: boolean; only?: string }[] = [...PLATFORMS, ...BUILDS, { id: "upgrade", label: "Upgrade" }, ...SEABED.map((kind) => ({ ...kind, deep: true })), { id: "clear", label: "Clear" }];
+	const tools: { id: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper"; label: string; deep?: boolean; only?: string }[] = [...PLATFORMS, { id: "upper", label: "Upper Deck" }, ...BUILDS, { id: "upgrade", label: "Upgrade" }, ...SEABED.map((kind) => ({ ...kind, deep: true })), { id: "clear", label: "Clear" }];
 	for (const { id, label, deep, only } of tools) {
 		const button = document.createElement("button");
 		button.type = "button";

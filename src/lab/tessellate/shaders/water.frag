@@ -108,6 +108,24 @@ void main() {
 	float foam = max(smoothstep(1.05 - cover * .75, 1.23 - cover * .75, lace) * smoothstep(0., .12, cover), caps) * (.8 + .2 * lace);
 
 	vec3 N = normalize(vec3(-w.y - rip.x - push.x, 1., -w.z - rip.y - push.y));
+	// Game: from underneath. Straight up, and for about 48 degrees round it, the sky shows through the surface, broken by
+	// the ripples; outside that window the surface is a mirror of the deep. Foam and wakes are pale overhead.
+	if (uUnder > .5) {
+		vec3 up = -V;
+		vec3 Nu = normalize(vec3(-w.y - 2.5 * rip.x - push.x, 1., -w.z - 2.5 * rip.y - push.y));
+		float c = clamp(dot(up, Nu), 0., 1.);
+		float window = smoothstep(.6, .76, c);
+		// The ray bent on its way out into the air, to find the sun by.
+		vec2 bent = up.xz * 1.33;
+		vec3 out_ = vec3(bent.x, sqrt(max(1. - dot(bent, bent), 0.)), bent.y);
+		float sun = max(dot(normalize(out_ + vec3(Nu.x, 0., Nu.z) * .35), uSunDir), 0.);
+		vec3 above = mix(uHorizon, uZenith, .35 + .4 * c) * 1.25 + uSunCol * (pow(sun, 60.) * .5 + pow(sun, 8.) * .08);
+		vec3 mirror = murk() * (.75 + .9 * (1. - c));
+		vec3 under = mix(mirror, above, window);
+		under = mix(under, uHorizon * .9 + uSunCol * .1, min(foam * .5 + churn * .25, .7));
+		gl_FragColor = vec4(grade(haze(under, cameraPosition, vWorld)), 1.);
+		return;
+	}
 	float fres = .02 + .98 * pow(1. - max(dot(N, V), 0.), 5.);
 	vec3 R = reflect(-V, N);
 	R.y = abs(R.y);

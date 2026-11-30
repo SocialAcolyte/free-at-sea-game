@@ -263,7 +263,12 @@ export const createScenery = (scene: TessellateScene) => {
 	let standing: THREE.Mesh | null = null;
 	let blocked: (x: number, z: number) => boolean = () => false;
 	let shown = "";
+	let home: readonly [number, number] = [0, 0];
 	return {
+		/** Slides the land with the world under a town that has drifted `dx`, `dz`. */
+		shift(dx: number, dz: number) {
+			standing?.position.set(home[0] - dx, 0, home[1] - dz);
+		},
 		/** Puts a place's land in view; returns what keeps pontoons off it. */
 		show(id: string) {
 			if (id === shown) return blocked;
@@ -278,6 +283,7 @@ export const createScenery = (scene: TessellateScene) => {
 			if (built) {
 				standing = scene.adopt(new THREE.Mesh(mergeGeometries(built.parts), material));
 				standing.rotation.y = built.turn;
+				home = built.at;
 				standing.position.set(built.at[0], 0, built.at[1]);
 			}
 			return blocked;

@@ -1050,11 +1050,11 @@ canvas[data-live] {
 }
 
 .news {
-	top: 6.2rem;
+	top: calc(var(--hud-end, 6.2rem) + 0.4rem);
 }
 
 .incident {
-	top: 8.6rem;
+	top: calc(var(--hud-end, 6.2rem) + 2.8rem);
 }
 
 /* The start screen as steps: one question at a time. */
@@ -1417,4 +1417,51 @@ body[data-below] .build [data-layer="top"] {
 
 .over .ending:empty {
 	display: none;
+}
+
+/* A thing in a list that cannot be done just now: hovering says why. */
+.hall .acts button[data-dear] {
+	opacity: 0.4;
+}
+
+.hall .acts button[data-dear]:hover {
+	color: inherit;
+}
+
+/* The lists in the corner can outgrow a short window. */
+.hall {
+	max-height: calc(100svh - 9rem);
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+
+/* A readout's small words when they are a warning: the town is not held. */
+.hud i[data-warn] {
+	color: var(--bad);
+}
+
+/* Bases: long lines wrap inside a column, and on a wide window the readouts keep clear of an open list. */
+.hall[data-bases] {
+	max-width: min(30rem, 92vw);
+}
+
+.hall[data-bases] .yield span {
+	text-wrap: balance;
+}
+
+@media (min-width: 64rem) {
+	body:has(.hall:not([hidden])) .hud {
+		right: 32rem;
+	}
+
+	body:has(.hall:not([hidden])) .news {
+		top: 13.5rem;
+	}
+}
+
+/* Bases: under each base, what it makes and needs, one to a line. */
+.hall[data-bases] .rows .yield {
+	display: grid;
+	justify-items: end;
+	margin: -0.15rem 0 0.55rem;
 }

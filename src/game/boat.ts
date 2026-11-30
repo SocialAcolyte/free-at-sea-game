@@ -27,14 +27,14 @@ const slab = (shape: THREE.Shape, bottom: number, height: number) => {
 /** Against a pontoon two metres across. */
 const SCALE = 0.7;
 
-const HULLS: Record<"tug" | "mover", Rgb> = { tug: [0.72, 0.16, 0.12], mover: [0.16, 0.36, 0.5] };
+const HULLS: Record<"tug" | "mover" | "cargo", Rgb> = { tug: [0.72, 0.16, 0.12], mover: [0.16, 0.36, 0.5], cargo: [0.13, 0.2, 0.3] };
 const WHITE: Rgb = [0.93, 0.93, 0.9];
 const DARK: Rgb = [0.1, 0.11, 0.13];
 const WOOD: Rgb = [0.7, 0.55, 0.36];
 const BRASS: Rgb = [0.9, 0.72, 0.25];
 const p = painted;
 
-const geometryFor = (kind: "tug" | "mover") => {
+const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 	const hull = HULLS[kind];
 	const tyre = (x: number, z: number) => p(ring(0.085, 0.034, x, 0.2, z, 8), DARK);
 	const parts = [
@@ -80,6 +80,19 @@ const geometryFor = (kind: "tug" | "mover") => {
 			p(box(0.05, 0.03, 0.22, -0.62, 0.46), DARK),
 			p(blob(0.025, -0.3, 0.75, 0.11, [1, 1, 1], 5, 3), BRASS),
 		);
+	} else if (kind === "cargo") {
+		// A lane boat: containers stacked aft of the wheelhouse and a pair on the foredeck.
+		const BOXES: Rgb[] = [
+			[0.82, 0.42, 0.14],
+			[0.2, 0.5, 0.42],
+			[0.75, 0.2, 0.18],
+			[0.9, 0.86, 0.74],
+		];
+		parts.push(
+			...[-0.72, -0.5, -0.28].flatMap((x, n) => [-0.13, 0.13].map((z, k) => p(box(0.2, 0.17, 0.24, x, 0.385, z), BOXES[(n + k) % BOXES.length] as Rgb))),
+			...[-0.61, -0.39].map((x, n) => p(box(0.2, 0.17, 0.24, x, 0.56, n ? 0.13 : -0.13), BOXES[(n + 2) % BOXES.length] as Rgb)),
+			p(box(0.2, 0.15, 0.3, 0.56, 0.375, 0), BOXES[1] as Rgb),
+		);
 	} else {
 		// A household's things, lashed down aft: boxes, a rolled mattress, a chair, the pot plant.
 		parts.push(
@@ -100,7 +113,7 @@ const geometryFor = (kind: "tug" | "mover") => {
 	return mergeGeometries(parts);
 };
 
-export const createBoat = (scene: TessellateScene, kind: "tug" | "mover") => {
+export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "cargo") => {
 	const mesh = scene.extra(geometryFor(kind), VERTEX, FRAGMENT);
 	mesh.scale.setScalar(SCALE);
 	let heading = 0;
@@ -126,6 +139,7 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover") => {
 		},
 		remove() {
 			scene.drop(mesh);
+			mesh.geometry.dispose();
 		},
 	};
 };

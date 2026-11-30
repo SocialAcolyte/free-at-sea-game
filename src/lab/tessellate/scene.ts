@@ -172,6 +172,11 @@ const hexPrism = () => {
 		};
 		quad([ax, az, bx, bz], [cx, cz, dx, dz], slant, [TIERS.top, TIERS.bevel], PARTS.chamfer);
 		quad([cx, cz, dx, dz], [cx, cz, dx, dz], out, [TIERS.bevel, TIERS.base], PARTS.wall);
+		// Game: a bottom to the hull, for the view from under the water.
+		const down: Rgb = [0, -1, 0];
+		push(0, 0, down, i + 0.5, 0, TIERS.base, PARTS.wall);
+		push(cx, cz, down, i, 0, TIERS.base, PARTS.wall);
+		push(dx, dz, down, i + 1, 0, TIERS.base, PARTS.wall);
 	}
 
 	const geometry = new THREE.InstancedBufferGeometry();
@@ -259,6 +264,8 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		uSpread: { value: SPREAD },
 		uCalm: { value: 1 },
 		uSeaAlpha: { value: 1 },
+		// Game: 1 while the camera is under the sea's surface.
+		uUnder: { value: 0 },
 		uRipples: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 		uWakes: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 		uNight: { value: 0 },
@@ -272,11 +279,22 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		uShadowTexel: { value: 1 / shadowSize },
 		uShadowBias: { value: 0 },
 	};
+	// Game: seen from under the surface, distance is not haze toward the horizon but water: everything fades to the
+	// sea's own blue, red first. The lab's `haze` is kept under another name and chosen between by `uUnder`.
+	const submerged = `${common.replace("vec3 haze(", "vec3 hazeAir(")}
+uniform float uUnder;
+vec3 murk() { return uDeep * 4.2 + uHorizon * .06; }
+vec3 haze(vec3 col, vec3 eye, vec3 world) {
+	if (uUnder < .5) return hazeAir(col, eye, world);
+	float d = length(world - eye);
+	vec3 seen = col * vec3(exp(-d * .05), exp(-d * .018), exp(-d * .01));
+	return mix(murk(), seen, exp(-d * .03));
+}`;
 	const material = (vertex: string, fragment: string, extra: THREE.ShaderMaterialParameters = {}) =>
 		new THREE.ShaderMaterial({
 			uniforms,
 			vertexShader: `${common}\n${vertex}`,
-			fragmentShader: `${common}\n${shadow}\n${fragment}`,
+			fragmentShader: `${submerged}\n${shadow}\n${fragment}`,
 			...extra,
 		});
 
@@ -288,10 +306,18 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		material(skyVert, skyFrag, { side: THREE.BackSide, depthWrite: false, depthTest: false }),
 	);
 	sky.renderOrder = -1;
+	// Game: under the surface there is no sky, only water as far as can be seen.
+	const deep = new THREE.Mesh(
+		new THREE.SphereGeometry(1, 12, 6),
+		material(skyVert, "void main(){gl_FragColor=vec4(grade(murk()),1.);}", { side: THREE.BackSide, depthWrite: false, depthTest: false }),
+	);
+	deep.renderOrder = -0.5;
+	deep.visible = false;
 
 	const sea = new THREE.Mesh(
 		compact ? seaDisc(170, 160) : seaDisc(195, 256),
-		material(waterVert, waterFrag),
+		// Game: both faces, so the surface is there from underneath too.
+		material(waterVert, waterFrag, { side: THREE.DoubleSide }),
 	);
 
 	const hexes = hexPrism();
@@ -316,7 +342,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		side: THREE.DoubleSide,
 	});
 
-	for (const mesh of [sky, sea, city]) {
+	for (const mesh of [sky, deep, sea, city]) {
 		mesh.frustumCulled = false;
 		scene.add(mesh);
 	}
@@ -373,6 +399,10 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		camera.up.copy(up);
 		camera.lookAt(target);
 		view?.(camera);
+		// Game: a camera the game has taken below the waterline sees the sea from underneath.
+		const under = camera.position.y < 0;
+		uniforms.uUnder.value = under ? 1 : 0;
+		deep.visible = under;
 
 		// Sun's view of the cells, fitted to however far they are still spread.
 		const reach = plan.radius * lerp(SPREAD, 1, smoothstep(0.5, 0.88, p)) * 1.06 + 3;
@@ -389,7 +419,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 			sunCamera.projectionMatrix,
 			sunCamera.matrixWorldInverse,
 		);
-		sky.visible = sea.visible = false;
+		sky.visible = sea.visible = deep.visible = false;
 		// Game: its own meshes cast shadows too, through a depth twin of their material; anything without one sits out.
 		const lit = extras.map((extra) => [extra.visible, (extra as THREE.Mesh).material] as const);
 		for (const extra of extras) {
@@ -406,6 +436,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		renderer.setRenderTarget(null);
 		city.material = cityLit;
 		sky.visible = sea.visible = true;
+		deep.visible = under;
 		extras.forEach((extra, n) => {
 			const was = lit[n];
 			if (!was) return;

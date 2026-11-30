@@ -201,6 +201,11 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		shape.setX(i, 0);
 		pool.push(i);
 	}
+	// A scene another raft has had: none of its cells is locked any more, so the first pontoon is the home quay.
+	if (first < 0) {
+		first = pool.shift() ?? -1;
+		state.delete(first);
+	}
 	timing.needsUpdate = shape.needsUpdate = true;
 	const revive = (i: number) => {
 		shape.setX(i, 0.955);
@@ -442,6 +447,14 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 
 	return {
 		total,
+		/** Takes every pontoon off the water and unlocks it: the scene is going to another raft. */
+		reset() {
+			for (const i of pontoons) {
+				for (const j of both(i)) timing.setXY(j, NEVER, NEVER);
+				shape.setX(i, 0);
+			}
+			timing.needsUpdate = shape.needsUpdate = true;
+		},
 		moored: () => settled().length,
 		/** Moored pontoons, oldest first. */
 		list: () => order as readonly number[],
