@@ -71,6 +71,7 @@ import { createModels, DOCK_DECK, extentOf, turnOf, UPPER_HEIGHT } from "./model
 import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
 import { createVillages, planVillages, villageGround } from "./villages";
+import { type Glide, glideTo } from "./net";
 import { floorAt, SEABED } from "./seabed";
 import { clearWorld, goodFor, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
@@ -3921,6 +3922,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const CRANE = 4.6;
 	/** How far from the hook, across the water, a thing can be and still be hooked. */
 	const UNDER_HOOK = 0.9;
+	/** Radians either side of the bow the crane may not swing into: the wheelhouse is there. */
+	const CRANE_CLEAR = 0.75;
 	const craneTarget = () => {
 		const tug = tugs[me.aboard];
 		if (!tug || !living.owned("boatArm")) return null;
@@ -4286,7 +4289,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return true;
 	};
 	/** The other players on the network, as drawn: see `showPeers`. */
-	const peers = new Map<string, { kind: VesselId | null; boat: ReturnType<typeof createBoat> | null; figure: THREE.Mesh | null; decks: THREE.Mesh | null; deckKey: string }>();
+	const peers = new Map<string, { kind: VesselId | null; boat: ReturnType<typeof createBoat> | null; figure: THREE.Mesh | null; decks: THREE.Mesh | null; deckKey: string; glide: Glide }>();
 	const dropPeer = (drawn: { boat: ReturnType<typeof createBoat> | null; figure: THREE.Mesh | null; decks: THREE.Mesh | null }) => {
 		drawn.boat?.remove();
 		if (drawn.figure) models.drop(drawn.figure);
@@ -4869,7 +4872,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const kick = (1 - inWeather(1 - STORM.kick, weather)) * (0.7 * Math.sin(time * 1.9 + 0.4) + 0.3 * Math.sin(time * 4.3)) * Math.min(1, Math.abs(tug.speed) / 1.2);
 			// At the crane the keys work the crane, and the tug lies where it is.
 			if (me.crane) {
-				me.crane.slew -= ix * dt * 1.3;
+				// It swings anywhere but forward over the wheelhouse: kept out of the sector either side of the bow.
+				const swung = me.crane.slew - ix * dt * 1.3;
+				const fromBow = Math.atan2(Math.sin(swung), Math.cos(swung));
+				me.crane.slew = Math.abs(fromBow) < CRANE_CLEAR ? Math.sign(fromBow || 1) * CRANE_CLEAR : swung;
 				me.crane.reach = Math.min(2, Math.max(0, me.crane.reach + iy * dt * 0.8));
 				if (Math.abs(tug.speed) > 1) me.crane = null;
 			}
@@ -6627,29 +6633,33 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const kind = peer.vessel && peer.vessel in VESSELS ? (peer.vessel as VesselId) : null;
 				if (!drawn || drawn.kind !== kind) {
 					if (drawn) dropPeer(drawn);
-					drawn = { kind, boat: kind ? createBoat(scene, kind) : null, figure: kind ? null : models.figure(peer.tint), decks: null, deckKey: "" };
+					const now = performance.now();
+					drawn = { kind, boat: kind ? createBoat(scene, kind) : null, figure: kind ? null : models.figure(peer.tint), decks: null, deckKey: "", glide: drawn?.glide ?? { x: peer.x, y: peer.y, z: peer.z, heading: peer.heading, tx: peer.x, ty: peer.y, tz: peer.z, th: peer.heading, vx: 0, vz: 0, heard: now, drawn: now } };
 					peers.set(peer.id, drawn);
 				}
-				const [x, z] = [peer.x - adrift.x, peer.z - adrift.z];
+				const at = glideTo(drawn.glide, peer, performance.now());
+				const [x, z] = [at.x - adrift.x, at.z - adrift.z];
 				if (drawn.boat) {
 					drawn.boat.moveTo(x, z);
-					drawn.boat.face(-peer.heading);
-					drawn.boat.sink(Math.max(0, -peer.y));
+					drawn.boat.face(-at.heading);
+					drawn.boat.sink(Math.max(0, -at.y));
 				}
 				if (drawn.figure) {
-					drawn.figure.position.set(x, peer.y, z);
-					drawn.figure.rotation.y = -peer.heading + Math.PI / 2;
+					drawn.figure.position.set(x, at.y, z);
+					drawn.figure.rotation.y = -at.heading + Math.PI / 2;
 				}
 				// Their town: a deck's footprint for each of their decks, redrawn only when it changes.
 				const key = JSON.stringify(peer.base?.decks ?? []);
 				if (key !== drawn.deckKey) {
 					drawn.deckKey = key;
 					if (drawn.decks) scene.drop(drawn.decks);
-					const decks = peer.base?.decks ?? [];
+					// Not where this town's own decks are: two towns founded on one spot would otherwise flicker through each other.
+					const own = raft.decks().map((deck) => [deck.x + adrift.x, deck.z + adrift.z] as const);
+					const decks = (peer.base?.decks ?? []).filter(([dx, dz]) => own.every(([ox, oz]) => Math.hypot(dx - ox, dz - oz) > 1.2));
 					drawn.decks = decks.length ? scene.adopt(new THREE.Mesh(mergeGeometries(decks.map(([dx, dz]) => painted(new THREE.CylinderGeometry(0.95, 0.95, 0.18, 6).rotateY(Math.PI / 6).translate(dx, FREEBOARD - 0.09, dz), [0.78, 0.76, 0.7]))), scene.shader(STILL, FRAGMENT))) : null;
 				}
 				if (drawn.decks) drawn.decks.position.set(-adrift.x, 0, -adrift.z);
-				anchors.push({ id: peer.id, name: peer.name, x, y: Math.max(peer.y, 0) + (drawn.boat ? 0.9 : 0.25), z });
+				anchors.push({ id: peer.id, name: peer.name, x, y: Math.max(at.y, 0) + (drawn.boat ? 0.9 : 0.25), z });
 			}
 			for (const [id, drawn] of peers) {
 				if (seen.has(id)) continue;

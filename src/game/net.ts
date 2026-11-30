@@ -209,3 +209,27 @@ export const createNet = (options: Options = {}) => {
 };
 
 export type Net = ReturnType<typeof createNet>;
+
+/**
+ * Where another player is drawn, between the ten reports a second that say where they are: it carries on at the
+ * speed they were going for up to a quarter of a second past the last report, and is eased toward that, so it
+ * glides rather than steps.
+ */
+export type Glide = { x: number; y: number; z: number; heading: number; tx: number; ty: number; tz: number; th: number; vx: number; vz: number; heard: number; drawn: number };
+export const glideTo = (glide: Glide, peer: { x: number; y: number; z: number; heading: number }, now: number) => {
+	if (peer.x !== glide.tx || peer.z !== glide.tz || peer.y !== glide.ty || peer.heading !== glide.th) {
+		const gap = Math.max(0.03, (now - glide.heard) / 1000);
+		// A jump (a reload, a long silence) is taken at once.
+		const far = Math.hypot(peer.x - glide.tx, peer.z - glide.tz) > 6;
+		Object.assign(glide, far ? { x: peer.x, y: peer.y, z: peer.z, heading: peer.heading, vx: 0, vz: 0 } : { vx: (peer.x - glide.tx) / gap, vz: (peer.z - glide.tz) / gap });
+		Object.assign(glide, { tx: peer.x, ty: peer.y, tz: peer.z, th: peer.heading, heard: now });
+	}
+	const ahead = Math.min(0.25, (now - glide.heard) / 1000);
+	const k = 1 - Math.exp(-Math.max(0, Math.min(0.1, (now - glide.drawn) / 1000)) * 10);
+	glide.drawn = now;
+	glide.x += (glide.tx + glide.vx * ahead - glide.x) * k;
+	glide.z += (glide.tz + glide.vz * ahead - glide.z) * k;
+	glide.y += (glide.ty - glide.y) * k;
+	glide.heading += Math.atan2(Math.sin(glide.th - glide.heading), Math.cos(glide.th - glide.heading)) * k;
+	return glide;
+};

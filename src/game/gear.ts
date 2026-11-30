@@ -748,9 +748,13 @@ export const createBoatArm = (material: THREE.Material) => {
 	const pose = (slew: number, lift: number, knuckle: number, drop = 0, extend = 1) => {
 		last = { slew, lift, knuckle, drop, extend };
 		const at = armLayout(lift, knuckle, drop, extend);
-		const out = Math.max(0, extend - 1) * BOAT_ARM.jib;
-		inner.visible = out > 0.002;
-		inner.position.set(at.knee.x + Math.cos(lift + knuckle) * out, at.knee.y + Math.sin(lift + knuckle) * out, 0);
+		// The slimmer section starts a fifth of the way along the outer one and runs out to the tip, so the jib is always
+		// one piece however far it is run out.
+		const out = Math.max(0, extend - 1);
+		inner.visible = out > 0.01;
+		const from = BOAT_ARM.jib * 0.2;
+		inner.position.set(at.knee.x + Math.cos(lift + knuckle) * from, at.knee.y + Math.sin(lift + knuckle) * from, 0);
+		inner.scale.set(extend - 0.2, 0.7, 0.7);
 		inner.rotation.z = lift + knuckle;
 		turret.rotation.y = slew;
 		boom.position.set(0, BOAT_ARM.pivot, 0);

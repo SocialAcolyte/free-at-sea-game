@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createNet, FORGET_AFTER, RETRY_EVERY, SEND_EVERY, type Presence } from "@/game/net";
+import { createNet, FORGET_AFTER, type Glide, glideTo, RETRY_EVERY, SEND_EVERY, type Presence } from "@/game/net";
 
 /** A WebSocket that goes nowhere: a test opens it, hands it messages, and reads what was sent. */
 class FakeSocket {
@@ -209,5 +209,36 @@ describe("with nobody to sail with", () => {
 		expect(FakeSocket.made).toEqual([]);
 		expect(net.peers()).toEqual([]);
 		expect(net.debug()).toMatchObject({ url: null, connected: false });
+	});
+});
+
+describe("another player between reports", () => {
+	const start = (now: number): Glide => ({ x: 0, y: 0, z: 0, heading: 0, tx: 0, ty: 0, tz: 0, th: 0, vx: 0, vz: 0, heard: now, drawn: now });
+	it("glides at an even pace when reports come ten times a second", () => {
+		const glide = start(0);
+		const steps: number[] = [];
+		let last = 0;
+		// A boat going 2 units a second along x, reported every 100 ms, drawn every 16 ms.
+		for (let t = 16; t <= 3000; t += 16) {
+			const reported = Math.floor(t / 100) * 100;
+			const at = glideTo(glide, { x: (reported / 1000) * 2, y: 0, z: 0, heading: 0 }, t);
+			if (t > 1000) steps.push(at.x - last);
+			last = at.x;
+		}
+		const mean = steps.reduce((a, b) => a + b, 0) / steps.length;
+		expect(mean).toBeCloseTo(2 * 0.016, 2);
+		// No step is more than twice the average: it does not jump every tenth of a second.
+		expect(Math.max(...steps)).toBeLessThan(mean * 2);
+		expect(Math.min(...steps)).toBeGreaterThan(0);
+	});
+	it("takes a jump at once rather than sliding across the sea", () => {
+		const glide = start(0);
+		const at = glideTo(glide, { x: 40, y: 0, z: 0, heading: 0 }, 100);
+		expect(at.x).toBeCloseTo(40, 3);
+	});
+	it("turns the short way round", () => {
+		const glide = { ...start(0), heading: 3.1, th: 3.1 };
+		for (let t = 16; t < 1000; t += 16) glideTo(glide, { x: 0, y: 0, z: 0, heading: -3.1 }, t);
+		expect(Math.cos(glide.heading - -3.1)).toBeGreaterThan(0.999);
 	});
 });
