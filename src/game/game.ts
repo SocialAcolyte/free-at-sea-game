@@ -967,7 +967,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const near = chestNear();
 		if (near) return [{ key: "P", label: carried() > 0 ? "Put the bag in the chest" : near.items.size ? "Take from the chest" : "Chest: empty", act: "chest" as const }];
 		const spot = chestSpot();
-		const wood = have("wood" as ItemId);
+		const wood = have("wood");
 		return spot && (mode.creative || wood >= CHEST_WOOD) ? [{ key: "P", label: spot.on === "boat" ? "Lash a chest aboard" : "Put down a chest", act: "chest" as const }] : [];
 	};
 	/** P: the chest in reach is filled from the bag, or emptied into it; with none in reach, one is put down. */
@@ -976,10 +976,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (near) {
 			hand.play("reach", 0.4);
 			if (carried() > 0) {
-				const n = putIn(body.bag as Map<string, number>, near.items);
+				const n = putIn(body.bag, near.items);
 				ui.news(`${n} into the chest`, "good");
 			} else {
-				const n = takeOut(near.items, body.bag as Map<string, number>, kit().carry);
+				const n = takeOut(near.items, body.bag, kit().carry);
 				if (!n) return audio.deny();
 				ui.news(`${n} out of the chest`, "good");
 			}
@@ -989,7 +989,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		const spot = chestSpot();
 		if (!spot) return audio.deny();
-		if (!mode.creative && draw("wood" as ItemId, CHEST_WOOD) < CHEST_WOOD) return audio.deny();
+		if (!mode.creative && draw("wood", CHEST_WOOD) < CHEST_WOOD) return audio.deny();
 		const chest = addChest({ id: `chest-${Date.now().toString(36)}-${chests.length}`, at: spot, yaw: spot.on === "boat" ? 0 : -follow.yaw(), items: [] });
 		placeChests();
 		hand.play("pull", 0.5);

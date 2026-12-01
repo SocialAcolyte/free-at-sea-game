@@ -43,9 +43,14 @@ The start screen asks who you are.
   rail, `C` dives, `Space` surfaces, `E` uses whatever is nearest (a ladder, the tug), `R` eats, `T` stows the bag,
   `B` opens it. At the helm, stopped, `X` takes the tug's crane: `A D` swing it, `W S` reach, `Space` drops the
   hook on what is under it. A shark is struck with `Space` when the ring at the middle of the view meets its mark.
-  The tech tree's Boat branch adds a sailing dinghy, a skiff and a mini-sub; `Y` beside the quay changes boat. The
-  dinghy sails on the wind (`A D` the tiller, `S` spills the wind); the sub dives with `C`, comes up with `Space`
-  and takes what is in front of its claw with `F`.
+  The tech tree's Boat branch adds a sailboat, a skiff, a speedboat, a jet ski, a mini-sub and a seaplane; beside
+  the quay (anywhere on the surface in Creative) `Y` or a click on a name over the instruments changes boat. The
+  sailboat sails on the wind (`A D` the tiller, `S` spills the wind); the sub dives with `C`, comes up with `Space`
+  and takes what is in front of its claw with `F`; the seaplane, flat out with `Space` held, takes off, climbs on
+  `Space`, dives on `C` and comes down only on water. In the heart of a storm the seas are huge and a fast boat
+  flies off their crests; turned hard at speed in a big sea, or landed badly, a boat capsizes, and `E` beside it
+  rights it. `P` puts down a chest wherever you stand (a deck, land, a village, lashed on a boat) and, beside one,
+  fills it from the bag or empties it back.
   Eyes, Above and Below in the corner pick the view; it lifts above by itself at full speed (Shift) in a boat and
   comes back to your own eyes in the water. In Creative everything is learned and fitted from the start and nothing
   kills you. The sea goes on as far as you sail: its weather is the region's, and villages lie further out.
@@ -56,7 +61,8 @@ The start screen asks who you are.
   pointed at. Town Hall has the taxes and laws, Sea the anchors and weather, Fleet the tugs and the yard's orders,
   Bases the other towns and the lanes between them. Below takes the view under the water.
 
-`?` in the game lists every control.
+`?` in the game lists every control. On a phone, held sideways, the left stick walks or steers, the right stick
+looks about, and the words over it are what the keys would do.
 
 ## Play together
 
@@ -69,7 +75,9 @@ npm run lan        # builds, then serves the game and a relay on port 5196
 It prints the address to open on the other machines (`http://<this machine>:5196`). The start screen lists the
 worlds saved in this browser (each its own sea; New world makes another), the characters to play as, and who else is
 on the network, with the name they will see over you. Each player starts their own game; the others' boats, swimmers and towns appear where they are, with their names over them. Only where people
-are is shared: each world, its bag and its town stay its own. Served any other way (`npm run dev`, a static host)
+are is shared: each world, its bag and its town stay its own. Near another player, `O` (or the words under the news)
+challenges them to a race: a course of buoys is laid on open water ahead of you, both count down to one start, and
+the first round the buoys and over the finish line wins. `O` says yes to a challenge, `I` no. Served any other way (`npm run dev`, a static host)
 the game is single-player and does not try to connect.
 
 ## Test it

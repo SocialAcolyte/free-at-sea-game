@@ -833,8 +833,10 @@ const start = async () => {
 		const sideways = () => {
 			const lock = (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock;
 			const hold = () => lock?.call(screen.orientation, "landscape").catch(() => {});
-			if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(hold, hold);
-			else hold();
+			// Not every phone's browser has full screen (an iPhone's has not): there it is only held sideways, where it can be.
+			const full = (document.documentElement as Partial<HTMLElement>).requestFullscreen;
+			if (!document.fullscreenElement && full) void full.call(document.documentElement, { navigationUI: "hide" }).then(hold, hold);
+			else void hold();
 		};
 		addEventListener("pointerup", sideways, { once: true });
 	}
