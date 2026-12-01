@@ -50,7 +50,8 @@ The start screen asks who you are.
   `Space`, dives on `C` and comes down only on water. In the heart of a storm the seas are huge and a fast boat
   flies off their crests; turned hard at speed in a big sea, or landed badly, a boat capsizes, and `E` beside it
   rights it. `Enter` puts down a chest wherever you stand (a deck, land, a village, lashed on a boat) and, beside one,
-  fills it from the bag or empties it back.
+  fills it from the bag or empties it back. Away from the quay a boat changed for
+  another is left lying beside it, so several can be out at once; swim to one and `E` climbs aboard.
   Eyes, Above and Below in the corner pick the view; it lifts above by itself at full speed (Shift) in a boat and
   comes back to your own eyes in the water. In Creative everything is learned and fitted from the start and nothing
   kills you. The sea goes on as far as you sail: its weather is the region's, and villages lie further out.

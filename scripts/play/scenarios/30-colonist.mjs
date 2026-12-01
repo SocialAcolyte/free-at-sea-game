@@ -487,6 +487,31 @@ export default [
 		},
 	},
 	{
+		name: "fleet",
+		about: "Away from the quay a boat changed for another is left lying beside it, so a tug, a sub and a seaplane can all be out at once; asking for one that is lying takes it where it lies; a boat lying near a swimmer is climbed into with E",
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
+			await game.call(`[g.chooseBoat("sub"), g.testRun(0.3)]`);
+			equal((await game.call(`g.testFleet()`)).map((b) => b.kind), ["tug"], "the tug left lying");
+			await game.call(`[g.chooseBoat("plane"), g.testRun(0.3)]`);
+			equal((await game.call(`g.testFleet()`)).map((b) => b.kind), ["tug", "sub"], "and the sub");
+			equal(await game.g(`d.boat.vessel`), "plane", "out in the seaplane");
+			await game.click(`[data-view="above"]`);
+			await sleep(600);
+			await game.page.screenshot("test-results/shots/fleet.png");
+			await game.click(`[data-view="eyes"]`);
+			const tugAt = (await game.call(`g.testFleet()`))[0];
+			await game.call(`[g.chooseBoat("tug"), g.testRun(0.3)]`);
+			equal((await game.call(`g.testFleet()`)).map((b) => b.kind).sort(), ["plane", "sub"], "the tug taken where it lay, the seaplane left");
+			const now = await game.call(`g.presence()`);
+			close(now.x, tugAt.x, 0.2, "aboard the tug where it was lying");
+		},
+	},
+	{
 		name: "capsize",
 		about: "Thrown hard over at full speed on an everyday sea a jet ski stays up; in the heart of a storm she goes over, hull up, with the colonist in the water beside her, and E there rights her",
 		async run(ctx) {
@@ -622,6 +647,7 @@ export default [
 				more(seen.towns[0].vertices, 3000, `${who}: the town drawn whole, not as blocks`);
 				const peer = seen.peers[0];
 				less(Math.hypot(peer.x - seen.towns[0].x, peer.z - seen.towns[0].z), 3, `${who}: the other player on their own town`);
+				truthy(await me.call(`g.blocked(${seen.towns[0].x}, ${seen.towns[0].z})`), `${who}: the other's deck is solid to a boat`);
 				more(peer.y, -0.1, `${who}: the other player up on the deck, riding the swell with it`);
 				less(peer.y, 0.9, `${who}: and not over it`);
 				void them;

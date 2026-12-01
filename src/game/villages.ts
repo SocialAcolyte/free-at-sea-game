@@ -15,7 +15,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import type { ItemId } from "./saga";
-import { blob, box, cone, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, shade, STILL, turned, vertex, wheel, WINDOW, type Xyz } from "./shapes";
+import { beam, blob, box, cone, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, shade, STILL, turned, vertex, wheel, WINDOW, type Xyz } from "./shapes";
 
 // ---------------------------------------------------------------------------------------------------------------
 // What a village is
@@ -96,6 +96,8 @@ export interface Village {
 	loot: Cache[];
 	resident: Resident | null;
 	lore: string;
+	/** Built high on steel legs over a big sea, not low on timber piles. */
+	rig?: boolean;
 }
 
 export interface VillageOptions {
@@ -105,6 +107,8 @@ export interface VillageOptions {
 	isLand: (x: number, z: number) => boolean;
 	/** Circles kept empty: the town, the other bases, anything else that wants its water to itself. */
 	keepClear: { x: number; z: number; r: number }[];
+	/** How far above the usual height the decks stand: where the seas run big they are built up out of their reach, as rigs. */
+	lift?: number;
 }
 
 /** No nearer the world's middle than this, no nearer another village than `APART`, and this far off any land. */
@@ -349,7 +353,7 @@ const TIN: readonly Rgb[] = [
 // ---------------------------------------------------------------------------------------------------------------
 
 /** One village laid out round its own middle at 0, 0, before it is given a site. */
-const lay = (r: Rand, id: string, takenNames: ReadonlySet<string>): Omit<Village, "x" | "z"> => {
+const lay = (r: Rand, id: string, takenNames: ReadonlySet<string>, lift = 0): Omit<Village, "x" | "z"> => {
 	const roll = r();
 	const kind: VillageKind = roll < 0.1 ? "lighthouse" : roll < 0.5 ? "fishers" : roll < 0.75 ? "salvage" : "garden";
 	const family = pick(r, FAMILIES);
@@ -360,7 +364,7 @@ const lay = (r: Rand, id: string, takenNames: ReadonlySet<string>): Omit<Village
 	// Platforms, each joined to one already there by a walk that crosses nothing.
 	const platforms: Platform[] = [];
 	const walks: Walk[] = [];
-	const top = () => FREEBOARD + between(r, -0.02, 0.02);
+	const top = () => FREEBOARD + lift + between(r, -0.02, 0.02);
 	if (kind === "lighthouse") platforms.push({ x: 0, z: 0, r: 0.42, top: top(), square: true, turn: r() * TAU });
 	else platforms.push({ x: 0, z: 0, r: between(r, 0.5, 0.68), top: top(), square: r() < 0.3, turn: r() * TAU });
 	const count = kind === "lighthouse" ? whole(r, 3, 4) : kind === "fishers" ? whole(r, 4, 7) : whole(r, 3, 6);
@@ -639,7 +643,7 @@ const lay = (r: Rand, id: string, takenNames: ReadonlySet<string>): Omit<Village
 	for (const p of platforms) extent = Math.max(extent, Math.hypot(p.x, p.z) + reachOf(p));
 	extent = Math.max(extent, Math.hypot(landing.x, landing.z) + 0.1, Math.hypot(landing.tie.x, landing.tie.z) + 0.5);
 	for (const f of features) if (f.on === null) extent = Math.max(extent, Math.hypot(f.x, f.z) + (f.kind === "trap" ? 0.7 : 0.3));
-	return { id, name, kind, extent, platforms, walks, jetty: landing, huts, features, loot, resident, lore };
+	return { id, name, kind, extent, platforms, walks, jetty: landing, huts, features, loot, resident, lore, ...(lift > 1 ? { rig: true } : {}) };
 };
 
 /** The same village moved from 0, 0 to its site. */
@@ -672,7 +676,7 @@ export const planVillages = (seed: number, options: VillageOptions): Village[] =
 	const names = new Set<string>();
 	if (options.reach < NEAREST) return out;
 	for (let n = 0; out.length < options.count && n < options.count * 3 + 6; n++) {
-		const local = lay(randOf(hashOf(`${seed}:${n}`)), `village-${n}`, names);
+		const local = lay(randOf(hashOf(`${seed}:${n}`)), `village-${n}`, names, options.lift ?? 0);
 		for (let tries = 0; tries < 300; tries++) {
 			const a = sites() * TAU;
 			const d = Math.sqrt(between(sites, NEAREST * NEAREST, options.reach * options.reach));
@@ -1208,7 +1212,41 @@ const drawCache = (cache: Cache) => {
 const triangles = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.getAttribute("position").count) / 3;
 /** About as much as one village may cost to draw; one that comes out over it is drawn again, lean. */
 const BUDGET = 5600;
+/** A rig is steel where a village is timber: what stands on it keeps a little of its paint, the legs and decks none, and the legs are braced. */
+const asRig = (g: THREE.BufferGeometry, deck: number) => {
+	const [at, tint] = [g.getAttribute("position"), g.getAttribute("aTint")];
+	if (!tint) return g;
+	for (let i = 0; i < at.count; i++) {
+		const [r, gr, b] = [tint.getX(i), tint.getY(i), tint.getZ(i)];
+		const grey = 0.3 * r + 0.55 * gr + 0.15 * b;
+		const keep = at.getY(i) > deck + 0.04 ? 0.45 : 0.08;
+		tint.setXYZ(i, (grey * 0.86 + 0.04) * (1 - keep) + r * keep, (grey * 0.92 + 0.05) * (1 - keep) + gr * keep, (grey * 1.0 + 0.07) * (1 - keep) + b * keep);
+	}
+	return g;
+};
 const drawWithin = (v: Village) => {
+	if (v.rig) {
+		const made = drawVillage(v);
+		const deck = Math.min(...v.platforms.map((p) => p.top));
+		// Yellow bracing between the legs under each deck, and a band at the splash line: an oil rig's look.
+		const YELLOW: Rgb = [0.92, 0.72, 0.14];
+		const extra = v.platforms.flatMap((p) => {
+			// In the village's own frame, as the rest of it is drawn.
+			const legs = [0, 1, 2, 3].map((k) => [p.x - v.x + p.r * 0.7 * Math.cos(k * 1.5708 + p.turn + 0.785), p.z - v.z + p.r * 0.7 * Math.sin(k * 1.5708 + p.turn + 0.785)] as const);
+			return legs.flatMap(([x, z], k) => {
+				const [nx, nz] = legs[(k + 1) % 4] as readonly [number, number];
+				return [
+					painted(new THREE.CylinderGeometry(0.045, 0.05, p.top + 1.5, 8).translate(x, (p.top - 1.5) / 2, z), [0.5, 0.53, 0.57]),
+					painted(new THREE.CylinderGeometry(0.052, 0.052, 0.14, 8).translate(x, 0.12, z), YELLOW),
+					painted(beam([x, p.top - 0.08, z], [nx, p.top * 0.35, nz], 0.022), YELLOW),
+					painted(beam([x, p.top * 0.35, z], [nx, p.top * 0.35, nz], 0.022), [0.5, 0.53, 0.57]),
+				];
+			});
+		});
+		const still = mergeGeometries([asRig(made.still, deck), ...extra]);
+		made.still.dispose();
+		return { still, afloat: made.afloat };
+	}
 	const full = drawVillage(v);
 	if (triangles(full.still) + (full.afloat ? triangles(full.afloat) : 0) <= BUDGET) return full;
 	full.still.dispose();

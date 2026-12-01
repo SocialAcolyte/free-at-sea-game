@@ -264,3 +264,15 @@ describe("drawing villages", () => {
 		drawn.dispose();
 	});
 });
+
+describe("villages where the seas run big", () => {
+	it("are built up as rigs, every deck well clear of the water", async () => {
+		const { planVillages } = await import("@/game/villages");
+		const low = planVillages(77, { reach: 140, count: 5, isLand: () => false, keepClear: [] });
+		const high = planVillages(77, { reach: 140, count: 5, isLand: () => false, keepClear: [], lift: 1.5 });
+		expect(high.length).toBe(low.length);
+		expect(high.every((v) => v.rig)).toBe(true);
+		expect(low.some((v) => v.rig)).toBe(false);
+		for (const [n, v] of high.entries()) for (const [k, p] of v.platforms.entries()) expect(p.top).toBeCloseTo((low[n]?.platforms[k]?.top ?? 0) + 1.5, 5);
+	});
+});

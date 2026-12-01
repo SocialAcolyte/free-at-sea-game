@@ -166,7 +166,7 @@ export const VESSELS = {
 } as const;
 /** A seaplane lifts off at this share of its top speed, climbs and dives as Space and C are held (world units a second),
  * and sinks back toward the sea if it is let slow below it. */
-export const FLIGHT = { lift: 0.62, climb: 1.1, ceiling: 14, sink: 0.6 } as const;
+export const FLIGHT = { lift: 0.5, climb: 1.1, ceiling: 14, sink: 0.6 } as const;
 export type VesselId = keyof typeof VESSELS;
 /** Seconds a sub can stay under on its battery, and how much faster it charges again on the surface. */
 export const SUB = { battery: 90, charge: 3, rate: 0.9 } as const;

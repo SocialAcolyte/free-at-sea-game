@@ -21,6 +21,20 @@ const SNAPSHOT = `({ play: d.play, credits: d.credits, residents: d.residents, d
 
 export default [
 	{
+		name: "rigs",
+		about: "In the Arctic, where the seas run big, the villages are rigs: decks on steel legs well clear of the waves",
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Mayor", mode: "Creative", map: "Arctic" });
+			const list = await game.g(`d.villages.list`);
+			more(list.length, 2, "villages in the Arctic");
+			const v = list[0];
+			await game.call(`[g.setWeather("Windy"), g.testNight(0.3), g.testEye?.(${v.x + v.extent + 2.5}, 1.6, ${v.z + v.extent + 1.5}, ${v.x}, 1.2, ${v.z}), g.testRun(0.2)]`);
+			await sleep(400);
+			await game.page.screenshot("test-results/shots/rig.png");
+		},
+	},
+	{
 		name: "save",
 		about: "Leave the page and come back: Continue is offered and the town is as it was, decks, levels, taxes, story and all",
 		async run(ctx) {

@@ -6,6 +6,8 @@ import { prop, STERN_LADDER_AT } from "./props";
 import { beam, blob, box, FRAGMENT, LAMP, painted, post, type Rgb, ring, shade, tinted, vertex, wheel } from "./shapes";
 
 const VERTEX = vertex(1, 1);
+const SUB_VERTEX = VERTEX.replace("vec3 s = swell(mid.xz, 1.0);", "vec3 s = swell(mid.xz, 1.0) * clamp(1. + mid.y * 2.5, 0., 1.);");
+if (SUB_VERTEX === VERTEX) throw new Error("boat.ts: the swell line of the boats' shader has changed");
 
 /** A hull seen from above: square stern, full sides, a pointed bow at +x. */
 const plan = (length: number, beam: number) => {
@@ -327,7 +329,8 @@ export const helmWheel = () => {
 
 const SMALL = { dinghy, skiff, sub, speedboat, jetski, plane } as const;
 export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "cargo" | keyof typeof SMALL) => {
-	const mesh = scene.extra(kind === "tug" || kind === "mover" || kind === "cargo" ? geometryFor(kind) : SMALL[kind](), VERTEX, FRAGMENT);
+	// A sub rides the swell on the surface and less and less of it as it goes down: under a few metres the water is still.
+	const mesh = scene.extra(kind === "tug" || kind === "mover" || kind === "cargo" ? geometryFor(kind) : SMALL[kind](), kind === "sub" ? SUB_VERTEX : VERTEX, FRAGMENT);
 	// A seaplane's propeller turns on its own about the nose.
 	const prop = kind === "plane" ? scene.extra(propeller(), VERTEX, FRAGMENT) : null;
 	if (prop) {
@@ -373,6 +376,10 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 		/** Nose up (positive) or down, radians: a sub climbing or diving. */
 		pitch(angle: number) {
 			mesh.rotation.z = angle;
+		},
+		/** Shows the hull or hides it: from inside a sub's dome the pilot sees the water, not the boat round them. */
+		show(on: boolean) {
+			mesh.visible = on;
 		},
 		/** Turns a seaplane's propeller on by `turns` (radians). */
 		spin(turns: number) {
