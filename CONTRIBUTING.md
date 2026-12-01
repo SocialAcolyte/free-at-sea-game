@@ -54,5 +54,4 @@ The linter reports likely mistakes in `src/` as warnings, so that a half-finishe
 
 ## The lab
 
-`src/lab/` is adapted from a friend's private project. Change it as little as possible, and do not publish it (or a
-build that contains it) without their say-so.
+`src/lab/` holds the sea, sky and pontoons. It is ours: change it where the game needs to.

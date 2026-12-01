@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createNet, FORGET_AFTER, type Glide, glideTo, RETRY_EVERY, SEND_EVERY, type Presence } from "@/game/net";
+import { createNet, FORGET_AFTER, type Glide, glideTo, MOST_BUOYS, type RaceMessage, readMessage, RETRY_EVERY, SEND_EVERY, type Presence } from "@/game/net";
 
 /** A WebSocket that goes nowhere: a test opens it, hands it messages, and reads what was sent. */
 class FakeSocket {
@@ -240,5 +240,96 @@ describe("another player between reports", () => {
 		const glide = { ...start(0), heading: 3.1, th: 3.1 };
 		for (let t = 16; t < 1000; t += 16) glideTo(glide, { x: 0, y: 0, z: 0, heading: -3.1 }, t);
 		expect(Math.cos(glide.heading - -3.1)).toBeGreaterThan(0.999);
+	});
+});
+
+describe("racers' messages", () => {
+	const COURSE = { buoys: [{ x: 10, z: 0, a: 0 }], finish: { x: 22, z: 1, a: 0.1 } };
+	const challenge = { t: "race:challenge", from: "b", to: "me1", course: COURSE, seed: 42, name: "Bo" };
+
+	it("go out at once, as { t, from, ...body }, and only once the relay has said hello", () => {
+		const { net, socket } = setup();
+		expect(net.post("race:quit", { to: "b" })).toBe(false);
+		socket().open("me1");
+		expect(net.post("race:gate", { to: "b", n: 0, at: 1700000000123 })).toBe(true);
+		expect(net.post("race:gate", { to: "b", n: 1, at: 1700000000456 })).toBe(true);
+		expect(socket().sent.map((m) => JSON.parse(m) as unknown)).toEqual([
+			{ t: "race:gate", from: "me1", to: "b", n: 0, at: 1700000000123 },
+			{ t: "race:gate", from: "me1", to: "b", n: 1, at: 1700000000456 },
+		]);
+		expect(net.debug()).toMatchObject({ posted: 2 });
+	});
+
+	it("are heard whole, with only their known fields", () => {
+		const { net, socket } = setup();
+		const heard: RaceMessage[] = [];
+		net.on("message", (m) => heard.push(m));
+		socket().open("me1");
+		socket().hear({ ...challenge, extra: 1, course: { ...COURSE, more: true } });
+		socket().hear({ t: "race:answer", from: "b", to: "me1", yes: true });
+		socket().hear({ t: "race:start", from: "b", to: "me1", at: 5000 });
+		socket().hear({ t: "race:gate", from: "b", to: "me1", n: 2, at: 6000 });
+		socket().hear({ t: "race:finish", from: "b", to: "me1", at: 7000 });
+		socket().hear({ t: "race:quit", from: "b", to: "me1", why: "bored" });
+		expect(heard).toEqual([
+			challenge,
+			{ t: "race:answer", from: "b", to: "me1", yes: true },
+			{ t: "race:start", from: "b", to: "me1", at: 5000 },
+			{ t: "race:gate", from: "b", to: "me1", n: 2, at: 6000 },
+			{ t: "race:finish", from: "b", to: "me1", at: 7000 },
+			{ t: "race:quit", from: "b", to: "me1" },
+		]);
+		// They are not somebody's whereabouts.
+		expect(net.peers()).toEqual([]);
+	});
+
+	it("ignores anything malformed, of a kind it does not know, or from ourselves", () => {
+		const { net, socket } = setup();
+		const heard: RaceMessage[] = [];
+		net.on("message", (m) => heard.push(m));
+		socket().open("me1");
+		const junk = [
+			{ t: "race:dance", from: "b", to: "me1" },
+			{ t: "race:quit", to: "me1" },
+			{ t: "race:quit", from: "b" },
+			{ t: "race:quit", from: "", to: "me1" },
+			{ t: "race:quit", from: 7, to: "me1" },
+			{ t: "race:quit", from: "me1", to: "b" },
+			{ t: "race:answer", from: "b", to: "me1", yes: "yes" },
+			{ t: "race:start", from: "b", to: "me1", at: "soon" },
+			{ t: "race:start", from: "b", to: "me1", at: -1 },
+			{ t: "race:finish", from: "b", to: "me1" },
+			{ t: "race:gate", from: "b", to: "me1", n: 1.5, at: 10 },
+			{ t: "race:gate", from: "b", to: "me1", n: MOST_BUOYS, at: 10 },
+			{ t: "race:gate", from: "b", to: "me1", n: -1, at: 10 },
+			{ ...challenge, seed: "x" },
+			{ ...challenge, seed: 1.5 },
+			{ ...challenge, name: 12 },
+			{ ...challenge, course: null },
+			{ ...challenge, course: { buoys: [], finish: COURSE.finish } },
+			{ ...challenge, course: { buoys: Array.from({ length: MOST_BUOYS + 1 }, () => COURSE.buoys[0]), finish: COURSE.finish } },
+			{ ...challenge, course: { buoys: [{ x: 1, z: 2 }], finish: COURSE.finish } },
+			{ ...challenge, course: { buoys: [{ x: 1e9, z: 2, a: 0 }], finish: COURSE.finish } },
+			{ ...challenge, course: { buoys: COURSE.buoys } },
+		];
+		for (const m of junk) socket().hear(m);
+		socket().hear('{"t":"race:quit","from":"b","to":"me1"');
+		expect(heard).toEqual([]);
+		expect(net.debug()).toMatchObject({ told: 0, ignored: junk.length + 1 });
+		expect(readMessage({ t: "race:quit", from: "b", to: "me1" })).toEqual({ t: "race:quit", from: "b", to: "me1" });
+	});
+
+	it("can stop being heard, and leave the others' whereabouts as they were", () => {
+		const { net, socket, joins } = setup();
+		const heard: string[] = [];
+		const off = net.on("message", (m) => heard.push(m.t));
+		socket().open("me1");
+		socket().hear({ t: "race:quit", from: "b", to: "me1" });
+		off();
+		socket().hear({ t: "race:quit", from: "b", to: "me1" });
+		socket().hear(other("b"));
+		expect(heard).toEqual(["race:quit"]);
+		expect(joins).toEqual(["b"]);
+		expect(net.peers().map((p) => p.id)).toEqual(["b"]);
 	});
 });

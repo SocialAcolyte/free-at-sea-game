@@ -253,15 +253,17 @@ const seaDisc = (rings: number, spokes: number) => {
 export interface SceneOptions {
 	/** Phones: fewer cells, coarser sea, lower pixel ratio. */
 	compact: boolean;
+	/** Game: a phone, whichever way it is held: the lightest drawing (no antialiasing, one pixel to a CSS pixel, a small shadow map). */
+	lite?: boolean;
 }
 
-export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions) => {
+export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }: SceneOptions) => {
 	const renderer = new THREE.WebGLRenderer({
 		canvas,
-		antialias: true,
+		antialias: !lite,
 		powerPreference: "high-performance",
 	});
-	const maxRatio = compact ? 1.5 : 1.75;
+	const maxRatio = lite ? 1 : compact ? 1.5 : 1.75;
 	let ratio = Math.min(devicePixelRatio, maxRatio);
 	renderer.setPixelRatio(ratio);
 
@@ -284,7 +286,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact }: SceneOptions
 		rand: grown(lab.rand, 4),
 	};
 	for (let i = lab.count * 4; i < plan.rand.length; i++) plan.rand[i] = Math.random();
-	const shadowSize = compact ? 1024 : 2048;
+	const shadowSize = lite ? 512 : compact ? 1024 : 2048;
 	const shadowTarget = new THREE.WebGLRenderTarget(shadowSize, shadowSize, {
 		depthTexture: new THREE.DepthTexture(shadowSize, shadowSize),
 	});
@@ -355,7 +357,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	deep.visible = false;
 
 	const sea = new THREE.Mesh(
-		compact ? seaDisc(170, 160) : seaDisc(195, 256),
+		lite ? seaDisc(150, 128) : compact ? seaDisc(170, 160) : seaDisc(195, 256),
 		// Game: both faces, so the surface is there from underneath too.
 		material(waterVert, waterFrag, { side: THREE.DoubleSide }),
 	);

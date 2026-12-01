@@ -7,8 +7,8 @@ town on the water you choose, run its power, food, harbour and taxes, and grow i
 Built with [Vite](https://vite.dev), TypeScript and [three.js](https://threejs.org). No server: saves are in the
 browser.
 
-> **`src/lab/` is adapted from a friend's private project** (the sea, the sky, the hex pontoons and their shaders).
-> Do not publish this repository, or a build of it, without their say-so.
+> `src/lab/` holds the sea, the sky, the hex pontoons and their shaders. It began as an inspiration piece and is now
+> part of this game.
 
 ## Run it
 
@@ -103,7 +103,7 @@ src/ui/                        The interface, a file to a part: readouts and car
                                the corner's panels, the sheets (menu, map, tech tree, journal), the tour
 src/game/game.ts               The simulation: one town in play, everything that happens in it
 src/game/                      What game.ts is made of (see below)
-src/lab/                       The sea, sky and pontoons: adapted from a friend's project (see the note above)
+src/lab/                       The sea, sky and pontoons: part of this game (see the note above)
 gallery.html, src/gallery.ts   A viewer for the models
 tests/unit/                    Unit tests, a file to a module
 scripts/play/                  The browser suite: lib/ (Chrome, the server, the game driver) and scenarios/

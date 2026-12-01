@@ -57,7 +57,9 @@ const act = (what: string) => {
 const start = async () => {
 	const { createScene } = await import("@/lab/tessellate/scene");
 	const compact = matchMedia("(max-width: 47.99rem)").matches;
-	const scene = createScene(canvas, { compact });
+	// A phone, held either way: the lightest drawing the scene has.
+	const lite = matchMedia("(any-pointer: coarse)").matches && Math.min(innerWidth, innerHeight) < 600;
+	const scene = createScene(canvas, { compact: compact || lite, lite });
 	thinOut(scene);
 	quality(() => scene.coarsen());
 	const still = reducedMotion();

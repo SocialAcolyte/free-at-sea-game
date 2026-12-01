@@ -80,6 +80,83 @@ const townOf = (t: unknown): Town | null => {
 };
 const pair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
 
+/** A mark of a race course, in the world's own frame: where it stands, and the way the course runs past it (radians, +x toward +z). */
+export interface Mark {
+	x: number;
+	z: number;
+	a: number;
+}
+/** A race course: the buoys to pass in order, then the finish line. */
+export interface Course {
+	buoys: Mark[];
+	finish: Mark;
+}
+/** The most buoys a course may have. */
+export const MOST_BUOYS = 8;
+
+/**
+ * What two racers say to each other (see race.ts), each naming who it is from and who it is for: a challenge with its
+ * course, the answer, the challenger's agreed start (a `Date.now()` time), each buoy passed and the finish crossed
+ * (with when), and giving up.
+ */
+export type RaceMessage =
+	| { t: "race:challenge"; from: string; to: string; course: Course; seed: number; name?: string }
+	| { t: "race:answer"; from: string; to: string; yes: boolean }
+	| { t: "race:start"; from: string; to: string; at: number }
+	| { t: "race:gate"; from: string; to: string; n: number; at: number }
+	| { t: "race:finish"; from: string; to: string; at: number }
+	| { t: "race:quit"; from: string; to: string };
+export type RaceType = RaceMessage["t"];
+/** What a page says with `post`: the message without its type and sender, which `post` adds. */
+export type RaceBody<T extends RaceType> = Omit<Extract<RaceMessage, { t: T }>, "t" | "from">;
+
+const idOf = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 40;
+const FAR = 1e6;
+const markOf = (v: unknown): Mark | null => {
+	if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+	const { x, z, a } = v as Record<string, unknown>;
+	if (!finite(x) || !finite(z) || !finite(a) || Math.abs(x) > FAR || Math.abs(z) > FAR || Math.abs(a) > 100) return null;
+	return { x, z, a };
+};
+const courseOf = (v: unknown): Course | null => {
+	if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+	const { buoys, finish } = v as Record<string, unknown>;
+	if (!Array.isArray(buoys) || buoys.length < 1 || buoys.length > MOST_BUOYS) return null;
+	const marks = buoys.map(markOf);
+	const end = markOf(finish);
+	if (!end || marks.some((m) => !m)) return null;
+	return { buoys: marks as Mark[], finish: end };
+};
+const when = (v: unknown): v is number => finite(v) && v > 0;
+
+/** A racer's message as it came off the wire, or null if it is not one of the known kinds, whole and well formed. Only the known fields are kept. */
+export const readMessage = (m: Record<string, unknown>): RaceMessage | null => {
+	const { t, from, to } = m;
+	if (!idOf(from) || !idOf(to)) return null;
+	switch (t) {
+		case "race:challenge": {
+			const course = courseOf(m.course);
+			const { seed, name } = m;
+			if (!course || !finite(seed) || !Number.isInteger(seed) || seed < 0 || seed > 2 ** 32) return null;
+			if (name !== undefined && (typeof name !== "string" || name.length > 40)) return null;
+			return name === undefined ? { t, from, to, course, seed } : { t, from, to, course, seed, name };
+		}
+		case "race:answer":
+			return typeof m.yes === "boolean" ? { t, from, to, yes: m.yes } : null;
+		case "race:start":
+		case "race:finish":
+			return when(m.at) ? { t, from, to, at: m.at } : null;
+		case "race:gate": {
+			const { n, at } = m;
+			return finite(n) && Number.isInteger(n) && n >= 0 && n < MOST_BUOYS && when(at) ? { t, from, to, n, at } : null;
+		}
+		case "race:quit":
+			return { t, from, to };
+		default:
+			return null;
+	}
+};
+
 /** A player as another page described them, or null if what came is not one. Only the known fields are kept. */
 const presence = (m: Record<string, unknown>): Presence | null => {
 	const { id, name, play, x, y, z, heading, vessel, tint, base, look, playing } = m;
@@ -115,15 +192,15 @@ export const createNet = (options: Options = {}) => {
 	let lastSent = -Infinity;
 	let closed = false;
 	let told = false;
-	const counts = { tries: 0, sent: 0, heard: 0, ignored: 0 };
+	const counts = { tries: 0, sent: 0, heard: 0, ignored: 0, posted: 0, told: 0 };
 	const others = new Map<string, { p: Presence; heard: number }>();
-	const listeners = { join: [] as ((p: Presence) => void)[], leave: [] as ((p: Presence) => void)[] };
+	const listeners = { join: [] as ((p: Presence) => void)[], leave: [] as ((p: Presence) => void)[], message: [] as ((m: RaceMessage) => void)[] };
 
 	const drop = (id: string) => {
 		const other = others.get(id);
 		if (!other) return;
 		others.delete(id);
-		for (const fn of listeners.leave) fn(other.p);
+		for (const fn of [...listeners.leave]) fn(other.p);
 	};
 
 	const lost = (which: WebSocket) => {
@@ -151,6 +228,13 @@ export const createNet = (options: Options = {}) => {
 			return;
 		}
 		if (message.t === "gone" && typeof message.id === "string") return drop(message.id);
+		if (typeof message.t === "string" && message.t.startsWith("race:")) {
+			const said = message.from === self ? null : readMessage(message);
+			if (!said) return void counts.ignored++;
+			counts.told++;
+			for (const fn of [...listeners.message]) fn(said);
+			return;
+		}
 		if (message.t !== "me" || message.id === self) return void counts.ignored++;
 		const p = presence(message);
 		if (!p) return void counts.ignored++;
@@ -185,6 +269,18 @@ export const createNet = (options: Options = {}) => {
 		connect();
 	};
 
+	/** Hears when somebody joins or leaves, or a racer's message comes. Returns what stops it hearing. */
+	function on(event: "join" | "leave", fn: (p: Presence) => void): () => void;
+	function on(event: "message", fn: (m: RaceMessage) => void): () => void;
+	function on(event: "join" | "leave" | "message", fn: ((p: Presence) => void) | ((m: RaceMessage) => void)) {
+		const list = listeners[event] as unknown[];
+		list.push(fn);
+		return () => {
+			const at = list.indexOf(fn);
+			if (at >= 0) list.splice(at, 1);
+		};
+	}
+
 	connect();
 
 	return {
@@ -209,9 +305,19 @@ export const createNet = (options: Options = {}) => {
 			tick();
 			return [...others.values()].map((other) => other.p);
 		},
-		on(event: "join" | "leave", fn: (p: Presence) => void) {
-			listeners[event].push(fn);
+		/** Says something to the others at once, not held to ten a second: `{ t: type, from: our id, ...body }`. False if there is nobody to say it to. */
+		post<T extends RaceType>(type: T, body: RaceBody<T>) {
+			if (!socket || socket.readyState !== OPEN || self === null) return false;
+			try {
+				socket.send(JSON.stringify({ ...rounded(body), t: type, from: self }));
+				counts.posted++;
+				return true;
+			} catch {
+				lost(socket);
+				return false;
+			}
 		},
+		on,
 		/** Leaves the network for good: everybody else leaves the world, and nothing is tried again. */
 		close() {
 			closed = true;

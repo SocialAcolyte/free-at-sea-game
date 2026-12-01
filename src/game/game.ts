@@ -113,6 +113,7 @@ import {
 	MAX_LEVEL,
 	LAWS,
 	fishAt,
+	stormFury,
 	weatherAt,
 	lookFor,
 	oreAt,
@@ -725,6 +726,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		called: { x: number; z: number } | null;
 		/** How far under the surface it is: only a sub goes down. */
 		depth?: number;
+		/** Height above the still sea and how fast it is rising: off the top of a big wave it leaves the water. */
+		y?: number;
+		vy?: number;
+		/** The sea's height under it last frame, and how long it has been in the air. */
+		sea?: number;
+		air?: number;
 	};
 	const tugs: Tug[] = [];
 	/** Colonist: living in the town. The player is a figure on the decks, the first tug is theirs to drive, and people come because they are asked. The style can be changed in play. */
@@ -845,6 +852,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** A shark fight: the moment to strike that is open, good blows landed so far, and until when a wasted blow leaves the arm useless. */
 	const fight = { cue: null as null | { opens: number; closes: number; round: number; ran: boolean }, hits: 0, locked: 0 };
 	/** Seconds before the bite that a blow at a charging shark counts (a little less each time it comes again), and how slow the sea runs meanwhile. */
+	/** What pulls a boat back down off a wave, in world units a second a second: lighter than real gravity, so a big sea
+ * taken fast gives a proper flight. */
+	const AIR_PULL = 0.42;
+	/** For tests: how deep into a storm to take the sea, whatever the forecast says. */
+	let stormForce: number | null = null;
+	/** The longest flight off a wave so far, seconds. */
+	let longestAir = 0;
 	const [COUNTER_WINDOW, COUNTER_PACE] = [0.65, 0.5];
 	let podAir = false;
 	let exhale = 0;
@@ -2934,9 +2948,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	let litNow = 0;
 	const under = (look: Look): Look => {
-		const [rough, dim] = weather === "Storm" ? [2, 0.55] : weather === "Windy" ? [1.35, 0.9] : [1, 1];
+		// A storm's sea builds toward its heart: out on open water, far from any town, up to six times a calm one. The sea
+		// eases from one weather to the next rather than jumping.
+		const spot = weatherSpot();
+		const home = raft.bounds();
+		const open = colonist && !forced ? Math.min(1, Math.max(0, (Math.hypot(spot.x - adrift.x - home.x, spot.z - adrift.z - home.z) - 15) / 40)) : 0;
+		const fury = stormForce ?? (weather === "Storm" ? stormFury(spot.x, spot.z, clock(), map.storms) * open : 0);
+		const [rough, dim] = weather === "Storm" ? [2 + 4 * fury, 0.55 - 0.15 * fury] : weather === "Windy" ? [1.35, 0.9] : [1, 1];
 		const shade = (c: readonly [number, number, number], by: number) => [c[0] * by, c[1] * by, c[2] * by] as const;
-		calm = map.calm * rough * waves * (time < surge ? 3.4 : 1);
+		const wanted = map.calm * rough * waves * (time < surge ? 3.4 : 1);
+		calm += (wanted - calm) * 0.01;
 		return {
 			calm,
 			light: {
@@ -3471,7 +3492,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const aboard = out.kind === "tug" && own;
 		const to = aboard
 			? { x: own.x + Math.cos(own.heading) * 0.32, y: raft.heightAt(own.x, own.z, 1) + 0.62, z: own.z + Math.sin(own.heading) * 0.32 }
-			: { x: out.to.x, y: raft.heightAt(out.to.x, out.to.z, 0) + FREEBOARD + EYE + (out.dock ? DOCK_DECK : 0), z: out.to.z };
+			: { x: out.to.x, y: raft.deckLift(out.to.x, out.to.z) + FREEBOARD + EYE + (out.dock ? DOCK_DECK : 0), z: out.to.z };
 		me.towed = false;
 		audio.water();
 		hand.play("climb", out.kind === "ladder" ? 1.1 : 0.7);
@@ -3749,8 +3770,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** The wheel and throttle while aboard, the legs ashore: `ix` right, `iy` ahead, each −1 to 1. Call every frame. */
 	const walk = (ix: number, iy: number) => {
 		// A diver hangs under the deck they went in from: the legs and the wheel wait for them.
-		me.ix = below ? 0 : Math.max(-1, Math.min(1, ix));
-		me.iy = below ? 0 : Math.max(-1, Math.min(1, iy));
+		// At a boat's wheel, looking below, the boat is still driven.
+		const still = below && me.aboard < 0;
+		me.ix = still ? 0 : Math.max(-1, Math.min(1, ix));
+		me.iy = still ? 0 : Math.max(-1, Math.min(1, iy));
 	};
 	/** Up or down in the water while it is held: 1 for the surface, −1 for the deep. */
 	const swim = (up: number) => {
@@ -5070,8 +5093,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				me.mesh.group.position.set(at.x, at.y - EYE, at.z);
 			} else if (me.asleep >= 0) {
 				const bed = bunkAt();
-				me.mesh.group.position.set(bed.x, raft.heightAt(bed.x, bed.z, 0) + FREEBOARD + 0.1, bed.z);
-			} else me.mesh.group.position.set(me.x, me.ashore ? (ground(me.x, me.z) ?? 0) : me.wet ? -0.09 - me.depth : raft.heightAt(me.x, me.z, 0) + FREEBOARD + me.y, me.z);
+				me.mesh.group.position.set(bed.x, raft.deckLift(bed.x, bed.z) + FREEBOARD + 0.1, bed.z);
+			} else me.mesh.group.position.set(me.x, me.ashore ? (ground(me.x, me.z) ?? 0) : me.wet ? -0.09 - me.depth : raft.deckLift(me.x, me.z) + FREEBOARD + me.y, me.z);
 			me.mesh.group.rotation.y = me.facing;
 		}
 	};
@@ -5196,14 +5219,37 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			tug.boat.moveTo(tug.x, tug.z);
 			tug.boat.face(-tug.heading);
-			tug.boat.sink(tug.depth ?? 0);
+			// Over the crest of a big wave, fast, the sea falls away quicker than the boat can: she flies, and comes down
+			// with a smack. On the water she rides it; in the air she follows her own arc.
+			const surface = raft.heightAt(tug.x, tug.z, 1);
+			if (!vessel.dives && dt > 0) {
+				const fall = (tug.vy ?? 0) - AIR_PULL * dt;
+				const next = (tug.y ?? surface) + fall * dt;
+				if (next <= surface) {
+					longestAir = Math.max(longestAir, tug.air ?? 0);
+					if ((tug.air ?? 0) > 0.35) {
+						audio.dock();
+						if ((tug.air ?? 0) > 0.8) ui.news(`Airtime ${(tug.air ?? 0).toFixed(1)} s`);
+					}
+					tug.vy = Math.max(-3, Math.min(3, (surface - (tug.sea ?? surface)) / dt));
+					tug.y = surface;
+					tug.air = 0;
+				} else {
+					tug.vy = fall;
+					tug.y = next;
+					tug.air = (tug.air ?? 0) + dt;
+				}
+				tug.sea = surface;
+			} else if (vessel.dives) Object.assign(tug, { y: surface, vy: 0, air: 0, sea: surface });
+			const flying = vessel.dives ? 0 : Math.max(0, (tug.y ?? surface) - surface);
+			tug.boat.sink((tug.depth ?? 0) - flying);
 			// A sub noses down as it dives and up as it climbs, and leans into its speed; it streams bubbles from its
 			// thrusters as fast as it goes. Every motor is heard, rising with the throttle.
 			if (vessel.dives) {
 				subPitch += ((me.up * 0.38 + Math.max(-0.12, Math.min(0.12, tug.speed * 0.03))) * ((tug.depth ?? 0) > 0.05 || me.up < 0 ? 1 : 0.2) - subPitch) * Math.min(1, dt * 3);
 				tug.boat.pitch(subPitch);
 				if ((tug.depth ?? 0) > 0.1) bubbleOut(tug, dt);
-			} else tug.boat.pitch(0);
+			} else tug.boat.pitch(flying > 0.01 ? Math.max(-0.35, Math.min(0.35, (tug.vy ?? 0) * 0.3)) : 0);
 			audio.motor(vessel.sails ? 0 : Math.min(1, Math.abs(tug.speed) / (2.4 * vessel.power) + 0.15 * Math.abs(me.up) * (vessel.dives ? 1 : 0) + 0.08), vessel.sails ? null : me.vessel === "dinghy" ? null : me.vessel);
 			tug.line.visible = me.towing >= 0;
 			if (me.towing >= 0) stretch(tug.line, tug.boat.stern(), { x: me.tow.x, y: FREEBOARD + 0.05, z: me.tow.z });
@@ -5340,7 +5386,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (!tug) {
 			const near = own ? Math.hypot(own.x - me.x, own.z - me.z) <= BOARD_REACH : false;
 			const casting = !me.level && !me.stair && fishingSpot() !== null;
-			if (below) return ui.prompt([{ key: "Drag", label: "Look" }, { key: "Scroll", label: "Depth" }, { label: "Supplier: seabed builds" }]);
+			if (below && me.aboard < 0) return ui.prompt([{ key: "Drag", label: "Look" }, { key: "Scroll", label: "Depth" }, { label: "Supplier: seabed builds" }]);
 			if (me.stair) return ui.prompt([{ key: "W", label: me.stair.dir > 0 ? "Up the stair" : "Down the stair" }, { key: "S", label: "Back" }]);
 			const rail = vaultSpot();
 			if (me.level)
@@ -5647,7 +5693,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const pacing = beat > 0.25 && beat < 0.5 ? 1 : beat > 0.75 ? -1 : 0;
 				guest.mesh.group.position.x += pacing * 0.09 * dt;
 				guest.mesh.group.rotation.y = pacing >= 0 ? Math.PI / 2 : -Math.PI / 2;
-				guest.mesh.group.position.y = raft.heightAt(guest.mesh.group.position.x, guest.mesh.group.position.z, 0) + FREEBOARD;
+				guest.mesh.group.position.y = raft.deckLift(guest.mesh.group.position.x, guest.mesh.group.position.z) + FREEBOARD;
 				guest.mesh.pose(time, pacing ? "walk" : "idle", pacing ? 0.09 : 0);
 				if (time < guest.until) continue;
 				bodies.drop(guest.mesh);
@@ -5808,9 +5854,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 								// The helm's place in each boat: the wheelhouse, the dinghy's stern sheets, the skiff's console, the sub's dome.
 								const [ahead, up] = ({ tug: [0.32, 0.62], dinghy: [-0.16, 0.3], skiff: [-0.08, 0.36], sub: [0.24, 0.16] } as const)[me.vessel];
 								const deep = tug.depth ?? 0;
-								return { x: tug.x + Math.cos(tug.heading) * ahead, y: (deep > 0.02 ? -deep : raft.heightAt(tug.x, tug.z, 1)) + up, z: tug.z + Math.sin(tug.heading) * ahead };
+								return { x: tug.x + Math.cos(tug.heading) * ahead, y: (deep > 0.02 ? -deep : Math.max(raft.heightAt(tug.x, tug.z, 1), tug.y ?? -9)) + up, z: tug.z + Math.sin(tug.heading) * ahead };
 							})()
-						: { x: me.x, y: raft.heightAt(me.x, me.z, 0) + FREEBOARD + EYE + me.y + (!me.level && !me.stair && uses.get(raft.nearestDeck(me.x, me.z).i) === "dock" ? DOCK_DECK : 0), z: me.z };
+						: { x: me.x, y: raft.deckLift(me.x, me.z) + FREEBOARD + EYE + me.y + (!me.level && !me.stair && uses.get(raft.nearestDeck(me.x, me.z).i) === "dock" ? DOCK_DECK : 0), z: me.z };
 				if (!me.move && !tug && (me.wet || me.ashore)) {
 					// Swimming, the eye rides at the waterline or goes under with them; ashore, it follows the ground.
 					const top = raft.heightAt(me.x, me.z, 1);
@@ -6373,6 +6419,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, move: null, wet: false, ashore: true, depth: 0 });
 			return { name: v.name, ground: ground(me.x, me.z) };
 		},
+		/** For tests: the heart of a storm (fury 0..1, null to let the forecast decide), and the boat's flights so far. */
+		testStorm(fury: number | null) {
+			stormForce = fury;
+			forced = fury === null ? null : "Storm";
+			weatherUntil = 0;
+		},
+		testAir: () => ({ calm, longest: longestAir, air: tugs[0]?.air ?? 0, lift: tugs[0] ? (tugs[0].y ?? 0) - raft.heightAt(tugs[0].x, tugs[0].z, 1) : 0, speed: tugs[0]?.speed ?? 0 }),
 		/** For tests: puts the colonist's chosen boat out wherever the tug lies, aboard it. */
 		testVessel(id: VesselId) {
 			if (!colonist) return null;

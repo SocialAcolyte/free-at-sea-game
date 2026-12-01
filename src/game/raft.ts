@@ -741,6 +741,25 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		},
 		/** How high the water stands at a point just now: decks ride the long swell, loose things the chop too. */
 		heightAt: (x: number, z: number, chop: number) => options.calm() * swell(x, z, time, chop),
+		/**
+		 * How far the swell lifts a deck's surface at a point, as the deck is drawn: the swell under the deck's middle,
+		 * and the deck's tilt across to the point (a seventh of the water's slope). Whoever stands on a deck stands on
+		 * this, so the deck does not rise and fall through them.
+		 */
+		deckLift(x: number, z: number) {
+			let [cx, cz, best] = [x, z, Infinity];
+			for (const [i, slot] of berth) {
+				if (state.get(i) !== "moored") continue;
+				const at = slotAt(slot.q, slot.r);
+				const d = Math.hypot(at.x - x, at.z - z);
+				if (d < best) [cx, cz, best] = [at.x, at.z, d];
+			}
+			const h = (px: number, pz: number) => options.calm() * swell(px, pz, time, 0);
+			const e = 0.02;
+			const h0 = h(cx, cz);
+			const [gx, gz] = [(h(cx + e, cz) - h(cx - e, cz)) / (2 * e), (h(cx, cz + e) - h(cx, cz - e)) / (2 * e)];
+			return h0 + 0.15 * (gx * (x - cx) + gz * (z - cz));
+		},
 		/** The moored deck whose centre is nearest a point, and how far off it is. */
 		nearestDeck(x: number, z: number) {
 			let best = { i: -1, d: Infinity, x: 0, z: 0 };

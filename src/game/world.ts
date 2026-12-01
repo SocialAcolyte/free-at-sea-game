@@ -475,12 +475,20 @@ export const oreAt = (x: number, z: number) => smoothstep(0.25, 0.85, drift(x / 
  * calm, and a boat can sail into one or out of it. `storms` is the map's share of stormy weather; the same point and
  * time give the same weather to everyone.
  */
-export const weatherAt = (x: number, z: number, seconds: number, storms: number): Weather => {
+const stormField = (x: number, z: number, seconds: number) => {
 	const [wx, wz] = [x - seconds * 0.12, z - seconds * 0.05];
-	const v = 0.65 * drift(wx / 58, wz / 58, 71) + 0.35 * drift(wx / 23, wz / 23, 73);
+	return 0.65 * drift(wx / 58, wz / 58, 71) + 0.35 * drift(wx / 23, wz / 23, 73);
+};
+export const weatherAt = (x: number, z: number, seconds: number, storms: number): Weather => {
+	const v = stormField(x, z, seconds);
 	if (v > 0.74 - storms * 0.55) return "Storm";
 	if (v > 0.58 - storms * 0.3) return "Windy";
 	return "Clear";
+};
+/** How deep into a storm a point is, 0 at its edge to 1 at its heart: where the seas are biggest. */
+export const stormFury = (x: number, z: number, seconds: number, storms: number) => {
+	const edge = 0.74 - storms * 0.55;
+	return Math.min(1, Math.max(0, (stormField(x, z, seconds) - edge) / 0.14));
 };
 /** What the water at a point of the world is good for: a town that drifts is re-rated as it goes. */
 export const siteAt = (x: number, z: number, blocked: (x: number, z: number) => boolean): Site => {

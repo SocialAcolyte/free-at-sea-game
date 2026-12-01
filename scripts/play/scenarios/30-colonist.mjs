@@ -368,6 +368,24 @@ export default [
 		},
 	},
 	{
+		name: "airtime",
+		about: "In the heart of a storm the seas are gigantic, and a fast boat taken flat out over them leaves the water and lands again",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.testNight(0.3), g.testTech("skiff"), g.testGo("wreck"), g.testStorm(1)]`);
+			equal(await game.call(`g.testVessel("skiff")`), "skiff", "out in the skiff");
+			await game.call(`g.testRun(6)`);
+			const calm = await game.call(`g.testAir().calm`);
+			await game.call(`[g.testStorm(0), g.testRun(6)]`);
+			more(calm, (await game.call(`g.testAir().calm`)) * 2.5, "the heart of a storm runs far bigger seas than its edge");
+			await game.call(`[g.testStorm(1), g.testRun(6), g.testDrive(0.15, 1), g.testRun(40)]`);
+			const air = await game.call(`g.testAir()`);
+			console.log("airtime", JSON.stringify(air));
+			more(air.longest, 0.3, "a flight off a wave");
+			await game.call(`[g.testDrive(null), g.testStorm(null)]`);
+		},
+	},
+	{
 		name: "villages",
 		about: "Stilt villages lie out on the water: one can be walked on from its jetty, is found with a card, and has caches whose things go into the bag; taken stays taken after a reload",
 		async run(ctx) {
