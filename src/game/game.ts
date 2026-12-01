@@ -854,7 +854,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Seconds before the bite that a blow at a charging shark counts (a little less each time it comes again), and how slow the sea runs meanwhile. */
 	/** What pulls a boat back down off a wave, in world units a second a second: lighter than real gravity, so a big sea
  * taken fast gives a proper flight. */
-	const AIR_PULL = 0.42;
+	const AIR_PULL = 1.3;
 	/** For tests: how deep into a storm to take the sea, whatever the forecast says. */
 	let stormForce: number | null = null;
 	/** The longest flight off a wave so far, seconds. */
@@ -2947,7 +2947,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		litNow = list.length;
 	};
 	let litNow = 0;
-	const under = (look: Look): Look => {
+	const under = (look: Look, dt: number): Look => {
 		// A storm's sea builds toward its heart: out on open water, far from any town, up to six times a calm one. The sea
 		// eases from one weather to the next rather than jumping.
 		const spot = weatherSpot();
@@ -2957,7 +2957,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const [rough, dim] = weather === "Storm" ? [2 + 4 * fury, 0.55 - 0.15 * fury] : weather === "Windy" ? [1.35, 0.9] : [1, 1];
 		const shade = (c: readonly [number, number, number], by: number) => [c[0] * by, c[1] * by, c[2] * by] as const;
 		const wanted = map.calm * rough * waves * (time < surge ? 3.4 : 1);
-		calm += (wanted - calm) * 0.01;
+		// About two seconds to build or ease: a storm's heart is felt coming.
+		calm += (wanted - calm) * (1 - Math.exp(-dt / 2));
 		return {
 			calm,
 			light: {
@@ -5231,7 +5232,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 						audio.dock();
 						if ((tug.air ?? 0) > 0.8) ui.news(`Airtime ${(tug.air ?? 0).toFixed(1)} s`);
 					}
-					tug.vy = Math.max(-3, Math.min(3, (surface - (tug.sea ?? surface)) / dt));
+					// The sea's own rise is what throws her, up to a point: a hull lifts off a crest, it is not shot from it.
+					tug.vy = Math.max(-3, Math.min(1.3, (surface - (tug.sea ?? surface)) / dt));
 					tug.y = surface;
 					tug.air = 0;
 				} else {
@@ -5722,7 +5724,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			if (ending()) nextDisaster = Math.max(nextDisaster, now + 120);
 			if (!lost && rank >= 1 && now > nextDisaster) disaster();
-			const look = under(lookFor(map, cycle));
+			const look = under(lookFor(map, cycle), dt);
 			const night = look.light.night > 0.5;
 			if (night && !wasNight) audio.dusk();
 			wasNight = night;

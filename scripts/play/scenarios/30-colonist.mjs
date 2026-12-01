@@ -374,14 +374,30 @@ export default [
 			const game = await colonist(ctx);
 			await game.call(`[g.testNight(0.3), g.testTech("skiff"), g.testGo("wreck"), g.testStorm(1)]`);
 			equal(await game.call(`g.testVessel("skiff")`), "skiff", "out in the skiff");
-			await game.call(`g.testRun(6)`);
+			// On an everyday sea she stays on the water, flat out or not.
+			await game.call(`[g.testStorm(null), g.setWeather("Clear"), g.testRun(6), g.testDrive(0.15, 1), g.testRun(15), g.testDrive(0, 0), g.testRun(3)]`);
+			less(await game.call(`g.testAir().longest`), 0.3, "no flights on a clear day");
+			await game.call(`[g.testStorm(1), g.testRun(6)]`);
 			const calm = await game.call(`g.testAir().calm`);
 			await game.call(`[g.testStorm(0), g.testRun(6)]`);
 			more(calm, (await game.call(`g.testAir().calm`)) * 2.5, "the heart of a storm runs far bigger seas than its edge");
 			await game.call(`[g.testStorm(1), g.testRun(6), g.testDrive(0.15, 1), g.testRun(40)]`);
 			const air = await game.call(`g.testAir()`);
 			console.log("airtime", JSON.stringify(air));
-			more(air.longest, 0.3, "a flight off a wave");
+			more(air.longest, 0.5, "a flight off a wave");
+			less(air.longest, 4, "a flight, not a float");
+			// A picture of one, for looking at.
+			for (let n = 0; n < 200 && (await game.call(`g.testAir().lift`)) < 0.25; n++) await game.call(`g.testRun(0.05)`);
+			await sleep(60);
+			await game.page.screenshot("test-results/shots/airtime.png");
+			// And from the helm, just under flat out, where the view stays behind their eyes.
+			await game.call(`g.testDrive(0.1, 0.74)`);
+			for (let n = 0; n < 300 && (await game.call(`g.testAir().lift`)) < 0.15; n++) await game.call(`g.testRun(0.05)`);
+			await sleep(60);
+			await game.page.screenshot("test-results/shots/airtime-helm.png");
+			await game.call(`[g.testDrive(0, 0.2), g.testRun(1.5)]`);
+			await sleep(60);
+			await game.page.screenshot("test-results/shots/storm-helm.png");
 			await game.call(`[g.testDrive(null), g.testStorm(null)]`);
 		},
 	},
