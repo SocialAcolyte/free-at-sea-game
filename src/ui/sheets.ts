@@ -220,7 +220,7 @@ $("[data-settings]").addEventListener("click", (event) => {
 		["N", "In the water, the horn; at the helm, the trawl"],
 		["X", "At the helm, stopped: take the crane in hand, or stow it. A D swing it, W S reach"],
 		["Y", "Beside the quay, or anywhere in Creative: change boat (tug, sailboat, skiff, speedboat, jet ski, mini-sub, seaplane, as learned)"],
-		["P", "Put down a chest where you stand; beside one, fill it from the bag or empty it back"],
+		["Enter", "Put down a chest where you stand; beside one, fill it from the bag or empty it back"],
 		["O", "Near another player: challenge them to a race, or say yes to theirs; I says no"],
 		["R", "Eat"],
 		["T", "Stow the bag at the harbour"],

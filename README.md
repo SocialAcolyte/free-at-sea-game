@@ -49,7 +49,7 @@ The start screen asks who you are.
   and takes what is in front of its claw with `F`; the seaplane, flat out with `Space` held, takes off, climbs on
   `Space`, dives on `C` and comes down only on water. In the heart of a storm the seas are huge and a fast boat
   flies off their crests; turned hard at speed in a big sea, or landed badly, a boat capsizes, and `E` beside it
-  rights it. `P` puts down a chest wherever you stand (a deck, land, a village, lashed on a boat) and, beside one,
+  rights it. `Enter` puts down a chest wherever you stand (a deck, land, a village, lashed on a boat) and, beside one,
   fills it from the bag or empties it back.
   Eyes, Above and Below in the corner pick the view; it lifts above by itself at full speed (Shift) in a boat and
   comes back to your own eyes in the water. In Creative everything is learned and fitted from the start and nothing

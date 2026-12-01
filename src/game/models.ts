@@ -2069,6 +2069,98 @@ export const extentOf = (build: BuildId, level: number) => {
 /** How many sixths of a turn deck `owner`'s build is given: houses face different ways, everything else none. */
 export const turnOf = (build: string, owner: number) => (build === "house" ? Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) % 6 : 0);
 
+/**
+ * What on a deck is solid to somebody walking it: a grid over the deck, a cell marked wherever a shape has anything
+ * between shin and head height (`lift` is the height of the floor walked on). A shape that closes a space off (the
+ * walls of a house) is solid all through, so nobody is shut inside one.
+ */
+const GRID = { cell: 0.03, half: 1.08, n: 72 } as const;
+const BODY = { low: 0.04, high: 0.2 } as const;
+export type Solid = Uint8Array;
+export const solidOf = (shape: THREE.BufferGeometry, lift = 0, fill = true): Solid => {
+	const { cell, half, n } = GRID;
+	const mask = new Uint8Array(n * n);
+	const [lo, hi] = [lift + BODY.low, lift + BODY.high];
+	const at = shape.getAttribute("position");
+	const mark = (x: number, z: number) => {
+		const [i, j] = [Math.floor((x + half) / cell), Math.floor((z + half) / cell)];
+		if (i >= 0 && j >= 0 && i < n && j < n) mask[j * n + i] = 1;
+	};
+	for (let i = 0; i + 2 < at.count; i += 3) {
+		const [ax, ay, az, bx, by, bz, cx, cy, cz] = [at.getX(i), at.getY(i), at.getZ(i), at.getX(i + 1), at.getY(i + 1), at.getZ(i + 1), at.getX(i + 2), at.getY(i + 2), at.getZ(i + 2)];
+		if (Math.max(ay, by, cy) < lo || Math.min(ay, by, cy) > hi) continue;
+		const steps = Math.min(60, 1 + Math.ceil(Math.max(Math.hypot(bx - ax, by - ay, bz - az), Math.hypot(cx - ax, cy - ay, cz - az), Math.hypot(cx - bx, cy - by, cz - bz)) / (cell * 0.6)));
+		for (let u = 0; u <= steps; u++) {
+			for (let v = 0; v <= steps - u; v++) {
+				const [a, b] = [u / steps, v / steps];
+				const y = ay + (by - ay) * a + (cy - ay) * b;
+				if (y >= lo && y <= hi) mark(ax + (bx - ax) * a + (cx - ax) * b, az + (bz - az) * a + (cz - az) * b);
+			}
+		}
+	}
+	if (!fill) return mask;
+	// What cannot be reached from the grid's edge is inside something: solid too.
+	const open = new Uint8Array(n * n);
+	const queue: number[] = [];
+	const visit = (k: number) => {
+		if (!mask[k] && !open[k]) {
+			open[k] = 1;
+			queue.push(k);
+		}
+	};
+	for (let k = 0; k < n; k++) for (const edge of [k, (n - 1) * n + k, k * n, k * n + n - 1]) visit(edge);
+	while (queue.length) {
+		const k = queue.pop() as number;
+		const [i, j] = [k % n, Math.floor(k / n)];
+		if (i > 0) visit(k - 1);
+		if (i < n - 1) visit(k + 1);
+		if (j > 0) visit(k - n);
+		if (j < n - 1) visit(k + n);
+	}
+	for (let k = 0; k < n * n; k++) if (!open[k]) mask[k] = 1;
+	return mask;
+};
+/** Whether a point (from the shape's own middle, in its own frame) is solid, for a body `girth` across. */
+export const solidAt = (mask: Solid, x: number, z: number, girth = 0.028) => {
+	const { cell, half, n } = GRID;
+	for (const [ox, oz] of [[0, 0], [girth, 0], [-girth, 0], [0, girth], [0, -girth]] as const) {
+		const [i, j] = [Math.floor((x + ox + half) / cell), Math.floor((z + oz + half) / cell)];
+		if (i >= 0 && j >= 0 && i < n && j < n && mask[j * n + i]) return true;
+	}
+	return false;
+};
+/** A solid as rows of text, for looking at: # solid, · clear. +z is down the page. */
+export const solidText = (mask: Solid) => Array.from({ length: GRID.n }, (_, j) => Array.from({ length: GRID.n }, (_, i) => (mask[j * GRID.n + i] ? "#" : "·")).join("")).join("\n");
+
+/**
+ * Everything on one deck of a town drawn whole and standing still (another player's town, seen from this one): the
+ * build as it really is, a crane's hook at rest and a wind farm's rotors, and what the deck wears round its rim.
+ * In the deck's own frame, its planks at height 0. `sides[n]` is what lies across edge n, as for `dress`.
+ */
+export const deckParts = (use: string, level: number, owner: number, sides: readonly Side[]): Part[] => {
+	const parts: Part[] = [];
+	if (use !== "bare" && use in MAKERS) {
+		const turn = (turnOf(use, owner) * Math.PI) / 3;
+		parts.push(...MAKERS[use as BuildId | ClimateBuild](level).map((g) => (turn ? g.rotateY(turn) : g)));
+		if (use === "wind") for (const [x, z, h, r] of TURBINES[level] ?? []) parts.push(...rotorParts().map((g) => g.scale(r, r, r).translate(x, h, z + NOSE)));
+		if (use === "port") {
+			const h = portHeight(level);
+			parts.push(...HOOK.carriage().map((g) => g.translate(-0.12, h, 0)), ...HOOK.falls().map((g) => g.scale(1, 0.34, 1).translate(-0.12, h + 0.01, 0)), ...HOOK.load().map((g) => g.translate(-0.12, h - 0.33, 0)));
+		}
+	}
+	for (let n = 0; n < 6; n++) {
+		const key = pieceFor(use, sides[n] ?? "water", owner * 7 + n * 5);
+		if (key) parts.push(...onSide(0, (DRESS[key] as () => Part[])()).map((g) => g.rotateY((-n * Math.PI) / 3)));
+	}
+	if (DOORS.has(use)) parts.push(...onSide(0, (DRESS.front as () => Part[])()).map((g) => g.rotateY((turnOf(use, owner) * Math.PI) / 3 - TURN)));
+	return parts;
+};
+
+/** What is solid of a build at a level, and of an upper deck seen from below: for tests and for looking at. */
+export const buildSolid = (build: BuildId, level: number) => solidOf(mergeGeometries(MAKERS[build as BuildId | ClimateBuild](level)), build === "dock" ? DOCK_DECK : 0);
+export const dressSolid = (key: string) => solidOf(mergeGeometries(onSide(0, (DRESS[key] as () => Part[])())), 0, false);
+export const upperSolid = (high: boolean) => solidOf(mergeGeometries(upperDeck(1)), high ? UPPER_HEIGHT + 0.05 : 0, false);
+
 export const createModels = (scene: TessellateScene) => {
 	const material = scene.shader(vertex(0, 0.15), FRAGMENT);
 	const shared = new Map<string, THREE.BufferGeometry>();
@@ -2082,7 +2174,7 @@ export const createModels = (scene: TessellateScene) => {
 	};
 	/** A part of a build that moves on its own: the crane's hook, a tractor, a pump's wheel. */
 	type Mover = { kind: "carriage" | "falls" | "load" | "tractor" | "pump"; mesh: THREE.Mesh; level: number };
-	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number; build: string; lift: number; movers: Mover[] }>();
+	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number; build: string; level: number; lift: number; movers: Mover[]; clock: number; go: number; turned: number }>();
 	/** Upper decks, by the deck each stands over. */
 	const raised = new Map<number, { mesh: THREE.Mesh; born: number }>();
 	/** Whether a street's hub stands at a place. */
@@ -2155,7 +2247,61 @@ export const createModels = (scene: TessellateScene) => {
 		p(box(0.05, 0.008, 0.04, 0, 0.292, 0.05), jacket),
 	];
 
+	let ticked = 0;
+	const solids = new Map<string, Solid>();
+	const solidFor = (key: string, shape: () => THREE.BufferGeometry, lift = 0, fill = true) => {
+		let made = solids.get(key);
+		if (!made) {
+			made = solidOf(shape(), lift, fill);
+			solids.set(key, made);
+		}
+		return made;
+	};
+	/** A point turned back into the frame of a mesh turned `turn` about the vertical. */
+	const unturned = (dx: number, dz: number, turn: number) => [dx * Math.cos(turn) - dz * Math.sin(turn), dx * Math.sin(turn) + dz * Math.cos(turn)] as const;
+
 	return {
+		/**
+		 * Whether somebody walking deck `owner` is stopped at a point `dx`, `dz` from its middle: by what is built on it,
+		 * by what the deck wears round its rim (rails, posts, planters), and by the stair and columns of a deck over it.
+		 * `upper` is the key of the build on the deck above, when it is that deck being walked.
+		 */
+		solid(owner: number, dx: number, dz: number, upper: number | null = null) {
+			if (upper !== null) {
+				const above = standing.get(upper);
+				if (above && above.mesh.scale.y === 1) {
+					const [x, z] = unturned(dx, dz, above.mesh.rotation.y);
+					if (solidAt(solidFor(`${above.build}${above.level}`, () => geometryFor(`${above.build}${above.level}`, () => MAKERS[above.build as BuildId | ClimateBuild](above.level))), x, z)) return true;
+				}
+				const deck = raised.get(owner);
+				if (deck) {
+					const [x, z] = unturned(dx, dz, deck.mesh.rotation.y);
+					// Up here only what stands on the planks counts, not the planks.
+					if (solidAt(solidFor("upper1:high", () => geometryFor("upper1", () => upperDeck(1)), UPPER_HEIGHT + 0.05, false), x, z)) return true;
+				}
+				return false;
+			}
+			const there = standing.get(owner);
+			if (there && there.mesh.scale.y === 1) {
+				const [x, z] = unturned(dx, dz, there.mesh.rotation.y);
+				const key = `${there.build}${there.level}`;
+				if (solidAt(solidFor(key, () => geometryFor(key, () => MAKERS[there.build as BuildId | ClimateBuild](there.level)), there.build === "dock" ? DOCK_DECK : 0), x, z)) return true;
+			}
+			const worn = dressed.get(owner);
+			if (worn) {
+				for (const [key, turn] of worn.pieces) {
+					if (key === "under") continue;
+					const [x, z] = unturned(dx, dz, turn);
+					if (solidAt(solidFor(`dress-${key}`, () => geometryFor(`dress-${key}`, () => onSide(0, (DRESS[key] as () => Part[])())), 0, false), x, z)) return true;
+				}
+			}
+			const deck = raised.get(owner);
+			if (deck) {
+				const [x, z] = unturned(dx, dz, deck.mesh.rotation.y);
+				if (solidAt(solidFor("upper1:low", () => geometryFor("upper1", () => upperDeck(1)), 0, false), x, z)) return true;
+			}
+			return false;
+		},
 		/** A person to stand on the decks: the colonist in yellow, visitors in other colours. */
 		figure(tint: Rgb = [0.95, 0.72, 0.1]) {
 			const mesh = scene.adopt(new THREE.Mesh(mergeGeometries(figureParts(tint)), material));
@@ -2208,7 +2354,7 @@ export const createModels = (scene: TessellateScene) => {
 				return { kind, mesh: part, level };
 			};
 			const movers: Mover[] = build === "port" ? [moving("carriage", HOOK.carriage), moving("falls", HOOK.falls), moving("load", HOOK.load)] : build === "farm" ? [...(level >= 2 ? [moving("tractor", tractorParts)] : []), ...(level >= 3 ? [moving("pump", pumpWheel)] : [])] : [];
-			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build, lift: up, movers });
+			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build, level, lift: up, movers, clock: 0, go: 0, turned: owner * 1.37 });
 		},
 		/** Stands an upper deck over deck `owner`, its stair on edge `edge`; null takes it down. */
 		upper(owner: number, at: { x: number; z: number } | null, edge = 0, now = 0, instant = false) {
@@ -2308,9 +2454,16 @@ export const createModels = (scene: TessellateScene) => {
 			lift(owner);
 		},
 		/** Every moving part standing, where it is: for tests. */
-		movers: () => [...standing.values()].flatMap((there) => there.movers.map((m) => ({ build: there.build, kind: m.kind, shown: m.mesh.visible, x: m.mesh.position.x - there.mesh.position.x, y: m.mesh.position.y, z: m.mesh.position.z - there.mesh.position.z }))),
-		tick(now: number) {
+		movers: () => [...standing.values()].flatMap((there) => there.movers.map((m) => ({ build: there.build, go: there.go, kind: m.kind, shown: m.mesh.visible, x: m.mesh.position.x - there.mesh.position.x, y: m.mesh.position.y, z: m.mesh.position.z - there.mesh.position.z }))),
+		/**
+		 * Once a frame. `working` says how hard the build on a deck is at it just now, 0 (idle) to 1 or a little over: a
+		 * crane only runs its round with something to lift, a tractor only works by day, rotors turn as the wind blows,
+		 * drones fly when there is flying to do. Left out, everything works.
+		 */
+		tick(now: number, working?: (owner: number, build: string) => number) {
 			if (stale) lay();
+			const dt = Math.min(0.1, Math.max(0, now - ticked));
+			ticked = now;
 			/** The moving parts of one build at a moment: the crane at its round of work, the tractor up and down the rows, the pump's wheel in the wind. */
 			function work(movers: Mover[], mesh: THREE.Mesh, t: number, up: boolean, lift: number) {
 				const [bx, by, bz] = [mesh.position.x, FREEBOARD + lift, mesh.position.z];
@@ -2353,22 +2506,31 @@ export const createModels = (scene: TessellateScene) => {
 				const e = Math.min((now - there.born) / RISE, 1);
 				there.mesh.scale.y = e >= 1 ? 1 : Math.max(0.01, e * e * (3 - 2 * e));
 			}
-			for (const { mesh, born, drones: fleet, rotors, seed, lift: up, movers } of standing.values()) {
+			for (const [owner, there] of standing) {
+				const { mesh, born, drones: fleet, rotors, seed, lift: up, movers, build } = there;
 				const e = Math.min((now - born) / RISE, 1);
 				if (mesh.scale.y !== 1) mesh.scale.y = e >= 1 ? 1 : Math.max(0.01, e * e * (3 - 2 * e));
-				if (movers.length) work(movers, mesh, now + seed * 7, e >= 1, up);
+				// How hard it is at it eases up and down: nothing starts or stops with a jerk.
+				const want = e >= 1 ? (working ? working(owner, build) : 1) : 0;
+				there.go += (want - there.go) * Math.min(1, dt * 1.5);
+				// A crane with nothing more to lift finishes the round it is on and comes to rest over the quay.
+				const midRound = build === "port" && there.clock % 16 > 0.05;
+				there.clock += dt * (build === "port" ? (want > 0 || midRound ? 1 : 0) : there.go);
+				there.turned += dt * there.go;
+				if (movers.length) work(movers, mesh, there.clock, e >= 1, up);
 				fleet.forEach((drone, n) => {
-					// Each drone flies its own loop over the pad.
-					const a = now * (0.7 + 0.13 * n) + seed + n * 2.2;
-					const r = 0.55 + 0.35 * Math.sin(now * 0.31 + n * 1.7 + seed);
-					drone.position.set(mesh.position.x + r * Math.cos(a), FREEBOARD + up + 0.9 + 0.28 * n + 0.08 * Math.sin(now * 2.1 + n), mesh.position.z + r * Math.sin(a));
+					// Each drone flies its own loop over the pad; with no flying to do it comes down and sits on it.
+					const a = there.turned * (0.7 + 0.13 * n) + seed + n * 2.2;
+					const r = (0.55 + 0.35 * Math.sin(there.turned * 0.31 + n * 1.7 + seed)) * there.go + (1 - there.go) * (0.12 + 0.1 * n);
+					const high = 0.9 + 0.28 * n + 0.08 * Math.sin(there.turned * 2.1 + n);
+					drone.position.set(mesh.position.x + r * Math.cos(a), FREEBOARD + up + 0.12 + (high - 0.12) * Math.min(1, there.go * 1.4), mesh.position.z + r * Math.sin(a));
 					drone.rotation.y = -a;
 				});
 				rotors.forEach((rotor, n) => {
-					// Rotors go up with their towers, then turn, the bigger ones more slowly.
+					// Rotors go up with their towers, then turn as the wind blows, the bigger ones more slowly.
 					rotor.mesh.position.y = FREEBOARD + up + rotor.h * mesh.scale.y;
 					rotor.mesh.scale.setScalar(rotor.r * mesh.scale.y);
-					rotor.mesh.rotation.z = now * (0.9 / rotor.r) + seed + n * 1.9;
+					rotor.mesh.rotation.z = there.turned * (0.9 / rotor.r) + seed + n * 1.9;
 				});
 			}
 		},

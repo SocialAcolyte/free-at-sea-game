@@ -19,12 +19,21 @@ const ONLY = { Tropics: ["aquarium"], "High Seas": ["wind", "lighthouse"], Arcti
 export default [
 	{
 		name: "moving-parts",
-		about: "The port's crane works: its hook runs out along the boom over the water and back, lowering its load at each end",
+		about: "The port's crane stands still with nothing to lift; given a load its hook runs out along the boom over the water and back, lowering the load at each end",
 		async run(ctx) {
 			const game = await creative(ctx);
 			const at = async () => game.g(`Object.fromEntries(d.movers.filter((m) => m.build === "port").map((m) => [m.kind, m]))`);
 			const start = await at();
 			truthy(start.carriage?.shown && start.load?.shown, "the hook and its load are out once the port has risen");
+			// With nothing to lift it stands still.
+			const idle = [];
+			for (let n = 0; n < 6; n++) {
+				await game.call(`g.testRun(1)`);
+				idle.push(await at());
+			}
+			less(Math.max(...idle.map((m) => m.carriage.x)) - Math.min(...idle.map((m) => m.carriage.x)), 0.01, "the hook stays where it is with nothing to lift");
+			// Given a load, it runs its round.
+			await game.call(`g.testCrane(40)`);
 			const seen = [];
 			for (let n = 0; n < 16; n++) {
 				await game.call(`g.testRun(1)`);

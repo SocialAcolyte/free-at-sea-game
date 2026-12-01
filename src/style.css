@@ -4021,3 +4021,28 @@ body:has(.touch[data-on]) [data-prompt] {
 body:not([data-screen="play"]) .race {
 	display: none;
 }
+
+/* Until the sea is drawing there is nothing to choose: the word says so, and the choices wait for it. */
+.loading {
+	position: absolute;
+	inset-inline: 0;
+	top: 52svh;
+	margin: 0;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.3em;
+	text-transform: uppercase;
+	opacity: 0.8;
+	animation: wait 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes wait {
+	to {
+		opacity: 0.35;
+	}
+}
+
+body:has(canvas[data-tessellate][data-live]) .loading,
+body:has(canvas[data-tessellate]:not([data-live])) .choices {
+	display: none;
+}

@@ -380,6 +380,47 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	// Game: which of the game's own deck patterns or prism finishes a cell wears; 0 is the lab's.
 	instanced("aStyle", new Float32Array(plan.count + spare), 1);
 	const city = new THREE.Mesh(hexes, material(hexVert, hexFrag, { side: THREE.DoubleSide }));
+	// Game: a town in play uses a few hundred of these twelve thousand cells; the rest are shrunk to nothing but were
+	// still put through the vertex shader twice a frame (once for the sun's view). So the cells in use are copied, when
+	// any of them changes, into a geometry of their own, and that is what is drawn.
+	const PER_CELL = ["aHome", "aSeed", "aTiming", "aShape", "aKind", "aRand", "aGrow", "aStyle"] as const;
+	const live = new THREE.InstancedBufferGeometry();
+	live.index = hexes.index;
+	for (const [name, attribute] of Object.entries(hexes.attributes)) if (!(attribute as THREE.InstancedBufferAttribute).isInstancedBufferAttribute) live.setAttribute(name, attribute);
+	for (const name of PER_CELL) {
+		const from = hexes.getAttribute(name) as THREE.InstancedBufferAttribute;
+		const to = new THREE.InstancedBufferAttribute(new Float32Array(from.array.length), from.itemSize);
+		to.setUsage(THREE.DynamicDrawUsage);
+		live.setAttribute(name, to);
+	}
+	live.instanceCount = 0;
+	let liveStamp = -1;
+	const gatherLive = () => {
+		const stamp = PER_CELL.reduce((sum, name) => sum + (hexes.getAttribute(name) as THREE.InstancedBufferAttribute).version, 0);
+		if (stamp === liveStamp) return;
+		liveStamp = stamp;
+		const total = plan.count + spare;
+		const shape = hexes.getAttribute("aShape").array;
+		let n = 0;
+		const kept: number[] = [];
+		for (let i = 0; i < total; i++) if (shape[i * 3] !== 0) kept.push(i);
+		// Most of them in use (the start screen, a great city): the whole set as it is.
+		if (kept.length > total * 0.6) return void (city.geometry = hexes);
+		for (const name of PER_CELL) {
+			const from = hexes.getAttribute(name) as THREE.InstancedBufferAttribute;
+			const to = live.getAttribute(name) as THREE.InstancedBufferAttribute;
+			const size = from.itemSize;
+			n = 0;
+			for (const i of kept) {
+				for (let k = 0; k < size; k++) (to.array as Float32Array)[n * size + k] = from.array[i * size + k] as number;
+				n++;
+			}
+			to.needsUpdate = true;
+		}
+		live.instanceCount = kept.length;
+		city.geometry = live;
+	};
+	city.frustumCulled = false;
 	const depth = new THREE.ShaderMaterial({
 		uniforms,
 		vertexShader: `${common}\n${hexVert}`,
@@ -457,6 +498,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		uniforms.uUnder.value = under ? 1 : 0;
 		deep.visible = under;
 
+		gatherLive();
 		// Sun's view of the cells, fitted to however far they are still spread.
 		const reach = plan.radius * lerp(SPREAD, 1, smoothstep(0.5, 0.88, p)) * 1.06 + 3;
 		sunCamera.position.copy(uniforms.uSunDir.value).multiplyScalar(SUN_DISTANCE);
@@ -593,6 +635,20 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		drop(object: THREE.Object3D) {
 			scene.remove(object);
 			extras.splice(extras.indexOf(object), 1);
+		},
+		/** Game: what is drawn, heaviest first: each mesh's triangles (times its instances) and whether it is in view. For finding what a frame costs. */
+		census: () => {
+			const rows: { triangles: number; instances: number; shown: boolean; culled: boolean; vertices: number }[] = [];
+			scene.traverse((o) => {
+				const m = o as THREE.Mesh;
+				if (!m.isMesh) return;
+				const g = m.geometry;
+				if (!g.getAttribute("position")) return;
+				const count = (g.index ? g.index.count : g.getAttribute("position").count) / 3;
+				const instances = (m as unknown as THREE.InstancedMesh).isInstancedMesh ? (m as unknown as THREE.InstancedMesh).count : ((g as THREE.InstancedBufferGeometry).instanceCount ?? 1);
+				rows.push({ triangles: Math.round(count * (Number.isFinite(instances) ? instances : 1)), instances: Number.isFinite(instances) ? instances : 1, shown: m.visible, culled: m.frustumCulled, vertices: g.getAttribute("position").count });
+			});
+			return rows.sort((a, b) => b.triangles - a.triangles).slice(0, 14);
 		},
 		frame,
 		resize,

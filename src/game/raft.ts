@@ -425,8 +425,18 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		const tow = tows.get(i);
 		const own = berth.get(i);
 		if (!tow || !own) return null;
+		// A berth is only slid into over open water: one with a deck lying across the way in is not offered.
+		const decks = settled().map(({ q, r }) => slotAt(q, r));
+		const open = (to: Vec) => {
+			const far = Math.hypot(to.x - tow.at.x, to.z - tow.at.z);
+			for (let k = 1; k * 0.3 < far - 1; k++) {
+				const [x, z] = [tow.at.x + ((to.x - tow.at.x) * k * 0.3) / far, tow.at.z + ((to.z - tow.at.z) * k * 0.3) / far];
+				if (decks.some((deck) => Math.hypot(deck.x - x, deck.z - z) < 1.45)) return false;
+			}
+			return true;
+		};
 		let best = { ...own, ...slotAt(own.q, own.r), own: true };
-		let bestD = Math.hypot(best.x - tow.at.x, best.z - tow.at.z);
+		let bestD = open(best) ? Math.hypot(best.x - tow.at.x, best.z - tow.at.z) : Infinity;
 		const seen = new Set<string>();
 		for (const { q, r } of settled()) {
 			for (const [dq, dr] of SIDES) {
@@ -436,7 +446,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 				seen.add(key);
 				const slot = slotAt(nq, nr);
 				const d = Math.hypot(slot.x - tow.at.x, slot.z - tow.at.z);
-				if (d < bestD) {
+				if (d < bestD && open(slot)) {
 					bestD = d;
 					best = { q: nq, r: nr, ...slot, own: false };
 				}

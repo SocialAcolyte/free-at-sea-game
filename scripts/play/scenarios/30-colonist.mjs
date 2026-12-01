@@ -517,6 +517,36 @@ export default [
 		},
 	},
 	{
+		name: "solid",
+		about: "What stands on a deck is solid: walked straight at, the crane's legs, the cargo and the rail stop the colonist, who goes round and never through, and never off the deck's edge",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			const cells = await game.call(`g.testSolids()`);
+			const solid = cells.filter((c) => c.solid);
+			const clear = cells.filter((c) => !c.solid);
+			more(solid.length, 30, "solid things on the quay");
+			more(clear.length, solid.length, "and more room to walk than not");
+			// From clear spots all over the deck, walked straight at solid ones: never ending up inside one.
+			let stopped = 0;
+			for (let n = 0; n < 12; n++) {
+				const from = clear[Math.floor((n * 37.7) % clear.length)];
+				const to = solid[Math.floor((n * 53.3) % solid.length)];
+				await game.call(`g.testStand(${from.x}, ${from.z})`);
+				const end = await game.call(`g.testWalk(${to.x}, ${to.z}, 3)`);
+				equal(end.wet, false, "still on the deck");
+				equal(end.inside, false, `walked from ${from.x.toFixed(2)}, ${from.z.toFixed(2)} at ${to.x.toFixed(2)}, ${to.z.toFixed(2)}: not inside anything`);
+				if (Math.hypot(end.x - to.x, end.z - to.z) > 0.03) stopped++;
+			}
+			more(stopped, 9, "stopped short of what they walked at");
+			// Straight at the rail from the middle of the open deck: stopped by it, on the deck.
+			const far = clear.reduce((best, c) => (Math.hypot(c.x, c.z) > Math.hypot(best.x, best.z) ? c : best));
+			await game.call(`g.testStand(${far.x * 0.5}, ${far.z * 0.5})`);
+			const edge = await game.call(`g.testWalk(${far.x * 3}, ${far.z * 3}, 4)`);
+			less(Math.hypot(edge.x, edge.z), 0.9, "held by the rail, not walked off the edge");
+		},
+	},
+	{
 		name: "chests",
 		about: "P puts a chest down wherever the colonist stands: on a deck, on the land, in a village and lashed on a boat, where it sails with the boat; P beside it fills it from the bag or empties it back; they are all still there after a reload, with what was put in them",
 		async run(ctx) {
@@ -568,6 +598,40 @@ export default [
 			more(list[0].items.length, 0, "with what was put in");
 		},
 	},
+	...[0, 1].map((site) => ({
+		name: site ? "together" : "together-same-site",
+		about: `Two players on one network (run against the relay with --url), each with a town of their own founded on ${site ? "different sites" : "the same site"}: each sees the other's town beside their own, whole, and the other standing on its decks`,
+		timeout: 120000,
+		async run(ctx) {
+			const a = await ctx.open({ slot: `tog-a${site}` });
+			if (!(await a.dom(`!!document.querySelector('meta[name="free-at-sea-net"]')`))) return ctx.note("not served by the relay: run with --url against npm run lan");
+			await a.begin({ play: "Colonist", mode: "Creative", name: "Ana Reef", site: 0 });
+			await a.call(`g.testOpening(true)`);
+			const b = await ctx.open({ slot: `tog-b${site}` });
+			await b.begin({ play: "Colonist", mode: "Creative", name: "Ben Shoal", site });
+			await b.call(`g.testOpening(true)`);
+			for (const game of [a, b]) await game.call(`[g.setWeather("Windy"), g.testNight(0.3), g.testRun(0.3)]`);
+			await sleep(3500);
+			for (const [me, them, who] of [[a, b, "Ana"], [b, a, "Ben"]]) {
+				const mine = await me.call(`g.presence().base`);
+				const seen = await me.call(`g.testPeers()`);
+				equal(seen.towns.length, 1, `${who} sees the other's town`);
+				const far = Math.hypot(seen.towns[0].x - mine.x, seen.towns[0].z - mine.z);
+				more(far, 11, `${who}: the towns do not stand through each other`);
+				less(far, 31, `${who}: the other town is near enough to see`);
+				more(seen.towns[0].vertices, 3000, `${who}: the town drawn whole, not as blocks`);
+				const peer = seen.peers[0];
+				less(Math.hypot(peer.x - seen.towns[0].x, peer.z - seen.towns[0].z), 3, `${who}: the other player on their own town`);
+				more(peer.y, -0.1, `${who}: the other player up on the deck, riding the swell with it`);
+				less(peer.y, 0.9, `${who}: and not over it`);
+				void them;
+			}
+			// Ana walks to the rail nearest Ben's town and looks across.
+			await a.click(`[data-view="above"]`);
+			await sleep(600);
+			await a.page.screenshot(`test-results/shots/together-${site}.png`);
+		},
+	})),
 	{
 		name: "race",
 		query: {},
@@ -584,9 +648,7 @@ export default [
 				await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 				await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testVessel("speedboat"), g.testRun(0.3)]`);
 			}
-			// Ben sails over to Ana.
-			const at = await a.call(`g.presence()`);
-			await b.call(`g.testSail(${at.x + 3}, ${at.z + 3})`);
+			// Their towns are put side by side on meeting, so each is already near the other.
 			await a.waitDom(`window.__racing.near().length > 0`, { what: "Ben near enough to race", timeout: 15000 });
 			await a.page.screenshot("test-results/shots/race-offer.png");
 			await a.page.press("o");
@@ -603,9 +665,11 @@ export default [
 			// Ana rounds them all: just short of each gate, then just past it, along the way the course runs there.
 			for (const mark of [...course.buoys, course.finish]) {
 				const [c, s] = [Math.cos(mark.a), Math.sin(mark.a)];
-				await a.call(`g.testSail(${mark.x - c * 2}, ${mark.z - s * 2}, ${mark.a})`);
+				// The course is in the frame everybody shares; Ana's own game may be set aside from it.
+				const off = await a.dom(`window.__racing.aside`);
+				await a.call(`g.testSail(${mark.x - c * 2 - off.x}, ${mark.z - s * 2 - off.z}, ${mark.a})`);
 				await sleep(120);
-				await a.call(`g.testSail(${mark.x + c * 2}, ${mark.z + s * 2}, ${mark.a})`);
+				await a.call(`g.testSail(${mark.x + c * 2 - off.x}, ${mark.z + s * 2 - off.z}, ${mark.a})`);
 				await sleep(120);
 				if (mark === course.buoys[0]) await a.page.screenshot("test-results/shots/race-buoy.png");
 			}

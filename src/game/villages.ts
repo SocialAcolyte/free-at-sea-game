@@ -195,6 +195,25 @@ export const villageGround = (villages: readonly Village[], x: number, z: number
 	return null;
 };
 
+/** How far round each kind of thing on a village's decks a walker is kept; what is not listed is stepped over or stands in the water. */
+const FEATURE_GIRTH: Partial<Record<FeatureKind, number>> = { rack: 0.07, pots: 0.05, derrick: 0.07, heap: 0.07, planter: 0.06, tank: 0.08, turbine: 0.04, tower: 0.12, crib: 0.1 };
+/** Whether something in a village is solid at a point in the world's frame: a hut's walls, or what stands on its decks. */
+export const villageSolid = (villages: readonly Village[], x: number, z: number): boolean => {
+	for (const v of villages) {
+		if (Math.hypot(x - v.x, z - v.z) > v.extent + 0.5) continue;
+		for (const h of v.huts) {
+			const [dx, dz] = [x - h.x, z - h.z];
+			const [lx, lz] = [dx * Math.cos(h.turn) - dz * Math.sin(h.turn), dx * Math.sin(h.turn) + dz * Math.cos(h.turn)];
+			if (Math.abs(lx) < h.w / 2 + 0.02 && Math.abs(lz) < h.d / 2 + 0.02) return true;
+		}
+		for (const f of v.features) {
+			const girth = f.on === null ? undefined : FEATURE_GIRTH[f.kind];
+			if (girth !== undefined && Math.hypot(x - f.x, z - f.z) < girth) return true;
+		}
+	}
+	return false;
+};
+
 // ---------------------------------------------------------------------------------------------------------------
 // Names and lore
 // ---------------------------------------------------------------------------------------------------------------

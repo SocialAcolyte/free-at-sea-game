@@ -15,7 +15,7 @@ import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
 import { CRUISE } from "./game/helm";
 import { type Act, createGame, type Game } from "./game/game";
-import { createNet } from "./game/net";
+import { createNet, type Presence } from "./game/net";
 import { createRace } from "./game/race";
 import { createRaceLine, racersNear } from "./ui/racing";
 import { createLobby } from "./ui/lobby";
@@ -321,12 +321,62 @@ const start = async () => {
 	const projected = new Vector3();
 	createLobby(net, $("[data-step-of=start]"));
 	// Racing another player: a course of buoys laid ahead of whoever challenges, a count, and the first round wins.
+	/**
+	 * Each player's world is their own, so their towns may be founded on the same spot, or far out of sight of each
+	 * other. Whoever plays together is put together: everybody but the player whose id sorts first is set `aside`,
+	 * beside that player's town. They tell everybody they are `aside` from where their own game has them and take it
+	 * off whatever they are told, so in every game alike the towns lie side by side. Decided once, on meeting, and kept.
+	 */
+	const aside = { x: 0, z: 0 };
+	let asideDone = false;
+	const setAside = (playing: Game) => {
+		const id = net.self();
+		if (asideDone || !id) return;
+		const mine = playing.presence().base;
+		const towns = net.peers().flatMap((p) => (p.playing !== false && p.base ? [{ id: p.id, ...p.base }] : []));
+		const host = towns.filter((t) => t.id < id).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+		if (!host) return;
+		asideDone = true;
+		const far = Math.hypot(host.x - mine.x, host.z - mine.z);
+		// Near enough to see and not on top of each other: as they are.
+		if (far >= 12 && far <= 30) return;
+		// The nearest water beside the host's town clear of every other, looked for round the compass and then further out.
+		const first = [...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 8;
+		for (let ring = 1; ring <= 3; ring++) {
+			for (let k = 0; k < 8; k++) {
+				const turn = ((first + k) * Math.PI) / 4 + 0.4;
+				const [x, z] = [host.x + 16 * ring * Math.cos(turn), host.z + 16 * ring * Math.sin(turn)];
+				if (towns.some((t) => Math.hypot(t.x - x, t.z - z) < 13)) continue;
+				if ([[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].some(([ox, oz]) => playing.blocked(x + (ox ?? 0), z + (oz ?? 0)))) continue;
+				Object.assign(aside, { x: Math.round(x - mine.x), z: Math.round(z - mine.z) });
+				return;
+			}
+		}
+		Object.assign(aside, { x: Math.round(host.x + 16 - mine.x), z: Math.round(host.z + 8 - mine.z) });
+	};
+	/** A town as told or as heard, moved by `aside`: the same object for the same town, so it is sent and drawn once. */
+	const movedTowns = new WeakMap<object, { sign: number; x: number; z: number; town: NonNullable<Presence["base"]> }>();
+	const movedTown = (base: NonNullable<Presence["base"]>, sign: number) => {
+		if (!aside.x && !aside.z) return base;
+		const made = movedTowns.get(base);
+		if (made && made.sign === sign && made.x === aside.x && made.z === aside.z) return made.town;
+		const town = { ...base, x: base.x + sign * aside.x, z: base.z + sign * aside.z, decks: base.decks.map(([x, z]) => [x + sign * aside.x, z + sign * aside.z] as [number, number]) };
+		movedTowns.set(base, { sign, x: aside.x, z: aside.z, town });
+		return town;
+	};
+	/** The others as this game sees them. */
+	const peersHere = () => (aside.x || aside.z ? net.peers().map((p) => ({ ...p, x: p.x - aside.x, z: p.z - aside.z, craft: p.craft && { ...p.craft, x: p.craft.x - aside.x, z: p.craft.z - aside.z }, base: p.base ? movedTown(p.base, -1) : p.base })) : net.peers());
 	const racer = () => {
 		const p = game?.colonist ? game.presence() : null;
-		return p ? { id: net.self(), name: prefs.player || p.name, x: p.x, z: p.z, heading: p.heading } : { id: null, name: "", x: 0, z: 0 };
+		return p ? { id: net.self(), name: prefs.player || p.name, x: p.x + aside.x, z: p.z + aside.z, heading: p.heading } : { id: null, name: "", x: 0, z: 0 };
 	};
-	const race = createRace(scene, net, racer, { land: (x, z) => game?.blocked(x, z) ?? false });
-	const raceNear = () => (game?.colonist ? racersNear(game.presence(), net.peers().filter((p) => p.id !== net.self())) : []);
+	// A race is run in the frame everybody shares: what this game is told of a course has `aside` taken off to draw it.
+	const race = createRace(scene, net, racer, { land: (x, z) => game?.blocked(x - aside.x, z - aside.z) ?? false });
+	const raceNear = () => {
+		if (!game?.colonist) return [];
+		const p = game.presence();
+		return racersNear({ x: p.x + aside.x, z: p.z + aside.z }, net.peers().filter((peer) => peer.id !== net.self()));
+	};
 	const raceAct = (what: string) => {
 		const s = race.state();
 		if (what.startsWith("race:")) return race.challenge(what.slice(5));
@@ -347,9 +397,10 @@ const start = async () => {
 	/** On the start screen, still: the others see this one as choosing. */
 	const waiting = () => net.send({ name: prefs.player || "A player", play: "survival", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
 	const together = (playing: Game, box: DOMRect) => {
+		setAside(playing);
 		const me = playing.presence();
-		net.send({ ...me, name: prefs.player || me.name, look: prefs.skin });
-		const anchors = playing.showPeers(net.peers().filter((peer) => peer.playing !== false));
+		net.send({ ...me, x: me.x + aside.x, z: me.z + aside.z, craft: me.craft && { ...me.craft, x: me.craft.x + aside.x, z: me.craft.z + aside.z }, base: movedTown(me.base, 1), name: prefs.player || me.name, look: prefs.skin });
+		const anchors = playing.showPeers(peersHere().filter((peer) => peer.playing !== false));
 		const here = new Set(anchors.map((a) => a.id));
 		for (const [id, label] of nameAt) {
 			if (here.has(id)) continue;
@@ -405,7 +456,7 @@ const start = async () => {
 		canvas.setAttribute("data-live", "");
 		if (game) together(game, box);
 		else waiting();
-		if (game) race.shift(game.drift().x, game.drift().z);
+		if (game) race.shift(game.drift().x + aside.x, game.drift().z + aside.z);
 		race.tick(t, dt);
 		raceLine.show(game?.colonist ? { state: race.state(), near: raceNear() } : null);
 		touch.show(Boolean(game?.colonist) && !sheetOpen() && !shopOpen());
@@ -608,9 +659,6 @@ const start = async () => {
 		$("[data-establish]").onclick = () => {
 			const site = sites[chosen];
 			if (!site) return;
-			// Not on top of someone else's town on this network: two towns on one spot stand through each other.
-			const there = net.peers().find((peer) => peer.base && Math.hypot(peer.base.x - site.x, peer.base.z - site.z) < 8);
-			if (there) return ui.news(`${there.name}'s town is on that site: pick another`, "bad");
 			survey.remove();
 			if (below) lookBelow(false);
 			// The first base, on the chosen site: the other five stay surveyed, to found later.
@@ -813,7 +861,7 @@ const start = async () => {
 		if (/^[1-9]$/.test(event.key) && !event.repeat && answerCard(Number(event.key) - 1)) return;
 		if (event.key === "Home") eye()?.home();
 		if (game?.colonist && !event.repeat) {
-			const KEYS: Record<string, string> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow", q: "tool", l: "light", v: "fire", z: "sleep", k: "make", x: "arm", y: "boat", p: "chest" };
+			const KEYS: Record<string, string> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow", q: "tool", l: "light", v: "fire", z: "sleep", k: "make", x: "arm", y: "boat", enter: "chest" };
 			// N is the horn in the water and the trawl at the helm.
 			const what = key === "n" ? (game.swimming() ? "horn" : "trawl") : KEYS[key];
 			if (what) act(what);
@@ -853,7 +901,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __racing: { race, near: () => raceNear(), act: raceAct }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

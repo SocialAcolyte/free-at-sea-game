@@ -26,10 +26,20 @@ export interface Presence {
 	look?: string;
 	/** False while they are on the start screen, not yet in a game. */
 	playing?: boolean;
+	/**
+	 * What they stand on, which says what `y` is measured from: a deck of their town (above the still sea: the town
+	 * rides the swell where whoever is looking draws it), the land (above the still sea, as it lies), or the water
+	 * (below its surface). In a boat `y` is how deep it has dived, or above zero how high it is flying.
+	 */
+	on?: "deck" | "land" | "water";
+	/** Their boat, lying where they left it, while they are not aboard. */
+	craft?: { x: number; z: number; heading: number; vessel: string };
 }
 
 /** The longest gap between two of our updates, at the most: ten a second. */
 export const SEND_EVERY = 50;
+/** A town that has not changed is sent again this often, for whoever has just joined. */
+export const BASE_EVERY = 2000;
 /** Somebody not heard from for this long has left, whether or not the relay said so. */
 export const FORGET_AFTER = 5000;
 /** How often a lost or missing relay is tried again. */
@@ -69,16 +79,20 @@ export interface Town {
 	berths: [number, number, number][];
 	uses: [number, string][];
 	levels: [number, number][];
+	/** Decks with a deck over them, and the edge its stair is on. */
+	uppers?: [number, number][];
 }
+const pair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
 const townOf = (t: unknown): Town | null => {
 	if (!t || typeof t !== "object") return null;
 	const { berths, uses, levels } = t as Record<string, unknown>;
 	if (!Array.isArray(berths) || !Array.isArray(uses) || !Array.isArray(levels) || berths.length > 400 || uses.length > 400 || levels.length > 400) return null;
 	const ok = berths.every((b) => Array.isArray(b) && b.length >= 3 && finite(b[0]) && finite(b[1]) && finite(b[2])) && uses.every((u) => Array.isArray(u) && finite(u[0]) && typeof u[1] === "string" && u[1].length < 24) && levels.every((l) => Array.isArray(l) && finite(l[0]) && finite(l[1]));
 	if (!ok) return null;
-	return { berths: (berths as number[][]).map((b) => [b[0], b[1], b[2]] as [number, number, number]), uses: (uses as [number, string][]).map(([i, u]) => [i, u]), levels: (levels as [number, number][]).map(([i, l]) => [i, l]) };
+	const uppers = (t as Record<string, unknown>).uppers;
+	const over = Array.isArray(uppers) && uppers.length <= 400 && uppers.every(pair) ? { uppers: uppers.map(([i, e]) => [i, e] as [number, number]) } : {};
+	return { berths: (berths as number[][]).map((b) => [b[0], b[1], b[2]] as [number, number, number]), uses: (uses as [number, string][]).map(([i, u]) => [i, u]), levels: (levels as [number, number][]).map(([i, l]) => [i, l]), ...over };
 };
-const pair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
 
 /** A mark of a race course, in the world's own frame: where it stands, and the way the course runs past it (radians, +x toward +z). */
 export interface Mark {
@@ -159,7 +173,7 @@ export const readMessage = (m: Record<string, unknown>): RaceMessage | null => {
 
 /** A player as another page described them, or null if what came is not one. Only the known fields are kept. */
 const presence = (m: Record<string, unknown>): Presence | null => {
-	const { id, name, play, x, y, z, heading, vessel, tint, base, look, playing } = m;
+	const { id, name, play, x, y, z, heading, vessel, tint, base, look, playing, on, craft } = m;
 	if (typeof id !== "string" || !id || typeof name !== "string") return null;
 	if (play !== "survival" && play !== "mayor") return null;
 	if (!finite(x) || !finite(y) || !finite(z) || !finite(heading)) return null;
@@ -178,6 +192,11 @@ const presence = (m: Record<string, unknown>): Presence | null => {
 	}
 	if (typeof look === "string" && look.length < 40) out.look = look;
 	if (playing === false) out.playing = false;
+	if (on === "deck" || on === "land" || on === "water") out.on = on;
+	if (craft && typeof craft === "object") {
+		const c = craft as Record<string, unknown>;
+		if (finite(c.x) && finite(c.z) && finite(c.heading) && typeof c.vessel === "string" && c.vessel.length < 24) out.craft = { x: c.x, z: c.z, heading: c.heading, vessel: c.vessel };
+	}
 	return out;
 };
 
@@ -192,6 +211,8 @@ export const createNet = (options: Options = {}) => {
 	let lastSent = -Infinity;
 	let closed = false;
 	let told = false;
+	let baseSent: Presence["base"] = undefined;
+	let baseSentAt = -Infinity;
 	const counts = { tries: 0, sent: 0, heard: 0, ignored: 0, posted: 0, told: 0 };
 	const others = new Map<string, { p: Presence; heard: number }>();
 	const listeners = { join: [] as ((p: Presence) => void)[], leave: [] as ((p: Presence) => void)[], message: [] as ((m: RaceMessage) => void)[] };
@@ -239,7 +260,10 @@ export const createNet = (options: Options = {}) => {
 		const p = presence(message);
 		if (!p) return void counts.ignored++;
 		counts.heard++;
-		const known = others.has(p.id);
+		const before = others.get(p.id);
+		const known = !!before;
+		// A town is only sent now and then, and when it changes: between times the one last heard of stands.
+		if (p.base === undefined && before?.p.base !== undefined) p.base = before.p.base;
 		others.set(p.id, { p, heard: now() });
 		if (!known) for (const fn of listeners.join) fn(p);
 	};
@@ -293,8 +317,18 @@ export const createNet = (options: Options = {}) => {
 			const t = now();
 			if (t - lastSent < SEND_EVERY) return;
 			lastSent = t;
+			// The town is most of a message and seldom changes: it goes when it is another one, and every two seconds for
+			// whoever has just come. Give the same object while it is the same town.
+			let say = me;
+			if (me.base !== undefined && me.base === baseSent && t - baseSentAt < BASE_EVERY) {
+				say = { ...me };
+				delete say.base;
+			} else {
+				baseSent = me.base;
+				baseSentAt = t;
+			}
 			try {
-				socket.send(JSON.stringify({ t: "me", ...rounded(me), id: self }));
+				socket.send(JSON.stringify({ t: "me", ...rounded(say), id: self }));
 				counts.sent++;
 			} catch {
 				lost(socket);
