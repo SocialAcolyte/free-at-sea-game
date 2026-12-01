@@ -6651,6 +6651,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			forced = fury === null ? null : "Storm";
 			weatherUntil = 0;
 		},
+		/** For tests: the boat the colonist is aboard put at a point in the world's frame, heading `heading`. */
+		testSail(x: number, z: number, heading?: number) {
+			const tug = tugs[me.aboard];
+			if (!tug) return false;
+			Object.assign(tug, { x: x - adrift.x, z: z - adrift.z, speed: 0, turn: 0, kx: 0, kz: 0, ...(heading === undefined ? {} : { heading }) });
+			return true;
+		},
 		/** For tests: turns the view from the helm by `turn` radians off the bow (π looks aft). */
 		testLook(turn: number) {
 			const tug = tugs[me.aboard];
@@ -7169,6 +7176,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** Whether the colonist is aboard a boat of their own. */
 		aboard: () => colonist && me.aboard >= 0,
 		/** Where this player is, for the others on the network: in the world's own frame, and in what. */
+		/** Whether a point in the world's frame is land, a village's decks or a town's: somewhere a boat cannot go. */
+		blocked(x: number, z: number) {
+			const [tx, tz] = [x - adrift.x, z - adrift.z];
+			return (ground(tx, tz) ?? -9) > -0.3 || raft.nearestDeck(tx, tz).d < TUG_ROOM;
+		},
+		/** How far the world has drifted under the town: what is placed in the world's frame is drawn this much off. */
+		drift: () => ({ x: adrift.x, z: adrift.z }),
 		presence() {
 			const tug = colonist ? tugs[me.aboard] : undefined;
 			const at = tug ?? (colonist ? me : null);

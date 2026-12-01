@@ -3979,3 +3979,45 @@ body:has(.touch[data-on]) [data-prompt] {
 		rotate: -90deg;
 	}
 }
+
+/* Under the news: a race with another player, what it is doing and the words that act on it. The count is big. */
+.race {
+	position: fixed;
+	z-index: 4;
+	inset-inline: 1rem;
+	top: calc(var(--hud-end) + 2.4rem);
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: baseline;
+	gap: 0.2rem 1.4rem;
+	margin: 0;
+	font-family: var(--hero);
+	font-size: clamp(1rem, 2.4vw, 1.25rem);
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+	pointer-events: none;
+}
+
+.race button {
+	color: var(--good);
+	pointer-events: auto;
+}
+
+.race button i {
+	font-family: var(--sans);
+	font-size: 0.6em;
+	font-style: normal;
+	letter-spacing: 0.16em;
+	opacity: 0.8;
+}
+
+.race[data-big] {
+	top: 22svh;
+	font-size: clamp(4rem, 14vw, 7rem);
+}
+
+body:not([data-screen="play"]) .race {
+	display: none;
+}

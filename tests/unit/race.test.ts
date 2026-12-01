@@ -502,3 +502,17 @@ describe("the course on the water", () => {
 		expect(a.meshes).toHaveLength(0);
 	});
 });
+
+describe("a course on open water", () => {
+	it("is turned down where a leg or a gate crosses land, and taken where it does not", async () => {
+		const { courseFrom, onWater } = await import("@/game/race");
+		const start = { x: 0, z: 0 };
+		const ahead = courseFrom({ ...start, heading: 0 }, 42);
+		expect(onWater(ahead, start, () => false)).toBe(true);
+		// An island across the way ahead.
+		const island = (x: number, z: number) => Math.hypot(x - 14, z) < 4;
+		expect(onWater(ahead, start, island)).toBe(false);
+		// Laid the other way, it is clear of it.
+		expect(onWater(courseFrom({ ...start, heading: Math.PI }, 42), start, island)).toBe(true);
+	});
+});

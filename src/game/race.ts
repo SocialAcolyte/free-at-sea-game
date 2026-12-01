@@ -107,6 +107,20 @@ export const courseFrom = (start: { x: number; z: number; heading: number }, see
 	}
 };
 
+/** Whether a course runs on open water from `start` round every mark: each leg looked at every two units, and a gate's
+ * width round each mark. `land` says whether a point in the world's frame is land (or anything else a boat cannot cross). */
+export const onWater = (course: Course, start: Point, land: (x: number, z: number) => boolean) => {
+	const marks = [...course.buoys, course.finish];
+	let from = start;
+	for (const mark of marks) {
+		const steps = Math.ceil(Math.hypot(mark.x - from.x, mark.z - from.z) / 2);
+		for (let k = 1; k <= steps; k++) if (land(from.x + ((mark.x - from.x) * k) / steps, from.z + ((mark.z - from.z) * k) / steps)) return false;
+		for (const [ex, ez] of gateOf(mark).map((p) => [p.x, p.z] as const)) if (land(ex, ez)) return false;
+		from = mark;
+	}
+	return true;
+};
+
 /** The two ends of a mark's gate: `width` across, square to the way the course runs past it, the mark in its middle. */
 export const gateOf = (mark: Mark, width = GATE): [Point, Point] => {
 	const [hx, hz] = [-Math.sin(mark.a) * (width / 2), Math.cos(mark.a) * (width / 2)];
@@ -132,9 +146,12 @@ export const passed = (mark: Mark, from: Point, to: Point, width = GATE) => {
 	return t > 0 && t <= 1 && u >= 0 && u <= 1;
 };
 
-/** Whether a course that came from somebody else is one this game would have laid: legs of a sensible length, nowhere far apart. */
-export const fair = (course: Course) => {
+/** Whether a course that came from somebody else is one this game would have laid: legs of a sensible length, nowhere far
+ * apart, and starting near enough to `near` (the player it is offered to) to be raced from where they are. */
+export const fair = (course: Course, near?: Point) => {
 	const marks = [...course.buoys, course.finish];
+	const first = course.buoys[0];
+	if (near && first && Math.hypot(first.x - near.x, first.z - near.z) > REACH + LEG_LONG * 1.5) return false;
 	return marks.every((m, n) => {
 		const before = marks[n - 1];
 		if (!before) return true;
@@ -228,7 +245,7 @@ const drawFinish = (look: Look) => {
  * frame; `state()` is everything the interface shows. `now` is the wall clock (`Date.now()`), which both racers'
  * games share well enough on one network to agree on a start.
  */
-export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer, options: { now?: () => number } = {}) => {
+export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer, options: { now?: () => number; land?: (x: number, z: number) => boolean } = {}) => {
 	const now = options.now ?? (() => Date.now());
 	const material = scene.shader(vertex(1, 0.5), FRAGMENT);
 
@@ -276,6 +293,7 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 			place(d);
 			return d;
 		});
+		paint(0);
 	};
 	const paint = (time: number) => {
 		const lit = phase === "accepted" || phase === "countdown" || phase === "racing";
@@ -347,7 +365,7 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 		const ours = other?.id === m.from;
 		switch (m.t) {
 			case "race:challenge":
-				if (!fair(m.course)) return;
+				if (!fair(m.course, me())) return;
 				if (phase === "challenged" && offer === "out" && ours) {
 					// Both challenged each other at once: the challenge from the id that sorts first stands, in both games.
 					if (m.from < id) take(m);
@@ -358,10 +376,9 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 			case "race:answer":
 				if (phase === "challenged" && offer === "out" && ours) {
 					if (!m.yes) return idle("declined", "them");
-					enter("accepted");
 					start = now() + LEAD;
-					say("race:start", { at: start });
-					return enter("countdown");
+					enter("countdown");
+					return say("race:start", { at: start });
 				}
 				// A yes that came after the challenge lapsed or was called off: they are told, so that they do not wait for a start.
 				if (m.yes) say("race:quit", {}, m.from);
@@ -412,13 +429,16 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 	/** Answers a challenge made to us. False if there is none. */
 	const answer = (yes: boolean) => {
 		if (phase !== "challenged" || offer !== "in" || !course) return false;
-		say("race:answer", { yes });
+		// The game's own state first, then the word: on a quick network the reply can come back before `say` returns.
+		const to = other?.id;
 		if (!yes) {
 			idle("declined", "me");
+			say("race:answer", { yes }, to);
 			return true;
 		}
 		enter("accepted");
 		lay(course);
+		say("race:answer", { yes });
 		return true;
 	};
 
@@ -429,8 +449,15 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 			if (!self.id || peerId === self.id || busy()) return false;
 			const peer = net.peers().find((p) => p.id === peerId);
 			if (!peer || Math.hypot(peer.x - self.x, peer.z - self.z) > REACH) return false;
-			seed = Math.floor(Math.random() * 2 ** 31);
-			const laid = courseFrom({ x: self.x, z: self.z, heading: self.heading ?? 0 }, seed);
+			// Ahead if the water is open there; otherwise swung round, a twelfth of a turn at a time, until it is.
+			let laid: Course | null = null;
+			for (let k = 0; k < 24 && !laid; k++) {
+				seed = Math.floor(Math.random() * 2 ** 31);
+				const turn = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 6);
+				const tried = courseFrom({ x: self.x, z: self.z, heading: (self.heading ?? 0) + turn }, seed);
+				if (!options.land || onWater(tried, self, options.land)) laid = tried;
+			}
+			if (!laid) return false;
 			idle(null, null);
 			other = { id: peer.id, name: peer.name };
 			course = laid;

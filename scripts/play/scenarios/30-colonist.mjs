@@ -569,6 +569,58 @@ export default [
 		},
 	},
 	{
+		name: "race",
+		query: {},
+		about: "Two players on one network (run against the relay with --url): one challenges the other, the other says yes, both count down to the same start, a course of buoys is laid, the challenger rounds every buoy and the finish line, and when the other gives up the challenger has won",
+		timeout: 120000,
+		async run(ctx) {
+			const a = await ctx.open({ slot: "race-a" });
+			const b = await ctx.open({ slot: "race-b" });
+			if (!(await a.dom(`!!document.querySelector('meta[name="free-at-sea-net"]')`))) return ctx.note("not served by the relay: run with --url against npm run lan");
+			// Each on a site of their own: a site another player has settled is not offered.
+			for (const [game, name, site] of [[a, "Ana Reef", 0], [b, "Ben Shoal", 1]]) {
+				await game.begin({ play: "Colonist", mode: "Creative", name, site });
+				await game.call(`g.testOpening(true)`);
+				await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+				await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testVessel("speedboat"), g.testRun(0.3)]`);
+			}
+			// Ben sails over to Ana.
+			const at = await a.call(`g.presence()`);
+			await b.call(`g.testSail(${at.x + 3}, ${at.z + 3})`);
+			await a.waitDom(`window.__racing.near().length > 0`, { what: "Ben near enough to race", timeout: 15000 });
+			await a.page.screenshot("test-results/shots/race-offer.png");
+			await a.page.press("o");
+			await b.waitDom(`window.__racing.race.state().phase === "challenged"`, { what: "Ben challenged" });
+			await b.waitText("[data-race]", /challenges you to a race/i);
+			await b.page.screenshot("test-results/shots/race-challenged.png");
+			await b.page.press("o");
+			await a.waitDom(`window.__racing.race.state().phase === "countdown"`, { what: "Ana counting down" });
+			await b.waitDom(`window.__racing.race.state().phase === "countdown"`, { what: "Ben counting down" });
+			await a.page.screenshot("test-results/shots/race-count.png");
+			await a.waitDom(`window.__racing.race.state().phase === "racing"`, { what: "the start", timeout: 8000 });
+			const course = await a.dom(`window.__racing.race.debug().course`);
+			more(course.buoys.length, 1, "a course of buoys");
+			// Ana rounds them all: just short of each gate, then just past it, along the way the course runs there.
+			for (const mark of [...course.buoys, course.finish]) {
+				const [c, s] = [Math.cos(mark.a), Math.sin(mark.a)];
+				await a.call(`g.testSail(${mark.x - c * 2}, ${mark.z - s * 2}, ${mark.a})`);
+				await sleep(120);
+				await a.call(`g.testSail(${mark.x + c * 2}, ${mark.z + s * 2}, ${mark.a})`);
+				await sleep(120);
+				if (mark === course.buoys[0]) await a.page.screenshot("test-results/shots/race-buoy.png");
+			}
+			const done = await a.dom(`window.__racing.race.state()`);
+			equal(done.phase, "finished", "over the line");
+			more(done.mine, 0, "a time for Ana");
+			await b.waitDom(`window.__racing.race.state().theirBuoy === ${course.buoys.length + 1}`, { what: "Ben to hear Ana finish" });
+			await b.page.press("o");
+			await b.click(`[data-race-act="quit"]`);
+			await a.waitDom(`window.__racing.race.state().winner === "me"`, { what: "Ana to win" });
+			await a.waitText("[data-race]", /gave up/i);
+			await a.page.screenshot("test-results/shots/race-won.png");
+		},
+	},
+	{
 		name: "auto-view",
 		about: "Flat out in a boat the view lifts above, and comes down to the helm as the throttle eases; into the water it is back behind their own eyes, whatever it was; the corner marks the view in use",
 		async run(ctx) {

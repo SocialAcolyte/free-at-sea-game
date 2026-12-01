@@ -16,6 +16,8 @@ import { createFollow } from "./game/follow";
 import { CRUISE } from "./game/helm";
 import { type Act, createGame, type Game } from "./game/game";
 import { createNet } from "./game/net";
+import { createRace } from "./game/race";
+import { createRaceLine, racersNear } from "./ui/racing";
 import { createLobby } from "./ui/lobby";
 import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
@@ -318,6 +320,30 @@ const start = async () => {
 	const nameAt = new Map<string, HTMLElement>();
 	const projected = new Vector3();
 	createLobby(net, $("[data-step-of=start]"));
+	// Racing another player: a course of buoys laid ahead of whoever challenges, a count, and the first round wins.
+	const racer = () => {
+		const p = game?.colonist ? game.presence() : null;
+		return p ? { id: net.self(), name: prefs.player || p.name, x: p.x, z: p.z, heading: p.heading } : { id: null, name: "", x: 0, z: 0 };
+	};
+	const race = createRace(scene, net, racer, { land: (x, z) => game?.blocked(x, z) ?? false });
+	const raceNear = () => (game?.colonist ? racersNear(game.presence(), net.peers().filter((p) => p.id !== net.self())) : []);
+	const raceAct = (what: string) => {
+		const s = race.state();
+		if (what.startsWith("race:")) return race.challenge(what.slice(5));
+		if (what === "yes") return race.answer(true);
+		if (what === "no") return race.answer(false);
+		if (what === "quit" || what === "done") return race.quit();
+		// O: says yes to a challenge, challenges the nearest, or puts away a finished race.
+		if (what === "o") {
+			if (s.phase === "challenged" && s.offer === "in") return race.answer(true);
+			if (s.phase === "finished" && s.winner !== null) return race.quit();
+			const first = raceNear()[0];
+			if (s.phase === "idle" && first) return race.challenge(first.id);
+		}
+		if (what === "i" && s.phase === "challenged" && s.offer === "in") return race.answer(false);
+		return false;
+	};
+	const raceLine = createRaceLine($("[data-race]"), raceAct);
 	/** On the start screen, still: the others see this one as choosing. */
 	const waiting = () => net.send({ name: prefs.player || "A player", play: "survival", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
 	const together = (playing: Game, box: DOMRect) => {
@@ -379,6 +405,9 @@ const start = async () => {
 		canvas.setAttribute("data-live", "");
 		if (game) together(game, box);
 		else waiting();
+		if (game) race.shift(game.drift().x, game.drift().z);
+		race.tick(t, dt);
+		raceLine.show(game?.colonist ? { state: race.state(), near: raceNear() } : null);
 		touch.show(Boolean(game?.colonist) && !sheetOpen() && !shopOpen());
 		touch.update();
 		// The game may change the view by itself (full speed, into the water): the marks follow.
@@ -789,6 +818,7 @@ const start = async () => {
 			const what = key === "n" ? (game.swimming() ? "horn" : "trawl") : KEYS[key];
 			if (what) act(what);
 			if (key === "b") app.bagToggle?.();
+			if (key === "o" || key === "i") raceAct(key);
 			if (event.key === " ") {
 				event.preventDefault();
 				act(cueUp() ? "counter" : "hook");
@@ -821,7 +851,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
+	Object.assign(window, { __racing: { race, near: () => raceNear(), act: raceAct }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));
