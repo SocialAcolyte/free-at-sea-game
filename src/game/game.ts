@@ -734,6 +734,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		air?: number;
 		/** A seaplane in the air: how high it flies above the still sea; 0 on the water. */
 		alt?: number;
+		/** When it went over, while it lies hull-up; and how far it is rolled now, radians (π is keel to the sky). */
+		upset?: number;
+		roll?: number;
 	};
 	const tugs: Tug[] = [];
 	/** Colonist: living in the town. The player is a figure on the decks, the first tug is theirs to drive, and people come because they are asked. The style can be changed in play. */
@@ -861,6 +864,32 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let stormForce: number | null = null;
 	/** The longest flight off a wave so far, seconds. */
 	let longestAir = 0;
+	/** How near the boat is to going over: it builds in a hard turn at speed in a big sea and goes over past 1. */
+	let tipping = 0;
+	let landedBadly = false;
+	/** How much each boat takes before it goes over: a tug is hard to roll, a jet ski easy. */
+	const STEADY: Record<VesselId, number> = { tug: 3.4, dinghy: 1.6, skiff: 1.7, speedboat: 2.1, jetski: 1.5, sub: 2.6, plane: 1.9 };
+	/** Over she goes: the boat rolls hull-up and whoever is aboard goes in beside it. E beside it rights it again, and it
+	 * rights itself after a while. Nothing is lost by it, and in Creative as in anything else nobody is hurt. */
+	const capsize = (tug: (typeof tugs)[number]) => {
+		if (tug.upset !== undefined) return;
+		tug.upset = time;
+		tipping = 0;
+		ui.news("Capsized: swim to her and E rights her", "bad");
+		audio.plunge(1.6);
+		scene.ripple(tug.x, tug.z, 2);
+		me.crane = null;
+		me.trawl = false;
+		jump();
+		// Hard against land there is nowhere to go in: she comes back up where she is.
+		if (me.aboard === 0) tug.upset = undefined;
+	};
+	const rightBoat = (tug: (typeof tugs)[number]) => {
+		tug.upset = undefined;
+		tipping = 0;
+		audio.dock();
+		ui.news("Righted", "good");
+	};
 	const [COUNTER_WINDOW, COUNTER_PACE] = [0.65, 0.5];
 	let podAir = false;
 	let exhale = 0;
@@ -4663,8 +4692,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (what !== "use") return;
 			const out = wayOut();
 			const reach = out && out.d <= 0.001;
-			if (out && reach && me.depth <= 0.5) return climbOut(out);
 			const own = tugs[0];
+			if (own && own.upset !== undefined) return out && reach && out.kind === "tug" ? rightBoat(own) : audio.deny();
+			if (out && reach && me.depth <= 0.5) return climbOut(out);
 			if (!own) return audio.deny();
 			// Nothing to climb in reach: whistle, and the tug comes to the water nearest.
 			own.called = raft.clearOfDecks(me.x, me.z, TUG_ROOM + 0.05);
@@ -5123,6 +5153,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let wasWet = false;
 	const live = (dt: number) => {
 		keepCreative();
+		// A capsized boat rolls over and lies keel up, drifting; after a while it comes back up on its own.
+		const mine = colonist ? tugs[0] : undefined;
+		if (mine && (mine.upset !== undefined || Math.abs(mine.roll ?? 0) > 0.01) && me.aboard !== 0) {
+			if (mine.upset !== undefined && time - mine.upset > 14) rightBoat(mine);
+			const want = mine.upset !== undefined ? Math.PI : 0;
+			mine.roll = (mine.roll ?? 0) + (want - (mine.roll ?? 0)) * Math.min(1, dt * (mine.upset !== undefined ? 2.2 : 3));
+			mine.boat.trim(0, mine.roll);
+			// Rolled about its waterline the hull would go under: it is lifted as it turns so the keel shows.
+			mine.boat.sink(-0.13 * Math.min(1, Math.abs(mine.roll ?? 0) / Math.PI));
+		}
 		roam();
 		villages.tick(dt);
 		// Into the water from anywhere, the view goes back behind their own eyes.
@@ -5182,7 +5222,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// The boom swings across as the wind comes over, and she heels to it the harder she is pressed.
 				me.boom += ((iy < -0.05 ? sail.boom * 1.4 : sail.boom) - me.boom) * Math.min(1, dt * 2.5);
 				const heel = Math.sign(me.boom) * Math.min(0.32, 0.3 * sail.share * wind.strength * Math.min(1, Math.abs(tug.speed) / 2)) * (iy < -0.05 ? 0.3 : 1);
-				tug.boat.trim(me.boom, heel);
+				tug.boat.trim(me.boom, heel + (tug.roll ?? 0));
 			}
 			// A sub goes down while C is held and up while Space is, no deeper than half a metre off the bottom, on its battery.
 			if (vessel.dives) {
@@ -5254,6 +5294,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const next = (tug.y ?? surface) + fall * dt;
 				if (next <= surface) {
 					longestAir = Math.max(longestAir, tug.air ?? 0);
+					// Down from a long flight with the helm hard over, she catches a chine and goes over.
+					if ((tug.air ?? 0) > 1.3 && Math.abs(tug.turn) > 0.55 * VESSELS[me.vessel].turn) landedBadly = true;
 					if ((tug.air ?? 0) > 0.35) {
 						audio.dock();
 						if ((tug.air ?? 0) > 0.8) ui.news(`Airtime ${(tug.air ?? 0).toFixed(1)} s`);
@@ -5282,6 +5324,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				tug.boat.pitch(aloftNow ? me.up * 0.22 : 0);
 				tug.boat.trim(0, aloftNow ? -Math.max(-0.5, Math.min(0.5, tug.turn * 0.45)) : 0);
 			} else tug.boat.pitch(flying > 0.01 ? Math.max(-0.35, Math.min(0.35, (tug.vy ?? 0) * 0.3)) : 0);
+			// A hard turn at speed in a big sea heels her over; held too long she goes over. A bad landing off a wave does
+			// it at once. A sub under, or a seaplane in the air, cannot.
+			if ((tug.depth ?? 0) < 0.05 && !aloftNow) {
+				const strain = ((Math.abs(tug.turn) / (1.45 * vessel.turn)) * (Math.abs(tug.speed) / (FULL * vessel.power)) * calm * 2) / STEADY[me.vessel];
+				tipping = Math.max(0, tipping + (strain > 1 ? (strain - 1) * 1.6 : -0.8) * dt);
+				if (tipping > 1 || landedBadly) capsize(tug);
+			} else tipping = 0;
+			landedBadly = false;
+			tug.roll = Math.sign(tug.turn || 1) * Math.min(0.55, tipping * 0.55);
+			if (!vessel.sails && !(vessel.flies && aloftNow)) tug.boat.trim(0, tug.roll);
 			audio.motor(vessel.sails ? 0 : Math.min(1, Math.abs(tug.speed) / (2.4 * vessel.power) + 0.15 * Math.abs(me.up) * (vessel.dives ? 1 : 0) + 0.08), vessel.sails ? null : me.vessel === "tug" || me.vessel === "sub" ? me.vessel : "skiff");
 			tug.line.visible = me.towing >= 0;
 			if (me.towing >= 0) stretch(tug.line, tug.boat.stern(), { x: me.tow.x, y: FREEBOARD + 0.05, z: me.tow.z });
@@ -5376,7 +5428,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (hunt === "charge" || hunt === "warn" || hunt === "reel") return ui.prompt([{ key: "Space", label: "Strike when the ring meets the mark", act: "counter" as const }, ...toolKey]);
 			return ui.prompt([
 				...(me.towed ? [{ key: "H", label: "Let go", act: "hold" as const }, { label: "It goes where you look" }] : []),
-				...(out && out.d <= 0.001 && me.depth <= 0.5 ? [{ key: "E", label: out.kind === "ladder" ? "Climb the ladder" : out.kind === "dock" ? "Climb onto the dock" : "Climb aboard the tug", act: "use" as const }] : !me.towed ? [{ key: "E", label: tugs[0]?.called ? "Whistle again" : "Call the tug", act: "use" as const }] : []),
+				...(tugs[0]?.upset !== undefined
+					? out && out.d <= 0.001 && out.kind === "tug"
+						? [{ key: "E", label: "Right the boat", act: "use" as const }]
+						: [{ label: "Swim to the boat to right her" }]
+					: out && out.d <= 0.001 && me.depth <= 0.5
+						? [{ key: "E", label: out.kind === "ladder" ? "Climb the ladder" : out.kind === "dock" ? "Climb onto the dock" : `Climb aboard the ${VESSELS[me.vessel].name.toLowerCase()}`, act: "use" as const }]
+						: !me.towed
+							? [{ key: "E", label: tugs[0]?.called ? "Whistle again" : `Call the ${VESSELS[me.vessel].name.toLowerCase()}`, act: "use" as const }]
+							: []),
 				...(find ? [find.lies === "shoal" && time - me.netted < netWait() ? { label: "Net is out" } : { key: "F", label: takeWord(find), act: "fish" as const }] : []),
 				...(living.owned("horn") && !pod.with && time - horned >= 120 ? [{ key: "N", label: "Blow the conch", act: "horn" as const }] : []),
 				...(pod.with && pod.far < POD_HOLD && !me.towed ? [{ key: "H", label: `Hold a ${pod.kind}`, act: "hold" as const }] : []),
@@ -5446,6 +5506,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			]);
 			return;
 		}
+		// Off the boat since this frame began (over the side, or capsized): the instruments go.
+		if (tugs[me.aboard] !== tug) return ui.helm(null);
 		const hauled = me.towing >= 0;
 		const lying = hauled || !VESSELS[me.vessel].tows ? -1 : raft.waitingNear(tug.x, tug.z, HOOK_REACH);
 		const next = nextVessel();
@@ -6468,6 +6530,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			forced = fury === null ? null : "Storm";
 			weatherUntil = 0;
 		},
+		/** For tests: how near the boat is to going over, and whether it has. */
+		testUpset: () => ({ tipping, upset: tugs[0]?.upset !== undefined, roll: tugs[0]?.roll ?? 0 }),
 		testAir: () => ({ calm, longest: longestAir, air: tugs[0]?.air ?? 0, lift: tugs[0] ? (tugs[0].y ?? 0) - raft.heightAt(tugs[0].x, tugs[0].z, 1) : 0, speed: tugs[0]?.speed ?? 0, alt: tugs[0]?.alt ?? 0 }),
 		/** For tests: puts the colonist's chosen boat out wherever the tug lies, aboard it. */
 		testVessel(id: VesselId) {

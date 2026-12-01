@@ -487,6 +487,36 @@ export default [
 		},
 	},
 	{
+		name: "capsize",
+		about: "Thrown hard over at full speed on an everyday sea a jet ski stays up; in the heart of a storm she goes over, hull up, with the colonist in the water beside her, and E there rights her",
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testVessel("jetski"), g.testRun(1)]`);
+			await game.call(`[g.testDrive(1, 1), g.testRun(10)]`);
+			equal(await game.call(`g.testUpset().upset`), false, "upright on a clear day");
+			await game.call(`[g.testDrive(0, 0), g.testRun(3), g.testStorm(1), g.testRun(8), g.testDrive(1, 1)]`);
+			for (let n = 0; n < 60 && !(await game.call(`g.testUpset().upset`)); n++) await game.call(`g.testRun(0.25)`);
+			equal(await game.call(`g.testUpset().upset`), true, "over in a storm");
+			await game.call(`[g.testDrive(null), g.testRun(2)]`);
+			const after = await game.g(`({ wet: d.swimmer.wet, aboard: d.me.aboard, roll: g.testUpset().roll })`);
+			equal([after.wet, after.aboard], [true, -1], "in the water beside her");
+			more(after.roll, 2.5, "hull up");
+			equal(await game.dom(`document.querySelector("[data-helm]").hidden`), true, "no instruments in the water");
+			await game.call(`[g.testStorm(null), g.setWeather("Clear")]`);
+			await game.click(`[data-view="above"]`);
+			await sleep(400);
+			await game.page.screenshot("test-results/shots/capsized.png");
+			await game.click(`[data-view="eyes"]`);
+			await game.call(`g.act("use")`);
+			equal(await game.call(`g.testUpset().upset`), false, "righted with E");
+			await game.call(`g.testRun(2)`);
+			less(Math.abs(await game.call(`g.testUpset().roll`)), 0.2, "back on her bottom");
+		},
+	},
+	{
 		name: "auto-view",
 		about: "Flat out in a boat the view lifts above, and comes down to the helm as the throttle eases; into the water it is back behind their own eyes, whatever it was; the corner marks the view in use",
 		async run(ctx) {
