@@ -105,6 +105,7 @@ input:focus-visible {
 .step-name,
 .saved,
 .helm,
+.boats,
 .hand span,
 .meters {
 	font-size: 0.6875rem;
@@ -1827,6 +1828,38 @@ body[data-shop][data-play="colonist"] .hand {
 
 body[data-shop] .helm {
 	bottom: calc(var(--shop-top) + 3.2rem);
+}
+
+/* Over the instruments, where a boat can be changed: the boats there are, by name, the one in use marked. */
+.boats {
+	position: fixed;
+	z-index: 3;
+	left: 50%;
+	bottom: 3rem;
+	translate: -50% 0;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0 1.1rem;
+	max-width: calc(100vw - 26rem);
+	text-shadow: var(--glow);
+}
+
+.boats button {
+	padding-block: 0.4rem;
+	opacity: 0.66;
+}
+
+.boats button:hover {
+	opacity: 1;
+}
+
+.boats button[aria-pressed="true"] {
+	color: var(--gold);
+	opacity: 1;
+	text-decoration: underline;
+	text-underline-offset: 0.3em;
+	text-decoration-thickness: 2px;
 }
 
 .helm b {

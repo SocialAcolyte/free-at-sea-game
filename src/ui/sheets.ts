@@ -219,7 +219,7 @@ $("[data-settings]").addEventListener("click", (event) => {
 		["G", "Feed a dolphin; on deck, fill the lamp with a fish"],
 		["N", "In the water, the horn; at the helm, the trawl"],
 		["X", "At the helm, stopped: take the crane in hand, or stow it. A D swing it, W S reach"],
-		["Y", "Beside the quay: change boat (tug, sailing dinghy, skiff, mini-sub, as learned)"],
+		["Y", "Beside the quay, or anywhere in Creative: change boat (tug, sailboat, skiff, speedboat, jet ski, mini-sub, seaplane, as learned)"],
 		["R", "Eat"],
 		["T", "Stow the bag at the harbour"],
 		["B", "Bag and kit"],

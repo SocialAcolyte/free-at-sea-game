@@ -156,11 +156,17 @@ export const bearing = (dx: number, dz: number) => {
  * platform in tow; whether it sails (then its speed is the wind's, by `pointOfSail`); whether it dives.
  */
 export const VESSELS = {
-	tug: { name: "Tug", power: 1, turn: 1, tows: true, sails: false, dives: false },
-	dinghy: { name: "Sailing dinghy", power: 1.25, turn: 1.25, tows: false, sails: true, dives: false },
-	skiff: { name: "Skiff", power: 1.6, turn: 1.5, tows: false, sails: false, dives: false },
-	sub: { name: "Mini-sub", power: 0.8, turn: 0.9, tows: false, sails: false, dives: true },
+	tug: { name: "Tug", power: 1, turn: 1, tows: true, sails: false, dives: false, flies: false },
+	dinghy: { name: "Sailboat", power: 1.25, turn: 1.25, tows: false, sails: true, dives: false, flies: false },
+	skiff: { name: "Skiff", power: 1.6, turn: 1.5, tows: false, sails: false, dives: false, flies: false },
+	speedboat: { name: "Speedboat", power: 2.2, turn: 1.3, tows: false, sails: false, dives: false, flies: false },
+	jetski: { name: "Jet ski", power: 1.9, turn: 2.3, tows: false, sails: false, dives: false, flies: false },
+	sub: { name: "Mini-sub", power: 0.8, turn: 0.9, tows: false, sails: false, dives: true, flies: false },
+	plane: { name: "Seaplane", power: 2.4, turn: 1, tows: false, sails: false, dives: false, flies: true },
 } as const;
+/** A seaplane lifts off at this share of its top speed, climbs and dives as Space and C are held (world units a second),
+ * and sinks back toward the sea if it is let slow below it. */
+export const FLIGHT = { lift: 0.62, climb: 1.1, ceiling: 14, sink: 0.6 } as const;
 export type VesselId = keyof typeof VESSELS;
 /** Seconds a sub can stay under on its battery, and how much faster it charges again on the surface. */
 export const SUB = { battery: 90, charge: 3, rate: 0.9 } as const;

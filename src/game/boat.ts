@@ -263,6 +263,56 @@ const sub = () =>
 		p(blob(0.04, 0.55, 0.32, 0.18), LAMP),
 	]);
 
+const RED: Rgb = [0.84, 0.17, 0.15];
+const SEA_BLUE: Rgb = [0.14, 0.6, 0.76];
+/** A runabout: a long white deep-vee with a red sheer stripe, a foredeck, a curved screen, two seats and twin outboards. */
+const speedboat = () =>
+	mergeGeometries([
+		p(slab(plan(1.5, 0.48), -0.09, 0.11), DARK),
+		p(slab(plan(1.56, 0.56), 0.02, 0.12), WHITE),
+		p(slab(plan(1.57, 0.57), 0.085, 0.03), RED),
+		p(sheered(slab(ring_(plan(1.6, 0.58), plan(1.46, 0.47)), 0.14, 0.03)), WHITE),
+		p(slab(plan(1.42, 0.46), 0.06, 0.02), [0.8, 0.76, 0.7]),
+		p(slab(plan(0.62, 0.5), 0.14, 0.025).translate(0.47, 0, 0), WHITE),
+		p(box(0.03, 0.1, 0.46, 0.16, 0.21, 0).rotateZ(-0.35).translate(0.08, 0.05, 0), GLASS),
+		...[-1, 1].flatMap((side) => [p(box(0.16, 0.07, 0.17, -0.1, 0.12, side * 0.12), CREAM), p(box(0.04, 0.14, 0.17, -0.19, 0.18, side * 0.12), CREAM)]),
+		...[-1, 1].flatMap((side) => [p(box(0.11, 0.14, 0.11, -0.84, 0.2, side * 0.13), DARK), p(box(0.045, 0.2, 0.035, -0.84, 0.04, side * 0.13), DARK), p(blob(0.028, -0.84, -0.07, side * 0.13, [1.4, 1, 1], 6, 4), BRASS)]),
+	]);
+/** A jet ski: a short sea-blue hull with a white sheer, a cowl over the nose, a long dark saddle and handlebars. */
+const jetski = () =>
+	mergeGeometries([
+		p(slab(plan(0.78, 0.28), -0.05, 0.07), DARK),
+		p(slab(plan(0.82, 0.34), 0.02, 0.09), SEA_BLUE),
+		p(slab(plan(0.83, 0.35), 0.085, 0.025), WHITE),
+		p(blob(0.12, 0.2, 0.13, 0, [1.7, 0.55, 0.95], 8, 4), SEA_BLUE),
+		p(box(0.36, 0.07, 0.13, -0.12, 0.155, 0), DARK),
+		p(box(0.3, 0.02, 0.3, -0.1, 0.1, 0), shade(SEA_BLUE, 0.7)),
+		p(beam([0.1, 0.15, 0], [0.06, 0.28, 0], 0.025), DARK),
+		p(box(0.025, 0.025, 0.26, 0.06, 0.28, 0), DARK),
+		p(box(0.06, 0.04, 0.08, -0.42, 0.05, 0), DARK),
+	]);
+/** A floatplane: a cream fuselage with a glazed cabin, a coral high wing on struts, a tail, and two long floats under it.
+ * The propeller is its own piece (see `propeller`) so it can turn. Its origin is the waterline between the floats. */
+const plane = () =>
+	mergeGeometries([
+		p(blob(0.16, 0.02, 0.42, 0, [4.2, 1, 1], 12, 6), CREAM),
+		p(blob(0.16, 0.02, 0.42, 0, [4.21, 0.22, 1.01], 12, 3), CORAL),
+		p(blob(0.12, 0.28, 0.5, 0, [1.4, 0.75, 0.92], 8, 4), GLASS),
+		p(blob(0.07, 0.68, 0.42, 0, [1.1, 1, 1], 6, 4), DARK),
+		p(box(0.36, 0.028, 2.3, 0.12, 0.62, 0), CORAL),
+		...[-1, 1].map((side) => p(box(0.37, 0.03, 0.22, 0.12, 0.62, side * 1.05), CREAM)),
+		p(box(0.2, 0.022, 0.66, -0.62, 0.47, 0), CORAL),
+		p(box(0.22, 0.24, 0.022, -0.64, 0.58, 0), CORAL),
+		...[-1, 1].flatMap((side) => [
+			p(blob(0.07, 0.04, 0.05, side * 0.34, [6.2, 0.9, 1], 8, 4), WHITE),
+			p(beam([0.26, 0.09, side * 0.34], [0.22, 0.38, side * 0.1], 0.022), DARK),
+			p(beam([-0.14, 0.09, side * 0.34], [-0.14, 0.38, side * 0.1], 0.022), DARK),
+			p(beam([0.12, 0.45, side * 0.12], [0.12, 0.6, side * 0.62], 0.02), DARK),
+		]),
+	]);
+/** The seaplane's propeller, about its hub: two dark blades and a brass spinner, turning about +x. */
+const propeller = () => mergeGeometries([p(box(0.02, 0.46, 0.05, 0, 0, 0), DARK), p(blob(0.04, 0.01, 0, 0, [1.3, 1, 1], 6, 4), BRASS)]);
+
 /** The helm's wheel, a unit across the rim, its axle along +z: eight spokes with handles, a hub, a brass cap. */
 export const helmWheel = () => {
 	const WOOD: Rgb = [0.5, 0.31, 0.16];
@@ -275,8 +325,16 @@ export const helmWheel = () => {
 	]);
 };
 
-export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "cargo" | "dinghy" | "skiff" | "sub") => {
-	const mesh = scene.extra(kind === "dinghy" ? dinghy() : kind === "skiff" ? skiff() : kind === "sub" ? sub() : geometryFor(kind), VERTEX, FRAGMENT);
+const SMALL = { dinghy, skiff, sub, speedboat, jetski, plane } as const;
+export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "cargo" | keyof typeof SMALL) => {
+	const mesh = scene.extra(kind === "tug" || kind === "mover" || kind === "cargo" ? geometryFor(kind) : SMALL[kind](), VERTEX, FRAGMENT);
+	// A seaplane's propeller turns on its own about the nose.
+	const prop = kind === "plane" ? scene.extra(propeller(), VERTEX, FRAGMENT) : null;
+	if (prop) {
+		mesh.remove(prop);
+		mesh.add(prop);
+		prop.position.set(0.77, 0.42, 0);
+	}
 	mesh.scale.setScalar(SCALE);
 	// A dinghy's sail swings about the mast as it is trimmed to the wind, and the hull heels to it.
 	const sail = kind === "dinghy" ? scene.extra(sailOf(), VERTEX, FRAGMENT) : null;
@@ -316,6 +374,10 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 		pitch(angle: number) {
 			mesh.rotation.z = angle;
 		},
+		/** Turns a seaplane's propeller on by `turns` (radians). */
+		spin(turns: number) {
+			if (prop) prop.rotation.x += turns;
+		},
 		/** How far below the surface the hull is, for a sub. */
 		sink(depth: number) {
 			mesh.position.y = -depth;
@@ -329,6 +391,11 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 				scene.drop(sail);
 				sail.geometry.dispose();
 				(sail.material as THREE.Material).dispose();
+			}
+			if (prop) {
+				scene.drop(prop);
+				prop.geometry.dispose();
+				(prop.material as THREE.Material).dispose();
 			}
 		},
 	};

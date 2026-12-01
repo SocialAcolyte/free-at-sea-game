@@ -450,6 +450,43 @@ export default [
 		},
 	},
 	{
+		name: "vehicles",
+		about: "In Creative every boat is to hand anywhere on the water, picked by name over the instruments: tug, sailboat, skiff, speedboat, jet ski, mini-sub and seaplane; the speedboat is the fastest on the water; the seaplane lifts off at speed, climbs, and comes back down on the water",
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
+			const names = await game.dom(`[...document.querySelectorAll("[data-boats] [data-boat]")].map((b) => b.textContent)`);
+			equal(names, ["Tug", "Sailboat", "Skiff", "Speedboat", "Jet ski", "Mini-sub", "Seaplane"], "every boat named over the instruments");
+			const speeds = {};
+			for (const id of ["skiff", "speedboat", "jetski"]) {
+				await game.click(`[data-boat="${id}"]`);
+				await game.waitFor(`d.boat?.vessel === "${id}"`, { what: `out in the ${id}` });
+				await game.call(`[g.testDrive(0, 0.74), g.testRun(6)]`);
+				speeds[id] = await game.call(`g.testAir().speed`);
+				await game.call(`[g.testDrive(0, 0), g.testRun(0.3)]`);
+				await sleep(60);
+				await game.page.screenshot(`test-results/shots/vessel-${id}.png`);
+				await game.call(`[g.testDrive(0, -1), g.testRun(5), g.testDrive(null)]`);
+			}
+			more(speeds.speedboat, speeds.skiff, "the speedboat outruns the skiff");
+			equal(await game.dom(`document.querySelector('[data-boat="jetski"]').getAttribute("aria-pressed")`), "true", "the boat in use marked");
+			await game.click(`[data-boat="plane"]`);
+			await game.waitFor(`d.boat?.vessel === "plane"`, { what: "out in the seaplane" });
+			await game.call(`[g.testDrive(0, 1), g.testRun(6), g.swim(1), g.testRun(3)]`);
+			const up = await game.call(`g.testAir()`);
+			more(up.alt, 1, "the seaplane in the air");
+			await game.call(`[g.swim(0), g.testDrive(0.3, 1), g.testRun(1)]`);
+			await sleep(60);
+			await game.page.screenshot("test-results/shots/vessel-plane-flying.png");
+			await game.call(`[g.testDrive(0, 0.2), g.testRun(25)]`);
+			equal(await game.call(`g.testAir().alt`), 0, "let slow, she comes down on the water");
+			await game.call(`g.testDrive(null)`);
+		},
+	},
+	{
 		name: "auto-view",
 		about: "Flat out in a boat the view lifts above, and comes down to the helm as the throttle eases; into the water it is back behind their own eyes, whatever it was; the corner marks the view in use",
 		async run(ctx) {

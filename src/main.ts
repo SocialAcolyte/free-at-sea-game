@@ -407,6 +407,11 @@ const start = async () => {
 		const now = below ? "below" : game?.above ? "above" : "eyes";
 		for (const button of viewButtons) button.setAttribute("aria-pressed", String(button.dataset.view === now));
 	};
+	// The boats over the instruments: a name taken out by a click.
+	$("[data-boats]").addEventListener("click", (event) => {
+		const id = (event.target as HTMLElement).closest<HTMLElement>("[data-boat]")?.dataset.boat;
+		if (id && game) game.chooseBoat(id);
+	});
 	for (const button of viewButtons)
 		button.addEventListener("click", () => {
 			if (!game) return;

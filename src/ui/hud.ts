@@ -463,6 +463,24 @@ export const ui: Ui & Extras = {
 	helm(state) {
 		el.helm.hidden = state === null;
 		body.toggleAttribute("data-helm-on", state !== null);
+		// The boats to change to, by name: built again only when the list or the one in use changes, so a click lands.
+		const fleet = state?.fleet ?? null;
+		const boats = $("[data-boats]");
+		boats.hidden = fleet === null;
+		const key = fleet ? fleet.map((one) => `${one.id}${one.on ? "*" : ""}`).join(" ") : "";
+		if (boats.dataset.key !== key) {
+			boats.dataset.key = key;
+			boats.replaceChildren(
+				...(fleet ?? []).map((one) => {
+					const button = document.createElement("button");
+					button.type = "button";
+					button.dataset.boat = one.id;
+					button.setAttribute("aria-pressed", String(one.on));
+					button.textContent = one.name;
+					return button;
+				}),
+			);
+		}
 		if (!state) return;
 		put("[data-helm-knots]", (Math.round(state.knots * 10) / 10).toFixed(1));
 		put("[data-helm-way]", state.astern ? "kn astern" : "kn");
