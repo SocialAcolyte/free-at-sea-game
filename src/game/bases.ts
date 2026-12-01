@@ -90,6 +90,8 @@ export interface WorldSave {
 	harvest?: [number, number][];
 	/** The stilt villages out on the water (villages.ts): those found, and the caches taken from them. */
 	villages?: { seen: string[]; taken: string[] };
+	/** Chests the colonist has put down, and what is in them (chests.ts). */
+	chests?: import("./chests").ChestSave[];
 }
 
 /** What a site is best for, as a word for the list of bases. */

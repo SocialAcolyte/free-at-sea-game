@@ -71,6 +71,7 @@ import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
 import { createVillages, planVillages, type Village, villageGround } from "./villages";
 import { createNpcs } from "./npcs";
+import { CHEST_REACH, CHEST_WOOD, chestGeometry, type ChestSave, type ChestSpot, CHESTS_PER_BOAT, chestsFrom, putIn, takeOut } from "./chests";
 import { lookFor as lookForSeed, lookOf } from "./skins";
 import { type Glide, glideTo } from "./net";
 import { floorAt, SEABED } from "./seabed";
@@ -293,7 +294,7 @@ export interface Save {
  * `fire` lays a campfire or feeds one; `sleep` is the bunk; `make` makes the first thing the workbench can; `trawl` and `arm` work the tug's fittings;
  * `horn` calls the pod. `bag`, `map` and `tech` are the interface's own: the game does nothing with them.
  */
-export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech" | "boat";
+export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech" | "boat" | "chest";
 
 export interface Ui {
 	/** The line of readouts. */
@@ -883,6 +884,120 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		jump();
 		// Hard against land there is nowhere to go in: she comes back up where she is.
 		if (me.aboard === 0) tug.upset = undefined;
+	};
+	/** Chests put down about the world: where each stands, what is in it, and its mesh. */
+	type Chest = { id: string; at: ChestSpot; yaw: number; items: Map<string, number>; mesh: THREE.Mesh };
+	const chestShape = chestGeometry();
+	const chestPaint = scene.shader(STILL, FRAGMENT);
+	const chests: Chest[] = [];
+	const addChest = (save: ChestSave) => {
+		const mesh = scene.adopt(new THREE.Mesh(chestShape, chestPaint));
+		const chest: Chest = { id: save.id, at: save.at, yaw: save.yaw, items: new Map(save.items), mesh };
+		chests.push(chest);
+		return chest;
+	};
+	for (const save of chestsFrom(world.chests)) addChest(save);
+	/** Where a chest is now, in the town's frame, and how it is turned; null when it cannot be seen (its boat upturned or
+	 * gone). */
+	const chestPlace = (chest: Chest): { x: number; y: number; z: number; yaw: number } | null => {
+		const at = chest.at;
+		if (at.on === "land") {
+			const [x, z] = [at.x - adrift.x, at.z - adrift.z];
+			return { x, y: ground(x, z) ?? 0, z, yaw: chest.yaw };
+		}
+		if (at.on === "deck") {
+			if (raft.state(at.deck) !== "moored") return null;
+			const c = raft.spot(at.deck);
+			const [x, z] = [c.x + at.dx, c.z + at.dz];
+			return { x, y: raft.deckLift(x, z) + FREEBOARD + at.y + (at.dock ? DOCK_DECK : 0), z, yaw: chest.yaw };
+		}
+		const tug = tugs[0];
+		if (!tug || !colonist || tug.upset !== undefined || Math.abs(tug.roll ?? 0) > 0.3) return null;
+		const [c, s] = [Math.cos(tug.heading), Math.sin(tug.heading)];
+		const [x, z] = [tug.x + c * at.ahead - s * at.side, tug.z + s * at.ahead + c * at.side];
+		// The height of the boat's floor where chests are lashed, in its model's units (boats are drawn at 0.7).
+		const deck = 0.7 * { tug: 0.31, dinghy: 0.07, skiff: 0.07, speedboat: 0.08, jetski: 0.1, sub: 0.6, plane: 0.12 }[me.vessel];
+		const sea = (tug.depth ?? 0) > 0.02 ? -(tug.depth ?? 0) : Math.max(raft.heightAt(tug.x, tug.z, 1), tug.y ?? -9);
+		return { x, y: sea + deck, z, yaw: -tug.heading + chest.yaw };
+	};
+	const placeChests = () => {
+		for (const chest of chests) {
+			const at = chestPlace(chest);
+			chest.mesh.visible = at !== null;
+			if (!at) continue;
+			chest.mesh.position.set(at.x, at.y, at.z);
+			chest.mesh.rotation.y = at.yaw;
+		}
+	};
+	/** The chest within reach: aboard, one lashed on the boat; on foot, the nearest standing near enough. */
+	const chestNear = () => {
+		if (!colonist || me.wet || me.move) return null;
+		if (me.aboard >= 0) return chests.find((c) => c.at.on === "boat") ?? null;
+		let best: Chest | null = null;
+		let d = CHEST_REACH;
+		for (const chest of chests) {
+			const at = chestPlace(chest);
+			if (!at || chest.at.on === "boat") continue;
+			const far = Math.hypot(at.x - me.x, at.z - me.z);
+			if (far < d) [best, d] = [chest, far];
+		}
+		return best;
+	};
+	/** Where a new chest would go: a step in front, on whatever is underfoot there; null where none can stand. */
+	const chestSpot = (): ChestSpot | null => {
+		if (!colonist || me.wet || me.move || me.stair) return null;
+		if (me.aboard >= 0) {
+			const onBoat = chests.filter((c) => c.at.on === "boat").length;
+			if (onBoat >= CHESTS_PER_BOAT || me.vessel === "sub") return null;
+			// Lashed on the afterdeck, the stern sheets, behind the seats or on a float, in model units (drawn at 0.7).
+			const [aft, beam] = ({ tug: [-0.72, 0.2], dinghy: [-0.12, 0.1], skiff: [-0.38, 0.1], speedboat: [-0.5, 0.11], jetski: [-0.34, 0.05], sub: [0, 0], plane: [0.05, 0.34] } as const)[me.vessel];
+			return { on: "boat", ahead: 0.7 * aft, side: 0.7 * beam * (onBoat ? 1 : -1) };
+		}
+		const yaw = follow.yaw();
+		let [x, z] = [me.x - Math.cos(yaw) * 0.2, me.z - Math.sin(yaw) * 0.2];
+		// Facing off the edge of a jetty or a shore, it goes down at their feet instead.
+		if (me.ashore && ground(x, z) === null) [x, z] = [me.x, me.z];
+		if (me.ashore) return ground(x, z) !== null ? { on: "land", x: x + adrift.x, z: z + adrift.z } : null;
+		const deck = me.level ? me.on : raft.nearestDeck(x, z).i;
+		if (deck < 0 || raft.nearestDeck(x, z).d > 0.9) return null;
+		const c = raft.spot(deck);
+		return { on: "deck", deck, dx: x - c.x, dz: z - c.z, y: me.y, dock: !me.level && uses.get(deck) === "dock" };
+	};
+	const chestKey = () => {
+		const near = chestNear();
+		if (near) return [{ key: "P", label: carried() > 0 ? "Put the bag in the chest" : near.items.size ? "Take from the chest" : "Chest: empty", act: "chest" as const }];
+		const spot = chestSpot();
+		const wood = have("wood" as ItemId);
+		return spot && (mode.creative || wood >= CHEST_WOOD) ? [{ key: "P", label: spot.on === "boat" ? "Lash a chest aboard" : "Put down a chest", act: "chest" as const }] : [];
+	};
+	/** P: the chest in reach is filled from the bag, or emptied into it; with none in reach, one is put down. */
+	const chestAct = () => {
+		const near = chestNear();
+		if (near) {
+			hand.play("reach", 0.4);
+			if (carried() > 0) {
+				const n = putIn(body.bag as Map<string, number>, near.items);
+				ui.news(`${n} into the chest`, "good");
+			} else {
+				const n = takeOut(near.items, body.bag as Map<string, number>, kit().carry);
+				if (!n) return audio.deny();
+				ui.news(`${n} out of the chest`, "good");
+			}
+			audio.dock();
+			dirty = true;
+			return persist();
+		}
+		const spot = chestSpot();
+		if (!spot) return audio.deny();
+		if (!mode.creative && draw("wood" as ItemId, CHEST_WOOD) < CHEST_WOOD) return audio.deny();
+		const chest = addChest({ id: `chest-${Date.now().toString(36)}-${chests.length}`, at: spot, yaw: spot.on === "boat" ? 0 : -follow.yaw(), items: [] });
+		placeChests();
+		hand.play("pull", 0.5);
+		audio.dock();
+		ui.news(spot.on === "boat" ? "Chest lashed aboard" : "Chest put down", "good");
+		dirty = true;
+		persist();
+		return chest;
 	};
 	const rightBoat = (tug: (typeof tugs)[number]) => {
 		tug.upset = undefined;
@@ -3205,6 +3320,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		};
 		world.harvest = finds.state();
 		world.villages = { seen: [...villageLog.seen], taken: [...villageLog.taken] };
+		world.chests = chests.map((c) => ({ id: c.id, at: c.at, yaw: c.yaw, items: [...c.items] }));
 		const record = world.bases[index];
 		if (record) {
 			record.save = data;
@@ -4664,6 +4780,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		// Not out of a sub that is under: the hatch stays shut.
 		if (what === "jump" && me.aboard === 0 && (tugs[0]?.depth ?? 0) > 0.05) return audio.deny();
 		if (what === "jump") return jump();
+		if (what === "chest") return chestAct();
 		if (me.wet) {
 			const pod = creatures.pod();
 			if (what === "fish") return gather();
@@ -5153,6 +5270,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let wasWet = false;
 	const live = (dt: number) => {
 		keepCreative();
+		placeChests();
 		// A capsized boat rolls over and lies keel up, drifting; after a while it comes back up on its own.
 		const mine = colonist ? tugs[0] : undefined;
 		if (mine && (mine.upset !== undefined || Math.abs(mine.roll ?? 0) > 0.01) && me.aboard !== 0) {
@@ -5461,6 +5579,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				...(living.owned("fire") && (by ? wood >= 1 : wood >= FIRE.wood) ? [{ key: "V", label: by ? "Put a log on the fire" : "Lay a fire", act: "fire" as const }] : []),
 				...(by ? [{ label: `Fire: ${Math.round(by.until - clock())} s` }] : []),
 				...(atCache() && carried() > 0 ? [{ key: "T", label: "Stow at the cache", act: "stow" as const }] : []),
+				...chestKey(),
 				...(villageHere()?.cache ? [{ key: "F", label: `Open the ${villageHere()?.village.name ?? ""} cache`, act: "fish" as const }] : villageHere() ? [{ label: villageHere()?.village.name ?? "" }] : []),
 				...(villages.person(me.x + adrift.x, me.z + adrift.z) ? [{ key: "E", label: `Talk to ${villages.person(me.x + adrift.x, me.z + adrift.z)?.name ?? ""}`, act: "use" as const }] : []),
 				...(living.owned("lamp") && (body.bag.get("fish") ?? 0) > 0 ? [{ key: "G", label: "Fill the lamp", act: "feed" as const }] : []),
@@ -5498,6 +5617,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				near ? { key: "E", label: "Board the tug", act: "use" } : own?.called ? { key: "E", label: "Whistle again", act: "use" } : { key: "E", label: "Call the tug", act: "use" },
 				...(rail ? [{ key: "J", label: rail.dock ? "Step into the water" : "Vault the rail: or run at it", act: "jump" as const }] : []),
 				...(atHarbour() && carried() > 0 ? [{ key: "T", label: "Stow the bag", act: "stow" as const }] : []),
+				...chestKey(),
 				...lightKey,
 				{ key: "W A S D", label: "Walk" },
 				{ key: "Shift", label: "Run" },
@@ -5516,6 +5636,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const crane = hauled ? null : craneTarget();
 		ui.prompt([
 			...(beach ? [{ key: "E", label: "Step ashore", act: "use" as const }] : []),
+			...chestKey(),
 			...(next && canChange(tug) ? [{ key: "Y", label: `Change to the ${VESSELS[next].name.toLowerCase()}`, act: "boat" as const }] : []),
 			...(VESSELS[me.vessel].flies ? [(tug.alt ?? 0) > 0 ? { key: "Space C", label: "Climb, dive" } : { key: "Shift Space", label: "Take off" }] : []),
 			...(me.vessel === "sub" ? [{ key: "C", label: "Dive" }, { key: "Space", label: "Surface" }, ...((tug.depth ?? 0) > 0.3 ? [{ key: "F", label: clawTarget(tug) ? `Claw: ${clawTarget(tug)?.label}` : "Claw", act: "fish" as const }] : [])] : []),
@@ -6530,6 +6651,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			forced = fury === null ? null : "Storm";
 			weatherUntil = 0;
 		},
+		/** For tests: turns the view from the helm by `turn` radians off the bow (π looks aft). */
+		testLook(turn: number) {
+			const tug = tugs[me.aboard];
+			if (tug) follow.face(tug.heading + turn);
+		},
+		/** For tests: the chests about, where each stands and what is in it. */
+		testChests: () => chests.map((c) => ({ id: c.id, on: c.at.on, items: [...c.items], visible: c.mesh.visible, at: chestPlace(c) })),
 		/** For tests: how near the boat is to going over, and whether it has. */
 		testUpset: () => ({ tipping, upset: tugs[0]?.upset !== undefined, roll: tugs[0]?.roll ?? 0 }),
 		testAir: () => ({ calm, longest: longestAir, air: tugs[0]?.air ?? 0, lift: tugs[0] ? (tugs[0].y ?? 0) - raft.heightAt(tugs[0].x, tugs[0].z, 1) : 0, speed: tugs[0]?.speed ?? 0, alt: tugs[0]?.alt ?? 0 }),

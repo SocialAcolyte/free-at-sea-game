@@ -784,7 +784,7 @@ const start = async () => {
 		if (/^[1-9]$/.test(event.key) && !event.repeat && answerCard(Number(event.key) - 1)) return;
 		if (event.key === "Home") eye()?.home();
 		if (game?.colonist && !event.repeat) {
-			const KEYS: Record<string, string> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow", q: "tool", l: "light", v: "fire", z: "sleep", k: "make", x: "arm", y: "boat" };
+			const KEYS: Record<string, string> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow", q: "tool", l: "light", v: "fire", z: "sleep", k: "make", x: "arm", y: "boat", p: "chest" };
 			// N is the horn in the water and the trawl at the helm.
 			const what = key === "n" ? (game.swimming() ? "horn" : "trawl") : KEYS[key];
 			if (what) act(what);

@@ -517,6 +517,58 @@ export default [
 		},
 	},
 	{
+		name: "chests",
+		about: "P puts a chest down wherever the colonist stands: on a deck, on the land, in a village and lashed on a boat, where it sails with the boat; P beside it fills it from the bag or empties it back; they are all still there after a reload, with what was put in them",
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGive("wood", 9), g.testGive("fish", 3), g.testRun(0.3)]`);
+			// On the deck where they start.
+			await game.call(`[g.act("chest"), g.testRun(0.2)]`);
+			let list = await game.call(`g.testChests()`);
+			equal(list.map((c) => c.on), ["deck"], "a chest on the deck");
+			// Turned to it, P fills it from the bag.
+			await game.call(`g.testRun(0.2)`);
+			const before = await game.g(`d.body.carried`);
+			await game.call(`[g.act("chest"), g.testRun(0.2)]`);
+			less(await game.g(`d.body.carried`), before, "the bag emptied into it");
+			list = await game.call(`g.testChests()`);
+			more(list[0].items.length, 0, "the chest holds them");
+			await sleep(60);
+			await game.page.screenshot("test-results/shots/chest-deck.png");
+			// On land.
+			truthy((await game.call(`g.testAshore()`)) !== false, "ashore");
+			await game.call(`[g.testGive("wood", 4), g.testRun(0.2), g.act("chest"), g.testRun(0.2)]`);
+			// In a village.
+			await game.call(`[g.testVillage(0), g.testGive("wood", 4), g.testRun(0.3), g.act("chest"), g.testRun(0.2)]`);
+			// On a boat: it sails with it.
+			await game.call(`[g.testGo("wreck"), g.testGive("wood", 4), g.testRun(0.3), g.act("chest"), g.testRun(0.2)]`);
+			list = await game.call(`g.testChests()`);
+			equal(list.map((c) => c.on), ["deck", "land", "land", "boat"], "a chest on the deck, the land, a village and the boat");
+			const was = list[3].at;
+			await game.call(`[g.testDrive(0, 0.6), g.testRun(4), g.testDrive(0, 0), g.testRun(0.5)]`);
+			const now = (await game.call(`g.testChests()`))[3].at;
+			more(Math.hypot(now.x - was.x, now.z - was.z), 1, "the boat's chest sails with it");
+			// A look back from the wheelhouse at the afterdeck.
+			await game.call(`[g.testDrive(0, 0), g.testRun(1), g.testLook(Math.PI)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/chest-boat.png");
+			await game.call(`g.testLook(0)`);
+			await game.click(`[data-view="above"]`);
+			await sleep(500);
+			await game.page.screenshot("test-results/shots/chest-boat-above.png");
+			await game.click(`[data-view="eyes"]`);
+			await game.call(`g.testLook(0)`);
+			await game.call(`g.testDrive(null)`);
+			await game.call(`g.save()`);
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			list = await game.call(`g.testChests()`);
+			equal(list.map((c) => c.on), ["deck", "land", "land", "boat"], "all still there after a reload");
+			more(list[0].items.length, 0, "with what was put in");
+		},
+	},
+	{
 		name: "auto-view",
 		about: "Flat out in a boat the view lifts above, and comes down to the helm as the throttle eases; into the water it is back behind their own eyes, whatever it was; the corner marks the view in use",
 		async run(ctx) {
