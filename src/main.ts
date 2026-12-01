@@ -798,6 +798,16 @@ const start = async () => {
 	});
 
 	addEventListener("pagehide", () => game?.save());
+	// On a phone the first tap takes the page full screen and holds it sideways, where the browser allows either.
+	if (lite) {
+		const sideways = () => {
+			const lock = (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock;
+			const hold = () => lock?.call(screen.orientation, "landscape").catch(() => {});
+			if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(hold, hold);
+			else hold();
+		};
+		addEventListener("pointerup", sideways, { once: true });
+	}
 
 	new ResizeObserver(() => {
 		scene.resize();

@@ -161,6 +161,11 @@ export const launch = async ({ headed = false, gpu = process.env.PLAY_GPU ?? (pr
 				await sleep(150);
 				await until(() => evaluate("document.readyState === 'complete'"), { timeout: 30000, what: "the page to reload" });
 			},
+			/** Makes this page a phone of the given size: a touch screen, a coarse pointer, a phone's pixels. Reload after. */
+			async phone(w, h) {
+				await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 2, mobile: true, screenOrientation: w > h ? { type: "landscapePrimary", angle: 90 } : { type: "portraitPrimary", angle: 0 } });
+				await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+			},
 			/** Runs a script in every document of this page before any of its own. */
 			preload: (source) => send("Page.addScriptToEvaluateOnNewDocument", { source }),
 			async screenshot(file) {

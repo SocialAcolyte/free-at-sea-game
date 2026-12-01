@@ -287,6 +287,7 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 	};
 	for (let i = lab.count * 4; i < plan.rand.length; i++) plan.rand[i] = Math.random();
 	const shadowSize = lite ? 512 : compact ? 1024 : 2048;
+	let shadowTick = 0;
 	const shadowTarget = new THREE.WebGLRenderTarget(shadowSize, shadowSize, {
 		depthTexture: new THREE.DepthTexture(shadowSize, shadowSize),
 	});
@@ -471,30 +472,34 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			sunCamera.projectionMatrix,
 			sunCamera.matrixWorldInverse,
 		);
-		sky.visible = sea.visible = deep.visible = false;
-		// Game: its own meshes cast shadows too, through a depth twin of their material; anything without one sits out.
-		const lit = extras.map((extra) => [extra.visible, (extra as THREE.Mesh).material] as const);
-		for (const extra of extras) {
-			const twin = ((extra as THREE.Mesh).material as THREE.Material | undefined)?.userData.depth as THREE.Material | undefined;
-			if (twin && extra.visible) (extra as THREE.Mesh).material = twin;
-			else extra.visible = false;
-		}
-		sky.visible = sea.visible = false;
-		const cityLit = city.material;
-		city.material = depth;
-		renderer.setRenderTarget(shadowTarget);
-		renderer.clear();
-		renderer.render(scene, sunCamera);
-		renderer.setRenderTarget(null);
-		city.material = cityLit;
-		sky.visible = sea.visible = true;
-		deep.visible = under;
-		extras.forEach((extra, n) => {
-			const was = lit[n];
-			if (!was) return;
-			extra.visible = was[0];
-			if (was[1]) (extra as THREE.Mesh).material = was[1];
-		});
+		// Game: on a phone the sun's view is drawn every third frame; it moves slowly, and the frame is what it costs.
+		shadowTick = (shadowTick + 1) % (lite ? 3 : 1);
+		if (shadowTick === 0) {
+			sky.visible = sea.visible = deep.visible = false;
+			// Game: its own meshes cast shadows too, through a depth twin of their material; anything without one sits out.
+			const lit = extras.map((extra) => [extra.visible, (extra as THREE.Mesh).material] as const);
+			for (const extra of extras) {
+				const twin = ((extra as THREE.Mesh).material as THREE.Material | undefined)?.userData.depth as THREE.Material | undefined;
+				if (twin && extra.visible) (extra as THREE.Mesh).material = twin;
+				else extra.visible = false;
+			}
+			sky.visible = sea.visible = false;
+			const cityLit = city.material;
+			city.material = depth;
+			renderer.setRenderTarget(shadowTarget);
+			renderer.clear();
+			renderer.render(scene, sunCamera);
+			renderer.setRenderTarget(null);
+			city.material = cityLit;
+			sky.visible = sea.visible = true;
+			deep.visible = under;
+			extras.forEach((extra, n) => {
+				const was = lit[n];
+				if (!was) return;
+				extra.visible = was[0];
+				if (was[1]) (extra as THREE.Mesh).material = was[1];
+			});
+		} else deep.visible = under;
 
 		renderer.render(scene, camera);
 	};

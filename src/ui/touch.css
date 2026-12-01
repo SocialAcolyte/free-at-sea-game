@@ -3,9 +3,10 @@
  * stick's four arrows and its knob, the right thumb's words are the prompts' own in the Anton face, and every hit area
  * is invisible. Nothing here reaches above the news line, which sits under --hud-end.
  *
- *   bottom left   the pad, where the stick was (the stick stands down while this is up)
- *   right half    looking about, under everything else on the page
- *   bottom right  what the prompts offer now, the nearest the thumb first; Surface and Dive in the water
+ *   bottom left   the walking stick, where the old stick was (that one stands down while this is up)
+ *   bottom right  the looking stick
+ *   right half    looking about by a drag, under everything else on the page
+ *   over the right stick  what the prompts offer now, the nearest the thumb first; Surface and Dive in the water
  */
 .touch {
 	display: contents;
@@ -101,12 +102,18 @@ body:has(.touch[data-on]) .stick {
 	font-weight: 400;
 }
 
+/* The looking stick: the walking stick's twin under the right thumb. */
+.touch-turn {
+	left: auto;
+	right: var(--touch-right);
+}
+
 /* ───────────── What the right thumb is offered. ───────────── */
 .touch-right {
 	position: fixed;
 	z-index: 3;
 	right: var(--touch-right);
-	bottom: calc(0.75rem + var(--touch-bottom));
+	bottom: calc(var(--floor) + 8.2rem + var(--touch-bottom));
 	max-width: min(18rem, calc(100vw - var(--touch-left) - var(--touch-right) - var(--pad-w) - 0.75rem));
 	display: flex;
 	flex-direction: column;
@@ -115,7 +122,7 @@ body:has(.touch[data-on]) .stick {
 }
 
 body[data-helm-on] .touch-right {
-	bottom: calc(3.4rem + var(--touch-bottom));
+	bottom: calc(var(--floor) + 8.6rem + var(--touch-bottom));
 }
 
 .touch-acts,
@@ -192,6 +199,20 @@ body[data-helm-on] .touch-right {
 		--pad-w: 8.5rem;
 	}
 
+	.touch-pad {
+		height: 7rem;
+	}
+
+	.touch-ring {
+		width: 6rem;
+		height: 6rem;
+	}
+
+	.touch-right,
+	body[data-helm-on] .touch-right {
+		bottom: calc(var(--floor) + 6.6rem + var(--touch-bottom));
+	}
+
 	.touch-right {
 		flex-direction: row;
 		align-items: flex-end;
@@ -199,14 +220,30 @@ body[data-helm-on] .touch-right {
 		max-width: min(28rem, calc(100vw - var(--touch-left) - var(--touch-right) - var(--pad-w) - 0.75rem));
 	}
 
+	/* The words in a row over the right stick, the nearest the thumb at the right, wrapping upward if they must. */
+	.touch-acts {
+		flex-direction: row-reverse;
+		flex-wrap: wrap-reverse;
+		justify-content: flex-start;
+		gap: 0 1.1rem;
+	}
+
 	.touch-act,
 	.touch-hold {
 		min-height: 2.6rem;
-		padding-block: 0.3rem;
-		font-size: 1.25rem;
+		padding: 0.3rem 0 0.3rem 0;
+		font-size: 1.15rem;
+		max-width: 11rem;
 	}
 
 	.touch-act[data-act="counter"] {
 		font-size: 1.6rem;
+	}
+}
+
+/* Sideways on a phone there is no room for the run's lines and the goals as well as the play: the counts stay. */
+@media (max-height: 30rem) {
+	body:has(.touch[data-on]) :is(.goals, .todo) {
+		display: none;
 	}
 }

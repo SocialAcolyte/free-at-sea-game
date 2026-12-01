@@ -13,6 +13,46 @@ const drawn = async (game) => {
 
 export default [
 	{
+		name: "phone",
+		about: "On a phone held sideways the start screen keeps clear of the title and fits; in play there are two sticks, one to walk and one to look, and the prompts' words sit over the right one; held upright, it asks to be turned sideways",
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.page.phone(844, 390);
+			await game.reload();
+			await sleep(800);
+			await game.page.screenshot("test-results/shots/phone-start.png");
+			const start = await game.dom(`(() => { const t = document.querySelector(".title").getBoundingClientRect(); const c = document.querySelector(".choices").getBoundingClientRect(); return { titleBottom: t.bottom, choicesTop: c.top, choicesBottom: c.bottom, height: innerHeight, coarse: matchMedia("(any-pointer: coarse)").matches }; })()`);
+			equal(start.coarse, true, "a touch screen");
+			atLeast(start.choicesTop, start.titleBottom - 2, "the choices below the title, not over it");
+			atLeast(start.height + 1, start.choicesBottom, "the choices on the screen");
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.5)]`);
+			await sleep(300);
+			const sticks = await game.dom(`[...document.querySelectorAll(".touch-pad")].map((el) => { const b = el.getBoundingClientRect(); return { x: Math.round(b.x), w: Math.round(b.width), shown: getComputedStyle(el).display !== "none" }; })`);
+			equal(sticks.length, 2, "two sticks");
+			equal(sticks.map((one) => one.shown), [true, true], "both shown");
+			less(sticks[0].x, 422, "one on the left");
+			more(sticks[1].x, 422, "one on the right");
+			const yaw = await game.g(`d.camera.yaw`);
+			// The right stick held over to the right turns the view.
+			const box = await game.dom(`(() => { const b = document.querySelector(".touch-turn .touch-ring").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, r: b.width / 2 }; })()`);
+			await game.page.move(box.x, box.y);
+			await game.page.drag(box.x, box.y, box.x + box.r, box.y, 4);
+			await sleep(50);
+			await game.page.screenshot("test-results/shots/phone-play.png");
+			await game.page.phone(390, 844);
+			await sleep(400);
+			equal(await game.dom(`getComputedStyle(document.querySelector(".turn")).display`), "grid", "upright, it asks to be turned");
+			await game.page.screenshot("test-results/shots/phone-upright.png");
+			await game.page.phone(844, 390);
+			await sleep(200);
+			equal(await game.dom(`getComputedStyle(document.querySelector(".turn")).display`), "none", "sideways again, the game");
+			ctx.note(`view turned ${(await game.g(`d.camera.yaw`)) - yaw} by the drag on the stick`);
+		},
+	},
+	{
 		name: "mayor-above-below",
 		about: "A Mayor sees the town from above, can turn and zoom the view, and can look below; nothing is offered that is a colonist's",
 		async run(ctx) {

@@ -1,6 +1,7 @@
 /**
- * The Colonist's controls for a finger: a pad under the left thumb that holds the walking keys, a stretch of the right
- * side that looks about, and the few things the prompt line offers just now as large words under the right thumb.
+ * The Colonist's controls for a finger, two sticks as in any game held sideways: one under the left thumb that holds the
+ * walking keys, one under the right that turns the view (a drag anywhere on the right half does too), and above the
+ * right stick the few things the prompt line offers just now as large words.
  * It speaks to the page only through the keys it holds and the acts it asks for, the same ones the keyboard gives.
  */
 import "./touch.css";
@@ -10,6 +11,16 @@ export const DEAD = 0.18;
 export const EDGE = 0.92;
 /** The most action words under the right thumb at once. */
 export const MOST = 4;
+/** How fast the right stick turns the view held all the way over, in drag pixels a second. */
+export const LOOK_RATE = 520;
+
+/** The right stick's push as a turn of the view for `dt` seconds: gentle near the middle for aiming, quick at the rim. */
+export const lookRate = (x: number, y: number, dt: number) => {
+	const far = Math.min(1, Math.hypot(x, y));
+	if (far < DEAD) return { dx: 0, dy: 0 };
+	const k = (((far - DEAD) / (1 - DEAD)) ** 2 * LOOK_RATE * dt) / far;
+	return { dx: x * k, dy: -y * k * 0.6 };
+};
 
 /** The walking keys as the pad holds them: how much of the time each is down, and Shift for a run. */
 export interface Drive {
@@ -191,57 +202,67 @@ export const createTouch = (hooks: TouchHooks) => {
 
 	const look = part("div", "touch-look", element);
 	look.setAttribute("aria-hidden", "true");
-	const pad = part("div", "touch-pad", element);
-	pad.setAttribute("aria-hidden", "true");
-	const ring = part("span", "touch-ring", pad);
-	for (const glyph of ["▲", "▶", "▼", "◀"]) part("i", "", ring).textContent = glyph;
-	const knob = part("b", "touch-knob", ring);
-	knob.textContent = "●";
+	/** A stick: a ring with four arrows and a knob. A thumb put down on the ring pushes from its middle; put down
+	 * elsewhere on the stick's ground, the ring comes to it. */
+	const stick = (name: string) => {
+		const ground = part("div", name, element);
+		ground.setAttribute("aria-hidden", "true");
+		const ring = part("span", "touch-ring", ground);
+		for (const glyph of ["▲", "▶", "▼", "◀"]) part("i", "", ring).textContent = glyph;
+		const knob = part("b", "touch-knob", ring);
+		knob.textContent = "●";
+		let finger = -1;
+		let middle = { x: 0, y: 0 };
+		let radius = 1;
+		const state = { push: { x: 0, y: 0 } };
+		const lean = (event: PointerEvent) => {
+			state.push = padVector(event.clientX - middle.x, event.clientY - middle.y, radius);
+			knob.style.translate = `${state.push.x * radius}px ${-state.push.y * radius}px`;
+		};
+		const rest = () => {
+			finger = -1;
+			state.push = { x: 0, y: 0 };
+			ring.style.translate = knob.style.translate = "";
+			delete ground.dataset.held;
+		};
+		ground.addEventListener("pointerdown", (event) => {
+			if (finger !== -1) return;
+			event.preventDefault();
+			finger = event.pointerId;
+			capture(ground, event);
+			ring.style.translate = "";
+			const box = ring.getBoundingClientRect();
+			radius = box.width / 2 || 1;
+			const home = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+			const onRing = Math.hypot(event.clientX - home.x, event.clientY - home.y) <= radius;
+			middle = onRing ? home : { x: event.clientX, y: event.clientY };
+			if (!onRing) ring.style.translate = `${middle.x - home.x}px ${middle.y - home.y}px`;
+			ground.dataset.held = "";
+			lean(event);
+		});
+		ground.addEventListener("pointermove", (event) => {
+			if (event.pointerId === finger) lean(event);
+		});
+		for (const end of ["pointerup", "pointercancel", "lostpointercapture"] as const)
+			ground.addEventListener(end, (event) => {
+				if (event.pointerId === finger) rest();
+			});
+		return { state, rest };
+	};
+	const pad = stick("touch-pad");
+	const turn = stick("touch-pad touch-turn");
 	const right = part("div", "touch-right", element);
 	const acts = part("div", "touch-acts", right);
 	const holdsBox = part("div", "touch-holds", right);
 
 	let shown = false;
-
-	// The pad. A thumb put down on the ring pushes from the ring's middle; put down elsewhere on the pad, the ring comes to it.
-	let padFinger = -1;
-	let middle = { x: 0, y: 0 };
-	let radius = 1;
-	let push = { x: 0, y: 0 };
+	let then = 0;
 	const carry: Record<string, number> = {};
 	const padDown = new Set<string>();
-	const lean = (event: PointerEvent) => {
-		push = padVector(event.clientX - middle.x, event.clientY - middle.y, radius);
-		knob.style.translate = `${push.x * radius}px ${-push.y * radius}px`;
-	};
 	const padRest = () => {
-		padFinger = -1;
-		push = { x: 0, y: 0 };
-		ring.style.translate = knob.style.translate = "";
-		delete pad.dataset.held;
+		pad.rest();
+		turn.rest();
 	};
-	pad.addEventListener("pointerdown", (event) => {
-		if (padFinger !== -1) return;
-		event.preventDefault();
-		padFinger = event.pointerId;
-		capture(pad, event);
-		ring.style.translate = "";
-		const box = ring.getBoundingClientRect();
-		radius = box.width / 2 || 1;
-		const home = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-		const onRing = Math.hypot(event.clientX - home.x, event.clientY - home.y) <= radius;
-		middle = onRing ? home : { x: event.clientX, y: event.clientY };
-		if (!onRing) ring.style.translate = `${middle.x - home.x}px ${middle.y - home.y}px`;
-		pad.dataset.held = "";
-		lean(event);
-	});
-	pad.addEventListener("pointermove", (event) => {
-		if (event.pointerId === padFinger) lean(event);
-	});
-	for (const end of ["pointerup", "pointercancel", "lostpointercapture"] as const)
-		pad.addEventListener(end, (event) => {
-			if (event.pointerId === padFinger) padRest();
-		});
 
 	// The right side looks about, with one finger, while the other walks.
 	let lookFinger = -1;
@@ -341,12 +362,18 @@ export const createTouch = (hooks: TouchHooks) => {
 			if (!shown) {
 				letGo();
 				said = "";
+				then = 0;
 			}
 		},
 		/** Each frame: the pad's keys for this frame, and the words for what the prompts say now. */
 		update() {
 			if (!shown) return;
-			const down = pulse(padDrive(push.x, push.y), carry);
+			const now = performance.now();
+			const dt = then ? Math.min(0.1, (now - then) / 1000) : 0;
+			then = now;
+			const down = pulse(padDrive(pad.state.push.x, pad.state.push.y), carry);
+			const { dx, dy } = lookRate(turn.state.push.x, turn.state.push.y, dt);
+			if (dx || dy) hooks.look(dx, dy);
 			for (const key of [...PAD_KEYS, "shift"]) {
 				if (down.has(key)) {
 					padDown.add(key);
