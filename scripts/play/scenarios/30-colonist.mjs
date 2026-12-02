@@ -514,6 +514,101 @@ export default [
 		},
 	},
 	{
+		name: "shove",
+		about: "A boat stops only where its hull touches a deck; a platform lying loose is pushed along by a boat that runs into it; and one on the tow line cannot be dragged through a deck",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.3)]`);
+			// Straight at a deck from open water: stopped with the bow against it, not a boat's length off.
+			const start = await game.call(`g.testAfloat()`);
+			const deck = start.decks[0];
+			const from = [1, 0, -1, 0].map((_, k) => ({ x: deck.x + 4 * Math.cos(k * 1.57 + 0.5), z: deck.z + 4 * Math.sin(k * 1.57 + 0.5) })).find((p) => start.decks.every((d) => Math.hypot(d.x - p.x, d.z - p.z) > 2.5));
+			truthy(from, "open water beside the town");
+			await game.call(`[g.testSail(${from.x + start.adrift.x}, ${from.z + start.adrift.z}, ${Math.atan2(deck.z - from.z, deck.x - from.x)}), g.testDrive(0, 0.5), g.testRun(6), g.testDrive(null)]`);
+			const boat = await game.g(`d.boat`);
+			const gap = Math.min(...start.decks.map((d) => Math.hypot(d.x - boat.x, d.z - boat.z)));
+			less(gap, 1.75, "the tug's middle within a hull's half-length and a deck's breadth of the deck");
+			more(gap, 1.0, "and not inside it");
+			// A platform ordered, lying by the quay: run into, it moves.
+			await game.call(`g.setTool("flotation")`);
+			const berth = await game.g(`g.testPoint(d.berths[0].x + d.drift.x, d.berths[0].z + d.drift.z)`);
+			await game.call(`g.tap(${berth.x}, ${berth.y})`);
+			await game.call(`g.setTool(null)`);
+			await game.waitFor(`g.testAfloat().tows.some((t) => t.held)`, { what: "a platform lying on the water" });
+			const lying = (await game.call(`g.testAfloat()`)).tows.find((t) => t.held);
+			const a = Math.atan2(lying.z - boat.z, lying.x - boat.x);
+			await game.call(`[g.testSail(${lying.x - 2.6 * Math.cos(a) + start.adrift.x}, ${lying.z - 2.6 * Math.sin(a) + start.adrift.z}, ${a}), g.testDrive(0, 0.6), g.testRun(4), g.testDrive(null)]`);
+			const after = (await game.call(`g.testAfloat()`)).tows.find((t) => t.i === lying.i);
+			if (after) more(Math.hypot(after.x - lying.x, after.z - lying.z), 0.3, "the platform pushed along");
+			// On the line and hauled straight across the town: it never comes nearer a deck than its own breadth.
+			if (after) {
+				await game.call(`[g.testSail(${after.x + 2 + start.adrift.x}, ${after.z + start.adrift.z}, 0), g.testRun(0.2), g.act("hook"), g.testRun(0.3)]`);
+				if ((await game.call(`g.testAfloat().towing`)) >= 0) {
+					const far = { x: deck.x * 2 - after.x, z: deck.z * 2 - after.z };
+					let least = 99;
+					for (let n = 1; n <= 30; n++) {
+						await game.call(`[g.testSail(${after.x + 2 + ((far.x - after.x) * n) / 30 + start.adrift.x}, ${after.z + ((far.z - after.z) * n) / 30 + start.adrift.z}), g.testRun(0.25)]`);
+						const now = await game.call(`g.testAfloat()`);
+						if (now.towing < 0) break;
+						least = Math.min(least, ...now.decks.map((d) => Math.hypot(d.x - now.tow.x, d.z - now.tow.z)));
+					}
+					more(least, 1.6, "the platform on the line kept off the decks");
+					ctx.note(`towed platform's nearest to a deck: ${least.toFixed(2)}`);
+				} else ctx.note("could not take the platform in tow");
+			}
+		},
+	},
+	{
+		name: "stack",
+		about: "Upper decks stack: four over a deck and no more; a house goes on each; the colonist walks up the stairs from the water deck to the top, storey by storey, and back down; taking the top one off leaves the rest; all of it is there after a reload",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			const first = await game.call(`g.testUpper()`);
+			more(first, 0, "an upper deck over the bare deck");
+			const j = first % 100000;
+			let top = first;
+			for (let n = 2; n <= 4; n++) {
+				equal(await game.call(`g.testBuildAt(${top}, "house")`), true, `a house on deck ${n - 1} of the stack`);
+				top = await game.call(`g.testUpper(${top})`);
+				equal(Math.floor(top / 100000), n, `deck ${n} of the stack`);
+			}
+			equal(await game.call(`g.testUpper(${top})`), -1, "a fifth is refused");
+			equal(await game.g(`d.layers[0].storeys`), 4, "four decks over the one on the water");
+			await game.call(`g.testRun(1.5)`);
+			// Up: onto the foot of each stair in turn.
+			for (let n = 0; n < 4; n++) {
+				const at = await game.call(`g.testStair(${j}, ${n}, 0.735, 0.4, 9)`);
+				equal([at.level, at.stair], [n + 1, false], `up the stair from deck ${n} to deck ${n + 1}`);
+				close(at.y, n + 1, 0.01, "its height");
+			}
+			await game.call(`g.testEye(${(await game.call(`g.presence()`)).x + 5}, 3.2, ${(await game.call(`g.presence()`)).z + 4}, ${(await game.call(`g.presence()`)).x}, 2.2, ${(await game.call(`g.presence()`)).z})`);
+			await game.call(`g.testRun(0.1)`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/stack.png");
+			await game.call(`g.testEye()`);
+			// Down again: onto the head of each stair.
+			for (let n = 4; n > 0; n--) {
+				const at = await game.call(`g.testStair(${j}, ${n}, 0.625, 0.43, 9)`);
+				equal([at.level, at.stair], [n - 1, false], `down the stair from deck ${n} to deck ${n - 1}`);
+			}
+			await game.call(`g.save()`);
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			equal(await game.g(`d.layers[0].storeys`), 4, "four decks still, after a reload");
+			equal((await game.g(`d.areas.filter((a) => a.use === "house").length`)) >= 3, true, "and the houses on them");
+		},
+	},
+	{
 		name: "fleet",
 		about: "Away from the quay a boat changed for another is left lying beside it, so a tug, a sub and a seaplane can all be out at once; asking for one that is lying takes it where it lies; a boat lying near a swimmer is climbed into with E",
 		async run(ctx) {

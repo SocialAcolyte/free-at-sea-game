@@ -2415,6 +2415,13 @@ export const createModels = (scene: TessellateScene) => {
 		 * by what the deck wears round its rim (rails, posts, planters), and by the stair and columns of a deck over it.
 		 * `upper` is the key of the build on the deck above, when it is that deck being walked.
 		 */
+		/** Whether the stair and columns of the deck standing over deck `owner` stop a walker on `owner`. */
+		stairSolid(owner: number, dx: number, dz: number) {
+			const deck = raised.get(owner);
+			if (!deck) return false;
+			const [x, z] = unturned(dx, dz, deck.mesh.rotation.y);
+			return solidAt(solidFor("upper1:low", () => geometryFor("upper1", () => upperDeck(1)), 0, false), x, z);
+		},
 		solid(owner: number, dx: number, dz: number, upper: number | null = null) {
 			if (upper !== null) {
 				const above = standing.get(upper);
@@ -2506,13 +2513,13 @@ export const createModels = (scene: TessellateScene) => {
 			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build, level, lift: up, movers, clock: 0, go: 0, turned: owner * 1.37 });
 		},
 		/** Stands an upper deck over deck `owner`, its stair on edge `edge`; null takes it down. */
-		upper(owner: number, at: { x: number; z: number } | null, edge = 0, now = 0, instant = false) {
+		upper(owner: number, at: { x: number; z: number } | null, edge = 0, now = 0, instant = false, up = 0) {
 			const old = raised.get(owner);
 			if (old) scene.drop(old.mesh);
 			raised.delete(owner);
 			if (!at) return;
 			const mesh = scene.adopt(new THREE.Mesh(geometryFor("upper1", () => upperDeck(1)), material));
-			mesh.position.set(at.x, FREEBOARD, at.z);
+			mesh.position.set(at.x, FREEBOARD + up, at.z);
 			mesh.rotation.y = (-edge * Math.PI) / 3;
 			if (!instant) mesh.scale.y = 0.01;
 			raised.set(owner, { mesh, born: instant ? -10 : now });

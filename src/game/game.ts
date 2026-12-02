@@ -158,6 +158,7 @@ import {
 	TUG_PUSH,
 	UPPER_BUILDS,
 	UPPER_CLEAR,
+	MOST_STOREYS,
 	UPPER_COST,
 } from "./world";
 
@@ -206,7 +207,10 @@ const BEAT_REST = 60;
 /** An upper deck is filed under the deck it stands over, this much higher. */
 const UP = 100000;
 const isUpper = (i: number) => i >= UP;
-const lower = (i: number) => (i >= UP ? i - UP : i);
+const lower = (i: number) => i % UP;
+/** Which deck of a stack one is: 0 on the water, 1 the first over it, and so on up. */
+const storeyOf = (i: number) => Math.floor(i / UP);
+const up = (j: number, n: number) => (n <= 0 ? j : UP * n + j);
 /** The stair on a deck whose stair is on edge 0 (facing +x): where a walker is along it, as x, z from the deck's middle and height above it. */
 const STAIR: readonly (readonly [number, number, number])[] = [
 	[0.735, 0.34, 0],
@@ -276,6 +280,8 @@ export interface Save {
 	anchorsUp?: boolean;
 	/** Upper decks: the deck each stands over, and the edge its stair is on. Its own build is filed under 100000 + that deck. */
 	uppers?: [number, number][];
+	/** How many decks stand over each of those, where it is more than one. */
+	storeys?: [number, number][];
 	/** Where the colonist is when they are off the decks: x, z in the town's metres, 1 in the water or 2 on land, and how deep. */
 	me?: [number, number, number, number];
 	/** Campfires ashore: where each is in the world, and the clock time it burns out. */
@@ -812,7 +818,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		level: 0,
 		on: -1,
 		y: 0,
-		stair: null as null | { s: number; dir: 1 | -1; seg: number },
+		stair: null as null | { s: number; dir: 1 | -1; seg: number; base: number },
 	};
 	const line = () => {
 		const made = scene.adopt(
@@ -1246,12 +1252,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			for (const j of uppers.keys()) {
 				if (hull.state(j) !== "moored") continue;
 				const c = hull.spot(j);
-				const t = (hull.heightAt(c.x, c.z, 0) + FREEBOARD + UPPER_HEIGHT - origin.y) / direction.y;
-				if (t <= 0 || t >= nearest || !inHex(origin.x + direction.x * t - c.x, origin.z + direction.z * t - c.z, 0.955)) continue;
-				best = j;
-				nearest = t;
+				for (let n = storeys(j); n >= 1; n--) {
+					const t = (hull.heightAt(c.x, c.z, 0) + FREEBOARD + UPPER_HEIGHT * n - origin.y) / direction.y;
+					if (t <= 0 || t >= nearest || !inHex(origin.x + direction.x * t - c.x, origin.z + direction.z * t - c.z, 0.955)) continue;
+					best = up(j, n);
+					nearest = t;
+				}
 			}
-			if (best >= 0) return UP + best;
+			if (best >= 0) return best;
 		}
 		const i = hull.pick(x, y, size.width, size.height);
 		if (i >= 0) return i;
@@ -1267,17 +1275,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const refused = (i: number, use: Use, to = 1): string => {
 		if (use === "bare" || !uppers.has(lower(i))) return "";
 		const free = edgeWith(i, use, to) >= 0;
-		if (isUpper(i)) return !UPPER_BUILDS.includes(use) ? "Not on an upper deck" : free ? "" : "It would block the stair on every edge";
+		if (isUpper(i) && !UPPER_BUILDS.includes(use)) return "Not on an upper deck";
+		// With a deck over it, whatever deck of the stack it is, a build has only the room between them.
 		const tall = extentOf(use, to).height;
-		return tall > UPPER_CLEAR ? `Too tall under an upper deck: ${shown(tall)} m, room for ${shown(UPPER_CLEAR)}` : free ? "" : "It would block the stair on every edge";
+		if (storeyOf(i) < storeys(lower(i)) && tall > UPPER_CLEAR) return `Too tall under an upper deck: ${shown(tall)} m, room for ${shown(UPPER_CLEAR)}`;
+		return free ? "" : "It would block the stair on every edge";
 	};
 	/** The edge the stair can take with `use` at a level on deck `i`, one of a pair of levels: where it is if that stays clear, else another both levels leave clear; -1 if there is none. */
 	const edgeWith = (i: number, use: Use, to: number) => {
 		const j = lower(i);
 		const now = uppers.get(j) ?? 0;
-		const other = isUpper(i) ? j : UP + j;
+		// The stair runs up the same edge of every deck in the stack: all of them must leave it clear.
+		const others = Array.from({ length: storeys(j) + 1 }, (_, n) => up(j, n)).filter((deck) => deck !== i);
 		const fits = (deck: number, what: Use, at: number, edge: number) => what === "bare" || (extentOf(what, at).clear[(edge + turnOf(what, deck)) % 6] ?? false);
-		const ok = (edge: number) => fits(i, use, to, edge) && fits(other, uses.get(other) ?? "bare", level(other), edge);
+		const ok = (edge: number) => fits(i, use, to, edge) && others.every((other) => fits(other, uses.get(other) ?? "bare", level(other), edge));
 		return ok(now) ? now : ([0, 1, 2, 3, 4, 5].find(ok) ?? -1);
 	};
 	/** Moves a stair to the edge a new build leaves it, if it has to move. */
@@ -1286,7 +1297,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const edge = edgeWith(i, use, to);
 		if (!uppers.has(j) || edge < 0 || edge === uppers.get(j)) return;
 		uppers.set(j, edge);
-		models.upper(j, hull.spot(j), edge, time, true);
+		drawStack(j, true);
 		if (me.on === j) Object.assign(me, { level: 0, y: 0, stair: null, on: -1 });
 	};
 
@@ -1304,7 +1315,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		else levels.set(i, to);
 		if (isUpper(i)) {
 			// An upper deck is planks on columns: it has no hull, no deck pattern and no crop of its own.
-			if (use !== "bare") models.put(i, raft.spot(i), use, to, time, instant, UPPER_HEIGHT);
+			if (use !== "bare") models.put(i, raft.spot(i), use, to, time, instant, UPPER_HEIGHT * storeyOf(i));
 		} else {
 			grow.setX(i, -1);
 			grow.needsUpdate = true;
@@ -1384,6 +1395,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 
 	/** Upper decks: the deck each stands over, and the edge its stair is on. */
 	const uppers = new Map<number, number>(save?.uppers ?? []);
+	/** How many decks stand over each deck that has any: one where nothing more is said. */
+	const tops = new Map<number, number>(save?.storeys ?? []);
+	const storeys = (j: number) => (uppers.has(j) ? Math.max(1, Math.min(MOST_STOREYS, tops.get(j) ?? 1)) : 0);
+	/** Draws every deck of a stack: each on the one below, its stair on the stack's edge. */
+	const drawStack = (j: number, instant: boolean, from = 1) => {
+		for (let n = from; n <= storeys(j); n++) models.upper(up(j, n - 1), hull.spot(j), uppers.get(j) ?? 0, time, instant, UPPER_HEIGHT * (n - 1));
+	};
 	const hull = createRaft(scene, {
 		calm: () => calm,
 		gardens: 0,
@@ -1423,21 +1441,21 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** The raft with its upper decks: each is a deck like any other, filed under 100000 + the deck below, and the two are neighbours. */
 	const raft = {
 		...hull,
-		state: (i: number) => (isUpper(i) ? (uppers.has(lower(i)) ? hull.state(lower(i)) : undefined) : hull.state(i)),
+		state: (i: number) => (isUpper(i) ? (storeyOf(i) <= storeys(lower(i)) ? hull.state(lower(i)) : undefined) : hull.state(i)),
 		spot: (i: number) => hull.spot(lower(i)),
 		around: (i: number) =>
 			isUpper(i)
-				? [lower(i), ...hull.around(lower(i)).filter((j) => uppers.has(j)).map((j) => UP + j)]
+				? [up(lower(i), storeyOf(i) - 1), ...(storeyOf(i) < storeys(lower(i)) ? [up(lower(i), storeyOf(i) + 1)] : []), ...hull.around(lower(i)).filter((j) => storeys(j) >= storeyOf(i)).map((j) => up(j, storeyOf(i)))]
 				: [...hull.around(i), ...(uppers.has(i) ? [UP + i] : [])],
-		list: () => [...hull.list(), ...[...uppers.keys()].map((j) => UP + j)] as readonly number[],
-		moored: () => hull.moored() + [...uppers.keys()].filter((j) => hull.state(j) === "moored").length,
+		list: () => [...hull.list(), ...[...uppers.keys()].flatMap((j) => Array.from({ length: storeys(j) }, (_, n) => up(j, n + 1)))] as readonly number[],
+		moored: () => hull.moored() + [...uppers.keys()].filter((j) => hull.state(j) === "moored").reduce((sum, j) => sum + storeys(j), 0),
 		setKind: (i: number, kind: number) => (isUpper(i) ? undefined : hull.setKind(i, kind)),
 		showBuilding: (i: number, on: boolean) => (isUpper(i) ? undefined : hull.showBuilding(i, on)),
 		setGirth: (i: number, radius: number) => (isUpper(i) ? undefined : hull.setGirth(i, radius)),
 		screen(i: number, width: number, height: number) {
 			if (!isUpper(i)) return hull.screen(i, width, height);
 			const c = hull.spot(lower(i));
-			lifted.set(c.x, hull.heightAt(c.x, c.z, 0) + FREEBOARD + UPPER_HEIGHT, c.z).project(scene.camera);
+			lifted.set(c.x, hull.heightAt(c.x, c.z, 0) + FREEBOARD + UPPER_HEIGHT * storeyOf(i), c.z).project(scene.camera);
 			return { x: ((lifted.x + 1) / 2) * width, y: ((1 - lifted.y) / 2) * height };
 		},
 	};
@@ -1448,7 +1466,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const savedUses = new Map(save?.uses ?? []);
 	const savedCrops = new Map(save?.crops ?? []);
 	for (const [j, edge] of uppers) {
-		if (hull.state(j) === "moored") models.upper(j, hull.spot(j), edge, 0, true);
+		void edge;
+		if (hull.state(j) === "moored") drawStack(j, true);
 		else uppers.delete(j);
 	}
 	raft.list().forEach((i, n) => fit(i, savedUses.get(i) ?? (isUpper(i) ? "bare" : (OPENING[n] ?? "bare")), true, savedCrops.get(i) ?? 0.7, level(i)));
@@ -2117,7 +2136,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (tool === "upper") {
 			// Every deck an upper deck could stand over.
 			areas();
-			for (const node of nodeList) if (!isUpper(node.i) && !upperRefused(node.i)) structures.raise(AREA - areaMarks++, node, OVER_GOOD, time, true);
+			for (const node of nodeList) if (!upperRefused(node.i)) structures.raise(AREA - areaMarks++, node, raisedBy(OVER_GOOD, UPPER_HEIGHT * storeyOf(node.i)), time, true);
 			return;
 		}
 		if (!tool || isPlatform(tool) || isSeabed(tool) || tool === "clear" || tool === "upgrade") return;
@@ -2125,7 +2144,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		for (const node of nodeList) {
 			if (node.use !== "bare") continue;
 			if (refused(node.i, tool)) continue;
-			const up = isUpper(node.i) ? UPPER_HEIGHT : 0;
+			const up = UPPER_HEIGHT * storeyOf(node.i);
 			const view = previewOf(tool, node.i, nodeList, serving, before);
 			if (Math.abs(view.score) >= 1) structures.raise(AREA - areaMarks++, node, raisedBy(view.score > 0 ? SPOT_GOOD : SPOT_BAD, up), time, true);
 			if (node.i !== over) continue;
@@ -2134,7 +2153,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				if (told.has(other.i)) continue;
 				told.add(other.i);
 				const at = nodeList.find((m) => m.i === other.i);
-				if (at) structures.raise(AREA - areaMarks++, at, raisedBy(other.good ? OVER_GOOD : OVER_BAD, isUpper(at.i) ? UPPER_HEIGHT : 0), time, true);
+				if (at) structures.raise(AREA - areaMarks++, at, raisedBy(other.good ? OVER_GOOD : OVER_BAD, UPPER_HEIGHT * storeyOf(at.i)), time, true);
 			}
 		}
 	};
@@ -2150,19 +2169,31 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	const upperRefused = (i: number): string => {
 		const use = uses.get(i) ?? "bare";
-		if (isUpper(i) || uppers.has(i)) return "Two levels is the most";
+		// Another deck goes on the top of the stack, whichever deck of it is tapped.
+		if (storeyOf(i) < storeys(lower(i))) return "There is a deck over this one already: tap the top one";
+		if (storeyOf(i) >= MOST_STOREYS) return `${MOST_STOREYS + 1} levels is the most`;
 		if (raft.state(i) !== "moored") return "Not moored";
 		if (use === "street" || use === "dock") return "Only over a full deck";
 		if (use !== "bare" && extentOf(use, level(i)).height > UPPER_CLEAR) return `${spec(use)?.label ?? ""} is too tall to go under: ${shown(extentOf(use, level(i)).height)} m, room for ${shown(UPPER_CLEAR)}`;
+		if (isUpper(i)) return edgeWith(i, use, level(i)) < 0 ? "No edge is clear for the stair" : "";
 		return stairEdge(i) < 0 ? "No edge is clear for the stair" : "";
 	};
 	const upperCost = () => (mode.creative ? 0 : Math.round(UPPER_COST * mode.prices * rule().prices));
 	/** Stands an upper deck over deck `i`, its stair on the first edge the build below leaves clear. */
 	const raise = (i: number) => {
-		const edge = Math.max(0, stairEdge(i));
-		uppers.set(i, edge);
-		models.upper(i, hull.spot(i), edge, time);
-		fit(UP + i, "bare");
+		const j = lower(i);
+		if (isUpper(i)) {
+			// One more on a stack: on the same edge as the stairs under it.
+			tops.set(j, storeys(j) + 1);
+			drawStack(j, false, storeys(j));
+			fit(up(j, storeys(j)), "bare");
+		} else {
+			const edge = Math.max(0, stairEdge(i));
+			uppers.set(i, edge);
+			tops.delete(i);
+			models.upper(i, hull.spot(i), edge, time);
+			fit(UP + i, "bare");
+		}
 		census();
 		settle();
 		showAreas();
@@ -2171,12 +2202,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Takes the upper deck over deck `i` down, with whatever stood on it. */
 	const lowerDeck = (i: number) => {
 		if (!uppers.has(i)) return;
-		fit(UP + i, "bare");
-		models.clear(UP + i);
-		uses.delete(UP + i);
-		levels.delete(UP + i);
-		uppers.delete(i);
-		models.upper(i, null);
+		// The top deck of the stack comes down; the last of them takes the stair's edge with it.
+		const n = storeys(i);
+		const top = up(i, n);
+		fit(top, "bare");
+		models.clear(top);
+		uses.delete(top);
+		levels.delete(top);
+		models.upper(up(i, n - 1), null);
+		if (n > 1) tops.set(i, n - 1);
+		else {
+			uppers.delete(i);
+			tops.delete(i);
+		}
+		if (me.on === i && me.level >= n) Object.assign(me, { level: 0, y: 0, stair: null, on: -1 });
 		areasStale = true;
 		census();
 		settle();
@@ -2841,7 +2880,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		// Beside the quay, on open water; or, with the town grown round the quay, off the town's edge nearest it. Clear of any tug lying there.
 		let rest = raft.clearOfDecks(home.x + dx * 2.1 + sx * 0.6, home.z + dz * 2.1 + sz * 0.6, 1.9);
 		for (let n = 1; n <= 4 && tugs.some((tug) => tug.placed && Math.hypot(tug.x - rest.x, tug.z - rest.z) < 1.8); n++) rest = raft.clearOfDecks(home.x + dx * 2.1 + sx * (0.6 + 1.7 * n), home.z + dz * 2.1 + sz * (0.6 + 1.7 * n), 1.9);
-		const top = Math.max(1.6, ...[...uses].map(([i, use]) => (use === "bare" || raft.state(i) !== "moored" ? 0 : extentOf(use, level(i)).height + (isUpper(i) ? UPPER_HEIGHT : 0)))) + FREEBOARD + 0.9;
+		const top = Math.max(1.6, ...[...uses].map(([i, use]) => (use === "bare" || raft.state(i) !== "moored" ? 0 : extentOf(use, level(i)).height + UPPER_HEIGHT * storeyOf(i)))) + FREEBOARD + 0.9;
 		const at = (along: number, across: number, y: number, t: number) => ({ x: b.x + dx * along + sx * across, y, z: b.z + dz * along + sz * across, t });
 		const far = b.radius;
 		return [
@@ -3252,7 +3291,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return b ? { label: use === "street" || use === "dock" ? b.label : `${b.label} ${level(i)}`, lines } : null;
 	};
 
-	const upperLines = () => [`A second deck ${shown(UPPER_HEIGHT)} m over this one, on columns, with a stair`, "It is a deck: tap it to build on it", `On top: ${UPPER_BUILDS.filter((id) => allowed(spec(id) ?? {})).map((id) => spec(id)?.label).join(", ")}`, `Underneath: only what stands up to ${shown(UPPER_CLEAR)} m tall and leaves the stair clear`, "The two levels are neighbours: power and effects pass between them", "Counts as a platform for anchors · two levels is the most"];
+	const upperLines = () => [`A deck ${shown(UPPER_HEIGHT)} m over this one, on columns, with a stair: up to ${MOST_STOREYS} can be stacked`, "It is a deck: tap it to build on it", `On top: ${UPPER_BUILDS.filter((id) => allowed(spec(id) ?? {})).map((id) => spec(id)?.label).join(", ")}`, `Underneath: only what stands up to ${shown(UPPER_CLEAR)} m tall and leaves the stair clear`, "The two levels are neighbours: power and effects pass between them", "Counts as a platform for anchors · two levels is the most"];
 	const persist = () => {
 		if (lost || gone) return;
 		const moored = (i: number) => raft.state(i) === "moored";
@@ -3281,6 +3320,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			drift: [Math.round(adrift.x * 100) / 100, Math.round(adrift.z * 100) / 100],
 			anchorsUp,
 			uppers: [...uppers].filter(([j]) => hull.state(j) === "moored"),
+			storeys: [...uppers.keys()].filter((j) => hull.state(j) === "moored" && storeys(j) > 1).map((j) => [j, storeys(j)] as [number, number]),
 			settlers,
 			ore: Math.round(ore * 10) / 10,
 			goods: Math.round(goods * 10) / 10,
@@ -3976,6 +4016,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const l = onDeck(j, x, z);
 		return inHex(l.x, l.z, UPPER_WALK / 0.866) && !(l.x > WELL.x0 && l.x < WELL.x1 && l.z > WELL.z0 && l.z < WELL.z1);
 	};
+	/** How far from a deck's middle a hull's bow, middle or stern is stopped: the deck's corners, and half a boat's beam. */
+	const DECK_TOUCH = 1.12;
+	/** How far the bow and the stern of each boat are from its middle. */
+	const HULL_HALF: Record<VesselId, number> = { tug: 0.56, dinghy: 0.3, skiff: 0.42, speedboat: 0.52, jetski: 0.26, sub: 0.42, plane: 0.45 };
 	/** Until when the quay's crane has something to lift: a bag stowed or a sale made sets it going for a round. */
 	let craneUntil = 0;
 	/**
@@ -3995,7 +4039,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const j = me.level ? me.on : raft.nearestDeck(x, z).i;
 		if (j < 0) return false;
 		const c = hull.spot(j);
-		if (me.level) return models.solid(j, x - c.x, z - c.z, UP + j);
+		if (me.level) {
+			// On a deck of a stack: what is built on it and stands on its planks, and the stair up to the next if there is one.
+			if (models.solid(up(j, me.level - 1), x - c.x, z - c.z, up(j, me.level))) return true;
+			if (me.level >= storeys(j)) return false;
+			if (models.stairSolid(up(j, me.level), x - c.x, z - c.z)) return true;
+			const on = onDeck(j, x, z);
+			return on.x > 0.675 && on.x < 0.795 && on.z > -0.45 && on.z < 0.22;
+		}
 		if (models.solid(j, x - c.x, z - c.z)) return true;
 		// The home quay's furniture, and any chest put down on this deck.
 		if (j === quay && colonist && ([[BENCH, 0.09], [BUNK, 0.1], [POST, 0.035]] as const).some(([at, r]) => Math.hypot(x - c.x - at[0], z - c.z - at[1]) < r)) return true;
@@ -4015,7 +4066,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (want) me.moving = time;
 		const end = st.s <= 0 ? 0 : st.s >= stairLength ? 1 : -1;
 		const p = stairAt(st.s);
-		Object.assign(me, offDeck(me.on, p.x, p.z), { y: p.y });
+		Object.assign(me, offDeck(me.on, p.x, p.z), { y: p.y + UPPER_HEIGHT * st.base });
 		if (p.seg !== st.seg) {
 			const was = stairAt(flights.slice(0, st.seg).reduce((sum, d) => sum + d, 0) + 0.001).turn;
 			const turn = p.turn - was;
@@ -4024,9 +4075,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		if (end < 0) return;
 		me.stair = null;
-		me.level = end;
-		me.y = end ? UPPER_HEIGHT : 0;
-		if (!end) me.on = -1;
+		me.level = st.base + end;
+		me.y = UPPER_HEIGHT * me.level;
+		if (!me.level) me.on = -1;
 	};
 	/** Lets go of whatever is on the colonist's line: it lies where it is until a tug takes it up. */
 	const unhook = () => {
@@ -5501,22 +5552,61 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// Land stops a hull: it can be put bow-on to a beach, and no further.
 			if (!aloftNow && [0.6, 0, -0.6].some((d) => (ground(tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d) ?? -9) > -0.3) && ![0.6, 0, -0.6].some((d) => (ground(wasX + Math.cos(before) * d, wasZ + Math.sin(before) * d) ?? -9) > -0.3)) Object.assign(tug, { x: wasX, z: wasZ, heading: before, speed: 0, kx: 0, kz: 0 });
 			const decks = raft.decks();
-			// Decks, platforms lying on the water and the other tugs are all bumped off, not passed through.
-			const hit = aloftNow ? 0 : Math.max(
-				fend(tug, decks, TUG_ROOM),
-				fend(
-					tug,
-					raft.tows().filter((tow) => tow.i !== me.towing),
-					1.55,
-				),
-				fend(
-					tug,
-					tugs.filter((other) => other !== tug && other.placed),
-					1.3,
-				),
-			);
+			// Decks, platforms lying on the water and the other tugs are bumped off where the hull really touches them: the
+			// bow, the middle and the stern are each kept a deck's own breadth off, so a boat can lie alongside.
+			const half = HULL_HALF[me.vessel];
+			const touching = (solid: readonly { x: number; z: number }[], room: number) => {
+				let most = 0;
+				for (const d of [half, 0, -half]) {
+					const [px, pz] = [tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d];
+					const point = { ...tug, x: px, z: pz };
+					most = Math.max(most, fend(point, solid, room));
+					Object.assign(tug, { x: tug.x + point.x - px, z: tug.z + point.z - pz, speed: point.speed, kx: point.kx, kz: point.kz });
+				}
+				return most;
+			};
+			// A platform lying loose on the water is pushed along by a boat that runs into it, as far as nothing stops it:
+			// a deck, the land or another platform in its way holds it, and then it holds the boat.
+			let shoved = 0;
+			if (!aloftNow) {
+				const loose = raft.tows().filter((tow) => tow.i !== me.towing && tow.held);
+				for (const tow of loose) {
+					for (const d of [half, 0, -half]) {
+						const [px, pz] = [tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d];
+						const off = Math.hypot(tow.x - px, tow.z - pz);
+						if (off >= DECK_TOUCH || off < 1e-3) continue;
+						const [nx, nz] = [(tow.x - px) / off, (tow.z - pz) / off];
+						let [x, z] = [tow.x + nx * (DECK_TOUCH - off), tow.z + nz * (DECK_TOUCH - off)];
+						// What it is pushed against pushes back.
+						for (const other of [...decks, ...loose.filter((one) => one !== tow)]) {
+							const far = Math.hypot(x - other.x, z - other.z);
+							if (far < 1.76 && far > 1e-3) [x, z] = [other.x + ((x - other.x) / far) * 1.76, other.z + ((z - other.z) / far) * 1.76];
+						}
+						if ((ground(x, z) ?? -9) > -0.3) continue;
+						shoved = Math.max(shoved, Math.hypot(x - tow.x, z - tow.z));
+						Object.assign(tow, { x, z });
+						raft.haul(tow.i, x, z);
+					}
+				}
+				// Pushing is slow work.
+				if (shoved > 0) tug.speed *= Math.max(0, 1 - 2.2 * dt);
+			}
+			const hit = aloftNow
+				? 0
+				: Math.max(
+						touching(decks, DECK_TOUCH),
+						touching(
+							raft.tows().filter((tow) => tow.i !== me.towing),
+							DECK_TOUCH,
+						),
+						fend(
+							tug,
+							tugs.filter((other) => other !== tug && other.placed),
+							1.3,
+						),
+					);
 			// A bump can leave it pinned between two decks: there it is eased back out onto the water.
-			if (!aloftNow && raft.nearestDeck(tug.x, tug.z).d < TUG_ROOM - 0.35) Object.assign(tug, raft.clearOfDecks(tug.x, tug.z, TUG_ROOM));
+			if (!aloftNow && raft.nearestDeck(tug.x, tug.z).d < 0.9) Object.assign(tug, raft.clearOfDecks(tug.x, tug.z, DECK_TOUCH + 0.1));
 			if (hit > 0.7 && time - me.bumped > 0.5) {
 				me.bumped = time;
 				audio.dock();
@@ -5571,7 +5661,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			} else if (vessel.flies) {
 				// Nose up to climb and down to dive, and banked into a turn.
 				tug.boat.pitch(aloftNow ? me.up * 0.22 : 0);
-				tug.boat.trim(0, aloftNow ? -Math.max(-0.5, Math.min(0.5, tug.turn * 0.45)) : 0);
+				// Banked into the turn: the wing on the inside of it goes down.
+				tug.boat.trim(0, aloftNow ? Math.max(-0.5, Math.min(0.5, tug.turn * 0.45)) : 0);
 			} else tug.boat.pitch(flying > 0.01 ? Math.max(-0.35, Math.min(0.35, (tug.vy ?? 0) * 0.3)) : 0);
 			// A hard turn at speed in a big sea heels her over; held too long she goes over. A bad landing off a wave does
 			// it at once. A sub under, or a seaplane in the air, cannot.
@@ -5590,16 +5681,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const hard = raft.nearestDeck(tug.x, tug.z);
 			const [tx, tz] = [hard.x - tug.x, hard.z - tug.z];
 			const into = (Math.cos(tug.heading) * tx + Math.sin(tug.heading) * tz) / (Math.hypot(tx, tz) || 1);
-			if (iy > 0.05 && me.towing < 0 && hard.d < TUG_ROOM + 0.15 && into > 0.5) [push.x, push.z] = [Math.cos(tug.heading) * TUG_PUSH * iy * into, Math.sin(tug.heading) * TUG_PUSH * iy * into];
+			if (iy > 0.05 && me.towing < 0 && Math.hypot(hard.x - tug.x - Math.cos(tug.heading) * HULL_HALF[me.vessel], hard.z - tug.z - Math.sin(tug.heading) * HULL_HALF[me.vessel]) < DECK_TOUCH + 0.12 && into > 0.5) [push.x, push.z] = [Math.cos(tug.heading) * TUG_PUSH * iy * into, Math.sin(tug.heading) * TUG_PUSH * iy * into];
 		} else if (me.wet) {
 			swimStep(dt, ix, iy);
 		} else if (me.ashore) {
 			landStep(dt, ix, iy);
-		} else if (me.stair && uppers.has(me.on)) {
+		} else if (me.stair && storeys(me.on) > me.stair.base) {
 			climb(iy, dt);
 		} else {
 			// An upper deck taken down from under them: back on the deck below.
-			if ((me.level || me.stair) && !uppers.has(me.on)) Object.assign(me, { level: 0, y: 0, stair: null, on: -1 });
+			if ((me.level || me.stair) && storeys(me.on) < Math.max(me.level, me.stair ? me.stair.base + 1 : 0)) Object.assign(me, { level: 0, y: 0, stair: null, on: -1 });
 			// On foot: the legs take a moment to get going and to stop; only where there is deck underfoot, sliding along an edge rather than stopping dead.
 			const n = Math.hypot(ix, iy);
 			const sprint = iy > CRUISE + 0.05;
@@ -5615,11 +5706,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				if (uppers.has(by)) {
 					const [at, going] = [onDeck(by, me.x, me.z), onDeck(by, hull.spot(by).x + dx, hull.spot(by).z + dz)];
 					// The foot of the lower flight, and the open end of the well at the head of the upper one: walked into, not past.
-					const mouth = me.level ? { x0: 0.5, x1: 0.75, z0: 0.31, z1: 0.54 } : { x0: 0.62, x1: 0.85, z0: 0.2, z1: 0.46 };
-					if (at.x > mouth.x0 && at.x < mouth.x1 && at.z > mouth.z0 && at.z < mouth.z1 && going.z < -0.35 && Math.abs(going.x) < 1.2 * -going.z) {
+					// On a deck with one over it and one under, both stairs are there, side by side: the one going up by the rail,
+					// the one going down inside it.
+					const [canUp, canDown] = [me.level < storeys(by), me.level > 0];
+					const upMouth = canUp && at.x > (canDown ? 0.68 : 0.62) && at.x < 0.85 && at.z > 0.2 && at.z < 0.46;
+					const downMouth = canDown && at.x > 0.5 && at.x < (canUp ? 0.68 : 0.75) && at.z > 0.31 && at.z < 0.54;
+					if ((upMouth || downMouth) && going.z < -0.35 && Math.abs(going.x) < 1.2 * -going.z) {
 						me.on = by;
 						me.wx = me.wz = 0;
-						me.stair = me.level ? { s: stairLength - 0.001, dir: -1, seg: flights.length - 1 } : { s: 0.001, dir: 1, seg: 0 };
+						me.stair = upMouth ? { s: 0.001, dir: 1, seg: 0, base: me.level } : { s: stairLength - 0.001, dir: -1, seg: flights.length - 1, base: me.level - 1 };
 						return climb(0, 0);
 					}
 				}
@@ -5743,10 +5838,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const rail = vaultSpot();
 			if (me.level)
 				return ui.prompt([
-					{ label: "Upper deck" },
+					{ label: me.level > 1 ? `Upper deck ${me.level}` : "Upper deck" },
 					...(rail ? [{ key: "J", label: "Jump from the rail", act: "jump" as const }] : []),
 					{ key: "W A S D", label: "Walk" },
-					{ label: "Stair: walk onto its head" },
+					{ label: me.level < storeys(me.on) ? "Stairs: up by the rail, down inside it" : "Stair: walk onto its head" },
 				]);
 			const stairHere = uppers.has(raft.nearestDeck(me.x, me.z).i);
 			const ready = atBench() ? living.ready()[0] : undefined;
@@ -6281,8 +6376,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			dirty = true;
 			// An upper deck: over a full deck whose build is low enough and leaves an edge clear for the stair.
 			if (tool === "upper") {
-				const i = pickAt(x, y, true);
-				if (i < 0) return;
+				// Whichever deck of a stack is tapped, the new one goes on its top.
+				const tapped = pickAt(x, y, true);
+				if (tapped < 0) return;
+				const i = up(lower(tapped), storeys(lower(tapped)));
 				const why = upperRefused(i);
 				if (why) return ui.say(why, x, y);
 				if (!pay("upper", upperCost(), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
@@ -6503,7 +6600,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			/** How many things are in the scene: it should be the same after going to another base and back. */
 			objects: aimLine.parent?.children.length ?? 0,
 			/** Layers: each upper deck, the deck under it, its stair's edge, and what stands on each level. */
-			layers: [...uppers].map(([j, edge]) => ({ under: j, upper: UP + j, edge, below: uses.get(j) ?? "bare", above: uses.get(UP + j) ?? "bare", ...hull.spot(j) })),
+			layers: [...uppers].map(([j, edge]) => ({ storeys: storeys(j), top: up(j, storeys(j)), under: j, upper: UP + j, edge, below: uses.get(j) ?? "bare", above: uses.get(UP + j) ?? "bare", ...hull.spot(j) })),
 			/** The camera: whether it is below, how far through the surface, and where it is. */
 			camera: { below, above, sunk: follow.sunk(), plunge: follow.plunge(), x: scene.camera.position.x, y: scene.camera.position.y, z: scene.camera.position.z, yaw: follow.yaw(), floor: floorAt(scene.camera.position.x + adrift.x, scene.camera.position.z + adrift.z) },
 			tugs: tugs.map((t) => ({ x: t.x, z: t.z, job: t.job, heading: t.heading, speed: t.speed, sent: t.sent, called: t.called, offDeck: raft.nearestDeck(t.x, t.z).d })),
@@ -6611,7 +6708,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const deck = i ?? raft.list().find((j) => !isUpper(j) && j !== quay && !upperRefused(j));
 			if (deck === undefined || upperRefused(deck)) return -1;
 			raise(deck);
-			return UP + deck;
+			return up(lower(deck), storeys(lower(deck)));
 		},
 		testDrift(dx: number, dz: number) {
 			adrift.x += dx;
@@ -6855,6 +6952,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			me.held = null;
 			return { x: me.x - c.x, z: me.z - c.z, wet: me.wet, inside: hardAt(me.x, me.z) };
 		},
+		/**
+		 * For tests: the colonist stood on storey `n` of the stack over deck `j`, at a point measured from its middle with
+		 * the stair on edge 0, and then walked along the deck's own -z (the way both stairs are entered) for `seconds`.
+		 */
+		testStair(j: number, n: number, x: number, z: number, seconds: number) {
+			const at = offDeck(j, x, z);
+			const to = offDeck(j, x, z - 1);
+			Object.assign(me, { ...at, aboard: -1, wet: false, ashore: false, level: n, y: UPPER_HEIGHT * n, on: n ? j : -1, stair: null, move: null, wx: 0, wz: 0 });
+			follow.face(Math.atan2(to.z - at.z, to.x - at.x));
+			me.held = { ix: 0, iy: 0.7 };
+			this.testRun(seconds);
+			me.held = null;
+			return { level: me.level, y: me.y, stair: me.stair !== null, on: me.on };
+		},
 		/** For tests: gives the quay's crane something to lift for `seconds`. */
 		testCrane(seconds = 16) {
 			craneUntil = time + seconds;
@@ -6863,6 +6974,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		testEye(x?: number, y?: number, z?: number, tx = 0, ty = 0, tz = 0) {
 			spy = x === undefined || y === undefined || z === undefined ? null : { x, y, z, tx, ty, tz };
 		},
+		/** For tests: the platforms on the water, in the town's frame, and the decks. */
+		testAfloat: () => ({ tows: raft.tows(), decks: raft.decks(), adrift: { ...adrift }, towing: me.towing, tow: { ...me.tow } }),
 		/** For tests: the boats left lying. */
 		testFleet: () => spares.map((one) => ({ kind: one.kind, x: one.x, z: one.z })),
 		/** For tests: the other players as drawn (where, how high, what they are in) and their towns. */
@@ -7170,7 +7283,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				return point !== null;
 			}
 			if (tool === "upper") {
-				const deck = pickAt(x, y, true);
+				const tapped = pickAt(x, y, true);
+				const deck = tapped >= 0 ? up(lower(tapped), storeys(lower(tapped))) : -1;
 				const o = deck >= 0 ? offer(deck) : null;
 				ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines);
 				return o !== null && !o.dim;

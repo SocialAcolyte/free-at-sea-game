@@ -537,6 +537,8 @@ export const TUG_PUSH = 0.35;
 /** An upper deck: what it costs, and how tall a build may stand under one. */
 export const UPPER_COST = 60;
 export const UPPER_CLEAR = 0.9;
+/** The most decks that can be stacked over one on the water. */
+export const MOST_STOREYS = 4;
 /** What can be built on an upper deck: nothing that needs the water, the ground or a hull of its own. */
 export const UPPER_BUILDS: readonly BuildId[] = ["house", "solar", "comms", "drones", "school", "clinic", "hall", "lighthouse", "station", "aquarium", "factory", "wind"];
 /** Founding another base: its price for the second (each one after costs as much again), and the rank it takes. */
