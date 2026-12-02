@@ -4046,3 +4046,57 @@ body:has(canvas[data-tessellate][data-live]) .loading,
 body:has(canvas[data-tessellate]:not([data-live])) .choices {
 	display: none;
 }
+
+/* While a module is in hand: what to build of, what as, and in what paint. Three rows of words, the chosen one marked. */
+.builder {
+	position: fixed;
+	z-index: 3;
+	left: 50%;
+	bottom: 0.7rem;
+	translate: -50% 0;
+	display: grid;
+	gap: 0.05rem;
+	justify-items: center;
+	width: max-content;
+	max-width: calc(100vw - 2rem);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+}
+
+.builder p {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0 0.9rem;
+	margin: 0;
+}
+
+.builder button {
+	padding-block: 0.3rem;
+	opacity: 0.62;
+}
+
+.builder button:hover {
+	opacity: 1;
+}
+
+.builder button[aria-pressed="true"] {
+	color: var(--gold);
+	opacity: 1;
+	text-decoration: underline;
+	text-underline-offset: 0.3em;
+	text-decoration-thickness: 2px;
+}
+
+.builder [data-turn] {
+	color: var(--good);
+	opacity: 1;
+}
+
+/* The rows have the room the prompts' long line of modules took. */
+body[data-building] .prompt {
+	bottom: 6.2rem;
+}

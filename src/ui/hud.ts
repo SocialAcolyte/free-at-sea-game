@@ -460,6 +460,35 @@ export const ui: Ui & Extras = {
 			}),
 		);
 	},
+	builder(state) {
+		const bar = $("[data-builder]");
+		bar.hidden = state === null;
+		body.toggleAttribute("data-building", state !== null);
+		const said = state ? JSON.stringify(state) : "";
+		if (bar.dataset.key === said) return;
+		bar.dataset.key = said;
+		const row = (name: string, list: { label: string; on: boolean }[]) => {
+			const line = document.createElement("p");
+			line.dataset.row = name;
+			line.append(
+				...list.map((one, n) => {
+					const button = document.createElement("button");
+					button.type = "button";
+					button.dataset.pick = String(n);
+					button.setAttribute("aria-pressed", String(one.on));
+					button.textContent = one.label;
+					return button;
+				}),
+			);
+			return line;
+		};
+		const turn = document.createElement("button");
+		turn.type = "button";
+		turn.dataset.turn = "";
+		turn.textContent = "Turn";
+		bar.replaceChildren(...(state ? [row("materials", state.materials), row("shapes", state.shapes), row("colours", state.colours)] : []));
+		if (state) bar.lastElementChild?.append(turn);
+	},
 	helm(state) {
 		el.helm.hidden = state === null;
 		body.toggleAttribute("data-helm-on", state !== null);

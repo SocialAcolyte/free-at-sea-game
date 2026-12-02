@@ -487,6 +487,15 @@ const start = async () => {
 		const now = below ? "below" : game?.above ? "above" : "eyes";
 		for (const button of viewButtons) button.setAttribute("aria-pressed", String(button.dataset.view === now));
 	};
+	// The builder's rows: a word picked by a click.
+	$("[data-builder]").addEventListener("click", (event) => {
+		const target = event.target as HTMLElement;
+		if (!game) return;
+		if (target.closest("[data-turn]")) return game.builderPick("turn");
+		const pick = target.closest<HTMLElement>("[data-pick]");
+		const row = pick?.closest<HTMLElement>("[data-row]")?.dataset.row as "materials" | "shapes" | "colours" | undefined;
+		if (pick && row) game.builderPick(row, Number(pick.dataset.pick));
+	});
 	// The boats over the instruments: a name taken out by a click.
 	$("[data-boats]").addEventListener("click", (event) => {
 		const id = (event.target as HTMLElement).closest<HTMLElement>("[data-boat]")?.dataset.boat;
@@ -754,7 +763,10 @@ const start = async () => {
 		const [a, b] = [...pointers.values()];
 		return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
 	};
-	canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+	canvas.addEventListener("contextmenu", (event) => {
+		event.preventDefault();
+		if (game?.building() && travelled < 6) act("dig");
+	});
 	canvas.addEventListener("pointerdown", (event) => {
 		if (pointers.size === 0) travelled = 0;
 		// While the counter's ring is up, a press is the counter.
@@ -801,6 +813,8 @@ const start = async () => {
 	}
 	canvas.addEventListener("click", (event) => {
 		if (travelled >= 6 || countered) return;
+		// With a module in hand a click builds, and with Shift takes away.
+		if (game?.building()) return void act(event.shiftKey ? "dig" : "place");
 		// Alt reaches the deck under an upper deck.
 		game?.tap(...local(event), event.altKey);
 		loop.redraw();
@@ -859,6 +873,8 @@ const start = async () => {
 		}
 		// A card's answers, by the number beside each.
 		if (/^[1-9]$/.test(event.key) && !event.repeat && answerCard(Number(event.key) - 1)) return;
+		// In Creative the number keys take a building module in hand; 0 puts it away.
+		if (/^[0-9]$/.test(event.key) && !event.repeat && game?.colonist && (event.key !== "0" || game.building()) && game.pickBlock(event.key === "0" ? 99 : Number(event.key))) return;
 		if (event.key === "Home") eye()?.home();
 		if (game?.colonist && !event.repeat) {
 			const KEYS: Record<string, string> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow", q: "tool", l: "light", v: "fire", z: "sleep", k: "make", x: "arm", y: "boat", enter: "chest" };
@@ -867,6 +883,12 @@ const start = async () => {
 			if (what) act(what);
 			if (key === "b") app.bagToggle?.();
 			if (key === "o" || key === "i") raceAct(key);
+			// Building: [ and ] the shape, , and . the paint, / a quarter turn.
+			if (game.building()) {
+				if (key === "[" || key === "]") game.builderStep("shapes", key === "]" ? 1 : -1);
+				if (key === "," || key === ".") game.builderStep("colours", key === "." ? 1 : -1);
+				if (key === "/") game.builderPick("turn");
+			}
 			if (event.key === " ") {
 				event.preventDefault();
 				act(cueUp() ? "counter" : "hook");
