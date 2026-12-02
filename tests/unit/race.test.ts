@@ -223,6 +223,9 @@ describe("a race between two players", () => {
 		expect(a.race.state()).toMatchObject({ phase: "countdown", nextBuoy: 0 });
 		tickAll(both, 2000, clock);
 		expect(a.race.state()).toMatchObject({ phase: "racing", countdown: null, clock: expect.closeTo(0, 0) as unknown });
+		// Back to the start by way of somewhere far off: two jumps, neither of which is sailing through anything.
+		Object.assign(a.player.at, { x: -60, z: -60 });
+		tickAll(both, 100, clock);
 		Object.assign(a.player.at, { x: 0, z: 0 });
 		Object.assign(b.player.at, { x: 0, z: 0 });
 		tickAll(both, 100, clock);

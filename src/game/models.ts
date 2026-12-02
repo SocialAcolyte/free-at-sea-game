@@ -2175,6 +2175,45 @@ export const upperDeck = (level: number, open = 0, span = false): Part[] => {
 	return parts;
 };
 
+/**
+ * A lower deck: a room of glass hung under a deck, down in the water. A steel frame of six posts and three hoops, a
+ * planked floor `depth` under the deck's planks, a skirting and a head band of pale glass with the rest left clear to
+ * see out through, lamps at the posts, and a ladder up to a hatch in the deck. Drawn from the deck's planks at 0.
+ */
+export const lowerDeckParts = (depth: number): Part[] => {
+	const R = 0.86;
+	const floor: Rgb = [0.74, 0.72, 0.66];
+	const parts: Part[] = [
+		p(post(R, 0.05, 0, -depth - 0.025, 0, 6).rotateY(Math.PI / 6), floor),
+		p(post(R * 0.6, 0.004, 0, -depth + 0.002, 0, 6).rotateY(Math.PI / 6), shade(floor, 0.86)),
+		p(post(R + 0.03, 0.05, 0, -depth - 0.075, 0, 6).rotateY(Math.PI / 6), STEEL),
+	];
+	for (let n = 0; n < 6; n++) {
+		const [c, next] = [cornerAt(n, R), cornerAt(n + 1, R)];
+		parts.push(
+			p(box(0.045, depth - 0.4, 0.045, c.x, -(depth + 0.4) / 2, c.z), TRIM),
+			p(box(0.05, 0.05, 0.05, c.x, -depth + 0.72, c.z), LAMP),
+			...[-depth + 0.03, -depth + 0.62, -0.5].map((y) => p(beam([c.x, y, c.z], [next.x, y, next.z], 0.03, 0.03), STEEL)),
+			// A skirting of glass round the floor and a band of it under the hull; clear between, to see the sea.
+			p(beam([c.x, -depth + 0.1, c.z], [next.x, -depth + 0.1, next.z], 0.12, 0.008), GLASS),
+			p(beam([c.x, -0.58, c.z], [next.x, -0.58, next.z], 0.1, 0.008), GLASS),
+			p(box(0.012, depth - 0.56, 0.012, (c.x + next.x) / 2, -(depth + 0.5) / 2, (c.z + next.z) / 2), STEEL),
+		);
+	}
+	// The ladder to the hatch, and the hatch's coaming on the deck above.
+	parts.push(
+		...[-0.05, 0.05].map((dz) => p(box(0.014, depth, 0.014, 0.5, -depth / 2, dz), STEEL)),
+		...Array.from({ length: 9 }, (_, n) => p(box(0.014, 0.012, 0.1, 0.5, -depth + 0.12 + n * 0.16, 0), STEEL)),
+		...[-1, 1].flatMap((side) => [p(box(0.2, 0.03, 0.016, 0.5, 0.015, side * 0.09), YELLOW), p(box(0.016, 0.03, 0.2, 0.5 + side * 0.09, 0.015, 0), YELLOW)]),
+		p(box(0.17, 0.004, 0.17, 0.5, 0.004, 0), DARK),
+		// A bench and a chart table, to be somewhere.
+		p(box(0.3, 0.05, 0.1, -0.35, -depth + 0.06, 0.4), WOOD),
+		p(box(0.22, 0.012, 0.16, -0.4, -depth + 0.11, -0.35), WOOD),
+		...[-0.49, -0.31].map((x) => p(box(0.012, 0.1, 0.012, x, -depth + 0.05, -0.35), DARK)),
+	);
+	return parts;
+};
+
 /** Where a stair runs on a deck: a strip inside one edge, drawn here for edge 0 (facing +x). What stands lower than `over` in it is stepped over. */
 const STAIR = { x0: 0.58, x1: 0.8, z0: -0.4, z1: 0.36, over: 0.3 };
 const extents = new Map<string, { height: number; clear: boolean[] }>();
@@ -2410,6 +2449,8 @@ export const createModels = (scene: TessellateScene) => {
 	];
 
 	let ticked = 0;
+	/** Lower decks, by the deck each hangs under. */
+	const sunkDecks = new Map<number, THREE.Mesh>();
 	const solids = new Map<string, Solid>();
 	const solidFor = (key: string, shape: () => THREE.BufferGeometry, lift = 0, fill = true) => {
 		let made = solids.get(key);
@@ -2428,6 +2469,24 @@ export const createModels = (scene: TessellateScene) => {
 		 * by what the deck wears round its rim (rails, posts, planters), and by the stair and columns of a deck over it.
 		 * `upper` is the key of the build on the deck above, when it is that deck being walked.
 		 */
+		/** Hangs a lower deck under deck `owner`, `depth` under its planks; null takes it away. */
+		lower(owner: number, at: { x: number; z: number } | null, depth = 1.5) {
+			const old = sunkDecks.get(owner);
+			if (old) scene.drop(old);
+			sunkDecks.delete(owner);
+			if (!at) return;
+			const mesh = scene.adopt(new THREE.Mesh(geometryFor(`lower:${depth}`, () => lowerDeckParts(depth)), material));
+			mesh.position.set(at.x, FREEBOARD, at.z);
+			sunkDecks.set(owner, mesh);
+		},
+		/** Whether the build standing on deck `key` stops a walker at a point from that deck's middle. */
+		builtSolid(key: number, dx: number, dz: number) {
+			const there = standing.get(key);
+			if (!there || there.mesh.scale.y !== 1) return false;
+			const [x, z] = unturned(dx, dz, there.mesh.rotation.y);
+			const shape = `${there.build}${there.level}`;
+			return solidAt(solidFor(shape, () => geometryFor(shape, () => MAKERS[there.build as BuildId | ClimateBuild](there.level))), x, z);
+		},
 		/** Whether the stair and columns of the deck standing over deck `owner` stop a walker on `owner`. */
 		stairSolid(owner: number, dx: number, dz: number) {
 			const deck = raised.get(owner);
@@ -2548,6 +2607,8 @@ export const createModels = (scene: TessellateScene) => {
 			for (const owner of [...standing.keys()]) lift(owner);
 			for (const there of raised.values()) scene.drop(there.mesh);
 			raised.clear();
+			for (const mesh of sunkDecks.values()) scene.drop(mesh);
+			sunkDecks.clear();
 			for (const mesh of joined.values()) scene.drop(mesh);
 			joined.clear();
 			for (const pool of pools.values()) {

@@ -653,6 +653,45 @@ export default [
 		},
 	},
 	{
+		name: "lower-deck",
+		about: "A lower deck, a room of glass, is hung under a deck on the water; E at its hatch goes down into it and E comes back up; it is walked about in, down under the sea; a build goes in it; it is there after a reload",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			const room = await game.call(`g.testLower()`);
+			more(room, 0, "a lower deck under a deck");
+			equal(await game.call(`g.testLower(${room % 100000})`), -1, "a second under the same deck is refused");
+			more(await game.call(`g.testHatch(${room})`), -1, "standing by the hatch");
+			await game.call(`[g.act("use"), g.testRun(0.3)]`);
+			await sleep(300);
+			const down = await game.g(`({ y: d.me.y, eye: d.camera.y })`);
+			less(down.y, -1, "down in the lower deck");
+			less(down.eye, -0.5, "the eye under the sea");
+			await game.call(`[g.testDrive(0, 0.6), g.testRun(4), g.testDrive(null)]`);
+			equal(await game.g(`d.swimmer.wet`), false, "walked to its wall and not out into the water");
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/lower-inside.png");
+			equal(await game.call(`g.testBuildAt(${room}, "solar")`), true, "a build in the lower deck");
+			equal(await game.call(`g.testBuildAt(${room}, "fish")`), false, "but not a fish pen");
+			await game.call(`[g.act("use"), g.testRun(0.3)]`);
+			close(await game.g(`d.me.y`), 0, 0.01, "back up on the deck");
+			const at = await game.call(`g.presence()`);
+			await game.call(`[g.testEye(${at.x + 3}, -1.0, ${at.z + 2.4}, ${at.x}, -0.9, ${at.z}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/lower-outside.png");
+			await game.call(`g.testEye()`);
+			await game.call(`g.save()`);
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			equal(await game.g(`d.areas.some((a) => a.i === ${room} && a.use === "solar")`), true, "the lower deck and what is in it, after a reload");
+		},
+	},
+	{
 		name: "fleet",
 		about: "Away from the quay a boat changed for another is left lying beside it, so a tug, a sub and a seaplane can all be out at once; asking for one that is lying takes it where it lies; a boat lying near a swimmer is climbed into with E",
 		async run(ctx) {

@@ -60,7 +60,9 @@ The start screen asks who you are.
 - **Mayor.** Pick a place, a climate, a government and a difficulty, then a site on the survey. Open the Supplier,
   pick a platform and tap a berth; pick a build and tap a deck. A build tapped straight onto an open berth orders its
   platform too, and stands on it as it moors. Builds go up to level 5: houses, schools, clinics, halls, masts and
-  lighthouses gain a storey a level after the third. Readouts along the top explain themselves when
+  lighthouses gain a storey a level after the third. Upper decks stack four high, and one can be built out sideways
+  from a deck in the air, over open water; decks side by side at one height are walked across. A Lower Deck is a
+  room of glass hung under a deck, down in the water: `E` at its hatch goes down, and builds go in it from Below. Readouts along the top explain themselves when
   pointed at. Town Hall has the taxes and laws, Sea the anchors and weather, Fleet the tugs and the yard's orders,
   Bases the other towns and the lanes between them. Below takes the view under the water.
 

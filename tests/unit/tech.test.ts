@@ -5,7 +5,7 @@ import { BOW_LAMP, BRANCHES, FIELDS, FIRE, fireReach, FITTING_IDS, GEAR_IDS, gut
 import { LURKERS } from "@/game/lurkers";
 import { BUILDS, DAWN, DUSK, MAPS, NIGHT, PLATFORMS, RANKS, secondsBetween, shown } from "@/game/world";
 
-const SOLD = [...BUILDS, ...PLATFORMS, ...SEABED].map((b) => b.id as string).concat("upper", "base", "lane");
+const SOLD = [...BUILDS, ...PLATFORMS, ...SEABED].map((b) => b.id as string).concat("upper", "lower", "base", "lane");
 /** Whether following `needs` from each node ever comes back to it. */
 const loops = (nodes: readonly { id: string; needs: readonly string[] }[]) => {
 	const by = new Map(nodes.map((n) => [n.id, n]));

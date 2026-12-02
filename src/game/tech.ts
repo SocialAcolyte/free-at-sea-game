@@ -112,6 +112,7 @@ export const TREE: readonly TechNode[] = [
 	plans("tidal", "Tidal generator", "Building", 5, ["solar"], [["scrap", 5], ["ore", 2]], "Power from the swell, day and night"),
 	plans("solar", "Solar plans", "Building", 2, ["street"], [["scrap", 3], ["shell", 2]], "Power for decks within three"),
 	plans("kelp", "Kelp farm", "Building", 3, ["fish"], [["kelp", 4]], "Kelp from the seabed", { only: "north-swell" }),
+	plans("lower", "Lower deck", "Building", 4, ["upper"], [["scrap", 5], ["shell", 3]], "A room of glass under a deck, down in the water"),
 	plans("upper", "Upper deck", "Building", 3, ["solar"], [["scrap", 4], ["wood", 3]], "A second deck over the first"),
 	plans("habitat", "Fish habitat", "Building", 3, ["farm"], [["stone", 3], ["shell", 2]], "A reef on the seabed that shelters fish"),
 	plans("coral", "Coral nursery", "Building", 4, ["habitat"], [["shell", 4], ["stone", 2]], "Coral on the seabed lifts mood", { only: "lagoon" }),

@@ -537,6 +537,9 @@ export const TUG_PUSH = 0.35;
 /** An upper deck: what it costs, and how tall a build may stand under one. */
 export const UPPER_COST = 60;
 export const UPPER_CLEAR = 0.9;
+/** How far under a deck's planks the floor of its lower deck is, and what one costs. */
+export const LOWER_DEPTH = 1.5;
+export const LOWER_COST = 90;
 /** The most decks that can be stacked over one on the water. */
 export const MOST_STOREYS = 4;
 /** What can be built on an upper deck: nothing that needs the water, the ground or a hull of its own. */
