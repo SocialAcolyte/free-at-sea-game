@@ -7674,6 +7674,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** Enters everything in the guide at once, unsaid: for a test that is listening for other news. */
 		testKnown: () => GUIDE.forEach((one) => guide.add(one.id)),
 		testFreeBuild: () => void (freeBuild = true),
+		/** For tests: the game's clock, and the clock the sea was last drawn by. They must be the same. */
+		testClocks: () => ({ game: time, drawn: scene.drawnAt() }),
 		testGuide: () => ({ entered: [...guide], reef: [...reef], systems: blocks.systems() }),
 		testBlocks: () => ({ lifts: { foot: footLift(), deck: raft.deckLift(me.x, me.z), grid: blockLift() }, ...blocks.buoyancy(), making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), y: me.y, building }),
 		/** Takes out one boat by name, from the picker: where boats can be changed, and only one that is had. */
@@ -8551,6 +8553,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return anchors;
 		},
 		/** How fast the sea's animals run against the clock: slowed while a shark can be struck. */
+		/** The game's own clock, in seconds: it falls behind the frames' after a stall, and the sea must be drawn by it, since everything that rides the sea is placed by it. */
+		clockNow: () => time,
 		pace: () => (fight.cue && time >= fight.cue.opens && time <= fight.cue.closes ? COUNTER_PACE : 1),
 		focus() {
 			if (colonist) {

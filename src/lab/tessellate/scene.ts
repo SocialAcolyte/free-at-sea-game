@@ -607,6 +607,8 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			water.needsUpdate = true;
 		},
 		/** A material lit by the lab's sun and sky, with the depth twin that lets what wears it cast shadows. */
+		/** The clock the last frame was drawn by, in seconds. */
+		drawnAt: () => uniforms.uTime.value as number,
 		shader(vertex: string, fragment: string) {
 			const made = material(vertex, fragment, { side: THREE.DoubleSide });
 			made.userData.depth = new THREE.ShaderMaterial({

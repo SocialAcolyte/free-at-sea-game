@@ -437,7 +437,7 @@ const start = async () => {
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
 			skew = time - clock;
-			scene.frame(clock, 0, lastView, look);
+			scene.frame(game.clockNow(), 0, lastView, look);
 			return;
 		}
 		const t = still ? 12 : time - skew;
@@ -452,7 +452,9 @@ const start = async () => {
 		const target = step?.look ?? lookFor(theMap(), theMap().opens);
 		look = mixLook(look, target, 1 - Math.exp(-(game ? 3 : 2.2) * dt));
 		lastView = step?.view;
-		scene.frame(t, 0, step?.view, look);
+		// The sea and the decks are drawn by the game's clock, not the frames': whoever stands on a deck is placed by
+		// the game's, and the two part company at the first stall.
+		scene.frame(game ? game.clockNow() : t, 0, step?.view, look);
 		canvas.setAttribute("data-live", "");
 		if (game) together(game, box);
 		else waiting();
