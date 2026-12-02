@@ -18,7 +18,8 @@ import { createScene, lightAt } from "@/lab/tessellate/scene";
 import { createBoat } from "./game/boat";
 import { createCreatures, createZoo } from "./game/creatures";
 import { clearWater } from "./game/raft";
-import { KIT_SHUTTERS, KIT_WALLS, kitCorner, kitDoor, kitFloat, kitFloor, kitGable, kitGlass, kitHull, kitLeg, kitRail, kitRidge, kitRoof, kitWall, kitWindow, STOREY, U } from "./game/kit";
+import { kitBaked, kitPost, STOREY, U } from "./game/kit";
+import { COLOURS, PARTS } from "./game/blocks";
 import { BOAT_ARM_AT, BOAT_LAMP_AT, BOAT_NET_AT, BUNK_SLEEP, createBoatArm, type FitId, FLAME_AT, gear } from "./game/gear";
 import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } from "./game/props";
 import { createModels, type LinkKind, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
@@ -218,48 +219,38 @@ if (query.has("sea")) {
 }
 const lurkers: { made: ReturnType<typeof createLurker>; state: LurkerState | null }[] = [];
 if (query.has("kit")) {
-	// The building kit, put together as a cabin on floats with a room hung under it, and somebody for scale.
+	// The building kit: every part in a row, and put together as a cabin on pontoons with a room hung under it.
 	const parts: THREE.BufferGeometry[] = [];
 	const put = (made: THREE.BufferGeometry[], cx: number, cz: number, turn = 0, y = 0) => parts.push(...made.map((g) => g.rotateY((turn * Math.PI) / 2).translate(cx * U, y, cz * U)));
-	const [wall, shut] = [KIT_WALLS[num("wall", 2)] ?? KIT_WALLS[0], KIT_SHUTTERS[num("shut", 1)] ?? KIT_SHUTTERS[0]] as [Rgb, Rgb];
-	const DECK = 0.14;
-	// A raft of floats 6 by 4, decked over.
-	for (let x = -3; x < 3; x++) for (let z = -2; z < 2; z++) {
-		put(kitFloat(), x + 0.5, z + 0.5, 0, DECK);
-		put(kitFloor(), x + 0.5, z + 0.5, 0, DECK);
-	}
-	// The cabin: 3 by 2 at the back of it, door and a window to the front, windows at the ends.
-	const front = [kitWindow(wall, shut), kitDoor(wall), kitWindow(wall, shut)];
-	for (let n = 0; n < 3; n++) {
-		put(front[n] as THREE.BufferGeometry[], n - 1.5 + 0.5, -0.5, 0, DECK);
-		put(n === 1 ? kitWindow(wall, shut) : kitWall(wall), n - 1.5 + 0.5, -1.5, 2, DECK);
-	}
-	for (const [x, turn] of [[-1, 3], [1, 1]] as const) for (const z of [-1.5, -0.5]) put(z === -0.5 ? kitWindow(wall, shut) : kitWall(wall), x, z, turn, DECK);
-	for (const [x, z, turn] of [[1, -0.5, 0], [-1, -0.5, 3], [-1, -1.5, 2], [1, -1.5, 1]] as const) put(kitCorner(), x, z, turn, DECK);
-	for (let n = 0; n < 3; n++) {
-		put(kitRoof(), n - 1, -0.5, 0, DECK + STOREY);
-		put(kitRoof(), n - 1, -1.5, 2, DECK + STOREY);
-		put(kitRidge(), n - 1, -1, 0, DECK + STOREY);
-	}
-	put(kitGable(wall), 1.5, -1, 1, DECK + STOREY);
-	put(kitGable(wall), -1.5, -1, 3, DECK + STOREY);
-	// A rail round the open deck, with a gap to come aboard by.
-	for (let x = -3; x < 3; x++) if (x !== 0) put(kitRail(), x + 0.5, 1.5, 0, DECK);
-	for (const z of [0.5, 1.5]) for (const [x, turn] of [[-2.5, 3], [2.5, 1]] as const) put(kitRail(), x, z, turn, DECK);
-	// Under it: a room of steel and glass, hung on legs.
-	const DOWN = DECK - 0.13 - 0.2 - STOREY;
-	for (const [x, z] of [[-1.5, -2], [1.5, -2], [-1.5, 0], [1.5, 0]] as const) put(kitLeg(0.2), x, z, 0, DECK - 0.13);
-	for (let n = 0; n < 3; n++) {
-		put(kitGlass(), n - 1, -0.5, 0, DOWN);
-		put(kitHull(n === 1), n - 1, -1.5, 2, DOWN);
-		for (const z of [-1.5, -0.5]) {
-			put(kitFloor(), n - 1, z, 0, DOWN);
-			put(kitFloor(), n - 1, z, 0, DOWN + STOREY + 0.02);
+	const wall = COLOURS[num("wall", 4)]?.tint as Rgb | undefined;
+	const DECK = 0.36;
+	if (query.has("row")) {
+		PARTS.forEach((part, n) => {
+			put(kitBaked("floor"), (n % 11) * 1.6 - 8, Math.floor(n / 11) * 2.2, 0, DECK);
+			put(kitBaked(part.id, part.id === "wall" || part.id === "window" || part.id === "door" ? wall : undefined), (n % 11) * 1.6 - 8, Math.floor(n / 11) * 2.2, 0, DECK);
+		});
+	} else {
+		for (let x = -3; x < 3; x++) for (let z = -2; z < 2; z++) {
+			put(kitBaked("float"), x + 0.5, z + 0.5, 0, DECK - STOREY);
+			put(kitBaked("float"), x + 0.5, z + 0.5, 0, DECK - STOREY * 2);
+			put(kitBaked("floor"), x + 0.5, z + 0.5, 0, DECK);
 		}
+		const front = ["window", "door", "window"] as const;
+		for (let n = 0; n < 3; n++) {
+			put(kitBaked(front[n] ?? "wall", wall), n - 1, -0.5, 0, DECK);
+			put(kitBaked(n === 1 ? "window" : "wall", wall), n - 1, -1.5, 2, DECK);
+			put(kitBaked("roof"), n - 1, -0.5, 0, DECK + STOREY);
+			put(kitBaked("roof"), n - 1, -1.5, 2, DECK + STOREY);
+		}
+		for (const [x, turn] of [[-1, 3], [1, 1]] as const) for (const z of [-1.5, -0.5]) put(kitBaked(z === -0.5 ? "window" : "wall", wall), x, z, turn, DECK);
+		for (const [x, z, turn] of [[1, -0.5, 0], [-1, -0.5, 3], [-1, -1.5, 2], [1, -1.5, 1]] as const) put(kitPost(), x, z, turn, DECK);
+		for (let x = -3; x < 3; x++) if (x !== 0) put(kitBaked("rail"), x + 0.5, 1.5, 0, DECK);
+		for (const z of [0.5, 1.5]) for (const [x, turn] of [[-2.5, 3], [2.5, 1]] as const) put(kitBaked("rail"), x, z, turn, DECK);
+		put(kitBaked("solar"), 2.5, -1.5, 0, DECK);
+		put(kitBaked("tank"), -2.5, -1.5, 0, DECK);
+		put(kitBaked("wind"), 2.5, -0.5, 0, DECK);
 	}
-	for (const [x, turn] of [[-1, 3], [1, 1]] as const) for (const z of [-1.5, -0.5]) put(kitHull(z === -0.5), x, z, turn, DOWN);
-	// Out on open water, clear of the gallery's own deck.
-	scene.adopt(new THREE.Mesh(mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g))), scene.shader(vertex(0, 0.15), FRAGMENT))).position.set(0, 0, 0);
+	scene.adopt(new THREE.Mesh(mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g))), scene.shader(vertex(0, 0.15), FRAGMENT)));
 	const who = models.figure([0.8, 0.3, 0.3]);
 	who.position.set(0.02, DECK, 0.12);
 	who.rotation.y = 0.4;

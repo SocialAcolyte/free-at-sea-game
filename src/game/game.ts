@@ -13,7 +13,8 @@ import { createLurkers, lightOf, type Light } from "./lurkers";
 import { LURKER_NAME, prop } from "./props";
 import { ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
 import { FRAGMENT, LAMP, painted, STILL, vertex, vertexMany } from "./shapes";
-import { BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, MODULES, packModule, unpackModule, type ModuleId, type Placed, type ShapeId, SHAPES, SLAB } from "./blocks";
+import { BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, packPart, type PartId, partOf, PARTS, type Placed, RISE, slotOf, unpackPart } from "./blocks";
+import { KIT } from "./kit";
 import { GUIDE, grownAt, growthStage } from "./fieldguide";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Rgb } from "./shapes";
@@ -301,7 +302,7 @@ export interface Save {
 	/** Decks with a lower deck hung under them. */
 	lowers?: number[];
 	/** Modules built freely on the grid (blocks.ts): each one's cell and what it is. */
-	blocks?: BlockSave;
+	kit?: BlockSave;
 	/** What has been entered in the field guide (fieldguide.ts). */
 	guide?: string[];
 	/** Where the colonist is when they are off the decks: x, z in the town's metres, 1 in the water or 2 on land, and how deep. */
@@ -3527,7 +3528,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			storeys: [...uppers.keys()].filter((j) => stateOf(j) === "moored" && storeys(j) > 1).map((j) => [j, storeys(j)] as [number, number]),
 			air: [...air].filter(([v]) => uppers.has(v)).map(([v, at]) => [v, at.q, at.r] as [number, number, number]),
 			lowers: [...lowers].filter((j) => stateOf(j) === "moored"),
-			blocks: blocks.save(),
+			kit: blocks.save(),
 			guide: [...guide],
 			firsts: [...firsts].filter(([j]) => uppers.has(j)),
 			settlers,
@@ -3856,7 +3857,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (raft.nearestDeck(spot.x, spot.z).d < 1.05 || (land !== null && land > -0.3)) return null;
 		for (const d of [0.08, 0.15, 0.22]) {
 			const [x, z] = [me.x + dx * d, me.z + dz * d];
-			if (d > 0.1 && blocks.stack(Math.floor(x / BLOCK), Math.floor(z / BLOCK)).some((y) => y >= -3)) return null;
+			if (d > 0.1 && blocks.stack(Math.floor(x / BLOCK), Math.floor(z / BLOCK)).some((y) => y >= -2)) return null;
 		}
 		return { ...spot, high: me.y > 0.3 };
 	};
@@ -4279,7 +4280,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** How far the bow and the stern of each boat are from its middle. */
 	const HULL_HALF: Record<VesselId, number> = { tug: 0.56, dinghy: 0.3, skiff: 0.42, speedboat: 0.52, jetski: 0.26, sub: 0.42, plane: 0.45 };
 	// ── Free building: modules on a grid, set down by hand (blocks.ts) ─────────────────────────────────────────────────
-	const blocks = createBlocks(save?.blocks);
+	const blocks = createBlocks(save?.kit);
 	/** The grid lies still in the town's own frame; what is built on it rides the swell as one piece, with the town's middle. */
 	const GRID = { x: 0, z: 0 };
 	const gridAt = (() => {
@@ -4307,58 +4308,18 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		return raft.deckLift(x, z);
 	};
-	const blockShader = scene.shader(vertexMany(0, 0).replace("vec3 mid = m[3].xyz;", "vec3 mid = modelMatrix[3].xyz;"), FRAGMENT);
+	// A part's own colours are on its corners (`aShade`); the paint the builder gave it is on each one set down (`aTint`).
+	const blockShader = scene.shader(vertexMany(0, 0).replace("vec3 mid = m[3].xyz;", "vec3 mid = modelMatrix[3].xyz;").replace("attribute vec3 aTint;", "attribute vec3 aTint;\nattribute vec3 aShade;").replace("vTint = aTint;", "vTint = aTint * aShade;"), FRAGMENT);
 	/**
 	 * A shape's pieces, each drawn about the middle of its cell's foot with the piece facing +z, so a quarter turn about
 	 * the vertical turns it: what is painted the module's colour, what is glass, and what is dark (a door's leaf).
 	 */
 	const B = BLOCK;
 	const piece = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
-	const wedge = () => {
-		// A roof's slope: high at the back (-z), down to the front.
-		const g = new THREE.BufferGeometry();
-		const [l, r, f, k] = [-B / 2, B / 2, B / 2, -B / 2];
-		const v = (x: number, y: number, z: number) => [x, y, z];
-		const tri = (...p: number[][]) => p.flat();
-		g.setAttribute(
-			"position",
-			new THREE.Float32BufferAttribute(
-				[
-					...tri(v(l, 0, f), v(r, 0, f), v(r, B, k)),
-					...tri(v(l, 0, f), v(r, B, k), v(l, B, k)),
-					...tri(v(l, 0, k), v(l, B, k), v(r, B, k)),
-					...tri(v(l, 0, k), v(r, B, k), v(r, 0, k)),
-					...tri(v(l, 0, f), v(l, B, k), v(l, 0, k)),
-					...tri(v(r, 0, f), v(r, 0, k), v(r, B, k)),
-					...tri(v(l, 0, f), v(l, 0, k), v(r, 0, k)),
-					...tri(v(l, 0, f), v(r, 0, k), v(r, 0, f)),
-				],
-				3,
-			),
-		);
-		g.computeVertexNormals();
-		return g;
-	};
-	const SHAPE_PARTS: Record<ShapeId, { main: (() => THREE.BufferGeometry)[]; glass?: (() => THREE.BufferGeometry)[]; dark?: (() => THREE.BufferGeometry)[] }> = {
-		block: { main: [() => piece(B, B, B, 0, 0, 0)] },
-		floor: { main: [() => piece(B, SLAB, B, 0, 0, 0)] },
-		wall: { main: [() => piece(B, B, B * 0.28, 0, 0, 0)] },
-		window: {
-			main: [() => piece(B, B * 0.24, B * 0.28, 0, 0, 0), () => piece(B, B * 0.16, B * 0.28, 0, B * 0.84, 0), () => piece(B * 0.14, B * 0.6, B * 0.28, -B * 0.43, B * 0.24, 0), () => piece(B * 0.14, B * 0.6, B * 0.28, B * 0.43, B * 0.24, 0)],
-			glass: [() => piece(B * 0.72, B * 0.6, B * 0.06, 0, B * 0.24, 0)],
-		},
-		door: {
-			main: [() => piece(B * 0.12, B, B * 0.28, -B * 0.44, 0, 0), () => piece(B * 0.12, B, B * 0.28, B * 0.44, 0, 0), () => piece(B, SLAB, B * 0.28, 0, 0, 0)],
-			dark: [() => piece(B * 0.05, B * 0.96, B * 0.6, -B * 0.36, SLAB, B * 0.3)],
-		},
-		arch: { main: [() => piece(B, B * 0.22, B * 0.28, 0, B * 0.78, 0), () => piece(B * 0.16, B * 0.2, B * 0.28, -B * 0.42, B * 0.58, 0), () => piece(B * 0.16, B * 0.2, B * 0.28, B * 0.42, B * 0.58, 0)] },
-		roof: { main: [wedge] },
-		stair: { main: [() => piece(B, B * 0.5, B * 0.5, 0, 0, B * 0.25), () => piece(B, B, B * 0.5, 0, 0, -B * 0.25)] },
-		pillar: { main: [() => piece(B * 0.3, B, B * 0.3, 0, 0, 0)] },
-		rail: { main: [() => piece(B, B * 0.07, B * 0.07, 0, B * 0.68, 0), () => piece(B, B * 0.05, B * 0.05, 0, B * 0.34, 0), () => piece(B * 0.08, B * 0.72, B * 0.08, -B * 0.44, 0, 0), () => piece(B * 0.08, B * 0.72, B * 0.08, B * 0.44, 0, 0)] },
-	};
-	const GLASS_TINT: Rgb = [0.5, 0.78, 0.84];
-	const LEAF_TINT: Rgb = [0.42, 0.28, 0.16];
+	/** What is seen through: drawn after the rest, and thinly. */
+	const glassShader = scene.shader(blockShader.vertexShader.slice(blockShader.vertexShader.indexOf("attribute vec3 aTint;")), FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .34);"));
+	glassShader.transparent = true;
+	glassShader.depthWrite = false;
 	/** One instanced mesh for each piece of each shape, grown as it fills. */
 	type PieceSet = Map<string, { mesh: THREE.InstancedMesh; room: number; make: () => THREE.BufferGeometry }>;
 	const pieces: PieceSet = new Map();
@@ -4369,7 +4330,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const room = Math.max(128, need * 2);
 			const g = make();
 			g.setAttribute("aTint", new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3));
-			const mesh = scene.adopt(new THREE.InstancedMesh(g, blockShader, room));
+			const mesh = scene.adopt(new THREE.InstancedMesh(g, name.endsWith(":glass") ? glassShader : blockShader, room));
+			if (name.endsWith(":glass")) mesh.renderOrder = 2;
 			mesh.frustumCulled = false;
 			mesh.position.set(gridAt.x, 0, gridAt.z);
 			made = { mesh, room, make };
@@ -4377,18 +4339,24 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		return made.mesh;
 	};
+	/** Pieces as one geometry for a mesh of many: what each is painted goes on its corners as `aShade` (white where it has none). */
 	const flat = (makers: (() => THREE.BufferGeometry)[]) => () => {
 		const merged = mergeGeometries(makers.map((make) => {
 			const g = make();
 			const plain = g.index ? g.toNonIndexed() : g;
 			plain.deleteAttribute("uv");
+			const own = plain.getAttribute("aTint");
+			plain.setAttribute("aShade", own ?? new THREE.BufferAttribute(new Float32Array(plain.getAttribute("position").count * 3).fill(1), 3));
+			plain.deleteAttribute("aTint");
 			return plain;
 		}));
 		return merged;
 	};
+	/** What each part is painted when the builder gives it no paint. */
+	const OWN = Object.fromEntries(PARTS.map((part) => [part.id, KIT[part.id]().own])) as Record<PartId, Rgb>;
 	let blocksDrawn = "";
 	/** Building freely of modules is put away until its pieces are modelled properly: what is already built still stands, but nothing takes a module in hand. The tests switch it on. */
-	let freeBuild = false;
+	let freeBuild = true;
 	const belowSlide = { x: 0, y: 0 };
 	/** How far the view below has been swum from over whoever is looking. */
 	const belowAt = { x: 0, z: 0 };
@@ -4421,27 +4389,49 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			? { name: "coral", stage: 3, tint: [1, 0.5, 0.22], make: SPOTS.flatMap(([x, z], n) => [() => tuft(B * 0.075, B * (0.5 + 0.12 * (n % 3)), x * B, z * B, 0.35 * (n % 2 ? 1 : -1)), () => tuft(B * 0.06, B * 0.34, x * B * 0.8, z * B * 0.8, 0.6 * (n % 2 ? -1 : 1))]) }
 			: { name: "kelp", stage: 3, tint: [0.44, 0.4, 0.13], make: SPOTS.slice(0, 5).map(([x, z], n) => () => new THREE.BoxGeometry(B * 0.16, B * (1.3 + 0.3 * (n % 3)), B * 0.02).translate(0, B * (0.65 + 0.15 * (n % 3)), 0).rotateZ(0.14 * (n % 2 ? 1 : -1)).rotateY(n * 1.1).translate(x * B, 0, z * B)) },
 	];
-	const paintOf = (one: Placed): Rgb => {
-		if (one.id === "lamp" && !one.colour) return LAMP;
-		const own = COLOURS[one.colour]?.tint ?? MODULES.find((m) => m.id === one.id)?.tint ?? [1, 1, 1];
-		// No two quite the same shade: a wall of them reads as made of pieces.
-		const k = 0.93 + 0.07 * Math.abs(Math.sin(one.at[0] * 12.9 + one.at[1] * 78.2 + one.at[2] * 37.7));
-		return [own[0] * k, own[1] * k, own[2] * k];
-	};
-	type PieceLists = Map<string, { make: () => THREE.BufferGeometry; rows: { one: Placed; tint: Rgb }[] }>;
-	/** The pieces a build is drawn as, each module's listed under the mesh it is an instance of. */
-	const piecesOf = (all: readonly Placed[]) => {
+	const paintOf = (one: Placed): Rgb => COLOURS[one.colour]?.tint ?? OWN[one.id] ?? [1, 1, 1];
+	/** One of something to draw: where it stands from the grid's own corner, turned and painted how. */
+	interface Row {
+		x: number;
+		y: number;
+		z: number;
+		turn: number;
+		tint: Rgb;
+	}
+	type PieceLists = Map<string, { make: () => THREE.BufferGeometry; rows: Row[] }>;
+	const PAINTED = new Set<PartId>(PARTS.filter((part) => KIT[part.id]().paint.length > 0).map((part) => part.id));
+	const POSTED = new Set<PartId>(["wall", "window", "door", "hull", "glass", "lock"]);
+	/** The way a wall on each edge runs, from its −x end to its +x end as it is drawn: [x, z]. */
+	const RUNS = [[1, 0], [0, -1], [-1, 0], [0, 1]] as const;
+	/** The pieces a build is drawn as, each part's listed under the mesh it is an instance of; and a post wherever a run of wall ends or turns. */
+	const piecesOf = (all: readonly Placed[], store: ReturnType<typeof createBlocks>) => {
 		const lists: PieceLists = new Map();
-		const add = (name: string, make: () => THREE.BufferGeometry, one: Placed, tint: Rgb) => {
+		const add = (name: string, make: () => THREE.BufferGeometry, row: Row) => {
 			const list = lists.get(name) ?? { make, rows: [] };
-			list.rows.push({ one, tint });
+			list.rows.push(row);
 			lists.set(name, list);
 		};
+		const posts = new Set<string>();
 		for (const one of all) {
-			const parts = SHAPE_PARTS[one.shape];
-			add(`${one.shape}:main`, flat(parts.main), one, paintOf(one));
-			if (parts.glass) add(`${one.shape}:glass`, flat(parts.glass), one, GLASS_TINT);
-			if (parts.dark) add(`${one.shape}:dark`, flat(parts.dark), one, LEAF_TINT);
+			const row = { x: (one.at[0] + 0.5) * B, y: GRID_Y + one.at[1] * RISE, z: (one.at[2] + 0.5) * B, turn: one.turn };
+			const made = KIT[one.id];
+			if (PAINTED.has(one.id)) add(`${one.id}:paint`, () => flat(made().paint.map((g) => () => g))(), { ...row, tint: paintOf(one) });
+			add(`${one.id}:fixed`, () => flat(made().fixed.map((g) => () => g))(), { ...row, tint: [1, 1, 1] });
+			if (one.id === "glass") add(`${one.id}:glass`, () => flat((made().glass ?? []).map((g) => () => g))(), { ...row, tint: [1, 1, 1] });
+			if (!POSTED.has(one.id)) continue;
+			const e = Number(one.slot[1]);
+			const [ex, ez] = EDGES[e] ?? EDGES[0];
+			const [rx, rz] = RUNS[e] ?? RUNS[0];
+			for (const end of [-1, 1]) {
+				const next = store.at(one.at[0] + rx * end, one.at[1], one.at[2] + rz * end, one.slot);
+				if (next && POSTED.has(next.id)) continue;
+				// The corner of the grid this end of the wall is at.
+				const [lx, lz] = [one.at[0] + 0.5 + ex * 0.5 + rx * end * 0.5, one.at[2] + 0.5 + ez * 0.5 + rz * end * 0.5];
+				const k = `${lx},${one.at[1]},${lz}`;
+				if (posts.has(k)) continue;
+				posts.add(k);
+				add("post:fixed", () => flat([() => painted(piece(0.036, RISE, 0.036, 0, 0, 0), [0.97, 0.96, 0.92])])(), { x: lx * B, y: GRID_Y + one.at[1] * RISE, z: lz * B, turn: 0, tint: one.id === "wall" || one.id === "window" || one.id === "door" ? [1, 1, 1] : [0.44, 0.48, 0.52] });
+			}
 		}
 		return { lists, add };
 	};
@@ -4466,11 +4456,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		dropBuild(id);
 		const store = createBlocks();
 		for (let n = 0; n + 3 < mods.d.length; n += 4) {
-			const what = unpackModule(mods.d[n + 3] ?? 0);
-			store.put(mods.d[n] ?? 0, mods.d[n + 1] ?? 0, mods.d[n + 2] ?? 0, what.id, what.shape, what.turn, what.colour);
+			const what = unpackPart(mods.d[n + 3] ?? 0);
+			store.put(mods.d[n] ?? 0, mods.d[n + 1] ?? 0, mods.d[n + 2] ?? 0, what.id, what.turn, what.colour);
 		}
 		const build = { key: mods.k, store, pieces: new Map() as PieceSet, o: mods.o, base: { x: base.x, z: base.z } };
-		layPieces(build.pieces, piecesOf(store.all()).lists, mods.o[0], mods.o[1]);
+		layPieces(build.pieces, piecesOf(store.all(), store).lists, mods.o[0], mods.o[1]);
 		for (const made of build.pieces.values()) made.mesh.visible = made.mesh.count > 0;
 		peerBuilds.set(id, build);
 	};
@@ -4493,22 +4483,26 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const mine = [...peerBuilds.values()][0];
 		return top === null || !mine ? null : top + raft.heightAt(mine.base.x - adrift.x, mine.base.z - adrift.z, 0);
 	};
+	/** Whether anything built stands across the way from one point to another (each x, y, z): looked at every hand's breadth, so a long stride does not carry through a wall. */
+	const barred = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot = false) => {
+		if (!blocks.size) return false;
+		const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 0.012));
+		for (let i = 1; i <= n; i++) if (blocks.solidAt(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, z0 + ((z1 - z0) * i) / n, GRID, afoot)) return true;
+		return false;
+	};
 	const drawBlocks = () => {
 		// Drawn again when something is built or taken away, and every half day as what is under the water grows over.
 		const stamp = `${blocks.stamp()}:${Math.floor(worldClock() / (DAY_SECONDS / 2))}`;
 		if (blocksDrawn === stamp) return;
 		blocksDrawn = stamp;
-		const { lists, add } = piecesOf(blocks.all());
+		const { lists, add } = piecesOf(blocks.all(), blocks);
 		reef.fill(0);
-		const tops = new Map(blocks.all().map((one) => [one.at.join(","), one]));
-		for (const { at, age } of blocks.settled(worldClock())) {
+		for (const { at, top, age } of blocks.settled(worldClock())) {
 			const stage = growthStage(age / DAY_SECONDS);
 			reef[stage] = (reef[stage] ?? 0) + 1;
-			const one = tops.get(at.join(","));
-			if (!stage || !one) continue;
-			// It stands on the module's top: a floor's is at the foot of its cell.
-			const on: Placed = { ...one, turn: (at[0] * 7 + at[2] * 3) & 3 };
-			for (const growth of GROWTHS) if (stage >= growth.stage) add(`grow:${growth.name}:${one.shape === "floor" ? "low" : "top"}`, () => flat(growth.make)().translate(0, one.shape === "floor" ? SLAB : B, 0), on, growth.tint);
+			if (!stage) continue;
+			// It stands on the part's top: a floor's is at the foot of its cell, a pontoon's at the head of it.
+			for (const growth of GROWTHS) if (stage >= growth.stage) add(`grow:${growth.name}`, flat(growth.make), { x: (at[0] + 0.5) * B, y: GRID_Y + at[1] * RISE + top, z: (at[2] + 0.5) * B, turn: (at[0] * 7 + at[2] * 3) & 3, tint: growth.tint });
 			for (const id of grownAt(stage, WARM)) enter(id);
 		}
 		layPieces(pieces, lists, -gridAt.x, -gridAt.z);
@@ -4520,9 +4514,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		for (const [name, { make, rows }] of lists) {
 			const mesh = pieceMesh(name, make, rows.length, pieces);
 			const tint = mesh.geometry.getAttribute("aTint") as THREE.InstancedBufferAttribute;
-			rows.forEach(({ one, tint: paint }, n) => {
-				const c = cornerOf(one.at, GRID);
-				m.makeTranslation(c.x + B / 2 + ox, c.y, c.z + B / 2 + oz).multiply(turn.makeRotationY((one.turn * Math.PI) / 2));
+			rows.forEach((row, n) => {
+				const paint = row.tint;
+				m.makeTranslation(row.x + ox, row.y, row.z + oz).multiply(turn.makeRotationY((row.turn * Math.PI) / 2));
 				mesh.setMatrixAt(n, m);
 				tint.setXYZ(n, paint[0], paint[1], paint[2]);
 			});
@@ -4533,18 +4527,22 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		for (const made of pieces.values()) made.mesh.visible = made.mesh.count > 0;
 	};
 	/** The module in hand, while building; null when not. And the shape it is being set down as, turned and painted how. */
-	let building: ModuleId | null = null;
-	const making = { shape: "block" as ShapeId, turn: 0, colour: 0 };
+	let building: PartId | null = null;
+	const making = { turn: 0, colour: 0 };
+	/** Shows where the part in hand would go: a slab for a floor, a panel on the edge for a wall, the whole cell for what fills one. */
 	const ghost = (() => {
-		const g = new THREE.BoxGeometry(BLOCK * 1.03, BLOCK * 1.03, BLOCK * 1.03).translate(BLOCK / 2, BLOCK / 2, BLOCK / 2).toNonIndexed();
+		const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0).toNonIndexed();
 		g.deleteAttribute("uv");
-		const edges = painted(g, [1, 0.95, 0.6]);
-		const mesh = scene.adopt(new THREE.Mesh(edges, scene.shader(STILL, FRAGMENT)));
+		const mesh = scene.adopt(new THREE.Mesh(painted(g, [1, 0.95, 0.6]), scene.shader(STILL, FRAGMENT)));
 		mesh.visible = false;
 		return mesh;
 	})();
+	/** The quarter the colonist (or the view, below) looks along: a part set down faces that way. */
+	const facing = () => Math.round(Math.atan2(-Math.cos(follow.yaw()), -Math.sin(follow.yaw())) / (Math.PI / 2));
+	/** How the part in hand would be turned where it is set down now: a wall on the far side of its cell, a roof rising away, a stair climbing away. */
+	const turnNow = () => (((facing() + making.turn + (building === "roof" ? 2 : 0)) % 4) + 4) % 4;
 	/** Where the hand is pointing while building: the module looked at (to take away) and the empty cell before it (to build in). */
-	const aimBlock = (): { hit: Cell | null; put: Cell | null } => {
+	const aimBlock = (): { hit: Placed | null; put: Cell | null } => {
 		if (below) {
 			// Looking below, it is the view that builds: where its middle points, far further than an arm reaches. A
 			// module looked at is built against; failing that the seabed is built on; failing that, open water a little ahead.
@@ -4567,7 +4565,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// On the seabed: the cell that stands on it there, sunk in by no more than a third of itself.
 				const [x, z] = [eye.x + d.x * bed, eye.z + d.z * bed];
 				const cell = cellAt(x, 0, z, GRID);
-				return { hit: null, put: [cell[0], Math.ceil((floorAt(x + adrift.x, z + adrift.z) - FREEBOARD) / BLOCK - 0.3), cell[2]] };
+				return { hit: null, put: [cell[0], Math.ceil((floorAt(x + adrift.x, z + adrift.z) - FREEBOARD) / RISE - 0.15), cell[2]] };
 			}
 			return { hit: null, put: cellAt(eye.x + d.x * 1.2, Math.min(eye.y + d.y * 1.2, -0.02), eye.z + d.z * 1.2, GRID) };
 		}
@@ -4579,30 +4577,32 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const seen = blocks.cast(eye, dir, REACH, GRID);
 		// The level of the decks is somewhere to start from, over a deck or over open water.
 		const t = dir.y < -0.02 && eye.y > FREEBOARD ? (FREEBOARD - eye.y) / dir.y : Infinity;
+		const level = t > 0 && t <= REACH ? cellAt(eye.x + dir.x * t, FREEBOARD + 0.01, eye.z + dir.z * t, GRID) : null;
 		if (seen && seen.far <= t) return { hit: seen.hit, put: seen.before };
-		if (t > 0 && t <= REACH) return { hit: null, put: cellAt(eye.x + dir.x * t, FREEBOARD + 0.01, eye.z + dir.z * t, GRID) };
+		// A deck laid at the level of the decks lies in that plane: struck a hair past it, it is still what is looked at.
+		if (seen && level && seen.far <= t + 0.03) return { hit: seen.hit, put: level };
+		if (level) return { hit: null, put: level };
 		// In the water a module is set down in the open sea, an arm's length ahead: a seastead is begun from nothing.
 		if (me.wet) return { hit: null, put: cellAt(eye.x + dir.x * 0.5, eye.y + dir.y * 0.5, eye.z + dir.z * 0.5, GRID) };
 		return { hit: null, put: null };
 	};
 	/** Whether a cell has the colonist standing in it: nothing is built round their own legs. */
 	const occupied = (cell: Cell) => {
+		if (!building || partOf(building)?.slot !== "fill") return false;
 		const mine = cellAt(me.x, me.wet ? -me.depth - 0.1 : FREEBOARD + me.y + 0.02, me.z, GRID);
-		return cell[0] === mine[0] && cell[2] === mine[2] && (cell[1] === mine[1] || cell[1] === mine[1] + 1) && cell[1] >= mine[1];
+		return cell[0] === mine[0] && cell[2] === mine[2] && cell[1] === mine[1];
 	};
 	const placeBlock = () => {
 		const at = building ? aimBlock().put : null;
 		if (!building || !at || (!below && occupied(at)) || blocks.size >= 20000) return audio.deny();
-		// A piece faces whoever sets it down: turned to the quarter they look along, and by hand from there.
-		const facing = Math.round(Math.atan2(-Math.cos(follow.yaw()), -Math.sin(follow.yaw())) / (Math.PI / 2));
-		if (!blocks.put(at[0], at[1], at[2], building, making.shape, facing + making.turn, making.colour, worldClock())) return audio.deny();
+		if (!blocks.put(at[0], at[1], at[2], building, turnNow(), making.colour, worldClock())) return audio.deny();
 		hand.play("reach", 0.25);
 		audio.plant();
 		dirty = true;
 	};
 	const digBlock = () => {
-		const at = building ? aimBlock().hit : null;
-		if (!at || !blocks.take(at[0], at[1], at[2])) return audio.deny();
+		const hit = building ? aimBlock().hit : null;
+		if (!hit || !blocks.take(hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
 		hand.play("pull", 0.25);
 		audio.castOff();
 		dirty = true;
@@ -4612,7 +4612,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const under = blocks.size ? blocks.underfoot(x, z, FREEBOARD + me.y, GRID) : { top: null, blocked: false };
 		if (under.blocked) return null;
 		// Down in a room under the water the decks overhead are no floor of theirs.
-		const deck = raft.nearestDeck(x, z).d < 1.02 && me.y <= BLOCK + 0.02 && me.y > -0.05 ? 0 : null;
+		const deck = raft.nearestDeck(x, z).d < 1.02 && me.y <= 0.08 && me.y > -0.05 ? 0 : null;
 		const top = under.top === null ? null : under.top - FREEBOARD;
 		if (top === null) return deck;
 		// Never down through a deck from on it: under a deck's planks is the hull.
@@ -5510,7 +5510,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (!blocks.size) return {};
 		const k = blocks.stamp();
 		if (modsSaid && modsSaid.mods.k === k && time - modsSaid.at < 4) return { mk: k };
-		const mods = modsSaid?.mods.k === k ? modsSaid.mods : { k, o: [-(world.bases[index]?.at.x ?? 0), -(world.bases[index]?.at.z ?? 0)] as [number, number], d: blocks.all().slice(0, MODS_MOST).flatMap((one) => [one.at[0], one.at[1], one.at[2], packModule(one)]) };
+		const mods = modsSaid?.mods.k === k ? modsSaid.mods : { k, o: [-(world.bases[index]?.at.x ?? 0), -(world.bases[index]?.at.z ?? 0)] as [number, number], d: blocks.all().slice(0, MODS_MOST).flatMap((one) => [one.at[0], one.at[1], one.at[2], packPart(one)]) };
 		modsSaid = { at: time, mods };
 		return { mk: k, mods };
 	};
@@ -6131,16 +6131,28 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				ui.news(`Field guide: ${toTell.shift()}`, "good");
 			}
 		}
-		ui.builder?.(building && colonist ? { materials: MODULES.map((m) => ({ label: m.label, on: m.id === building })), shapes: SHAPES.map((sh) => ({ label: sh.label, on: sh.id === making.shape })), colours: COLOURS.map((c, n) => ({ label: c.label, on: n === making.colour })) } : null);
+		ui.builder?.(building && colonist ? { materials: PARTS.filter((m) => m.group === "build").map((m) => ({ label: m.label, on: m.id === building })), shapes: PARTS.filter((m) => m.group === "live").map((m) => ({ label: m.label, on: m.id === building })), colours: COLOURS.map((c, n) => ({ label: c.label, on: n === making.colour })) } : null);
 		{
 			// The cell the hand is on shows while building: where a module would go, or failing that the one looked at.
 			const aim = building && colonist && me.aboard < 0 ? aimBlock() : null;
-			const cell = aim?.put ?? aim?.hit ?? null;
+			const cell = aim?.put ?? aim?.hit?.at ?? null;
 			ghost.visible = cell !== null;
-			if (cell) {
+			if (cell && building) {
 				const c = cornerOf(cell, GRID);
-				ghost.position.set(c.x, c.y + blockLift(), c.z);
-				ghost.scale.setScalar(aim?.put ? 1 : 1.02);
+				const slot = aim?.put ? slotOf(building, turnNow()) : (aim?.hit?.slot ?? "c");
+				const lift = blockLift();
+				if (slot === "f") {
+					ghost.position.set(c.x + B / 2, c.y + lift - 0.02, c.z + B / 2);
+					ghost.scale.set(B, 0.026, B);
+				} else if (slot === "c" || !slot) {
+					ghost.position.set(c.x + B / 2, c.y + lift, c.z + B / 2);
+					ghost.scale.set(B * 0.98, RISE * 0.98, B * 0.98);
+				} else {
+					const e = Number(slot[1]);
+					const [ex, ez] = EDGES[e] ?? EDGES[0];
+					ghost.position.set(c.x + B / 2 + ex * (B / 2 - 0.008), c.y + lift, c.z + B / 2 + ez * (B / 2 - 0.008));
+					ghost.scale.set(ex ? 0.022 : B, RISE, ez ? 0.022 : B);
+				}
 			}
 		}
 		placeChests();
@@ -6387,9 +6399,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			swimStep(dt, ix, iy);
 			if (blocks.size && me.wet) {
 				const cell = cellAt(me.x, -me.depth - 0.06, me.z, GRID);
-				// A module is as solid to a swimmer as to a walker; through a door into a room the sea is shut out of, they
-				// stand up dry on its floor.
-				if (blocks.solid(cell[0], cell[1], cell[2])) Object.assign(me, { x: px, z: pz, depth: pd, vx: 0, vy: 0, vz: 0 });
+				// What is built is as solid to a swimmer as to a walker; through a door into a room the sea is shut out of,
+				// they stand up dry on its floor.
+				if (barred(px, -pd - 0.06, pz, me.x, -me.depth - 0.06, me.z)) Object.assign(me, { x: px, z: pz, depth: pd, vx: 0, vy: 0, vz: 0 });
 				else if (blocks.dry(cell[0], cell[1], cell[2])) {
 					Object.assign(me, { wet: false, ashore: false, depth: 0, rising: false, towed: false, level: 0, y: FREEBOARD * 0 + cornerOf(cell, GRID).y - FREEBOARD, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0 });
 					me.y = standAt(me.x, me.z) ?? me.y;
@@ -6441,8 +6453,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// Somebody who finds themselves inside something (set down there, or it was built round them) walks out of it.
 				const floor = (x: number, z: number) => (me.cellar ? inHex(x - spotOf(me.on).x, z - spotOf(me.on).z, 0.8) : me.level ? levelBase(x, z) >= 0 : standAt(x, z) !== null);
 				// Shut in on every side (set down in a gap between things): let out, rather than left there.
-				const penned = () => [0, 1, 2, 3, 4, 5, 6, 7].every((k) => !floor(me.x + 0.08 * Math.cos(k * 0.785), me.z + 0.08 * Math.sin(k * 0.785)) || hardAt(me.x + 0.08 * Math.cos(k * 0.785), me.z + 0.08 * Math.sin(k * 0.785)));
-				const inside = hardAt(me.x, me.z) || (wedged > 1 && penned());
+				// What stands on the decks is not in the way of somebody down in a room under them.
+				const hard = (x: number, z: number) => (!me.level && !me.cellar && me.y < -0.05 ? false : hardAt(x, z));
+				const penned = () => [0, 1, 2, 3, 4, 5, 6, 7].every((k) => !floor(me.x + 0.08 * Math.cos(k * 0.785), me.z + 0.08 * Math.sin(k * 0.785)) || hard(me.x + 0.08 * Math.cos(k * 0.785), me.z + 0.08 * Math.sin(k * 0.785)));
+				const inside = hard(me.x, me.z) || (wedged > 1 && penned());
 				// Up on modules, over the heads of what stands on the deck, none of that is in the way.
 				// One module up is over the rail round a deck's rim (a metre high), though not over what is built in its middle.
 				const atRim = (x: number, z: number) => {
@@ -6453,12 +6467,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				};
 				const clear = (x: number, z: number) => {
 					const up = standAt(x, z) ?? 0;
-					return up > 0.2 || (up > 0.1 && atRim(x, z));
+					// A floor laid across a deck's rim is a gangway through its rail.
+					const laid = blocks.size > 0 && blocks.underfoot(x, z, FREEBOARD + me.y, GRID).top !== null;
+					return up > 0.2 || ((up > 0.1 || laid) && atRim(x, z));
 				};
-				const ok = (x: number, z: number) => floor(x, z) && (inside || (!me.level && !me.cellar && clear(x, z)) || !hardAt(x, z));
+				const ok = (x: number, z: number) => floor(x, z) && !(!me.level && !me.cellar && barred(me.x, FREEBOARD + me.y + 0.06, me.z, x, FREEBOARD + me.y + 0.06, z, true)) && (inside || (!me.level && !me.cellar && clear(x, z)) || !hard(x, z));
 				const [fromX, fromZ] = [me.x, me.z];
 				if (ok(me.x + sx, me.z + sz)) Object.assign(me, { x: me.x + sx, z: me.z + sz });
-				else if (!me.level && !me.cellar && FREEBOARD + me.y < -0.05 && standAt(me.x + sx, me.z + sz) === null && !blocks.solid(...cellAt(me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, GRID)) && !blocks.dry(...cellAt(me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, GRID))) {
+				else if (!me.level && !me.cellar && FREEBOARD + me.y < -0.05 && standAt(me.x + sx, me.z + sz) === null && !barred(me.x, FREEBOARD + me.y + 0.06, me.z, me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, true) && !blocks.dry(...cellAt(me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, GRID))) {
 					// Out of a room under the water by its door: into the sea, at the depth of its floor.
 					Object.assign(me, { x: me.x + sx, z: me.z + sz, wet: true, depth: Math.max(0.1, -(FREEBOARD + me.y) - 0.07), y: 0, rising: false, vx: me.wx * 0.6, vy: 0, vz: me.wz * 0.6, wx: 0, wz: 0 });
 					audio.water();
@@ -6517,7 +6533,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (fight.cue && time >= fight.cue.opens) return ui.prompt([{ key: "Space", label: living.held() === "spear" ? "Thrust" : "Strike", act: "counter" as const }]);
 			if (hunt === "charge" || hunt === "warn" || hunt === "reel") return ui.prompt([{ key: "Space", label: "Strike when the ring meets the mark", act: "counter" as const }, ...toolKey]);
 			return ui.prompt([
-				...(building ? [{ key: "Click", label: `Place ${SHAPES.find((sh) => sh.id === making.shape)?.label.toLowerCase() ?? ""}`, act: "place" as const }, { key: "Shift click", label: "Remove", act: "dig" as const }] : []),
+				...(building ? [{ key: "Click", label: `Place ${partOf(building)?.label.toLowerCase() ?? ""}`, act: "place" as const }, { key: "Shift click", label: "Remove", act: "dig" as const }] : []),
 				...(me.towed ? [{ key: "H", label: "Let go", act: "hold" as const }, { label: "It goes where you look" }] : []),
 				...(spareNear()
 					? [{ key: "E", label: `Climb aboard the ${VESSELS[spareNear()?.kind ?? "tug"].name.toLowerCase()}`, act: "use" as const }]
@@ -6572,7 +6588,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (!tug) {
 			const near = own ? Math.hypot(own.x - me.x, own.z - me.z) <= BOARD_REACH : false;
 			const casting = !me.level && !me.stair && fishingSpot() !== null;
-			if (below && me.aboard < 0 && !building) return ui.prompt([...(freeBuild && mode.creative ? [{ key: "1-8", label: "Build under the water: pick a module" }] : []), { key: "W A S D", label: "Swim the view" }, { key: "Drag", label: "Look" }, { key: "Scroll", label: "Depth" }, { label: "Supplier: seabed builds" }]);
+			if (below && me.aboard < 0 && !building) return ui.prompt([...(freeBuild && mode.creative ? [{ key: "1-9", label: "Build under the water: pick a part" }] : []), { key: "W A S D", label: "Swim the view" }, { key: "Drag", label: "Look" }, { key: "Scroll", label: "Depth" }, { label: "Supplier: seabed builds" }]);
 			if (me.stair) return ui.prompt([{ key: "W", label: me.stair.dir > 0 ? "Up the stair" : "Down the stair" }, { key: "S", label: "Back" }]);
 			if (building) {
 				const b = blocks.buoyancy();
@@ -6581,17 +6597,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const grown = reef.slice(1).reduce((sum, v) => sum + v, 0);
 				const tonnes = (v: number) => `${Math.round(Math.abs(v)).toLocaleString("en")} t`;
 				return ui.prompt([
-					{ key: "Click", label: `Place ${SHAPES.find((sh) => sh.id === making.shape)?.label.toLowerCase() ?? ""}: ${MODULES.find((m) => m.id === building)?.label.toLowerCase() ?? ""}`, act: "place" as const },
+					{ key: "Click", label: `Place ${partOf(building)?.label.toLowerCase() ?? ""}`, act: "place" as const },
 					{ key: "Shift click", label: "Remove", act: "dig" as const },
-					{ key: "[ ]", label: "Shape" },
+					{ key: "[ ]", label: "Part" },
 					{ key: ", .", label: "Paint" },
 					{ key: "/", label: "Turn" },
 					{ key: "0", label: "Put away" },
-					...(b.count ? [{ label: `${b.count} modules${b.rooms ? ` · ${b.rooms * 3.375} m³ of dry room` : ""} · weigh ${tonnes(b.mass)} · sea lifts ${tonnes(b.lift)} · ${b.spare >= 0 ? "floats, spare" : "sinks, short"} ${tonnes(b.spare)}${b.lift > 0 ? (b.steady ? " · steady" : " · top-heavy") : ""}` }] : []),
+					...(b.count ? [{ label: `${b.count} parts${b.rooms ? ` · ${Math.round(b.rooms * 6.75)} m³ of room` : ""} · weigh ${tonnes(b.mass)} · sea lifts ${tonnes(b.lift)} · ${b.spare >= 0 ? "floats, spare" : "sinks, short"} ${tonnes(b.spare)}${b.lift > 0 ? (b.steady ? " · steady" : " · top-heavy") : ""}` }] : []),
 					...(s.made || s.used || s.water || s.food || s.idle.length
 						? [{ label: `Power ${n1(s.made)} kWh a day, ${n1(s.used)} used · water ${n1(s.water)} m³ · food ${n1(s.food)} kg · keeps ${s.keeps} ${s.keeps === 1 ? "person" : "people"}${s.keeps < 1000 ? `, short of ${s.short}` : ""}${s.idle.length ? ` · idle: ${s.idle.join(", ").toLowerCase()}` : ""}` }]
 						: []),
-					...(grown ? [{ label: `Grown over: ${grown} modules${reef[3] ? ` · ${reef[3]} with ${WARM ? "coral" : "kelp"}` : ""}` }] : []),
+					...(grown ? [{ label: `Grown over: ${grown} parts${reef[3] ? ` · ${reef[3]} with ${WARM ? "coral" : "kelp"}` : ""}` }] : []),
 					...(below ? [{ key: "W A S D", label: "Swim the view" }, { key: "Drag · Scroll", label: "Look · depth" }] : [{ key: "W A S D", label: "Walk" }]),
 				]);
 			}
@@ -6610,7 +6626,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				...(atBench() ? [ready ? { key: "K", label: `Make: ${ready.name}`, act: "make" as const } : { key: "Tab", label: "Workbench", act: "tech" as const }] : []),
 				...(atBunk() ? [sleepy() ? { key: "Z", label: "Sleep till morning", act: "sleep" as const } : { label: "Bunk: sleep here from evening" }] : []),
 				...(stairHere ? [{ label: "Stair: walk onto its foot" }] : []),
-				...(mode.creative && freeBuild ? [{ key: "1-8", label: "Build: pick a module" }] : []),
+				...(mode.creative && freeBuild ? [{ key: "1-9", label: "Build: pick a part" }] : []),
 				...(hatchHere() >= 0 ? [{ key: "E", label: "Down the hatch", act: "use" as const }] : lowers.has(raft.nearestDeck(me.x, me.z).i) ? [{ label: "Hatch: the yellow square" }] : []),
 				...(casting ? [netOut() > 0 ? { label: `Net is out · ${Math.ceil(netOut())} s` } : { key: "F", label: "Fish", act: "fish" as const }] : []),
 				near ? { key: "E", label: "Board the tug", act: "use" } : own?.called ? { key: "E", label: "Whistle again", act: "use" } : { key: "E", label: "Call the tug", act: "use" },
@@ -7602,9 +7618,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		building: () => building !== null,
 		pickBlock(n: number) {
 			if (!colonist || !mode.creative || !freeBuild) return false;
-			const next = MODULES[n - 1]?.id ?? null;
+			const next = PARTS[n - 1]?.id ?? null;
 			building = next === building ? null : next;
-			if (building) ui.news(MODULES.find((m) => m.id === building)?.about ?? "", "good");
+			if (building) ui.news(partOf(building)?.about ?? "", "good");
 			return true;
 		},
 		/** For tests: the colonist walks on a heading (radians, +x toward +z) for `seconds`; and the view tipped by `down` radians from level. */
@@ -7635,21 +7651,26 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** From the builder's rows: the material, shape or paint with that place in its row; and a quarter turn more. */
 		builderPick(row: "materials" | "shapes" | "colours" | "turn", n = 0) {
 			if (!colonist || !mode.creative) return;
-			if (row === "materials") building = MODULES[n]?.id ?? building;
-			if (row === "shapes") making.shape = SHAPES[((n % SHAPES.length) + SHAPES.length) % SHAPES.length]?.id ?? making.shape;
+			const [build, live] = [PARTS.filter((m) => m.group === "build"), PARTS.filter((m) => m.group === "live")];
+			const was = building;
+			if (row === "materials") building = build[n]?.id ?? building;
+			if (row === "shapes") building = live[n]?.id ?? building;
 			if (row === "colours") making.colour = ((n % COLOURS.length) + COLOURS.length) % COLOURS.length;
 			if (row === "turn") making.turn = (making.turn + 1) % 4;
+			if (building && building !== was) ui.news(partOf(building)?.about ?? "", "good");
 		},
-		/** The next (1) or last (-1) shape or paint, from the keys. */
+		/** The next (1) or last (-1) part or paint, from the keys. */
 		builderStep(row: "shapes" | "colours", by: number) {
-			if (row === "shapes") this.builderPick("shapes", SHAPES.findIndex((sh) => sh.id === making.shape) + by);
-			else this.builderPick("colours", making.colour + by);
+			if (row === "colours") return this.builderPick("colours", making.colour + by);
+			if (!colonist || !mode.creative || !building) return;
+			building = PARTS[(PARTS.findIndex((m) => m.id === building) + by + PARTS.length) % PARTS.length]?.id ?? building;
+			ui.news(partOf(building)?.about ?? "", "good");
 		},
 		/** For tests: a module put straight into a cell; what is built; and where the hand points. */
-		testBlock: (x: number, y: number, z: number, id: string, shape = "block", turn = 0, colour = 0) => blocks.put(x, y, z, id, shape, turn, colour),
+		testBlock: (x: number, y: number, z: number, id: string, turn = 0, colour = 0) => blocks.put(x, y, z, id, turn, colour),
 		testDry: (x: number, y: number, z: number) => blocks.dry(x, y, z),
 		testCellAt: (cell: [number, number, number]) => ({ ...cornerOf(cell, GRID), lift: blockLift() }),
-		testBorn: (x: number, y: number, z: number, id: string, daysAgo: number, shape = "block") => blocks.put(x, y, z, id, shape, 0, 0, worldClock() - daysAgo * DAY_SECONDS),
+		testBorn: (x: number, y: number, z: number, id: string, daysAgo: number) => blocks.put(x, y, z, id, 0, 0, worldClock() - daysAgo * DAY_SECONDS),
 		/** Enters everything in the guide at once, unsaid: for a test that is listening for other news. */
 		testKnown: () => GUIDE.forEach((one) => guide.add(one.id)),
 		testFreeBuild: () => void (freeBuild = true),

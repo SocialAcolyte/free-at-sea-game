@@ -1,165 +1,201 @@
 import { describe, expect, it } from "vitest";
-import { BLOCK, BLOCK_M3, cellAt, cornerOf, createBlocks, DECK_Y, MODULES, NEEDS, SEA_DENSITY } from "@/game/blocks";
+import { BLOCK, CELL_M3, cellAt, cornerOf, createBlocks, DECK_Y, NEEDS, packPart, PARTS, RISE, SEA_DENSITY, unpackPart } from "@/game/blocks";
+import { KIT } from "@/game/kit";
 
 const origin = { x: 0, z: 0 };
+const mid = BLOCK / 2;
+/** A room one cell big at storey `y`: a floor, a ceiling, three walls of `wall` and `front` on its +z side. */
+const room = (y: number, front: string, wall = "hull") => {
+	const blocks = createBlocks();
+	blocks.put(0, y, 0, "floor");
+	blocks.put(0, y + 1, 0, "floor");
+	blocks.put(0, y, 0, front, 0);
+	for (const turn of [1, 2, 3]) blocks.put(0, y, 0, wall, turn);
+	return blocks;
+};
 
-describe("modules on the grid", () => {
-	it("go into empty cells only, come out again, and are saved and read back", () => {
+describe("parts on the grid", () => {
+	it("share a cell, each in its own place: a floor, a wall on each edge, one thing filling it", () => {
 		const blocks = createBlocks();
-		expect(blocks.put(0, 0, 0, "deck")).toBe(true);
-		expect(blocks.put(0, 0, 0, "wall")).toBe(false);
+		expect(blocks.put(0, 0, 0, "floor")).toBe(true);
+		expect(blocks.put(0, 0, 0, "floor")).toBe(false);
+		for (const turn of [0, 1, 2, 3]) expect(blocks.put(0, 0, 0, turn % 2 ? "window" : "wall", turn)).toBe(true);
+		expect(blocks.put(0, 0, 0, "door", 0)).toBe(false);
+		expect(blocks.put(0, 0, 0, "tank")).toBe(true);
+		expect(blocks.put(0, 0, 0, "bed")).toBe(false);
 		expect(blocks.put(1, 0, 0, "nothing")).toBe(false);
-		expect(blocks.put(0.5, 0, 0, "deck")).toBe(false);
-		expect(blocks.get(0, 0, 0)).toBe("deck");
-		expect(blocks.put(0, 1, 0, "glass")).toBe(true);
+		expect(blocks.put(0.5, 0, 0, "floor")).toBe(false);
+		expect(blocks.size).toBe(6);
+		expect(blocks.at(0, 0, 0, "e1")?.id).toBe("window");
 		const again = createBlocks(blocks.save());
-		expect(again.size).toBe(2);
-		expect(again.get(0, 1, 0)).toBe("glass");
-		expect(blocks.take(0, 0, 0)).toBe("deck");
-		expect(blocks.take(0, 0, 0)).toBe(null);
-		expect(blocks.size).toBe(1);
+		expect(again.size).toBe(6);
+		expect(again.at(0, 0, 0, "e3")).toMatchObject({ id: "window", turn: 3 });
+		expect(blocks.take(0, 0, 0, "c")).toBe("tank");
+		expect(blocks.take(0, 0, 0, "c")).toBe(null);
+		expect(blocks.size).toBe(5);
+		expect(blocks.stack(0, 0)).toEqual([0]);
+		for (const slot of ["f", "e0", "e1", "e2", "e3"] as const) blocks.take(0, 0, 0, slot);
+		expect(blocks.stack(0, 0)).toEqual([]);
 	});
 
-	it("are found from a point and placed from a cell, one to one", () => {
-		const cell = cellAt(BLOCK * 1.2, DECK_Y + BLOCK * 1.04, -BLOCK * 0.4, origin);
+	it("are found from a point and placed from a cell: a cell is 1.5 m across and a storey high", () => {
+		const cell = cellAt(BLOCK * 1.2, DECK_Y + RISE * 1.04, -BLOCK * 0.4, origin);
 		expect(cell).toEqual([1, 1, -1]);
-		expect(cornerOf(cell, origin)).toEqual({ x: BLOCK, y: DECK_Y + BLOCK, z: -BLOCK });
+		expect(cornerOf(cell, origin)).toEqual({ x: BLOCK, y: DECK_Y + RISE, z: -BLOCK });
+	});
+
+	it("each has a model, and a number that says what it is, how it is turned and painted", () => {
+		for (const part of PARTS) {
+			const made = KIT[part.id]();
+			expect(made.paint.length + made.fixed.length).toBeGreaterThan(0);
+			for (const turn of [0, 3]) for (const colour of [0, 7]) expect(unpackPart(packPart({ id: part.id, turn, colour }))).toEqual({ id: part.id, turn, colour });
+		}
 	});
 });
 
 describe("a ray of sight", () => {
-	it("finds the first module it meets, and the empty cell before the face it struck", () => {
+	it("finds the wall it meets, and the cell it was in before it struck", () => {
 		const blocks = createBlocks();
-		blocks.put(4, 0, 0, "wall");
-		blocks.put(6, 0, 0, "wall");
-		const eye = { x: BLOCK * 0.4, y: DECK_Y + BLOCK * 0.4, z: BLOCK * 0.4 };
+		// A wall on the far (+x) edge of cell 3, and another further on.
+		blocks.put(3, 0, 0, "wall", 1);
+		blocks.put(6, 0, 0, "wall", 1);
+		const eye = { x: mid, y: DECK_Y + 0.13, z: mid };
 		const seen = blocks.cast(eye, { x: 1, y: 0, z: 0 }, 3, origin);
-		expect(seen?.hit).toEqual([4, 0, 0]);
+		expect(seen?.hit).toMatchObject({ at: [3, 0, 0], slot: "e1" });
 		expect(seen?.before).toEqual([3, 0, 0]);
-		expect(seen?.far).toBeCloseTo(BLOCK * 3.6, 5);
-		// Out of reach, or looking the other way: nothing.
+		expect(seen?.far).toBeCloseTo(BLOCK * 3.5 - 0.026, 1);
 		expect(blocks.cast(eye, { x: 1, y: 0, z: 0 }, BLOCK * 2, origin)).toBe(null);
 		expect(blocks.cast(eye, { x: -1, y: 0, z: 0 }, 3, origin)).toBe(null);
-		// From over it, looking down: the cell on top of it.
-		const down = blocks.cast({ x: BLOCK * 4.4, y: DECK_Y + BLOCK * 3.6, z: BLOCK * 0.4 }, { x: 0, y: -1, z: 0 }, 3, origin);
-		expect(down?.hit).toEqual([4, 0, 0]);
-		expect(down?.before).toEqual([4, 1, 0]);
+	});
+
+	it("looking down at a floor, it is the cell over the boards another part goes in", () => {
+		const blocks = createBlocks();
+		blocks.put(4, 0, 0, "floor");
+		const down = blocks.cast({ x: BLOCK * 4.4, y: DECK_Y + 0.2, z: mid }, { x: 0, y: -1, z: 0 }, 1, origin);
+		expect(down?.hit).toMatchObject({ at: [4, 0, 0], slot: "f" });
+		expect(down?.before).toEqual([4, 0, 0]);
+		// And a rail is only a metre high: looked over, not struck.
+		blocks.put(4, 0, 0, "rail", 1);
+		expect(blocks.cast({ x: BLOCK * 4.4, y: DECK_Y + 0.13, z: mid }, { x: 1, y: 0, z: 0 }, 1, origin)).toBe(null);
+		expect(blocks.cast({ x: BLOCK * 4.4, y: DECK_Y + 0.04, z: mid }, { x: 1, y: 0, z: 0 }, 1, origin)?.hit.id).toBe("rail");
 	});
 });
 
 describe("walking on them", () => {
-	it("stands on a module, steps up one, and is stopped by two", () => {
+	it("stands on a floor and on a pontoon's top, and not on what is a storey over their head", () => {
 		const blocks = createBlocks();
-		blocks.put(0, 0, 0, "deck");
-		blocks.put(1, 0, 0, "deck");
-		blocks.put(1, 1, 0, "deck");
-		blocks.put(2, 0, 0, "deck");
-		blocks.put(2, 1, 0, "deck");
-		blocks.put(2, 2, 0, "deck");
-		const on = DECK_Y + BLOCK;
-		// On the first: its top underfoot, nothing in the way.
-		const mid = BLOCK * 0.4;
-		expect(blocks.underfoot(mid, mid, on, origin)).toEqual({ top: on, blocked: false });
-		// The next is one higher: stepped up onto.
-		expect(blocks.underfoot(BLOCK + mid, mid, on, origin)).toEqual({ top: on + BLOCK, blocked: false });
-		// The one after is two higher than where they stand: a wall.
-		expect(blocks.underfoot(BLOCK * 2 + mid, mid, on, origin).blocked).toBe(true);
-		// Off the end there is nothing under them.
-		expect(blocks.underfoot(-mid, mid, on, origin).top).toBe(null);
+		blocks.put(0, 0, 0, "floor");
+		blocks.put(0, 1, 0, "floor");
+		blocks.put(1, -1, 0, "float");
+		expect(blocks.underfoot(mid, mid, DECK_Y, origin)).toEqual({ top: DECK_Y, blocked: false });
+		expect(blocks.underfoot(mid, mid, DECK_Y + RISE, origin).top).toBe(DECK_Y + RISE);
+		expect(blocks.underfoot(BLOCK + mid, mid, DECK_Y, origin).top).toBe(DECK_Y);
+		expect(blocks.underfoot(-mid, mid, DECK_Y, origin).top).toBe(null);
 	});
 
-	it("passes under a module overhead", () => {
+	it("is stopped at a wall's line from either side, goes through a door in its middle, and round a machine", () => {
 		const blocks = createBlocks();
-		blocks.put(0, 0, 0, "deck");
-		blocks.put(0, 3, 0, "deck");
-		expect(blocks.underfoot(BLOCK * 0.4, BLOCK * 0.4, DECK_Y + BLOCK, origin)).toEqual({ top: DECK_Y + BLOCK, blocked: false });
+		for (const x of [0, 1]) blocks.put(x, 0, 0, "floor");
+		blocks.put(0, 0, 0, "wall", 1);
+		expect(blocks.underfoot(mid, mid, DECK_Y, origin).blocked).toBe(false);
+		expect(blocks.underfoot(BLOCK - 0.01, mid, DECK_Y, origin).blocked).toBe(true);
+		expect(blocks.underfoot(BLOCK + 0.01, mid, DECK_Y, origin).blocked).toBe(true);
+		blocks.take(0, 0, 0, "e1");
+		blocks.put(0, 0, 0, "door", 1);
+		expect(blocks.underfoot(BLOCK - 0.01, mid, DECK_Y, origin).blocked).toBe(false);
+		expect(blocks.underfoot(BLOCK - 0.01, 0.02, DECK_Y, origin).blocked).toBe(true);
+		blocks.put(1, 0, 0, "tank");
+		expect(blocks.underfoot(BLOCK + mid, mid, DECK_Y, origin).blocked).toBe(true);
+	});
+
+	it("climbs a stair the way it faces, a storey in a cell's length", () => {
+		const blocks = createBlocks();
+		blocks.put(0, 0, 0, "floor");
+		blocks.put(1, 0, 0, "stair", 1);
+		blocks.put(2, 1, 0, "floor");
+		let feet = DECK_Y;
+		for (let x = mid; x < BLOCK * 2.5; x += 0.01) {
+			const under = blocks.underfoot(x, mid, feet, origin);
+			expect(under.blocked).toBe(false);
+			expect(under.top).not.toBe(null);
+			feet = under.top ?? feet;
+		}
+		expect(feet).toBeCloseTo(DECK_Y + RISE, 6);
 	});
 });
 
 describe("what floats", () => {
-	const tonnes = (id: string) => ((MODULES.find((m) => m.id === id)?.density ?? 0) * BLOCK_M3) / 1000;
-	const displaced = (SEA_DENSITY * BLOCK_M3) / 1000;
-
-	it("weighs every module, and lifts by the sea each closed one under the water pushes aside", () => {
+	it("weighs every part, and lifts by the sea each one under the water pushes aside", () => {
 		const blocks = createBlocks();
-		// The deck's level is 0.36 over the water and a module 0.125 high: cell -4 is wholly under, -3 lies across the
-		// waterline with 0.015 of its 0.125 under, and 0 is dry.
-		blocks.put(0, -4, 0, "float");
-		blocks.put(0, -3, 0, "caisson");
-		blocks.put(0, 0, 0, "deck");
+		// Storey −2 lies across the waterline (0.14 of its 0.25 under it); storey −3 is wholly under.
+		blocks.put(0, -3, 0, "float");
+		blocks.put(0, -2, 0, "float");
+		blocks.put(0, 0, 0, "floor");
 		const b = blocks.buoyancy();
-		expect(b.mass).toBeCloseTo(tonnes("float") + tonnes("caisson") + tonnes("deck"), 6);
-		expect(b.lift).toBeCloseTo(displaced * (1 + 0.015 / 0.125), 6);
+		expect(b.mass).toBeCloseTo((380 + 380 + 190) / 1000, 6);
+		expect(b.lift).toBeCloseTo((SEA_DENSITY * 6.2 * (1 + 0.14 / 0.25)) / 1000, 6);
 		expect(b.spare).toBeCloseTo(b.lift - b.mass, 6);
 		expect(b.spare).toBeGreaterThan(0);
 	});
 
-	it("is sunk by ballast with nothing to carry it, and is not lifted by a frame the sea runs through", () => {
+	it("is sunk by ballast with nothing to carry it, and steadied by it low down", () => {
 		const blocks = createBlocks();
-		blocks.put(0, -5, 0, "ballast");
+		blocks.put(0, -4, 0, "ballast");
 		expect(blocks.buoyancy().spare).toBeLessThan(0);
-		const open = createBlocks();
-		open.put(0, -6, 0, "frame");
-		expect(open.buoyancy().lift).toBe(0);
-	});
-});
-
-describe("pieces", () => {
-	it("a floor is stood on at the foot of its cell; a doorway and an arch are walked through", () => {
-		const blocks = createBlocks();
-		blocks.put(0, 0, 0, "deck", "floor");
-		expect(blocks.underfoot(BLOCK * 0.4, BLOCK * 0.4, DECK_Y, origin).top).toBeCloseTo(DECK_Y + 0.02, 6);
-		blocks.put(1, 0, 0, "wall", "door");
-		blocks.put(1, 1, 0, "wall", "arch");
-		expect(blocks.underfoot(BLOCK * 1.4, BLOCK * 0.4, DECK_Y, origin)).toEqual({ top: null, blocked: false });
-		expect(blocks.solid(1, 0, 0)).toBe(false);
-		blocks.put(2, 0, 0, "wall", "wall");
-		expect(blocks.solid(2, 0, 0)).toBe(true);
+		for (let y = -3; y <= -2; y++) for (const x of [0, 1, 2]) blocks.put(x, y, 0, "float");
+		expect(blocks.buoyancy()).toMatchObject({ steady: true });
+		const high = createBlocks();
+		high.put(0, -2, 0, "float");
+		for (let y = 0; y <= 6; y++) high.put(0, y, 0, "tank");
+		expect(high.buoyancy().steady).toBe(false);
 	});
 
-	it("a space shut off from the sea is dry, its air is lifted by the sea, and an arch lets the sea in", () => {
-		const shell = (gap: string) => {
-			const blocks = createBlocks();
-			for (let x = 0; x < 3; x++) for (let y = -8; y < -5; y++) for (let z = 0; z < 3; z++) if (!(x === 1 && y === -7 && z === 1)) blocks.put(x, y, z, "caisson", x === 0 && y === -7 && z === 1 ? gap : "block");
-			return blocks;
-		};
-		const shut = shell("door");
-		expect(shut.dry(1, -7, 1)).toBe(true);
-		expect(shut.dry(5, -7, 1)).toBe(false);
+	it("a room shut off from the sea is dry and its air is lifted by the sea; one with a side left off is not", () => {
+		const shut = room(-4, "lock");
+		expect(shut.dry(0, -4, 0)).toBe(true);
+		expect(shut.dry(3, -4, 0)).toBe(false);
 		expect(shut.buoyancy().rooms).toBe(1);
-		const open = shell("arch");
-		expect(open.dry(1, -7, 1)).toBe(false);
-		expect(shut.buoyancy().lift).toBeGreaterThan(open.buoyancy().lift);
+		const open = room(-4, "rail");
+		expect(open.dry(0, -4, 0)).toBe(false);
+		expect(shut.buoyancy().lift - open.buoyancy().lift).toBeCloseTo((SEA_DENSITY * CELL_M3) / 1000 + (SEA_DENSITY * (0.4 - 0.02)) / 1000, 6);
+		// A swimmer is stopped by its walls and its floor, and goes in by the middle of its lock door.
+		const y = DECK_Y - 4 * RISE + 0.1;
+		expect(shut.solidAt(BLOCK - 0.01, y, mid, origin)).toBe(true);
+		expect(shut.solidAt(mid, y, BLOCK - 0.01, origin)).toBe(false);
+		expect(shut.solidAt(0.02, y, BLOCK - 0.01, origin)).toBe(true);
+		expect(shut.solidAt(mid, DECK_Y - 4 * RISE + 0.005, mid, origin)).toBe(true);
+		expect(shut.solidAt(mid, y, mid, origin)).toBe(false);
 	});
 });
 
 describe("keeping people alive", () => {
-	it("a panel makes power under open sky and none under a roof; a mussel line grows only under the water", () => {
+	it("a panel makes power under open sky and none under a floor; a mussel line grows only under the water", () => {
 		const blocks = createBlocks();
-		blocks.put(0, 0, 0, "solar", "floor");
+		blocks.put(0, 0, 0, "solar");
 		expect(blocks.systems().made).toBeCloseTo(1.8, 6);
-		blocks.put(0, 3, 0, "deck");
+		blocks.put(0, 0, 0, "rail", 0);
+		expect(blocks.systems().made).toBeCloseTo(1.8, 6);
+		blocks.put(0, 2, 0, "floor");
 		expect(blocks.systems().made).toBe(0);
 		expect(blocks.systems().idle).toContain("Solar panel");
 		blocks.put(4, 0, 0, "mussel");
 		expect(blocks.systems().food).toBe(0);
-		blocks.put(4, -6, 0, "mussel");
+		blocks.put(4, -3, 0, "mussel");
 		expect(blocks.systems().food).toBeCloseTo(0.25, 6);
 	});
 
 	it("keeps as many people as the shortest of power, water and food allows", () => {
 		const blocks = createBlocks();
-		// One wave float at the waterline, two membranes, and mussel lines enough for two people.
-		blocks.put(0, -3, 0, "wave");
+		// One wave float at the waterline, a membrane, and mussel lines enough for two people.
+		blocks.put(0, -2, 0, "wave");
 		blocks.put(1, 0, 0, "desal");
-		for (let n = 0; n < Math.ceil((NEEDS.food * 2) / 0.25); n++) blocks.put(10 + n, -6, 0, "mussel");
+		for (let n = 0; n < Math.ceil((NEEDS.food * 2) / 0.25); n++) blocks.put(10 + n, -3, 0, "mussel");
 		const s = blocks.systems();
 		expect(s.made).toBe(48);
 		expect(s.used).toBeCloseTo(4.5, 6);
 		expect(s.water).toBeCloseTo(1, 6);
 		expect(s.keeps).toBe(2);
 		expect(s.short).toBe("food");
-		// With no power the membrane makes nothing, and nobody is kept.
 		const dark = createBlocks();
 		dark.put(1, 0, 0, "desal");
 		expect(dark.systems()).toMatchObject({ water: 0, keeps: 0 });
@@ -167,31 +203,14 @@ describe("keeping people alive", () => {
 });
 
 describe("what grows", () => {
-	it("settles on modules under the water with open sea over them, older ones longer", () => {
+	it("settles on floors and pontoons under the water with open sea over them, older ones longer; not inside a dry room", () => {
 		const blocks = createBlocks();
-		blocks.put(0, -6, 0, "caisson", "block", 0, 0, 100);
-		blocks.put(0, -5, 0, "caisson", "block", 0, 0, 100);
-		blocks.put(3, 0, 0, "deck", "block", 0, 0, 100);
+		blocks.put(0, -4, 0, "float", 0, 0, 100);
+		blocks.put(0, -3, 0, "float", 0, 0, 100);
+		blocks.put(3, -3, 0, "floor", 0, 0, 250);
+		blocks.put(6, 0, 0, "floor", 0, 0, 100);
 		const grown = blocks.settled(400);
-		expect(grown.map((g) => g.at)).toEqual([[0, -5, 0]]);
-		expect(grown[0]?.age).toBe(300);
-	});
-
-	it("steadies with its weight low, and is top-heavy with it high", () => {
-		const low = createBlocks();
-		low.put(0, -8, 0, "ballast");
-		for (let y = -7; y <= -5; y++) low.put(0, y, 0, "float");
-		expect(low.buoyancy().steady).toBe(true);
-		const high = createBlocks();
-		high.put(0, -5, 0, "float");
-		for (let y = -4; y <= 12; y++) high.put(0, y, 0, "ballast");
-		expect(high.buoyancy().steady).toBe(false);
-	});
-});
-
-describe("sent to a friend", () => {
-	it("packs what a module is into one number, and reads it back the same", async () => {
-		const { packModule, unpackModule, SHAPES } = await import("@/game/blocks");
-		for (const m of MODULES) for (const sh of SHAPES) for (const turn of [0, 3]) for (const colour of [0, 7]) expect(unpackModule(packModule({ id: m.id, shape: sh.id, turn, colour }))).toEqual({ id: m.id, shape: sh.id, turn, colour });
+		expect(grown.map((g) => [g.at, g.top, g.age])).toEqual([[[0, -3, 0], RISE, 300], [[3, -3, 0], 0, 150]]);
+		expect(room(-4, "lock").settled(400).map((g) => g.at)).toEqual([[0, -3, 0]]);
 	});
 });
