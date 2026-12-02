@@ -29,7 +29,19 @@ export const MODULES = [
 	{ id: "wall", label: "Composite wall", density: 300, open: false, tint: [0.94, 0.93, 0.88], about: "Fibre-reinforced sandwich panel: 300 kg/m³" },
 	{ id: "glass", label: "Acrylic window", density: 330, open: false, tint: [0.56, 0.8, 0.84], about: "Cast acrylic, as an aquarium's: 330 kg/m³ as a walled module" },
 	{ id: "lamp", label: "Lamp", density: 150, open: true, tint: [1, 0.86, 0.5], about: "A light on a cage" },
+	// ── What keeps people alive out there. The figures are a day's, for one module, from docs/sea-facts.md. ──
+	{ id: "solar", label: "Solar panel", density: 90, open: true, tint: [0.1, 0.16, 0.34], about: "220 W/m² at peak, 15% of that round the clock: 1.8 kWh a day, under open sky", power: 1.8, needs: "sky" },
+	{ id: "wind", label: "Marine turbine", density: 120, open: true, tint: [0.9, 0.92, 0.94], about: "400 W in a 24-knot wind, a quarter of that on the average day: 2.4 kWh a day, under open sky", power: 2.4, needs: "sky" },
+	{ id: "wave", label: "Wave float", density: 300, open: false, tint: [0.96, 0.78, 0.16], about: "A 10 kW floater on an arm, a fifth of that on the average sea: 48 kWh a day, at the waterline", power: 48, needs: "waterline" },
+	{ id: "battery", label: "Battery bank", density: 900, open: false, tint: [0.2, 0.24, 0.28], about: "Carries the night: counted with the power, not made by it", power: 0 },
+	{ id: "desal", label: "Reverse osmosis", density: 500, open: false, tint: [0.3, 0.62, 0.78], about: "Sea water through a membrane: 1 m³ of fresh a day for 4.5 kWh", power: -4.5, water: 1 },
+	{ id: "tank", label: "Water tank", density: 150, open: false, tint: [0.24, 0.44, 0.7], about: "3 m³ of fresh water, and the rain off whatever roof drains to it" },
+	{ id: "bed", label: "Hydroponic bed", density: 260, open: true, tint: [0.36, 0.66, 0.3], about: "Lettuce under cover, 32 kg per m² a year: 0.2 kg a day, for 0.6 kWh of pumps and light", power: -0.6, food: 0.2 },
+	{ id: "mussel", label: "Mussel line", density: 80, open: true, tint: [0.16, 0.2, 0.3], about: "Rope under the water, 11 kg of mussels a metre a year: 0.25 kg a day, and they clean the water they feed from", food: 0.25, needs: "under" },
+	{ id: "kelp", label: "Kelp line", density: 60, open: true, tint: [0.42, 0.4, 0.14], about: "Sugar kelp, 6 to 9 kg a metre of line a year: 0.18 kg a day, under the water", food: 0.18, needs: "under" },
 ] as const;
+/** What one person needs in a day, to live out there: water (the basic 50 litres), power, and food. */
+export const NEEDS = { water: 0.05, power: 3, food: 1.8 } as const;
 export type ModuleId = (typeof MODULES)[number]["id"];
 export const moduleOf = (id: string) => MODULES.find((m) => m.id === id);
 
@@ -74,6 +86,8 @@ export interface Placed {
 	shape: ShapeId;
 	turn: number;
 	colour: number;
+	/** When it was set down, by the world's clock in seconds: what grows on it under the water grows from then. */
+	born: number;
 }
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
@@ -90,7 +104,7 @@ export const cellAt = (x: number, y: number, z: number, origin: { x: number; z: 
 /** The low corner of a cell. */
 export const cornerOf = ([x, y, z]: Cell, origin: { x: number; z: number }) => ({ x: origin.x + x * BLOCK, y: DECK_Y + y * BLOCK, z: origin.z + z * BLOCK });
 
-export type BlockSave = [number, number, number, string, string?, number?, number?][];
+export type BlockSave = [number, number, number, string, string?, number?, number?, number?][];
 const SIDES6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
 export const createBlocks = (saved: BlockSave = []) => {
@@ -158,9 +172,9 @@ export const createBlocks = (saved: BlockSave = []) => {
 			return !!there && shapeOf(there.shape)?.walk !== "open";
 		},
 		/** Puts a module in a cell, shaped, turned and painted. False if there is one there, or it is not a module, a shape or a paint there is. */
-		put(x: number, y: number, z: number, id: string, shape = "block", turn = 0, colour = 0) {
+		put(x: number, y: number, z: number, id: string, shape = "block", turn = 0, colour = 0, born = 0) {
 			if (cells.has(key(x, y, z)) || !moduleOf(id) || !shapeOf(shape) || !COLOURS[colour] || ![x, y, z].every(Number.isInteger)) return false;
-			cells.set(key(x, y, z), { at: [x, y, z], id: id as ModuleId, shape: shape as ShapeId, turn: ((Math.round(turn) % 4) + 4) % 4, colour });
+			cells.set(key(x, y, z), { at: [x, y, z], id: id as ModuleId, shape: shape as ShapeId, turn: ((Math.round(turn) % 4) + 4) % 4, colour, born: Number.isFinite(born) ? born : 0 });
 			index(x, y, z);
 			stamp++;
 			return true;
@@ -250,11 +264,77 @@ export const createBlocks = (saved: BlockSave = []) => {
 				rooms++;
 				lift += (SEA_DENSITY * BLOCK_M3 * under(y)) / 1000;
 			}
-			return { mass, lift, spare: lift - mass, count: cells.size, rooms };
+			// Where the weight is and where the lift is, in metres above the water: with the weight under the lift it rights
+			// itself; with it far over, it wants to turn turtle.
+			let [weightAt, liftAt, lifted] = [0, 0, 0];
+			for (const { at, id, shape } of cells.values()) {
+				const m = moduleOf(id);
+				if (!m) continue;
+				const share = shapeOf(shape)?.fill ?? 1;
+				const middle = (DECK_Y + (at[1] + 0.5) * BLOCK) * 12;
+				weightAt += m.density * share * middle;
+				if (!m.open) {
+					liftAt += share * under(at[1]) * middle;
+					lifted += share * under(at[1]);
+				}
+			}
+			for (const k of findAir()) {
+				const y = Number(k.split(",")[1]);
+				liftAt += under(y) * (DECK_Y + (y + 0.5) * BLOCK) * 12;
+				lifted += under(y);
+			}
+			const weightHigh = mass > 0 ? weightAt / ((mass * 1000) / BLOCK_M3) : 0;
+			const liftHigh = lifted > 0 ? liftAt / lifted : 0;
+			return { mass, lift, spare: lift - mass, count: cells.size, rooms, weightHigh, liftHigh, steady: lifted > 0 && weightHigh <= liftHigh + 1.5 };
 		},
-		save: (): BlockSave => [...cells.values()].map(({ at, id, shape, turn, colour }) => (shape === "block" && !turn && !colour ? [at[0], at[1], at[2], id] : [at[0], at[1], at[2], id, shape, turn, colour])),
+		/**
+		 * What it makes and uses in a day, and how many people that keeps: power (kWh), fresh water (m³) and food (kg),
+		 * each module doing its part only where it can (a panel under open sky, a mussel line under the water, a wave
+		 * float at the waterline), and whichever of the three runs short first setting the number.
+		 */
+		systems() {
+			let [made, used, water, food, store] = [0, 0, 0, 0, 0];
+			const idle: string[] = [];
+			for (const { at, id } of cells.values()) {
+				const m = moduleOf(id) as { power?: number; water?: number; food?: number; needs?: string; label: string } | undefined;
+				if (!m || (m.power === undefined && m.water === undefined && m.food === undefined && id !== "tank")) continue;
+				const [low, high] = [DECK_Y + at[1] * BLOCK, DECK_Y + (at[1] + 1) * BLOCK];
+				const ok = m.needs === "sky" ? !column(at[0], at[2]).some((y) => y > at[1]) && low >= 0 : m.needs === "under" ? high <= 0.02 : m.needs === "waterline" ? low < 0.12 && high > -0.12 : true;
+				if (!ok) {
+					idle.push(m.label);
+					continue;
+				}
+				if ((m.power ?? 0) > 0) made += m.power ?? 0;
+				else used -= m.power ?? 0;
+				water += m.water ?? 0;
+				food += m.food ?? 0;
+				if (id === "tank") store += 3;
+			}
+			// With too little power, what runs on it (the membranes, the beds) makes that much less.
+			const run = used > 0 ? Math.min(1, made / used) : 1;
+			const [freshWater, grown] = [water * run, food * run];
+			const spare = Math.max(0, made - used);
+			const people = { power: spare / NEEDS.power, water: freshWater / NEEDS.water, food: grown / NEEDS.food };
+			const keeps = Math.floor(Math.min(people.power, people.water, people.food) + 1e-9);
+			const short = (Object.entries(people) as [keyof typeof people, number][]).sort((a, b) => a[1] - b[1])[0]?.[0] ?? "power";
+			return { made, used, water: freshWater, food: grown, store, keeps, short, idle: [...new Set(idle)] };
+		},
+		/**
+		 * Modules under the water with open sea over them, where life settles: each with how long it has been down
+		 * (`clock` is the world's, in seconds). A sealed room's inside is dry and grows nothing.
+		 */
+		settled(clock: number) {
+			const out: { at: Cell; age: number }[] = [];
+			for (const { at, shape, born } of cells.values()) {
+				if (DECK_Y + (at[1] + 1) * BLOCK > 0 || shapeOf(shape)?.walk === "open") continue;
+				if (cells.has(key(at[0], at[1] + 1, at[2])) || findAir().has(key(at[0], at[1] + 1, at[2]))) continue;
+				out.push({ at, age: Math.max(0, clock - born) });
+			}
+			return out;
+		},
+		save: (): BlockSave => [...cells.values()].map(({ at, id, shape, turn, colour, born }) => (shape === "block" && !turn && !colour && !born ? [at[0], at[1], at[2], id] : [at[0], at[1], at[2], id, shape, turn, colour, Math.round(born)])),
 	};
-	for (const row of saved) if (Array.isArray(row) && row.length >= 4) api.put(Number(row[0]), Number(row[1]), Number(row[2]), String(row[3]), typeof row[4] === "string" ? row[4] : "block", Number(row[5] ?? 0), Number(row[6] ?? 0));
+	for (const row of saved) if (Array.isArray(row) && row.length >= 4) api.put(Number(row[0]), Number(row[1]), Number(row[2]), String(row[3]), typeof row[4] === "string" ? row[4] : "block", Number(row[5] ?? 0), Number(row[6] ?? 0), Number(row[7] ?? 0));
 	stamp = 0;
 	return api;
 };

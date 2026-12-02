@@ -14,6 +14,7 @@ import { LURKER_NAME, prop } from "./props";
 import { ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
 import { FRAGMENT, LAMP, painted, STILL, vertex, vertexMany } from "./shapes";
 import { BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, MODULES, type ModuleId, type Placed, type ShapeId, SHAPES, SLAB } from "./blocks";
+import { GUIDE, grownAt, growthStage } from "./fieldguide";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Rgb } from "./shapes";
 import {
@@ -301,6 +302,8 @@ export interface Save {
 	lowers?: number[];
 	/** Modules built freely on the grid (blocks.ts): each one's cell and what it is. */
 	blocks?: BlockSave;
+	/** What has been entered in the field guide (fieldguide.ts). */
+	guide?: string[];
 	/** Where the colonist is when they are off the decks: x, z in the town's metres, 1 in the water or 2 on land, and how deep. */
 	me?: [number, number, number, number];
 	/** Campfires ashore: where each is in the world, and the clock time it burns out. */
@@ -3518,6 +3521,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			air: [...air].filter(([v]) => uppers.has(v)).map(([v, at]) => [v, at.q, at.r] as [number, number, number]),
 			lowers: [...lowers].filter((j) => stateOf(j) === "moored"),
 			blocks: blocks.save(),
+			guide: [...guide],
 			firsts: [...firsts].filter(([j]) => uppers.has(j)),
 			settlers,
 			ore: Math.round(ore * 10) / 10,
@@ -4331,7 +4335,36 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}));
 		return merged;
 	};
-	let blocksDrawn = -1;
+	let blocksDrawn = "";
+	let lookedAt = 0;
+	/** The world's clock in seconds: what is set down under the water grows over from when it was. */
+	const worldClock = () => (day + cycle) * DAY_SECONDS;
+	// ── The field guide: animals entered on sight, growths as they settle on what has been built (fieldguide.ts) ───────
+	const guide = new Set<string>(save?.guide ?? []);
+	const toTell: string[] = [];
+	let toldAt = -10;
+	const enter = (id: string) => {
+		const entry = GUIDE.find((one) => one.id === id);
+		if (!entry || guide.has(id)) return;
+		guide.add(id);
+		// Said when there is quiet for it: it does not talk over other news.
+		toTell.push(entry.title);
+		dirty = true;
+	};
+	const WARM = climate.id === "lagoon";
+	/** What has grown on the modules under the water: how many at each stage. */
+	const reef = [0, 0, 0, 0];
+	/** What grows on a module's top, a stage at a time, drawn about the middle of the cell's foot like the pieces. */
+	const tuft = (r: number, h: number, x: number, z: number, lean = 0) => new THREE.ConeGeometry(r, h, 5).translate(0, h / 2, 0).rotateZ(lean).translate(x, 0, z);
+	const SPOTS = [[-0.3, -0.26], [0.22, -0.3], [0.32, 0.12], [-0.12, 0.3], [0.02, -0.02], [-0.34, 0.08]] as const;
+	const GROWTHS: { name: string; stage: number; tint: Rgb; make: (() => THREE.BufferGeometry)[] }[] = [
+		{ name: "film", stage: 1, tint: [0.3, 0.46, 0.22], make: [() => piece(B * 0.94, B * 0.025, B * 0.94, 0, 0, 0)] },
+		{ name: "barnacle", stage: 2, tint: [0.86, 0.84, 0.76], make: SPOTS.slice(0, 4).map(([x, z]) => () => tuft(B * 0.07, B * 0.07, x * B, z * B)) },
+		{ name: "mussel", stage: 2, tint: [0.12, 0.15, 0.26], make: SPOTS.slice(3).map(([x, z], n) => () => new THREE.SphereGeometry(B * 0.07, 5, 3).scale(1.5, 0.7, 0.8).rotateY(n * 1.3).translate(x * B + B * 0.1, B * 0.05, z * B - B * 0.1)) },
+		WARM
+			? { name: "coral", stage: 3, tint: [1, 0.5, 0.22], make: SPOTS.flatMap(([x, z], n) => [() => tuft(B * 0.075, B * (0.5 + 0.12 * (n % 3)), x * B, z * B, 0.35 * (n % 2 ? 1 : -1)), () => tuft(B * 0.06, B * 0.34, x * B * 0.8, z * B * 0.8, 0.6 * (n % 2 ? -1 : 1))]) }
+			: { name: "kelp", stage: 3, tint: [0.44, 0.4, 0.13], make: SPOTS.slice(0, 5).map(([x, z], n) => () => new THREE.BoxGeometry(B * 0.16, B * (1.3 + 0.3 * (n % 3)), B * 0.02).translate(0, B * (0.65 + 0.15 * (n % 3)), 0).rotateZ(0.14 * (n % 2 ? 1 : -1)).rotateY(n * 1.1).translate(x * B, 0, z * B)) },
+	];
 	const paintOf = (one: Placed): Rgb => {
 		if (one.id === "lamp" && !one.colour) return LAMP;
 		const own = COLOURS[one.colour]?.tint ?? MODULES.find((m) => m.id === one.id)?.tint ?? [1, 1, 1];
@@ -4340,8 +4373,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return [own[0] * k, own[1] * k, own[2] * k];
 	};
 	const drawBlocks = () => {
-		if (blocksDrawn === blocks.stamp()) return;
-		blocksDrawn = blocks.stamp();
+		// Drawn again when something is built or taken away, and every half day as what is under the water grows over.
+		const stamp = `${blocks.stamp()}:${Math.floor(worldClock() / (DAY_SECONDS / 2))}`;
+		if (blocksDrawn === stamp) return;
+		blocksDrawn = stamp;
 		const lists = new Map<string, { make: () => THREE.BufferGeometry; rows: { one: Placed; tint: Rgb }[] }>();
 		const add = (name: string, make: () => THREE.BufferGeometry, one: Placed, tint: Rgb) => {
 			const list = lists.get(name) ?? { make, rows: [] };
@@ -4353,6 +4388,18 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			add(`${one.shape}:main`, flat(parts.main), one, paintOf(one));
 			if (parts.glass) add(`${one.shape}:glass`, flat(parts.glass), one, GLASS_TINT);
 			if (parts.dark) add(`${one.shape}:dark`, flat(parts.dark), one, LEAF_TINT);
+		}
+		reef.fill(0);
+		const tops = new Map(blocks.all().map((one) => [one.at.join(","), one]));
+		for (const { at, age } of blocks.settled(worldClock())) {
+			const stage = growthStage(age / DAY_SECONDS);
+			reef[stage] = (reef[stage] ?? 0) + 1;
+			const one = tops.get(at.join(","));
+			if (!stage || !one) continue;
+			// It stands on the module's top: a floor's is at the foot of its cell.
+			const on: Placed = { ...one, turn: (at[0] * 7 + at[2] * 3) & 3 };
+			for (const growth of GROWTHS) if (stage >= growth.stage) add(`grow:${growth.name}:${one.shape === "floor" ? "low" : "top"}`, () => flat(growth.make)().translate(0, one.shape === "floor" ? SLAB : B, 0), on, growth.tint);
+			for (const id of grownAt(stage, WARM)) enter(id);
 		}
 		for (const made of pieces.values()) made.mesh.count = 0;
 		const [m, turn] = [new THREE.Matrix4(), new THREE.Matrix4()];
@@ -4408,7 +4455,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (!building || !at || occupied(at) || blocks.size >= 20000) return audio.deny();
 		// A piece faces whoever sets it down: turned to the quarter they look along, and by hand from there.
 		const facing = Math.round(Math.atan2(-Math.cos(follow.yaw()), -Math.sin(follow.yaw())) / (Math.PI / 2));
-		if (!blocks.put(at[0], at[1], at[2], building, making.shape, facing + making.turn, making.colour)) return audio.deny();
+		if (!blocks.put(at[0], at[1], at[2], building, making.shape, facing + making.turn, making.colour, worldClock())) return audio.deny();
 		hand.play("reach", 0.25);
 		audio.plant();
 		dirty = true;
@@ -5913,6 +5960,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		keepCreative();
 		cleanUp();
 		drawBlocks();
+		if (colonist && time > lookedAt + 1) {
+			lookedAt = time;
+			for (const kind of creatures?.sighted(eyeAt.x, eyeAt.y, eyeAt.z, 7) ?? []) enter(kind);
+			if (toTell.length && time - toldAt > 5 && time - cleaned.said > 5) {
+				toldAt = time;
+				ui.news(`Field guide: ${toTell.shift()}`, "good");
+			}
+		}
 		ui.builder?.(building && colonist ? { materials: MODULES.map((m) => ({ label: m.label, on: m.id === building })), shapes: SHAPES.map((sh) => ({ label: sh.label, on: sh.id === making.shape })), colours: COLOURS.map((c, n) => ({ label: c.label, on: n === making.colour })) } : null);
 		{
 			// The cell the hand is on shows while building: where a module would go, or failing that the one looked at.
@@ -6347,6 +6402,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (me.stair) return ui.prompt([{ key: "W", label: me.stair.dir > 0 ? "Up the stair" : "Down the stair" }, { key: "S", label: "Back" }]);
 			if (building) {
 				const b = blocks.buoyancy();
+				const s = blocks.systems();
+				const n1 = (v: number) => (v >= 100 ? Math.round(v).toLocaleString("en") : String(Math.round(v * 10) / 10));
+				const grown = reef.slice(1).reduce((sum, v) => sum + v, 0);
 				const tonnes = (v: number) => `${Math.round(Math.abs(v)).toLocaleString("en")} t`;
 				return ui.prompt([
 					{ key: "Click", label: `Place ${SHAPES.find((sh) => sh.id === making.shape)?.label.toLowerCase() ?? ""}: ${MODULES.find((m) => m.id === building)?.label.toLowerCase() ?? ""}`, act: "place" as const },
@@ -6355,7 +6413,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					{ key: ", .", label: "Paint" },
 					{ key: "/", label: "Turn" },
 					{ key: "0", label: "Put away" },
-					...(b.count ? [{ label: `${b.count} modules${b.rooms ? ` · ${b.rooms * 3.375} m³ of dry room` : ""} · weigh ${tonnes(b.mass)} · sea lifts ${tonnes(b.lift)} · ${b.spare >= 0 ? "floats, spare" : "sinks, short"} ${tonnes(b.spare)}` }] : []),
+					...(b.count ? [{ label: `${b.count} modules${b.rooms ? ` · ${b.rooms * 3.375} m³ of dry room` : ""} · weigh ${tonnes(b.mass)} · sea lifts ${tonnes(b.lift)} · ${b.spare >= 0 ? "floats, spare" : "sinks, short"} ${tonnes(b.spare)}${b.lift > 0 ? (b.steady ? " · steady" : " · top-heavy") : ""}` }] : []),
+					...(s.made || s.used || s.water || s.food || s.idle.length
+						? [{ label: `Power ${n1(s.made)} kWh a day, ${n1(s.used)} used · water ${n1(s.water)} m³ · food ${n1(s.food)} kg · keeps ${s.keeps} ${s.keeps === 1 ? "person" : "people"}${s.keeps < 1000 ? `, short of ${s.short}` : ""}${s.idle.length ? ` · idle: ${s.idle.join(", ").toLowerCase()}` : ""}` }]
+						: []),
+					...(grown ? [{ label: `Grown over: ${grown} modules${reef[3] ? ` · ${reef[3]} with ${WARM ? "coral" : "kelp"}` : ""}` }] : []),
 					{ key: "W A S D", label: "Walk" },
 				]);
 			}
@@ -7409,6 +7471,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		testBlock: (x: number, y: number, z: number, id: string, shape = "block", turn = 0, colour = 0) => blocks.put(x, y, z, id, shape, turn, colour),
 		testDry: (x: number, y: number, z: number) => blocks.dry(x, y, z),
 		testCellAt: (cell: [number, number, number]) => ({ ...cornerOf(cell, GRID), lift: blockLift() }),
+		testBorn: (x: number, y: number, z: number, id: string, daysAgo: number, shape = "block") => blocks.put(x, y, z, id, shape, 0, 0, worldClock() - daysAgo * DAY_SECONDS),
+		/** Enters everything in the guide at once, unsaid: for a test that is listening for other news. */
+		testKnown: () => GUIDE.forEach((one) => guide.add(one.id)),
+		testGuide: () => ({ entered: [...guide], reef: [...reef], systems: blocks.systems() }),
 		testBlocks: () => ({ ...blocks.buoyancy(), making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), y: me.y, building }),
 		/** Takes out one boat by name, from the picker: where boats can be changed, and only one that is had. */
 		chooseBoat(id: string) {
@@ -7753,7 +7819,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return true;
 		},
 		/** What has been found and read, and what the run is remembered for: for a journal. */
-		journal: () => ({ found: loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), total: loreCount(story.seen).of, remembered: sagaRemembered(story.choices) }),
+		journal: () => ({ found: [...loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), ...GUIDE.filter((one) => guide.has(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` }))], total: loreCount(story.seen).of + GUIDE.length, remembered: sagaRemembered(story.choices) }),
 		/** What is worn, what can be held and which is in the hand, and the tug's fittings. */
 		kit: () => living.kit(),
 		wearItem(id: string, on: boolean) {

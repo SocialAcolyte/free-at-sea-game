@@ -764,7 +764,7 @@ export default [
 			await game.page.press("2");
 			await game.waitVisible("[data-builder]");
 			const rows = await game.dom(`[...document.querySelectorAll("[data-builder] [data-row]")].map((r) => r.querySelectorAll("[data-pick]").length)`);
-			equal(rows, [8, 10, 8], "materials, shapes and paints to pick from");
+			equal(rows, [17, 10, 8], "materials, shapes and paints to pick from");
 			await game.click(`[data-builder] [data-row="shapes"] [data-pick="3"]`);
 			await game.click(`[data-builder] [data-row="colours"] [data-pick="5"]`);
 			equal((await game.call(`g.testBlocks()`)).making, { shape: "window", turn: 0, colour: 5 }, "a window, in teal, in hand");
@@ -810,12 +810,62 @@ export default [
 		},
 	},
 	{
+		name: "living",
+		about: "Modules that keep people alive are counted by the day: panels and a wave float make power, a membrane makes fresh water from it, mussel lines grow food under the water, and the builder says how many people that keeps and what runs short; what has been under the water for days is grown over, and what grows is entered in the journal's field guide and still there after a reload",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			await clearCards(game);
+			await game.page.press("2");
+			const at = (await game.call(`g.testBlocks()`)).at;
+			const [ox, oz] = [at[0] + 14, at[2]];
+			// Four panels on a raft of floats, a wave float at the waterline, a membrane, and mussel lines hung below.
+			for (let n = 0; n < 4; n++) await game.call(`[g.testBlock(${ox + n}, -3, ${oz}, "float"), g.testBlock(${ox + n}, -2, ${oz}, "solar", "floor")]`);
+			await game.call(`[g.testBlock(${ox - 1}, -3, ${oz}, "wave"), g.testBlock(${ox + 4}, -3, ${oz}, "float"), g.testBlock(${ox + 4}, -2, ${oz}, "desal")]`);
+			for (let n = 0; n < 8; n++) await game.call(`g.testBorn(${ox + n}, -7, ${oz + 2}, "mussel", 6)`);
+			for (let n = 0; n < 3; n++) await game.call(`g.testBorn(${ox + n}, -7, ${oz + 4}, "caisson", 3)`);
+			await game.call(`[g.testBorn(${ox + 4}, -7, ${oz + 4}, "caisson", 1), g.testBorn(${ox + 6}, -7, ${oz + 4}, "caisson", 0)]`);
+			await game.call(`g.testRun(0.3)`);
+			const { systems, reef, entered } = await game.call(`g.testGuide()`);
+			close(systems.made, 4 * 1.8 + 48, 0.01, "power made in a day");
+			close(systems.used, 4.5, 0.01, "power the membrane uses");
+			close(systems.food, 2, 0.01, "mussels grown in a day");
+			equal([systems.keeps, systems.short], [1, "food"], "one person kept, and food is what runs short");
+			equal(reef, [1, 1, 3, 8], "bare, filmed, shelled and fully grown modules");
+			for (const id of ["barnacle", "mussel"]) includes(entered, id, "entered in the guide as it grew");
+			truthy(entered.includes("kelp") || entered.includes("coral"), "and the large growth of this water");
+			const prompt = await game.text("[data-prompt]");
+			matches(prompt, /KEEPS 1 PERSON, SHORT OF FOOD/i, "what it keeps, in the builder");
+			matches(prompt, /GROWN OVER: 12 MODULES/i, "and what has grown");
+			const journal = await game.call(`g.journal()`);
+			truthy(journal.found.some((each) => each.id === "guide:mussel" && /Field guide/.test(each.where)), "the mussel written up in the journal");
+			const spot = await game.call(`g.testCellAt([${ox + 3}, -6, ${oz + 3}])`);
+			await game.call(`[g.testEye(${spot.x - 0.5}, ${spot.y + 0.28}, ${spot.z + 0.75}, ${spot.x + 0.1}, ${spot.y - 0.02}, ${spot.z}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/reef-growth.png");
+			const panel = await game.call(`g.testCellAt([${ox + 2}, -2, ${oz}])`);
+			await game.call(`[g.testEye(${panel.x + 0.25}, 0.55, ${panel.z + 1.0}, ${panel.x}, 0.02, ${panel.z}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/life-support.png");
+			await game.call(`g.testEye()`);
+			await game.call(`g.save()`);
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			includes((await game.call(`g.testGuide()`)).entered, "mussel", "still in the guide after a reload");
+		},
+	},
+	{
 		name: "cleanup",
 		about: "Rubbish drifts in patches on the sea: bottles, bags, polystyrene and lost net. A boat sailed through it takes it out for good, what was cleared is counted by weight, a ghost net is worth scrap, and after a reload it has not come back",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await colonist(ctx);
-			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.3)]`);
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testKnown(), g.testRun(0.3)]`);
 			const before = await game.call(`g.testTrash()`);
 			more(before.left, 20, "rubbish adrift round about");
 			truthy(before.near, "a piece to go to");

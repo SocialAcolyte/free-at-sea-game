@@ -600,6 +600,7 @@ interface Animal {
 	limbs: { node: THREE.Object3D; axis: Limb["axis"]; swing: number; lag: number; sign: number }[];
 	beat: number;
 	seed: number;
+	kind: string;
 }
 
 const SPRAY = 120;
@@ -612,8 +613,10 @@ const stock = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
 	const made = new Map<Kind, Design>();
 	let born = 0;
+	const all: Animal[] = [];
 	return {
 		material,
+		all,
 		/** A new animal of a kind, sized to its real length, hidden until it is posed. */
 		spawn(kind: Kind): Animal {
 			let design = made.get(kind);
@@ -634,7 +637,9 @@ const stock = (scene: TessellateScene) => {
 			group.visible = false;
 			for (const child of group.children) child.frustumCulled = false;
 			scene.adopt(group);
-			return { group, limbs, beat: design.beat, seed: born++ * 1.71 };
+			const animal = { group, limbs, beat: design.beat, seed: born++ * 1.71, kind };
+			all.push(animal);
+			return animal;
 		},
 	};
 };
@@ -651,7 +656,7 @@ const pose = (animal: Animal, time: number, x: number, y: number, z: number, hea
 };
 
 export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
-	const { material, spawn } = stock(scene);
+	const { material, spawn, all } = stock(scene);
 
 	// Spray: thrown up by a blow, a leap or a breach. Each drop is a sliver drawn out along the way it is flying, so a
 	// burst reads as streaks of water rather than a handful of balls; the smallest hang as mist and the air slows them.
@@ -968,6 +973,8 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			nextPod = 0;
 		},
 		/** How the pod stands to the swimmer: whether it is with them, how far the nearest of it is, and what it is. */
+		/** The kinds of animal in sight within `reach` of a point. */
+		sighted: (x: number, y: number, z: number, reach: number) => [...new Set(all.filter((a) => a.group.visible && Math.hypot(a.group.position.x - x, a.group.position.y - y, a.group.position.z - z) <= reach).map((a) => a.kind))],
 		pod() {
 			const s = hooks.swimmer?.() ?? null;
 			const far = attend && s ? Math.min(...attend.at.map((mate) => Math.hypot(mate.x - s.x, mate.y - s.y, mate.z - s.z))) : Infinity;

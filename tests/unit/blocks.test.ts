@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCK, BLOCK_M3, cellAt, cornerOf, createBlocks, DECK_Y, MODULES, SEA_DENSITY } from "@/game/blocks";
+import { BLOCK, BLOCK_M3, cellAt, cornerOf, createBlocks, DECK_Y, MODULES, NEEDS, SEA_DENSITY } from "@/game/blocks";
 
 const origin = { x: 0, z: 0 };
 
@@ -101,5 +101,90 @@ describe("what floats", () => {
 		const open = createBlocks();
 		open.put(0, -6, 0, "frame");
 		expect(open.buoyancy().lift).toBe(0);
+	});
+});
+
+describe("pieces", () => {
+	it("a floor is stood on at the foot of its cell; a doorway and an arch are walked through", () => {
+		const blocks = createBlocks();
+		blocks.put(0, 0, 0, "deck", "floor");
+		expect(blocks.underfoot(BLOCK * 0.4, BLOCK * 0.4, DECK_Y, origin).top).toBeCloseTo(DECK_Y + 0.02, 6);
+		blocks.put(1, 0, 0, "wall", "door");
+		blocks.put(1, 1, 0, "wall", "arch");
+		expect(blocks.underfoot(BLOCK * 1.4, BLOCK * 0.4, DECK_Y, origin)).toEqual({ top: null, blocked: false });
+		expect(blocks.solid(1, 0, 0)).toBe(false);
+		blocks.put(2, 0, 0, "wall", "wall");
+		expect(blocks.solid(2, 0, 0)).toBe(true);
+	});
+
+	it("a space shut off from the sea is dry, its air is lifted by the sea, and an arch lets the sea in", () => {
+		const shell = (gap: string) => {
+			const blocks = createBlocks();
+			for (let x = 0; x < 3; x++) for (let y = -8; y < -5; y++) for (let z = 0; z < 3; z++) if (!(x === 1 && y === -7 && z === 1)) blocks.put(x, y, z, "caisson", x === 0 && y === -7 && z === 1 ? gap : "block");
+			return blocks;
+		};
+		const shut = shell("door");
+		expect(shut.dry(1, -7, 1)).toBe(true);
+		expect(shut.dry(5, -7, 1)).toBe(false);
+		expect(shut.buoyancy().rooms).toBe(1);
+		const open = shell("arch");
+		expect(open.dry(1, -7, 1)).toBe(false);
+		expect(shut.buoyancy().lift).toBeGreaterThan(open.buoyancy().lift);
+	});
+});
+
+describe("keeping people alive", () => {
+	it("a panel makes power under open sky and none under a roof; a mussel line grows only under the water", () => {
+		const blocks = createBlocks();
+		blocks.put(0, 0, 0, "solar", "floor");
+		expect(blocks.systems().made).toBeCloseTo(1.8, 6);
+		blocks.put(0, 3, 0, "deck");
+		expect(blocks.systems().made).toBe(0);
+		expect(blocks.systems().idle).toContain("Solar panel");
+		blocks.put(4, 0, 0, "mussel");
+		expect(blocks.systems().food).toBe(0);
+		blocks.put(4, -6, 0, "mussel");
+		expect(blocks.systems().food).toBeCloseTo(0.25, 6);
+	});
+
+	it("keeps as many people as the shortest of power, water and food allows", () => {
+		const blocks = createBlocks();
+		// One wave float at the waterline, two membranes, and mussel lines enough for two people.
+		blocks.put(0, -3, 0, "wave");
+		blocks.put(1, 0, 0, "desal");
+		for (let n = 0; n < Math.ceil((NEEDS.food * 2) / 0.25); n++) blocks.put(10 + n, -6, 0, "mussel");
+		const s = blocks.systems();
+		expect(s.made).toBe(48);
+		expect(s.used).toBeCloseTo(4.5, 6);
+		expect(s.water).toBeCloseTo(1, 6);
+		expect(s.keeps).toBe(2);
+		expect(s.short).toBe("food");
+		// With no power the membrane makes nothing, and nobody is kept.
+		const dark = createBlocks();
+		dark.put(1, 0, 0, "desal");
+		expect(dark.systems()).toMatchObject({ water: 0, keeps: 0 });
+	});
+});
+
+describe("what grows", () => {
+	it("settles on modules under the water with open sea over them, older ones longer", () => {
+		const blocks = createBlocks();
+		blocks.put(0, -6, 0, "caisson", "block", 0, 0, 100);
+		blocks.put(0, -5, 0, "caisson", "block", 0, 0, 100);
+		blocks.put(3, 0, 0, "deck", "block", 0, 0, 100);
+		const grown = blocks.settled(400);
+		expect(grown.map((g) => g.at)).toEqual([[0, -5, 0]]);
+		expect(grown[0]?.age).toBe(300);
+	});
+
+	it("steadies with its weight low, and is top-heavy with it high", () => {
+		const low = createBlocks();
+		low.put(0, -8, 0, "ballast");
+		for (let y = -7; y <= -5; y++) low.put(0, y, 0, "float");
+		expect(low.buoyancy().steady).toBe(true);
+		const high = createBlocks();
+		high.put(0, -5, 0, "float");
+		for (let y = -4; y <= 12; y++) high.put(0, y, 0, "ballast");
+		expect(high.buoyancy().steady).toBe(false);
 	});
 });
