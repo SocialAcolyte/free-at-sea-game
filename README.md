@@ -3,7 +3,7 @@
 [![CI](https://github.com/SocialAcolyte/free-at-sea-game/actions/workflows/ci.yml/badge.svg)](https://github.com/SocialAcolyte/free-at-sea-game/actions/workflows/ci.yml)
 [![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue.svg)](LICENSE)
 
-**[Play it in the browser](https://socialacolyte.github.io/free-at-sea/)**
+**[Play it in the browser](https://socialacolyte.github.io/free-at-sea/)** · [The site](https://socialacolyte.github.io/free-at-sea-game/), with the trailer and a download
 
 A seasteading game in the browser. One person on a length of quay off a tropical island gathers what the sea and
 the shore give up, builds a floating town deck by deck, and is found. After that, anybody can be a Mayor: found a
@@ -252,6 +252,12 @@ new world, or losing a Colonist's last life, clears the save. `src/game/bases.ts
 
 A release is a pull request from `develop` into `main`, then a tag (`v0.3.0`): the tag builds a zip of the game and
 writes the release notes from what was merged.
+
+## The site
+
+`site/` is the landing page. `node site/_tools/build.mjs` builds the game, the download and the media into it (it
+needs ffmpeg and Chrome, so it is run by hand, not by an Action); what it makes is then pushed to the `gh-pages`
+branch, which GitHub Pages serves.
 
 ## Licence
 
