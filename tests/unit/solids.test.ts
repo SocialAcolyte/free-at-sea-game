@@ -6,12 +6,7 @@ import { solidAt, solidOf } from "@/game/models";
 describe("what is solid on a deck", () => {
 	it("a wall stops a walker, the floor beside it does not, and a house's inside is solid too", () => {
 		// Four walls of a room, with nothing drawn inside it.
-		const room = mergeGeometries([
-			painted(box(0.4, 0.3, 0.02, 0, 0.15, -0.2), [1, 1, 1]),
-			painted(box(0.4, 0.3, 0.02, 0, 0.15, 0.2), [1, 1, 1]),
-			painted(box(0.02, 0.3, 0.4, -0.2, 0.15, 0), [1, 1, 1]),
-			painted(box(0.02, 0.3, 0.4, 0.2, 0.15, 0), [1, 1, 1]),
-		]);
+		const room = mergeGeometries([painted(box(0.4, 0.3, 0.02, 0, 0.15, -0.2), [1, 1, 1]), painted(box(0.4, 0.3, 0.02, 0, 0.15, 0.2), [1, 1, 1]), painted(box(0.02, 0.3, 0.4, -0.2, 0.15, 0), [1, 1, 1]), painted(box(0.02, 0.3, 0.4, 0.2, 0.15, 0), [1, 1, 1])]);
 		const mask = solidOf(room);
 		expect(solidAt(mask, 0.2, 0)).toBe(true);
 		expect(solidAt(mask, 0, 0)).toBe(true);

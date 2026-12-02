@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Play the game
+    url: https://socialacolyte.github.io/free-at-sea/
+    about: The latest build, in the browser
+  - name: Ask or show something
+    url: https://github.com/SocialAcolyte/free-at-sea-game/discussions
+    about: Questions, towns you have built, ideas not ready to be an issue

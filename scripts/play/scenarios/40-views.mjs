@@ -21,7 +21,9 @@ export default [
 			await game.reload();
 			await sleep(800);
 			await game.page.screenshot("test-results/shots/phone-start.png");
-			const start = await game.dom(`(() => { const t = document.querySelector(".title").getBoundingClientRect(); const c = document.querySelector(".choices").getBoundingClientRect(); return { titleBottom: t.bottom, choicesTop: c.top, choicesBottom: c.bottom, height: innerHeight, coarse: matchMedia("(any-pointer: coarse)").matches }; })()`);
+			const start = await game.dom(
+				`(() => { const t = document.querySelector(".title").getBoundingClientRect(); const c = document.querySelector(".choices").getBoundingClientRect(); return { titleBottom: t.bottom, choicesTop: c.top, choicesBottom: c.bottom, height: innerHeight, coarse: matchMedia("(any-pointer: coarse)").matches }; })()`,
+			);
 			equal(start.coarse, true, "a touch screen");
 			atLeast(start.choicesTop, start.titleBottom - 2, "the choices below the title, not over it");
 			atLeast(start.height + 1, start.choicesBottom, "the choices on the screen");
@@ -32,7 +34,11 @@ export default [
 			await sleep(300);
 			const sticks = await game.dom(`[...document.querySelectorAll(".touch-pad")].map((el) => { const b = el.getBoundingClientRect(); return { x: Math.round(b.x), w: Math.round(b.width), shown: getComputedStyle(el).display !== "none" }; })`);
 			equal(sticks.length, 2, "two sticks");
-			equal(sticks.map((one) => one.shown), [true, true], "both shown");
+			equal(
+				sticks.map((one) => one.shown),
+				[true, true],
+				"both shown",
+			);
 			less(sticks[0].x, 422, "one on the left");
 			more(sticks[1].x, 422, "one on the right");
 			const yaw = await game.g(`d.camera.yaw`);

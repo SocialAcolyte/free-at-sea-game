@@ -1,0 +1,55 @@
+name: Deploy
+
+# Publishes the game to https://socialacolyte.github.io/free-at-sea/ whenever main changes. The built files live in
+# their own repository (SocialAcolyte/free-at-sea), which GitHub Pages serves; this pushes a fresh build there with
+# a deploy key kept in this repository's secrets as DEPLOY_KEY.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://socialacolyte.github.io/free-at-sea/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build --base=./ --outDir out
+      - name: Publish to the Pages repository
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes"
+          git clone --depth 1 git@github.com:SocialAcolyte/free-at-sea.git pages
+          rm -rf pages/assets pages/index.html
+          cp -R out/. pages/
+          touch pages/.nojekyll
+          cd pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing new to publish"; exit 0; fi
+          git commit -m "Build of ${GITHUB_SHA::7}"
+          git push

@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
     "@types/three": "^0.187.0",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
@@ -36,5 +37,11 @@
   },
   "engines": {
     "node": ">=22"
-  }
+  },
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SocialAcolyte/free-at-sea-game.git"
+  },
+  "homepage": "https://socialacolyte.github.io/free-at-sea/"
 }

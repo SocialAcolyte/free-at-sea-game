@@ -451,7 +451,8 @@ export default [
 	},
 	{
 		name: "vehicles",
-		about: "In Creative every boat is to hand anywhere on the water, picked by name over the instruments: tug, sailboat, skiff, speedboat, jet ski, mini-sub and seaplane; the speedboat is the fastest on the water; the seaplane lifts off at speed, climbs, and comes back down on the water",
+		about:
+			"In Creative every boat is to hand anywhere on the water, picked by name over the instruments: tug, sailboat, skiff, speedboat, jet ski, mini-sub and seaplane; the speedboat is the fastest on the water; the seaplane lifts off at speed, climbs, and comes back down on the water",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
@@ -693,7 +694,8 @@ export default [
 	},
 	{
 		name: "builder",
-		about: "In Creative a number key takes a part of the building kit in hand: a click lays a deck where the hand points, another part goes in the same cell (a wall on its far edge), and Shift-click takes one away; a stair is climbed to the storey above and a wall there stops a walker; what is built is weighed against the sea; it is all there after a reload",
+		about:
+			"In Creative a number key takes a part of the building kit in hand: a click lays a deck where the hand points, another part goes in the same cell (a wall on its far edge), and Shift-click takes one away; a stair is climbed to the storey above and a wall there stops a walker; what is built is weighed against the sea; it is all there after a reload",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -706,6 +708,7 @@ export default [
 			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
 			const put = (x, y, z, id, turn = 0, colour = 0) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, ${colour})`);
 			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			void [box, put, count];
 			// A deck in hand with the 1 key; looking down at the planks ahead, a click lays one there.
 			await game.page.press("1");
 			equal(await game.call(`g.building()`), true, "a part in hand");
@@ -754,7 +757,8 @@ export default [
 	},
 	{
 		name: "pieces",
-		about: "The kit is picked from the builder's rows: parts to build with, parts that keep people alive, and paints; a room of steel and glass under the water is dry: swum into by its lock door, walked about in, and left by the door into the sea again; the room's air is counted in what the sea lifts",
+		about:
+			"The kit is picked from the builder's rows: parts to build with, parts that keep people alive, and paints; a room of steel and glass under the water is dry: swum into by its lock door, walked about in, and left by the door into the sea again; the room's air is counted in what the sea lifts",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -767,6 +771,7 @@ export default [
 			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
 			const put = (x, y, z, id, turn = 0, colour = 0) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, ${colour})`);
 			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			void [box, put, count];
 			await game.page.press("2");
 			await game.waitVisible("[data-builder]");
 			const rows = await game.dom(`[...document.querySelectorAll("[data-builder] [data-row]")].map((r) => r.querySelectorAll("[data-pick]").length)`);
@@ -778,10 +783,11 @@ export default [
 			equal([made.building, made.making], ["solar", { turn: 1, colour: 4 }], "what was picked is in hand");
 			// A room three cells by two, four storeys down: decks under and over, hull and glass round it, a lock door at one end.
 			const [Y, X] = [-4, 26];
-			for (let x = 0; x < 3; x++) for (let z = 0; z < 2; z++) {
-				await put(X + x, Y, z, "floor");
-				await put(X + x, Y + 1, z, "floor");
-			}
+			for (let x = 0; x < 3; x++)
+				for (let z = 0; z < 2; z++) {
+					await put(X + x, Y, z, "floor");
+					await put(X + x, Y + 1, z, "floor");
+				}
 			for (let x = 0; x < 3; x++) {
 				await put(X + x, Y, 1, "glass", 0);
 				await put(X + x, Y, 0, "hull", 2);
@@ -817,7 +823,8 @@ export default [
 	},
 	{
 		name: "living",
-		about: "Parts that keep people alive are counted by the day: panels and a wave float make power, a membrane makes fresh water from it, mussel lines grow food under the water, and the builder says how many people that keeps and what runs short; what has been under the water for days is grown over, and what grows is entered in the journal's field guide and still there after a reload",
+		about:
+			"Parts that keep people alive are counted by the day: panels and a wave float make power, a membrane makes fresh water from it, mussel lines grow food under the water, and the builder says how many people that keeps and what runs short; what has been under the water for days is grown over, and what grows is entered in the journal's field guide and still there after a reload",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -830,6 +837,7 @@ export default [
 			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
 			const put = (x, y, z, id, turn = 0, colour = 0) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, ${colour})`);
 			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			void [box, put, count];
 			await game.page.press("2");
 			// Four panels and a membrane on a deck on pontoons, a wave float at the waterline, mussel lines hung below.
 			for (let n = 0; n < 5; n++) {
@@ -860,7 +868,10 @@ export default [
 			matches(prompt, /KEEPS 1 PERSON, SHORT OF FOOD/i, "what it keeps, in the builder");
 			matches(prompt, /GROWN OVER: 12/i, "and what has grown");
 			const journal = await game.call(`g.journal()`);
-			truthy(journal.found.some((each) => each.id === "guide:mussel" && /Field guide/.test(each.where)), "the mussel written up in the journal");
+			truthy(
+				journal.found.some((each) => each.id === "guide:mussel" && /Field guide/.test(each.where)),
+				"the mussel written up in the journal",
+			);
 			const drift = await game.g(`d.drift`);
 			const spot = await game.call(`g.testCellAt([${at[0] + 17}, -2, ${at[2] + 4}])`);
 			await game.call(`[g.testEye(${spot.x + drift.x - 0.5}, ${spot.y + 0.3}, ${spot.z + drift.z + 0.85}, ${spot.x + drift.x + 0.1}, ${spot.y - 0.02}, ${spot.z + drift.z - 0.1}), g.testRun(0.1)]`);
@@ -880,7 +891,8 @@ export default [
 	},
 	{
 		name: "walkway",
-		about: "Decking laid from the middle of a deck out across its rim and on over open water is a gangway: it is walked from end to end, through the rail it crosses; out on it feet ride the swell with what was built, not with the deck left behind; at its far end J jumps into the sea beyond it",
+		about:
+			"Decking laid from the middle of a deck out across its rim and on over open water is a gangway: it is walked from end to end, through the rail it crosses; out on it feet ride the swell with what was built, not with the deck left behind; at its far end J jumps into the sea beyond it",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -893,6 +905,7 @@ export default [
 			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
 			const put = (x, y, z, id, turn = 0, colour = 0) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, ${colour})`);
 			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			void [box, put, count];
 			for (let n = 1; n < 34; n++) for (const dz of [-1, 0, 1]) await put(n, 0, dz, "floor");
 			const from = await game.call(`g.testHead(0, 0.2)`);
 			let [end, apart] = [from, 0];
@@ -930,6 +943,7 @@ export default [
 			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
 			const put = (x, y, z, id, turn = 0, colour = 0) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, ${colour})`);
 			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			void [box, put, count];
 			await game.click(`[data-view="below"]`);
 			await game.call(`g.testRun(1.5)`);
 			matches(await game.text("[data-prompt]"), /BUILD UNDER THE WATER/i, "offered from below");
@@ -970,7 +984,8 @@ export default [
 	},
 	{
 		name: "friend-build",
-		about: "What is built of the kit goes to friends with the town: which build it is every time, the parts themselves packed four numbers each; a friend's build as heard is drawn beside their town, part for part, its decks are stood on, and it goes when they do",
+		about:
+			"What is built of the kit goes to friends with the town: which build it is every time, the parts themselves packed four numbers each; a friend's build as heard is drawn beside their town, part for part, its decks are stood on, and it goes when they do",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -983,18 +998,20 @@ export default [
 			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
 			const put = (x, y, z, id, turn = 0, colour = 0) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, ${colour})`);
 			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			void [box, put, count];
 			// A cabin out from the quay: three cells by two on pontoons, walls with a door and windows, a roof, in two paints.
 			let n = 0;
 			const add = async (...args) => {
 				await put(...args);
 				n++;
 			};
-			for (let x = 0; x < 3; x++) for (let z = 0; z < 2; z++) {
-				await add(12 + x, -2, z, "float");
-				await add(12 + x, -1, z, "float");
-				await add(12 + x, 0, z, "floor");
-				await add(12 + x, 1, z, "roof", z ? 0 : 2, 3);
-			}
+			for (let x = 0; x < 3; x++)
+				for (let z = 0; z < 2; z++) {
+					await add(12 + x, -2, z, "float");
+					await add(12 + x, -1, z, "float");
+					await add(12 + x, 0, z, "floor");
+					await add(12 + x, 1, z, "roof", z ? 0 : 2, 3);
+				}
 			for (let x = 0; x < 3; x++) {
 				await add(12 + x, 0, 1, x === 1 ? "door" : "window", 0, 4);
 				await add(12 + x, 0, 0, x === 1 ? "window" : "wall", 2, 4);
@@ -1013,7 +1030,11 @@ export default [
 			await game.call(`[g.testPlant([{ id: "friend", name: "Ben Shoal", x: ${moved.x}, y: 0.4, z: ${moved.z}, heading: 0, vessel: null, tint: [0.2, 0.6, 0.9], base: ${JSON.stringify(moved)} }]), g.testRun(0.3)]`);
 			await sleep(300);
 			const seen = await game.call(`g.testPeers()`);
-			equal(seen.builds.map((b) => b.count), [n], "every part of the friend's build drawn");
+			equal(
+				seen.builds.map((b) => b.count),
+				[n],
+				"every part of the friend's build drawn",
+			);
 			const mine = await game.call(`g.testCellAt([${at[0] + 13}, 0, ${at[2]}])`);
 			const drift = await game.g(`d.drift`);
 			const top = await game.call(`g.testGround(${mine.x + drift.x + 14 + 0.06}, ${mine.z + drift.z + 0.06})`);
@@ -1069,9 +1090,17 @@ export default [
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
 			await game.call(`[g.chooseBoat("sub"), g.testRun(0.3)]`);
-			equal((await game.call(`g.testFleet()`)).map((b) => b.kind), ["tug"], "the tug left lying");
+			equal(
+				(await game.call(`g.testFleet()`)).map((b) => b.kind),
+				["tug"],
+				"the tug left lying",
+			);
 			await game.call(`[g.chooseBoat("plane"), g.testRun(0.3)]`);
-			equal((await game.call(`g.testFleet()`)).map((b) => b.kind), ["tug", "sub"], "and the sub");
+			equal(
+				(await game.call(`g.testFleet()`)).map((b) => b.kind),
+				["tug", "sub"],
+				"and the sub",
+			);
 			equal(await game.g(`d.boat.vessel`), "plane", "out in the seaplane");
 			await game.click(`[data-view="above"]`);
 			await sleep(600);
@@ -1146,14 +1175,19 @@ export default [
 	},
 	{
 		name: "chests",
-		about: "P puts a chest down wherever the colonist stands: on a deck, on the land, in a village and lashed on a boat, where it sails with the boat; P beside it fills it from the bag or empties it back; they are all still there after a reload, with what was put in them",
+		about:
+			"P puts a chest down wherever the colonist stands: on a deck, on the land, in a village and lashed on a boat, where it sails with the boat; P beside it fills it from the bag or empties it back; they are all still there after a reload, with what was put in them",
 		async run(ctx) {
 			const game = await colonist(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGive("wood", 9), g.testGive("fish", 3), g.testRun(0.3)]`);
 			// On the deck where they start.
 			await game.call(`[g.act("chest"), g.testRun(0.2)]`);
 			let list = await game.call(`g.testChests()`);
-			equal(list.map((c) => c.on), ["deck"], "a chest on the deck");
+			equal(
+				list.map((c) => c.on),
+				["deck"],
+				"a chest on the deck",
+			);
 			// Turned to it, P fills it from the bag.
 			await game.call(`g.testRun(0.2)`);
 			const before = await game.g(`d.body.carried`);
@@ -1171,7 +1205,11 @@ export default [
 			// On a boat: it sails with it.
 			await game.call(`[g.testGo("wreck"), g.testGive("wood", 4), g.testRun(0.3), g.act("chest"), g.testRun(0.2)]`);
 			list = await game.call(`g.testChests()`);
-			equal(list.map((c) => c.on), ["deck", "land", "land", "boat"], "a chest on the deck, the land, a village and the boat");
+			equal(
+				list.map((c) => c.on),
+				["deck", "land", "land", "boat"],
+				"a chest on the deck, the land, a village and the boat",
+			);
 			const was = list[3].at;
 			await game.call(`[g.testDrive(0, 0.6), g.testRun(4), g.testDrive(0, 0), g.testRun(0.5)]`);
 			const now = (await game.call(`g.testChests()`))[3].at;
@@ -1192,7 +1230,11 @@ export default [
 			await game.resume();
 			await game.call(`g.testRun(0.5)`);
 			list = await game.call(`g.testChests()`);
-			equal(list.map((c) => c.on), ["deck", "land", "land", "boat"], "all still there after a reload");
+			equal(
+				list.map((c) => c.on),
+				["deck", "land", "land", "boat"],
+				"all still there after a reload",
+			);
 			more(list[0].items.length, 0, "with what was put in");
 		},
 	},
@@ -1210,7 +1252,10 @@ export default [
 			await b.call(`g.testOpening(true)`);
 			for (const game of [a, b]) await game.call(`[g.setWeather("Windy"), g.testNight(0.3), g.testRun(0.3)]`);
 			await sleep(3500);
-			for (const [me, them, who] of [[a, b, "Ana"], [b, a, "Ben"]]) {
+			for (const [me, them, who] of [
+				[a, b, "Ana"],
+				[b, a, "Ben"],
+			]) {
 				const mine = await me.call(`g.presence().base`);
 				const seen = await me.call(`g.testPeers()`);
 				equal(seen.towns.length, 1, `${who} sees the other's town`);
@@ -1234,14 +1279,18 @@ export default [
 	{
 		name: "race",
 		query: {},
-		about: "Two players on one network (run against the relay with --url): one challenges the other, the other says yes, both count down to the same start, a course of buoys is laid, the challenger rounds every buoy and the finish line, and when the other gives up the challenger has won",
+		about:
+			"Two players on one network (run against the relay with --url): one challenges the other, the other says yes, both count down to the same start, a course of buoys is laid, the challenger rounds every buoy and the finish line, and when the other gives up the challenger has won",
 		timeout: 120000,
 		async run(ctx) {
 			const a = await ctx.open({ slot: "race-a" });
 			const b = await ctx.open({ slot: "race-b" });
 			if (!(await a.dom(`!!document.querySelector('meta[name="free-at-sea-net"]')`))) return ctx.note("not served by the relay: run with --url against npm run lan");
 			// Each on a site of their own: a site another player has settled is not offered.
-			for (const [game, name, site] of [[a, "Ana Reef", 0], [b, "Ben Shoal", 1]]) {
+			for (const [game, name, site] of [
+				[a, "Ana Reef", 0],
+				[b, "Ben Shoal", 1],
+			]) {
 				await game.begin({ play: "Colonist", mode: "Creative", name, site });
 				await game.call(`g.testOpening(true)`);
 				await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });

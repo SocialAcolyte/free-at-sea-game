@@ -1,0 +1,29 @@
+name: Release
+
+# A tag like v0.3.0 makes a release: the built game as a zip anyone can unpack and open, with notes written from
+# the pull requests merged since the last one.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and attach
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx vite build --base=./
+      - run: cd dist && zip -r "../free-at-sea-${GITHUB_REF_NAME}.zip" .
+      - run: gh release create "$GITHUB_REF_NAME" "free-at-sea-${GITHUB_REF_NAME}.zip" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -275,7 +275,13 @@ describe("a race between two players", () => {
 		tickAll(both, 100, clock);
 		expect(a.race.state().nextBuoy).toBe(0);
 		// Two marks close enough together are both taken in one frame, in order.
-		const close: Course = { buoys: [{ x: 5, z: 0, a: 0 }, { x: 9, z: 0, a: 0 }], finish: { x: 30, z: 0, a: 0 } };
+		const close: Course = {
+			buoys: [
+				{ x: 5, z: 0, a: 0 },
+				{ x: 9, z: 0, a: 0 },
+			],
+			finish: { x: 30, z: 0, a: 0 },
+		};
 		const net = network();
 		const c = net.join("c");
 		const d = net.join("d");

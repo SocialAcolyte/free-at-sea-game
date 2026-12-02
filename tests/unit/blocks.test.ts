@@ -210,7 +210,14 @@ describe("what grows", () => {
 		blocks.put(3, -3, 0, "floor", 0, 0, 250);
 		blocks.put(6, 0, 0, "floor", 0, 0, 100);
 		const grown = blocks.settled(400);
-		expect(grown.map((g) => [g.at, g.top, g.age])).toEqual([[[0, -3, 0], RISE, 300], [[3, -3, 0], 0, 150]]);
-		expect(room(-4, "lock").settled(400).map((g) => g.at)).toEqual([[0, -3, 0]]);
+		expect(grown.map((g) => [g.at, g.top, g.age])).toEqual([
+			[[0, -3, 0], RISE, 300],
+			[[3, -3, 0], 0, 150],
+		]);
+		expect(
+			room(-4, "lock")
+				.settled(400)
+				.map((g) => g.at),
+		).toEqual([[0, -3, 0]]);
 	});
 });

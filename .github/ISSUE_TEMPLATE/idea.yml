@@ -1,0 +1,19 @@
+name: An idea
+description: Something the game should have or do differently
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What it would be like to play
+  - type: textarea
+    id: real
+    attributes:
+      label: The real thing behind it
+      description: The game leans on real seasteading, marine biology and engineering. A source helps

@@ -1,0 +1,43 @@
+name: Something is broken
+description: The game did something it should not have
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and what you expected
+    validations:
+      required: true
+  - type: dropdown
+    id: play
+    attributes:
+      label: Playing as
+      options: [Colonist, Mayor, With a friend]
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Area
+      options:
+        [
+          Building,
+          Walking and swimming,
+          Boats,
+          Sea life,
+          Town and economy,
+          Playing together,
+          Menus and screen,
+          Something else,
+        ]
+  - type: input
+    id: device
+    attributes:
+      label: Browser and device
+      placeholder: Chrome on a MacBook, Safari on an iPhone
+  - type: textarea
+    id: shot
+    attributes:
+      label: Screenshot or clip
+      description: Drag one in

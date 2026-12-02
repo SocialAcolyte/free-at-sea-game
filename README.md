@@ -1,5 +1,10 @@
 # Free at Sea
 
+[![CI](https://github.com/SocialAcolyte/free-at-sea-game/actions/workflows/ci.yml/badge.svg)](https://github.com/SocialAcolyte/free-at-sea-game/actions/workflows/ci.yml)
+[![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue.svg)](LICENSE)
+
+**[Play it in the browser](https://socialacolyte.github.io/free-at-sea/)**
+
 A seasteading game in the browser. One person on a length of quay off a tropical island gathers what the sea and
 the shore give up, builds a floating town deck by deck, and is found. After that, anybody can be a Mayor: found a
 town on the water you choose, run its power, food, harbour and taxes, and grow it into a country.
@@ -235,3 +240,20 @@ The game saves when the page is left (`pagehide`), when Quit is pressed, and whe
 another. Continue on the start screen is offered when a world with at least one played base is found. Starting a
 new world, or losing a Colonist's last life, clears the save. `src/game/bases.ts` has the shapes (`WorldSave`,
 `Shared`, `BaseRecord`) and the loading; `Save` in `src/game/game.ts` is one base's town.
+
+## Branches and releases
+
+| Branch     | What it is                                                                            |
+| ---------- | ------------------------------------------------------------------------------------- |
+| `main`     | What is live. Every change to it is built and published to the play link by an Action |
+| `develop`  | Work in progress, where pull requests land first                                      |
+| `feat/...` | One feature, branched from `develop`                                                  |
+| `fix/...`  | One fix, branched from `develop` (or from `main` if it cannot wait)                   |
+
+A release is a pull request from `develop` into `main`, then a tag (`v0.3.0`): the tag builds a zip of the game and
+writes the release notes from what was merged.
+
+## Licence
+
+[GPL-3.0](LICENSE). The game uses [three.js](https://threejs.org) (MIT) and the Anton typeface (SIL Open Font
+Licence).
