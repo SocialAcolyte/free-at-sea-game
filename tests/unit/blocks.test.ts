@@ -188,3 +188,10 @@ describe("what grows", () => {
 		expect(high.buoyancy().steady).toBe(false);
 	});
 });
+
+describe("sent to a friend", () => {
+	it("packs what a module is into one number, and reads it back the same", async () => {
+		const { packModule, unpackModule, SHAPES } = await import("@/game/blocks");
+		for (const m of MODULES) for (const sh of SHAPES) for (const turn of [0, 3]) for (const colour of [0, 7]) expect(unpackModule(packModule({ id: m.id, shape: sh.id, turn, colour }))).toEqual({ id: m.id, shape: sh.id, turn, colour });
+	});
+});

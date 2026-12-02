@@ -21,7 +21,7 @@ export interface Presence {
 	vessel: string | null;
 	tint: [number, number, number];
 	/** Where their town is: its middle, and the decks it is made of. */
-	base?: { x: number; z: number; decks: [number, number][]; town?: Town } | null;
+	base?: { x: number; z: number; decks: [number, number][]; town?: Town; mk?: number; mods?: Mods } | null;
 	/** Who they look like: a look's id from skins.ts. */
 	look?: string;
 	/** False while they are on the start screen, not yet in a game. */
@@ -82,6 +82,25 @@ export interface Town {
 	/** Decks with a deck over them, and the edge its stair is on. */
 	uppers?: [number, number][];
 }
+/**
+ * What a player has built freely on the grid (blocks.ts), packed: `k` changes when the build does, `o` is where the
+ * grid's own origin lies from the town's middle, and `d` is four numbers a module (its cell, then what it is:
+ * material, shape, turn and paint in one). A town's message carries `mk`, the `k` of the build that goes with it, every
+ * time, and the build itself only when it has changed and now and then for whoever has just come.
+ */
+export interface Mods {
+	k: number;
+	o: [number, number];
+	d: number[];
+}
+/** The most modules sent: what fits in one message. */
+export const MODS_MOST = 2500;
+const modsOf = (m: unknown): Mods | null => {
+	if (!m || typeof m !== "object") return null;
+	const { k, o, d } = m as Record<string, unknown>;
+	if (!finite(k) || !Array.isArray(o) || o.length !== 2 || !finite(o[0]) || !finite(o[1]) || !Array.isArray(d) || d.length > MODS_MOST * 4 || d.length % 4 || !d.every(finite)) return null;
+	return { k, o: [o[0], o[1]], d: d as number[] };
+};
 const pair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
 const townOf = (t: unknown): Town | null => {
 	if (!t || typeof t !== "object") return null;
@@ -189,6 +208,9 @@ const presence = (m: Record<string, unknown>): Presence | null => {
 		out.base = { x: town.x, z: town.z, decks: town.decks.map(([dx, dz]) => [dx, dz]) };
 		const built = townOf(town.town);
 		if (built) out.base.town = built;
+		if (finite(town.mk)) out.base.mk = town.mk;
+		const mods = modsOf(town.mods);
+		if (mods) out.base.mods = mods;
 	}
 	if (typeof look === "string" && look.length < 40) out.look = look;
 	if (playing === false) out.playing = false;

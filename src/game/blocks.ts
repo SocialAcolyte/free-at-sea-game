@@ -42,6 +42,9 @@ export const MODULES = [
 ] as const;
 /** What one person needs in a day, to live out there: water (the basic 50 litres), power, and food. */
 export const NEEDS = { water: 0.05, power: 3, food: 1.8 } as const;
+/** A module's material, shape, turn and paint as one number, for sending; and back. */
+export const packModule = (one: { id: string; shape: string; turn: number; colour: number }) => ((MODULES.findIndex((m) => m.id === one.id) * 16 + SHAPES.findIndex((sh) => sh.id === one.shape)) * 4 + (one.turn & 3)) * 16 + (one.colour & 15);
+export const unpackModule = (code: number) => ({ id: MODULES[Math.floor(code / 1024)]?.id ?? "deck", shape: SHAPES[Math.floor(code / 64) % 16]?.id ?? "block", turn: Math.floor(code / 16) % 4, colour: code % 16 });
 export type ModuleId = (typeof MODULES)[number]["id"];
 export const moduleOf = (id: string) => MODULES.find((m) => m.id === id);
 
@@ -160,6 +163,8 @@ export const createBlocks = (saved: BlockSave = []) => {
 		},
 		/** Goes up whenever anything is put or taken: what draws them looks at this. */
 		stamp: () => stamp,
+		/** The heights of the modules in one column of the grid. */
+		stack: (x: number, z: number): readonly number[] => column(x, z),
 		has: (x: number, y: number, z: number) => cells.has(key(x, y, z)),
 		get: (x: number, y: number, z: number) => cells.get(key(x, y, z))?.id ?? null,
 		all: () => [...cells.values()],

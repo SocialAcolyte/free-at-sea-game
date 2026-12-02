@@ -702,6 +702,7 @@ export default [
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0.2, -0.2), g.testRun(0.3)]`);
 			await clearCards(game);
+			await game.call(`g.testFreeBuild()`);
 			// A module in hand with the 5 key; looking down at the deck ahead, a click sets one there.
 			await game.page.press("5");
 			equal(await game.call(`g.building()`), true, "a module in hand");
@@ -761,6 +762,7 @@ export default [
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			await clearCards(game);
+			await game.call(`g.testFreeBuild()`);
 			await game.page.press("2");
 			await game.waitVisible("[data-builder]");
 			const rows = await game.dom(`[...document.querySelectorAll("[data-builder] [data-row]")].map((r) => r.querySelectorAll("[data-pick]").length)`);
@@ -820,6 +822,7 @@ export default [
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			await clearCards(game);
+			await game.call(`g.testFreeBuild()`);
 			await game.page.press("2");
 			const at = (await game.call(`g.testBlocks()`)).at;
 			const [ox, oz] = [at[0] + 14, at[2]];
@@ -857,6 +860,135 @@ export default [
 			await game.resume();
 			await game.call(`g.testRun(0.5)`);
 			includes((await game.call(`g.testGuide()`)).entered, "mussel", "still in the guide after a reload");
+		},
+	},
+	{
+		name: "friend-build",
+		about: "What is built freely goes to friends with the town: which build it is every time, the modules themselves packed four numbers each; a friend's build as heard is drawn beside their town, module for module, its tops out of the water are stood on, and it goes when they do",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			await clearCards(game);
+			const at = (await game.call(`g.testBlocks()`)).at;
+			// A little house on floats out from the quay: 3 by 3, two walls high, a door, a roof, in two paints.
+			let count = 0;
+			for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) {
+				await game.call(`[g.testBlock(${at[0] + 12 + x}, 0, ${at[2] + z}, "deck", "block", 0, 2), g.testBlock(${at[0] + 12 + x}, 3, ${at[2] + z}, "wall", "roof", 0, 4)]`);
+				count += 2;
+				if (x === 1 && z === 1) continue;
+				for (const y of [1, 2]) {
+					await game.call(`g.testBlock(${at[0] + 12 + x}, ${y}, ${at[2] + z}, "wall", "${x === 1 && z === 0 ? (y === 1 ? "door" : "arch") : z === 1 ? "window" : "wall"}", ${z === 1 ? 1 : 0}, 1)`);
+					count++;
+				}
+			}
+			await game.call(`g.testRun(0.2)`);
+			// The modules go when the build is another one and every few seconds; between times only which build it is.
+			let base = null;
+			await until(async () => (base = (await game.call(`[g.testRun(0.5), g.presence()][1]`)).base).mods, { what: "the build to be sent" });
+			equal([base.mk, base.mods.k, base.mods.d.length], [base.mk, base.mk, count * 4], "the build goes with the town, four numbers a module");
+			// The same town, heard from a friend 14 off to one side.
+			const moved = { ...base, x: base.x + 14, decks: base.decks.map(([x, z]) => [x + 14, z]) };
+			await game.call(`[g.testPlant([{ id: "friend", name: "Ben Shoal", x: ${moved.x}, y: 0.4, z: ${moved.z}, heading: 0, vessel: null, tint: [0.2, 0.6, 0.9], base: ${JSON.stringify(moved)} }]), g.testRun(0.3)]`);
+			await sleep(300);
+			const seen = await game.call(`g.testPeers()`);
+			equal(seen.builds.map((b) => b.count), [count], "every module of the friend's build drawn");
+			const mine = await game.call(`g.testCellAt([${at[0] + 13}, 0, ${at[2] + 1}])`);
+			const drift = await game.g(`d.drift`);
+			const top = await game.call(`g.testGround(${mine.x + drift.x + 14 + 0.06}, ${mine.z + drift.z + 0.06})`);
+			// Their decks and their modules ride the swell together: the floor is one module over the level of the decks.
+			const deck = await game.call(`g.testGround(${moved.decks[0][0]}, ${moved.decks[0][1]})`);
+			close(top - deck, 0.125 - 0.03, 0.02, "the floor of the friend's house is stood on, a module over their decks");
+			await game.call(`[g.testEye(${mine.x + 14 - 1.1}, 0.95, ${mine.z - 1.3}, ${mine.x + 14}, 0.55, ${mine.z}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/friend-build.png");
+			await game.call(`[g.testEye(), g.testPlant([]), g.testRun(0.2)]`);
+			await sleep(200);
+			equal((await game.call(`g.testPeers()`)).builds.length, 0, "gone when they are");
+		},
+	},
+	{
+		name: "walkway",
+		about: "A walkway of modules one high runs from the middle of a deck out over its rail and on over open water: it is walked from end to end, not stopped by the rail it passes over; feet ride the swell with the modules they are on, not with the deck left behind; at its far end J jumps into the sea beyond it",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Storm"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await clearCards(game);
+			const at = (await game.call(`g.testBlocks()`)).at;
+			for (let n = 1; n < 34; n++) for (const dz of [-1, 0, 1]) await game.call(`g.testBlock(${at[0] + n}, 0, ${at[2] + dz}, "deck")`);
+			const from = await game.call(`g.testHead(0, 0.2)`);
+			let [end, apart] = [from, 0];
+			for (let n = 0; n < 8; n++) {
+				end = await game.call(`g.testHead(0, 1)`);
+				const b = await game.call(`g.testBlocks()`);
+				close(b.lifts.foot, b.lifts.grid, 1e-6, "feet ride with the modules under them");
+				apart = Math.max(apart, Math.abs(b.lifts.deck - b.lifts.grid));
+			}
+			more(end.x - from.x, 3.6, "walked out over the rail to the far end");
+			equal([end.wet, end.y], [false, 0.125], "dry, a module up, at the end of it");
+			more(apart, 0.02, "where the deck left behind stands at another height in the swell");
+			matches(await game.text("[data-prompt]"), /JUMP IN/i, "the way off it");
+			await game.page.press("j");
+			await game.call(`g.testRun(1.5)`);
+			const sea = await game.call(`g.testHead(0, 0.1)`);
+			equal(sea.wet, true, "in the sea");
+			more(sea.x, end.x + 0.1, "beyond the end of the walkway, not back at the deck");
+		},
+	},
+	{
+		name: "below-build",
+		about: "Looking below, the view itself builds: with a module in hand a click sets one in open water ahead of the view and the next against it, the keys slide the view along, tipped down a click builds on the seabed, and Shift-click takes one away",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await clearCards(game);
+			await game.call(`g.testFreeBuild()`);
+			await game.click(`[data-view="below"]`);
+			await game.call(`g.testRun(1.5)`);
+			matches(await game.text("[data-prompt]"), /BUILD UNDER THE WATER/i, "offered from below");
+			await game.page.press("2");
+			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+			for (let n = 0; n < 4; n++) {
+				await game.page.click(box.x, box.y);
+				await game.call(`g.testRun(0.3)`);
+			}
+			const built = await game.call(`g.testBlocks()`);
+			equal(built.count, 4, "four modules set from the view");
+			less(built.aim.hit[1], -4, "down under the water");
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/below-build.png");
+			await game.page.click(box.x, box.y, 8);
+			await game.call(`g.testRun(0.3)`);
+			equal((await game.call(`g.testBlocks()`)).count, 3, "Shift-click takes one away");
+			// The keys slide the view.
+			const before = await game.g(`d.camera`);
+			await game.hold("d", 700);
+			await game.call(`g.testRun(0.5)`);
+			const after = await game.g(`d.camera`);
+			more(Math.hypot(after.x - before.x, after.z - before.z), 0.3, "the view slid along");
+			// Tipped down at the seabed: built on it.
+			await game.call(`g.testTip(${after.yaw + Math.PI}, 1.1)`);
+			await sleep(300);
+			const aim = (await game.call(`g.testBlocks()`)).aim;
+			truthy(aim.put, "somewhere to build, looking down");
+			const bed = (await game.g(`d.camera`)).floor;
+			close(0.36 + aim.put[1] * 0.125, bed, 0.4, "on the seabed, not up in the water or down in the sand");
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.3)`);
+			equal((await game.call(`g.testBlocks()`)).count, 4, "a module on the seabed");
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/below-seabed.png");
 		},
 	},
 	{
