@@ -609,6 +609,50 @@ export default [
 		},
 	},
 	{
+		name: "sideways",
+		about: "A deck is built out sideways from an upper deck, over open water, with nothing under it; it is walked onto straight from the deck beside it, built on, and built up from; it is all there after a reload",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			const first = await game.call(`g.testUpper()`);
+			more(first, 0, "an upper deck over the bare deck");
+			let out = -1;
+			for (let edge = 0; edge < 6 && out < 0; edge++) out = await game.call(`g.testBuildOut(${first}, ${edge})`);
+			more(out, 0, "a deck built out over open water");
+			equal(Math.floor(out / 100000), 1, "at the height of the deck it was built out from");
+			await game.call(`g.testRun(1.2)`);
+			// Walked onto from the deck beside it: no rail between them, and floor all the way.
+			const over = await game.call(`g.testCross(${first}, ${out}, 5)`);
+			equal([over.on, over.level, over.wet], [out % 100000, 1, false], "across onto the deck in the air");
+			less(over.far, 0.9, "and on it, inside its rail");
+			more(over.fromA, 1.2, "well clear of the deck they set out from");
+			// Built on, and built up from, and out again from up there.
+			equal(await game.call(`g.testBuildAt(${out}, "solar")`), true, "a build on the deck in the air");
+			const upper = await game.call(`g.testUpper(${out})`);
+			equal(Math.floor(upper / 100000), 2, "a deck over the deck in the air");
+			let further = -1;
+			for (let edge = 0; edge < 6 && further < 0; edge++) further = await game.call(`g.testBuildOut(${upper}, ${edge})`);
+			more(further, 0, "and out sideways again from up there");
+			await game.call(`g.testRun(1.2)`);
+			const at = await game.call(`g.presence()`);
+			await game.call(`[g.testEye(${at.x + 5}, 2.6, ${at.z + 4.5}, ${at.x}, 1.4, ${at.z}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/sideways.png");
+			await game.call(`g.testEye()`);
+			const before = await game.g(`d.areas.length`);
+			await game.call(`g.save()`);
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			equal(await game.g(`d.areas.length`), before, "every deck still there after a reload");
+			equal(await game.g(`d.areas.some((a) => a.i === ${out} && a.use === "solar")`), true, "and what was built on the deck in the air");
+		},
+	},
+	{
 		name: "fleet",
 		about: "Away from the quay a boat changed for another is left lying beside it, so a tug, a sub and a seaplane can all be out at once; asking for one that is lying takes it where it lies; a boat lying near a swimmer is climbed into with E",
 		async run(ctx) {

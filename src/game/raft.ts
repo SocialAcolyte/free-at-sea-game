@@ -650,6 +650,26 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		},
 		/** Every platform on the water with a berth to go to: where it is and whether it is waiting for a line. */
 		tows: () => [...tows].map(([i, tow]) => ({ i, x: tow.at.x, z: tow.at.z, held: tow.held })),
+		/** Where the middle of a cell of the raft's grid is; the cell a pontoon is berthed in; the moored pontoon in a cell (-1 if none); the cell a point is in. */
+		slot: (q: number, r: number) => slotAt(q, r),
+		cell: (i: number) => berth.get(i),
+		at: (q: number, r: number) => {
+			for (const [i, slot] of berth) if (slot.q === q && slot.r === r && state.get(i) === "moored") return i;
+			return -1;
+		},
+		cellAt: (x: number, z: number) => {
+			const r = Math.round((z - origin.z) / 1.5);
+			const q = Math.round((x - origin.x) / SQRT3 - r / 2);
+			// The rounding is right but for near a corner: the nearest of the cell and its neighbours is the one.
+			let best = { q, r };
+			let d = Infinity;
+			for (const [dq, dr] of [[0, 0], ...SIDES]) {
+				const at = slotAt(q + (dq as number), r + (dr as number));
+				const far = Math.hypot(at.x - x, at.z - z);
+				if (far < d) [best, d] = [{ q: q + (dq as number), r: r + (dr as number) }, far];
+			}
+			return best;
+		},
 		/** The centres of the moored decks. */
 		decks: () => settled().map(({ q, r }) => slotAt(q, r)),
 		/** Where a platform's berth is, whether it has reached it yet or not. */

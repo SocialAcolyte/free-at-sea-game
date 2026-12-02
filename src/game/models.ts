@@ -2097,7 +2097,7 @@ export const UPPER_HEIGHT = 1;
  * reached by a stair of two flights that doubles back along the inside of edge 0 (the edge facing +x) and comes up
  * through a well. Higher levels add lamps and seats, then a canopy. Turn the mesh by -n × 60° to put the stair on edge n.
  */
-export const upperDeck = (level: number): Part[] => {
+export const upperDeck = (level: number, open = 0, span = false): Part[] => {
 	const H = UPPER_HEIGHT;
 	const R = 0.955;
 	const STEPS = 16;
@@ -2106,7 +2106,9 @@ export const upperDeck = (level: number): Part[] => {
 	const [outer, inner] = [0.735, 0.625];
 	const well = { x0: -0.34, x1: 0.07, z0: 0.57, z1: 0.68 };
 	const slab = new THREE.Shape([0, 1, 2, 3, 4, 5].map((n) => new THREE.Vector2(R * Math.cos((n * Math.PI) / 3), R * Math.sin((n * Math.PI) / 3))));
-	slab.holes.push(new THREE.Path([new THREE.Vector2(well.x0, well.z0), new THREE.Vector2(well.x0, well.z1), new THREE.Vector2(well.x1, well.z1), new THREE.Vector2(well.x1, well.z0)]));
+	// A deck built out sideways from another has no stair of its own, so no well; `open` is the edges (a bit each) where
+	// it meets a deck at its own height, which have no rail between them.
+	if (!span) slab.holes.push(new THREE.Path([new THREE.Vector2(well.x0, well.z0), new THREE.Vector2(well.x0, well.z1), new THREE.Vector2(well.x1, well.z1), new THREE.Vector2(well.x1, well.z0)]));
 	const deckTint: Rgb = [0.82, 0.76, 0.64];
 	const tread = (x: number, y: number, z: number) => p(patch([[x - run / 2 - 0.004, z - 0.045], [x + run / 2 + 0.004, z - 0.045], [x + run / 2 + 0.004, z + 0.045], [x - run / 2 - 0.004, z + 0.045]], y), WOOD);
 	const parts: Part[] = [
@@ -2127,19 +2129,22 @@ export const upperDeck = (level: number): Part[] => {
 		...fence(well.x1 + 0.005, well.z0 - 0.005, well.x1 + 0.005, well.z1 + 0.005, 0.08, TRIM, 0.2, 2, H),
 		...fence(well.x0 + 0.1, well.z1 + 0.005, well.x1 + 0.005, well.z1 + 0.005, 0.08, TRIM, 0.16, 2, H),
 	];
+	// A span keeps only its planks of all that: no stair, no landing, no well rail.
+	if (span) for (const g of parts.splice(1)) g.dispose();
 	// Everything so far was drawn for an edge: turn it onto edge 0. The rest is drawn round the whole deck.
 	onSide(0, parts);
 	for (let n = 0; n < 6; n++) {
 		const [c, next] = [cornerAt(n, 0.9), cornerAt(n + 1, 0.9)];
 		const along = { x: next.x - c.x, z: next.z - c.z };
 		parts.push(
-			// A column at each corner, braced to the beams each way, and the beam along the edge.
-			p(box(0.05, H - 0.05, 0.05, c.x, (H - 0.05) / 2, c.z), TRIM),
+			// A column at each corner, braced to the beams each way, and the beam along the edge. A span hangs from the
+			// deck beside it instead: a short hanger at each corner, braced the same.
+			span ? p(box(0.05, 0.34, 0.05, c.x, H - 0.2, c.z), TRIM) : p(box(0.05, H - 0.05, 0.05, c.x, (H - 0.05) / 2, c.z), TRIM),
 			p(beam([c.x, H - 0.3, c.z], [c.x + along.x * 0.22, H - 0.07, c.z + along.z * 0.22], 0.022), STEEL),
 			p(beam([next.x, H - 0.3, next.z], [next.x - along.x * 0.22, H - 0.07, next.z - along.z * 0.22], 0.022), STEEL),
 			p(beam([c.x, H - 0.075, c.z], [next.x, H - 0.075, next.z], 0.05, 0.03), STEEL),
-			// The rail round the edge.
-			...onSide(n, fence(-0.81 * T30, 0.81, 0.81 * T30, 0.81, 0.08, TRIM, 0.46, 2, H)),
+			// The rail round the edge, but for where another deck carries on from it.
+			...((open >> n) & 1 ? [] : onSide(n, fence(-0.81 * T30, 0.81, 0.81 * T30, 0.81, 0.08, TRIM, 0.46, 2, H))),
 		);
 	}
 	for (const n of [0, 1, 2]) parts.push(p(beam([cornerAt(n, 0.88).x, H - 0.08, cornerAt(n, 0.88).z], [cornerAt(n + 3, 0.88).x, H - 0.08, cornerAt(n + 3, 0.88).z], 0.04, 0.03), STEEL));
@@ -2267,7 +2272,15 @@ export const solidOf = (shape: THREE.BufferGeometry, lift = 0, fill = true): Sol
 		if (j < n - 1) visit(k + n);
 	}
 	for (let k = 0; k < n * n; k++) if (!open[k]) mask[k] = 1;
-	return mask;
+	// Only what has some breadth to it stops a walker: anything under a metre through (a fence, a post, a washing line,
+	// a flower box, a lamp, a crate on its own) is stepped round or over without a thought. Walls, with the rooms
+	// behind them filled in above, stay.
+	const thick = new Uint8Array(n * n);
+	const cellOf = (m: Uint8Array, i: number, j: number) => (i >= 0 && j >= 0 && i < n && j < n ? m[j * n + i] : 0);
+	for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (mask[j * n + i] && cellOf(mask, i - 1, j) && cellOf(mask, i + 1, j) && cellOf(mask, i, j - 1) && cellOf(mask, i, j + 1)) thick[j * n + i] = 1;
+	const out = new Uint8Array(n * n);
+	for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (thick[j * n + i] || cellOf(thick, i - 1, j) || cellOf(thick, i + 1, j) || cellOf(thick, i, j - 1) || cellOf(thick, i, j + 1)) out[j * n + i] = mask[j * n + i] as number;
+	return out;
 };
 /** Whether a point (from the shape's own middle, in its own frame) is solid, for a body `girth` across. */
 export const solidAt = (mask: Solid, x: number, z: number, girth = 0.028) => {
@@ -2420,7 +2433,8 @@ export const createModels = (scene: TessellateScene) => {
 			const deck = raised.get(owner);
 			if (!deck) return false;
 			const [x, z] = unturned(dx, dz, deck.mesh.rotation.y);
-			return solidAt(solidFor("upper1:low", () => geometryFor("upper1", () => upperDeck(1)), 0, false), x, z);
+			if (deck.mesh.userData.span) return false;
+			return solidAt(solidFor("upper1:low", () => geometryFor("upper1:0:deck", () => upperDeck(1)), 0, false), x, z);
 		},
 		solid(owner: number, dx: number, dz: number, upper: number | null = null) {
 			if (upper !== null) {
@@ -2433,7 +2447,8 @@ export const createModels = (scene: TessellateScene) => {
 				if (deck) {
 					const [x, z] = unturned(dx, dz, deck.mesh.rotation.y);
 					// Up here only what stands on the planks counts, not the planks.
-					if (solidAt(solidFor("upper1:high", () => geometryFor("upper1", () => upperDeck(1)), UPPER_HEIGHT + 0.05, false), x, z)) return true;
+					const shape = deck.mesh.userData.shape as string;
+					if (solidAt(solidFor(`${shape}:high`, () => geometryFor(shape, () => upperDeck(1, deck.mesh.userData.open as number, deck.mesh.userData.span as boolean)), UPPER_HEIGHT + 0.05, false), x, z)) return true;
 				}
 				return false;
 			}
@@ -2454,7 +2469,7 @@ export const createModels = (scene: TessellateScene) => {
 			const deck = raised.get(owner);
 			if (deck) {
 				const [x, z] = unturned(dx, dz, deck.mesh.rotation.y);
-				if (solidAt(solidFor("upper1:low", () => geometryFor("upper1", () => upperDeck(1)), 0, false), x, z)) return true;
+				if (!deck.mesh.userData.span && solidAt(solidFor("upper1:low", () => geometryFor("upper1:0:deck", () => upperDeck(1)), 0, false), x, z)) return true;
 			}
 			return false;
 		},
@@ -2513,12 +2528,16 @@ export const createModels = (scene: TessellateScene) => {
 			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build, level, lift: up, movers, clock: 0, go: 0, turned: owner * 1.37 });
 		},
 		/** Stands an upper deck over deck `owner`, its stair on edge `edge`; null takes it down. */
-		upper(owner: number, at: { x: number; z: number } | null, edge = 0, now = 0, instant = false, up = 0) {
+		upper(owner: number, at: { x: number; z: number } | null, edge = 0, now = 0, instant = false, up = 0, open = 0, span = false) {
 			const old = raised.get(owner);
 			if (old) scene.drop(old.mesh);
 			raised.delete(owner);
 			if (!at) return;
-			const mesh = scene.adopt(new THREE.Mesh(geometryFor("upper1", () => upperDeck(1)), material));
+			const shape = `upper1:${open}:${span ? "span" : "deck"}`;
+			const mesh = scene.adopt(new THREE.Mesh(geometryFor(shape, () => upperDeck(1, open, span)), material));
+			mesh.userData.shape = shape;
+			mesh.userData.open = open;
+			mesh.userData.span = span;
 			mesh.position.set(at.x, FREEBOARD + up, at.z);
 			mesh.rotation.y = (-edge * Math.PI) / 3;
 			if (!instant) mesh.scale.y = 0.01;
