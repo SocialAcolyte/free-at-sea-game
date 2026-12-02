@@ -810,6 +810,37 @@ export default [
 		},
 	},
 	{
+		name: "cleanup",
+		about: "Rubbish drifts in patches on the sea: bottles, bags, polystyrene and lost net. A boat sailed through it takes it out for good, what was cleared is counted by weight, a ghost net is worth scrap, and after a reload it has not come back",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.3)]`);
+			const before = await game.call(`g.testTrash()`);
+			more(before.left, 20, "rubbish adrift round about");
+			truthy(before.near, "a piece to go to");
+			const drift = await game.g(`d.drift`);
+			await game.call(`[g.testSail(${before.near.x - 1.2}, ${before.near.z}, 0), g.testRun(0.2)]`);
+			await game.call(`[g.testEye(${before.near.x - 2.2}, 1.3, ${before.near.z + 1.6}, ${before.near.x + 0.6}, 0, ${before.near.z}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/trash.png");
+			await game.call(`g.testEye()`);
+			await game.call(`[g.testDrive(0, 0.5), g.testRun(4), g.testDrive(null)]`);
+			const after = await game.call(`g.testTrash()`);
+			more(after.pieces, 0, "pieces taken out of the sea");
+			more(after.kg, 0, "and weighed");
+			less(after.left, before.left, "fewer left adrift");
+			await game.waitText("[data-news]", /out of the sea/i);
+			await game.call(`g.save()`);
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			const back = await game.call(`g.testTrash()`);
+			equal([back.pieces, back.left], [after.pieces, after.left], "what was cleared stays cleared");
+			void drift;
+		},
+	},
+	{
 		name: "fleet",
 		about: "Away from the quay a boat changed for another is left lying beside it, so a tug, a sub and a seaplane can all be out at once; asking for one that is lying takes it where it lies; a boat lying near a swimmer is climbed into with E",
 		async run(ctx) {
@@ -1066,7 +1097,8 @@ export default [
 			const who = { ...drawn, name: planned.villagers.find((v) => v.id === drawn.id).name };
 			await game.call(`[g.testAshore(${who.x}, ${who.z}), g.testRun(0.2)]`);
 			await game.call(`g.act("use")`);
-			await game.waitText("[data-news]", new RegExp(`${who.name}:`, "i"), { timeout: 4000 });
+			// Whoever is nearest answers: where two stand together it may be the other one.
+			await game.waitText("[data-news]", new RegExp(`(${people.map((one) => one.name).join("|")}):`, "i"), { timeout: 4000 });
 		},
 	},
 	{

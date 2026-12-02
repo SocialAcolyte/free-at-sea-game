@@ -74,6 +74,7 @@ import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
 import { createVillages, planVillages, type Village, villageGround, villageSolid } from "./villages";
 import { createNpcs } from "./npcs";
+import { createTrash, RUBBISH } from "./trash";
 import { CHEST_REACH, CHEST_WOOD, chestGeometry, type ChestSave, type ChestSpot, CHESTS_PER_BOAT, chestsFrom, putIn, takeOut } from "./chests";
 import { lookFor as lookForSeed, lookOf } from "./skins";
 import { type Glide, glideTo } from "./net";
@@ -1637,6 +1638,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		finds.shift(adrift.x, adrift.z);
 		lurkers.shift(adrift.x, adrift.z);
 		villages.shift(adrift.x, adrift.z);
+		trash.shift(adrift.x, adrift.z);
 		peerTowns.shift(adrift.x, adrift.z);
 	};
 	/** Rates the water under the town again, and says so when it has changed. */
@@ -3569,6 +3571,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		};
 		world.harvest = finds.state();
 		world.villages = { seen: [...villageLog.seen], taken: [...villageLog.taken] };
+		world.trash = { taken: trash.taken(), kg: cleaned.kg, pieces: cleaned.pieces };
 		world.chests = chests.map((c) => ({ id: c.id, at: c.at, yaw: c.yaw, items: [...c.items] }));
 		const record = world.bases[index];
 		if (record) {
@@ -4427,6 +4430,34 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (top === null) return deck;
 		// Never down through a deck from on it: under a deck's planks is the hull.
 		return deck === null ? (top > -0.02 || me.y < -0.05 || raft.nearestDeck(x, z).d >= 1.02 ? top : null) : Math.max(deck, top);
+	};
+	// ── Rubbish adrift, and taking it out of the sea (trash.ts) ────────────────────────────────────────────────────────
+	const trash = createTrash(scene, { seed: VILLAGE_SEED + 77, isLand: (x, z) => scenery.ground(x, z) !== null, taken: world.trash?.taken ?? [] });
+	trash.shift(adrift.x, adrift.z);
+	const cleaned = { kg: world.trash?.kg ?? 0, pieces: world.trash?.pieces ?? 0, said: 0, since: 0 };
+	/** A boat sailed through rubbish, or a swimmer among it, takes it out of the sea: it is gone for good, and the worst of it (lost net) is worth a little as scrap. */
+	const cleanUp = () => {
+		if (!colonist) return;
+		const tug = tugs[me.aboard];
+		const at = tug ?? me;
+		trash.roam(at.x + adrift.x, at.z + adrift.z);
+		if (!tug && !me.wet) return;
+		if (tug && ((tug.depth ?? 0) > 0.2 || (tug.alt ?? 0) > 0)) return;
+		const got = trash.sweep(at.x + adrift.x, at.z + adrift.z, tug ? (me.trawl ? 1.1 : 0.55) : 0.3);
+		if (!got.length) return;
+		const kg = got.reduce((sum, piece) => sum + (RUBBISH.find((one) => one.id === piece.kind)?.kg ?? 0), 0);
+		cleaned.kg += kg;
+		cleaned.pieces += got.length;
+		cleaned.since += got.length;
+		const nets = got.filter((piece) => piece.kind === "net").length;
+		if (nets) body.store.set("scrap", (body.store.get("scrap") ?? 0) + nets);
+		audio.water();
+		if (nets || time - cleaned.said > 4) {
+			cleaned.said = time;
+			const weight = cleaned.kg >= 10 ? `${Math.round(cleaned.kg)} kg` : `${cleaned.kg.toFixed(1)} kg`;
+			ui.news(nets ? `Ghost net out of the sea · ${cleaned.pieces} pieces, ${weight}` : `Rubbish out of the sea · ${cleaned.pieces} pieces, ${weight}`, "good");
+		}
+		dirty = true;
 	};
 	/** Until when the quay's crane has something to lift: a bag stowed or a sale made sets it going for a round. */
 	let craneUntil = 0;
@@ -5880,6 +5911,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let wasWet = false;
 	const live = (dt: number) => {
 		keepCreative();
+		cleanUp();
 		drawBlocks();
 		ui.builder?.(building && colonist ? { materials: MODULES.map((m) => ({ label: m.label, on: m.id === building })), shapes: SHAPES.map((sh) => ({ label: sh.label, on: sh.id === making.shape })), colours: COLOURS.map((c, n) => ({ label: c.label, on: n === making.colour })) } : null);
 		{
@@ -7582,6 +7614,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** For tests: the platforms on the water, in the town's frame, and the decks. */
 		testAfloat: () => ({ tows: raft.tows(), decks: raft.decks(), adrift: { ...adrift }, towing: me.towing, tow: { ...me.tow } }),
+		/** For tests: the rubbish near, what has been cleared, and the colonist's boat put on the nearest piece. */
+		testTrash() {
+			const tug = tugs[me.aboard];
+			const at = tug ?? me;
+			trash.roam(at.x + adrift.x, at.z + adrift.z);
+			const near = trash.pieces().sort((a, b) => Math.hypot(a.x - at.x - adrift.x, a.z - at.z - adrift.z) - Math.hypot(b.x - at.x - adrift.x, b.z - at.z - adrift.z))[0] ?? null;
+			return { left: trash.left(), near, kg: cleaned.kg, pieces: cleaned.pieces, scrap: body.store.get("scrap") ?? 0 };
+		},
 		/** For tests: the boats left lying. */
 		testFleet: () => spares.map((one) => ({ kind: one.kind, x: one.x, z: one.z })),
 		/** For tests: the other players as drawn (where, how high, what they are in) and their towns. */
@@ -8371,6 +8411,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			peers.clear();
 			peerTowns.dispose();
 			villages.dispose();
+			trash.dispose();
 			ui.body(null);
 			ui.fade(null);
 			models.dispose();
