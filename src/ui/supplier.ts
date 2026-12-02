@@ -15,9 +15,9 @@ type ToolId = BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper";
 
 const GROUPS: { id: string; label: string; ids: string[] }[] = [
 	{ id: "platforms", label: "Platforms", ids: ["flotation", "street", "dock", "upper"] },
-	{ id: "homes", label: "Homes", ids: ["house", "farm", "fish"] },
-	{ id: "power", label: "Power", ids: ["solar", "wind"] },
-	{ id: "industry", label: "Industry", ids: ["mine", "factory", "port", "drones"] },
+	{ id: "homes", label: "Homes", ids: ["house", "farm", "fish", "greenhouse"] },
+	{ id: "power", label: "Power", ids: ["solar", "wind", "tidal"] },
+	{ id: "industry", label: "Industry", ids: ["mine", "factory", "port", "drones", "market"] },
 	{ id: "public", label: "Public", ids: ["grass", "school", "clinic", "hall", "comms", "lighthouse", "aquarium", "station"] },
 	{ id: "sea", label: "Seabed", ids: SEABED.map((kind) => kind.id) },
 	{ id: "work", label: "Work", ids: ["upgrade", "clear"] },

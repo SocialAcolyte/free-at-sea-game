@@ -107,7 +107,7 @@ export const MODES: readonly ModeSpec[] = [
 	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true },
 ];
 
-export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic" | "solar" | "factory" | "street" | "dock" | "aquarium" | "wind" | "lighthouse" | "station";
+export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic" | "solar" | "factory" | "street" | "dock" | "aquarium" | "wind" | "lighthouse" | "station" | "market" | "greenhouse" | "tidal";
 
 export interface BuildSpec {
 	id: BuildId;
@@ -142,6 +142,9 @@ export const BUILDS: readonly BuildSpec[] = [
 	{ id: "school", label: "School", cost: 120, jobs: 3, pay: 0, power: -2, food: 0, about: "A service: lifts mood, needed to grow" },
 	{ id: "clinic", label: "Clinic", cost: 140, jobs: 3, pay: 0, power: -3, food: 0, about: "A service: lifts mood, needed to grow" },
 	{ id: "hall", label: "Town Hall", cost: 250, jobs: 4, pay: 0, power: -3, food: 0, about: "Governs 250 residents per level" },
+	{ id: "market", label: "Market", cost: 90, jobs: 2, pay: 16, power: -1, food: 0, about: "Stalls round a square: trade income every shift" },
+	{ id: "greenhouse", label: "Greenhouse", cost: 75, jobs: 2, pay: 0, power: -2, food: 9, about: "Food under glass: the same in any climate or weather" },
+	{ id: "tidal", label: "Tidal Generator", cost: 110, jobs: 0, pay: 0, power: 14, food: 0, about: "Power from the swell, day and night, for decks within 3" },
 	{ id: "aquarium", label: "Aquarium", cost: 150, jobs: 3, pay: 22, power: -3, food: 0, about: "Visitors pay to come; lifts mood", only: "lagoon" },
 	{ id: "wind", label: "Wind Turbine", cost: 60, jobs: 0, pay: 0, power: 8, food: 0, about: "Power for decks within 3, more in wind and storm", only: "high-seas" },
 	{ id: "lighthouse", label: "Lighthouse", cost: 110, jobs: 1, pay: 0, power: -1, food: 0, about: "Ports are paid more; tidal waves take less", only: "high-seas" },
@@ -219,7 +222,7 @@ export const FISH_HOLD = 72;
 export const MINE_HOLD = 60;
 export const RIG_HOLD = 420;
 /** Metres a drone pad reaches at each level, and seconds between its pickups at level 1. */
-export const DRONE_REACH = [5.4, 7.2, 9] as const;
+export const DRONE_REACH = [5.4, 7.2, 9, 10.8, 12.6] as const;
 /** Fishing by hand: seconds between casts, how far from a deck a net can be thrown, and what a cast lands in ordinary water where fish are thinnest and thickest. */
 export const CAST_EVERY = 4;
 export const CAST_REACH = 7;
@@ -228,7 +231,7 @@ export const CAST_PAY = [1, 3] as const;
 /** Food the larder keeps from hand fishing: it is eaten only when a shift runs short. */
 export const LARDER = 30;
 /** How long the yard takes to build one, in seconds. */
-export const BUILD_TIME = 7;
+export const BUILD_TIME = 4;
 
 /** Real seconds in one day of a Mayor's town. A Colonist's day is longer: see `DAY_PARTS`. */
 export const DAY_SECONDS = 210;
@@ -418,9 +421,9 @@ export const TAX_MAX = 60;
 export type Weather = "Clear" | "Windy" | "Storm";
 
 /** What each level of a build is worth against the first, and how many a house of each level holds. */
-export const LEVEL_WORTH = [1, 1.8, 3] as const;
-export const HOUSE_HOLDS = [5, 9, 16] as const;
-export const MAX_LEVEL = 3;
+export const LEVEL_WORTH = [1, 1.8, 3, 4.4, 6] as const;
+export const HOUSE_HOLDS = [5, 9, 16, 26, 40] as const;
+export const MAX_LEVEL = 5;
 /** What each resident's household pays in before tax, each shift. */
 export const RENT = 1;
 

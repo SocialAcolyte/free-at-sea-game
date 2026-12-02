@@ -1731,8 +1731,155 @@ const droneParts = (): Part[] => [
 ];
 
 /** Builds some climates sell and others do not: kept as their own names so the list stands whether or not the rules have them yet. */
+/** A market: stalls under striped awnings round a paved square, a clock post, and at its largest a covered hall. */
+const market = (level: number): Part[] => {
+	const AWNINGS: readonly Rgb[] = [RED, TEAL, YELLOW, BLUE, ORANGE];
+	const stall = (x: number, z: number, turn: number, n: number): Part[] => {
+		const tint = AWNINGS[n % AWNINGS.length] as Rgb;
+		return [
+			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.17, 0.012, sx * 0.1, 0.085, sz * 0.07), WOOD))),
+			...[-2, -1, 0, 1, 2].map((k) => p(new THREE.BoxGeometry(0.048, 0.01, 0.2).rotateX(0.32).translate(k * 0.048, 0.185, 0.01), k % 2 ? TRIM : tint)),
+			p(box(0.22, 0.07, 0.07, 0, 0.035, 0.05), WOOD),
+			p(box(0.23, 0.01, 0.08, 0, 0.074, 0.05), TRIM),
+			...[-0.07, 0, 0.07].map((k, m) => p(blob(0.018, k, 0.09, 0.05, [1, 0.8, 1], 6, 4), [ORANGE, LEAF, RED][(m + n) % 3] as Rgb)),
+			...crate(-0.02, 0, -0.07, [WOOD, BLUE, TEAL][n % 3] as Rgb, 0.09, 0.3),
+		].map((g) => g.rotateY(turn).translate(x, 0, z));
+	};
+	const count = [3, 5, 6][level - 1] ?? 3;
+	const parts: Part[] = [p(post(0.62, 0.012, 0, 0.006, 0, 6), SAND), p(post(0.3, 0.014, 0, 0.007, 0, 12), STONE)];
+	for (let n = 0; n < count; n++) {
+		const a = (n / count) * Math.PI * 2 + 0.4;
+		parts.push(...stall(0.46 * Math.cos(a), 0.46 * Math.sin(a), Math.PI / 2 - a, n));
+	}
+	// The clock post in the middle of the square, with a lamp; a bench or two; barrels.
+	parts.push(p(box(0.03, 0.3, 0.03, 0, 0.15, 0), DARK), p(box(0.07, 0.07, 0.04, 0, 0.32, 0), TRIM), p(box(0.03, 0.03, 0.03, 0, 0.37, 0), LAMP), ...barrel(0.14, -0.1), ...barrel(-0.15, 0.08, BLUE));
+	if (level >= 2) parts.push(...tree(-0.02, -0.2, 0.7), p(box(0.14, 0.02, 0.04, 0.16, 0.035, 0.12), WOOD), p(box(0.14, 0.02, 0.04, -0.14, 0.035, -0.14), WOOD));
+	if (level >= 3) {
+		// The covered hall: a tiled roof on posts over the middle of the square.
+		parts.push(...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.022, 0.3, 0.022, sx * 0.19, 0.15, sz * 0.14), TRIM))), ...pitched(0.46, 0.34, 0.12, 0, 0.3, 0, TILE, TRIM, 0.04).map((g) => g.translate(0, 0, 0)));
+	}
+	return parts;
+};
+/** A greenhouse: glass on a white frame over beds of green, a water tank, and more houses as it grows. */
+const greenhouse = (level: number): Part[] => {
+	const house1 = (x: number, z: number, w: number, d: number, h: number): Part[] => [
+		p(box(w + 0.03, 0.02, d + 0.03, x, 0.01, z), STONE),
+		// Beds inside, seen through the glass.
+		...[-1, 0, 1].map((k) => p(box(w * 0.86, 0.035, d * 0.2, x, 0.0375, z + k * d * 0.3), SOIL)),
+		...[-1, 0, 1].flatMap((k) => [-2, -1, 0, 1, 2].map((m) => p(blob(0.026, x + m * w * 0.17, 0.07, z + k * d * 0.3, [1, 1.1, 1], 6, 4), (m + k) % 2 ? LEAF : LEAF2))),
+		// Glass walls and a glass roof in two slopes, on a frame.
+		...[-1, 1].map((sz) => p(box(w, h, 0.008, x, h / 2 + 0.02, z + (sz * d) / 2), GLASS)),
+		...[-1, 1].map((sx) => p(box(0.008, h, d, x + (sx * w) / 2, h / 2 + 0.02, z), GLASS)),
+		...[-1, 1].map((sz) => p(new THREE.BoxGeometry(w + 0.02, 0.008, d * 0.56).rotateX(sz * 0.5).translate(x, h + 0.02 + d * 0.13, z + sz * d * 0.24), GLASS)),
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.014, h + 0.02, 0.014, x + (sx * w) / 2, h / 2 + 0.01, z + (sz * d) / 2), TRIM))),
+		p(box(w + 0.03, 0.014, 0.014, x, h + 0.02 + d * 0.26, z), TRIM),
+		...[-1, 1].map((sz) => p(box(w + 0.02, 0.012, 0.012, x, h + 0.02, z + (sz * d) / 2), TRIM)),
+		...[-0.25, 0, 0.25].map((k) => p(box(0.01, h, 0.01, x + k * w, h / 2 + 0.02, z + d / 2 + 0.002), TRIM)),
+	];
+	const parts: Part[] = level >= 3 ? [...house1(0, -0.22, 1.0, 0.36, 0.2), ...house1(-0.18, 0.28, 0.62, 0.34, 0.17)] : level === 2 ? [...house1(0, -0.2, 0.9, 0.34, 0.18), ...house1(-0.2, 0.28, 0.5, 0.3, 0.15)] : house1(0, -0.08, 0.8, 0.4, 0.17);
+	// The water tank on its stand, a barrow of pots, a compost box.
+	const [tx, tz] = level >= 2 ? [0.42, 0.3] : [0.4, 0.36];
+	parts.push(...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.16, 0.012, tx + sx * 0.05, 0.08, tz + sz * 0.05), STEEL))), p(post(0.085, 0.13, tx, 0.225, tz, 10), BLUE), p(post(0.09, 0.012, tx, 0.296, tz, 10), STEEL));
+	parts.push(p(box(0.12, 0.05, 0.09, -0.42, 0.025, 0.4 - (level >= 2 ? 0.86 : 0)), WOOD), ...flowers(-0.3, 0.42, 4, 0.05, 0, 1));
+	if (level >= 3) parts.push(...tree(0.46, -0.02, 0.6), p(post(0.05, 0.1, 0.3, 0.05, 0.44, 8), TEAL));
+	return parts;
+};
+/** A tidal generator: turbine drums in yellow cradles at the deck's edge, floats on arms that work with the swell, and a transformer with its lamp. */
+const tidal = (level: number): Part[] => {
+	const drum = (z: number): Part[] => [
+		p(new THREE.CylinderGeometry(0.13, 0.13, 0.5, 12).rotateZ(TURN).translate(0.05, 0.16, z), STEEL),
+		...[-0.2, 0.3].map((x) => p(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 12).rotateZ(TURN).translate(x, 0.16, z), DARK)),
+		...[-0.12, 0.22].flatMap((x) => [p(box(0.03, 0.2, 0.3, x, 0.1, z), YELLOW), p(box(0.05, 0.02, 0.34, x, 0.01, z), DARK)]),
+		// The arm out over the water and the float on its end.
+		p(beam([0.3, 0.2, z], [0.86, 0.1, z], 0.022), YELLOW),
+		p(blob(0.075, 0.9, 0.06, z, [1, 0.8, 1], 8, 5), ORANGE),
+		p(post(0.012, 0.1, 0.9, 0.14, z, 5), DARK),
+	];
+	const rows = [[0], [-0.26, 0.26], [-0.42, 0, 0.42]][level - 1] ?? [0];
+	const parts: Part[] = [p(post(0.6, 0.012, -0.05, 0.006, 0, 6), [0.6, 0.62, 0.63]), ...rows.flatMap(drum)];
+	// The transformer, fenced, with its lamp and a cable run to each drum.
+	parts.push(p(box(0.2, 0.2, 0.24, -0.48, 0.1, 0), [0.5, 0.56, 0.52]), p(box(0.22, 0.02, 0.26, -0.48, 0.21, 0), DARK), ...[-0.07, 0.07].map((z) => p(post(0.012, 0.09, -0.48, 0.265, z, 6), TRIM)), p(box(0.03, 0.03, 0.03, -0.48, 0.33, 0), LAMP), p(box(0.012, 0.11, 0.012, -0.48, 0.275, 0), DARK));
+	parts.push(...rows.map((z) => p(beam([-0.38, 0.03, 0], [-0.2, 0.03, z], 0.014), DARK)), ...fence(-0.64, -0.2, -0.64, 0.2, 0.07, YELLOW, 0.1, 2));
+	return parts;
+};
 type ClimateBuild = "aquarium" | "wind" | "lighthouse" | "station";
-const MAKERS: Record<BuildId | ClimateBuild, (level: number) => Part[]> = { house, grass, fish, farm, mine, port, comms, drones, hall, school, clinic, solar, factory, street, dock, aquarium, wind, lighthouse, station };
+const DRAWN: Record<BuildId | ClimateBuild, (level: number) => Part[]> = { house, grass, fish, farm, mine, port, comms, drones, hall, school, clinic, solar, factory, street, dock, aquarium, wind, lighthouse, station, market, greenhouse, tidal };
+/** The highest level each build is drawn at as a model of its own; above that a building gains a storey a level. */
+const DRAWN_TO = 3;
+/**
+ * Where each kind of building takes another storey: everything above `from` is lifted by `storey`, the walls between
+ * stretch, and what lies wholly within the storey under the cut (its windows, a ledge, a balcony) is drawn again in
+ * the new one. Builds not listed (a farm, a park, a crane) are as tall at every level.
+ */
+const STOREYS: Partial<Record<BuildId | ClimateBuild, { from: number; storey: number }>> = {
+	house: { from: 0.56, storey: 0.24 },
+	hall: { from: 0.5, storey: 0.24 },
+	school: { from: 0.42, storey: 0.22 },
+	clinic: { from: 0.42, storey: 0.22 },
+	factory: { from: 0.4, storey: 0.22 },
+	aquarium: { from: 0.34, storey: 0.2 },
+	station: { from: 0.36, storey: 0.2 },
+	comms: { from: 0.3, storey: 0.2 },
+	lighthouse: { from: 0.9, storey: 0.3 },
+};
+type Footprint = { x0: number; x1: number; z0: number; z1: number };
+/** The building's own walls where the cut crosses them: wide, tall faces. A lamp post, a tree or a flagpole beside it is not part of it. */
+const footprintAt = (parts: Part[], from: number, storey: number): Footprint => {
+	const fp = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+	for (const g of parts) {
+		const at = g.getAttribute("position");
+		for (let i = 0; i + 2 < at.count; i += 3) {
+			const [xs, ys, zs] = [[at.getX(i), at.getX(i + 1), at.getX(i + 2)], [at.getY(i), at.getY(i + 1), at.getY(i + 2)], [at.getZ(i), at.getZ(i + 1), at.getZ(i + 2)]];
+			if (Math.min(...ys) >= from || Math.max(...ys) <= from) continue;
+			if (Math.max(...ys) - Math.min(...ys) < storey || Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) < 0.16) continue;
+			[fp.x0, fp.x1, fp.z0, fp.z1] = [Math.min(fp.x0, ...xs), Math.max(fp.x1, ...xs), Math.min(fp.z0, ...zs), Math.max(fp.z1, ...zs)];
+		}
+	}
+	return { x0: fp.x0 - 0.07, x1: fp.x1 + 0.07, z0: fp.z0 - 0.07, z1: fp.z1 + 0.07 };
+};
+const storeyed = (g: Part, extra: number, from: number, storey: number, fp: Footprint): Part => {
+	const within = (i: number) => {
+		const [x, z] = [g.getAttribute("position").getX(i), g.getAttribute("position").getZ(i)];
+		return x >= fp.x0 && x <= fp.x1 && z >= fp.z0 && z <= fp.z1;
+	};
+	const names = Object.keys(g.attributes);
+	const out: Record<string, number[]> = Object.fromEntries(names.map((name) => [name, []]));
+	const at = g.getAttribute("position");
+	const push = (i: number, lift: number) => {
+		for (const name of names) {
+			const a = g.getAttribute(name);
+			for (let k = 0; k < a.itemSize; k++) (out[name] as number[]).push(a.getComponent(i, k) + (name === "position" && k === 1 ? lift : 0));
+		}
+	};
+	const rise = extra * storey;
+	for (let i = 0; i + 2 < at.count; i += 3) {
+		const ys = [at.getY(i), at.getY(i + 1), at.getY(i + 2)];
+		// Only the building rises: what stands beside it (a tree, a lamp) stays as it was.
+		const part = within(i) && within(i + 1) && within(i + 2);
+		for (let k = 0; k < 3; k++) push(i + k, part && (ys[k] as number) >= from ? rise : 0);
+		if (!part) continue;
+		// Wholly within the storey under the cut, and not flat on its floor or ceiling: drawn again in each new storey.
+		const [low, high] = [Math.min(...ys), Math.max(...ys)];
+		if (low >= from - storey + 0.004 && high <= from - 0.004) for (let n = 1; n <= extra; n++) for (let k = 0; k < 3; k++) push(i + k, n * storey);
+	}
+	const made = new THREE.BufferGeometry();
+	for (const name of names) made.setAttribute(name, new THREE.Float32BufferAttribute(out[name] as number[], g.getAttribute(name).itemSize));
+	g.dispose();
+	return made;
+};
+const MAKERS = Object.fromEntries(
+	(Object.keys(DRAWN) as (BuildId | ClimateBuild)[]).map((build) => [
+		build,
+		(level: number): Part[] => {
+			const parts = DRAWN[build](Math.min(level, DRAWN_TO));
+			const tall = STOREYS[build];
+			if (!tall || level <= DRAWN_TO) return parts;
+			const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+			const fp = footprintAt(flat, tall.from, tall.storey);
+			return flat.map((g) => storeyed(g, level - DRAWN_TO, tall.from, tall.storey, fp));
+		},
+	]),
+) as Record<BuildId | ClimateBuild, (level: number) => Part[]>;
 const RISE = 0.8;
 
 /** What joins two neighbouring decks: lawn between parks, road between streets, a path from a street to a door. */
@@ -2069,6 +2216,8 @@ export const extentOf = (build: BuildId, level: number) => {
 /** How many sixths of a turn deck `owner`'s build is given: houses face different ways, everything else none. */
 export const turnOf = (build: string, owner: number) => (build === "house" ? Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) % 6 : 0);
 
+/** Builds whose roofs, walls and shutters are painted differently from one deck to the next. */
+const VARIED = new Set<string>(["house", "school", "clinic", "hall", "market", "factory", "aquarium", "station", "comms", "lighthouse"]);
 /**
  * What on a deck is solid to somebody walking it: a grid over the deck, a cell marked wherever a shape has anything
  * between shin and head height (`lift` is the height of the floor walked on). A shape that closes a space off (the
@@ -2142,7 +2291,7 @@ export const deckParts = (use: string, level: number, owner: number, sides: read
 	if (use !== "bare" && use in MAKERS) {
 		const turn = (turnOf(use, owner) * Math.PI) / 3;
 		parts.push(...MAKERS[use as BuildId | ClimateBuild](level).map((g) => (turn ? g.rotateY(turn) : g)));
-		if (use === "wind") for (const [x, z, h, r] of TURBINES[level] ?? []) parts.push(...rotorParts().map((g) => g.scale(r, r, r).translate(x, h, z + NOSE)));
+		if (use === "wind") for (const [x, z, h, r] of TURBINES[Math.min(level, DRAWN_TO)] ?? []) parts.push(...rotorParts().map((g) => g.scale(r, r, r).translate(x, h, z + NOSE)));
 		if (use === "port") {
 			const h = portHeight(level);
 			parts.push(...HOOK.carriage().map((g) => g.translate(-0.12, h, 0)), ...HOOK.falls().map((g) => g.scale(1, 0.34, 1).translate(-0.12, h + 0.01, 0)), ...HOOK.load().map((g) => g.translate(-0.12, h - 0.33, 0)));
@@ -2316,8 +2465,8 @@ export const createModels = (scene: TessellateScene) => {
 			const kind = build as BuildId | ClimateBuild;
 			const base = geometryFor(`${build}${level}`, () => MAKERS[kind](level));
 			let shape = base;
-			if (build === "house") {
-				// Each house in its own paints.
+			if (VARIED.has(build)) {
+				// Each house in its own paints, and so each school, clinic, hall, market and works: no two alike in a street.
 				const [r, w, sh] = paintsOf(owner);
 				const key = `${build}${level}:${r}:${w}:${sh}`;
 				shape = shared.get(key) ?? repaint(base, [TILE, SLATE].flatMap((was) => [[was, ROOFS[r] as Rgb], [shade(was, 0.76), shade(ROOFS[r] as Rgb, 0.76)]] as const).concat([[WALL, WALLS[w] as Rgb], [SHUTTER, SHUTTERS[sh] as Rgb]]));
@@ -2339,7 +2488,7 @@ export const createModels = (scene: TessellateScene) => {
 			// A wind farm's rotors are meshes of their own, one to a tower, so they can turn.
 			const rotors =
 				kind === "wind"
-					? (TURBINES[level] ?? []).map(([x, z, h, r]) => {
+					? (TURBINES[Math.min(level, 3)] ?? []).map(([x, z, h, r]) => {
 							const rotor = scene.adopt(new THREE.Mesh(geometryFor("rotor", rotorParts), material));
 							rotor.position.set(at.x + x, FREEBOARD + up + h, at.z + z + NOSE);
 							rotor.scale.setScalar(instant ? r : 0.01);

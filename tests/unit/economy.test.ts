@@ -349,7 +349,7 @@ describe("credits", () => {
 
 describe("levels", () => {
 	it("are worth what the table says, and 1 off the table", () => {
-		expect([1, 2, 3].map(worthOf)).toEqual([...LEVEL_WORTH]);
+		expect([1, 2, 3, 4, 5].map(worthOf)).toEqual([...LEVEL_WORTH]);
 		expect(worthOf(0)).toBe(1);
 		expect(worthOf(9)).toBe(1);
 	});
@@ -377,7 +377,7 @@ describe("the labels", () => {
 
 	it("quote the next level and its price until the last", () => {
 		expect(statLines("house", 1, books(), undefined, 40).at(-1)).toBe(`Level 2: houses ${HOUSE_HOLDS[1]} or ${HOUSE_HOLDS[1] + 1} · 40 credits`);
-		expect(statLines("mine", 3, books()).some((line) => line.startsWith("Level"))).toBe(false);
+		expect(statLines("mine", 5, books()).some((line) => line.startsWith("Level"))).toBe(false);
 		expect(statLines("street", 1, books()).some((line) => line.startsWith("Level"))).toBe(false);
 	});
 

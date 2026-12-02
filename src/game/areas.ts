@@ -50,7 +50,7 @@ export const TRAFFIC_PER_CARGO = 1 / 5;
 export const JAM_MOST = 3;
 export const JAM_MOOD = 0.05;
 
-const LABEL: Partial<Record<Use, string>> = { mine: "Mining", factory: "Factory", grass: "Park", school: "School", clinic: "Clinic", aquarium: "Aquarium", fish: "Fish", port: "Port", solar: "Solar", wind: "Wind Turbine", street: "Street", house: "House", farm: "Farm" };
+const LABEL: Partial<Record<Use, string>> = { mine: "Mining", factory: "Factory", grass: "Park", school: "School", clinic: "Clinic", aquarium: "Aquarium", fish: "Fish", port: "Port", solar: "Solar", wind: "Wind Turbine", tidal: "Tidal Generator", street: "Street", house: "House", farm: "Farm" };
 const named = (use: Use) => LABEL[use] ?? use;
 const pct = (v: number) => `${v > 0 ? "+" : "−"}${Math.round(Math.abs(v) * 100)}%`;
 const pts = (v: number) => `${v > 0 ? "+" : "−"}${Math.round(Math.abs(v) * 100)}`;
@@ -91,9 +91,9 @@ export interface Area {
 	notes: Note[];
 }
 
-const MAKES_POWER: readonly Use[] = ["solar", "wind", "port"];
+const MAKES_POWER: readonly Use[] = ["solar", "wind", "port", "tidal"];
 /** What needs a power line to run. */
-export const NEEDS_POWER: readonly Use[] = ["house", "fish", "mine", "factory", "comms", "drones", "school", "clinic", "hall", "aquarium", "lighthouse", "station"];
+export const NEEDS_POWER: readonly Use[] = ["house", "fish", "mine", "factory", "comms", "drones", "school", "clinic", "hall", "aquarium", "lighthouse", "station", "market", "greenhouse"];
 const reefKind = (kind: string) => kind === "habitat" || kind === "coral";
 
 /** How many decks each deck is from generation: streets cost nothing to cross. */

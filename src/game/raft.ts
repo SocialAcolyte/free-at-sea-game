@@ -33,7 +33,7 @@ const NEVER = 2;
 /** How fast the tug tows, and how wide it swings round the raft, in metres. */
 /** `?fast=10` hurries the boats, for testing. */
 export const HURRY = Number(new URLSearchParams(location.search).get("fast")) || 1;
-const TOW_SPEED = 1.5 * HURRY;
+const TOW_SPEED = 2.6 * HURRY;
 const BERTH = 1.3;
 /** How far from a free berth a hauled platform can be let go and still slide into it. */
 const REACH = 4.6;

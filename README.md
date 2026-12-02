@@ -58,7 +58,9 @@ The start screen asks who you are.
   The Supplier is paid in what you gather. Be off the island by dark. Level 100 with a large base ends it, and the
   town can be carried on as its Mayor.
 - **Mayor.** Pick a place, a climate, a government and a difficulty, then a site on the survey. Open the Supplier,
-  pick a platform and tap a berth; pick a build and tap a deck. Readouts along the top explain themselves when
+  pick a platform and tap a berth; pick a build and tap a deck. A build tapped straight onto an open berth orders its
+  platform too, and stands on it as it moors. Builds go up to level 5: houses, schools, clinics, halls, masts and
+  lighthouses gain a storey a level after the third. Readouts along the top explain themselves when
   pointed at. Town Hall has the taxes and laws, Sea the anchors and weather, Fleet the tugs and the yard's orders,
   Bases the other towns and the lanes between them. Below takes the view under the water.
 

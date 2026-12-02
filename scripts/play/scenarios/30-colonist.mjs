@@ -487,6 +487,33 @@ export default [
 		},
 	},
 	{
+		name: "take-off",
+		about: "With the real keys: W and Shift gather speed in the seaplane, Space lifts her off and climbs, C brings her down again",
+		async run(ctx) {
+			const game = await ctx.open({ query: { fast: "1" } });
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testVessel("plane"), g.testRun(0.5)]`);
+			await clearCards(game);
+			await game.page.keyDown("w");
+			await game.page.keyDown("Shift");
+			await sleep(4000);
+			const run = await game.call(`g.testAir()`);
+			await game.page.keyDown(" ");
+			await sleep(3000);
+			const up = await game.call(`g.testAir()`);
+			console.log("takeoff", JSON.stringify({ run, up }));
+			more(run.speed, 3, "way on with W and Shift");
+			more(up.alt, 0.5, "off the water with Space");
+			await game.page.keyUp(" ");
+			await game.page.keyDown("c");
+			await sleep(4000);
+			equal(await game.call(`g.testAir().alt`), 0, "down again with C");
+			for (const key of ["c", "w", "Shift"]) await game.page.keyUp(key);
+		},
+	},
+	{
 		name: "fleet",
 		about: "Away from the quay a boat changed for another is left lying beside it, so a tug, a sub and a seaplane can all be out at once; asking for one that is lying takes it where it lies; a boat lying near a swimmer is climbed into with E",
 		async run(ctx) {

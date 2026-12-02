@@ -28,7 +28,7 @@ import { createSurvey } from "./game/survey";
 import { createWeather, type WeatherKind } from "./game/weather";
 import type { BuildId } from "./game/world";
 
-const ALL: BuildId[] = ["house", "grass", "fish", "farm", "mine", "port", "comms", "drones", "hall", "school", "clinic", "solar", "factory", "street", "dock", "aquarium", "wind", "lighthouse", "station"] as BuildId[];
+const ALL: BuildId[] = ["house", "grass", "fish", "farm", "mine", "port", "comms", "drones", "hall", "school", "clinic", "solar", "factory", "street", "dock", "market", "greenhouse", "tidal", "aquarium", "wind", "lighthouse", "station"] as BuildId[];
 /** What the deck shader paints under some builds, stood in for here by a flat disc. */
 const MIDDLE: Partial<Record<BuildId, readonly [number, number, number]>> = {
 	fish: [0.05, 0.3, 0.42],
@@ -69,10 +69,12 @@ const deck = painted(new THREE.CylinderGeometry(0.955, 0.955, FREEBOARD + 0.5, 6
 const float = painted(new THREE.CylinderGeometry(0.42, 0.42, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
 const spots: { x: number; z: number }[] = [];
 const tally: string[] = [];
+/** `lv` picks the levels shown (three of them), as `lv=3,4,5`. */
+const LEVELS = (query.get("lv")?.split(",").map(Number) ?? [1, 2, 3]).slice(0, 3);
 builds.forEach((build, column) => {
-	for (const level of [1, 2, 3]) {
+	for (const [row, level] of LEVELS.entries()) {
 		// One build alone is laid out side by side, so its three levels can be looked at closely.
-		const at = builds.length === 1 ? { x: (level - 2) * 2.1, z: 0 } : { x: (column - (builds.length - 1) / 2) * GAP, z: (level - 2) * GAP };
+		const at = builds.length === 1 ? { x: (row - 1) * 2.1, z: 0 } : { x: (column - (builds.length - 1) / 2) * GAP, z: (row - 1) * GAP };
 		spots.push(at);
 		if (build !== "dock") {
 			const under = scene.adopt(new THREE.Mesh(build === "street" ? float : deck, still));

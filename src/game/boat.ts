@@ -267,50 +267,135 @@ const sub = () =>
 
 const RED: Rgb = [0.84, 0.17, 0.15];
 const SEA_BLUE: Rgb = [0.14, 0.6, 0.76];
-/** A runabout: a long white deep-vee with a red sheer stripe, a foredeck, a curved screen, two seats and twin outboards. */
+const CHROME: Rgb = [0.78, 0.8, 0.83];
+const MAHOGANY: Rgb = [0.5, 0.27, 0.14];
+const NAVY: Rgb = [0.1, 0.17, 0.32];
+/**
+ * A runabout: a long deep-vee hull, navy below a red boot stripe and white above, a varnished foredeck with a chrome
+ * rail and cleats, a raked screen in a chrome frame, a dash with a wheel, two bucket seats and a bench aft, a
+ * sun-pad over the engine well, twin outboards with banded cowlings, and an ensign on a staff at the stern.
+ */
 const speedboat = () =>
 	mergeGeometries([
-		p(slab(plan(1.5, 0.48), -0.09, 0.11), DARK),
-		p(slab(plan(1.56, 0.56), 0.02, 0.12), WHITE),
-		p(slab(plan(1.57, 0.57), 0.085, 0.03), RED),
-		p(sheered(slab(ring_(plan(1.6, 0.58), plan(1.46, 0.47)), 0.14, 0.03)), WHITE),
-		p(slab(plan(1.42, 0.46), 0.06, 0.02), [0.8, 0.76, 0.7]),
-		p(slab(plan(0.62, 0.5), 0.14, 0.025).translate(0.47, 0, 0), WHITE),
-		p(box(0.03, 0.1, 0.46, 0.16, 0.21, 0).rotateZ(-0.35).translate(0.08, 0.05, 0), GLASS),
-		...[-1, 1].flatMap((side) => [p(box(0.16, 0.07, 0.17, -0.1, 0.12, side * 0.12), CREAM), p(box(0.04, 0.14, 0.17, -0.19, 0.18, side * 0.12), CREAM)]),
-		...[-1, 1].flatMap((side) => [p(box(0.11, 0.14, 0.11, -0.84, 0.2, side * 0.13), DARK), p(box(0.045, 0.2, 0.035, -0.84, 0.04, side * 0.13), DARK), p(blob(0.028, -0.84, -0.07, side * 0.13, [1.4, 1, 1], 6, 4), BRASS)]),
+		p(slab(plan(1.5, 0.46), -0.1, 0.1), DARK),
+		p(slab(plan(1.55, 0.54), 0, 0.07), NAVY),
+		p(slab(plan(1.565, 0.56), 0.07, 0.022), RED),
+		p(slab(plan(1.57, 0.57), 0.092, 0.07), WHITE),
+		p(sheered(slab(ring_(plan(1.6, 0.59), plan(1.46, 0.46)), 0.16, 0.028)), CHROME),
+		// The cockpit sole and the varnished foredeck, planked, with a king plank.
+		p(slab(plan(1.42, 0.45), 0.06, 0.02), [0.82, 0.8, 0.74]),
+		tinted(slab(plan(0.66, 0.5), 0.162, 0.02).translate(0.46, 0, 0), (_x, _y, z) => (Math.abs(z) < 0.015 ? CREAM : Math.floor((z + 2) / 0.04) % 2 ? MAHOGANY : shade(MAHOGANY, 0.86))),
+		// A chrome bow rail on stanchions, a cleat each side, and the stem light.
+		...[-1, 1].flatMap((side) => [
+			p(beam([0.2, 0.25, side * 0.25], [0.66, 0.25, side * 0.12], 0.012), CHROME),
+			...[0.2, 0.44, 0.66].map((x, n) => p(post(0.006, 0.07, x, 0.215, side * (0.25 - n * 0.065), 5), CHROME)),
+			p(box(0.05, 0.012, 0.014, 0.3, 0.19, side * 0.2), CHROME),
+		]),
+		p(beam([0.66, 0.25, -0.12], [0.66, 0.25, 0.12], 0.012), CHROME),
+		p(blob(0.016, 0.74, 0.2, 0, [1, 1, 1], 5, 4), LAMP),
+		// The screen, raked, in its frame; the dash under it, and the wheel.
+		p(new THREE.BoxGeometry(0.012, 0.13, 0.46).rotateZ(-0.5).translate(0.14, 0.245, 0), GLASS),
+		p(new THREE.BoxGeometry(0.016, 0.012, 0.48).rotateZ(-0.5).translate(0.108, 0.303, 0), CHROME),
+		...[-1, 1].map((side) => p(new THREE.BoxGeometry(0.016, 0.14, 0.012).rotateZ(-0.5).translate(0.14, 0.245, side * 0.235), CHROME)),
+		p(box(0.07, 0.07, 0.44, 0.1, 0.165, 0), NAVY),
+		p(new THREE.TorusGeometry(0.035, 0.007, 4, 10).rotateY(Math.PI / 2).rotateZ(-0.5).translate(0.045, 0.205, 0.11), DARK),
+		// Two bucket seats, a bench aft, and the sun-pad over the well.
+		...[-1, 1].flatMap((side) => [p(box(0.13, 0.05, 0.15, -0.09, 0.105, side * 0.11), RED), p(box(0.035, 0.15, 0.15, -0.165, 0.17, side * 0.11), RED), p(box(0.037, 0.03, 0.152, -0.165, 0.25, side * 0.11), CREAM)]),
+		p(box(0.11, 0.05, 0.4, -0.4, 0.105, 0), RED),
+		p(box(0.03, 0.12, 0.4, -0.465, 0.15, 0), RED),
+		p(box(0.2, 0.03, 0.42, -0.6, 0.175, 0), CREAM),
+		// Twin outboards: a white cowling banded red, the leg and the propeller.
+		...[-1, 1].flatMap((side) => [
+			p(box(0.13, 0.12, 0.1, -0.83, 0.23, side * 0.13), WHITE),
+			p(box(0.135, 0.025, 0.105, -0.83, 0.21, side * 0.13), RED),
+			p(box(0.1, 0.03, 0.08, -0.83, 0.305, side * 0.13), DARK),
+			p(box(0.045, 0.24, 0.035, -0.83, 0.05, side * 0.13), DARK),
+			p(blob(0.03, -0.84, -0.075, side * 0.13, [1.4, 1, 1], 6, 4), BRASS),
+		]),
+		// The ensign staff at the stern, and its flag.
+		p(post(0.006, 0.26, -0.72, 0.3, 0.24, 5), CHROME),
+		p(box(0.11, 0.07, 0.004, -0.78, 0.39, 0.24), RED),
+		p(box(0.11, 0.022, 0.005, -0.78, 0.39, 0.24), WHITE),
 	]);
-/** A jet ski: a short sea-blue hull with a white sheer, a cowl over the nose, a long dark saddle and handlebars. */
+/**
+ * A jet ski: a sculpted hull, dark below and sea-blue above a white flash, a raised hood with vents and a pair of
+ * mirrors, bars with grips and a little screen, a long two-tone saddle stepped for a passenger, footwells, a grab
+ * handle and boarding step aft, and the jet nozzle.
+ */
 const jetski = () =>
 	mergeGeometries([
-		p(slab(plan(0.78, 0.28), -0.05, 0.07), DARK),
-		p(slab(plan(0.82, 0.34), 0.02, 0.09), SEA_BLUE),
-		p(slab(plan(0.83, 0.35), 0.085, 0.025), WHITE),
-		p(blob(0.12, 0.2, 0.13, 0, [1.7, 0.55, 0.95], 8, 4), SEA_BLUE),
-		p(box(0.36, 0.07, 0.13, -0.12, 0.155, 0), DARK),
-		p(box(0.3, 0.02, 0.3, -0.1, 0.1, 0), shade(SEA_BLUE, 0.7)),
-		p(beam([0.1, 0.15, 0], [0.06, 0.28, 0], 0.025), DARK),
-		p(box(0.025, 0.025, 0.26, 0.06, 0.28, 0), DARK),
-		p(box(0.06, 0.04, 0.08, -0.42, 0.05, 0), DARK),
+		p(slab(plan(0.8, 0.27), -0.055, 0.06), DARK),
+		p(slab(plan(0.84, 0.34), 0.005, 0.05), NAVY),
+		p(slab(plan(0.85, 0.355), 0.055, 0.02), WHITE),
+		p(slab(plan(0.84, 0.34), 0.075, 0.045), SEA_BLUE),
+		// A flash down each side.
+		...[-1, 1].map((side) => p(beam([-0.3, 0.1, side * 0.176], [0.2, 0.1, side * 0.16], 0.02, 0.008), SUNNY)),
+		// The hood, humped, with vents; the pod the bars stand on.
+		p(blob(0.13, 0.19, 0.13, 0, [1.9, 0.6, 1.05], 10, 5), SEA_BLUE),
+		p(blob(0.1, 0.2, 0.165, 0, [1.5, 0.45, 0.8], 8, 4), shade(SEA_BLUE, 1.12)),
+		...[-1, 1].flatMap((side) => [0, 1, 2].map((n) => p(box(0.05, 0.006, 0.02, 0.26 + n * 0.012, 0.19 - n * 0.01, side * 0.07), DARK))),
+		p(box(0.1, 0.09, 0.12, 0.07, 0.16, 0), NAVY),
+		p(new THREE.BoxGeometry(0.008, 0.07, 0.13).rotateZ(-0.6).translate(0.115, 0.235, 0), GLASS),
+		p(beam([0.08, 0.2, 0], [0.045, 0.27, 0], 0.024), DARK),
+		p(box(0.022, 0.022, 0.28, 0.045, 0.275, 0), DARK),
+		...[-1, 1].flatMap((side) => [p(box(0.026, 0.026, 0.06, 0.045, 0.275, side * 0.13), CORAL), p(beam([0.1, 0.2, side * 0.07], [0.14, 0.25, side * 0.13], 0.008), DARK), p(box(0.008, 0.03, 0.04, 0.14, 0.26, side * 0.135), CHROME)]),
+		// The saddle: black with a coral panel, stepped up for whoever rides behind.
+		p(box(0.26, 0.07, 0.13, -0.08, 0.155, 0), DARK),
+		p(box(0.16, 0.085, 0.125, -0.25, 0.165, 0), DARK),
+		p(box(0.2, 0.012, 0.09, -0.08, 0.194, 0), CORAL),
+		p(box(0.12, 0.012, 0.085, -0.25, 0.212, 0), CORAL),
+		// Footwells either side, the grab handle, the boarding step and the nozzle.
+		...[-1, 1].map((side) => p(box(0.36, 0.012, 0.07, -0.12, 0.122, side * 0.125), [0.2, 0.22, 0.25])),
+		p(new THREE.TorusGeometry(0.035, 0.007, 4, 8, Math.PI).rotateY(Math.PI / 2).translate(-0.335, 0.2, 0), CHROME),
+		p(box(0.07, 0.012, 0.2, -0.43, 0.075, 0), [0.2, 0.22, 0.25]),
+		p(post(0.03, 0.06, 0, 0, 0, 8).rotateZ(Math.PI / 2).translate(-0.44, 0.03, 0), CHROME),
 	]);
-/** A floatplane: a cream fuselage with a glazed cabin, a coral high wing on struts, a tail, and two long floats under it.
- * The propeller is its own piece (see `propeller`) so it can turn. Its origin is the waterline between the floats. */
+/**
+ * A floatplane: a cream fuselage tapering to the tail with a coral cheat line and a row of cabin windows, a glazed
+ * windscreen, a dark cowling with its exhausts, a high wing in coral with cream tips, lights and flaps, braced to the
+ * fuselage by struts, a swept fin and tailplane, and two long floats with dark bottoms on N-struts with spreader bars.
+ * The propeller is its own piece (see `propeller`) so it can turn. Its origin is the waterline between the floats.
+ */
 const plane = () =>
 	mergeGeometries([
-		p(blob(0.16, 0.02, 0.42, 0, [4.2, 1, 1], 12, 6), CREAM),
-		p(blob(0.16, 0.02, 0.42, 0, [4.21, 0.22, 1.01], 12, 3), CORAL),
-		p(blob(0.12, 0.28, 0.5, 0, [1.4, 0.75, 0.92], 8, 4), GLASS),
-		p(blob(0.07, 0.68, 0.42, 0, [1.1, 1, 1], 6, 4), DARK),
-		p(box(0.36, 0.028, 2.3, 0.12, 0.62, 0), CORAL),
-		...[-1, 1].map((side) => p(box(0.37, 0.03, 0.22, 0.12, 0.62, side * 1.05), CREAM)),
-		p(box(0.2, 0.022, 0.66, -0.62, 0.47, 0), CORAL),
-		p(box(0.22, 0.24, 0.022, -0.64, 0.58, 0), CORAL),
+		// Fuselage: the cabin, the tail cone tapering aft and up, the cowling.
+		p(blob(0.165, 0.12, 0.42, 0, [2.6, 1, 0.95], 12, 6), CREAM),
+		p(new THREE.CylinderGeometry(0.05, 0.15, 0.62, 10).rotateZ(Math.PI / 2 - 0.09).translate(-0.48, 0.45, 0), CREAM),
+		p(new THREE.CylinderGeometry(0.15, 0.13, 0.2, 10).rotateZ(Math.PI / 2).translate(0.58, 0.42, 0), NAVY),
+		p(blob(0.05, 0.69, 0.42, 0, [0.9, 1, 1], 6, 4), CHROME),
+		...[-1, 1].map((side) => p(post(0.012, 0.16, 0, 0, 0, 5).rotateZ(Math.PI / 2).translate(0.5, 0.31, side * 0.1), DARK)),
+		// The cheat line, the windscreen and three cabin windows a side.
 		...[-1, 1].flatMap((side) => [
-			p(blob(0.07, 0.04, 0.05, side * 0.34, [6.2, 0.9, 1], 8, 4), WHITE),
-			p(beam([0.26, 0.09, side * 0.34], [0.22, 0.38, side * 0.1], 0.022), DARK),
-			p(beam([-0.14, 0.09, side * 0.34], [-0.14, 0.38, side * 0.1], 0.022), DARK),
-			p(beam([0.12, 0.45, side * 0.12], [0.12, 0.6, side * 0.62], 0.02), DARK),
+			p(beam([-0.5, 0.42, side * 0.09], [0.46, 0.4, side * 0.158], 0.03, 0.008), CORAL),
+			...[0.22, 0.06, -0.1].map((x, n) => p(box(0.12 - n * 0.015, 0.075, 0.008, x, 0.49, side * (0.152 - n * 0.008)), GLASS)),
+			p(box(0.14, 0.15, 0.008, 0.2, 0.36, side * 0.158), shade(CREAM, 0.92)),
 		]),
+		p(new THREE.BoxGeometry(0.012, 0.11, 0.26).rotateZ(-0.6).translate(0.39, 0.51, 0), GLASS),
+		// The wing: coral with cream tips, a light at each, flaps marked, and two struts a side down to the fuselage.
+		p(box(0.36, 0.03, 2.1, 0.14, 0.63, 0), CORAL),
+		p(box(0.1, 0.012, 2.0, -0.02, 0.622, 0), shade(CORAL, 0.85)),
+		...[-1, 1].flatMap((side) => [
+			p(box(0.37, 0.032, 0.2, 0.14, 0.63, side * 1.14), CREAM),
+			p(blob(0.018, 0.14, 0.63, side * 1.25, [1, 1, 1], 5, 4), LAMP),
+			p(beam([0.24, 0.33, side * 0.13], [0.2, 0.615, side * 0.66], 0.022, 0.012), CREAM),
+			p(beam([0.0, 0.33, side * 0.13], [0.08, 0.615, side * 0.66], 0.022, 0.012), CREAM),
+		]),
+		// The tail: a swept fin with a coral rudder, and the tailplane.
+		p(new THREE.BoxGeometry(0.2, 0.26, 0.016).translate(-0.7, 0.63, 0), CREAM),
+		p(new THREE.BoxGeometry(0.1, 0.3, 0.018).translate(-0.8, 0.63, 0), CORAL),
+		p(new THREE.BoxGeometry(0.16, 0.14, 0.016).rotateZ(0.7).translate(-0.6, 0.57, 0), CREAM),
+		p(box(0.2, 0.02, 0.7, -0.72, 0.5, 0), CORAL),
+		p(blob(0.014, -0.82, 0.78, 0, [1, 1, 1], 5, 4), LAMP),
+		// The floats: white over a dark bottom, a step halfway, N-struts up to the fuselage and spreader bars between.
+		...[-1, 1].flatMap((side) => [
+			p(blob(0.075, 0.06, 0.06, side * 0.36, [6.4, 0.85, 1], 10, 5), WHITE),
+			p(blob(0.07, 0.02, 0.025, side * 0.36, [6.0, 0.55, 0.95], 10, 4), NAVY),
+			p(box(0.5, 0.012, 0.1, 0.1, 0.118, side * 0.36), [0.3, 0.32, 0.35]),
+			p(beam([0.3, 0.1, side * 0.36], [0.26, 0.32, side * 0.13], 0.02), DARK),
+			p(beam([-0.14, 0.1, side * 0.36], [-0.06, 0.32, side * 0.13], 0.02), DARK),
+			p(beam([0.3, 0.1, side * 0.36], [-0.06, 0.32, side * 0.13], 0.012), DARK),
+		]),
+		...[0.3, -0.14].map((x) => p(beam([x, 0.1, -0.36], [x, 0.1, 0.36], 0.014), DARK)),
 	]);
 /** The seaplane's propeller, about its hub: two dark blades and a brass spinner, turning about +x. */
 const propeller = () => mergeGeometries([p(box(0.02, 0.46, 0.05, 0, 0, 0), DARK), p(blob(0.04, 0.01, 0, 0, [1.3, 1, 1], 6, 4), BRASS)]);

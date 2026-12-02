@@ -13,7 +13,7 @@ const creative = async (ctx, world = {}) => {
 };
 
 /** The builds every climate sells, and the ones each sells alone. */
-const EVERYWHERE = ["grass", "house", "fish", "farm", "mine", "solar", "factory", "port", "comms", "drones", "school", "clinic", "hall"];
+const EVERYWHERE = ["grass", "house", "fish", "farm", "mine", "solar", "factory", "port", "comms", "drones", "school", "clinic", "hall", "market", "greenhouse", "tidal"];
 const ONLY = { Tropics: ["aquarium"], "High Seas": ["wind", "lighthouse"], Arctic: ["station"] };
 
 export default [
@@ -41,6 +41,18 @@ export default [
 			}
 			more(Math.max(...seen.map((m) => m.carriage.x)) - Math.min(...seen.map((m) => m.carriage.x)), 0.8, "how far the hook runs along the boom");
 			more(Math.max(...seen.map((m) => m.load.y)) - Math.min(...seen.map((m) => m.load.y)), 0.15, "how far the load is lowered");
+		},
+	},
+	{
+		name: "one-tap",
+		about: "A build picked and tapped onto an open berth orders its platform too: the yard builds it, a tug brings it, and the build stands on it as it moors",
+		async run(ctx) {
+			const game = await creative(ctx);
+			const before = await game.g(`d.areas.length`);
+			await game.call(`g.setTool("house")`);
+			const at = await game.g(`g.testPoint(d.berths[0].x + d.drift.x, d.berths[0].z + d.drift.z)`);
+			await game.page.click(at.x, at.y);
+			await game.waitFor(`d.areas.length === ${before + 1} && d.areas.some((a) => a.use === "house")`, { timeout: 60000, what: "the house standing on its new platform" });
 		},
 	},
 	{
@@ -155,10 +167,14 @@ export default [
 				const told = await game.call(`g.describe("${id}")`);
 				truthy(told.title && told.lines.length > 0, `${id} describes itself`);
 			}
-			// A fourth tap does nothing: three is the top.
+			// Two more taps take it to five, and a tap after that does nothing: five is the top.
+			for (const level of [4, 5]) {
+				await game.tapDeck(bare[0]);
+				await game.waitFor(`d.areas.find((a) => a.i === ${bare[0]}).level === ${level}`, { what: `level ${level}` });
+			}
 			await game.tapDeck(bare[0]);
 			await sleep(200);
-			equal(await game.g(`d.areas.find((a) => a.i === ${bare[0]}).level`), 3, "the most a build can be raised to");
+			equal(await game.g(`d.areas.find((a) => a.i === ${bare[0]}).level`), 5, "the most a build can be raised to");
 			// Clearing a deck leaves it bare.
 			await game.click('[data-build] [data-id="clear"]', { dom: true });
 			await game.tapDeck(bare[0]);

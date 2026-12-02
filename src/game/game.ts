@@ -170,7 +170,7 @@ const WATER_EVERY = 2.5;
 const DRONE_EVERY = 2;
 /** Seconds for a mood to come most of the way to what the town deserves. */
 const MOOD_LAG = 12;
-const TUG_SPEED = 2.3 * HURRY;
+const TUG_SPEED = 3.6 * HURRY;
 /** How near two tugs' middles come, and a tug's to a platform that is not its own. */
 const TUG_APART = 1.7;
 const TUG_OFF_TOW = 1.75;
@@ -705,7 +705,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let size = { width: 1, height: 1 };
 	/** Platforms on order: each pontoon the yard is building or has ready, and when it was ordered. */
 	/** `bill` is what a colonist paid in materials; `idle` and `tried` are seconds it has lain finished with no tug to take it, and with one that cannot get its line on. */
-	const orders = new Map<number, { since: number; kind: PlatformId; paid: number; urgent: boolean; bill?: Bill; idle?: number; tried?: number; warned?: boolean }>();
+	const orders = new Map<number, { since: number; kind: PlatformId; paid: number; urgent: boolean; bill?: Bill; idle?: number; tried?: number; warned?: boolean; then?: BuildId }>();
 	let markers = 0;
 	let weather: Weather = QUERY.get("weather") === "storm" ? "Storm" : "Clear";
 	let weatherUntil = 50;
@@ -1400,9 +1400,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		onMoored: (i) => {
 			for (const tug of tugs) if (tug.job === i) tug.job = -1;
 			const kind = orders.get(i)?.kind ?? "flotation";
+			const then = orders.get(i)?.then;
 			orders.delete(i);
 			const before = residents;
-			fit(i, kind === "flotation" ? "bare" : kind);
+			fit(i, kind === "flotation" ? (then ?? "bare") : kind);
+			if (then) gain("build");
 			mark();
 			showAreas();
 			census();
@@ -2376,7 +2378,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const pending = raft.pending();
 		for (const slot of pending) structures.raise(MARKER - markers++, slot, ORDERED_PRISM, time, true);
 		// Every open berth shows while a platform is being picked, and while the colonist has one on the line.
-		if (!isPlatform(tool) && me.towing < 0) return;
+		// So do they while a build is picked: tapped onto a berth, it is ordered platform and all.
+		const picking = isPlatform(tool) || (tool !== null && tool !== "clear" && tool !== "upgrade" && tool !== "upper" && !isSeabed(tool));
+		if (!picking && me.towing < 0) return;
 		for (const slot of raft.openBerths()) {
 			// A dock is only offered a berth that keeps a side on open water.
 			if (tool === "dock" && openSides(slot) < 1) continue;
@@ -3125,7 +3129,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		};
 	};
 
-	const upgradeCost = (i: number) => Math.round((spec(uses.get(i) ?? "bare")?.cost ?? 0) * (level(i) === 1 ? 1.5 : 3) * mode.prices * rule().prices);
+	const upgradeCost = (i: number) => Math.round((spec(uses.get(i) ?? "bare")?.cost ?? 0) * ([1.5, 3, 5, 8][level(i) - 1] ?? 8) * mode.prices * rule().prices);
 	/** Who lives at a house, for their card. */
 	/** How many times each household has been spoken to this session: they do not say the same thing twice running. */
 	const turns = new Map<number, number>();
@@ -5480,7 +5484,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const share = Math.abs(tug.speed) / (FULL * vessel.power);
 				const aloft = (tug.alt ?? 0) > 0;
 				if (aloft || (share >= FLIGHT.lift && me.up > 0)) {
-					let y = (aloft ? (tug.alt ?? 0) : surfaceHere) + (share >= FLIGHT.lift ? me.up * FLIGHT.climb : -FLIGHT.sink) * dt;
+					// She unsticks with a hop, clear of the water at once, whatever the length of the frame.
+					let y = (aloft ? (tug.alt ?? 0) : surfaceHere + 0.06) + (share >= FLIGHT.lift ? me.up * FLIGHT.climb : -FLIGHT.sink) * dt;
 					const land = ground(tug.x, tug.z);
 					if (land !== null && land > -0.3) y = Math.max(y, land + 0.45);
 					y = Math.min(FLIGHT.ceiling, y);
@@ -6347,6 +6352,24 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				return;
 			}
 			const i = pickAt(x, y, under);
+			// A build tapped onto an open berth: the yard builds a platform for it, and the build goes up the moment the
+			// platform is moored. One tap for what was two orders and a wait between them.
+			const wanted = i < 0 && tool && tool !== "clear" && tool !== "upgrade" && !below ? spec(tool) : null;
+			const berthFor = wanted ? raft.pickBerth(x, y, size.width, size.height) : null;
+			if (wanted && berthFor) {
+				if (!allowed(wanted)) return ui.say("Not in this climate", x, y);
+				if (!raft.stock()) return ui.say("Yard is out of hulls", x, y);
+				if (!pay("flotation", platformCost("flotation"), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
+				const then = pay(wanted.id, price(wanted), x, y) ? wanted.id : undefined;
+				const made = raft.launch(yardSpot());
+				if (made >= 0 && raft.moorAt(made, berthFor.q, berthFor.r)) {
+					orders.set(made, { since: time, kind: "flotation", paid: survival ? 0 : platformCost("flotation"), urgent: false, bill: survival && !mode.creative ? billFor("flotation", platformCost("flotation")) : undefined, then });
+					audio.plant();
+					ui.did("order");
+				}
+				mark();
+				return;
+			}
 			if (i < 0) return tapWater(x, y);
 			if (raft.state(i) !== "moored") return;
 			const use = uses.get(i) ?? "bare";

@@ -203,12 +203,15 @@ export const flowOf = (town: Town): Flow => {
 
 	// Each producer by what its neighbours and its power line make of it.
 	let [fishFood, farmFood, factories, oreCould, oreMade] = [0, 0, 0, 0, 0];
+	let glassFood = 0;
 	const dug = town.decks.map((deck) => {
 		const b = specOf(deck.use);
 		if (!b) return 0;
 		const run = worthOf(deck.level) * (deck.near ?? 1) * powerOf(deck, powered);
 		if (deck.use === "fish") fishFood += b.food * run;
 		if (deck.use === "farm") farmFood += b.food * run;
+		// Under glass the site's soil and the weather count for nothing: what it grows is added after them.
+		if (deck.use === "greenhouse") glassFood += b.food * worthOf(deck.level) * powerOf(deck, powered);
 		if (deck.use === "factory") factories += run;
 		if (deck.use !== "mine") return 0;
 		const could = ORE_MINE * run * town.mine * staffed;
@@ -218,7 +221,7 @@ export const flowOf = (town: Town): Flow => {
 		return made;
 	});
 
-	const foodBy = { ports: portFood, fish: fishFood * town.fish * staffed, farms: farmFood * town.crops * staffed, kelp: town.kelp * KELP_FOOD, larder: 0, lanes: town.foodIn ?? 0 };
+	const foodBy = { ports: portFood, fish: fishFood * town.fish * staffed, farms: farmFood * town.crops * staffed + glassFood * staffed, kelp: town.kelp * KELP_FOOD, larder: 0, lanes: town.foodIn ?? 0 };
 	const landed = foodBy.ports + foodBy.fish + foodBy.farms + foodBy.kelp + foodBy.lanes;
 	const foodEaten = town.residents * FOOD_EACH;
 	// What the nets brought in by hand covers a short shift, and no more.
