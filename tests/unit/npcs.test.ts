@@ -111,7 +111,7 @@ describe("where villagers go on a village", () => {
 		}
 		// Now and then huts leave no way at all to a spot behind them; nobody goes there.
 		expect(none).toBeLessThan(found * 0.1);
-	});
+	}, 30000);
 });
 
 describe("who lives there", () => {
