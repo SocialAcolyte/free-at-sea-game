@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<title>Free at Sea</title>
+		<meta name="description" content="Free at Sea: a seasteading game. Colonist and Mayor. Plays in the browser." />
+		<meta name="theme-color" content="#16384a" />
+		<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+		<link rel="alternate icon" href="favicon.png" type="image/png" />
+		<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+		<!-- Social cards need absolute addresses: once the site has a home, put it before media/og.jpg in the three lines below and in og:url. -->
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="Free at Sea" />
+		<meta property="og:description" content="A seasteading game. Colonist and Mayor." />
+		<meta property="og:image" content="media/og.jpg" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content="Free at Sea" />
+		<meta name="twitter:image" content="media/og.jpg" />
+		<link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="stylesheet" href="site.css" />
+	</head>
+	<body>
+		<header class="sea">
+			<picture>
+				<source type="image/avif" srcset="media/poster-960.avif 960w, media/poster-1920.avif 1920w" sizes="100vw" />
+				<img src="media/poster-1920.jpg" srcset="media/poster-960.jpg 960w, media/poster-1920.jpg 1920w" sizes="100vw" alt="" width="1920" height="1080" fetchpriority="high" />
+			</picture>
+			<video muted loop playsinline preload="none" aria-hidden="true" data-loop>
+				<source data-src="media/loop.webm" type="video/webm" />
+				<source data-src="media/loop.mp4" type="video/mp4" />
+			</video>
+			<h1>Free at Sea</h1>
+			<nav>
+				<a href="play/index.html">Play</a>
+				<a href="download/free-at-sea.zip" download>Download</a>
+			</nav>
+		</header>
+
+		<main>
+			<section class="film" aria-label="Trailer">
+				<video controls playsinline preload="none" poster="media/wreck-1920.jpg">
+					<source src="media/trailer.webm" type="video/webm" />
+					<source src="media/trailer.mp4" type="video/mp4" />
+				</video>
+			</section>
+
+			<section class="way" aria-labelledby="colonist">
+				<figure class="wide">
+					<picture>
+						<source type="image/avif" srcset="media/quay-960.avif 960w, media/quay-1920.avif 1920w" sizes="100vw" />
+						<img src="media/quay-1920.jpg" srcset="media/quay-960.jpg 960w, media/quay-1920.jpg 1920w" sizes="100vw" alt="A figure at the rail of a quay in the morning" width="1920" height="1080" loading="lazy" decoding="async" />
+					</picture>
+					<figcaption>
+						<h2 id="colonist">Colonist</h2>
+						<ul>
+							<li>One quay</li>
+							<li>One pod</li>
+							<li>First person</li>
+						</ul>
+					</figcaption>
+				</figure>
+				<div class="pair">
+					<figure>
+						<picture>
+							<source type="image/avif" srcset="media/shark-960.avif 960w, media/shark-1920.avif 1920w" sizes="(min-width: 800px) 50vw, 100vw" />
+							<img src="media/shark-960.jpg" srcset="media/shark-960.jpg 960w, media/shark-1920.jpg 1920w" sizes="(min-width: 800px) 50vw, 100vw" alt="A shark turning away from a shell knife, under the surface" width="1920" height="1080" loading="lazy" decoding="async" />
+						</picture>
+						<figcaption>Sharks</figcaption>
+					</figure>
+					<figure>
+						<picture>
+							<source type="image/avif" srcset="media/dolphins-960.avif 960w, media/dolphins-1920.avif 1920w" sizes="(min-width: 800px) 50vw, 100vw" />
+							<img src="media/dolphins-960.jpg" srcset="media/dolphins-960.jpg 960w, media/dolphins-1920.jpg 1920w" sizes="(min-width: 800px) 50vw, 100vw" alt="Dolphins under the quay" width="1920" height="1080" loading="lazy" decoding="async" />
+						</picture>
+						<figcaption>Dolphins</figcaption>
+					</figure>
+				</div>
+				<figure class="wide">
+					<picture>
+						<source type="image/avif" srcset="media/gaunts-960.avif 960w, media/gaunts-1920.avif 1920w" sizes="100vw" />
+						<img src="media/gaunts-1920.jpg" srcset="media/gaunts-960.jpg 960w, media/gaunts-1920.jpg 1920w" sizes="100vw" alt="A thin dark figure with pale eyes at the tree line at dusk" width="1920" height="1080" loading="lazy" decoding="async" />
+					</picture>
+					<figcaption>Gaunts</figcaption>
+				</figure>
+				<ul class="words">
+					<li>Swim</li>
+					<li>Dive</li>
+					<li>Shells</li>
+					<li>Pearls</li>
+					<li>Kelp</li>
+					<li>Driftwood</li>
+					<li>Neighbours</li>
+					<li>Level 100</li>
+				</ul>
+			</section>
+
+			<section class="way" aria-labelledby="mayor">
+				<figure class="wide">
+					<picture>
+						<source type="image/avif" srcset="media/night-960.avif 960w, media/night-1920.avif 1920w" sizes="100vw" />
+						<img src="media/night-1920.jpg" srcset="media/night-960.jpg 960w, media/night-1920.jpg 1920w" sizes="100vw" alt="A floating town at night, its windows lit" width="1920" height="1080" loading="lazy" decoding="async" />
+					</picture>
+					<figcaption>
+						<h2 id="mayor">Mayor</h2>
+						<ul>
+							<li>Towns</li>
+							<li>From above</li>
+							<li>On foot</li>
+						</ul>
+					</figcaption>
+				</figure>
+				<div class="pair">
+					<figure>
+						<picture>
+							<source type="image/avif" srcset="media/storm-960.avif 960w, media/storm-1920.avif 1920w" sizes="(min-width: 800px) 50vw, 100vw" />
+							<img src="media/storm-960.jpg" srcset="media/storm-960.jpg 960w, media/storm-1920.jpg 1920w" sizes="(min-width: 800px) 50vw, 100vw" alt="The town in a heavy sea" width="1920" height="1080" loading="lazy" decoding="async" />
+						</picture>
+						<figcaption>Storms</figcaption>
+					</figure>
+					<figure>
+						<picture>
+							<source type="image/avif" srcset="media/town-960.avif 960w, media/town-1920.avif 1920w" sizes="(min-width: 800px) 50vw, 100vw" />
+							<img src="media/town-960.jpg" srcset="media/town-960.jpg 960w, media/town-1920.jpg 1920w" sizes="(min-width: 800px) 50vw, 100vw" alt="A floating town of hexagonal platforms, a tug bringing another" width="1920" height="1080" loading="lazy" decoding="async" />
+						</picture>
+						<figcaption>Tugs</figcaption>
+					</figure>
+				</div>
+				<ul class="words">
+					<li>Platforms</li>
+					<li>Tugs</li>
+					<li>Houses</li>
+					<li>Farms</li>
+					<li>Fish pens</li>
+					<li>Solar</li>
+					<li>Mines</li>
+					<li>Ports</li>
+					<li>Governments</li>
+					<li>Taxes</li>
+					<li>Envoys</li>
+					<li>Journalists</li>
+					<li>Drift</li>
+					<li>Shipping lanes</li>
+					<li>Upper decks</li>
+					<li>Seabed</li>
+				</ul>
+			</section>
+
+			<section class="last">
+				<figure class="wide">
+					<picture>
+						<source type="image/avif" srcset="media/seaplane-960.avif 960w, media/seaplane-1920.avif 1920w" sizes="100vw" />
+						<img src="media/seaplane-1920.jpg" srcset="media/seaplane-960.jpg 960w, media/seaplane-1920.jpg 1920w" sizes="100vw" alt="A seaplane down on the water beside the floating settlement" width="1920" height="1080" loading="lazy" decoding="async" />
+					</picture>
+				</figure>
+				<!-- The game's own closing line. -->
+				<blockquote>Rumours spread around the world, and people began building floating communities of their own.</blockquote>
+			</section>
+
+			<section class="keys" aria-labelledby="controls">
+				<h2 id="controls">Controls</h2>
+				<div class="columns">
+					<div>
+						<h3>Colonist</h3>
+						<dl>
+							<div><dt>W A S D</dt><dd>Walk, swim</dd></div>
+							<div><dt>Drag</dt><dd>Look</dd></div>
+							<div><dt>J</dt><dd>Vault the rail</dd></div>
+							<div><dt>C</dt><dd>Dive</dd></div>
+							<div><dt>Space</dt><dd>Surface</dd></div>
+							<div><dt>F</dt><dd>Take, fish</dd></div>
+							<div><dt>E</dt><dd>Board the tug</dd></div>
+							<div><dt>H</dt><dd>Hold a dolphin</dd></div>
+							<div><dt>G</dt><dd>Feed it a fish</dd></div>
+							<div><dt>R</dt><dd>Eat</dd></div>
+							<div><dt>T</dt><dd>Stow</dd></div>
+							<div><dt>B</dt><dd>Bag</dd></div>
+						</dl>
+					</div>
+					<div>
+						<h3>Mayor</h3>
+						<dl>
+							<div><dt>Drag</dt><dd>Turn, tilt</dd></div>
+							<div><dt>Scroll</dt><dd>Zoom</dd></div>
+							<div><dt>W A S D</dt><dd>Slide</dd></div>
+							<div><dt>Home</dt><dd>Back to the raft</dd></div>
+							<div><dt>Tap</dt><dd>Build, collect, talk</dd></div>
+							<div><dt>Esc</dt><dd>Put away</dd></div>
+						</dl>
+						<h3>Touch</h3>
+						<dl>
+							<div><dt>Stick</dt><dd>Walk, steer</dd></div>
+							<div><dt>Pinch</dt><dd>Zoom</dd></div>
+						</dl>
+					</div>
+				</div>
+			</section>
+
+			<section class="get" aria-labelledby="get">
+				<h2 id="get">Play</h2>
+				<p class="go">
+					<a href="play/index.html">In the browser</a>
+					<a href="download/free-at-sea.zip" download>Download <span data-zip-size>0.7 MB</span></a>
+				</p>
+				<ul class="words">
+					<li>Installs from the browser</li>
+					<li>Offline</li>
+					<li>Unzip, open index.html</li>
+					<li>Or start.command, start.bat, start.sh</li>
+				</ul>
+			</section>
+		</main>
+
+		<footer>
+			<h2>Credits</h2>
+			<dl>
+				<!-- OWNER: PLACEHOLDER. Put your friend's name in place of the bracketed text below, then delete this comment. -->
+				<div><dt>Sea</dt><dd>From the Lab of the Free at Sea film site, by <mark data-placeholder>[ name to be filled in ]</mark></dd></div>
+				<div><dt>Music and sound</dt><dd>Synthesised by the game</dd></div>
+				<div><dt>Type</dt><dd>Anton</dd></div>
+				<div><dt>Made with</dt><dd>three.js</dd></div>
+			</dl>
+		</footer>
+		<script src="site.js" defer></script>
+	</body>
+</html>
