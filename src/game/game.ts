@@ -2393,6 +2393,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (seaLevels(i) >= SEA_ROOM.levels) return `${SEA_ROOM.levels} levels down already`;
 		if (raft.state(i) !== "moored") return "Not moored";
 		if (use === "street" || use === "dock") return "Only under a full deck";
+		if (sunk.some((b) => b.deck === i)) return "Held by a pile or anchor under it: no room";
 		if (floorAt(spotOf(i).x + adrift.x, spotOf(i).z + adrift.z) > seaFloor(seaLevels(i) + 1) - 0.15) return "The water is too shallow here";
 		return "";
 	};
@@ -2400,7 +2401,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Hangs another level of rooms under deck `i`, under the last; it and the rooms beside it at that level are joined. Its number. */
 	const sinkDeck = (i: number, fit?: SeaFit) => {
 		const fits = lowers.get(i) ?? [];
-		fits.push(fit ?? (["lounge", "bunks", "garden", "workshop"] as const)[fits.length % 4]);
+		fits.push(fit ?? (["lounge", "bunks", "garden", "workshop"] as const)[fits.length % 4] ?? "lounge");
 		lowers.set(i, fits);
 		for (const k of [i, ...besideOf(i)]) if (lowers.has(k)) drawSea(k);
 		builtAt = -1;
@@ -7031,7 +7032,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const deeper = seaLevels(me.on) > me.deep;
 				return ui.prompt([
 					{ label: `Lower deck${seaLevels(me.on) > 1 ? ` · level ${me.deep} of ${seaLevels(me.on)}` : ""} · ${shown(-seaFloor(me.deep))} m down` },
-					...(ladder ? [{ key: "E", label: me.deep > 1 ? "Up the ladder" : "Up the hatch", act: "use" as const }] : [{ label: "Ladder: the middle of the room" }]),
+					...(ladder ? [{ key: "E", label: me.deep > 1 ? "Up the ladder" : "Up the hatch", act: "use" as const }] : [{ label: "Ladder: by the wall, toward the hatch" }]),
 					...(ladder && deeper ? [{ key: "C", label: "Down the ladder", act: "dive" as const }] : []),
 					...(j >= 0 ? [{ key: "K", label: `Fit out: ${fit}`, act: "make" as const }] : []),
 					...(fit === "Bunks" ? [{ label: "Sleeps 4" }] : fit === "Garden" ? [{ label: "Greens under lamps: 1.2 kg a day for 6 kWh" }] : []),
@@ -7641,6 +7642,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					const deck = pickAt(x, y, true);
 					if (deck < 0 || raft.state(deck) !== "moored") return audio.deny();
 					if (sunk.some((b) => b.deck === deck)) return ui.say("This deck is held already", x, y);
+					if (lowers.has(deck)) return ui.say("Rooms hang under this deck", x, y);
 					if (!pay(kind, sunkCost(kind), x, y)) return;
 					tie(kind, deck);
 				} else {
@@ -8322,9 +8324,21 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** For tests: another level of rooms hung under deck `i` (the first that can take one), fitted out as `fit`; the deck's number, or -1. */
 		testLower(i?: number, fit?: SeaFit) {
-			const deck = i ?? raft.list().find((j) => !isUpper(j) && !lowerRefused(j));
+			// With none named, a deck with no rooms under it, beside one with rooms if there is one.
+			const free = raft.list().filter((j) => !isUpper(j) && !lowers.has(j) && !lowerRefused(j));
+			const deck = i ?? free.find((j) => besideOf(j).some((k) => lowers.has(k))) ?? free[0];
 			if (deck === undefined || lowerRefused(deck)) return -1;
 			return sinkDeck(deck, fit);
+		},
+		/** For tests: what holds deck `i` from the seabed (a pile or an anchor) taken up. How many were. */
+		testUnpile(i: number) {
+			const held = sunk.filter((b) => b.deck === i);
+			for (const b of held) {
+				if (b.at) seabed.remove(b.at.x, b.at.z);
+				sunk.splice(sunk.indexOf(b), 1);
+			}
+			areasStale = true;
+			return held.length;
 		},
 		/** For tests: the bottom level of rooms under deck `i` taken away. */
 		testRaiseLower(i: number) {
@@ -8657,9 +8671,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				areas();
 				if (tool === "foundation" || tool === "anchor") {
 					const deck = pickAt(x, y, true);
-					const held = deck >= 0 && sunk.some((b) => b.deck === deck);
+					const held = deck >= 0 && (sunk.some((b) => b.deck === deck) || lowers.has(deck));
 					const h = holding();
-					ui.tip(deck < 0 ? name : cost ? `${name} · ${tag(tool, cost)}` : name, x, y, deck < 0 || held || !afford(tool, cost), [deck < 0 ? "Tap a deck: it goes underneath" : held ? "This deck is held already" : "", ...seabedLines(tool, 0.5, 0.5, books(), "here"), `Hold now: ${h.hold} for ${h.need} platforms`]);
+					ui.tip(deck < 0 ? name : cost ? `${name} · ${tag(tool, cost)}` : name, x, y, deck < 0 || held || !afford(tool, cost), [deck < 0 ? "Tap a deck: it goes underneath" : held ? (lowers.has(deck) ? "Rooms hang under this deck" : "This deck is held already") : "", ...seabedLines(tool, 0.5, 0.5, books(), "here"), `Hold now: ${h.hold} for ${h.need} platforms`]);
 					return deck >= 0;
 				}
 				const point = seabed.pick(scene.camera, (x / size.width) * 2 - 1, 1 - (y / size.height) * 2);

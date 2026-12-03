@@ -539,6 +539,11 @@ export const UPPER_COST = 60;
 export const UPPER_CLEAR = 0.9;
 /** How far under a deck's planks the floor of its lower deck is, and what one costs. */
 export const LOWER_DEPTH = 1.5;
+/**
+ * Sea rooms stacked under a deck: level L (from 1) has its floor at `top - L * height` under the deck's planks and its
+ * ceiling `height` over that, so level 1's ceiling is the hull's bottom. Corner radius `radius`; at most `levels` deep.
+ */
+export const SEA_ROOM = { top: -0.96, height: 0.3, radius: 0.82, levels: 4 } as const;
 export const LOWER_COST = 90;
 /** The most decks that can be stacked over one on the water. */
 export const MOST_STOREYS = 4;

@@ -693,7 +693,8 @@ export default [
 	},
 	{
 		name: "lower-deck",
-		about: "Rooms hang under a deck, a level at a time, down to four; E at the deck's hatch goes down and E comes back up, C goes down the ladder a level; the room is walked about in and not out into the sea; K fits it out; a room under the deck beside joins it at the same level through a tunnel; the hull has nothing hanging through them; they are there after a reload",
+		about:
+			"Rooms hang under a deck, a level at a time, down to four; E at the deck's hatch goes down and E comes back up, C goes down the ladder a level; the room is walked about in and not out into the sea; K fits it out; a room under the deck beside joins it at the same level through a tunnel; the hull has nothing hanging through them; they are there after a reload",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -725,12 +726,18 @@ export default [
 			const refit = await game.g(`d.sea.find((s) => s.j === ${deck}).fits[1]`);
 			equal(refit !== fit, true, `K fits it out as something else: ${fit} to ${refit}`);
 			// A room under the deck beside, at the top level: the two join.
+			// The quay stands on a pile, and a pile and rooms cannot share a deck: refused until it is taken up.
+			const quay = await game.g(`d.areas.find((a) => a.use === "port").i`);
+			equal(await game.call(`g.testLower(${quay})`), -1, "no rooms under a deck held by a pile");
+			await game.call(`g.testUnpile(${quay})`);
 			const beside = await game.call(`g.testLower()`);
 			more(beside, -1, "a room under another deck");
+			await game.call(`g.testRun(0.1)`);
 			const rooms = await game.g(`d.sea`);
 			const [a, b] = [rooms.find((s) => s.j === deck), rooms.find((s) => s.j === beside)];
 			const apart = Math.hypot(b.x - a.x, b.z - a.z);
-			if (apart < 1.8) {
+			less(apart, 1.8, "under the deck beside");
+			{
 				more(a.joins[0], 0, "the top level joins the room beside");
 				const [ux, uz] = [(b.x - a.x) / apart, (b.z - a.z) / apart];
 				equal(await game.call(`g.testInSea(${deck}, 1, ${ux * 0.8}, ${uz * 0.8})`), deck, "the tunnel is floor");
@@ -742,8 +749,8 @@ export default [
 				await sleep(300);
 				await game.page.screenshot("test-results/shots/lower-tunnel.png");
 			}
-			await game.call(`g.testInSea(${deck}, 1, -0.45, 0.1)`);
-			await game.call(`g.testTip(0, 0.05)`);
+			await game.call(`g.testInSea(${deck}, 1, 0.3, 0)`);
+			await game.call(`g.testTip(${Math.PI}, 0.05)`);
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/lower-inside.png");
 			await game.call(`g.testInSea(${deck}, 1)`);
