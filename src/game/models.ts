@@ -1229,7 +1229,6 @@ const solar = (level: number): Part[] => {
 	const LINE: Rgb = [0.5, 0.6, 0.78];
 	const TILT = 0.2;
 	const SIDE = 0.13;
-	const rise = SIDE * Math.sin(TILT);
 	const tent = (z: number, w: number): Part[] => {
 		const modules = Math.max(2, Math.round(w / 0.14));
 		const half = (k: number): Part[] => {
