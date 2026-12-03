@@ -4412,7 +4412,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** What each part is painted when the builder gives it no paint. */
 	const OWN = new Map(PARTS.flatMap((part) => stylesOf(part.id).map((_, style) => [`${part.id}:${style}`, KIT[part.id](style).own] as const)));
 	let blocksDrawn = "";
-	/** Building freely of modules is put away until its pieces are modelled properly: what is already built still stands, but nothing takes a module in hand. The tests switch it on. */
+	/** Whether parts can be taken in hand to build with: on in every mode (outside Creative each part costs what it is made of). The tests can switch it. */
 	let freeBuild = true;
 	const MAC = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
 	const belowSlide = { x: 0, y: 0 };
