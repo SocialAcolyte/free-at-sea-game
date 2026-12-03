@@ -1798,28 +1798,66 @@ const market = (level: number): Part[] => {
 	}
 	return parts;
 };
-/** A greenhouse: glass on a white frame over beds of green, a water tank, and more houses as it grows. */
+/**
+ * A greenhouse as growers at sea build them: a Venlo glasshouse of narrow spans, each with its own glass ridge, the roof
+ * vents along the ridges propped open, gutters between the spans on slim posts. Inside, raised channels of greens grow
+ * in running water. The cooling is a seawater greenhouse's: brown cardboard pads along one side kept wet with seawater,
+ * the fans in the other side drawing air through them. A reverse-osmosis skid makes fresh water for the tank.
+ */
 const greenhouse = (level: number): Part[] => {
-	const house1 = (x: number, z: number, w: number, d: number, h: number): Part[] => [
-		p(box(w + 0.03, 0.02, d + 0.03, x, 0.01, z), STONE),
-		// Beds inside, seen through the glass.
-		...[-1, 0, 1].map((k) => p(box(w * 0.86, 0.035, d * 0.2, x, 0.0375, z + k * d * 0.3), SOIL)),
-		...[-1, 0, 1].flatMap((k) => [-2, -1, 0, 1, 2].map((m) => p(blob(0.026, x + m * w * 0.17, 0.07, z + k * d * 0.3, [1, 1.1, 1], 6, 4), (m + k) % 2 ? LEAF : LEAF2))),
-		// Glass walls and a glass roof in two slopes, on a frame.
-		...[-1, 1].map((sz) => p(box(w, h, 0.008, x, h / 2 + 0.02, z + (sz * d) / 2), GLASS)),
-		...[-1, 1].map((sx) => p(box(0.008, h, d, x + (sx * w) / 2, h / 2 + 0.02, z), GLASS)),
-		...[-1, 1].map((sz) => p(new THREE.BoxGeometry(w + 0.02, 0.008, d * 0.56).rotateX(sz * 0.5).translate(x, h + 0.02 + d * 0.13, z + sz * d * 0.24), GLASS)),
-		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.014, h + 0.02, 0.014, x + (sx * w) / 2, h / 2 + 0.01, z + (sz * d) / 2), TRIM))),
-		p(box(w + 0.03, 0.014, 0.014, x, h + 0.02 + d * 0.26, z), TRIM),
-		...[-1, 1].map((sz) => p(box(w + 0.02, 0.012, 0.012, x, h + 0.02, z + (sz * d) / 2), TRIM)),
-		...[-0.25, 0, 0.25].map((k) => p(box(0.01, h, 0.01, x + k * w, h / 2 + 0.02, z + d / 2 + 0.002), TRIM)),
+	const RISE = 0.06;
+	/** A glasshouse of `spans` spans across x, ridges along z, centred on (x, z). */
+	const venlo = (x: number, z: number, w: number, d: number, h: number, spans: number): Part[] => {
+		const sw = w / spans;
+		const parts: Part[] = [
+			p(box(w + 0.03, 0.02, d + 0.03, x, 0.01, z), STONE),
+			// A low wall all round; above it the glass is clear, drawn as its glazing bars, so the crop shows through.
+			...[-1, 1].map((sz) => p(box(w, 0.05, 0.016, x, 0.045, z + (sz * d) / 2), STONE)),
+			...[-1, 1].map((sx) => p(box(0.016, 0.05, d, x + (sx * w) / 2, 0.045, z), STONE)),
+			...[-1, 1].map((sz) => p(box(w, 0.008, 0.01, x, 0.02 + h * 0.6, z + (sz * d) / 2), TRIM)),
+			// The evaporator pads along the -x side with the trough that wets them, and the fans in the +x side.
+			p(box(0.014, h * 0.62, d - 0.03, x - w / 2 - 0.004, 0.07 + h * 0.31 - 0.02, z), CARD),
+			p(box(0.03, 0.02, d, x - w / 2 - 0.012, 0.07 + h * 0.62 - 0.01, z), STEEL),
+			...Array.from({ length: Math.max(1, Math.round(d / 0.12)) }, (_, n, all = Math.max(1, Math.round(d / 0.12))) => {
+				const fz = z - d / 2 + ((n + 0.5) * d) / all;
+				return [p(box(0.024, 0.08, 0.08, x + w / 2 + 0.006, 0.11, fz), STEEL), p(box(0.026, 0.062, 0.062, x + w / 2 + 0.008, 0.11, fz), DARK), p(box(0.028, 0.008, 0.07, x + w / 2 + 0.008, 0.11, fz), STEEL)];
+			}).flat(),
+			// The frame: corner posts, the eaves, and the gutters between spans on their posts.
+			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.014, h + 0.02, 0.014, x + (sx * w) / 2, h / 2 + 0.01, z + (sz * d) / 2), TRIM))),
+			...[-1, 1].map((sz) => p(box(w + 0.02, 0.012, 0.012, x, h + 0.02, z + (sz * d) / 2), TRIM)),
+			...Array.from({ length: spans + 1 }, (_, n) => [p(box(0.022, 0.014, d + 0.03, x - w / 2 + n * sw, h + 0.024, z), TRIM), ...[-1, 1].map((sz) => p(box(0.01, h, 0.01, x - w / 2 + n * sw, h / 2 + 0.02, z + (sz * d) / 2 + sz * 0.002), TRIM))]).flat(),
+		];
+		for (let n = 0; n < spans; n++) {
+			const cx = x - w / 2 + (n + 0.5) * sw;
+			// The span's glass roof, its ridge, and two vents propped open off the ridge on alternate sides.
+			parts.push(p(gable(sw, RISE, d, cx, h + 0.02, z), GLASS), p(box(0.012, 0.012, d + 0.01, cx, h + 0.02 + RISE + 0.004, z), TRIM));
+			const slope = Math.atan2(RISE, sw / 2);
+			for (const k of [-1, 1]) {
+				const side = (n + (k > 0 ? 1 : 0)) % 2 ? 1 : -1;
+				const vz = z + k * d * 0.24;
+				parts.push(p(new THREE.BoxGeometry(sw * 0.42, 0.006, 0.07).translate(side * sw * 0.21, 0, 0).rotateZ(side * -(slope - 0.55)).translate(cx, h + 0.02 + RISE + 0.008, vz), [0.7, 0.86, 0.88]));
+			}
+			// A channel of greens under each span.
+			parts.push(p(box(sw * 0.5, 0.05, d * 0.82, cx, 0.045, z), WHITE), p(box(sw * 0.44, 0.035, d * 0.78, cx, 0.085, z), n % 2 ? LEAF : LEAF2));
+		}
+		// The door in the near gable end.
+		parts.push(p(box(0.08, 0.15, 0.01, x + w / 2 - sw / 2, 0.095, z + d / 2 + 0.012), TRIM), p(box(0.064, 0.14, 0.012, x + w / 2 - sw / 2, 0.09, z + d / 2 + 0.014), [0.4, 0.62, 0.66]));
+		return parts;
+	};
+	/** The reverse-osmosis skid: pressure vessels racked on a frame, its pump, and a pipe to the tank. */
+	const skid = (x: number, z: number): Part[] => [
+		p(box(0.2, 0.012, 0.09, x, 0.006, z), STEEL),
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.01, 0.12, 0.01, x + sx * 0.09, 0.06, z + sz * 0.035), STEEL))),
+		...[0.05, 0.1].flatMap((y) => [-0.02, 0.02].map((dz) => p(new THREE.CylinderGeometry(0.016, 0.016, 0.2, 6).rotateZ(TURN).translate(x, y, z + dz), WHITE))),
+		p(post(0.022, 0.05, x - 0.06, 0.04, z + 0.07, 8), BLUE),
+		p(box(0.04, 0.03, 0.03, x - 0.02, 0.025, z + 0.07), DARK),
 	];
-	const parts: Part[] = level >= 3 ? [...house1(0, -0.22, 1.0, 0.36, 0.2), ...house1(-0.18, 0.28, 0.62, 0.34, 0.17)] : level === 2 ? [...house1(0, -0.2, 0.9, 0.34, 0.18), ...house1(-0.2, 0.28, 0.5, 0.3, 0.15)] : house1(0, -0.08, 0.8, 0.4, 0.17);
-	// The water tank on its stand, a barrow of pots, a compost box.
-	const [tx, tz] = level >= 2 ? [0.42, 0.3] : [0.4, 0.36];
-	parts.push(...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.16, 0.012, tx + sx * 0.05, 0.08, tz + sz * 0.05), STEEL))), p(post(0.085, 0.13, tx, 0.225, tz, 10), BLUE), p(post(0.09, 0.012, tx, 0.296, tz, 10), STEEL));
-	parts.push(p(box(0.12, 0.05, 0.09, -0.42, 0.025, 0.4 - (level >= 2 ? 0.86 : 0)), WOOD), ...flowers(-0.3, 0.42, 4, 0.05, 0, 1));
-	if (level >= 3) parts.push(...tree(0.46, -0.02, 0.6), p(post(0.05, 0.1, 0.3, 0.05, 0.44, 8), TEAL));
+	const parts: Part[] = level >= 3 ? [...venlo(0, -0.15, 1.0, 0.56, 0.2, 5), ...venlo(-0.22, 0.32, 0.48, 0.22, 0.16, 2)] : level === 2 ? venlo(0, -0.12, 0.9, 0.52, 0.18, 5) : venlo(0, -0.08, 0.8, 0.44, 0.17, 4);
+	// The water tank on its stand, the skid that fills it, a barrow of pots.
+	const [tx, tz] = level >= 2 ? [0.44, 0.32] : [0.4, 0.36];
+	parts.push(...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.16, 0.012, tx + sx * 0.05, 0.08, tz + sz * 0.05), STEEL))), p(post(0.075, 0.12, tx, 0.22, tz, 10), BLUE), p(post(0.08, 0.012, tx, 0.286, tz, 10), STEEL));
+	if (level >= 2) parts.push(...skid(0.17, 0.34), p(beam([0.27, 0.1, 0.34], [tx - 0.06, 0.2, tz], 0.01), STEEL));
+	else parts.push(p(box(0.12, 0.05, 0.09, -0.42, 0.025, 0.36), WOOD), ...flowers(-0.3, 0.38, 4, 0.05, 0, 1));
 	return parts;
 };
 /**
