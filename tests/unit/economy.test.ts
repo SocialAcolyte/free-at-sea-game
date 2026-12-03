@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OFF_GRID } from "@/game/areas";
+import { createBlocks, NEEDS, PARTS } from "@/game/blocks";
 import {
 	type Books,
 	climateLines,
@@ -9,6 +10,9 @@ import {
 	flowOf,
 	fmt,
 	habitatLift,
+	KG_PER_FOOD,
+	kitSupply,
+	KWH_PER_POWER,
 	modeLines,
 	needLine,
 	placeLines,
@@ -105,7 +109,7 @@ describe("power", () => {
 
 	it("is used by level, not by worth, and is split between houses and works", () => {
 		const flow = flowOf(town([deck("house", { level: 3 }), deck("mine", { level: 2 })]));
-		expect(flow.powerTo).toEqual({ houses: 3, works: 8 });
+		expect(flow.powerTo).toEqual({ houses: 3, works: 8, parts: 0 });
 		expect(flow.powerUsed).toBe(11);
 		expect(flow.powered).toBe(0);
 	});
@@ -497,5 +501,55 @@ describe("what a rank needs", () => {
 	it("takes mood for a blackout by how short the power is", () => {
 		const dark = flowOf(town([deck("house")]));
 		expect(shortages(dark)["No power"]).toBeCloseTo(-BLACKOUT);
+	});
+});
+
+describe("parts built by hand", () => {
+	const part = (id: string) => PARTS.find((p) => p.id === id) as { power?: number; food?: number };
+	it("are turned from a day's kWh and kg into the town's units a shift through what one person needs", () => {
+		// A level-1 house of five draws 1 a shift, and a person needs 3 kWh a day: 1 a shift is 15 kWh a day.
+		expect(KWH_PER_POWER).toBeCloseTo((NEEDS.power * (HOUSE_HOLDS[0] as number)) / -spec("house").power, 9);
+		expect(KWH_PER_POWER).toBeCloseTo(15, 9);
+		// A resident eats 0.2 a shift, and a person 1.8 kg a day: 1 a shift is 9 kg a day.
+		expect(KG_PER_FOOD).toBeCloseTo(NEEDS.food / FOOD_EACH, 9);
+		expect(KG_PER_FOOD).toBeCloseTo(9, 9);
+		expect(kitSupply({ made: 15, used: 4.5, foodFree: 1.8, foodPowered: 0.9 })).toEqual({ power: 1, draw: 0.3, food: 0.2, grown: 0.1 });
+		// What keeps one person in the builder keeps one resident in the town.
+		const one = kitSupply({ made: NEEDS.power, used: 0, foodFree: NEEDS.food, foodPowered: 0 });
+		expect(one.food).toBeCloseTo(FOOD_EACH, 9);
+		expect(one.power).toBeCloseTo(-spec("house").power / (HOUSE_HOLDS[0] as number), 9);
+	});
+
+	it("are modest beside the decks: a Solar deck is some 83 panels, a Fish deck some 216 mussel lines", () => {
+		const panel = kitSupply({ made: part("solar").power ?? 0, used: 0, foodFree: 0, foodPowered: 0 }).power;
+		const line = kitSupply({ made: 0, used: 0, foodFree: part("mussel").food ?? 0, foodPowered: 0 }).food;
+		expect(spec("solar").power / panel).toBeCloseTo(83.3, 1);
+		expect(spec("fish").food / line).toBeCloseTo(216, 6);
+		expect(kitSupply({ made: part("wave").power ?? 0, used: 0, foodFree: 0, foodPowered: 0 }).power).toBeLessThan(spec("tidal").power);
+	});
+
+	it("add their power and food to the town's, draw power, and grow on the town's power", () => {
+		const blocks = createBlocks();
+		for (let n = 0; n < 4; n++) blocks.put(n, 0, 0, "solar");
+		for (let n = 0; n < 8; n++) blocks.put(n, -3, 2, "mussel");
+		blocks.put(9, 0, 0, "bed");
+		const s = blocks.systems();
+		expect(s.foodFree).toBeCloseTo(8 * 0.25, 6);
+		expect(s.foodPowered).toBeCloseTo(0.2, 6);
+		const kit = kitSupply(s);
+		const bare = flowOf(town([deck("house")], { residents: 5 }));
+		const flow = flowOf(town([deck("house")], { residents: 5, kit }));
+		expect(flow.powerBy.parts).toBeCloseTo((4 * 1.8) / 15, 9);
+		expect(flow.powerMade - bare.powerMade).toBeCloseTo((4 * 1.8) / 15, 9);
+		expect(flow.powerTo.parts).toBeCloseTo(0.6 / 15, 9);
+		expect(flow.powerUsed - bare.powerUsed).toBeCloseTo(0.6 / 15, 9);
+		expect(Object.values(flow.powerBy).reduce((a, b) => a + b, 0)).toBeCloseTo(flow.powerMade);
+		// Short of power, the house and the bed share what there is: the bed grows that share; the mussels need none.
+		expect(flow.powered).toBeLessThan(1);
+		expect(flow.foodBy.parts).toBeCloseTo((2 + 0.2 * flow.powered) / 9, 9);
+		expect(flow.foodMade - bare.foodMade).toBeCloseTo(flow.foodBy.parts, 9);
+		const lit = flowOf(town([deck("house"), deck("solar")], { residents: 5, kit }));
+		expect(lit.powered).toBe(1);
+		expect(lit.foodBy.parts).toBeCloseTo(2.2 / 9, 9);
 	});
 });

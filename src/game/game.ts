@@ -59,7 +59,7 @@ import {
 	WADE,
 } from "./survive";
 import { createBoat, helmWheel } from "./boat";
-import { type Books, creditsOf, type Deck, explain, type Flow, flowOf, fmt, habitatLift, needLine, platformLines, seabedLines, shortages, siteLines, specOf, statLines, sunOf, type Town, tradeOf, type Use, worthOf } from "./economy";
+import { type Books, creditsOf, type Deck, explain, type Flow, flowOf, fmt, habitatLift, type KitSupply, kitSupply, needLine, platformLines, seabedLines, shortages, siteLines, specOf, statLines, sunOf, type Town, tradeOf, type Use, worthOf } from "./economy";
 import { BEATS, type Beat, CHAPTERS, type Choices, type Ending, lostEnding, recognition, remembered, type StoryView, wonEnding } from "./story";
 import { callingOf, type Mood, nameOf, TRADES } from "./faces";
 import { type Choice, COLLAPSE, type Effect, INCIDENTS, type Incident, odds } from "./incidents";
@@ -723,6 +723,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const bed = { reefs: 0, kelp: 0, fouled: 0 };
 	/** What the shipping lanes carry this shift: power and food in and out of this base, and what each other base is relieved of. */
 	const lanes = { powerIn: 0, foodIn: 0, powerOut: 0, foodOut: 0, relief: new Map<number, { power: number; food: number }>() };
+	/** What the parts built on the grid give the town a shift (economy.ts `kitSupply`), and the bunks among them: until they are set up, below, only the saved bunks, so a load keeps who sleeps in them. */
+	const savedBeds = (save?.kit ?? []).reduce((sum, row) => sum + (partOf(String(row[3]))?.sleeps ?? 0), 0);
+	let builtNow = (): KitSupply & { beds: number } => ({ power: 0, draw: 0, food: 0, grown: 0, beds: savedBeds });
 	/** Fractions of a credit the other bases are owed, and what they and the lanes last brought in a shift. */
 	let awayOwed = 0;
 	const away = { income: 0, ore: 0, goods: 0, oreOut: 0, goodsOut: 0 };
@@ -1223,8 +1226,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (use === "house") residents += holds(i);
 			jobs += (spec(use)?.jobs ?? 0) * level(i);
 		}
-		// A colonist's town holds only who has come: the houses are room, not people.
+		// A colonist's town holds only who has come: the houses are room, not people, and so are the bunks built by hand.
 		if (colonist) {
+			residents += builtNow().beds;
 			settlers = Math.max(1, Math.min(settlers, Math.max(1, residents)));
 			residents = Math.min(residents, settlers);
 		}
@@ -1262,6 +1266,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			powerIn: lanes.powerIn,
 			foodIn: lanes.foodIn,
 			foodOut: lanes.foodOut,
+			kit: builtNow(),
 			ore,
 			goods,
 			// Vane Deepwater, once a partner, carries a tenth of everything for good.
@@ -4281,6 +4286,18 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const HULL_HALF: Record<VesselId, number> = { tug: 0.56, dinghy: 0.3, skiff: 0.42, speedboat: 0.52, jetski: 0.26, sub: 0.42, plane: 0.45 };
 	// ── Free building: modules on a grid, set down by hand (blocks.ts) ─────────────────────────────────────────────────
 	const blocks = createBlocks(save?.kit);
+	/** What the parts give the town, worked out again only when one is put or taken; a bunk more or less is room more or less for a colonist's settlers. */
+	let builtAt = -1;
+	let built = builtNow();
+	builtNow = () => {
+		if (blocks.stamp() === builtAt) return built;
+		builtAt = blocks.stamp();
+		const s = blocks.systems();
+		const beds = built.beds;
+		built = { ...kitSupply(s), beds: s.beds };
+		if (colonist && s.beds !== beds) census();
+		return built;
+	};
 	/** The grid lies still in the town's own frame; what is built on it rides the swell as one piece, with the town's middle. */
 	const GRID = { x: 0, z: 0 };
 	const gridAt = (() => {
@@ -5870,7 +5887,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** A friend rings: ask them over, and if they like what they find they stay, and their family follows. */
 	const ring = () => {
 		nextCall = time + 45 + Math.random() * 40;
-		const room = [...uses].reduce((sum, [i, use]) => sum + (use === "house" && raft.state(i) === "moored" ? holds(i) : 0), 0);
+		const room = [...uses].reduce((sum, [i, use]) => sum + (use === "house" && raft.state(i) === "moored" ? holds(i) : 0), colonist ? builtNow().beds : 0);
 		// Nobody ashore hears from the town until it has a mast to call from.
 		// In Survival they are castaways who have seen the decks from the rocks: no mast is needed to hear them.
 		if (asking || telling || calling || room <= settlers || (!survival && weight("comms") === 0) || (colonist && (me.wet || me.move !== null))) return;
@@ -6708,6 +6725,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const b = blocks.buoyancy();
 				const s = blocks.systems();
 				const n1 = (v: number) => (v >= 100 ? Math.round(v).toLocaleString("en") : String(Math.round(v * 10) / 10));
+				// The town's units are small for one part: a mussel line is 0.03 food a shift.
+				const n2 = (v: number) => (v >= 10 ? n1(v) : String(Math.round(v * 100) / 100));
 				const grown = reef.slice(1).reduce((sum, v) => sum + v, 0);
 				const tonnes = (v: number) => `${Math.round(Math.abs(v)).toLocaleString("en")} t`;
 				return ui.prompt([
@@ -6723,6 +6742,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					...(s.beds ? [{ label: `Bunks for ${s.beds}` }] : []),
 					...(s.made || s.used || s.water || s.food || s.idle.length
 						? [{ label: `Power ${n1(s.made)} kWh a day, ${n1(s.used)} used · water ${n1(s.water)} m³ · food ${n1(s.food)} kg · keeps ${s.keeps} ${s.keeps === 1 ? "person" : "people"}${s.keeps < 1000 ? `, short of ${s.short}` : ""}${s.idle.length ? ` · idle: ${s.idle.join(", ").toLowerCase()}` : ""}` }]
+						: []),
+					// What of it goes to the town, in the town's own units a shift (economy.ts `kitSupply`): as its power and food readouts count it.
+					...(flow.powerBy.parts || flow.powerTo.parts || flow.foodBy.parts || (colonist && s.beds)
+						? [{ label: `To the town a shift: power +${n2(flow.powerBy.parts)}${flow.powerTo.parts ? `, uses ${n2(flow.powerTo.parts)}` : ""} · food +${n2(flow.foodBy.parts)}${colonist && s.beds ? ` · beds ${s.beds}` : ""}` }]
 						: []),
 					...(grown ? [{ label: `Grown over: ${grown} parts${reef[3] ? ` · ${reef[3]} with ${WARM ? "coral" : "kelp"}` : ""}` }] : []),
 					...(below ? [{ key: "W A S D", label: "Swim the view" }, { key: "Drag · Scroll", label: "Look · depth" }] : [{ key: "W A S D", label: "Walk" }]),

@@ -369,10 +369,12 @@ export const createBlocks = (saved: BlockSave = []) => {
 		/**
 		 * What it makes and uses in a day, and how many people that keeps: power (kWh), fresh water (m³) and food (kg),
 		 * each part doing its work only where it can (a panel under open sky, a mussel line under the water, a wave
-		 * float at the waterline), and whichever of the three runs short first setting the number.
+		 * float at the waterline), and whichever of the three runs short first setting the number. `foodFree` and
+		 * `foodPowered` are the food from parts that need no power and from those that run on it, at full power: what
+		 * the town is given (economy.ts `kitSupply`), where the town's own power can run them.
 		 */
 		systems() {
-			let [made, used, water, food, store, beds] = [0, 0, 0, 0, 0, 0];
+			let [made, used, water, foodFree, foodPowered, store, beds] = [0, 0, 0, 0, 0, 0, 0];
 			const idle: string[] = [];
 			for (const { at, id, style } of parts.values()) {
 				const part = partOf(id);
@@ -390,17 +392,18 @@ export const createBlocks = (saved: BlockSave = []) => {
 				if ((m.power ?? 0) > 0) made += m.power ?? 0;
 				else used -= m.power ?? 0;
 				water += (m as { water?: number }).water ?? 0;
-				food += (m as { food?: number }).food ?? 0;
+				if ((m.power ?? 0) < 0) foodPowered += (m as { food?: number }).food ?? 0;
+				else foodFree += (m as { food?: number }).food ?? 0;
 				if (id === "tank") store += 3;
 			}
-			// With too little power, what runs on it (the membranes, the beds) makes that much less.
+			// With too little power, what runs on it (the membranes, the beds) makes that much less; a mussel line needs none.
 			const run = used > 0 ? Math.min(1, made / used) : 1;
-			const [freshWater, grown] = [water * run, food * run];
+			const [freshWater, grown] = [water * run, foodFree + foodPowered * run];
 			const spare = Math.max(0, made - used);
 			const people = { power: spare / NEEDS.power, water: freshWater / NEEDS.water, food: grown / NEEDS.food };
 			const keeps = Math.floor(Math.min(people.power, people.water, people.food) + 1e-9);
 			const short = (Object.entries(people) as [keyof typeof people, number][]).sort((a, b) => a[1] - b[1])[0]?.[0] ?? "power";
-			return { made, used, water: freshWater, food: grown, store, keeps, short, idle: [...new Set(idle)], beds };
+			return { made, used, water: freshWater, food: grown, foodFree, foodPowered, store, keeps, short, idle: [...new Set(idle)], beds };
 		},
 		/**
 		 * What is under the water with open sea over it, where life settles: each floor and each solid thing filling a

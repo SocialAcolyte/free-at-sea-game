@@ -203,6 +203,16 @@ describe("keeping people alive", () => {
 		dark.put(1, 0, 0, "desal");
 		expect(dark.systems()).toMatchObject({ water: 0, keeps: 0 });
 	});
+
+	it("short of power, only what runs on it makes less: a hydroponic bed slows, a mussel line does not", () => {
+		const blocks = createBlocks();
+		blocks.put(0, 0, 0, "bed");
+		blocks.put(1, -3, 0, "mussel");
+		expect(blocks.systems()).toMatchObject({ foodFree: 0.25, foodPowered: 0.2 });
+		expect(blocks.systems().food).toBeCloseTo(0.25, 6);
+		blocks.put(2, 0, 0, "solar");
+		expect(blocks.systems().food).toBeCloseTo(0.45, 6);
+	});
 });
 
 describe("what grows", () => {

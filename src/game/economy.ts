@@ -13,6 +13,7 @@
  * harbour with too few berths ships slowly.
  */
 import { DOCK_BERTHS, JAM_MOOD, OFF_GRID, PORT_BERTHS, POWER_REACH, TRAFFIC_PER_CARGO, TRAFFIC_PER_RESIDENT } from "./areas";
+import { NEEDS } from "./blocks";
 import {
 	AQUARIUM_MOOD,
 	AQUARIUM_MOST,
@@ -115,7 +116,43 @@ export interface Town {
 	powerIn?: number;
 	foodIn?: number;
 	foodOut?: number;
+	/** What the parts built on the grid give and take this shift, in the town's units: see `kitSupply`. */
+	kit?: KitSupply;
 }
+
+/**
+ * What the parts built on the grid (blocks.ts) give the town each shift: power made, power drawn, food from parts
+ * that need no power (mussel and kelp lines, planters), and food from parts that run on it (hydroponic beds), which
+ * grows as far as the town's power runs them.
+ */
+export interface KitSupply {
+	power: number;
+	draw: number;
+	food: number;
+	grown: number;
+}
+
+/**
+ * The builder counts by the real day (kWh, kg, from docs/sea-facts.md); the town counts in its own units a shift.
+ * Both are turned through the one thing they share, a person:
+ * - Power. A level-1 house of `HOUSE_HOLDS[0]` (5) residents draws 1 a shift, and a person out there needs
+ *   `NEEDS.power` (3 kWh) a day, so 1 power a shift is what 5 people use in a day: 15 kWh. A solar panel's 1.8 kWh is
+ *   0.12; a Solar deck's 10 is 150 kWh, some 83 panels (a deck is about 380 m², room for some 170 of them packed edge
+ *   to edge with no way between); a wave float's 48 kWh is 3.2, a fifth of a Tidal Generator.
+ * - Food. A resident eats `FOOD_EACH` (0.2) a shift, and a person needs `NEEDS.food` (1.8 kg) a day, so 1 food a shift
+ *   is 9 kg a day. A mussel line's 0.25 kg is 0.028; a Fish deck's 6 is 54 kg a day, some 216 lines.
+ * So whatever the builder says a part keeps, it keeps as many residents in the town: no more, and no less.
+ * Fresh water is not reckoned in the town, which has no water to run short of: it stays the builder's own figure.
+ */
+export const KWH_PER_POWER = (NEEDS.power * HOUSE_HOLDS[0]) / -(BUILDS.find((b) => b.id === "house")?.power ?? -1);
+export const KG_PER_FOOD = NEEDS.food / FOOD_EACH;
+/** A day's figures from the builder (blocks.ts `systems`) as the town's, a shift. */
+export const kitSupply = (s: { made: number; used: number; foodFree: number; foodPowered: number }): KitSupply => ({
+	power: s.made / KWH_PER_POWER,
+	draw: s.used / KWH_PER_POWER,
+	food: s.foodFree / KG_PER_FOOD,
+	grown: s.foodPowered / KG_PER_FOOD,
+});
 
 /** One shift's worth of everything. */
 export interface Flow {
@@ -146,9 +183,9 @@ export interface Flow {
 	ore: number;
 	goods: number;
 	/** Where the power and the food come from, and where the power goes. */
-	powerBy: { ports: number; solar: number; wind: number; rigs: number; lanes: number };
-	powerTo: { houses: number; works: number };
-	foodBy: { ports: number; fish: number; farms: number; kelp: number; larder: number; lanes: number };
+	powerBy: { ports: number; solar: number; wind: number; rigs: number; lanes: number; parts: number };
+	powerTo: { houses: number; works: number; parts: number };
+	foodBy: { ports: number; fish: number; farms: number; kelp: number; larder: number; lanes: number; parts: number };
 	/** Spare food sent down the lanes: it is not sold here. */
 	foodOut: number;
 	/** Ore each deck dug into its own heap this shift, in step with the town's decks. */
@@ -172,8 +209,9 @@ export const powerOf = (deck: Deck, powered: number) => (SLOWED.includes(deck.us
 /** What one shift makes of a town. Nothing is changed: the game keeps `ore`, `goods` and each mine's heap from the result on payday. */
 export const flowOf = (town: Town): Flow => {
 	let [jobs, powerMade, powerUsed, ports, offGrid, portFood] = [0, 0, 0, 0, 0, 0];
-	const powerBy = { ports: 0, solar: 0, wind: 0, rigs: town.rigs * RIG_POWER, lanes: town.powerIn ?? 0 };
-	const powerTo = { houses: 0, works: 0 };
+	const kit = town.kit ?? { power: 0, draw: 0, food: 0, grown: 0 };
+	const powerBy = { ports: 0, solar: 0, wind: 0, rigs: town.rigs * RIG_POWER, lanes: town.powerIn ?? 0, parts: kit.power };
+	const powerTo = { houses: 0, works: 0, parts: kit.draw };
 	for (const deck of town.decks) {
 		const { use, level } = deck;
 		const b = specOf(use);
@@ -197,7 +235,9 @@ export const flowOf = (town: Town): Flow => {
 		if (use === "port") ports += worth;
 		if (use === "port") portFood += b.food * worth;
 	}
-	powerMade += town.rigs * RIG_POWER + (town.powerIn ?? 0);
+	// Built parts are on the town's grid wherever they stand: they are built by hand, close to it.
+	powerMade += town.rigs * RIG_POWER + (town.powerIn ?? 0) + kit.power;
+	powerUsed += kit.draw;
 	const staffed = jobs ? Math.min(1, town.residents / jobs) : 0;
 	const powered = powerUsed ? Math.min(1, powerMade / powerUsed) : 1;
 
@@ -221,8 +261,8 @@ export const flowOf = (town: Town): Flow => {
 		return made;
 	});
 
-	const foodBy = { ports: portFood, fish: fishFood * town.fish * staffed, farms: farmFood * town.crops * staffed + glassFood * staffed, kelp: town.kelp * KELP_FOOD, larder: 0, lanes: town.foodIn ?? 0 };
-	const landed = foodBy.ports + foodBy.fish + foodBy.farms + foodBy.kelp + foodBy.lanes;
+	const foodBy = { ports: portFood, fish: fishFood * town.fish * staffed, farms: farmFood * town.crops * staffed + glassFood * staffed, kelp: town.kelp * KELP_FOOD, larder: 0, lanes: town.foodIn ?? 0, parts: kit.food + kit.grown * powered };
+	const landed = foodBy.ports + foodBy.fish + foodBy.farms + foodBy.kelp + foodBy.lanes + foodBy.parts;
 	const foodEaten = town.residents * FOOD_EACH;
 	// What the nets brought in by hand covers a short shift, and no more.
 	const larderUsed = Math.min(town.larder ?? 0, Math.max(0, foodEaten - landed));
@@ -551,8 +591,8 @@ export const explain = {
 	],
 	power: (flow: Flow): string[] =>
 		lines([
-			`Made ${fmt(flow.powerMade)}: ${lines([flow.powerBy.ports > 0 && `ports ${fmt(flow.powerBy.ports)}`, flow.powerBy.solar > 0 && `solar ${fmt(flow.powerBy.solar)}`, flow.powerBy.wind > 0 && `wind ${fmt(flow.powerBy.wind)}`, flow.powerBy.rigs > 0 && `rigs ${fmt(flow.powerBy.rigs)}`, flow.powerBy.lanes > 0 && `lanes ${fmt(flow.powerBy.lanes)}`]).join(" · ") || "none"}`,
-			`Needed ${fmt(flow.powerUsed)}: houses ${fmt(flow.powerTo.houses)} · workplaces ${fmt(flow.powerTo.works)}`,
+			`Made ${fmt(flow.powerMade)}: ${lines([flow.powerBy.ports > 0 && `ports ${fmt(flow.powerBy.ports)}`, flow.powerBy.solar > 0 && `solar ${fmt(flow.powerBy.solar)}`, flow.powerBy.wind > 0 && `wind ${fmt(flow.powerBy.wind)}`, flow.powerBy.rigs > 0 && `rigs ${fmt(flow.powerBy.rigs)}`, flow.powerBy.lanes > 0 && `lanes ${fmt(flow.powerBy.lanes)}`, flow.powerBy.parts > 0 && `parts ${fmt(flow.powerBy.parts)}`]).join(" · ") || "none"}`,
+			`Needed ${fmt(flow.powerUsed)}: houses ${fmt(flow.powerTo.houses)} · workplaces ${fmt(flow.powerTo.works)}${flow.powerTo.parts > 0 ? ` · parts ${fmt(flow.powerTo.parts)}` : ""}`,
 			flow.powered < 1 ? `Short: fish pens, mines and factories run at ${Math.round(flow.powered * 100)}%` : "Enough: nothing is slowed",
 			flow.powered < 1 && `Mood −${fmt(BLACKOUT * 100 * (1 - flow.powered))}. Build more power`,
 			`Reach: ${POWER_REACH} decks from Solar, Wind or a Port, ${shown(6)} m from a rig. Streets carry it at no cost`,
@@ -560,7 +600,7 @@ export const explain = {
 		]),
 	food: (flow: Flow, larder = 0): string[] =>
 		lines([
-			`Made ${fmt(flow.foodMade)}: ${lines([flow.foodBy.ports > 0 && `ports ${fmt(flow.foodBy.ports)}`, flow.foodBy.fish > 0 && `fish ${fmt(flow.foodBy.fish)}`, flow.foodBy.farms > 0 && `farms ${fmt(flow.foodBy.farms)}`, flow.foodBy.kelp > 0 && `kelp ${fmt(flow.foodBy.kelp)}`, flow.foodBy.larder > 0 && `larder ${fmt(flow.foodBy.larder)}`, flow.foodBy.lanes > 0 && `lanes ${fmt(flow.foodBy.lanes)}`]).join(" · ") || "none"}`,
+			`Made ${fmt(flow.foodMade)}: ${lines([flow.foodBy.ports > 0 && `ports ${fmt(flow.foodBy.ports)}`, flow.foodBy.fish > 0 && `fish ${fmt(flow.foodBy.fish)}`, flow.foodBy.farms > 0 && `farms ${fmt(flow.foodBy.farms)}`, flow.foodBy.kelp > 0 && `kelp ${fmt(flow.foodBy.kelp)}`, flow.foodBy.larder > 0 && `larder ${fmt(flow.foodBy.larder)}`, flow.foodBy.lanes > 0 && `lanes ${fmt(flow.foodBy.lanes)}`, flow.foodBy.parts > 0 && `parts ${fmt(flow.foodBy.parts)}`]).join(" · ") || "none"}`,
 			flow.foodOut > 0 && `Sent down the lanes: ${fmt(flow.foodOut)}`,
 			`Needed ${fmt(flow.foodEaten)}: each resident eats ${FOOD_EACH} a shift`,
 			flow.fed < 1 ? `Short: mood −${fmt(HUNGER * 100 * (1 - flow.fed))}. Fish by hand, build Fish or a Farm` : `Spare ${fmt(flow.foodSpare)}: sold at ${FOOD_PRICE} each before tax`,
