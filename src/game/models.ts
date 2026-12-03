@@ -458,27 +458,59 @@ const rowboat = (tint: Rgb): Part[] => [
 	p(beam([-0.02, 0.055, -0.05], [0.04, 0.03, -0.15], 0.008), WOOD),
 ];
 
+/** A ring lying flat on the water or the deck, at height `y`. */
+const hoop = (r: number, tube: number, y: number, around = 16): Part[] => [new THREE.TorusGeometry(r, tube, 4, around).rotateX(TURN).translate(0, y, 0)];
+const NET: Rgb = [0.16, 0.22, 0.22];
 const fish = (level: number): Part[] => {
-	// The pen is the pool on the deck: a ring of floats in it, a jetty out from the net shed, a rowing boat tied up.
-	const floats = [0, 1, 2, 3, 4, 5].map((n) => [0.55 * Math.cos(n * 1.047), 0.55 * Math.sin(n * 1.047)] as const);
-	const parts = [
-		...floats.flatMap(([x, z], n) => {
-			const next = floats[(n + 1) % 6] ?? floats[0];
-			return [p(blob(0.04, x, 0.025, z, [1, 1, 1], 5, 3), BUOY), ...(next ? [p(beam([x, 0.018, z], [next[0], 0.018, next[1]], 0.008), ROPE)] : [])];
+	// The pool on the deck holds a sea pen as fish farms build them: a collar of two plastic pipes floating on the water,
+	// stanchions round it holding a handrail that the net hangs from, and a bird net drawn up over a pole in the middle
+	// so gulls cannot dive in. A gangway runs out to the collar from the net shed; the workboat lies alongside.
+	const R = 0.42;
+	const posts = 12;
+	/** A feed silo on corner 3, `dx` along the deck's edge: a coned hopper on four legs, and the blower it feeds. */
+	const silo = (dx: number): Part[] =>
+		onCorner(3, [
+			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.1, 0.012, dx + sx * 0.05, 0.05, sz * 0.05), STEEL))),
+			p(post(0.072, 0.12, dx, 0.18, 0, 10), WHITE),
+			p(cone(0.072, 0.06, 0, 0, 0, 10).rotateX(Math.PI).translate(dx, 0.09, 0), WHITE),
+			p(cone(0.077, 0.035, dx, 0.2575, 0, 10), STEEL),
+			p(box(0.004, 0.12, 0.004, dx + 0.074, 0.18, 0), DARK),
+			...(dx ? [] : [p(box(0.08, 0.06, 0.06, 0, 0.03, 0.1), BLUE), p(beam([0, 0.06, 0], [0, 0.05, 0.08], 0.016), STEEL)]),
+		]);
+	const parts: Part[] = [
+		// The collar: two pipes, the brackets that tie them, the stanchions and the handrail.
+		...hoop(R, 0.016, 0.016).map((g) => p(g, DARK)),
+		...hoop(R + 0.045, 0.016, 0.016).map((g) => p(g, DARK)),
+		...hoop(R + 0.01, 0.007, 0.095).map((g) => p(g, DARK)),
+		...Array.from({ length: posts }, (_, n) => {
+			const a = (n / posts) * Math.PI * 2 + 0.13;
+			const [c, sn] = [Math.cos(a), Math.sin(a)];
+			return [p(beam([c * (R - 0.012), 0.03, sn * (R - 0.012)], [c * (R + 0.058), 0.03, sn * (R + 0.058)], 0.016, 0.02), STEEL), p(post(0.006, 0.07, c * (R + 0.01), 0.06, sn * (R + 0.01), 4), STEEL)];
+		}).flat(),
+		// The net walls above the water, drawn as its top rope and the mesh's darker band inside the handrail.
+		p(new THREE.CylinderGeometry(R - 0.006, R - 0.006, 0.05, 16, 1, true).translate(0, 0.06, 0), NET),
+		// The bird net: a pole on a float in the middle, lines from its top out to the handrail.
+		p(post(0.03, 0.03, 0, 0.015, 0, 8), BUOY),
+		p(post(0.007, 0.3, 0, 0.17, 0, 5), STEEL),
+		p(blob(0.012, 0, 0.325, 0), BUOY),
+		...Array.from({ length: posts }, (_, n) => {
+			const a = (n / posts) * Math.PI * 2 + 0.13;
+			return p(beam([0, 0.31, 0], [Math.cos(a) * (R + 0.01), 0.1, Math.sin(a) * (R + 0.01)], 0.003), NET);
 		}),
 		...onCorner(4, [
 			...shed(BLUE, WOOD),
 			p(ring(0.03, 0.01, 0.07, 0.1, -0.106, 8), RED),
 			p(beam([-0.13, 0, 0.115], [-0.11, 0.2, 0.105], 0.008), WOOD),
 			p(box(0.012, 0.04, 0.03, -0.108, 0.21, 0.105), WOOD),
-			// The jetty, on piles.
-			p(box(0.1, 0.018, 0.36, 0, 0.03, 0.3), PLANK),
-			...[0.16, 0.26, 0.36, 0.46].map((z) => p(box(0.104, 0.004, 0.006, 0, 0.041, z), TRUNK)),
-			...[-1, 1].flatMap((side) => [0.2, 0.47].map((z) => p(post(0.012, 0.09, side * 0.05, 0.045, z, 5), TRUNK))),
+			// The gangway out to the collar, with its rails.
+			p(box(0.07, 0.014, 0.2, 0, 0.03, 0.2), PLANK),
+			...[-1, 1].map((side) => p(box(0.006, 0.006, 0.2, side * 0.035, 0.09, 0.2), STEEL)),
+			...[-1, 1].flatMap((side) => [0.11, 0.29].map((z) => p(box(0.006, 0.06, 0.006, side * 0.035, 0.06, z), STEEL))),
 			...chest(0.11, 0, 0.14, 0.9, BUOY, 0.3),
 		]),
-		...at(rowboat(WOOD), 0.2, -0.2, 0.7, 0.012),
-		p(beam([0.05, 0.05, -0.3], [0.13, 0.05, -0.25], 0.005), ROPE),
+		// The workboat alongside, its bow line made fast to the collar.
+		...at(rowboat(WOOD), 0.27, 0.5, -0.5, 0.012),
+		p(beam([0.38, 0.05, 0.46], [0.42, 0.04, 0.26], 0.005), ROPE),
 		...onCorner(0, [p(post(0.022, 0.05, 0, 0.025, 0, 6), DARK), p(post(0.03, 0.012, 0, 0.05, 0, 6), DARK)]),
 	];
 	if (level >= 2) {
@@ -507,14 +539,20 @@ const fish = (level: number): Part[] => {
 				...chest(0, 0.1, 0.16, 0.7, ORANGE),
 				...crate(0.1, 0.065, -0.02, TEAL, 0.13, 0.4),
 			]),
-			...at(rowboat(TRIM), -0.24, 0.2, 2.4, 0.012),
+			// The feeder: a silo of pellets on legs, the blower under it, and the floating hose out over the collar to a
+			// spreader at the foot of the pole that throws the feed across the pen.
+			...silo(0),
+			...(() => {
+				const [a, b, c] = [cornerAt(3, 0.62), cornerAt(3, R + 0.06), cornerAt(3, 0.05)];
+				return [p(beam([a.x, 0.03, a.z], [b.x, 0.045, b.z], 0.014), DARK), p(beam([b.x, 0.045, b.z], [c.x, 0.03, c.z], 0.014), DARK), p(cone(0.028, 0.03, 0, 0.045, 0, 6), STEEL)];
+			})(),
 		);
 	}
 	if (level >= 3) {
 		parts.push(
-			// A smokehouse with its stack, an ice tank, bunting and a lamp.
+			// A smokehouse with its stack, a second silo, bunting and a lamp.
 			...onCorner(2, [...shed(WALL2, SLATE, 0.28, 0.2, 0.2, DARK), p(post(0.026, 0.2, 0.08, 0.33, -0.03, 6), BRICK), p(post(0.034, 0.02, 0.08, 0.435, -0.03, 6), DARK), p(box(0.1, 0.05, 0.05, -0.19, 0.025, 0.02), TRUNK), p(box(0.1, 0.04, 0.05, -0.19, 0.07, 0.02), WOOD)]),
-			...onCorner(3, [p(post(0.09, 0.2, 0, 0.13, 0, 8), WHITE), p(cone(0.095, 0.05, 0, 0.255, 0, 8), STEEL), p(post(0.07, 0.03, 0, 0.015, 0, 6), DARK), p(box(0.03, 0.012, 0.12, 0, 0.1, 0.08), STEEL)]),
+			...silo(0.17),
 			...lampPost(cornerAt(1, 0.78).x + 0.2, cornerAt(1, 0.78).z - 0.12, 0.34),
 			...(() => {
 				const [a, b] = [cornerAt(4), cornerAt(5)];
