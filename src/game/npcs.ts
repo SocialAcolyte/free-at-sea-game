@@ -10,6 +10,7 @@
  * village has), `deckRoute` (the way on foot between two of them), `planVillagers`, `planBoats` and `tripOf`.
  * `createNpcs` draws only what is near the player: a figure for each villager and each boat's skipper, and the boat.
  */
+import * as THREE from "three";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import type { Body, Gait } from "./body";
 import { createBoat } from "./boat";
@@ -879,8 +880,20 @@ export interface NpcOptions {
 	keepClear?: readonly (Pt & { r: number })[];
 }
 type Drawn = ReturnType<typeof createBoat>;
-/** Where a skipper sits, aft of the middle, and how high, in world units. */
-const HELM: Record<BoatKind, { aft: number; up: number }> = { dinghy: { aft: 0.2, up: 0.07 }, skiff: { aft: 0.18, up: 0.08 } };
+/** A figure faces +z; a boat's bow is +x of its own frame. */
+const QUARTER = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+/** A skipper at the helm, as the boat has it: on the dinghy's side deck away from the sail with a hand on the tiller's
+ * extension, or standing at the skiff's console with both on the wheel. Whether they sit. */
+const atHelm = (crew: Body, boat: Drawn, boom: number) => {
+	const at = boat.helm(boom > 0 ? -1 : 1);
+	if (!at?.body) return false;
+	crew.group.position.copy(at.body.at);
+	crew.group.quaternion.copy(boat.attitude(crew.group.quaternion)).multiply(QUARTER);
+	crew.group.updateMatrixWorld(true);
+	const local = (grip: { at: THREE.Vector3 } | null) => (grip ? crew.group.worldToLocal(grip.at.clone()) : null);
+	crew.steer?.({ seated: at.body.seated, feet: at.body.feet, left: local(at.left), right: local(at.right) });
+	return at.body.seated;
+};
 
 /** The villagers and their boats, drawn round the player. Every point it is told or tells is in the world's own frame, before drift. */
 export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
@@ -890,7 +903,7 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 	const boats = planBoats(waters, options.seed);
 	const drop = options.drop ?? ((body: Body) => scene.drop(body.group));
 	const people = new Map<string, { body: Body; x: number; y: number; z: number; yaw: number; gait: Gait }>();
-	const afloat = new Map<string, { boat: Drawn; kind: BoatKind; x: number; z: number; heading: number; boom: number; doing: BoatDoing; crew: Body | null }>();
+	const afloat = new Map<string, { boat: Drawn; kind: BoatKind; x: number; z: number; heading: number; boom: number; doing: BoatDoing; crew: Body | null; seated: boolean }>();
 	let [dx, dz] = [0, 0];
 	let clock = 0;
 	let gone = false;
@@ -899,10 +912,7 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 		for (const p of people.values()) p.body.group.position.set(p.x - dx, p.y, p.z - dz);
 		for (const b of afloat.values()) {
 			b.boat.moveTo(b.x - dx, b.z - dz);
-			if (b.crew) {
-				const helm = HELM[b.kind];
-				b.crew.group.position.set(b.x - Math.cos(b.heading) * helm.aft - dx, helm.up, b.z - Math.sin(b.heading) * helm.aft - dz);
-			}
+			if (b.crew) b.seated = atHelm(b.crew, b.boat, b.boom);
 		}
 	};
 	const ease = (dt: number, rate: number) => 1 - Math.exp(-rate * dt);
@@ -933,7 +943,7 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 			for (const { b, at } of wantBoats) {
 				let drawn = afloat.get(b.id);
 				if (!drawn) {
-					drawn = { boat: createBoat(scene, b.kind), kind: b.kind, x: at.x, z: at.z, heading: at.heading, boom: sailSet(at.heading, 0).boom, doing: at.doing, crew: null };
+					drawn = { boat: createBoat(scene, b.kind), kind: b.kind, x: at.x, z: at.z, heading: at.heading, boom: sailSet(at.heading, 0).boom, doing: at.doing, crew: null, seated: true };
 					afloat.set(b.id, drawn);
 				}
 				drawn.heading += turnTo(drawn.heading, at.heading) * ease(dt, 3);
@@ -950,10 +960,7 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 					drop(drawn.crew);
 					drawn.crew = null;
 				}
-				if (drawn.crew) {
-					drawn.crew.group.rotation.y = Math.atan2(Math.cos(drawn.heading), Math.sin(drawn.heading));
-					drawn.crew.pose(time, "sit", 0);
-				}
+				if (drawn.crew) drawn.crew.pose(time, drawn.seated ? "sit" : "idle", 0);
 			}
 			const crews = [...afloat.values()].filter((b) => b.crew).length;
 

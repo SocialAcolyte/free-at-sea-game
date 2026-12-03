@@ -26,6 +26,8 @@ export interface Body {
 	hold(id: ToolId | null): void;
 	/** Where the flame or lamp in the hand is, in the world; null with neither held. The artist's figure has it. */
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
+	/** At a boat's helm: sitting or standing, the hands on the control (points in the group's frame); null lets go. The artist's figure has it. */
+	steer?(helm: { seated: boolean; feet: number; left: THREE.Vector3 | null; right: THREE.Vector3 | null } | null): void;
 }
 export interface Hand {
 	group: THREE.Group;
@@ -33,13 +35,15 @@ export interface Hand {
 	play(action: HandAction, seconds?: number): void;
 	/** Whether an action is still running. */
 	readonly busy?: boolean;
-	/** `helm`, when given, is the tug's wheel (-1 to 1): the wheel shows and the fist is on it. */
-	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: { angle: number; grip: [number, number, number] | null } | null; alight?: boolean }): void;
+	/** `helm`, when given, is where the fist holds a boat's control in the view's frame, and the way it runs through it: the hand closes on it there. */
+	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: { at: readonly [number, number, number]; along: readonly [number, number, number] } | null; alight?: boolean }): void;
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
+	/** Where the middle of the fist is in the view's frame. The artist's hand has it. */
+	fist?(out?: THREE.Vector3): THREE.Vector3;
 }
 interface RigFile {
 	createBody?: (tint?: [number, number, number], material?: THREE.Material, look?: Look) => Body;
-	createHand?: () => Hand;
+	createHand?: (tint?: [number, number, number], material?: THREE.Material, left?: boolean) => Hand;
 }
 interface GearFile {
 	gear?: (id: GearPiece) => THREE.BufferGeometry;
@@ -247,6 +251,7 @@ export const createBodies = (scene: TessellateScene) => {
 	holder.rotation.order = "YXZ";
 	scene.adopt(holder);
 	let hand: Hand | null = null;
+	let left: Hand | null | undefined;
 	const all = new Set<THREE.Object3D>([holder]);
 
 	// Bubbles a diver breathes out, and motes that hang in the water and slide past a swimmer.
@@ -311,6 +316,26 @@ export const createBodies = (scene: TessellateScene) => {
 			});
 			holder.add(hand.group);
 			return hand;
+		},
+		/**
+		 * The left hand, for a control held in both: the right one mirrored, hung before the eyes beside it. It shows only
+		 * while it is given something to hold; null where the artist's hand is not in this build.
+		 */
+		leftHand(): Hand | null {
+			if (left !== undefined) return left;
+			try {
+				left = rig?.createHand?.(undefined, undefined, true) ?? null;
+			} catch {
+				left = null;
+			}
+			if (!left) return null;
+			left.group.traverse((child) => {
+				child.frustumCulled = false;
+				child.renderOrder = 10;
+			});
+			left.group.visible = false;
+			holder.add(left.group);
+			return left;
 		},
 		aim(eye: { x: number; y: number; z: number }, yaw: number, pitch: number, shown: boolean) {
 			holder.visible = shown;

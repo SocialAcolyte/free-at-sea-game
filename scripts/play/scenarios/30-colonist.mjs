@@ -515,6 +515,44 @@ export default [
 		},
 	},
 	{
+		name: "helm",
+		about:
+			"Every boat is steered by a control a hand holds, the tug's wheel on its flying bridge, the sailboat's tiller, the skiff's, the speedboat's and the jet ski's wheel and bars, the sub's stick and the seaplane's yoke: through their eyes the fists close on it and stay on it as it is put hard over either way, and from above the colonist stands or sits at it",
+		timeout: 180000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
+			await clearCards(game);
+			// One hand on the tiller's extension (the inboard one, whichever side the helm sits) and on the stick; both on the
+			// wheels, the bars and the yoke.
+			const BOTH = { tug: true, dinghy: false, skiff: true, speedboat: true, jetski: true, sub: false, plane: true };
+			for (const [id, both] of Object.entries(BOTH)) {
+				equal(await game.call(`g.testVessel("${id}")`), id, `out in the ${id}`);
+				await game.call(`[g.setAbove(false), g.testLook(0), g.testDrive(0, 0), g.testRun(0.5)]`);
+				const on = both ? `d.helm.right !== null && d.helm.right < 0.0015 && d.helm.left !== null && d.helm.left < 0.0015` : `(d.helm.right ?? d.helm.left ?? 1) < 0.0015`;
+				await game.waitFor(on, { what: `the ${id}'s helm in hand` });
+				const rest = await game.g(`d.helm`);
+				for (const [way, ix] of [
+					["starboard", 1],
+					["port", -1],
+				]) {
+					await game.call(`[g.testDrive(${ix}, 0.3), g.testRun(1)]`);
+					await game.waitFor(`Math.abs(d.helm.turn - ${ix}) < 0.05 && ${on}`, { what: `the ${id}'s helm hard over to ${way}, in hand` });
+					const over = await game.g(`d.helm`);
+					more(Math.hypot(...over.at.map((v, n) => v - rest.at[n])), 0.004, `the ${id}'s control turned to ${way} under the hand`);
+					await sleep(60);
+					await game.page.screenshot(`test-results/shots/helm-${id}-${way}.png`);
+				}
+				await game.call(`[g.testDrive(0, 0), g.setAbove(true), g.testRun(0.5)]`);
+				equal(await game.g(`d.helm.figure`), id !== "sub", id === "sub" ? "nobody seen through the sub's dome" : `someone at the ${id}'s helm, seen from above`);
+				await game.call(`[g.testDrive(null), g.setAbove(false)]`);
+			}
+		},
+	},
+	{
 		name: "shove",
 		about: "A boat stops only where its hull touches a deck; a platform lying loose is pushed along by a boat that runs into it; and one on the tow line cannot be dragged through a deck",
 		timeout: 120000,
