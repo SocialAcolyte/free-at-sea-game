@@ -1087,7 +1087,7 @@ export default [
 	{
 		name: "friend-build",
 		about:
-			"What is built of the kit goes to friends with the town: which build it is every time, the parts themselves packed four numbers each; a friend's build as heard is drawn beside their town, part for part, its decks are stood on, and it goes when they do",
+			"What is built of the kit goes to friends with the town: which build it is every time, the parts themselves packed four numbers each; a friend's build as heard is drawn beside their town, part for part, its decks are stood on, its walls stop a walker and a swimmer while its door lets them through, its room under the water is dry inside, and it goes when they do",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -1122,6 +1122,12 @@ export default [
 				await add(14, 0, z, z ? "window" : "wall", 1, 4);
 				await add(12, 0, z, z ? "window" : "wall", 3, 4);
 			}
+			// A gangway out from the door, and off in open water a room under it, its way in a lock door on the +z side.
+			for (let z = 2; z < 6; z++) await add(13, 0, z, "floor");
+			await add(16, -3, 9, "floor");
+			await add(16, -2, 9, "floor");
+			for (const turn of [1, 2, 3]) await add(16, -3, 9, "hull", turn);
+			await add(16, -3, 9, "lock", 0);
 			await game.call(`g.testRun(0.2)`);
 			// The parts go when the build is another one and every few seconds; between times only which build it is.
 			let base = null;
@@ -1146,7 +1152,39 @@ export default [
 			await game.call(`[g.testEye(${mine.x + drift.x + 14 - 0.5}, 0.75, ${mine.z + drift.z + 1.2}, ${mine.x + drift.x + 14 + 0.06}, 0.45, ${mine.z + drift.z + 0.1}), g.testRun(0.1)]`);
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/friend-build.png");
-			await game.call(`[g.testEye(), g.testPlant([]), g.testRun(0.2)]`);
+			await game.call(`g.testEye()`);
+			// The middle of a cell of the friend's build, `dx` and `dz` cells from the cabin's middle on the -z side, in the town's frame.
+			const now = await game.g(`d.drift`);
+			const B = 0.125;
+			const [x0, z0] = [mine.x + drift.x + 14 - now.x, mine.z + drift.z - now.z];
+			const cell = (dx, dz) => ({ x: x0 + (dx + 0.5) * B, z: z0 + (dz + 0.5) * B });
+			// Set down there looking the way they are to go: the view is let turn first, and they are put back.
+			const ashore = (spot, heading) => game.call(`[g.testHead(${heading}, 0), g.testRun(1), g.testAshore(${spot.x + now.x}, ${spot.z + now.z}), g.testRun(0.1)]`);
+			const swim = (spot, heading) => game.call(`[g.testSwimDir(${heading}, 0), g.testRun(1), g.testSwimAt(${spot.x}, -0.2, ${spot.z}), g.testRun(0.1)]`);
+			// Walked into: a window in their wall stops a walker as one in one's own does.
+			await ashore(cell(0, 0), -Math.PI / 2);
+			const walled = await game.call(`g.testHead(${-Math.PI / 2}, 1.5)`);
+			equal(walled.wet, false, "still on their floor, not in the sea");
+			more(walled.z, z0 + 0.01, "a friend's wall stops a walker");
+			// Their door is walked through, out onto the gangway beyond it.
+			await ashore(cell(0, 1), Math.PI / 2);
+			const out = await game.call(`g.testHead(${Math.PI / 2}, 0.45)`);
+			equal(out.wet, false, "on their gangway");
+			more(out.z, z0 + 2 * B + 0.02, "through a friend's door");
+			// Swum into: their hull wall stops a swimmer.
+			const lock = cell(3, 9);
+			await swim({ x: lock.x - B, z: lock.z }, 0);
+			const hulled = await game.call(`g.testSwimDir(0, 1)`);
+			equal(hulled.wet, true, "swimming");
+			less(hulled.x, x0 + 3 * B, "a friend's hull wall stops a swimmer at its line");
+			// In by their lock door, the room behind it is dry: they stand up on its floor; out by it again, they are in the sea.
+			await swim({ x: lock.x, z: lock.z + 0.15 }, -Math.PI / 2);
+			const dry = await game.call(`g.testSwimDir(${-Math.PI / 2}, 1)`);
+			equal(dry.wet, false, "dry inside a friend's room under the water");
+			await game.waitText("[data-news]", /dry inside/i);
+			const wetAgain = await game.call(`[g.testHead(${Math.PI / 2}, 0), g.testRun(1), g.testHead(${Math.PI / 2}, 0.8)][2]`);
+			equal(wetAgain.wet, true, "out of their lock door into the sea");
+			await game.call(`[g.testPlant([]), g.testRun(0.2)]`);
 			await sleep(200);
 			equal((await game.call(`g.testPeers()`)).builds.length, 0, "gone when they are");
 		},

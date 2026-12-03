@@ -4501,11 +4501,35 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const top = buildTop(me.x, me.z, peerFoot.y);
 		peerFoot.y = top ?? FREEBOARD;
 	};
-	/** The top of a friend's module under a point, for somebody whose feet are at `foot` over the still sea: one they stand on or can step up to, out of the water. */
-	const buildTop = (x: number, z: number, foot: number): number | null => {
+	/** Where cell 0, 0, 0 of a friend's grid has its low corner in this game's frame: their town's middle, and their grid's place from it. */
+	const peerOrigin = (build: { o: [number, number]; base: { x: number; z: number } }) => ({ x: build.base.x + build.o[0] - adrift.x, z: build.base.z + build.o[1] - adrift.z });
+	/**
+	 * What of a friend's build is under a point, for somebody whose feet are at `foot` over the still sea: the top they
+	 * stand on or can step up to, out of the water, or the floor of a room under it that is shut from the sea (`room`).
+	 * A swimmer climbs out only onto what is within reach of where they swim; the rest is in their way or over their head.
+	 */
+	const buildUnder = (x: number, z: number, foot: number): { top: number; room: boolean } | null => {
+		const feet = me.wet ? Math.min(foot, 0.28 - me.depth) : foot;
 		for (const build of peerBuilds.values()) {
-			const under = build.store.underfoot(x + adrift.x - build.base.x - build.o[0], z + adrift.z - build.base.z - build.o[1], foot, GRID);
-			if (under.top !== null && under.top > 0.05 && !under.blocked) return under.top;
+			const at = peerOrigin(build);
+			const { top } = build.store.underfoot(x, z, feet, at);
+			if (top === null) continue;
+			if (top > 0.05) return { top, room: false };
+			if (!me.wet && build.store.dry(...cellAt(x, top + 0.03, z, at))) return { top, room: true };
+		}
+		return null;
+	};
+	const buildTop = (x: number, z: number, foot: number): number | null => buildUnder(x, z, foot)?.top ?? null;
+	/** Whether a walker is down in a room of a friend's build that the sea is shut out of. */
+	const inPeerRoom = (x: number, z: number) => buildUnder(x, z, peerFoot.y)?.room === true;
+	/** The floor of a friend's room the sea is shut out of, where a swimmer's body is at a point (each x, y, z); null if they are not in one. */
+	const peerRoom = (x: number, y: number, z: number): number | null => {
+		for (const build of peerBuilds.values()) {
+			const at = peerOrigin(build);
+			const cell = cellAt(x, y, z, at);
+			if (!build.store.dry(cell[0], cell[1], cell[2])) continue;
+			const foot = cornerOf(cell, at).y;
+			return build.store.underfoot(x, z, foot + 0.03, at).top ?? foot;
 		}
 		return null;
 	};
@@ -4515,10 +4539,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return top === null || !mine ? null : top + raft.heightAt(mine.base.x - adrift.x, mine.base.z - adrift.z, 0);
 	};
 	/** Whether anything built stands across the way from one point to another (each x, y, z): looked at every hand's breadth, so a long stride does not carry through a wall. */
-	const barred = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot = false) => {
-		if (!blocks.size) return false;
+	const barredIn = (store: ReturnType<typeof createBlocks>, origin: { x: number; z: number }, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot: boolean) => {
+		if (!store.size) return false;
 		const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 0.012));
-		for (let i = 1; i <= n; i++) if (blocks.solidAt(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, z0 + ((z1 - z0) * i) / n, GRID, afoot)) return true;
+		for (let i = 1; i <= n; i++) if (store.solidAt(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, z0 + ((z1 - z0) * i) / n, origin, afoot)) return true;
+		return false;
+	};
+	const barred = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot = false) => barredIn(blocks, GRID, x0, y0, z0, x1, y1, z1, afoot);
+	/** The same across what friends have built, heights over the still sea: their walls and machines are as solid as one's own, their doors as open. */
+	const peerBarred = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot = false) => {
+		for (const build of peerBuilds.values()) if (barredIn(build.store, peerOrigin(build), x0, y0, z0, x1, y1, z1, afoot)) return true;
 		return false;
 	};
 	const drawBlocks = () => {
@@ -6109,7 +6139,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const landStep = (dt: number, ix: number, iy: number) => {
 		body.breath = Math.min(kit().breath, body.breath + BREATH_BACK * dt);
 		const here = ground(me.x, me.z);
-		if (here === null || here < WADE - 0.05) {
+		if (here === null || (here < WADE - 0.05 && !inPeerRoom(me.x, me.z))) {
 			// The land has gone from under them: the town they are measured from has drifted, or the tide of a test.
 			Object.assign(me, { ashore: false, wet: true, depth: 0 });
 			return;
@@ -6130,6 +6160,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const going = Math.hypot(me.wx, me.wz);
 		if (going < 0.01) return;
 		me.facing = Math.atan2(me.wx, me.wz);
+		// What friends have built stops a walker on it as one's own does, at their feet; somebody set down inside it walks out.
+		const knee = peerFoot.y + 0.06;
+		const stuck = peerBuilds.size > 0 && peerBarred(me.x, knee, me.z, me.x, knee, me.z, true);
 		for (const [ux, uz] of [
 			[me.wx, me.wz],
 			[me.wx, 0],
@@ -6138,10 +6171,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const run = Math.hypot(ux, uz) * dt;
 			if (run < 1e-6) continue;
 			const [x, z] = [me.x + ux * dt, me.z + uz * dt];
+			if (!stuck && peerBarred(me.x, knee, me.z, x, knee, z, true)) continue;
 			const to = ground(x, z);
-			if (to === null || to < WADE) {
-				// Off the sand and into the sea, still going the way they were.
-				Object.assign(me, { x, z, ashore: false, wet: true, depth: 0, rising: false, vx: ux * 0.7, vy: 0, vz: uz * 0.7, wx: 0, wz: 0 });
+			if (to === null || (to < WADE && !inPeerRoom(x, z))) {
+				// Off the sand and into the sea, still going the way they were; out of a friend's room under the water by its door, at the depth of its floor.
+				Object.assign(me, { x, z, ashore: false, wet: true, depth: peerFoot.y < -0.05 ? Math.max(0.1, -peerFoot.y - 0.07) : 0, rising: false, vx: ux * 0.7, vy: 0, vz: uz * 0.7, wx: 0, wz: 0 });
 				scene.ripple(x, z, 0.4);
 				audio.water();
 				if (survival && me.trip && lightOf(cycle) !== "night" && tripped !== day) {
@@ -6521,6 +6555,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					me.y = standAt(me.x, me.z) ?? me.y;
 					audio.dock();
 					ui.news("Dry inside", "good");
+				}
+			}
+			if (peerBuilds.size && me.wet) {
+				// A friend's build is as solid to a swimmer as one's own, and their rooms under the water as dry inside.
+				if (peerBarred(px, -pd - 0.06, pz, me.x, -me.depth - 0.06, me.z)) Object.assign(me, { x: px, z: pz, depth: pd, vx: 0, vy: 0, vz: 0 });
+				else {
+					const floor = peerRoom(me.x, -me.depth - 0.06, me.z);
+					if (floor !== null) {
+						Object.assign(me, { wet: false, ashore: true, depth: 0, rising: false, towed: false, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0 });
+						peerFoot.y = floor;
+						audio.dock();
+						ui.news("Dry inside", "good");
+					}
 				}
 			}
 		} else if (me.ashore) {
