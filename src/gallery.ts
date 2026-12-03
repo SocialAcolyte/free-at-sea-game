@@ -19,7 +19,7 @@ import { createBoat } from "./game/boat";
 import { createCreatures, createZoo } from "./game/creatures";
 import { clearWater } from "./game/raft";
 import { kitBaked, kitPost, STOREY, U } from "./game/kit";
-import { COLOURS, PARTS } from "./game/blocks";
+import { COLOURS, PARTS, stylesOf } from "./game/blocks";
 import { BOAT_ARM_AT, BOAT_LAMP_AT, BOAT_NET_AT, BUNK_SLEEP, createBoatArm, type FitId, FLAME_AT, gear } from "./game/gear";
 import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } from "./game/props";
 import { createModels, type LinkKind, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
@@ -225,10 +225,25 @@ if (query.has("kit")) {
 	const wall = COLOURS[num("wall", 4)]?.tint as Rgb | undefined;
 	const DECK = 0.36;
 	if (query.has("row")) {
-		PARTS.forEach((part, n) => {
-			put(kitBaked("floor"), (n % 11) * 1.6 - 8, Math.floor(n / 11) * 2.2, 0, DECK);
-			put(kitBaked(part.id, part.id === "wall" || part.id === "window" || part.id === "door" ? wall : undefined), (n % 11) * 1.6 - 8, Math.floor(n / 11) * 2.2, 0, DECK);
+		// Every part (`g` picks a group: build, fit or live) along x, each of its styles along z.
+		const group = query.get("g") ?? "build";
+		PARTS.filter((part) => part.group === group).forEach((part, n) => {
+			stylesOf(part.id).forEach((_, style) => {
+				put(kitBaked("floor"), n * 2, style * 2.4, 0, DECK);
+				put(kitBaked(part.id, undefined, style), n * 2, style * 2.4, 0, DECK);
+			});
 		});
+	} else if (query.has("roofs")) {
+		// Houses of every roof covering, each three cells deep and two wide: one long slope each side.
+		for (let r = 0; r < 5; r++) {
+			const ox = r * 3.2 - 6;
+			for (let x = 0; x < 2; x++)
+				for (let z = 0; z < 4; z++) {
+					put(kitBaked("floor"), ox + x, z, 0, DECK);
+					for (const [e, ok] of [[0, z === 3], [2, z === 0], [1, x === 1], [3, x === 0]] as const) if (ok) put(kitBaked(z === 3 && x === 0 && e === 0 ? "door" : "wall", undefined, r % 4), ox + x, z, e, DECK);
+					put(kitBaked("roof", undefined, r, z < 2 ? z : 3 - z, z === 1 || z === 2), ox + x, z, z < 2 ? 2 : 0, DECK + STOREY);
+				}
+		}
 	} else {
 		for (let x = -3; x < 3; x++) for (let z = -2; z < 2; z++) {
 			put(kitBaked("float"), x + 0.5, z + 0.5, 0, DECK - STOREY);

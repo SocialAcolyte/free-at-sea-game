@@ -25,6 +25,8 @@ export const DECK_Y = 0.36;
 const WALL_NEAR = 0.026;
 /** Half the width of a doorway. */
 const DOOR_HALF = 0.04;
+/** Half the width of what stands in the way of a post or a lamp. */
+const POST_HALF = 0.02;
 
 /**
  * The parts. `slot` is where in a cell one goes: "floor" at its foot, "edge" along one side (turned to choose which),
@@ -34,20 +36,31 @@ const DOOR_HALF = 0.04;
  * the way, "door" is walked through in its middle, "stair" is climbed, "none" is not there at all.
  * The life-support figures are a day's, for one, from docs/sea-facts.md.
  */
+/** The finishes walls, windows and doors share, so a window matches the wall it is in. */
+export const CLAD = ["Boards", "Shingles", "Render", "Corrugated"];
+/** Solar roof tiles: a roof's worth of panel, 1.5 kWh a day from a cell's slope under open sky. */
+const SOLAR_ROOF = 4;
 export const PARTS = [
-	{ id: "floor", label: "Deck", slot: "floor", kg: 190, m3: 0.35, seals: true, walk: "stand", group: "build", about: "Larch boards on joists: a floor, and the roof of the room under it" },
-	{ id: "wall", label: "Wall", slot: "edge", kg: 230, m3: 0.3, seals: true, walk: "stop", group: "build", about: "Lapped boards on a frame, 3 m to the plate" },
-	{ id: "window", label: "Window", slot: "edge", kg: 210, m3: 0.3, seals: true, walk: "stop", group: "build", about: "A sash window with shutters, in a boarded wall" },
-	{ id: "door", label: "Door", slot: "edge", kg: 200, m3: 0.3, seals: true, walk: "door", group: "build", about: "A panelled door: shut behind whoever goes through" },
-	{ id: "rail", label: "Rail", slot: "edge", kg: 30, m3: 0.02, seals: false, walk: "stop", group: "build", about: "A hand rail on turned posts, a metre high" },
-	{ id: "roof", label: "Roof", slot: "fill", kg: 260, m3: 0.4, seals: true, walk: "stop", group: "build", about: "Clay tile on battens: one slope, rising away from whoever lays it" },
-	{ id: "stair", label: "Stair", slot: "fill", kg: 160, m3: 0.2, seals: false, walk: "stair", group: "build", about: "A ship's stair: up a storey in a cell's length" },
-	{ id: "float", label: "Pontoon", slot: "fill", kg: 380, m3: 6.2, seals: true, walk: "stand", group: "build", about: "Foam in a moulded skin: 380 kg, and lifts 6 tonnes when it is under" },
+	{ id: "floor", label: "Deck", slot: "floor", kg: 190, m3: 0.35, seals: true, walk: "stand", group: "build", about: "Larch boards on joists: a floor, and the roof of the room under it", styles: ["Boards", "Grating", "Concrete", "Tiles"] },
+	{ id: "wall", label: "Wall", slot: "edge", kg: 230, m3: 0.3, seals: true, walk: "stop", group: "build", about: "Lapped boards on a frame, 3 m to the plate", styles: CLAD },
+	{ id: "window", label: "Window", slot: "edge", kg: 210, m3: 0.3, seals: true, walk: "stop", group: "build", about: "A sash window with shutters, in a boarded wall", styles: CLAD },
+	{ id: "door", label: "Door", slot: "edge", kg: 200, m3: 0.3, seals: true, walk: "door", group: "build", about: "A panelled door: shut behind whoever goes through", styles: CLAD },
+	{ id: "rail", label: "Rail", slot: "edge", kg: 30, m3: 0.02, seals: false, walk: "stop", group: "build", about: "A hand rail on turned posts, a metre high", styles: ["Timber", "Steel", "Rope", "Half wall"] },
+	{ id: "roof", label: "Roof", slot: "fill", kg: 260, m3: 0.4, seals: true, walk: "stop", group: "build", about: "Clay tile on battens: one slope, rising away from whoever lays it", styles: ["Clay tile", "Slate", "Corrugated", "Palm thatch", "Solar tiles"] },
+	{ id: "stair", label: "Stair", slot: "fill", kg: 160, m3: 0.2, seals: false, walk: "stair", group: "build", about: "A ship's stair: up a storey in a cell's length", styles: ["Timber", "Steel"] },
+	{ id: "float", label: "Pontoon", slot: "fill", kg: 380, m3: 6.2, seals: true, walk: "stand", group: "build", about: "Foam in a moulded skin: 380 kg, and lifts 6 tonnes when it is under", styles: ["Foam pontoon", "Steel drums", "Concrete caisson"] },
 	{ id: "ballast", label: "Ballast", slot: "fill", kg: 14000, m3: 6.2, seals: true, walk: "stand", group: "build", about: "Cast concrete, 14 tonnes: low down, it steadies what stands over it" },
 	{ id: "leg", label: "Steel leg", slot: "fill", kg: 120, m3: 0.05, seals: false, walk: "none", group: "build", about: "Galvanised tube with a flange at each end: the sea runs past it" },
-	{ id: "hull", label: "Hull wall", slot: "edge", kg: 900, m3: 0.4, seals: true, walk: "stop", group: "build", about: "Steel plate between frames, with a port of thick glass: for rooms under the water" },
-	{ id: "glass", label: "Glass wall", slot: "edge", kg: 700, m3: 0.4, seals: true, walk: "stop", group: "build", about: "Cast acrylic in a steel frame, as an aquarium's: for looking out from under the water" },
+	{ id: "hull", label: "Hull wall", slot: "edge", kg: 900, m3: 0.4, seals: true, walk: "stop", group: "build", about: "Steel plate between frames, with a port of thick glass: for rooms under the water", styles: ["With a port", "Plain plate"] },
+	{ id: "glass", label: "Glass wall", slot: "edge", kg: 700, m3: 0.4, seals: true, walk: "stop", group: "build", about: "Cast acrylic in a steel frame, as an aquarium's: for looking out from under the water", styles: ["Framed", "One sheet"] },
 	{ id: "lock", label: "Lock door", slot: "edge", kg: 800, m3: 0.4, seals: true, walk: "door", group: "build", about: "A round pressure door in a steel wall: the way into a dry room from the sea" },
+	// ── Fittings: what makes a room somewhere to live. ──
+	{ id: "post", label: "Post", slot: "fill", kg: 70, m3: 0.03, seals: false, walk: "post", group: "fit", about: "A post or a column in the middle of a cell: walked round, not stopped by", styles: ["Timber", "Steel column"] },
+	{ id: "lamp", label: "Lamp", slot: "fill", kg: 25, m3: 0.01, seals: false, walk: "post", group: "fit", about: "A lamp on a post, lit after dark", styles: ["Lantern", "Street lamp"] },
+	{ id: "awning", label: "Awning", slot: "fill", kg: 20, m3: 0, seals: false, walk: "none", group: "fit", about: "Striped canvas on a frame, over the cell outside a wall: turn it to face the wall", styles: ["Striped", "Plain"] },
+	{ id: "bunk", label: "Bunk", slot: "fill", kg: 90, m3: 0.1, seals: false, walk: "stop", group: "fit", about: "Two berths, one over the other: sleeps two", sleeps: 2 },
+	{ id: "table", label: "Table", slot: "fill", kg: 40, m3: 0.05, seals: false, walk: "stop", group: "fit", about: "A table and two chairs" },
+	{ id: "planter", label: "Planter", slot: "fill", kg: 300, m3: 0.2, seals: false, walk: "stop", group: "fit", about: "A raised bed of herbs and greens, 10 kg a year from 2 m² of soil: 0.03 kg a day, under open sky", food: 0.03, needs: "sky" },
 	// ── What keeps people alive out there. ──
 	{ id: "solar", label: "Solar panel", slot: "fill", kg: 60, m3: 0.05, seals: false, walk: "stop", group: "live", about: "220 W/m² at peak, 15% of that round the clock: 1.8 kWh a day, under open sky", power: 1.8, needs: "sky" },
 	{ id: "wind", label: "Marine turbine", slot: "fill", kg: 90, m3: 0.05, seals: false, walk: "stop", group: "live", about: "400 W in a 24-knot wind, a quarter of that on the average day: 2.4 kWh a day, under open sky", power: 2.4, needs: "sky" },
@@ -61,8 +74,11 @@ export const PARTS = [
 ] as const;
 /** What one person needs in a day, to live out there: water (the basic 50 litres), power, and food. */
 export const NEEDS = { water: 0.05, power: 3, food: 1.8 } as const;
+
 export type PartId = (typeof PARTS)[number]["id"];
-type PartSpec = { id: string; label: string; slot: "floor" | "edge" | "fill"; kg: number; m3: number; seals: boolean; walk: "stand" | "stop" | "door" | "stair" | "none"; group: string; about: string; power?: number; water?: number; food?: number; needs?: string };
+type PartSpec = { id: string; label: string; slot: "floor" | "edge" | "fill"; kg: number; m3: number; seals: boolean; walk: "stand" | "stop" | "door" | "stair" | "post" | "none"; group: string; about: string; power?: number; water?: number; food?: number; needs?: string; sleeps?: number; styles?: readonly string[] };
+/** The styles a part comes in: just the one, for most machines. */
+export const stylesOf = (id: string): readonly string[] => partOf(id)?.styles ?? ["Standard"];
 export const partOf = (id: string): PartSpec | undefined => PARTS.find((m) => m.id === id);
 
 /** Paints. The first is the part's own. */
@@ -89,7 +105,14 @@ export interface Placed {
 	colour: number;
 	/** When it was set down, by the world's clock in seconds: what grows on it under the water grows from then. */
 	born: number;
+	/** Which of its styles it is (an index into `stylesOf`). */
+	style: number;
+	/** Walked and swum through as if it were not there, and keeps no sea out: a curtain, a hatch, a secret way in. */
+	pass: boolean;
 }
+/** What a part placed so is to somebody on foot, and whether it keeps the sea out. */
+const walkOf = (one: Placed | undefined) => (!one ? undefined : one.pass ? "none" : partOf(one.id)?.walk);
+const sealsOf = (one: Placed | undefined) => !!one && !one.pass && (partOf(one.id)?.seals ?? false);
 const ckey = (x: number, y: number, z: number) => `${x},${y},${z}`;
 const key = (x: number, y: number, z: number, slot: Slot) => `${x},${y},${z},${slot}`;
 const quarter = (turn: number) => ((Math.round(turn) % 4) + 4) % 4;
@@ -110,23 +133,22 @@ export const cellAt = (x: number, y: number, z: number, origin: { x: number; z: 
 export const cornerOf = ([x, y, z]: Cell, origin: { x: number; z: number }) => ({ x: origin.x + x * BLOCK, y: DECK_Y + y * RISE, z: origin.z + z * BLOCK });
 
 /** A part as saved: its cell, what it is, its turn, its paint, when it was set down. */
-export type BlockSave = [number, number, number, string, number?, number?, number?][];
-/** A part's kind, turn and paint as one number, for sending; and back. */
-export const packPart = (one: { id: string; turn: number; colour: number }) => (PARTS.findIndex((m) => m.id === one.id) * 4 + (one.turn & 3)) * 16 + (one.colour & 15);
-export const unpackPart = (code: number) => ({ id: PARTS[Math.floor(code / 64)]?.id ?? "floor", turn: Math.floor(code / 16) % 4, colour: code % 16 });
+export type BlockSave = [number, number, number, string, number?, number?, number?, number?, number?][];
+/** A part's kind, style, turn, paint and whether it is walked through, as one number, for sending; and back. */
+export const packPart = (one: { id: string; turn: number; colour: number; style?: number; pass?: boolean }) => ((((PARTS.findIndex((m) => m.id === one.id) * 8 + ((one.style ?? 0) & 7)) * 4 + (one.turn & 3)) * 16 + (one.colour & 15)) * 2 + (one.pass ? 1 : 0));
+export const unpackPart = (code: number) => ({ id: PARTS[Math.floor(code / 1024)]?.id ?? "floor", style: Math.floor(code / 128) % 8, turn: Math.floor(code / 32) % 4, colour: Math.floor(code / 2) % 16, pass: code % 2 === 1 });
 
 export const createBlocks = (saved: BlockSave = []) => {
 	const parts = new Map<string, Placed>();
 	const get = (x: number, y: number, z: number, slot: Slot) => parts.get(key(x, y, z, slot));
-	const spec = (one: Placed | undefined) => (one ? partOf(one.id) : undefined);
 	/** Whether a cell is taken up by something the sea cannot be in: a pontoon, a roof. */
-	const filled = (x: number, y: number, z: number) => spec(get(x, y, z, "c"))?.seals ?? false;
+	const filled = (x: number, y: number, z: number) => sealsOf(get(x, y, z, "c"));
 	/** Whether the sea can pass from a cell to the next one over, the way `d` goes: not through a wall on either's side of the face between, nor a floor. */
 	const open = (x: number, y: number, z: number, d: readonly [number, number, number]) => {
-		if (d[1] > 0) return !(spec(get(x, y + 1, z, "f"))?.seals ?? false);
-		if (d[1] < 0) return !(spec(get(x, y, z, "f"))?.seals ?? false);
+		if (d[1] > 0) return !sealsOf(get(x, y + 1, z, "f"));
+		if (d[1] < 0) return !sealsOf(get(x, y, z, "f"));
 		const e = EDGES.findIndex(([ex, ez]) => ex === d[0] && ez === d[2]);
-		return !(spec(get(x, y, z, `e${e}` as Slot))?.seals ?? false) && !(spec(get(x + d[0], y, z + d[2], `e${(e + 2) % 4}` as Slot))?.seals ?? false);
+		return !sealsOf(get(x, y, z, `e${e}` as Slot)) && !sealsOf(get(x + d[0], y, z + d[2], `e${(e + 2) % 4}` as Slot));
 	};
 	const SIDES6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 	/** Empty cells the sea cannot reach, shut in by parts that seal: found again whenever anything changes. */
@@ -185,7 +207,8 @@ export const createBlocks = (saved: BlockSave = []) => {
 		if (!columns.has(`${x},${z}`) && !columns.has(`${x + 1},${z}`) && !columns.has(`${x - 1},${z}`) && !columns.has(`${x},${z + 1}`) && !columns.has(`${x},${z - 1}`)) return null;
 		const [lx, ly, lz] = [px - x * BLOCK, py - DECK_Y - y * RISE, pz - z * BLOCK];
 		const fill = get(x, y, z, "c");
-		if (fill) return fill;
+		// A post is only where it stands, in the middle of its cell.
+		if (fill && (partOf(fill.id)?.walk !== "post" || (Math.abs(lx - BLOCK / 2) < POST_HALF && Math.abs(lz - BLOCK / 2) < POST_HALF))) return fill;
 		if (ly < 0.012) {
 			const floor = get(x, y, z, "f");
 			if (floor) return floor;
@@ -218,7 +241,7 @@ export const createBlocks = (saved: BlockSave = []) => {
 		solidAt(x: number, y: number, z: number, origin: { x: number; z: number }, afoot = false) {
 			const hit = pointHit(x - origin.x, y, z - origin.z);
 			if (!hit) return false;
-			const walk = partOf(hit.id)?.walk;
+			const walk = walkOf(hit);
 			if (walk === "none") return false;
 			// To somebody walking, a floor is underfoot and a stair is the way up: neither is in the way.
 			if (afoot && (hit.slot === "f" || walk === "stair")) return false;
@@ -228,10 +251,11 @@ export const createBlocks = (saved: BlockSave = []) => {
 			return Math.abs(along) > DOOR_HALF;
 		},
 		/** Puts a part in a cell, turned and painted. False if its place there is taken, or it is not a part or a paint there is. */
-		put(x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0) {
+		put(x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0, style = 0, pass = false) {
 			const slot = slotOf(id, turn);
 			if (!slot || ![x, y, z].every(Number.isInteger) || parts.has(key(x, y, z, slot)) || !COLOURS[colour]) return false;
-			parts.set(key(x, y, z, slot), { at: [x, y, z], slot, id: id as PartId, turn: quarter(turn), colour, born: Number.isFinite(born) ? born : 0 });
+			const kinds = stylesOf(id).length;
+			parts.set(key(x, y, z, slot), { at: [x, y, z], slot, id: id as PartId, turn: quarter(turn), colour, born: Number.isFinite(born) ? born : 0, style: Number.isInteger(style) && style >= 0 && style < kinds ? style : 0, pass: !!pass });
 			reindex(x, z, y, true);
 			stamp++;
 			return true;
@@ -279,9 +303,9 @@ export const createBlocks = (saved: BlockSave = []) => {
 			};
 			for (const y of column(cx, cz)) {
 				const foot = DECK_Y + y * RISE;
-				if (get(cx, y, cz, "f")) offer(foot);
+				if (walkOf(get(cx, y, cz, "f")) === "stand") offer(foot);
 				const fill = get(cx, y, cz, "c");
-				const walk = spec(fill)?.walk;
+				const walk = walkOf(fill);
 				if (walk === "stand") offer(foot + RISE);
 				if (walk === "stair" && fill) {
 					// Up it the way it faces: its foot at the near edge, its head a storey up at the far one.
@@ -294,13 +318,15 @@ export const createBlocks = (saved: BlockSave = []) => {
 			const sy = Math.floor((stand + 0.03 - DECK_Y) / RISE);
 			let blocked = false;
 			const fill = get(cx, sy, cz, "c");
-			if (fill && spec(fill)?.walk === "stop") blocked = true;
+			const fillWalk = walkOf(fill);
+			if (fillWalk === "stop") blocked = true;
+			if (fillWalk === "post" && Math.abs(lx - BLOCK / 2) < POST_HALF + 0.012 && Math.abs(lz - BLOCK / 2) < POST_HALF + 0.012) blocked = true;
 			const far = [BLOCK - lz, BLOCK - lx, lz, lx];
 			for (let e = 0; e < 4 && !blocked; e++) {
 				if ((far[e] ?? 1) >= WALL_NEAR) continue;
 				const [ex, ez] = EDGES[e] ?? EDGES[0];
 				for (const wall of [get(cx, sy, cz, `e${e}` as Slot), get(cx + ex, sy, cz + ez, `e${(e + 2) % 4}` as Slot)]) {
-					const walk = spec(wall)?.walk;
+					const walk = walkOf(wall);
 					const along = (e % 2 ? lz : lx) - BLOCK / 2;
 					if (walk === "stop" || (walk === "door" && Math.abs(along) > DOOR_HALF)) blocked = true;
 				}
@@ -346,11 +372,13 @@ export const createBlocks = (saved: BlockSave = []) => {
 		 * float at the waterline), and whichever of the three runs short first setting the number.
 		 */
 		systems() {
-			let [made, used, water, food, store] = [0, 0, 0, 0, 0];
+			let [made, used, water, food, store, beds] = [0, 0, 0, 0, 0, 0];
 			const idle: string[] = [];
-			for (const { at, id } of parts.values()) {
-				const m = partOf(id);
-				if (!m || (m.power === undefined && m.water === undefined && m.food === undefined && id !== "tank")) continue;
+			for (const { at, id, style } of parts.values()) {
+				const part = partOf(id);
+				beds += part?.sleeps ?? 0;
+				const m = id === "roof" && style === SOLAR_ROOF ? { label: "Solar roof", power: 1.5, needs: "sky" } : part;
+				if (!m || (m.power === undefined && (m as { water?: number }).water === undefined && (m as { food?: number }).food === undefined && id !== "tank")) continue;
 				const [low, high] = [DECK_Y + at[1] * RISE, DECK_Y + (at[1] + 1) * RISE];
 				// Open sky: nothing over it but rails and the like. A floor or anything filling a cell overhead is a roof to it.
 				const roofed = column(at[0], at[2]).some((y) => y > at[1] && (get(at[0], y, at[2], "f") || get(at[0], y, at[2], "c")));
@@ -361,8 +389,8 @@ export const createBlocks = (saved: BlockSave = []) => {
 				}
 				if ((m.power ?? 0) > 0) made += m.power ?? 0;
 				else used -= m.power ?? 0;
-				water += m.water ?? 0;
-				food += m.food ?? 0;
+				water += (m as { water?: number }).water ?? 0;
+				food += (m as { food?: number }).food ?? 0;
 				if (id === "tank") store += 3;
 			}
 			// With too little power, what runs on it (the membranes, the beds) makes that much less.
@@ -372,7 +400,7 @@ export const createBlocks = (saved: BlockSave = []) => {
 			const people = { power: spare / NEEDS.power, water: freshWater / NEEDS.water, food: grown / NEEDS.food };
 			const keeps = Math.floor(Math.min(people.power, people.water, people.food) + 1e-9);
 			const short = (Object.entries(people) as [keyof typeof people, number][]).sort((a, b) => a[1] - b[1])[0]?.[0] ?? "power";
-			return { made, used, water: freshWater, food: grown, store, keeps, short, idle: [...new Set(idle)] };
+			return { made, used, water: freshWater, food: grown, store, keeps, short, idle: [...new Set(idle)], beds };
 		},
 		/**
 		 * What is under the water with open sea over it, where life settles: each floor and each solid thing filling a
@@ -385,7 +413,7 @@ export const createBlocks = (saved: BlockSave = []) => {
 			for (const one of parts.values()) {
 				const part = partOf(one.id);
 				const [x, y, z] = one.at;
-				if (!part || part.walk !== "stand") continue;
+				if (!part || walkOf(one) !== "stand") continue;
 				const top = part.slot === "floor" ? 0 : RISE;
 				if (DECK_Y + y * RISE + top > 0) continue;
 				// What it would grow up into: its own cell for a floor, the one above for a pontoon.
@@ -395,9 +423,9 @@ export const createBlocks = (saved: BlockSave = []) => {
 			}
 			return out;
 		},
-		save: (): BlockSave => [...parts.values()].map(({ at, id, turn, colour, born }) => [at[0], at[1], at[2], id, turn, colour, Math.round(born)]),
+		save: (): BlockSave => [...parts.values()].map(({ at, id, turn, colour, born, style, pass }) => [at[0], at[1], at[2], id, turn, colour, Math.round(born), style, pass ? 1 : 0]),
 	};
-	for (const row of saved) if (Array.isArray(row) && typeof row[3] === "string") api.put(Number(row[0]), Number(row[1]), Number(row[2]), row[3], Number(row[4] ?? 0), Number(row[5] ?? 0), Number(row[6] ?? 0));
+	for (const row of saved) if (Array.isArray(row) && typeof row[3] === "string") api.put(Number(row[0]), Number(row[1]), Number(row[2]), row[3], Number(row[4] ?? 0), Number(row[5] ?? 0), Number(row[6] ?? 0), Number(row[7] ?? 0), row[8] === 1);
 	stamp = 0;
 	airAt = -1;
 	return api;

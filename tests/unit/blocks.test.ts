@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCK, CELL_M3, cellAt, cornerOf, createBlocks, DECK_Y, NEEDS, packPart, PARTS, RISE, SEA_DENSITY, unpackPart } from "@/game/blocks";
+import { BLOCK, CELL_M3, cellAt, cornerOf, createBlocks, DECK_Y, NEEDS, packPart, PARTS, RISE, SEA_DENSITY, stylesOf, unpackPart } from "@/game/blocks";
 import { KIT } from "@/game/kit";
 
 const origin = { x: 0, z: 0 };
@@ -48,7 +48,10 @@ describe("parts on the grid", () => {
 		for (const part of PARTS) {
 			const made = KIT[part.id]();
 			expect(made.paint.length + made.fixed.length).toBeGreaterThan(0);
-			for (const turn of [0, 3]) for (const colour of [0, 7]) expect(unpackPart(packPart({ id: part.id, turn, colour }))).toEqual({ id: part.id, turn, colour });
+			stylesOf(part.id).forEach((_, style) => {
+				expect(KIT[part.id](style).paint.length + KIT[part.id](style).fixed.length).toBeGreaterThan(0);
+				for (const turn of [0, 3]) for (const colour of [0, 7]) for (const pass of [false, true]) expect(unpackPart(packPart({ id: part.id, turn, colour, style, pass }))).toEqual({ id: part.id, turn, colour, style, pass });
+			});
 		}
 	});
 });
@@ -219,5 +222,51 @@ describe("what grows", () => {
 				.settled(400)
 				.map((g) => g.at),
 		).toEqual([[0, -3, 0]]);
+	});
+});
+
+describe("styles and walking through", () => {
+	it("keeps each part's style and whether it is walked through, through a save", () => {
+		const blocks = createBlocks();
+		blocks.put(0, 0, 0, "wall", 1, 2, 0, 3, true);
+		blocks.put(0, 0, 0, "roof", 0, 0, 0, 9);
+		const again = createBlocks(blocks.save());
+		expect(again.at(0, 0, 0, "e1")).toMatchObject({ id: "wall", style: 3, pass: true, colour: 2 });
+		// A style a part does not come in is its first.
+		expect(again.at(0, 0, 0, "c")).toMatchObject({ id: "roof", style: 0 });
+	});
+
+	it("a walk-through wall stops nobody and lets the sea into the room it closes", () => {
+		const shut = room(-4, "hull");
+		expect(shut.dry(0, -4, 0)).toBe(true);
+		const open = createBlocks();
+		open.put(0, -4, 0, "floor");
+		open.put(0, -3, 0, "floor");
+		for (const turn of [0, 1, 2, 3]) open.put(0, -4, 0, "hull", turn, 0, 0, 0, turn === 0);
+		expect(open.dry(0, -4, 0)).toBe(false);
+		const y = DECK_Y - 4 * RISE + 0.1;
+		expect(open.solidAt(mid, y, BLOCK - 0.01, origin)).toBe(false);
+		expect(open.solidAt(BLOCK - 0.01, y, mid, origin)).toBe(true);
+		// Afoot: through a walk-through wall, and through a walk-through floor, which is not stood on.
+		const deck = createBlocks();
+		for (const x of [0, 1]) deck.put(x, 0, 0, "floor", 0, 0, 0, 0, x === 1);
+		deck.put(0, 0, 0, "wall", 1, 0, 0, 0, true);
+		expect(deck.underfoot(BLOCK - 0.01, mid, DECK_Y, origin).blocked).toBe(false);
+		expect(deck.underfoot(BLOCK + mid, mid, DECK_Y, origin).top).toBe(null);
+	});
+
+	it("a post stops only where it stands; a bunk sleeps two; solar tiles make power", () => {
+		const blocks = createBlocks();
+		blocks.put(0, 0, 0, "floor");
+		blocks.put(0, 0, 0, "post");
+		expect(blocks.underfoot(mid, mid, DECK_Y, origin).blocked).toBe(true);
+		expect(blocks.underfoot(0.02, 0.02, DECK_Y, origin).blocked).toBe(false);
+		blocks.put(2, 0, 0, "bunk");
+		blocks.put(3, 0, 0, "bunk");
+		expect(blocks.systems().beds).toBe(4);
+		blocks.put(5, 0, 0, "roof", 0, 0, 0, 4);
+		expect(blocks.systems().made).toBeCloseTo(1.5, 6);
+		blocks.put(5, 2, 0, "floor");
+		expect(blocks.systems().made).toBe(0);
 	});
 });

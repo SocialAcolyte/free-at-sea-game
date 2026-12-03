@@ -72,6 +72,10 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 		sunk: () => sunk,
 		/** Metres under the surface a diver's eyes are. */
 		plunge: () => plunge,
+		/** For tests: the tilt the view eases to, set outright. */
+		tipTo(pitch: number) {
+			goal.pitch = pitch;
+		},
 		/** A drag of `dx`, `dy` pixels turns and tilts the view. */
 		turnBy(dx: number, dy: number) {
 			goal.yaw += dx * 0.006;

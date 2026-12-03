@@ -775,12 +775,12 @@ export default [
 			await game.page.press("2");
 			await game.waitVisible("[data-builder]");
 			const rows = await game.dom(`[...document.querySelectorAll("[data-builder] [data-row]")].map((r) => r.querySelectorAll("[data-pick]").length)`);
-			equal(rows, [13, 9, 8], "parts to build with, parts to live by, and paints");
-			await game.click(`[data-builder] [data-row="shapes"] [data-pick="0"]`);
+			equal(rows, [13, 6, 9, 4, 8], "parts to build with, fittings, parts to live by, the wall's four claddings, and paints");
+			await game.click(`[data-builder] [data-row="live"] [data-pick="0"]`);
 			await game.click(`[data-builder] [data-row="colours"] [data-pick="4"]`);
 			await game.click(`[data-builder] [data-turn]`);
 			const made = await game.call(`g.testBlocks()`);
-			equal([made.building, made.making], ["solar", { turn: 1, colour: 4 }], "what was picked is in hand");
+			equal([made.building, made.making], ["solar", { turn: 1, colour: 4, style: 0, pass: false }], "what was picked is in hand");
 			// A room three cells by two, four storeys down: decks under and over, hull and glass round it, a lock door at one end.
 			const [Y, X] = [-4, 26];
 			for (let x = 0; x < 3; x++)
@@ -887,6 +887,108 @@ export default [
 			await game.resume();
 			await game.call(`g.testRun(0.5)`);
 			includes((await game.call(`g.testGuide()`)).entered, "mussel", "still in the guide after a reload");
+		},
+	},
+	{
+		name: "kit",
+		about:
+			"The builder's own tools: a part's style and paint picked by key, a wall made walk-through is walked through and lets the sea into a room, a row of wall filled from the last one with a click, a part's look copied from one already built, the last steps undone, and slopes laid the same way climbing into one roof with a single ridge",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await clearCards(game);
+			const at = (await game.call(`g.testBlocks()`)).at;
+			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+			const put = (x, y, z, id, turn = 0, colour = 0, style = 0, pass = false) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, ${colour}, ${style}, ${pass})`);
+			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			// A wall in hand, its style and paint picked by key, made walk-through.
+			await game.page.press("2");
+			await game.page.press(";");
+			await game.page.press(";");
+			await game.page.press(".");
+			await game.page.press("'");
+			equal((await game.call(`g.testBlocks()`)).making, { turn: 0, colour: 1, style: 2, pass: true }, "render, painted white, walk-through");
+			matches(await game.text("[data-prompt]"), /STYLE: RENDER/i, "the style named in the prompt");
+			matches(await game.text("[data-prompt]"), /WALK-THROUGH/i, "and that it is walked through");
+			// Laid out by hand: a deck, and walls a cell off along the way; then filled along the row.
+			await game.call(`g.testTip(0.6, 0.5)`);
+			await sleep(200);
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.2)`);
+			const first = await count();
+			equal(first, 1, "a wall set down");
+			// Copy its look back after picking another part, then undo it.
+			await game.page.press("1");
+			await game.call(`g.testTip(0.6, 0.12)`);
+			await sleep(100);
+			await game.page.click(box.x, box.y, 1);
+			await game.call(`g.testRun(0.2)`);
+			const copied = await game.call(`g.testBlocks()`);
+			equal([copied.building, copied.making.style, copied.making.pass], ["wall", 2, true], "Alt-click takes the look of the wall looked at");
+			await game.dom(`dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true }))`);
+			await game.call(`g.testRun(0.2)`);
+			equal(await count(), 0, "Cmd-Z undoes the wall");
+			// A floor of four by three and a run of wall, filled from the last with a click.
+			await game.call(`g.testBlock(${at[0] + 4}, 0, ${at[2]}, "floor")`);
+			await game.call(`g.testLastPut(${at[0] + 4}, 0, ${at[2]}, "f")`);
+			await game.page.press("1");
+			await game.call(`g.testAimAt(${at[0] + 7}, 0, ${at[2] + 2})`);
+			await game.call(`g.testFill()`);
+			equal(await count(), 12, "a floor four by three, filled from the first deck");
+			await game.dom(`dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true }))`);
+			equal(await count(), 1, "and undone in one step");
+			// Walk-through: a room of render walls, one of them walk-through, is walked into through it and is not dry.
+			const room = (x0, pass) =>
+				Promise.all([...[0, 1].flatMap((dx) => [0, 1].map((dz) => put(x0 + dx, 0, 8 + dz, "floor")))]).then(async () => {
+					for (const dx of [0, 1]) {
+						await put(x0 + dx, 0, 9, "wall", 0, 0, 2);
+						await put(x0 + dx, 0, 8, "wall", 2, 0, 2, dx === 0 && pass);
+					}
+					for (const dz of [0, 1]) {
+						await put(x0 + 1, 0, 8 + dz, "wall", 1, 0, 2);
+						await put(x0, 0, 8 + dz, "wall", 3, 0, 2);
+					}
+				});
+			await room(14, true);
+			const wallAt = await game.call(`g.testCellAt([${at[0] + 14}, 0, ${at[2] + 8}])`);
+			await game.call(`g.testStand(0, 0)`);
+			const c = await game.g(`d.me`);
+			await game.call(`[g.testStand(${wallAt.x + 0.06} - ${c.x}, ${wallAt.z - 0.08} - ${c.z}), g.testRun(0.2)]`);
+			const through = await game.call(`g.testHead(${Math.PI / 2}, 1)`);
+			more(through.z, wallAt.z + 0.03, "walked through the walk-through wall into the room");
+			// A roof of four slopes each side over a house four cells deep: one long slope each side, one ridge.
+			for (let x = 0; x < 2; x++)
+				for (let z = 0; z < 4; z++) {
+					await put(24 + x, 0, z, "floor", 0, 0, 3);
+					await put(24 + x, 1, z, "roof", z < 2 ? 2 : 0, 0, 0);
+				}
+			for (let z = 0; z < 4; z++) {
+				await put(24, 0, z, "wall", 3, 0, 1);
+				await put(25, 0, z, z === 1 ? "window" : "wall", 1, 0, 1);
+			}
+			await put(24, 0, 3, "door", 0, 0, 1);
+			await put(25, 0, 3, "window", 0, 0, 1);
+			await put(24, 0, 0, "window", 2, 0, 1);
+			await put(25, 0, 0, "wall", 2, 0, 1);
+			await put(23, 0, 3, "awning", 0, 0, 0);
+			await put(23, 0, 2, "lamp", 0, 0, 0);
+			await put(25, 0, 2, "bunk", 1);
+			await put(24, 0, 1, "table");
+			const house = await game.call(`g.testCellAt([${at[0] + 24}, 0, ${at[2] + 3}])`);
+			const drift = await game.g(`d.drift`);
+			await game.call(`[g.testEye(${house.x + drift.x - 0.38}, 0.86, ${house.z + drift.z + 0.62}, ${house.x + drift.x + 0.12}, 0.48, ${house.z + drift.z - 0.2}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/kit-house.png");
+			// The room with the walk-through wall, while building: the wall a ghost.
+			await game.page.press("2");
+			await game.call(`[g.testEye(${wallAt.x + drift.x + 0.12}, 0.72, ${wallAt.z + drift.z - 0.55}, ${wallAt.x + drift.x + 0.12}, 0.4, ${wallAt.z + drift.z + 0.12}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/kit-ghost.png");
+			await game.call(`g.testEye()`);
 		},
 	},
 	{

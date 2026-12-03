@@ -15,3 +15,6 @@ site/media
 site/fonts
 site/favicon.png
 site/apple-touch-icon.png
+
+# Local editor and preview settings
+.claude/

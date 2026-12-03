@@ -494,8 +494,9 @@ const start = async () => {
 		const target = event.target as HTMLElement;
 		if (!game) return;
 		if (target.closest("[data-turn]")) return game.builderPick("turn");
+		if (target.closest("[data-pass]")) return game.builderPick("pass");
 		const pick = target.closest<HTMLElement>("[data-pick]");
-		const row = pick?.closest<HTMLElement>("[data-row]")?.dataset.row as "materials" | "shapes" | "colours" | undefined;
+		const row = pick?.closest<HTMLElement>("[data-row]")?.dataset.row as "build" | "fit" | "live" | "styles" | "colours" | undefined;
 		if (pick && row) game.builderPick(row, Number(pick.dataset.pick));
 	});
 	// The boats over the instruments: a name taken out by a click.
@@ -816,7 +817,12 @@ const start = async () => {
 	canvas.addEventListener("click", (event) => {
 		if (travelled >= 6 || countered) return;
 		// With a module in hand a click builds, and with Shift takes away.
-		if (game?.building()) return void act(event.shiftKey ? "dig" : "place");
+		if (game?.building()) {
+			// Alt takes the look of the part looked at; Cmd (Ctrl off a Mac) fills from the last part to here.
+			if (event.altKey) return void game.builderCopy();
+			if (event.metaKey || event.ctrlKey) return void game.builderFill();
+			return void act(event.shiftKey ? "dig" : "place");
+		}
 		// Alt reaches the deck under an upper deck.
 		game?.tap(...local(event), event.altKey);
 		loop.redraw();
@@ -839,6 +845,12 @@ const start = async () => {
 
 	addEventListener("keydown", (event) => {
 		const key = event.key.toLowerCase();
+		// Undo while building, before Z is taken for sleep.
+		if (key === "z" && (event.metaKey || event.ctrlKey) && game?.building()) {
+			event.preventDefault();
+			game.builderUndo();
+			return;
+		}
 		const on = event.target instanceof HTMLElement ? event.target : null;
 		const word = on?.closest("button, a, input, select, textarea") ?? null;
 		if (event.key === "Escape") {
@@ -890,6 +902,8 @@ const start = async () => {
 				if (key === "[" || key === "]") game.builderStep("shapes", key === "]" ? 1 : -1);
 				if (key === "," || key === ".") game.builderStep("colours", key === "." ? 1 : -1);
 				if (key === "/") game.builderPick("turn");
+				if (key === ";" || key === ":") game.builderStep("styles", key === ";" ? 1 : -1);
+				if (key === "'") game.builderPick("pass");
 			}
 			if (event.key === " ") {
 				event.preventDefault();

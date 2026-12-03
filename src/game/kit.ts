@@ -1,14 +1,14 @@
 /**
- * The building kit: what each part of blocks.ts looks like. Every one is a small model in the manner of the houses on
- * the decks (lapped boards, framed windows with shutters, a panelled door, tiled roof, turned rail), a cell (1.5 m)
- * across and a storey (3 m) high, drawn about the middle of its cell's foot. A wall stands along the cell's +z edge
- * and faces out that way, so a quarter turn puts it on any side and walls on neighbouring cells meet edge to edge.
+ * The building kit: what each part of blocks.ts looks like, in each of its styles. Every one is a small model in the
+ * manner of the houses on the decks, a cell (1.5 m) across and a storey (3 m) high, drawn about the middle of its
+ * cell's foot. A wall stands along the cell's +z edge and faces out that way, so a quarter turn puts it on any side
+ * and walls on neighbouring cells meet edge to edge.
  *
- * A part comes as two lots of pieces: `paint`, which takes whatever paint the builder gives it (drawn here in shades
- * of white, to be multiplied by that paint), and `fixed`, which keeps its own colours.
+ * A part comes as lots of pieces: `paint`, which takes whatever paint the builder gives it (drawn here in shades of
+ * white, to be multiplied by that paint), `fixed`, which keeps its own colours, and `glass`, which is seen through.
  */
 import * as THREE from "three";
-import { beam, blob, box, painted as p, post, type Rgb, ring, shade, wheel, WINDOW } from "./shapes";
+import { beam, blob, box, LAMP, painted as p, post, type Rgb, ring, shade, wheel, WINDOW } from "./shapes";
 import { BLOCK as U, type PartId, RISE as STOREY } from "./blocks";
 
 type Part = THREE.BufferGeometry;
@@ -31,33 +31,84 @@ const DOOR: Rgb = [0.36, 0.22, 0.13];
 const BRASS: Rgb = [0.84, 0.66, 0.26];
 const STEEL: Rgb = [0.42, 0.46, 0.5];
 const DARK: Rgb = [0.13, 0.14, 0.16];
-const TILE: Rgb = [0.72, 0.3, 0.2];
 const FLOAT: Rgb = [0.92, 0.5, 0.16];
 const SHUTTER: Rgb = [0.18, 0.4, 0.42];
-const WALL: Rgb = [0.93, 0.9, 0.82];
 const PLATE: Rgb = [0.86, 0.87, 0.84];
 const LEAF: Rgb = [0.38, 0.62, 0.26];
 const ROPE: Rgb = [0.78, 0.7, 0.5];
+const SOIL: Rgb = [0.24, 0.17, 0.11];
+const CONCRETE: Rgb = [0.68, 0.67, 0.64];
+const PV: Rgb = [0.1, 0.16, 0.34];
+const SEA_GLASS: Rgb = [0.62, 0.9, 0.95];
+/** What each cladding is when it is not painted: cream boards, weathered cedar, white render, galvanised steel. */
+const CLAD_OWN: Rgb[] = [[0.93, 0.9, 0.82], [0.62, 0.55, 0.47], [0.95, 0.93, 0.88], [0.6, 0.64, 0.66]];
 
-/** Lapped boards between a stone footing and a top plate: the wall everything else is cut into. `gap` leaves an opening `w` wide from the floor to `h`. */
-const boards = (gap?: { w: number; h: number }): KitPart => {
+/** Pieces covering a wall's face from `y0` to `y1`, `thick` deep, except an opening `gap.w` wide from the floor to `gap.h`. */
+const around = (y0: number, y1: number, thick: number, z: number, tint: Rgb, gap?: { w: number; h: number }): Part[] => {
+	if (!gap) return [p(box(U, y1 - y0, thick, 0, (y0 + y1) / 2, z), tint)];
+	const side = (U - gap.w) / 2;
+	return [
+		...[-1, 1].map((s) => p(box(side, gap.h - y0, thick, s * (gap.w / 2 + side / 2), (y0 + gap.h) / 2, z), tint)),
+		p(box(U, y1 - gap.h, thick, 0, (gap.h + y1) / 2, z), tint),
+	];
+};
+/**
+ * A wall's face in one of four claddings, between a stone footing and a top plate: lapped boards, rows of cedar
+ * shingles, smooth render, or corrugated steel. `gap` leaves an opening `w` wide from the floor to `h`.
+ */
+const clad = (style: number, gap?: { w: number; h: number }): KitPart => {
 	const fixed: Part[] = [p(box(U, 0.018, T + 0.008, 0, 0.009, EDGE), STONE), p(box(U, 0.014, T + 0.01, 0, STOREY - 0.007, EDGE), TRIM)];
 	const paint: Part[] = [];
+	const [y0, y1] = [0.018, STOREY - 0.014];
+	// What of a row from `a` to `b` across the wall is not in the opening.
+	const spans = (bottom: number): [number, number][] => (gap && bottom < gap.h ? [[-U / 2, -gap.w / 2], [gap.w / 2, U / 2]] : [[-U / 2, U / 2]]);
+	if (style === 1) {
+		// Shingles: rows of short tiles, each row's joints half a tile along from the row below's.
+		const rows = 12;
+		const each = (y1 - y0) / rows;
+		const w = U / 6;
+		paint.push(...around(y0, y1, T * 0.4, EDGE - 0.002, shade(W, 0.7), gap));
+		for (let n = 0; n < rows; n++) {
+			const y = y0 + each * (n + 0.5);
+			for (const [a, b] of spans(y - each / 2)) {
+				for (let x = -U / 2 - (n % 2 ? w / 2 : 0); x < U / 2; x += w) {
+					const [l, r] = [Math.max(a, x + 0.001), Math.min(b, x + w - 0.001)];
+					if (r - l < 0.003) continue;
+					const tone = 0.86 + 0.14 * Math.abs(Math.sin(n * 7.3 + x * 91));
+					paint.push(p(new THREE.BoxGeometry(r - l, each + 0.006, T * 0.5).rotateX(-0.16).translate((l + r) / 2, y, EDGE + 0.003), shade(W, tone)));
+				}
+			}
+		}
+		return { paint, fixed, own: CLAD_OWN[1] as Rgb };
+	}
+	if (style === 2) {
+		// Render: a smooth face, a plinth and a string course.
+		paint.push(...around(y0, y1, T * 0.8, EDGE, W, gap));
+		fixed.push(...around(STOREY - 0.04, STOREY - 0.032, T + 0.006, EDGE, shade(TRIM, 0.95), gap && gap.h > STOREY - 0.04 ? gap : undefined));
+		return { paint, fixed, own: CLAD_OWN[2] as Rgb };
+	}
+	if (style === 3) {
+		// Corrugated steel: a thin sheet and its ribs, every eighth of a metre or so.
+		paint.push(...around(y0, y1, T * 0.35, EDGE, shade(W, 0.9), gap));
+		for (let n = 0; n <= 12; n++) {
+			const x = -U / 2 + 0.004 + ((U - 0.008) * n) / 12;
+			const from = gap && Math.abs(x) < gap.w / 2 + 0.002 ? gap.h : y0;
+			paint.push(p(box(0.0045, y1 - from, 0.006, x, (from + y1) / 2, EDGE + 0.004), W));
+		}
+		return { paint, fixed, own: CLAD_OWN[3] as Rgb };
+	}
+	// Lapped boards: each leans out a little at its foot, over the one below.
 	const count = 9;
 	const each = (STOREY - 0.032) / count;
 	for (let n = 0; n < count; n++) {
-		const y = 0.018 + each * (n + 0.5);
-		const tint = shade(W, n % 2 ? 0.93 : 1);
-		// Each board leans out a little at its foot, over the one below, as lapped boards do.
-		const lap = (w: number, x: number) => p(new THREE.BoxGeometry(w, each + 0.003, T * 0.7).rotateX(-0.12).translate(x, y, EDGE + 0.002), tint);
-		if (!gap || y - each / 2 > gap.h) paint.push(lap(U, 0));
-		else for (const side of [-1, 1]) paint.push(lap((U - gap.w) / 2, side * (gap.w / 2 + (U - gap.w) / 4)));
+		const y = y0 + each * (n + 0.5);
+		for (const [a, b] of spans(y - each / 2)) paint.push(p(new THREE.BoxGeometry(b - a, each + 0.003, T * 0.7).rotateX(-0.12).translate((a + b) / 2, y, EDGE + 0.002), shade(W, n % 2 ? 0.93 : 1)));
 	}
-	return { paint, fixed, own: WALL };
+	return { paint, fixed, own: CLAD_OWN[0] as Rgb };
 };
 /** A wall of steel under the water: plate between frames, with what is let into it. */
-const plate = (hole: Part[]): KitPart => ({
-	paint: [p(box(U, STOREY, T * 0.6, 0, STOREY / 2, EDGE), W)],
+const plate = (hole: Part[], ribs = false): KitPart => ({
+	paint: [p(box(U, STOREY, T * 0.6, 0, STOREY / 2, EDGE), W), ...(ribs ? [-0.25, 0, 0.25].map((k) => p(box(0.008, STOREY - 0.04, 0.008, k * U, STOREY / 2, EDGE + 0.006), shade(W, 0.85))) : [])],
 	fixed: [...[0.012, STOREY - 0.012].map((y) => p(box(U, 0.024, T + 0.006, 0, y, EDGE), STEEL)), ...[-1, 1].map((side) => p(box(0.014, STOREY, T + 0.006, side * (U / 2 - 0.007), STOREY / 2, EDGE), STEEL)), ...hole],
 	own: PLATE,
 });
@@ -65,117 +116,227 @@ const disc = (r: number, y: number, z: number, tint: Rgb, sides = 12) => p(post(
 /** A machine's skid: what it stands on, on a floor. */
 const skid = (): Part[] => [p(box(U * 0.86, 0.01, U * 0.86, 0, 0.005, 0), STEEL)];
 const machine = (fixed: Part[], own: Rgb = STEEL, paint: Part[] = []): KitPart => ({ paint, fixed, own });
+/** A triangle or four-sided face from corners [x, y, z], seen from both sides. */
+const face = (tint: Rgb, ...corners: [number, number, number][]) => {
+	const g = new THREE.BufferGeometry();
+	const [a, b, c, d] = corners;
+	const tris = d ? [a, b, c, a, c, d] : [a, b, c];
+	g.setAttribute("position", new THREE.Float32BufferAttribute(tris.flat() as number[], 3));
+	g.computeVertexNormals();
+	return p(g, tint);
+};
 
-export const KIT: Record<PartId, () => KitPart> = {
-	/** A deck of four boards on a joist frame, lying just under the foot of its cell. */
-	floor: () => ({
-		paint: [0, 1, 2, 3].map((n) => p(box(U, 0.012, U / 4 - 0.003, 0, -0.004, -U / 2 + U / 8 + (n * U) / 4), shade(W, n % 2 ? 0.9 : 1))),
-		fixed: [p(box(U, 0.016, 0.012, 0, -0.018, -U / 2 + 0.006), shade(PLANK, 0.62)), p(box(U, 0.016, 0.012, 0, -0.018, U / 2 - 0.006), shade(PLANK, 0.62)), p(box(0.012, 0.016, U, 0, -0.018, 0), shade(PLANK, 0.62))],
-		own: [0.66, 0.5, 0.31],
-	}),
-	wall: () => boards(),
-	/** A sash window in the wall: frame, glass, a bar across and one down, a sill, and shutters folded back. */
-	window: () => {
-		const [w, h, y, z] = [0.058, 0.1, 0.15, EDGE + T / 2];
-		const wall = boards();
-		wall.fixed.push(
-			p(box(w + 0.014, h + 0.014, 0.008, 0, y, z + 0.002), TRIM),
+/**
+ * One slope of a roof over a cell, rising toward −z, `step` cells up a run of slopes that climb the same way (so a
+ * house three cells deep has one long slope, not three short ones). Covered in clay tile, slate, corrugated steel,
+ * palm thatch, or solar tiles.
+ */
+const roof = (style: number, step: number, cap: boolean): KitPart => {
+	const rise = 0.11;
+	const pitch = Math.atan2(rise, U);
+	const over = step ? 0 : 0.03;
+	const run = (U + over) / Math.cos(pitch);
+	const base = rise / 2 - (over * rise) / U / 2 + step * rise;
+	/** A slab laid along the slope, from `z0` to `z1` measured down it from the ridge (−run/2) to the eave (run/2). */
+	const along = (w: number, t: number, z0: number, z1: number, up = 0, x = 0) => new THREE.BoxGeometry(w, t, z1 - z0).translate(x, up + t / 2, (z0 + z1) / 2).rotateX(pitch).translate(0, base, over / 2);
+	const [lo, hi] = [step * rise, (step + 1) * rise];
+	const gableTint: Rgb = [0.94, 0.92, 0.86];
+	const fixed: Part[] = [
+		// The gable boards at each end: a triangle on the first slope, and the strip under each one above it.
+		...[-U / 2 + 0.002, U / 2 - 0.002].map((x) => face(gableTint, [x, 0, U / 2], [x, lo, U / 2], [x, hi, -U / 2], [x, 0, -U / 2])),
+		// The cap along the ridge, on the topmost slope only.
+		...(cap ? [p(box(U, 0.014, 0.02, 0, hi + 0.008, -U / 2 + 0.006), shade(DARK, 2.4))] : []),
+	];
+	const paint: Part[] = [];
+	const own: Rgb[] = [[0.72, 0.3, 0.2], [0.3, 0.34, 0.4], [0.62, 0.66, 0.68], [0.78, 0.66, 0.4], [0.3, 0.34, 0.4]];
+	if (style === 1 || style === 4) {
+		const courses = 9;
+		for (let n = 0; n < courses; n++) paint.push(p(along(U, 0.007, -run / 2 + (run / courses) * n, -run / 2 + (run / courses) * (n + 1) + 0.004, n % 2 ? 0 : 0.0015), shade(W, n % 2 ? 0.86 : 1)));
+		if (style === 4) {
+			// Solar tiles: two rows of cells set into the slate, framed in aluminium.
+			for (const [z0, z1] of [[-run / 2 + 0.012, -0.004], [0.004, run / 2 - 0.016]] as const) {
+				fixed.push(p(along(U - 0.012, 0.004, z0, z1, 0.008), PV));
+				for (const k of [-1 / 3, 0, 1 / 3]) fixed.push(p(along(0.002, 0.005, z0, z1, 0.008, k * (U - 0.012)), TRIM));
+			}
+		}
+	} else if (style === 2) {
+		paint.push(p(along(U, 0.005, -run / 2, run / 2), shade(W, 0.9)));
+		for (let n = 0; n <= 10; n++) paint.push(p(along(0.004, 0.005, -run / 2, run / 2, 0.003, -U / 2 + 0.004 + ((U - 0.008) * n) / 10), W));
+	} else if (style === 3) {
+		// Palm thatch: thick, in three layers, ragged at the eave.
+		for (let n = 0; n < 3; n++) paint.push(p(along(U + 0.006, 0.012, -run / 2 + (step ? 0 : n * 0.012), run / 2 + (step ? 0 : 0.004), n * 0.006 - (step ? 0.012 : 0)), shade(W, 1 - n * 0.07)));
+		if (!step) for (let n = 0; n < 9; n++) paint.push(p(box(U / 9 - 0.002, 0.016 + 0.006 * (n % 3), 0.006, -U / 2 + (U / 9) * (n + 0.5), -0.004 - 0.003 * (n % 3), U / 2 + over), shade(W, 0.85 + 0.05 * (n % 2))));
+	} else {
+		const courses = 5;
+		for (let n = 0; n < courses; n++) paint.push(p(along(U, 0.012, -run / 2 + (run / courses) * n, -run / 2 + (run / courses) * (n + 1) + 0.008, n % 2 ? 0 : 0.002), shade(W, n % 2 ? 0.88 : 1)));
+	}
+	return { paint, fixed, own: own[style] ?? (own[0] as Rgb) };
+};
+
+export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean) => KitPart> = {
+	/** A floor, lying just under the foot of its cell: boards on joists, steel grating, a concrete slab, or tiles. */
+	floor: (style = 0) => {
+		const joists = [p(box(U, 0.016, 0.012, 0, -0.018, -U / 2 + 0.006), shade(PLANK, 0.62)), p(box(U, 0.016, 0.012, 0, -0.018, U / 2 - 0.006), shade(PLANK, 0.62)), p(box(0.012, 0.016, U, 0, -0.018, 0), shade(PLANK, 0.62))];
+		if (style === 1) {
+			// Steel grating: a frame and bearing bars, the sea seen between them.
+			return {
+				paint: [...Array.from({ length: 11 }, (_, n) => p(box(U - 0.01, 0.01, 0.003, 0, -0.005, -U / 2 + 0.005 + ((U - 0.01) * n) / 10), W)), ...[-0.25, 0.25].map((k) => p(box(0.003, 0.008, U - 0.01, k * U, -0.006, 0), shade(W, 0.85)))],
+				fixed: [...[-1, 1].flatMap((s) => [p(box(U, 0.012, 0.005, 0, -0.006, s * (U / 2 - 0.0025)), DARK), p(box(0.005, 0.012, U, s * (U / 2 - 0.0025), -0.006, 0), DARK)])],
+				own: [0.5, 0.54, 0.58],
+			};
+		}
+		if (style === 2) {
+			return {
+				paint: [p(box(U - 0.002, 0.016, U - 0.002, 0, -0.008, 0), W)],
+				fixed: [...[-1, 1].map((s) => p(box(U, 0.0165, 0.002, 0, -0.008, s * (U / 2 - 0.001)), shade(CONCRETE, 0.7))), ...[-1, 1].map((s) => p(box(0.002, 0.0165, U, s * (U / 2 - 0.001), -0.008, 0), shade(CONCRETE, 0.7)))],
+				own: CONCRETE,
+			};
+		}
+		if (style === 3) {
+			const n = 4;
+			const t = U / n;
+			return {
+				paint: Array.from({ length: n * n }, (_, i) => p(box(t - 0.002, 0.008, t - 0.002, -U / 2 + t * ((i % n) + 0.5), -0.004, -U / 2 + t * (Math.floor(i / n) + 0.5)), shade(W, (i + Math.floor(i / n)) % 2 ? 0.84 : 1))),
+				fixed: [p(box(U, 0.006, U, 0, -0.011, 0), shade(CONCRETE, 0.85)), ...joists],
+				own: [0.86, 0.6, 0.45],
+			};
+		}
+		return { paint: [0, 1, 2, 3].map((n) => p(box(U, 0.012, U / 4 - 0.003, 0, -0.004, -U / 2 + U / 8 + (n * U) / 4), shade(W, n % 2 ? 0.9 : 1))), fixed: joists, own: [0.66, 0.5, 0.31] };
+	},
+	wall: (style = 0) => clad(style),
+	/** A window in the wall, of a kind that suits its cladding: a sash with shutters, a wide picture window, or a steel strip window. */
+	window: (style = 0) => {
+		const wall = clad(style);
+		const z = EDGE + T / 2;
+		const inside = EDGE - T / 2;
+		const pane = (w: number, h: number, y: number, frame: Rgb, bars: { across: number; down: number }) => [
+			p(box(w + 0.012, h + 0.012, 0.008, 0, y, z + 0.002), frame),
 			p(box(w, h, 0.008, 0, y, z + 0.005), WINDOW),
-			p(box(w, 0.005, 0.004, 0, y, z + 0.01), TRIM),
-			p(box(0.005, h, 0.004, 0, y, z + 0.01), TRIM),
-			p(box(w + 0.03, 0.01, 0.022, 0, y - h / 2 - 0.011, z + 0.008), TRIM),
-			...[-1, 1].map((side) => p(box(0.02, h, 0.006, side * (w / 2 + 0.019), y, z + 0.004), SHUTTER)),
-			...[-1, 1].flatMap((side) => [0.3, 0.7].map((k) => p(box(0.016, 0.004, 0.003, side * (w / 2 + 0.019), y - h / 2 + h * k, z + 0.008), shade(SHUTTER, 0.7)))),
-			// The same window seen from inside the room.
-			p(box(w + 0.014, h + 0.014, 0.004, 0, y, EDGE - T / 2 - 0.001), TRIM),
-			p(box(w, h, 0.004, 0, y, EDGE - T / 2 - 0.003), WINDOW),
-		);
+			...Array.from({ length: bars.across }, (_, n) => p(box(w, 0.004, 0.004, 0, y - h / 2 + (h * (n + 1)) / (bars.across + 1), z + 0.01), frame)),
+			...Array.from({ length: bars.down }, (_, n) => p(box(0.004, h, 0.004, -w / 2 + (w * (n + 1)) / (bars.down + 1), y, z + 0.01), frame)),
+			p(box(w + 0.012, h + 0.012, 0.004, 0, y, inside - 0.001), frame),
+			p(box(w, h, 0.004, 0, y, inside - 0.003), WINDOW),
+		];
+		if (style === 2) wall.fixed.push(...pane(0.094, 0.1, 0.15, DARK, { across: 0, down: 1 }), p(box(0.11, 0.008, 0.02, 0, 0.096, z + 0.008), STONE));
+		else if (style === 3) wall.fixed.push(...pane(0.104, 0.044, 0.18, STEEL, { across: 0, down: 3 }));
+		else {
+			const [w, h, y] = [0.058, 0.1, 0.15];
+			wall.fixed.push(
+				...pane(w, h, y, TRIM, { across: 1, down: 1 }),
+				p(box(w + 0.03, 0.01, 0.022, 0, y - h / 2 - 0.011, z + 0.008), TRIM),
+				...[-1, 1].map((side) => p(box(0.02, h, 0.006, side * (w / 2 + 0.019), y, z + 0.004), SHUTTER)),
+				...[-1, 1].flatMap((side) => [0.3, 0.7].map((k) => p(box(0.016, 0.004, 0.003, side * (w / 2 + 0.019), y - h / 2 + h * k, z + 0.008), shade(SHUTTER, 0.7)))),
+			);
+		}
 		return wall;
 	},
-	/** A panelled door in the wall, in its frame, with a knob and a step. */
-	door: () => {
+	/** A door in the wall, standing open: panelled timber in boards or shingles, glazed in render, steel in corrugated. */
+	door: (style = 0) => {
 		const [w, h, z] = [0.066, 0.17, EDGE + T / 2];
-		const wall = boards({ w: w + 0.02, h: h + 0.01 });
+		const wall = clad(style, { w: w + 0.02, h: h + 0.01 });
+		const frame = style === 3 ? STEEL : TRIM;
+		const leaf: Rgb = style === 3 ? [0.4, 0.44, 0.46] : style === 2 ? TRIM : DOOR;
 		wall.fixed.push(
-			p(box(w + 0.02, 0.012, T + 0.006, 0, h + 0.006, EDGE), TRIM),
-			...[-1, 1].map((side) => p(box(0.01, h, T + 0.006, side * (w / 2 + 0.005), h / 2, EDGE), TRIM)),
+			p(box(w + 0.02, 0.012, T + 0.006, 0, h + 0.006, EDGE), frame),
+			...[-1, 1].map((side) => p(box(0.01, h, T + 0.006, side * (w / 2 + 0.005), h / 2, EDGE), frame)),
 			// The leaf stands open, back against the wall outside, so the way through is seen to be one.
-			p(box(0.008, h, w, w / 2 + 0.012, h / 2, z + w / 2), DOOR),
-			...[0.27, 0.72].map((k) => p(box(0.004, h * 0.3, w - 0.02, w / 2 + 0.007, h * k, z + w / 2), shade(DOOR, 1.25))),
-			p(box(0.008, 0.008, 0.008, w / 2 + 0.006, h * 0.48, z + w * 0.82), BRASS),
+			p(box(0.008, h, w, w / 2 + 0.012, h / 2, z + w / 2), leaf),
+			p(box(0.008, 0.008, 0.008, w / 2 + 0.006, h * 0.48, z + w * 0.82), style === 3 ? DARK : BRASS),
 			p(box(w + 0.04, 0.012, 0.04, 0, 0.006, z + 0.02), STONE),
 		);
+		if (style === 2) wall.fixed.push(p(box(0.004, h * 0.62, w - 0.016, w / 2 + 0.007, h * 0.58, z + w / 2), WINDOW));
+		else if (style === 3) wall.fixed.push(p(box(0.004, 0.03, w - 0.01, w / 2 + 0.007, 0.02, z + w / 2), shade(STEEL, 0.7)), p(box(0.004, 0.006, w * 0.6, w / 2 + 0.007, h * 0.5, z + w / 2), DARK));
+		else wall.fixed.push(...[0.27, 0.72].map((k) => p(box(0.004, h * 0.3, w - 0.02, w / 2 + 0.007, h * k, z + w / 2), shade(DOOR, 1.25))));
 		return wall;
 	},
-	/** A rail along the edge: turned posts, a hand rail and a mid rail. */
-	rail: () => ({
-		paint: [...[-1, 1].map((side) => p(box(0.012, 0.075, 0.012, side * (U / 2 - 0.006), 0.0375, EDGE), W)), p(box(U, 0.006, 0.006, 0, 0.04, EDGE), W), ...[-0.5, 0.5].map((k) => p(box(0.005, 0.07, 0.005, (k * U) / 2, 0.037, EDGE), W))],
-		fixed: [p(box(U, 0.01, 0.016, 0, 0.078, EDGE), shade(PLANK, 0.8))],
-		own: TRIM,
-	}),
-	/** One slope of a tiled roof over a cell, rising toward −z: courses of tile, an eave past the wall, and a cheek at each end. */
-	roof: () => {
-		const rise = 0.11;
-		const pitch = Math.atan2(rise, U);
-		const over = 0.03;
-		const run = (U + over) / Math.cos(pitch);
-		const courses = 5;
-		const paint = Array.from({ length: courses }, (_, n) =>
-			p(
-				new THREE.BoxGeometry(U, 0.012, run / courses + 0.008)
-					.translate(0, 0.006 + (n % 2 ? 0 : 0.002), -run / 2 + (run / courses) * (n + 0.5))
-					.rotateX(pitch)
-					.translate(0, rise / 2 - (over * rise) / U / 2, over / 2),
-				shade(W, n % 2 ? 0.88 : 1),
-			),
-		);
-		const cheek = (x: number) => {
-			const g = new THREE.BufferGeometry();
-			const [a, b, c] = [[x, 0, -U / 2], [x, 0, U / 2], [x, rise, -U / 2]];
-			g.setAttribute("position", new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...b].flat() as number[], 3));
-			g.computeVertexNormals();
-			return p(g, [0.94, 0.92, 0.86]);
+	/** A rail along the edge: turned timber, steel tube, rope between posts, or a half wall. */
+	rail: (style = 0) => {
+		if (style === 1)
+			return {
+				paint: [...[-1, 1].map((s) => p(post(0.005, 0.08, s * (U / 2 - 0.006), 0.04, EDGE, 6), W)), p(post(0.0045, U, 0, 0, 0, 6).rotateZ(Math.PI / 2).translate(0, 0.08, EDGE), W), p(post(0.003, U, 0, 0, 0, 6).rotateZ(Math.PI / 2).translate(0, 0.042, EDGE), W)],
+				fixed: [...[-1, 1].map((s) => p(box(0.014, 0.003, 0.014, s * (U / 2 - 0.006), 0.0015, EDGE), DARK))],
+				own: [0.72, 0.75, 0.78],
+			};
+		if (style === 2) {
+			// Rope hangs in a curve between the posts.
+			const sag = (y: number, drop: number) => Array.from({ length: 4 }, (_, n) => {
+				const [a, b] = [n / 4, (n + 1) / 4];
+				const at = (t: number): [number, number, number] => [-U / 2 + 0.008 + (U - 0.016) * t, y - drop * 4 * t * (1 - t), EDGE];
+				return p(beam(at(a), at(b), 0.004), ROPE);
+			});
+			return { paint: [-1, 1].map((s) => p(box(0.012, 0.085, 0.012, s * (U / 2 - 0.006), 0.0425, EDGE), W)), fixed: [...sag(0.078, 0.012), ...sag(0.045, 0.008)], own: PLANK };
+		}
+		if (style === 3) return { paint: [p(box(U, 0.08, T * 0.8, 0, 0.04, EDGE), W)], fixed: [p(box(U, 0.008, T + 0.008, 0, 0.083, EDGE), TRIM)], own: CLAD_OWN[0] as Rgb };
+		return {
+			paint: [...[-1, 1].map((side) => p(box(0.012, 0.075, 0.012, side * (U / 2 - 0.006), 0.0375, EDGE), W)), p(box(U, 0.006, 0.006, 0, 0.04, EDGE), W), ...[-0.5, 0.5].map((k) => p(box(0.005, 0.07, 0.005, (k * U) / 2, 0.037, EDGE), W))],
+			fixed: [p(box(U, 0.01, 0.016, 0, 0.078, EDGE), shade(PLANK, 0.8))],
+			own: TRIM,
 		};
-		return { paint, fixed: [cheek(-U / 2 + 0.002), cheek(U / 2 - 0.002), p(box(U, 0.014, 0.02, 0, rise + 0.008, -U / 2 + 0.006), shade(TILE, 0.7))], own: TILE };
 	},
-	/** A ship's stair, rising toward +z: two stringers, eight treads, a hand rail. */
-	stair: () => {
+	roof: (style = 0, step = 0, cap = true) => roof(style, step, cap),
+	/** A ship's stair, rising toward +z: timber treads on stringers, or steel grating treads and two hand rails. */
+	stair: (style = 0) => {
 		const treads = 8;
 		const slope = Math.atan2(STOREY, U);
 		const long = Math.hypot(STOREY, U);
+		const steel = style === 1;
 		return {
-			paint: Array.from({ length: treads }, (_, n) => p(box(U * 0.7, 0.008, U / treads + 0.004, 0, (STOREY * (n + 1)) / treads - 0.004, -U / 2 + (U * (n + 0.5)) / treads), shade(W, n % 2 ? 0.9 : 1))),
+			paint: Array.from({ length: treads }, (_, n) => p(box(U * 0.7, steel ? 0.005 : 0.008, U / treads + 0.004, 0, (STOREY * (n + 1)) / treads - 0.004, -U / 2 + (U * (n + 0.5)) / treads), shade(W, n % 2 ? 0.9 : 1))),
 			fixed: [
 				...[-1, 1].map((side) => p(new THREE.BoxGeometry(0.008, 0.03, long).rotateX(-slope).translate(side * U * 0.37, STOREY / 2 - 0.01, 0), STEEL)),
-				p(new THREE.BoxGeometry(0.006, 0.006, long).rotateX(-slope).translate(U * 0.37, STOREY / 2 + 0.07, 0), TRIM),
-				...[-0.4, 0.4].map((k) => p(box(0.005, 0.08, 0.005, U * 0.37, STOREY / 2 + STOREY * k + 0.03, U * k), TRIM)),
+				...(steel ? [-1, 1] : [1]).flatMap((side) => [p(new THREE.BoxGeometry(0.006, 0.006, long).rotateX(-slope).translate(side * U * 0.37, STOREY / 2 + 0.07, 0), steel ? STEEL : TRIM), ...[-0.4, 0.4].map((k) => p(box(0.005, 0.08, 0.005, side * U * 0.37, STOREY / 2 + STOREY * k + 0.03, U * k), steel ? STEEL : TRIM))]),
 			],
-			own: [0.66, 0.5, 0.31],
+			own: steel ? [0.5, 0.54, 0.58] : [0.66, 0.5, 0.31],
 		};
 	},
-	/** A pontoon filling its cell up to the joists of the floor over it: a moulded float, ribbed, with a rubbing strake. */
-	float: () => {
+	/** What fills a cell under a deck and holds it up: a moulded pontoon, steel drums in a frame, or a concrete caisson. */
+	float: (style = 0) => {
 		const h = STOREY - 0.03;
+		if (style === 1) {
+			// Two drums on their sides in a timber cradle, as seasteaders have built from the start.
+			const r = 0.042;
+			return {
+				paint: [-1, 1].map((s) => p(post(r, U * 0.92, 0, 0, 0, 12).rotateX(Math.PI / 2).translate(s * U * 0.24, h * 0.42, 0), W)),
+				fixed: [...[-1, 1].flatMap((s) => [-0.3, 0, 0.3].map((k) => p(ring(r, 0.003, 0, 0, 0, 12).translate(s * U * 0.24, h * 0.42, k * U), DARK))), ...[-0.4, 0.4].map((k) => p(box(U * 0.95, 0.014, 0.014, 0, h - 0.007, k * U), PLANK)), ...[-0.4, 0.4].map((k) => p(box(0.014, h - 0.01, 0.014, 0, (h - 0.01) / 2, k * U), PLANK))],
+				own: [0.2, 0.38, 0.62],
+			};
+		}
+		if (style === 2)
+			return {
+				paint: [p(box(U * 0.94, h - 0.02, U * 0.94, 0, (h - 0.02) / 2, 0), W), p(box(U * 0.86, 0.02, U * 0.86, 0, h - 0.01, 0), shade(W, 0.94))],
+				fixed: [...[0.33, 0.66].map((k) => p(box(U * 0.95, 0.002, U * 0.95, 0, h * k, 0), shade(CONCRETE, 0.75))), ...[-1, 1].map((s) => p(ring(0.01, 0.003, 0, 0, 0, 8).translate(s * U * 0.3, h + 0.008, 0), STEEL))],
+				own: CONCRETE,
+			};
+		// A rotomoulded float: rounded off top and bottom, ribbed down its sides, bolted to the next through its lugs.
 		return {
-			paint: [p(box(U * 0.92, h, U * 0.92, 0, h / 2, 0), W), ...[-1, 1].flatMap((s) => [p(box(U * 0.96, h * 0.86, 0.02, 0, h / 2, s * U * 0.3), shade(W, 0.86)), p(box(0.02, h * 0.86, U * 0.96, s * U * 0.3, h / 2, 0), shade(W, 0.86))])],
-			fixed: [p(box(U * 0.98, 0.016, U * 0.98, 0, h - 0.03, 0), DARK), p(box(U * 0.98, 0.012, U * 0.98, 0, 0.03, 0), DARK)],
-			own: FLOAT,
+			paint: [
+				p(box(U * 0.92, h - 0.03, U * 0.92, 0, h / 2, 0), W),
+				...[0.0075, h - 0.0075].map((y) => p(box(U * 0.86, 0.015, U * 0.86, 0, y, 0), W)),
+				...[-1, 1].flatMap((s) => [-0.22, 0.22].flatMap((k) => [p(box(U * 0.94, h * 0.7, 0.012, k * U, h / 2, s * U * 0.46), shade(W, 0.86)), p(box(0.012, h * 0.7, U * 0.94, s * U * 0.46, h / 2, k * U), shade(W, 0.86))])),
+			],
+			fixed: [...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(post(0.008, 0.006, sx * U * 0.44, h - 0.003, sz * U * 0.44, 8), DARK)))],
+			own: [0.2, 0.36, 0.56],
 		};
 	},
-	/** A cast block of concrete with a lifting eye. */
+	/** A cast block of concrete, chamfered, with two lifting eyes. */
 	ballast: () => {
 		const h = STOREY - 0.03;
-		return { paint: [p(box(U * 0.9, h, U * 0.9, 0, h / 2, 0), W), p(box(U * 0.96, 0.03, U * 0.96, 0, 0.015, 0), shade(W, 0.8))], fixed: [p(ring(0.016, 0.005, 0, h + 0.008, 0, 8), STEEL)], own: [0.56, 0.57, 0.56] };
+		return {
+			paint: [p(box(U * 0.92, h - 0.02, U * 0.92, 0, (h - 0.02) / 2, 0), W), p(box(U * 0.84, 0.02, U * 0.84, 0, h - 0.01, 0), shade(W, 0.93))],
+			fixed: [...[-1, 1].map((s) => p(ring(0.012, 0.004, 0, 0, 0, 8).translate(s * U * 0.25, h + 0.01, 0), STEEL)), p(box(U * 0.93, 0.002, U * 0.93, 0, h * 0.5, 0), shade(CONCRETE, 0.72))],
+			own: [0.56, 0.57, 0.56],
+		};
 	},
 	/** A leg of steel tube with a flange at each end and a brace. */
-	leg: () => ({ paint: [], fixed: [p(post(0.011, STOREY, 0, STOREY / 2, 0, 8), STEEL), p(post(0.022, 0.01, 0, 0.005, 0, 8), DARK), p(post(0.022, 0.01, 0, STOREY - 0.005, 0, 8), DARK), p(beam([0, STOREY * 0.2, 0], [U * 0.3, STOREY * 0.8, 0], 0.006), STEEL)], own: STEEL }),
-	/** Steel plate with a round port of thick glass. */
-	hull: () => plate([p(ring(0.036, 0.008, 0, STOREY * 0.55, EDGE + T / 2, 12), BRASS), disc(0.034, STOREY * 0.55, EDGE + T / 2 - 0.001, WINDOW), p(ring(0.036, 0.006, 0, STOREY * 0.55, EDGE - T / 2, 12), BRASS), disc(0.034, STOREY * 0.55, EDGE - T / 2 + 0.001, WINDOW)]),
-	/** A wall of glass for looking out of: thick panes in a steel frame. */
-	glass: () => ({
+	leg: () => ({ paint: [p(post(0.011, STOREY, 0, STOREY / 2, 0, 8), W)], fixed: [p(post(0.022, 0.01, 0, 0.005, 0, 8), DARK), p(post(0.022, 0.01, 0, STOREY - 0.005, 0, 8), DARK), p(beam([0, STOREY * 0.2, 0], [U * 0.3, STOREY * 0.8, 0], 0.006), STEEL)], own: STEEL }),
+	/** Steel plate between frames under the water, with a round port of thick glass or plain with stiffeners. */
+	hull: (style = 0) =>
+		style === 1 ? plate([], true) : plate([p(ring(0.036, 0.008, 0, STOREY * 0.55, EDGE + T / 2, 12), BRASS), disc(0.034, STOREY * 0.55, EDGE + T / 2 - 0.001, WINDOW), p(ring(0.036, 0.006, 0, STOREY * 0.55, EDGE - T / 2, 12), BRASS), disc(0.034, STOREY * 0.55, EDGE - T / 2 + 0.001, WINDOW)]),
+	/** A wall of glass for looking out of: thick panes in a steel frame, or one sheet. */
+	glass: (style = 0) => ({
 		paint: [],
-		glass: [p(box(U - 0.02, STOREY - 0.04, 0.006, 0, STOREY / 2, EDGE), [0.62, 0.9, 0.95])],
-		fixed: [...[0.012, STOREY - 0.012].map((y) => p(box(U, 0.024, T + 0.006, 0, y, EDGE), STEEL)), ...[-1, 1].map((side) => p(box(0.014, STOREY, T + 0.006, side * (U / 2 - 0.007), STOREY / 2, EDGE), STEEL)), p(box(U - 0.02, 0.006, T, 0, STOREY / 2, EDGE), STEEL)],
+		glass: [p(box(U - 0.02, STOREY - 0.04, 0.006, 0, STOREY / 2, EDGE), SEA_GLASS)],
+		fixed: [...[0.012, STOREY - 0.012].map((y) => p(box(U, 0.024, T + 0.006, 0, y, EDGE), STEEL)), ...[-1, 1].map((side) => p(box(style === 1 ? 0.008 : 0.014, STOREY, T + 0.006, side * (U / 2 - 0.007), STOREY / 2, EDGE), STEEL)), ...(style === 1 ? [] : [p(box(U - 0.02, 0.006, T, 0, STOREY / 2, EDGE), STEEL)])],
 		own: STEEL,
 	}),
 	/** A round pressure door in a steel wall, swung open, with its wheel. */
@@ -184,17 +345,85 @@ export const KIT: Record<PartId, () => KitPart> = {
 		return plate([
 			p(ring(0.062, 0.01, 0, y, z, 14), STEEL),
 			disc(0.058, y, EDGE, DARK, 14),
-			// The door itself, open against the wall beside its hole.
 			p(post(0.058, 0.01, 0, 0, 0, 14).rotateZ(Math.PI / 2).translate(0.066, y, z + 0.06), [0.74, 0.3, 0.2]),
 			p(ring(0.022, 0.004, 0, 0, 0, 8).rotateY(Math.PI / 2).translate(0.074, y, z + 0.06), BRASS),
 		]);
 	},
+	/** A post in the middle of the cell: a squared timber on a steel shoe, or a round steel column. */
+	post: (style = 0) =>
+		style === 1
+			? { paint: [p(post(0.009, STOREY - 0.02, 0, STOREY / 2, 0, 10), W)], fixed: [p(box(0.03, 0.006, 0.03, 0, 0.003, 0), DARK), p(box(0.03, 0.006, 0.03, 0, STOREY - 0.003, 0), DARK)], own: [0.42, 0.46, 0.5] }
+			: { paint: [p(box(0.018, STOREY - 0.016, 0.018, 0, STOREY / 2, 0), W)], fixed: [p(box(0.024, 0.016, 0.024, 0, 0.008, 0), STEEL), p(box(0.026, 0.008, 0.026, 0, STOREY - 0.004, 0), shade(PLANK, 0.7))], own: PLANK },
+	/** A lamp on a post: a lantern on a bracket, or a street lamp on a steel pole. */
+	lamp: (style = 0) => {
+		if (style === 1)
+			return {
+				paint: [p(post(0.005, 0.2, 0, 0.1, 0, 8), W), p(beam([0, 0.2, 0], [0, 0.21, 0.03], 0.005), W)],
+				fixed: [p(box(0.022, 0.008, 0.016, 0, 0.206, 0.034), DARK), p(box(0.018, 0.004, 0.012, 0, 0.2, 0.034), LAMP), p(post(0.012, 0.01, 0, 0.005, 0, 8), DARK)],
+				own: [0.24, 0.3, 0.3],
+			};
+		return {
+			paint: [p(box(0.01, 0.17, 0.01, 0, 0.085, 0), W), p(box(0.006, 0.006, 0.03, 0, 0.165, 0.014), W)],
+			fixed: [p(box(0.014, 0.018, 0.014, 0, 0.15, 0.026), LAMP), p(box(0.018, 0.005, 0.018, 0, 0.161, 0.026), DARK), p(box(0.012, 0.004, 0.012, 0, 0.14, 0.026), DARK), p(box(0.02, 0.008, 0.02, 0, 0.004, 0), STEEL)],
+			own: PLANK,
+		};
+	},
+	/** Canvas on a frame over the cell outside a wall, fixed to the wall at its +z edge. */
+	awning: (style = 0) => {
+		const [hi, lo, front] = [0.205, 0.17, -U * 0.36];
+		const pitch = Math.atan2(hi - lo, U / 2 - front);
+		const long = Math.hypot(hi - lo, U / 2 - front);
+		const stripes = style === 1 ? 1 : 6;
+		return {
+			paint: Array.from({ length: stripes }, (_, n) => n).filter((n) => n % 2 === 0).map((n) => p(new THREE.BoxGeometry(U / stripes, 0.003, long).rotateX(-pitch).translate(-U / 2 + (U / stripes) * (n + 0.5), (hi + lo) / 2, (U / 2 + front) / 2), W)),
+			fixed: [
+				...Array.from({ length: stripes }, (_, n) => n).filter((n) => n % 2 === 1).map((n) => p(new THREE.BoxGeometry(U / stripes, 0.003, long).rotateX(-pitch).translate(-U / 2 + (U / stripes) * (n + 0.5), (hi + lo) / 2, (U / 2 + front) / 2), TRIM)),
+				p(box(U, 0.014, 0.002, 0, lo - 0.007, front), style === 1 ? shade(TRIM, 0.9) : TRIM),
+				...[-1, 1].map((s) => p(beam([s * (U / 2 - 0.004), hi - 0.02, U / 2 - 0.004], [s * (U / 2 - 0.004), lo, front], 0.003), STEEL)),
+			],
+			own: [0.2, 0.5, 0.52],
+		};
+	},
+	/** Two berths, one over the other, with a ladder: sleeps two. */
+	bunk: () => {
+		const [len, wid] = [U * 0.96, 0.065];
+		const berth = (y: number) => [p(box(len, 0.012, wid, 0, y, -U / 2 + wid / 2 + 0.006), W), p(box(0.026, 0.008, wid - 0.016, -len / 2 + 0.02, y + 0.01, -U / 2 + wid / 2 + 0.006), TRIM)];
+		return {
+			paint: [...berth(0.045), ...berth(0.13)],
+			fixed: [
+				...[-1, 1].flatMap((s) => [-U / 2 + 0.008, -U / 2 + wid + 0.004].map((z) => p(box(0.008, 0.18, 0.008, s * (len / 2 - 0.004), 0.09, z), PLANK))),
+				...[0.035, 0.12].map((y) => p(box(len, 0.008, wid, 0, y, -U / 2 + wid / 2 + 0.006), shade(PLANK, 0.8))),
+				p(box(len, 0.014, 0.004, 0, 0.152, -U / 2 + wid + 0.006), PLANK),
+				...[0.04, 0.08, 0.12, 0.16].map((y) => p(box(0.03, 0.004, 0.004, len / 2 - 0.03, y, -U / 2 + wid + 0.012), PLANK)),
+			],
+			own: [0.36, 0.46, 0.66],
+		};
+	},
+	/** A table and two chairs. */
+	table: () => {
+		const chair = (s: number) => [p(box(0.034, 0.004, 0.032, 0, 0.037, s * 0.05), PLANK), p(box(0.034, 0.04, 0.004, 0, 0.058, s * 0.065), PLANK), ...[-1, 1].flatMap((a) => [-1, 1].map((b) => p(box(0.004, 0.037, 0.004, a * 0.014, 0.0185, s * 0.05 + b * 0.013), DARK)))];
+		return {
+			paint: [p(box(0.07, 0.006, 0.055, 0, 0.062, 0), W)],
+			fixed: [...[-1, 1].flatMap((a) => [-1, 1].map((b) => p(box(0.005, 0.06, 0.005, a * 0.03, 0.03, b * 0.022), DARK))), ...chair(1), ...chair(-1)],
+			own: [0.66, 0.5, 0.31],
+		};
+	},
+	/** A raised bed of soil, with herbs and greens growing in it. */
+	planter: () => ({
+		paint: [p(box(U * 0.86, 0.04, U * 0.86, 0, 0.02, 0), W)],
+		fixed: [
+			p(box(U * 0.8, 0.004, U * 0.8, 0, 0.041, 0), SOIL),
+			...Array.from({ length: 9 }, (_, n) => p(blob(0.012 + 0.003 * (n % 3), -U * 0.28 + U * 0.28 * (n % 3), 0.05, -U * 0.28 + U * 0.28 * Math.floor(n / 3), [1, 0.9, 1]), n % 2 ? LEAF : shade(LEAF, 0.78))),
+			...[1, 5, 7].map((n) => p(box(0.006, 0.006, 0.006, -U * 0.28 + U * 0.28 * (n % 3) + 0.006, 0.066, -U * 0.28 + U * 0.28 * Math.floor(n / 3)), [0.95, 0.42, 0.3])),
+		],
+		own: [0.56, 0.42, 0.28],
+	}),
 	/** A panel on a tilted frame, facing +z. */
 	solar: () =>
 		machine([
 			...skid(),
 			...[-1, 1].flatMap((s) => [p(box(0.006, 0.05, 0.006, s * U * 0.36, 0.035, U * 0.3), STEEL), p(box(0.006, 0.11, 0.006, s * U * 0.36, 0.065, -U * 0.3), STEEL)]),
-			p(new THREE.BoxGeometry(U * 0.88, 0.006, U * 0.94).rotateX(0.5).translate(0, 0.09, 0), [0.1, 0.16, 0.34]),
+			p(new THREE.BoxGeometry(U * 0.88, 0.006, U * 0.94).rotateX(0.5).translate(0, 0.09, 0), PV),
 			...[-0.25, 0, 0.25].map((k) => p(new THREE.BoxGeometry(0.003, 0.007, U * 0.94).rotateX(0.5).translate(k * U * 0.88, 0.0905, 0), TRIM)),
 			...[-0.2, 0.2].map((k) => p(new THREE.BoxGeometry(U * 0.88, 0.007, 0.003).translate(0, 0, k * U).rotateX(0.5).translate(0, 0.0905, 0), TRIM)),
 		]),
@@ -208,17 +437,38 @@ export const KIT: Record<PartId, () => KitPart> = {
 			...[0, 1, 2].map((n) => p(new THREE.BoxGeometry(0.012, 0.085, 0.003).translate(0, 0.0425, 0).rotateZ((n * Math.PI * 2) / 3 + 0.3).translate(0, STOREY * 0.92, 0.028), TRIM)),
 			p(wheel(0.01, 0.01, 0, STOREY * 0.92, 0.03, 8), DARK),
 		]),
-	/** A float on an arm that the waves work up and down against a ram. */
-	wave: () =>
-		machine(
-			[p(beam([0, STOREY * 0.3, 0.02], [0, STOREY * 0.92, -U * 0.4], 0.014), STEEL), p(box(U * 0.3, 0.04, 0.05, 0, STOREY * 0.94, -U * 0.38), STEEL), p(beam([0, STOREY * 0.62, -U * 0.19], [0, STOREY * 0.94, -U * 0.2], 0.008), TRIM), p(box(U * 0.8, 0.012, U * 0.62, 0, STOREY * 0.36, 0.02), DARK)],
+	/**
+	 * A wave float as Eco Wave Power build them: a half-round float on a long arm, hinged to a frame at the back of the
+	 * cell, pushing a hydraulic ram as the sea lifts it.
+	 */
+	wave: () => {
+		const pivot: [number, number, number] = [0, STOREY * 0.86, -U * 0.42];
+		const float: [number, number, number] = [0, STOREY * 0.42, U * 0.22];
+		return machine(
+			[
+				...[-1, 1].flatMap((s) => [p(beam([s * U * 0.3, 0, -U * 0.46], [s * U * 0.06, pivot[1], pivot[2]], 0.009), STEEL), p(beam([s * U * 0.3, 0, -U * 0.2], [s * U * 0.06, pivot[1], pivot[2]], 0.007), STEEL)]),
+				p(post(0.008, U * 0.2, 0, 0, 0, 8).rotateZ(Math.PI / 2).translate(...pivot), DARK),
+				p(beam(pivot, [0, float[1] + 0.03, float[2]], 0.012), STEEL),
+				p(beam([0, 0.02, -U * 0.2], [0, (pivot[1] + float[1]) / 2 + 0.02, (pivot[2] + float[2]) / 2], 0.007), TRIM),
+				p(beam([0, 0.02, -U * 0.2], [0, 0.06, -U * 0.08], 0.011), [0.78, 0.18, 0.14]),
+				p(box(U * 0.9, 0.006, U * 0.06, 0, float[1] + 0.03, float[2]), DARK),
+			],
 			[0.96, 0.78, 0.16],
-			[p(box(U * 0.76, STOREY * 0.34, U * 0.58, 0, STOREY * 0.18, 0.02), W)],
-		),
-	/** A cabinet of cells: louvred doors, a lamp that says it is live. */
+			[p(new THREE.CylinderGeometry(0.045, 0.045, U * 0.86, 12, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(Math.PI).translate(float[0], float[1] + 0.03, float[2]), W)],
+		);
+	},
+	/** A battery cabinet: louvred doors, a hazard band, cable glands, a lamp that says it is live. */
 	battery: () =>
 		machine(
-			[...skid(), ...[0.3, 0.42, 0.54].map((k) => p(box(U * 0.6, 0.004, 0.004, 0, STOREY * k, U * 0.3), DARK)), p(box(0.004, STOREY * 0.6, 0.004, 0, STOREY * 0.34, U * 0.3), DARK), p(box(0.01, 0.01, 0.006, U * 0.26, STOREY * 0.62, U * 0.3), [0.3, 0.86, 0.4])],
+			[
+				...skid(),
+				...Array.from({ length: 6 }, (_, n) => p(box(U * 0.26, 0.003, 0.004, -U * 0.17, STOREY * (0.2 + n * 0.05), U * 0.3), DARK)),
+				...Array.from({ length: 6 }, (_, n) => p(box(U * 0.26, 0.003, 0.004, U * 0.17, STOREY * (0.2 + n * 0.05), U * 0.3), DARK)),
+				p(box(0.004, STOREY * 0.6, 0.004, 0, STOREY * 0.34, U * 0.3), DARK),
+				...Array.from({ length: 8 }, (_, n) => p(box(U * 0.09, 0.012, 0.003, -U * 0.315 + U * 0.09 * n, STOREY * 0.62, U * 0.3), n % 2 ? DARK : [0.95, 0.78, 0.1])),
+				...[-1, 0, 1].map((k) => p(post(0.005, 0.012, k * 0.02, STOREY * 0.68 + 0.006, 0, 8), DARK)),
+				p(box(0.01, 0.01, 0.006, U * 0.26, STOREY * 0.56, U * 0.3), [0.4, 1.4, 0.5]),
+			],
 			[0.3, 0.34, 0.38],
 			[p(box(U * 0.72, STOREY * 0.66, U * 0.58, 0, STOREY * 0.34, 0), W)],
 		),
@@ -262,8 +512,8 @@ export const KIT: Record<PartId, () => KitPart> = {
 /** The post where a run of wall ends or turns, at the cell's +x end of its +z edge. */
 export const kitPost = (): Part[] => [p(box(T + 0.008, STOREY, T + 0.008, U / 2 - T / 2, STOREY / 2, EDGE), TRIM)];
 /** A part with its paint on, as one lot of pieces: for looking at outside the game. */
-export const kitBaked = (id: PartId, paint?: Rgb): Part[] => {
-	const made = KIT[id]();
+export const kitBaked = (id: PartId, paint?: Rgb, style = 0, step = 0, cap = true): Part[] => {
+	const made = KIT[id](style, step, cap);
 	const tint = paint ?? made.own;
 	for (const g of made.paint) {
 		const at = g.getAttribute("aTint");

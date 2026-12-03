@@ -482,12 +482,16 @@ export const ui: Ui & Extras = {
 			);
 			return line;
 		};
-		const turn = document.createElement("button");
-		turn.type = "button";
-		turn.dataset.turn = "";
-		turn.textContent = "Turn";
-		bar.replaceChildren(...(state ? [row("materials", state.materials), row("shapes", state.shapes), row("colours", state.colours)] : []));
-		if (state) bar.lastElementChild?.append(turn);
+		const toggle = (name: string, label: string, on: boolean) => {
+			const button = document.createElement("button");
+			button.type = "button";
+			button.dataset[name] = "";
+			button.setAttribute("aria-pressed", String(on));
+			button.textContent = label;
+			return button;
+		};
+		bar.replaceChildren(...(state ? state.rows.map((one) => row(one.name, one.list)) : []));
+		if (state) bar.lastElementChild?.append(toggle("turn", "Turn", false), toggle("pass", state.pass ? "Walk-through" : "Solid", state.pass));
 	},
 	helm(state) {
 		el.helm.hidden = state === null;
