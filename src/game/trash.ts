@@ -63,17 +63,83 @@ export const planTrash = (seed: number, sx: number, sz: number, isLand: (x: numb
 };
 
 const WHITE: Rgb = [0.93, 0.93, 0.9];
-const SHAPES: Record<RubbishId, () => THREE.BufferGeometry> = {
-	bottle: () => mergeGeometries([painted(new THREE.CylinderGeometry(0.012, 0.012, 0.045, 6).rotateZ(Math.PI / 2).translate(0, 0.006, 0), [0.62, 0.84, 0.9]), painted(new THREE.CylinderGeometry(0.006, 0.006, 0.012, 5).rotateZ(Math.PI / 2).translate(0.028, 0.006, 0), [0.2, 0.45, 0.8])]),
-	bag: () => mergeGeometries([painted(new THREE.SphereGeometry(0.028, 6, 3).scale(1, 0.18, 0.8).translate(0, 0.004, 0), WHITE), painted(new THREE.BoxGeometry(0.03, 0.003, 0.006).translate(0.03, 0.006, 0.01), WHITE)]),
-	foam: () => mergeGeometries([painted(new THREE.BoxGeometry(0.06, 0.03, 0.045).translate(0, 0.008, 0), WHITE), painted(new THREE.BoxGeometry(0.025, 0.02, 0.03).rotateY(0.6).translate(0.05, 0.006, 0.03), [0.88, 0.9, 0.9])]),
-	net: () =>
-		mergeGeometries([
-			painted(new THREE.TorusGeometry(0.1, 0.008, 4, 9).rotateX(Math.PI / 2).scale(1, 1, 0.7), [0.16, 0.42, 0.34]),
-			painted(new THREE.TorusGeometry(0.06, 0.007, 4, 8).rotateX(Math.PI / 2).translate(0.04, -0.01, 0.02), [0.2, 0.5, 0.4]),
-			...[0, 2.1, 4.2].map((a) => painted(new THREE.SphereGeometry(0.018, 6, 4).translate(Math.cos(a) * 0.1, 0.012, Math.sin(a) * 0.07), [0.95, 0.5, 0.12])),
-		]),
+/** A line from one point to another, `t` thick: a strand of net, a handle. */
+const strand = (a: readonly [number, number, number], b: readonly [number, number, number], t: number) => {
+	const [from, to] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
+	const along = to.clone().sub(from);
+	const g = new THREE.BoxGeometry(t, along.length(), t);
+	g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize()));
+	const mid = from.add(to).multiplyScalar(0.5);
+	return g.translate(mid.x, mid.y, mid.z);
 };
+const SHAPES: Record<RubbishId, () => THREE.BufferGeometry> = {
+	// A drink bottle lying on its side, riding high as an empty one does: body, shoulder, neck and a blue cap.
+	bottle: () =>
+		mergeGeometries([
+			painted(
+				new THREE.LatheGeometry(
+					[
+						[0.0001, -0.024],
+						[0.01, -0.024],
+						[0.012, -0.02],
+						[0.012, 0.006],
+						[0.0105, 0.012],
+						[0.006, 0.018],
+						[0.005, 0.022],
+						[0.0001, 0.022],
+					].map(([r, y]) => new THREE.Vector2(r, y)),
+					7,
+				)
+					.rotateZ(-Math.PI / 2)
+					.translate(0, 0.006, 0),
+				[0.62, 0.84, 0.9],
+			),
+			painted(new THREE.CylinderGeometry(0.0062, 0.0062, 0.006, 6).rotateZ(Math.PI / 2).translate(0.025, 0.006, 0), [0.2, 0.45, 0.8]),
+			// The label, a band round the middle.
+			painted(new THREE.CylinderGeometry(0.0124, 0.0124, 0.014, 7).rotateZ(Math.PI / 2).translate(-0.004, 0.006, 0), [0.85, 0.3, 0.2]),
+		]),
+	// A carrier bag, mostly sunk and spread on the water, its two handles up.
+	bag: () =>
+		mergeGeometries([
+			painted(new THREE.SphereGeometry(0.028, 7, 3).scale(1, 0.16, 0.8).translate(0, 0.003, 0), WHITE),
+			...[-1, 1].map((side) => painted(new THREE.TorusGeometry(0.008, 0.0016, 3, 7, Math.PI).translate(0.028, 0.004, side * 0.009), WHITE)),
+		]),
+	// A broken corner of a polystyrene fish box: its floor and two walls, the broken edges ragged.
+	foam: () =>
+		mergeGeometries([
+			painted(new THREE.BoxGeometry(0.06, 0.008, 0.045).translate(0, 0.002, 0), WHITE),
+			painted(new THREE.BoxGeometry(0.06, 0.03, 0.008).translate(0, 0.013, -0.0185), [0.9, 0.91, 0.9]),
+			painted(new THREE.BoxGeometry(0.008, 0.03, 0.045).translate(-0.026, 0.013, 0), [0.88, 0.9, 0.9]),
+			painted(new THREE.BoxGeometry(0.02, 0.018, 0.008).rotateY(0.3).translate(0.034, 0.008, -0.016), WHITE),
+			painted(new THREE.BoxGeometry(0.025, 0.012, 0.02).rotateY(0.6).translate(0.05, 0.004, 0.03), [0.88, 0.9, 0.9]),
+		]),
+	// Lost gill net: a tangled heap of mesh lying in a hump on the water, with its float line and floats.
+	net: () => {
+		const MESH: Rgb = [0.18, 0.42, 0.36];
+		const lift = (x: number, z: number) => 0.022 * Math.max(0, 1 - (x / 0.1) ** 2 - (z / 0.07) ** 2) + 0.002;
+		const lines: THREE.BufferGeometry[] = [];
+		for (let n = -4; n <= 4; n++) {
+			// Strands one way and the other, each crooked across the heap.
+			const across = Array.from({ length: 5 }, (_, k) => {
+				const t = k / 4 - 0.5;
+				const [x, z] = [t * 0.2 + 0.006 * Math.sin(n * 3 + k), n * 0.016 + 0.008 * Math.sin(k * 2.3 + n)];
+				return [x, lift(x, z), z] as const;
+			});
+			const along = Array.from({ length: 4 }, (_, k) => {
+				const t = k / 3 - 0.5;
+				const [x, z] = [n * 0.022 + 0.008 * Math.sin(k * 1.7 + n), t * 0.15 + 0.006 * Math.cos(n * 2 + k)];
+				return [x, lift(x, z), z] as const;
+			});
+			for (const path of [across, along]) for (let k = 1; k < path.length; k++) lines.push(painted(strand(path[k - 1] as never, path[k] as never, 0.003), n % 3 ? MESH : [0.22, 0.5, 0.44]));
+		}
+		const head = [-0.11, -0.04, 0.03, 0.1].map((x, k) => [x, 0.006, 0.075 + 0.01 * Math.sin(k * 2)] as const);
+		for (let k = 1; k < head.length; k++) lines.push(painted(strand(head[k - 1] as never, head[k] as never, 0.005), [0.7, 0.68, 0.6]));
+		return mergeGeometries([...lines, ...head.slice(0, 3).map(([x, , z]) => painted(new THREE.SphereGeometry(0.014, 6, 4).scale(1.4, 0.9, 1).translate(x + 0.035, 0.008, z), [0.95, 0.5, 0.12]))]);
+	},
+};
+
+/** One piece of rubbish as it is drawn on the sea: three times life size, to be seen from a wheelhouse. */
+export const rubbishShape = (id: RubbishId) => SHAPES[id]().scale(3, 3, 3);
 
 /** Draws the rubbish near a point and takes pieces out. Every point it is asked about is in the world's own frame, before drift. */
 export const createTrash = (scene: TessellateScene, options: { seed: number; isLand: (x: number, z: number) => boolean; taken: readonly string[] }) => {
@@ -95,8 +161,7 @@ export const createTrash = (scene: TessellateScene, options: { seed: number; isL
 			if (!made || made.room < mine.length) {
 				if (made) scene.drop(made.mesh);
 				const room = Math.max(64, mine.length * 2);
-				// Drawn three times life size: a bottle on the open sea is a speck, and this is to be seen from a wheelhouse.
-				const mesh = scene.adopt(new THREE.InstancedMesh(SHAPES[id]().scale(3, 3, 3), material, room));
+				const mesh = scene.adopt(new THREE.InstancedMesh(rubbishShape(id), material, room));
 				mesh.frustumCulled = false;
 				made = { mesh, room };
 				meshes.set(id, made);

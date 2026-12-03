@@ -136,19 +136,33 @@ const shell = (): Part[] => {
 	return parts.map((g) => g.rotateX(-1.12).translate(0, 0.004, -0.012));
 };
 
-/** An oyster lying open, the pearl sitting in its lower half. */
+/** A pearl oyster lying open, the pearl sitting in its lower half. */
 const pearl = (): Part[] => {
 	const [ROUGH, ROUGH2, NACRE]: [Rgb, Rgb, Rgb] = [
-		[0.3, 0.25, 0.22],
+		[0.22, 0.19, 0.17],
 		[0.44, 0.38, 0.33],
-		[0.96, 0.9, 0.92],
+		[0.9, 0.88, 0.92],
 	];
 	const [R, DEEP] = [0.048, 0.024];
+	/** A shell is never a true circle: its edge bulges and dips, and is a little wider than long. */
+	const lobed = (g: Part): Part => {
+		const at = g.getAttribute("position");
+		for (let i = 0; i < at.count; i++) {
+			const [x, z] = [at.getX(i), at.getZ(i)];
+			const k = 1 + 0.08 * Math.sin(3 * Math.atan2(z, x) + 1) + 0.04 * Math.sin(5 * Math.atan2(z, x));
+			at.setX(i, x * k * 1.1);
+			at.setZ(i, z * k);
+		}
+		return g;
+	};
+	// The rough outside, scaly brown-black with pale rays out from the hinge.
+	const rayed = (x: number, _y: number, z: number): Rgb => (Math.sin(Math.atan2(x, z + R) * 14) > 0.55 ? ROUGH2 : ROUGH);
+	// The lining: nacre, silver-white with a blush of colour, darkening at its edge.
+	const nacre = (x: number, _y: number, z: number): Rgb => mix(mix(NACRE, [0.86, 0.9, 0.84], smooth(-R, R, x)), ROUGH2, smooth(R * 0.7, R * 1.05, Math.hypot(x / 1.1, z)));
 	// One valve: a rough bowl with its pearly lining a little inside it, rim at y = 0, hinge on -z.
 	const valve = (): Part[] => [
-		p(new THREE.SphereGeometry(R, 8, 3, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1.15, DEEP / R, 1), ROUGH),
-		p(new THREE.CylinderGeometry(R * 0.96, R * 0.6, DEEP * 0.5, 8).scale(1.15, 1, 1).translate(0, -DEEP * 0.3, 0), NACRE),
-		p(ring(R * 0.98, 0.004, 0, 0, 0, 8).rotateX(Math.PI / 2).scale(1.15, 1, 1), ROUGH2),
+		tinted(lobed(new THREE.SphereGeometry(R, 14, 3, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1, DEEP / R, 1)), rayed),
+		tinted(lobed(new THREE.CylinderGeometry(R * 0.96, R * 0.6, DEEP * 0.5, 14).translate(0, -DEEP * 0.3, 0)), nacre),
 	];
 	const lid = valve()
 		.map((g) => g.rotateX(Math.PI))
@@ -162,12 +176,12 @@ const pearl = (): Part[] => {
 	];
 };
 
-/** A bundle of kelp: fronds rising from a holdfast, with their float bulbs, tied round the middle. */
+/** A bundle of kelp: fronds rising from a holdfast, with their float bulbs, tied round the middle. Brown and gold, as kelp is. */
 const kelp = (): Part[] => {
 	const [GREEN, OLIVE, BULB]: [Rgb, Rgb, Rgb] = [
-		[0.15, 0.42, 0.24],
-		[0.34, 0.5, 0.18],
-		[0.72, 0.62, 0.2],
+		[0.4, 0.31, 0.1],
+		[0.54, 0.44, 0.15],
+		[0.62, 0.52, 0.2],
 	];
 	const parts: Part[] = [p(blob(0.026, 0, 0.008, 0, [1, 0.55, 1], 6, 3), [0.3, 0.26, 0.16])];
 	for (let n = 0; n < 5; n++) {

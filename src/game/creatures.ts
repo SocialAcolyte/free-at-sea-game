@@ -178,12 +178,12 @@ const dolphin = (): Design => {
 		[-0.05, 0],
 	] as const;
 	return {
-		length: 0.85,
+		length: 0.25,
 		beat: 1.7,
 		body: fixed([
 			tinted(body, skin),
 			tinted(blade(DORSAL, 0.02).translate(0.02, 0.098, 0), CAPE),
-			...pair((s) => tinted(flat(FLIPPER.map(([x, z]) => [x, z * s] as const), 0.016).rotateX(0.6 * s).translate(0.2, -0.055, 0.075 * s), FLANK)),
+			...pair((s) => tinted(flat(FLIPPER.map(([x, z]) => [x, z * s] as const), 0.016).rotateX(0.6 * s).translate(0.2, -0.055, 0.075 * s), mix(CAPE, FLANK, 0.3))),
 			...pair((s) => tinted(orb(0.011, 0.335, 0.012, 0.062 * s), EYE)),
 			// The line of the mouth.
 			...pair((s) => tinted(orb(0.05, 0.42, -0.012, 0.022 * s, 1, 0.07, 0.25), [0.12, 0.15, 0.2])),
@@ -196,7 +196,7 @@ const orca = (): Design => {
 	const [BLACK, WHITE, GREY]: [Rgb, Rgb, Rgb] = [
 		[0.045, 0.05, 0.065],
 		[0.95, 0.95, 0.93],
-		[0.5, 0.53, 0.57],
+		[0.36, 0.38, 0.42],
 	];
 	const body = turned(
 		[
@@ -212,16 +212,18 @@ const orca = (): Design => {
 		],
 		1,
 		0.9,
+		24,
 	);
-	// Black, with the white of the belly sweeping up the flank behind the fin, a grey saddle, and the eye patch.
+	// Black, with a white chin and belly that sweeps up the flank behind the fin, a grey saddle behind the fin, and the
+	// eye patch: a white oval above and behind the eye, slanting up toward the back.
 	const skin = (x: number, y: number): Rgb => {
 		const v = y / 0.14;
 		const sweep = -0.42 + 0.5 * smooth(-0.02, -0.26, x) * smooth(-0.44, -0.3, x);
-		let c = mix(WHITE, BLACK, smooth(sweep - 0.06, sweep + 0.06, v));
-		const saddle = smooth(0.5, 0.75, v) * smooth(-0.2, -0.1, x) * smooth(0.02, -0.06, x);
-		c = mix(c, GREY, saddle * 0.8);
-		return c;
+		const c = mix(WHITE, BLACK, smooth(sweep - 0.06, sweep + 0.06, v));
+		const saddle = smooth(0.55, 0.8, v) * smooth(-0.24, -0.12, x) * smooth(0.03, -0.05, x);
+		return mix(c, GREY, saddle * 0.85);
 	};
+	// A bull's fin: as tall as a man, straight and upright.
 	const DORSAL = [
 		[0.09, 0],
 		[0.05, 0.12],
@@ -231,31 +233,33 @@ const orca = (): Design => {
 		[-0.065, 0.12],
 		[-0.08, 0],
 	] as const;
+	// The flippers are broad round paddles, not blades: an oval on a short stalk.
 	const PADDLE = [
-		[0.04, 0],
-		[0.03, 0.06],
-		[-0.03, 0.14],
-		[-0.09, 0.15],
-		[-0.11, 0.09],
-		[-0.07, 0],
-	] as const;
+		[0.035, 0] as const,
+		...Array.from({ length: 13 }, (_, n) => {
+			const a = -0.5 + ((Math.PI + 1) * n) / 12;
+			return [-0.025 + 0.062 * Math.cos(a), 0.088 + 0.085 * Math.sin(a)] as const;
+		}),
+		[-0.062, 0] as const,
+	];
 	return {
-		length: 1.6,
+		length: 0.6,
 		beat: 1.1,
 		body: fixed([
 			tinted(body, skin),
 			tinted(blade(DORSAL, 0.024).translate(0.06, 0.13, 0), BLACK),
 			...pair((s) => tinted(flat(PADDLE.map(([x, z]) => [x, z * s] as const), 0.02).rotateX(0.55 * s).translate(0.22, -0.08, 0.1 * s), BLACK)),
-			...pair((s) => tinted(orb(0.03, 0.36, 0.04, 0.094 * s, 1.5, 0.75, 0.3), WHITE)),
+			// The patch lies on the skin, its long axis slanting up toward the back, tilted to face out and a little up.
+			...pair((s) => tinted(orb(0.078, 0, 0, 0, 1, 0.25, 0.14).rotateZ(-0.2).rotateX(-0.37 * s).translate(0.325, 0.044, 0.097 * s), WHITE)),
 			...pair((s) => tinted(orb(0.008, 0.39, 0.022, 0.1 * s), EYE)),
 		]),
-		limbs: [limb(flukes(0.95, BLACK, 0.02), [-0.455, 0, 0], "z", 0.42, 0.25)],
+		limbs: [limb(flukes(0.95, (_x, y) => (y < -0.004 ? WHITE : BLACK), 0.02), [-0.455, 0, 0], "z", 0.42, 0.25)],
 	};
 };
 
 const whale = (): Design => {
 	const [BACK, BELLY, PALE]: [Rgb, Rgb, Rgb] = [
-		[0.13, 0.17, 0.23],
+		[0.09, 0.11, 0.15],
 		[0.82, 0.83, 0.82],
 		[0.9, 0.9, 0.88],
 	];
@@ -323,13 +327,35 @@ const whale = (): Design => {
 		[-0.07, 0.04],
 		[-0.065, 0],
 	] as const;
+	// The knobs on the head (tubercles, each with a hair in it): rows of them down the snout and along the lower lip.
+	// Each is set on the skin: the profile's radius there, pressed as the body was.
+	const STATIONS = [
+		[0.27, 0.098],
+		[0.33, 0.095],
+		[0.41, 0.08],
+		[0.465, 0.058],
+		[0.5, 0.032],
+	] as const;
+	const radius = (x: number) => {
+		const k = STATIONS.findIndex(([at]) => at >= x);
+		const [a, b] = [STATIONS[Math.max(0, k - 1)] ?? STATIONS[0], STATIONS[Math.max(0, k)] ?? STATIONS[0]];
+		return a[1] + (b[1] - a[1]) * (b[0] === a[0] ? 0 : (x - a[0]) / (b[0] - a[0]));
+	};
 	const knobs: Geo[] = [];
-	for (let n = 0; n < 9; n++) {
-		const [x, z] = [0.475 - 0.024 * (n % 5) - 0.01 * Math.floor(n / 5), (n % 2 ? 1 : -1) * (0.012 + 0.014 * (n % 3))];
-		knobs.push(tinted(orb(0.0075, x, 0.024 + 0.05 * (0.5 - x) * 2.4, z), [0.26, 0.3, 0.36]));
+	const KNOB: Rgb = [0.24, 0.27, 0.32];
+	for (let n = 0; n < 6; n++) {
+		const x = 0.485 - n * 0.026;
+		const [r, top] = [radius(x), ramp(x, 0.12, 0.48, 1, 0.62)];
+		for (const side of [0, 0.32, -0.32, 0.62, -0.62]) {
+			if (Math.abs(side) > 0.5 && n % 2) continue;
+			const z = side * r;
+			knobs.push(tinted(orb(0.0065, x, r * top * Math.sqrt(1 - side * side) - 0.002, z, 1, 0.8, 1), KNOB));
+		}
+		// Along the lip of the lower jaw, both sides.
+		if (n < 5) knobs.push(...pair((s) => tinted(orb(0.006, x - 0.012, -0.12 * r + (0.5 - x) * 0.12, s * r * 0.97), KNOB)));
 	}
 	return {
-		length: 3.8,
+		length: 1.15,
 		beat: 0.32,
 		body: fixed([
 			tinted(body, skin),
@@ -349,40 +375,55 @@ const whale = (): Design => {
 				0.25,
 			),
 			...([1, -1] as const).map((s) =>
-				limb([tinted(flat(FLIPPER.map(([x, z]) => [x, z * s] as const), 0.014).rotateY(-0.45 * s).rotateX(0.5 * s), (_x, y) => (y < -0.06 ? PALE : [0.3, 0.34, 0.4]))], [0.19, -0.075, 0.085 * s], "x", 0.22, 0.5, s),
+				limb([tinted(flat(FLIPPER.map(([x, z]) => [x, z * s] as const), 0.014).rotateY(-0.45 * s).rotateX(0.5 * s), (x, y, z) => mix([0.24, 0.28, 0.34], PALE, Math.max(smooth(-0.055, -0.07, y), smooth(0.07, 0.12, Math.hypot(x, z)))))], [0.19, -0.075, 0.085 * s], "x", 0.22, 0.5, s),
 			),
 		],
 	};
 };
 
 const shark = (): Design => {
-	const [BACK, BELLY]: [Rgb, Rgb] = [
-		[0.17, 0.22, 0.29],
-		[0.96, 0.96, 0.93],
+	// An oceanic whitetip: bronze-grey above and white beneath, a short blunt snout, and the fins it is named for:
+	// long broad paddles of pectorals and a tall dorsal with a rounded crown, each tipped in mottled white.
+	const [BACK, BELLY, TIP]: [Rgb, Rgb, Rgb] = [
+		[0.22, 0.21, 0.19],
+		[0.95, 0.95, 0.92],
+		[0.9, 0.9, 0.86],
 	];
-	const body = turned(
-		[
-			[-0.42, 0.02],
-			[-0.34, 0.034],
-			[-0.2, 0.066],
-			[-0.02, 0.1],
-			[0.16, 0.112],
-			[0.3, 0.096],
-			[0.4, 0.066],
-			[0.46, 0.036],
-			[0.5, 0.01],
-		],
-		1,
-		0.82,
+	const body = sculpt(
+		turned(
+			[
+				[-0.42, 0.016],
+				[-0.34, 0.03],
+				[-0.22, 0.058],
+				[-0.06, 0.094],
+				[0.1, 0.108],
+				[0.24, 0.1],
+				[0.34, 0.084],
+				[0.42, 0.06],
+				[0.47, 0.04],
+				[0.495, 0.02],
+			],
+			1,
+			0.84,
+			24,
+		),
+		// A broad flat-topped head, and the tail stock pressed thin from side to side.
+		(x) => [ramp(x, 0.25, 0.5, 1, 0.82), ramp(x, 0.2, 0.45, 1, 0.8), ramp(x, -0.42, -0.2, 0.62, 1) * ramp(x, 0.3, 0.5, 1, 1.16)],
 	);
-	// A great white: the grey of the back meets the white of the belly along a hard ragged line.
-	const skin = countershade(BACK, BELLY, 0.11, -0.12, 0.05, (x, y, _z, base) => (y / 0.11 > -0.12 ? base : mix(base, BELLY, 1)));
+	const skin = countershade(BACK, BELLY, 0.1, -0.2, 0.09);
+	/** A fin's paint: the body's bronze, going to white over the last of its reach. */
+	const tipped = (reach: (x: number, y: number, z: number) => number, from: number, to: number, base = BACK) => (x: number, y: number, z: number) => mix(base, TIP, smooth(from, to, reach(x, y, z)));
 	const DORSAL = [
-		[0.1, 0],
-		[0.03, 0.09],
-		[-0.035, 0.165],
-		[-0.055, 0.16],
-		[-0.05, 0.06],
+		[0.12, 0],
+		[0.09, 0.05],
+		[0.055, 0.1],
+		[0.025, 0.135],
+		[-0.01, 0.152],
+		[-0.04, 0.148],
+		[-0.058, 0.128],
+		[-0.058, 0.09],
+		[-0.062, 0.045],
+		[-0.09, 0.004],
 		[-0.075, 0],
 	] as const;
 	const SMALL = [
@@ -391,154 +432,249 @@ const shark = (): Design => {
 		[-0.03, 0.03],
 		[-0.03, 0],
 	] as const;
+	// Longer than the head is, and broad all the way to a rounded end.
 	const PECTORAL = [
 		[0.05, 0],
-		[0.02, 0.07],
-		[-0.07, 0.19],
-		[-0.1, 0.2],
-		[-0.085, 0.1],
-		[-0.06, 0],
+		[0.04, 0.05],
+		[0.0, 0.12],
+		[-0.045, 0.19],
+		[-0.08, 0.235],
+		[-0.105, 0.252],
+		[-0.128, 0.246],
+		[-0.136, 0.222],
+		[-0.12, 0.17],
+		[-0.095, 0.1],
+		[-0.075, 0.04],
+		[-0.065, 0],
 	] as const;
-	// The tail stands upright, a crescent with the upper lobe the longer.
+	const PELVIC = [
+		[0.03, 0],
+		[-0.01, 0.045],
+		[-0.035, 0.05],
+		[-0.04, 0],
+	] as const;
+	// The tail stands upright, the upper lobe the longer, both lobes rounded and pale at the end.
 	const CAUDAL = [
 		[0.03, 0],
-		[-0.03, 0.09],
-		[-0.1, 0.19],
-		[-0.14, 0.215],
-		[-0.105, 0.11],
-		[-0.075, 0.03],
-		[-0.085, -0.05],
-		[-0.115, -0.13],
-		[-0.09, -0.14],
-		[-0.03, -0.07],
-		[0.03, -0.02],
+		[-0.01, 0.05],
+		[-0.06, 0.12],
+		[-0.1, 0.18],
+		[-0.122, 0.205],
+		[-0.14, 0.198],
+		[-0.128, 0.15],
+		[-0.1, 0.09],
+		[-0.08, 0.04],
+		[-0.076, 0.01],
+		[-0.086, -0.03],
+		[-0.108, -0.08],
+		[-0.116, -0.11],
+		[-0.1, -0.114],
+		[-0.06, -0.07],
+		[-0.02, -0.035],
+		[0.03, -0.015],
 	] as const;
 	return {
-		length: 1.25,
+		length: 0.27,
 		beat: 0.9,
 		body: fixed([
 			tinted(body, skin),
-			tinted(blade(DORSAL, 0.02).translate(0.07, 0.1, 0), BACK),
-			tinted(blade(SMALL, 0.012).translate(-0.24, 0.056, 0), BACK),
-			tinted(blade(SMALL.map(([x, y]) => [x, -y] as const).reverse(), 0.012).translate(-0.22, -0.054, 0), BELLY),
-			// Grey above and white beneath, like the body: laid over in a roll, the white of fin and belly shows together.
-			...pair((s) => tinted(flat(PECTORAL.map(([x, z]) => [x, z * s] as const), 0.016), (_x, y) => (y > 0 ? BACK : BELLY)).rotateX(0.5 * s).translate(0.2, -0.06, 0.07 * s)),
-			...pair((s) => tinted(flat(SMALL.map(([x, z]) => [x, z * 1.6 * s] as const), 0.01).rotateX(0.7 * s).translate(-0.08, -0.08, 0.04 * s), BELLY)),
-			// Gill slits, the eye and the mouth.
-			...[0, 1, 2, 3, 4].flatMap((n) => pair((s) => tinted(orb(0.03, 0.26 - n * 0.02, 0.0, 0.079 * s, 0.07, 1, 0.12), [0.16, 0.19, 0.22]))),
-			...pair((s) => tinted(orb(0.009, 0.405, 0.018, 0.05 * s), EYE)),
-			tinted(orb(0.04, 0.4, -0.05, 0, 1, 0.1, 0.85), [0.2, 0.1, 0.1]),
+			tinted(blade(DORSAL, 0.02), tipped((_x, y) => y, 0.112, 0.135)).translate(0.02, 0.094, 0),
+			tinted(blade(SMALL, 0.012).translate(-0.24, 0.054, 0), BACK),
+			tinted(blade(SMALL.map(([x, y]) => [x, -y] as const).reverse(), 0.012).translate(-0.22, -0.052, 0), BELLY),
+			// Laid a little down from the body; bronze above and white beneath, as the body is, and white at the end.
+			...pair((s) => tinted(flat(PECTORAL.map(([x, z]) => [x, z * s] as const), 0.016), tipped((_x, _y, z) => Math.abs(z), 0.185, 0.22, mix(BACK, EYE, 0.45))).rotateX(0.36 * s).translate(0.22, -0.055, 0.066 * s)),
+			...pair((s) => tinted(flat(PELVIC.map(([x, z]) => [x, z * s] as const), 0.01), tipped((_x, _y, z) => Math.abs(z), 0.03, 0.045)).rotateX(0.7 * s).translate(-0.08, -0.07, 0.035 * s)),
+			// Five gill slits, a round dark eye, and the mouth set well back under the snout.
+			...[0, 1, 2, 3, 4].flatMap((n) => pair((s) => tinted(orb(0.026, 0.33 - n * 0.018, -0.004, 0.077 * s, 0.07, 1, 0.12), [0.22, 0.21, 0.2]))),
+			...pair((s) => tinted(orb(0.008, 0.425, 0.016, 0.043 * s), EYE)),
+			tinted(orb(0.036, 0.405, -0.044, 0, 0.8, 0.1, 0.9), [0.22, 0.12, 0.12]),
 		]),
-		limbs: [limb([tinted(blade(CAUDAL, 0.016), BACK)], [-0.415, 0, 0], "y", 0.5, 0.25)],
+		limbs: [limb([tinted(blade(CAUDAL, 0.016), (_x, y) => mix(BACK, TIP, Math.max(smooth(0.16, 0.19, y), smooth(-0.085, -0.105, y))))], [-0.415, 0, 0], "y", 0.5, 0.25)],
 	};
 };
 
 const turtle = (): Design => {
-	const [SHELL, SEAM, SKIN, UNDER]: [Rgb, Rgb, Rgb, Rgb] = [
-		[0.17, 0.22, 0.14],
-		[0.07, 0.09, 0.07],
-		[0.3, 0.4, 0.3],
-		[0.8, 0.78, 0.6],
+	const [SHELL, AMBER, SEAM, SCALE, RIM, UNDER]: [Rgb, Rgb, Rgb, Rgb, Rgb, Rgb] = [
+		[0.085, 0.075, 0.04],
+		[0.3, 0.19, 0.07],
+		[0.03, 0.025, 0.015],
+		[0.07, 0.065, 0.045],
+		[0.5, 0.44, 0.26],
+		[0.78, 0.7, 0.44],
 	];
-	// The carapace: a low dome, plated, the seams between the scutes darker.
-	const dome = new THREE.SphereGeometry(0.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.9, 0.34, 0.74);
-	dome.computeVertexNormals();
-	const plates = (x: number, y: number, z: number): Rgb => {
-		const [u, v] = [x * 7, z * 7 + (Math.floor(x * 7) % 2 ? 0.5 : 0)];
-		const seam = Math.min(Math.abs(u - Math.round(u)), Math.abs(v - Math.round(v)));
-		return mix(SEAM, mix(SHELL, [0.3, 0.34, 0.2], y / 0.17), smooth(0.03, 0.12, seam));
+	// The carapace: a low smooth dome, broadest a little forward of the middle and narrowing to the tail, a heart from above.
+	const [HALF, WIDE, HIGH] = [0.37, 0.29, 0.15];
+	const dome = new THREE.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+	const width = (u: number) => WIDE * (1 - 0.32 * smooth(0.1, -1, u) - 0.08 * smooth(0.6, 1, u));
+	{
+		const at = dome.getAttribute("position");
+		for (let i = 0; i < at.count; i++) {
+			const u = at.getX(i);
+			at.setXYZ(i, u * HALF, at.getY(i) * HIGH * (1 - 0.25 * smooth(0.2, -1, u)), at.getZ(i) * width(u));
+		}
+		dome.computeVertexNormals();
+	}
+	// Its plates as a green turtle has them: five down the middle, four each side, and a ring of small ones round the
+	// edge; each plate dark olive-brown with amber streaks rayed out from its centre, the seams between them darker.
+	const plates = (x: number, _y: number, z: number): Rgb => {
+		const u = x / HALF;
+		const v = z / width(u);
+		const r = Math.hypot(u, v);
+		let seam: number;
+		let centre: [number, number];
+		if (r > 0.84) {
+			// The marginals: a ring cut into short plates.
+			const f = (Math.atan2(v, u) / Math.PI) * 11;
+			seam = Math.min(r - 0.84, Math.abs(f - Math.round(f)) * 0.28);
+			const mid = ((Math.floor(f) + 0.5) / 11) * Math.PI;
+			centre = [Math.cos(mid) * 0.92, Math.sin(mid) * 0.92];
+		} else if (Math.abs(v) < 0.3 + 0.05 * Math.cos(u * 14)) {
+			// The vertebrals, down the spine.
+			const cuts = [-0.84, -0.5, -0.17, 0.17, 0.5, 0.84];
+			const k = cuts.findIndex((c) => c > u);
+			seam = Math.min(Math.abs(u - (cuts[k - 1] ?? -1)), Math.abs(u - (cuts[k] ?? 1)), 0.3 + 0.05 * Math.cos(u * 14) - Math.abs(v)) * 0.5;
+			centre = [((cuts[k - 1] ?? -1) + (cuts[k] ?? 1)) / 2, 0];
+		} else {
+			// The costals, four each side.
+			const cuts = [-0.84, -0.36, 0.0, 0.34, 0.84];
+			const k = cuts.findIndex((c) => c > u);
+			seam = Math.min(Math.abs(u - (cuts[k - 1] ?? -1)), Math.abs(u - (cuts[k] ?? 1)), Math.abs(v) - 0.3, 0.84 - r) * 0.5;
+			centre = [((cuts[k - 1] ?? -1) + (cuts[k] ?? 1)) / 2, Math.sign(v) * 0.58];
+		}
+		const ray = Math.sin(Math.atan2(v - centre[1], u - centre[0]) * 7) * smooth(0.04, 0.2, Math.hypot(u - centre[0], v - centre[1]));
+		const fill = mix(SHELL, AMBER, 0.25 + 0.35 * Math.max(0, ray));
+		return mix(SEAM, fill, smooth(0.008, 0.03, seam));
 	};
+	// The head: short and blunt, its scales dark with pale edges; the throat and jaw pale.
+	const HEAD: Rgb = [0.15, 0.11, 0.05];
+	const scaled = (x: number, y: number, z: number): Rgb => {
+		if (y < -0.006) return mix(RIM, UNDER, 0.5);
+		const edge = Math.abs(Math.sin(x * 170 + Math.sin(z * 120)) * Math.sin(z * 150));
+		return mix(HEAD, RIM, 0.55 * smooth(0.12, 0.02, edge));
+	};
+	const limbPaint = (x: number, _y: number, z: number): Rgb => mix(SCALE, RIM, smooth(0.6, 0.9, Math.abs(Math.sin(x * 90 + z * 40) * Math.sin(z * 110))));
+	// The fore flippers are long narrow wings that it flies with, half the shell in reach, with one claw on the leading edge.
 	const FRONT = [
-		[0.06, 0],
-		[0.08, 0.08],
-		[0.02, 0.22],
-		[-0.06, 0.3],
-		[-0.1, 0.28],
-		[-0.07, 0.14],
-		[-0.06, 0],
+		[0.035, 0],
+		[0.05, 0.06],
+		[0.04, 0.13],
+		[0.0, 0.22],
+		[-0.06, 0.31],
+		[-0.1, 0.35],
+		[-0.115, 0.34],
+		[-0.09, 0.26],
+		[-0.065, 0.17],
+		[-0.05, 0.08],
+		[-0.04, 0],
 	] as const;
+	// The hind ones are short rounded paddles, for steering.
 	const BACKF = [
-		[0.04, 0],
-		[0.0, 0.1],
-		[-0.07, 0.15],
-		[-0.1, 0.12],
-		[-0.06, 0],
+		[0.035, 0],
+		[0.02, 0.07],
+		[-0.03, 0.12],
+		[-0.075, 0.115],
+		[-0.085, 0.06],
+		[-0.05, 0],
 	] as const;
-	const spotted = (x: number, _y: number, z: number): Rgb => (Math.sin(x * 90) * Math.sin(z * 90) > 0.35 ? [0.5, 0.56, 0.4] : SKIN);
 	return {
-		length: 0.55,
+		length: 0.11,
 		beat: 0.55,
 		body: fixed([
 			tinted(dome, plates),
-			tinted(orb(0.5, 0, -0.01, 0, 0.84, 0.1, 0.68), UNDER),
-			tinted(orb(0.09, 0.5, 0.03, 0, 1.25, 0.85, 0.9), spotted),
-			tinted(orb(0.03, 0.6, 0.02, 0, 1.2, 0.8, 0.9), SKIN),
-			...pair((s) => tinted(orb(0.012, 0.55, 0.06, 0.06 * s), EYE)),
-			tinted(orb(0.03, -0.47, 0.0, 0, 1.6, 0.5, 0.6), SKIN),
+			// The plastron, pale and flat beneath, and the edge of the shell where it meets it.
+			tinted(orb(1, -0.01, -0.012, 0, HALF * 0.96, 0.045, WIDE * 0.86), UNDER),
+			tinted(orb(0.07, 0.43, 0.012, 0, 1.05, 0.62, 0.72), scaled),
+			tinted(orb(0.05, 0.36, 0.0, 0, 1.1, 0.7, 0.85), (_x, y) => (y < 0 ? UNDER : SCALE)),
+			// The beak: a pale cutting edge to the jaw.
+			tinted(orb(0.026, 0.49, -0.012, 0, 0.8, 0.3, 1.2), [0.5, 0.44, 0.3]),
+			...pair((s) => tinted(orb(0.009, 0.462, 0.026, 0.036 * s), EYE)),
+			tinted(new THREE.ConeGeometry(0.022, 0.07, 5).rotateZ(Math.PI / 2).translate(-0.4, 0, 0), SCALE),
 		]),
 		limbs: [
-			...([1, -1] as const).map((s) => limb([tinted(flat(FRONT.map(([x, z]) => [x, z * s] as const), 0.02), spotted)], [0.3, 0.0, 0.26 * s], "x", 0.55, 0, s)),
-			...([1, -1] as const).map((s) => limb([tinted(flat(BACKF.map(([x, z]) => [x, z * s] as const), 0.016), spotted)], [-0.32, 0.0, 0.2 * s], "x", 0.25, 0.5, s)),
+			...([1, -1] as const).map((s) =>
+				limb([tinted(flat(FRONT.map(([x, z]) => [x, z * s] as const), 0.016), limbPaint), tinted(new THREE.ConeGeometry(0.008, 0.024, 4).rotateZ(-Math.PI / 2).translate(0.05, 0, 0.12 * s), RIM)], [0.2, -0.015, 0.2 * s], "x", 0.55, 0, s),
+			),
+			...([1, -1] as const).map((s) => limb([tinted(flat(BACKF.map(([x, z]) => [x, z * s] as const), 0.014), limbPaint)], [-0.28, -0.015, 0.13 * s], "x", 0.25, 0.5, s)),
 		],
 	};
 };
 
 const ray = (): Design => {
-	const [BACK, BELLY]: [Rgb, Rgb] = [
-		[0.1, 0.12, 0.16],
+	const [BACK, BELLY, PATCH, MARGIN]: [Rgb, Rgb, Rgb, Rgb] = [
+		[0.035, 0.04, 0.05],
 		[0.93, 0.93, 0.92],
+		[0.8, 0.82, 0.84],
+		[0.25, 0.26, 0.29],
 	];
-	/** One wing of a manta, root at z = 0, tip out along `side`: a lifting shape that thins and sweeps to a point. */
+	/**
+	 * One wing of a giant manta, root at z = 0, tip out along `side`: thick at the body, thinning to a long swept point.
+	 * The leading edge bows forward and then sweeps back, the trailing edge is cut in, so the tips curve back like a
+	 * falcon's. Painted as it is built: black above with the white shoulder patch of the species (the two make a
+	 * black T on the back between them), white beneath with a grey margin.
+	 */
 	const wing = (side: 1 | -1): Geo => {
-		const [span, chord] = [18, 10];
+		const [span, chord] = [22, 10];
 		const position: number[] = [];
+		const tint: number[] = [];
 		const index: number[] = [];
+		const lead = (u: number) => 0.22 - 0.05 * u - 0.28 * u ** 2.4;
+		const deep = (u: number) => 0.42 * (1 - u) ** 0.9 + 0.015;
 		const at = (u: number, v: number, top: boolean) => {
-			const c = 0.52 * (1 - u ** 1.6) + 0.02;
-			const lead = 0.2 - 0.3 * u ** 1.3;
-			const thick = 0.07 * (1 - u) ** 1.2 * Math.sin(Math.PI * v) ** 0.7;
-			return [lead - c * v, (top ? thick : -thick * 0.6) - 0.05 * u * u, 0.5 * u * side] as const;
+			const thick = (0.06 * (1 - u) ** 1.5 + 0.004) * Math.sin(Math.PI * v) ** 0.7;
+			return [lead(u) - deep(u) * v, (top ? thick : -thick * 0.55) - 0.045 * u * u, 0.5 * u * side] as const;
+		};
+		const paint = (u: number, v: number, top: boolean): Rgb => {
+			if (!top) return mix(BELLY, MARGIN, Math.max(smooth(0.8, 0.95, v), smooth(0.75, 0.95, u)));
+			// The patch: a pale triangle on the shoulder, its point to the middle, with black ahead of it and behind.
+			const patch = smooth(0.06, 0.12, u) * smooth(0.5, 0.36, u + 0.6 * v) * smooth(0.1, 0.2, v);
+			return mix(BACK, PATCH, patch);
 		};
 		for (const top of [true, false]) {
 			const start = position.length / 3;
-			for (let i = 0; i <= span; i++) for (let j = 0; j <= chord; j++) position.push(...at(i / span, j / chord, top));
+			for (let i = 0; i <= span; i++) {
+				for (let j = 0; j <= chord; j++) {
+					position.push(...at(i / span, j / chord, top));
+					tint.push(...paint(i / span, j / chord, top));
+				}
+			}
 			for (let i = 0; i < span; i++) {
 				for (let j = 0; j < chord; j++) {
 					const a = start + i * (chord + 1) + j;
 					const quad = [a, a + chord + 1, a + 1, a + 1, a + chord + 1, a + chord + 2];
-					index.push(...(top === (side === 1) ? quad : quad.reverse()));
+					index.push(...(top === (side === 1) ? quad.reverse() : quad));
 				}
 			}
 		}
 		const g = new THREE.BufferGeometry();
 		g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+		g.setAttribute("aTint", new THREE.Float32BufferAttribute(tint, 3));
 		g.setIndex(index);
 		g.computeVertexNormals();
-		return g;
+		return g.toNonIndexed();
 	};
-	// Black above with pale shoulder flashes; white below.
+	// The body: black above; white below, with a few dark spots between the gill slits (each manta's own pattern).
 	const hide = (x: number, y: number, z: number): Rgb => {
-		if (y < -0.012 - 0.05 * (z * 2) ** 2) return BELLY;
-		const flash = smooth(0.1, 0.02, Math.abs(Math.abs(z) - 0.12)) * smooth(0.0, 0.1, x);
-		return mix(BACK, [0.6, 0.63, 0.66], flash * 0.7);
+		if (y > -0.004) return BACK;
+		const spot = Math.sin(x * 61 + 1.3) * Math.sin(z * 53 + 0.4) > 0.82 && x < 0.1 && x > -0.12;
+		return spot ? MARGIN : BELLY;
 	};
-	const HORN = [
-		[0, 0],
-		[0.1, 0.0],
-		[0.13, 0.025],
-		[0.02, 0.05],
-	] as const;
 	return {
-		length: 1.7,
-		beat: 0.45,
+		length: 0.58,
+		beat: 0.4,
 		body: fixed([
-			tinted(orb(0.5, 0.0, 0.0, 0, 0.5, 0.11, 0.22), hide),
-			...pair((s) => tinted(flat(HORN.map(([x, z]) => [x, z * s] as const), 0.02).translate(0.2, -0.01, 0.07 * s), BACK)),
-			...pair((s) => tinted(orb(0.012, 0.19, 0.012, 0.115 * s), EYE)),
-			tinted(new THREE.CylinderGeometry(0.008, 0.002, 0.55, 5).rotateZ(Math.PI / 2).translate(-0.56, 0.0, 0), BACK),
-			tinted(blade([[0.03, 0], [-0.01, 0.04], [-0.03, 0]] as const, 0.01).translate(-0.3, 0.02, 0), BACK),
+			tinted(orb(0.5, 0.0, 0.0, 0, 0.48, 0.1, 0.24), hide),
+			// The mouth: wide, at the very front of the head, between the two head fins.
+			tinted(orb(0.07, 0.235, -0.004, 0, 0.2, 0.18, 1), [0.1, 0.1, 0.12]),
+			// The head fins (cephalic lobes), rolled up into horns as they are when it cruises, pointing forward and in.
+			...pair((s) => tinted(orb(0.062, 0, 0, 0, 1, 0.26, 0.28).rotateZ(-0.25).rotateY(0.12 * s).translate(0.26, -0.014, 0.092 * s), (_x, y) => (y < -0.008 ? MARGIN : BACK))),
+			...pair((s) => tinted(orb(0.011, 0.215, 0.006, 0.108 * s), EYE)),
+			// Five gill slits each side on the belly.
+			...[0, 1, 2, 3, 4].flatMap((n) => pair((s) => tinted(orb(0.022, 0.13 - n * 0.032, -0.046, (0.07 + 0.006 * n) * s, 0.12, 0.12, 1).rotateY(0.3 * s), [0.3, 0.3, 0.33]))),
+			// A short whip of a tail, with the small fin at its root.
+			tinted(new THREE.CylinderGeometry(0.008, 0.002, 0.3, 5).rotateZ(Math.PI / 2).translate(-0.37, 0.0, 0), BACK),
+			tinted(blade([[0.03, 0], [-0.01, 0.04], [-0.03, 0]] as const, 0.01).translate(-0.24, 0.02, 0), BACK),
 		]),
-		limbs: ([1, -1] as const).map((s) => limb([tinted(wing(s), hide)], [0, 0, 0], "x", 0.42, 0, -s)),
+		limbs: ([1, -1] as const).map((s) => limb([wing(s)], [0, 0, 0], "x", 0.42, 0, -s)),
 	};
 };
 
@@ -735,7 +871,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const turn = n % 2 ? -1 : 1;
 				const a = turn * ((time * (0.42 + 0.08 * n)) / Math.max(r, 2) + n * 2.2);
 				const spot = circling[n];
-				if (spot) Object.assign(spot, { x: focus.x + r * Math.cos(a), y: -1.5 - n * 0.6 + 0.2 * Math.sin(time * 0.4 + n), z: focus.z + r * Math.sin(a), heading: a + (turn * Math.PI) / 2 });
+				if (spot) Object.assign(spot, { x: focus.x + r * Math.cos(a), y: -0.7 - n * 0.45 + 0.15 * Math.sin(time * 0.4 + n), z: focus.z + r * Math.sin(a), heading: a + (turn * Math.PI) / 2 });
 				// The one that is hunting has left its round: it is posed below.
 				if (spot && !(hunt.mode !== "none" && hunt.n === n)) pose(animal, time, spot.x, spot.y, spot.z, spot.heading);
 			});
@@ -769,7 +905,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						hunt.heading = toward(hunt, home.x, home.y, home.z, 1.8, dt, hunt.heading);
 						if (Math.hypot(hunt.x - home.x, hunt.y - home.y, hunt.z - home.z) < 0.3) hunt.mode = "none";
 					} else if (hunt.mode === "charge") {
-						hunt.heading = toward(hunt, swimmer.x, Math.min(-0.1, swimmer.y), swimmer.z, SHARK.charge * (1 + SHARK.faster * hunt.round), dt, hunt.heading);
+						hunt.heading = toward(hunt, swimmer.x, Math.min(-0.06, swimmer.y), swimmer.z, SHARK.charge * (1 + SHARK.faster * hunt.round), dt, hunt.heading);
 						effort = 2.2;
 						// The tell: it rolls onto its side as it comes in to bite.
 						const off = Math.hypot(hunt.x - swimmer.x, hunt.y - swimmer.y, hunt.z - swimmer.z);
@@ -783,16 +919,16 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 					} else if (hunt.mode === "reel") {
 						// Turned by a blow: it swings out wide and round, and comes again.
 						const a = time * 1.5 + hunt.n;
-						hunt.heading = toward(hunt, swimmer.x + 3.4 * Math.cos(a), Math.min(-0.2, swimmer.y - 0.2), swimmer.z + 3.4 * Math.sin(a), 3.4, dt, hunt.heading);
+						hunt.heading = toward(hunt, swimmer.x + 3.4 * Math.cos(a), Math.min(-0.12, swimmer.y - 0.2), swimmer.z + 3.4 * Math.sin(a), 3.4, dt, hunt.heading);
 						effort = 1.9;
 						if (t > Math.max(1.3, SHARK.reel - 0.3 * hunt.round)) Object.assign(hunt, { mode: "charge", since: time });
 					} else {
-						// Round the swimmer, drawing in; at the surface its fin cuts the water.
+						// Round the swimmer, drawing in, just under the surface: the tip of its fin cuts the water.
 						const closing = hunt.mode === "warn";
 						const u = Math.min(1, t / (closing ? SHARK.warn : SHARK.circle));
 						const r = closing ? 1.9 - 0.5 * u : 2.8 - 0.9 * u;
 						const a = time * (closing ? 1.25 : 0.8) + hunt.n;
-						hunt.heading = toward(hunt, swimmer.x + r * Math.cos(a), Math.min(-0.11, swimmer.y - 0.05), swimmer.z + r * Math.sin(a), closing ? 3 : 2.2, dt, hunt.heading);
+						hunt.heading = toward(hunt, swimmer.x + r * Math.cos(a), Math.min(-0.045, swimmer.y - 0.05), swimmer.z + r * Math.sin(a), closing ? 3 : 2.2, dt, hunt.heading);
 						effort = closing ? 1.8 : 1.3;
 						pitch = 0;
 						if (!closing && t > SHARK.circle) {
@@ -802,23 +938,23 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 					}
 					pose(hunter, time, hunt.x, hunt.y, hunt.z, hunt.heading, pitch, roll, effort);
 					// A fin through the surface leaves a mark on it.
-					if (hunt.y > -0.25 && Math.floor(time * 3) !== Math.floor((time - dt) * 3)) scene.ripple(hunt.x, hunt.z, 0.25);
+					if (hunt.y > -0.1 && Math.floor(time * 3) !== Math.floor((time - dt) * 3)) scene.ripple(hunt.x, hunt.z, 0.25);
 				} else hunt.mode = "none";
 			}
-			// Turtles and rays wander the warmer water, well down.
+			// Turtles and rays wander the warmer water, a few metres down.
 			[...turtles, ...rays].forEach((animal, n) => {
 				animal.group.visible = !cold;
 				const [rx, rz, w] = [focus.radius + 5 + n * 2.4, focus.radius + 3.5 + n * 1.8, 0.035 + n * 0.008];
 				const a = time * w + n * 1.7;
 				const [x, z] = [focus.x + rx * Math.cos(a), focus.z + rz * Math.sin(a * 1.3)];
 				const [dx, dz] = [-rx * Math.sin(a), rz * 1.3 * Math.cos(a * 1.3)];
-				pose(animal, time, x, -2.6 - n * 0.5 + 0.4 * Math.sin(time * 0.3 + n), z, Math.atan2(dz, dx), 0.08 * Math.sin(time * 0.5 + n));
+				pose(animal, time, x, -0.55 - n * 0.3 + 0.2 * Math.sin(time * 0.3 + n), z, Math.atan2(dz, dx), 0.08 * Math.sin(time * 0.5 + n));
 			});
 
 			// A whale, far off: it rolls its back out of the water a few times, blows, and now and then breaches.
 			if (!whaleVisit && time > nextWhale) {
 				const a = Math.random() * Math.PI * 2;
-				const d = focus.radius + 16 + Math.random() * 18;
+				const d = focus.radius + 10 + Math.random() * 14;
 				whaleVisit = { x: focus.x + d * Math.cos(a), z: focus.z + d * Math.sin(a), heading: a + Math.PI / 2 + (Math.random() - 0.5), start: time, breach: Math.random() < 0.4, blown: -1, landed: false };
 				hooks.whale?.();
 			}
@@ -830,7 +966,8 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const roll = Math.floor(t / each);
 				const u = (t % each) / each;
 				const [fx, fz] = [Math.cos(v.heading), Math.sin(v.heading)];
-				const [x, z] = [v.x + fx * t * 0.7, v.z + fz * t * 0.7];
+				// At a humpback's cruise, a few metres a second.
+				const [x, z] = [v.x + fx * t * 0.3, v.z + fz * t * 0.3];
 				const last = roll === rolls - 1 && v.breach;
 				if (roll >= rolls) {
 					big.group.visible = false;
@@ -841,19 +978,20 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 					// A roll shows the back and then the flukes; a breach throws most of it clear and falls back on its side.
 					const s = Math.min(u / 0.6, 1);
 					const arc = Math.sin(Math.PI * s);
-					const y = last ? -1.3 + 2.5 * arc : -0.62 + 0.62 * arc;
+					const y = last ? -0.4 + 0.72 * arc : -0.19 + 0.19 * arc;
 					const pitch = last ? 1.05 * Math.cos(Math.PI * s) : 0.3 * Math.cos(Math.PI * s) - (s > 0.75 ? 0.5 * (s - 0.75) * 4 : 0);
 					pose(big, time, x, y, z, v.heading, pitch, last ? 1.1 * s : 0, last ? 0.3 : 1);
 					if (!last && v.blown < roll && u > 0.22) {
 						v.blown = roll;
-						throwUp(x + fx * 1.0, 0.25, z + fz * 1.0, 26, 3.4, 0.35, 1.2);
-						scene.ripple(x + fx * 0.9, z + fz * 0.9, 0.6);
+						// The blow, from the blowhole a quarter of the way back from the snout: a bushy column some 3 m high.
+						throwUp(x + fx * 0.3, 0.05, z + fz * 0.3, 24, 2.3, 0.16, 0.8);
+						scene.ripple(x + fx * 0.3, z + fz * 0.3, 0.35);
 					}
 					if (last && !v.landed && u > 0.55) {
 						v.landed = true;
-						throwUp(x, 0.15, z, 80, 4.2, 2.4, 1.7);
-						scene.ripple(x, z, 2);
-						scene.ripple(x + fx * 1.4, z + fz * 1.4, 1.3);
+						throwUp(x, 0.1, z, 70, 3.2, 1.4, 1.3);
+						scene.ripple(x, z, 1.3);
+						scene.ripple(x + fx * 0.45, z + fz * 0.45, 0.9);
 						hooks.splash?.(1.4);
 					}
 				}
@@ -874,7 +1012,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const v = podVisit;
 				v.attended = true;
 				const lead = (time - v.start) * v.fast;
-				const at = v.mates.map((_, n) => ({ x: v.x + Math.cos(v.heading) * (lead - n * 0.55), y: -0.22, z: v.z + Math.sin(v.heading) * (lead - n * 0.55), heading: v.heading }));
+				const at = v.mates.map((_, n) => ({ x: v.x + Math.cos(v.heading) * (lead - n * 0.55), y: -0.12, z: v.z + Math.sin(v.heading) * (lead - n * 0.55), heading: v.heading }));
 				attend = { until: time + POD.stay, fed: 0, at };
 				hooks.pod?.("came");
 			}
@@ -895,10 +1033,10 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						if (!mate) return;
 						animal.group.visible = true;
 						const a = time * 0.9 + (n * Math.PI * 2) / v.mates.length;
-						const r = 0.75 + 0.22 * n;
+						const r = 0.5 + 0.16 * n;
 						// The one whose fin is held swims just ahead, the way it is towing; the rest keep a ring round the swimmer.
 						const towing = swimmer.held && n === 0;
-						const [gx, gy, gz] = towing ? [swimmer.x + swimmer.hx * 0.5, -0.2, swimmer.z + swimmer.hz * 0.5] : [swimmer.x + r * Math.cos(a), Math.min(-0.2, swimmer.y + 0.25 * Math.sin(time * 0.7 + n)), swimmer.z + r * Math.sin(a)];
+						const [gx, gy, gz] = towing ? [swimmer.x + swimmer.hx * 0.22, -0.1, swimmer.z + swimmer.hz * 0.22] : [swimmer.x + r * Math.cos(a), Math.min(-0.12, swimmer.y + 0.15 * Math.sin(time * 0.7 + n)), swimmer.z + r * Math.sin(a)];
 						mate.heading = toward(mate, gx, gy, gz, towing ? 6 : 3.4, dt, mate.heading);
 						if (towing) mate.heading = Math.atan2(swimmer.hz, swimmer.hx);
 						pose(animal, time, mate.x, mate.y, mate.z, mate.heading, 0, 0, 1.2);
@@ -926,13 +1064,14 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						const inAir = u < up;
 						const s = u / up;
 						const arc = inAir ? Math.sin(Math.PI * s) : 0;
-						const y = cold ? -0.3 + 0.36 * arc : -0.22 + 0.62 * arc;
+						// A dolphin clears the water by a body length or so; an orca only rolls its back and fin out.
+						const y = cold ? -0.28 + 0.3 * arc : -0.1 + 0.32 * arc;
 						const pitch = inAir ? (cold ? 0.35 : 0.85) * Math.cos(Math.PI * s) : 0;
 						pose(animal, time, x, y, z, v.heading, pitch, 0, inAir ? 0.4 : 1.4);
 						if (inAir !== v.air[n]) {
 							v.air[n] = inAir;
-							scene.ripple(x, z, cold ? 0.7 : 0.4);
-							if (!cold) throwUp(x, 0.03, z, 9, 1.3, 0.5, 0.7);
+							scene.ripple(x, z, cold ? 0.45 : 0.25);
+							if (!cold) throwUp(x, 0.02, z, 8, 1.1, 0.3, 0.55);
 							if (!inAir && n === 0) hooks.splash?.(0.35);
 						}
 					});
@@ -1012,18 +1151,20 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	};
 };
 
-/** For the gallery: one of each animal held above the water in a row, swimming on the spot. */
-export const createZoo = (scene: TessellateScene) => {
+/** For the gallery: one of each animal held above the water in a row, swimming on the spot; or only the kinds named. */
+export const createZoo = (scene: TessellateScene, only?: readonly string[]) => {
 	const { spawn } = stock(scene);
-	const kinds = Object.keys(DESIGNS) as Kind[];
+	const kinds = (Object.keys(DESIGNS) as Kind[]).filter((kind) => !only?.length || only.includes(kind));
 	const animals = kinds.map((kind) => spawn(kind));
 	let x = 0;
 	const spots = animals.map((animal) => {
 		const length = animal.group.scale.x;
 		const at = x + length / 2;
-		x += length + 0.5;
+		x += length + 0.3;
 		return at;
 	});
+	// With only some, the first stands in the middle.
+	const middle = only?.length ? (spots[0] ?? 0) : x / 2;
 	return {
 		animals,
 		width: x,
@@ -1031,7 +1172,7 @@ export const createZoo = (scene: TessellateScene) => {
 		tick(time: number, turn = 0, roll = 0) {
 			animals.forEach((animal, n) => {
 				animal.group.visible = true;
-				pose(animal, time, (spots[n] ?? 0) - x / 2, 1.2, 0, turn, 0, roll);
+				pose(animal, time, (spots[n] ?? 0) - middle, 1.2, 0, turn, 0, roll);
 			});
 		},
 	};
