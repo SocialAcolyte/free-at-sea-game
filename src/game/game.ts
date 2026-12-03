@@ -71,7 +71,7 @@ import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourM
 import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf } from "./tech";
 import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
 import { type Berth, createRaft, HURRY } from "./raft";
-import { createModels, DOCK_DECK, extentOf, turnOf, UPPER_HEIGHT } from "./models";
+import { createModels, DOCK_DECK, extentOf, type Gap, RAIL_HALF, RAIL_OUT, turnOf, UPPER_HEIGHT } from "./models";
 import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
 import { createVillages, planVillages, type Village, villageGround, villageSolid } from "./villages";
@@ -1138,17 +1138,52 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		// The deck and each of its neighbours are dressed for what now lies across their edges: rails to water, plates to decks, gates to streets.
 		for (const k of [i, ...hull.around(i)]) dressUp(k);
 	};
-	const dressUp = (k: number) => {
-		if (isUpper(k) || raft.state(k) !== "moored") return;
-		const sides = raft.beside(k).map((j) => {
+	/** What lies across each of deck `k`'s edges, for dressing it: open water, a street, a park or another deck. */
+	const sidesOf = (k: number) =>
+		raft.beside(k).map((j) => {
 			const use = j < 0 ? null : (uses.get(j) ?? "bare");
 			return use === null ? "water" : use === "street" ? "street" : use === "grass" ? "park" : "deck";
 		});
-		models.dress(k, raft.spot(k), uses.get(k) ?? "bare", sides);
-		// One boarding ladder to a deck with open water beside it, on the edge that looks most away from the town. A dock is climbed straight onto; a causeway has no room for one.
+	/** Whether what is built lies at a point at the height of the decks' planks, to be walked across their rims (set once the builder is made). */
+	let laidAt: ((x: number, z: number) => boolean) | null = null;
+	/**
+	 * Where a gangway of built parts crosses each edge of deck `k` that is railed against open water: the stretches of
+	 * that rail it lies across, along it as the rail is drawn. A street's and a dock's edges are left as they are.
+	 */
+	const gangways = (k: number, sides: readonly string[]): Gap[][] => {
+		const use = uses.get(k) ?? "bare";
+		const laid = laidAt;
+		if (!laid || use === "street" || use === "dock") return sides.map(() => []);
+		const c = raft.spot(k);
+		const STEP = 0.01;
+		return sides.map((side, n) => {
+			if (side !== "water") return [];
+			const a = (n * Math.PI) / 3;
+			const runs: [number, number][] = [];
+			for (let s = -RAIL_HALF; s <= RAIL_HALF + 1e-9; s += STEP) {
+				if (!laid(c.x + RAIL_OUT * Math.cos(a) + s * Math.sin(a), c.z + RAIL_OUT * Math.sin(a) - s * Math.cos(a))) continue;
+				const last = runs[runs.length - 1];
+				if (last && s - last[1] < STEP * 1.5) last[1] = s;
+				else runs.push([s, s]);
+			}
+			// Open a post's breadth past the planks either side.
+			return runs.map(([from, to]): Gap => [Math.max(-RAIL_HALF, from - 0.012), Math.min(RAIL_HALF, to + 0.012)]);
+		});
+	};
+	/** The gaps in a deck's rails as one string, empty if there are none; and what each deck's were when it was last dressed. */
+	const gapsSaid = (gaps: readonly (readonly Gap[])[]) => (gaps.some((one) => one.length) ? gaps.map((one) => one.map(([a, b]) => `${a.toFixed(2)}:${b.toFixed(2)}`).join(",")).join("/") : "");
+	const railGaps = new Map<number, string>();
+	const dressUp = (k: number) => {
+		if (isUpper(k) || raft.state(k) !== "moored") return;
+		const sides = sidesOf(k);
+		// The rail opens where a gangway of built parts is laid across it.
+		const gaps = gangways(k, sides);
+		railGaps.set(k, gapsSaid(gaps));
+		models.dress(k, raft.spot(k), uses.get(k) ?? "bare", sides, gaps);
+		// One boarding ladder to a deck with open water beside it, on the edge that looks most away from the town, and not where a gangway comes aboard. A dock is climbed straight onto; a causeway has no room for one.
 		const use = uses.get(k) ?? "bare";
 		const [c, b] = [raft.spot(k), raft.bounds()];
-		const open = sides.map((side, n) => ({ n, out: side === "water" ? (c.x - b.x) * Math.cos((n * Math.PI) / 3) + (c.z - b.z) * Math.sin((n * Math.PI) / 3) : Number.NEGATIVE_INFINITY })).sort((p, q) => q.out - p.out)[0];
+		const open = sides.map((side, n) => ({ n, out: side === "water" && !gaps[n]?.length ? (c.x - b.x) * Math.cos((n * Math.PI) / 3) + (c.z - b.z) * Math.sin((n * Math.PI) / 3) : Number.NEGATIVE_INFINITY })).sort((p, q) => q.out - p.out)[0];
 		if (open && Number.isFinite(open.out) && use !== "dock" && use !== "street") ladderOf.set(k, open.n);
 		else ladderOf.delete(k);
 		laddersStale = true;
@@ -4551,7 +4586,32 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		for (const build of peerBuilds.values()) if (barredIn(build.store, peerOrigin(build), x0, y0, z0, x1, y1, z1, afoot)) return true;
 		return false;
 	};
+	laidAt = (x, z) => {
+		if (!blocks.size) return false;
+		const { top } = blocks.underfoot(x, z, GRID_Y + 0.01, GRID);
+		return top !== null && top > GRID_Y - 0.03;
+	};
+	/** After building: dresses again each deck whose rail a gangway has come to cross, or crosses no longer. */
+	let gappedAt = -1;
+	const regap = () => {
+		if (blocks.stamp() === gappedAt) return;
+		gappedAt = blocks.stamp();
+		// Only decks near what lies at their height can have a gangway across them.
+		let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+		for (const { at } of blocks.all()) {
+			if (at[1] !== 0 && at[1] !== -1) continue;
+			const c = cornerOf(at, GRID);
+			[x0, x1, z0, z1] = [Math.min(x0, c.x), Math.max(x1, c.x + BLOCK), Math.min(z0, c.z), Math.max(z1, c.z + BLOCK)];
+		}
+		for (const k of raft.list()) {
+			if (isUpper(k) || raft.state(k) !== "moored") continue;
+			const c = raft.spot(k);
+			const near = c.x > x0 - 1 && c.x < x1 + 1 && c.z > z0 - 1 && c.z < z1 + 1;
+			if ((near || railGaps.get(k)) && gapsSaid(gangways(k, sidesOf(k))) !== (railGaps.get(k) ?? "")) dressUp(k);
+		}
+	};
 	const drawBlocks = () => {
+		regap();
 		// Drawn again when something is built or taken away, and every half day as what is under the water grows over.
 		const ghosts = building !== null && colonist;
 		const stamp = `${blocks.stamp()}:${Math.floor(worldClock() / (DAY_SECONDS / 2))}:${ghosts}`;
@@ -8064,6 +8124,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** For tests: the platforms on the water, in the town's frame, and the decks. */
 		testAfloat: () => ({ tows: raft.tows(), decks: raft.decks(), adrift: { ...adrift }, towing: me.towing, tow: { ...me.tow } }),
+		/** For tests: each deck's rail where a gangway opens it, edge by edge, as stretches along the rail. */
+		testRails: () => [...railGaps].filter(([, said]) => said).map(([k, said]) => ({ deck: k, edges: said.split("/").map((edge) => (edge ? edge.split(",").map((one) => one.split(":").map(Number)) : [])) })),
 		/** For tests: the rubbish near, what has been cleared, and the colonist's boat put on the nearest piece. */
 		testTrash() {
 			const tug = tugs[me.aboard];

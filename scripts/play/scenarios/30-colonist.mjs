@@ -1009,6 +1009,17 @@ export default [
 			const count = async () => (await game.call(`g.testBlocks()`)).count;
 			void [box, put, count];
 			for (let n = 1; n < 34; n++) for (const dz of [-1, 0, 1]) await put(n, 0, dz, "floor");
+			// The rail of the last deck it crosses opens for it, from the deck's rim to either side of the gangway.
+			const drift = await game.g(`d.drift`);
+			const home = (await game.call(`g.testCellAt([${at[0]}, 0, ${at[2]}])`)).z;
+			const rim = (await game.call(`g.testAfloat()`)).decks.filter((d) => Math.abs(d.z - home) < 0.3).sort((p, q) => q.x - p.x)[0];
+			await game.call(`[g.testEye(${rim.x + drift.x + 0.45}, 0.95, ${rim.z + drift.z + 0.85}, ${rim.x + drift.x + 0.8}, 0.36, ${rim.z + drift.z}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/walkway-rail.png");
+			await game.call(`g.testEye()`);
+			const opened = (await game.call(`g.testRails()`)).flatMap((one) => one.edges.flat());
+			equal(opened.length, 1, "one rail opened, where the gangway leaves the town");
+			close(opened[0][1] - opened[0][0], 3 * 0.125 + 0.024, 0.025, "as wide as the gangway, and a post either side");
 			const from = await game.call(`g.testHead(0, 0.2)`);
 			let [end, apart] = [from, 0];
 			for (let n = 0; n < 8; n++) {

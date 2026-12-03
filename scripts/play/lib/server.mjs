@@ -31,7 +31,7 @@ export const serve = async ({ url = process.env.PLAY_URL, root = process.env.PLA
 	if (await answers(base)) throw new Error(`Port ${port} is already in use. Stop what is on it, or set PLAY_PORT, or pass --url ${base} to test against it.`);
 	const vite = join(REPO, "node_modules/vite/bin/vite.js");
 	if (!existsSync(vite)) throw new Error("Vite is not installed: run `npm install` first.");
-	const outDir = join(REPO, "node_modules/.cache/free-at-sea-play");
+	const outDir = join(REPO, `node_modules/.cache/free-at-sea-play-${port}`);
 	if (build) {
 		try {
 			execFileSync(process.execPath, [vite, "build", "--outDir", outDir, "--emptyOutDir", "--logLevel", "error"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
