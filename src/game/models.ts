@@ -655,7 +655,10 @@ const farm = (level: number): Part[] => {
 };
 
 const mine = (level: number): Part[] => {
-	// A lattice derrick over the ore, a winch house with its cable up to the crown, spoil heaps, and more plant as it grows.
+	// Ore brought up from the seabed as nodule miners do it: a lattice derrick holds a riser pipe that runs down through a
+	// moonpool in the deck to a collector on the bottom. The slurry comes up the riser, round a gooseneck to a dewatering
+	// screen that drains the sea water back, and a belt conveyor carries the ore to the heap. A winch house works the
+	// travelling block the riser hangs from; more plant comes as it grows.
 	const h = [0.95, 1.35, 1.75][level - 1] ?? 0.95;
 	const [foot, head] = [0.25, 0.05];
 	const tiers = level + 2;
@@ -674,13 +677,25 @@ const mine = (level: number): Part[] => {
 				]),
 			];
 		}).flat(),
-		// The crown block, its sheave, the drill string and a light.
+		// The crown block and its sheave, the travelling block hung from it, and a light.
 		p(box(0.16, 0.05, 0.16, 0, h + 0.03), DARK),
-		p(wheel(0.07, 0.03, 0, h + 0.11, 0, 10), YELLOW),
-		p(post(0.016, h, 0, h / 2, 0, 5), DARK),
-		p(box(0.07, 0.07, 0.07, 0, h * 0.3, 0), YELLOW),
-		p(blob(0.03, 0, h + 0.2, 0), LAMP),
-		p(box(0.008, 0.06, 0.008, 0, h + 0.16, 0), DARK),
+		p(wheel(0.06, 0.024, 0, h + 0.09, 0, 10), YELLOW),
+		...[-0.02, 0.02].map((x) => p(box(0.004, h - 0.6, 0.004, x, (h + 0.6) / 2, 0), DARK)),
+		p(box(0.07, 0.07, 0.05, 0, 0.58, 0), YELLOW),
+		p(blob(0.03, 0, h + 0.18, 0), LAMP),
+		p(box(0.008, 0.06, 0.008, 0, h + 0.14, 0), DARK),
+		// The riser from the block down through the moonpool, its flanges, and the moonpool's hatch frame.
+		p(post(0.024, 0.54, 0, 0.27, 0, 8), STEEL),
+		...[0.14, 0.3, 0.46].map((y) => p(post(0.032, 0.012, 0, y, 0, 8), DARK)),
+		p(box(0.2, 0.012, 0.2, 0, 0.006, 0), DARK),
+		...[-1, 1].flatMap((k) => [p(box(0.22, 0.016, 0.02, 0, 0.008, k * 0.1), YELLOW), p(box(0.02, 0.016, 0.22, k * 0.1, 0.008, 0), YELLOW)]),
+		// The gooseneck over to the dewatering screen on its stand, and the chute under it.
+		p(beam([0, 0.5, 0], [0, 0.53, 0.12], 0.036), STEEL),
+		p(beam([0, 0.53, 0.12], [0, 0.29, 0.3], 0.036), STEEL),
+		...[-1, 1].flatMap((sx) => [0.27, 0.37].map((z) => p(box(0.012, 0.2, 0.012, sx * 0.06, 0.1, z), STEEL))),
+		p(new THREE.BoxGeometry(0.15, 0.07, 0.13).rotateX(0.15).translate(0, 0.24, 0.32), TEAL),
+		p(box(0.13, 0.012, 0.11, 0, 0.282, 0.33), ORE),
+		p(beam([0, 0.2, 0.38], [0, 0.11, 0.42], 0.06, 0.05), DARK),
 		...onCorner(3, [
 			p(box(0.28, 0.18, 0.22, 0, 0.09, 0), YELLOW),
 			p(box(0.33, 0.02, 0.27, 0, 0.19, 0), DARK),
@@ -690,18 +705,25 @@ const mine = (level: number): Part[] => {
 			p(new THREE.CylinderGeometry(0.045, 0.045, 0.1, 8).rotateZ(TURN).translate(0, 0.05, 0.19), STEEL),
 			p(box(0.14, 0.02, 0.1, 0, 0.01, 0.19), DARK),
 		]),
-		p(beam([cornerAt(3, 0.55).x, 0.08, cornerAt(3, 0.55).z], [0, h + 0.11, 0], 0.006), DARK),
-		...onCorner(0, heap()),
+		p(beam([cornerAt(3, 0.55).x, 0.08, cornerAt(3, 0.55).z], [0, h + 0.09, 0], 0.006), DARK),
+		// The belt conveyor from under the screen up to the heap: its frame, the ore on the belt, the head drum, its legs.
+		...(() => {
+			const [a, b] = [[0, 0.09, 0.42], [0, 0.26, 0.66]] as const;
+			return [
+				...[-1, 1].map((side) => p(beam([side * 0.035, a[1], a[2]], [side * 0.035, b[1], b[2]], 0.01, 0.03), DARK)),
+				p(beam([0, a[1] + 0.008, a[2]], [0, b[1] + 0.008, b[2]], 0.05, 0.008), [0.2, 0.2, 0.22]),
+				p(beam([0, a[1] + 0.016, a[2]], [0, b[1] + 0.016, b[2]], 0.03, 0.01), ORE),
+				p(new THREE.CylinderGeometry(0.018, 0.018, 0.08, 8).rotateZ(TURN).translate(0, b[1], b[2]), STEEL),
+				...[0.3, 0.75].flatMap((t) => [-1, 1].map((side) => p(box(0.01, a[1] + (b[1] - a[1]) * t, 0.01, side * 0.035, (a[1] + (b[1] - a[1]) * t) / 2, a[2] + (b[2] - a[2]) * t), STEEL))),
+			];
+		})(),
+		...onCorner(1, heap()),
 		...onCorner(5, [...barrel(-0.04, 0, RED), ...barrel(0.05, 0.03, BLUE)]),
 	];
 	if (level >= 2) {
-		const [a, b] = [cornerAt(1, 0.3), cornerAt(1, 0.72)];
 		parts.push(
-			// A conveyor on trestles up to a second heap, and an ore cart on its rails.
-			p(beam([a.x, 0.06, a.z], [b.x, 0.3, b.z], 0.02, 0.1), DARK),
-			p(beam([a.x, 0.075, a.z], [b.x, 0.315, b.z], 0.008, 0.07), ORE),
-			...[0.35, 0.8].flatMap((t) => [-1, 1].map((side) => p(beam([a.x + (b.x - a.x) * t + side * 0.05, 0, a.z + (b.z - a.z) * t], [a.x + (b.x - a.x) * t, 0.06 + 0.24 * t, a.z + (b.z - a.z) * t], 0.012), STEEL))),
-			...onCorner(1, heap(1.1), 0.8),
+			// A second heap, loaded from the first, and an ore cart on its rails.
+			...onCorner(0, heap(1.1)),
 			...onCorner(2, [
 				...[-0.035, 0.035].map((z) => p(box(0.3, 0.008, 0.01, 0, 0.004, z), DARK)),
 				...[-0.1, 0, 0.1].map((x) => p(box(0.02, 0.006, 0.1, x, 0.003, 0), TRUNK)),
