@@ -94,6 +94,8 @@ builds.forEach((build, column) => {
 		let owner = (column * 3 + level) * 40;
 		while (Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) !== num("turn", 0)) owner++;
 		models.put(owner, at, build, level, 0, true);
+		// `who` stands someone at the front corner of every deck, for scale.
+		if (query.has("who")) models.figure().position.set(at.x + 0.12, FREEBOARD, at.z + 0.78);
 		tally.push(`${build}${level}: ${counts.reduce((a, b) => a + b, 0)}`);
 	}
 });

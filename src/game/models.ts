@@ -458,27 +458,59 @@ const rowboat = (tint: Rgb): Part[] => [
 	p(beam([-0.02, 0.055, -0.05], [0.04, 0.03, -0.15], 0.008), WOOD),
 ];
 
+/** A ring lying flat on the water or the deck, at height `y`. */
+const hoop = (r: number, tube: number, y: number, around = 16): Part[] => [new THREE.TorusGeometry(r, tube, 4, around).rotateX(TURN).translate(0, y, 0)];
+const NET: Rgb = [0.16, 0.22, 0.22];
 const fish = (level: number): Part[] => {
-	// The pen is the pool on the deck: a ring of floats in it, a jetty out from the net shed, a rowing boat tied up.
-	const floats = [0, 1, 2, 3, 4, 5].map((n) => [0.55 * Math.cos(n * 1.047), 0.55 * Math.sin(n * 1.047)] as const);
-	const parts = [
-		...floats.flatMap(([x, z], n) => {
-			const next = floats[(n + 1) % 6] ?? floats[0];
-			return [p(blob(0.04, x, 0.025, z, [1, 1, 1], 5, 3), BUOY), ...(next ? [p(beam([x, 0.018, z], [next[0], 0.018, next[1]], 0.008), ROPE)] : [])];
+	// The pool on the deck holds a sea pen as fish farms build them: a collar of two plastic pipes floating on the water,
+	// stanchions round it holding a handrail that the net hangs from, and a bird net drawn up over a pole in the middle
+	// so gulls cannot dive in. A gangway runs out to the collar from the net shed; the workboat lies alongside.
+	const R = 0.42;
+	const posts = 12;
+	/** A feed silo on corner 3, `dx` along the deck's edge: a coned hopper on four legs, and the blower it feeds. */
+	const silo = (dx: number): Part[] =>
+		onCorner(3, [
+			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.1, 0.012, dx + sx * 0.05, 0.05, sz * 0.05), STEEL))),
+			p(post(0.072, 0.12, dx, 0.18, 0, 10), WHITE),
+			p(cone(0.072, 0.06, 0, 0, 0, 10).rotateX(Math.PI).translate(dx, 0.09, 0), WHITE),
+			p(cone(0.077, 0.035, dx, 0.2575, 0, 10), STEEL),
+			p(box(0.004, 0.12, 0.004, dx + 0.074, 0.18, 0), DARK),
+			...(dx ? [] : [p(box(0.08, 0.06, 0.06, 0, 0.03, 0.1), BLUE), p(beam([0, 0.06, 0], [0, 0.05, 0.08], 0.016), STEEL)]),
+		]);
+	const parts: Part[] = [
+		// The collar: two pipes, the brackets that tie them, the stanchions and the handrail.
+		...hoop(R, 0.016, 0.016).map((g) => p(g, DARK)),
+		...hoop(R + 0.045, 0.016, 0.016).map((g) => p(g, DARK)),
+		...hoop(R + 0.01, 0.007, 0.095).map((g) => p(g, DARK)),
+		...Array.from({ length: posts }, (_, n) => {
+			const a = (n / posts) * Math.PI * 2 + 0.13;
+			const [c, sn] = [Math.cos(a), Math.sin(a)];
+			return [p(beam([c * (R - 0.012), 0.03, sn * (R - 0.012)], [c * (R + 0.058), 0.03, sn * (R + 0.058)], 0.016, 0.02), STEEL), p(post(0.006, 0.07, c * (R + 0.01), 0.06, sn * (R + 0.01), 4), STEEL)];
+		}).flat(),
+		// The net walls above the water, drawn as its top rope and the mesh's darker band inside the handrail.
+		p(new THREE.CylinderGeometry(R - 0.006, R - 0.006, 0.05, 16, 1, true).translate(0, 0.06, 0), NET),
+		// The bird net: a pole on a float in the middle, lines from its top out to the handrail.
+		p(post(0.03, 0.03, 0, 0.015, 0, 8), BUOY),
+		p(post(0.007, 0.3, 0, 0.17, 0, 5), STEEL),
+		p(blob(0.012, 0, 0.325, 0), BUOY),
+		...Array.from({ length: posts }, (_, n) => {
+			const a = (n / posts) * Math.PI * 2 + 0.13;
+			return p(beam([0, 0.31, 0], [Math.cos(a) * (R + 0.01), 0.1, Math.sin(a) * (R + 0.01)], 0.003), NET);
 		}),
 		...onCorner(4, [
 			...shed(BLUE, WOOD),
 			p(ring(0.03, 0.01, 0.07, 0.1, -0.106, 8), RED),
 			p(beam([-0.13, 0, 0.115], [-0.11, 0.2, 0.105], 0.008), WOOD),
 			p(box(0.012, 0.04, 0.03, -0.108, 0.21, 0.105), WOOD),
-			// The jetty, on piles.
-			p(box(0.1, 0.018, 0.36, 0, 0.03, 0.3), PLANK),
-			...[0.16, 0.26, 0.36, 0.46].map((z) => p(box(0.104, 0.004, 0.006, 0, 0.041, z), TRUNK)),
-			...[-1, 1].flatMap((side) => [0.2, 0.47].map((z) => p(post(0.012, 0.09, side * 0.05, 0.045, z, 5), TRUNK))),
+			// The gangway out to the collar, with its rails.
+			p(box(0.07, 0.014, 0.2, 0, 0.03, 0.2), PLANK),
+			...[-1, 1].map((side) => p(box(0.006, 0.006, 0.2, side * 0.035, 0.09, 0.2), STEEL)),
+			...[-1, 1].flatMap((side) => [0.11, 0.29].map((z) => p(box(0.006, 0.06, 0.006, side * 0.035, 0.06, z), STEEL))),
 			...chest(0.11, 0, 0.14, 0.9, BUOY, 0.3),
 		]),
-		...at(rowboat(WOOD), 0.2, -0.2, 0.7, 0.012),
-		p(beam([0.05, 0.05, -0.3], [0.13, 0.05, -0.25], 0.005), ROPE),
+		// The workboat alongside, its bow line made fast to the collar.
+		...at(rowboat(WOOD), 0.27, 0.5, -0.5, 0.012),
+		p(beam([0.38, 0.05, 0.46], [0.42, 0.04, 0.26], 0.005), ROPE),
 		...onCorner(0, [p(post(0.022, 0.05, 0, 0.025, 0, 6), DARK), p(post(0.03, 0.012, 0, 0.05, 0, 6), DARK)]),
 	];
 	if (level >= 2) {
@@ -507,14 +539,20 @@ const fish = (level: number): Part[] => {
 				...chest(0, 0.1, 0.16, 0.7, ORANGE),
 				...crate(0.1, 0.065, -0.02, TEAL, 0.13, 0.4),
 			]),
-			...at(rowboat(TRIM), -0.24, 0.2, 2.4, 0.012),
+			// The feeder: a silo of pellets on legs, the blower under it, and the floating hose out over the collar to a
+			// spreader at the foot of the pole that throws the feed across the pen.
+			...silo(0),
+			...(() => {
+				const [a, b, c] = [cornerAt(3, 0.62), cornerAt(3, R + 0.06), cornerAt(3, 0.05)];
+				return [p(beam([a.x, 0.03, a.z], [b.x, 0.045, b.z], 0.014), DARK), p(beam([b.x, 0.045, b.z], [c.x, 0.03, c.z], 0.014), DARK), p(cone(0.028, 0.03, 0, 0.045, 0, 6), STEEL)];
+			})(),
 		);
 	}
 	if (level >= 3) {
 		parts.push(
-			// A smokehouse with its stack, an ice tank, bunting and a lamp.
+			// A smokehouse with its stack, a second silo, bunting and a lamp.
 			...onCorner(2, [...shed(WALL2, SLATE, 0.28, 0.2, 0.2, DARK), p(post(0.026, 0.2, 0.08, 0.33, -0.03, 6), BRICK), p(post(0.034, 0.02, 0.08, 0.435, -0.03, 6), DARK), p(box(0.1, 0.05, 0.05, -0.19, 0.025, 0.02), TRUNK), p(box(0.1, 0.04, 0.05, -0.19, 0.07, 0.02), WOOD)]),
-			...onCorner(3, [p(post(0.09, 0.2, 0, 0.13, 0, 8), WHITE), p(cone(0.095, 0.05, 0, 0.255, 0, 8), STEEL), p(post(0.07, 0.03, 0, 0.015, 0, 6), DARK), p(box(0.03, 0.012, 0.12, 0, 0.1, 0.08), STEEL)]),
+			...silo(0.17),
 			...lampPost(cornerAt(1, 0.78).x + 0.2, cornerAt(1, 0.78).z - 0.12, 0.34),
 			...(() => {
 				const [a, b] = [cornerAt(4), cornerAt(5)];
@@ -617,7 +655,10 @@ const farm = (level: number): Part[] => {
 };
 
 const mine = (level: number): Part[] => {
-	// A lattice derrick over the ore, a winch house with its cable up to the crown, spoil heaps, and more plant as it grows.
+	// Ore brought up from the seabed as nodule miners do it: a lattice derrick holds a riser pipe that runs down through a
+	// moonpool in the deck to a collector on the bottom. The slurry comes up the riser, round a gooseneck to a dewatering
+	// screen that drains the sea water back, and a belt conveyor carries the ore to the heap. A winch house works the
+	// travelling block the riser hangs from; more plant comes as it grows.
 	const h = [0.95, 1.35, 1.75][level - 1] ?? 0.95;
 	const [foot, head] = [0.25, 0.05];
 	const tiers = level + 2;
@@ -636,13 +677,25 @@ const mine = (level: number): Part[] => {
 				]),
 			];
 		}).flat(),
-		// The crown block, its sheave, the drill string and a light.
+		// The crown block and its sheave, the travelling block hung from it, and a light.
 		p(box(0.16, 0.05, 0.16, 0, h + 0.03), DARK),
-		p(wheel(0.07, 0.03, 0, h + 0.11, 0, 10), YELLOW),
-		p(post(0.016, h, 0, h / 2, 0, 5), DARK),
-		p(box(0.07, 0.07, 0.07, 0, h * 0.3, 0), YELLOW),
-		p(blob(0.03, 0, h + 0.2, 0), LAMP),
-		p(box(0.008, 0.06, 0.008, 0, h + 0.16, 0), DARK),
+		p(wheel(0.06, 0.024, 0, h + 0.09, 0, 10), YELLOW),
+		...[-0.02, 0.02].map((x) => p(box(0.004, h - 0.6, 0.004, x, (h + 0.6) / 2, 0), DARK)),
+		p(box(0.07, 0.07, 0.05, 0, 0.58, 0), YELLOW),
+		p(blob(0.03, 0, h + 0.18, 0), LAMP),
+		p(box(0.008, 0.06, 0.008, 0, h + 0.14, 0), DARK),
+		// The riser from the block down through the moonpool, its flanges, and the moonpool's hatch frame.
+		p(post(0.024, 0.54, 0, 0.27, 0, 8), STEEL),
+		...[0.14, 0.3, 0.46].map((y) => p(post(0.032, 0.012, 0, y, 0, 8), DARK)),
+		p(box(0.2, 0.012, 0.2, 0, 0.006, 0), DARK),
+		...[-1, 1].flatMap((k) => [p(box(0.22, 0.016, 0.02, 0, 0.008, k * 0.1), YELLOW), p(box(0.02, 0.016, 0.22, k * 0.1, 0.008, 0), YELLOW)]),
+		// The gooseneck over to the dewatering screen on its stand, and the chute under it.
+		p(beam([0, 0.5, 0], [0, 0.53, 0.12], 0.036), STEEL),
+		p(beam([0, 0.53, 0.12], [0, 0.29, 0.3], 0.036), STEEL),
+		...[-1, 1].flatMap((sx) => [0.27, 0.37].map((z) => p(box(0.012, 0.2, 0.012, sx * 0.06, 0.1, z), STEEL))),
+		p(new THREE.BoxGeometry(0.15, 0.07, 0.13).rotateX(0.15).translate(0, 0.24, 0.32), TEAL),
+		p(box(0.13, 0.012, 0.11, 0, 0.282, 0.33), ORE),
+		p(beam([0, 0.2, 0.38], [0, 0.11, 0.42], 0.06, 0.05), DARK),
 		...onCorner(3, [
 			p(box(0.28, 0.18, 0.22, 0, 0.09, 0), YELLOW),
 			p(box(0.33, 0.02, 0.27, 0, 0.19, 0), DARK),
@@ -652,18 +705,25 @@ const mine = (level: number): Part[] => {
 			p(new THREE.CylinderGeometry(0.045, 0.045, 0.1, 8).rotateZ(TURN).translate(0, 0.05, 0.19), STEEL),
 			p(box(0.14, 0.02, 0.1, 0, 0.01, 0.19), DARK),
 		]),
-		p(beam([cornerAt(3, 0.55).x, 0.08, cornerAt(3, 0.55).z], [0, h + 0.11, 0], 0.006), DARK),
-		...onCorner(0, heap()),
+		p(beam([cornerAt(3, 0.55).x, 0.08, cornerAt(3, 0.55).z], [0, h + 0.09, 0], 0.006), DARK),
+		// The belt conveyor from under the screen up to the heap: its frame, the ore on the belt, the head drum, its legs.
+		...(() => {
+			const [a, b] = [[0, 0.09, 0.42], [0, 0.26, 0.66]] as const;
+			return [
+				...[-1, 1].map((side) => p(beam([side * 0.035, a[1], a[2]], [side * 0.035, b[1], b[2]], 0.01, 0.03), DARK)),
+				p(beam([0, a[1] + 0.008, a[2]], [0, b[1] + 0.008, b[2]], 0.05, 0.008), [0.2, 0.2, 0.22]),
+				p(beam([0, a[1] + 0.016, a[2]], [0, b[1] + 0.016, b[2]], 0.03, 0.01), ORE),
+				p(new THREE.CylinderGeometry(0.018, 0.018, 0.08, 8).rotateZ(TURN).translate(0, b[1], b[2]), STEEL),
+				...[0.3, 0.75].flatMap((t) => [-1, 1].map((side) => p(box(0.01, a[1] + (b[1] - a[1]) * t, 0.01, side * 0.035, (a[1] + (b[1] - a[1]) * t) / 2, a[2] + (b[2] - a[2]) * t), STEEL))),
+			];
+		})(),
+		...onCorner(1, heap()),
 		...onCorner(5, [...barrel(-0.04, 0, RED), ...barrel(0.05, 0.03, BLUE)]),
 	];
 	if (level >= 2) {
-		const [a, b] = [cornerAt(1, 0.3), cornerAt(1, 0.72)];
 		parts.push(
-			// A conveyor on trestles up to a second heap, and an ore cart on its rails.
-			p(beam([a.x, 0.06, a.z], [b.x, 0.3, b.z], 0.02, 0.1), DARK),
-			p(beam([a.x, 0.075, a.z], [b.x, 0.315, b.z], 0.008, 0.07), ORE),
-			...[0.35, 0.8].flatMap((t) => [-1, 1].map((side) => p(beam([a.x + (b.x - a.x) * t + side * 0.05, 0, a.z + (b.z - a.z) * t], [a.x + (b.x - a.x) * t, 0.06 + 0.24 * t, a.z + (b.z - a.z) * t], 0.012), STEEL))),
-			...onCorner(1, heap(1.1), 0.8),
+			// A second heap, loaded from the first, and an ore cart on its rails.
+			...onCorner(0, heap(1.1)),
 			...onCorner(2, [
 				...[-0.035, 0.035].map((z) => p(box(0.3, 0.008, 0.01, 0, 0.004, z), DARK)),
 				...[-0.1, 0, 0.1].map((x) => p(box(0.02, 0.006, 0.1, x, 0.003, 0), TRUNK)),
@@ -1161,22 +1221,44 @@ const clinic = (level: number): Part[] => {
 };
 
 const solar = (level: number): Part[] => {
-	// Rows of panels tilted at the sun on braced frames; more rows, then batteries and a transformer, as it grows.
+	// Solar as it is built at sea: low east-west tents of panels, each pair tilted only a little toward the morning and
+	// the evening sun so the wind has nothing to get under, on rails over concrete ballast, with walkways between for
+	// washing the salt off. A combiner box at the end of each tent, a cable tray to the inverter; more tents, then
+	// batteries and a transformer, as it grows.
 	const PANEL: Rgb = [0.08, 0.14, 0.34];
-	const tilt = (g: THREE.BufferGeometry, z: number) => g.rotateX(-0.5).translate(0, 0.2, z);
-	const row = (z: number, w: number): Part[] => [
-		p(tilt(new THREE.BoxGeometry(w, 0.02, 0.26), z), PANEL),
-		p(tilt(new THREE.BoxGeometry(w + 0.03, 0.01, 0.29).translate(0, -0.012, 0), z), STEEL),
-		p(tilt(new THREE.BoxGeometry(w, 0.004, 0.008).translate(0, 0.011, 0), z), [0.5, 0.6, 0.78]),
-		...Array.from({ length: Math.round(w / 0.18) - 1 }, (_, n) => p(tilt(new THREE.BoxGeometry(0.008, 0.004, 0.26).translate(-w / 2 + (w * (n + 1)) / Math.round(w / 0.18), 0.011, 0), z), [0.5, 0.6, 0.78])),
-		...[-1, 1].flatMap((side) => {
-			const x = side * (w / 2 - 0.07);
-			return [p(box(0.012, 0.24, 0.012, x, 0.12, z + 0.09), DARK), p(box(0.012, 0.14, 0.012, x, 0.07, z - 0.09), DARK), p(beam([x, 0.02, z + 0.09], [x, 0.13, z - 0.09], 0.008), DARK)];
-		}),
-		p(box(0.04, 0.05, 0.03, w / 2 - 0.07, 0.07, z + 0.11), TRIM),
-	];
-	const rows = level === 1 ? [[-0.2, 0.9], [0.2, 0.9]] : [[-0.45, 0.7], [-0.15, 1.05], [0.15, 1.05], [0.45, 0.7]];
-	const parts = rows.flatMap(([z, w]) => row(z as number, w as number));
+	const LINE: Rgb = [0.5, 0.6, 0.78];
+	const TILT = 0.2;
+	const SIDE = 0.13;
+	const tent = (z: number, w: number): Part[] => {
+		const modules = Math.max(2, Math.round(w / 0.14));
+		const half = (k: number): Part[] => {
+			const lean = (g: THREE.BufferGeometry) => g.translate(0, 0, (k * SIDE) / 2).rotateX(k * TILT).translate(0, 0.07, z);
+			return [
+				p(lean(new THREE.BoxGeometry(w, 0.014, SIDE)), PANEL),
+				p(lean(new THREE.BoxGeometry(w + 0.012, 0.008, SIDE + 0.01).translate(0, -0.009, 0)), [0.78, 0.8, 0.82]),
+				...Array.from({ length: modules - 1 }, (_, n) => p(lean(new THREE.BoxGeometry(0.006, 0.004, SIDE).translate(-w / 2 + (w * (n + 1)) / modules, 0.008, 0)), LINE)),
+				p(lean(new THREE.BoxGeometry(w, 0.004, 0.005).translate(0, 0.008, 0)), LINE),
+			];
+		};
+		return [
+			...half(1),
+			...half(-1),
+			p(box(w + 0.01, 0.01, 0.02, 0, 0.074, z), [0.78, 0.8, 0.82]),
+			// The rails and the ballast blocks under them.
+			...[-1, 1].map((k) => p(box(w, 0.012, 0.012, 0, 0.03, z + k * SIDE * 0.8), STEEL)),
+			...Array.from({ length: Math.round(w / 0.3) + 1 }, (_, n, all = Math.round(w / 0.3) + 1) => p(box(0.05, 0.024, SIDE * 2 + 0.02, -w / 2 + 0.03 + ((w - 0.06) * n) / (all - 1), 0.012, z), STONE)),
+			// The combiner box at the tent's end.
+			p(box(0.012, 0.05, 0.04, w / 2 + 0.012, 0.045, z), TRIM),
+			p(box(0.014, 0.012, 0.042, w / 2 + 0.012, 0.072, z), STEEL),
+		];
+	};
+	const tents = level === 1 ? [[-0.17, 0.92], [0.17, 0.92]] : [[-0.36, 0.86], [0, 1.08], [0.36, 0.86]];
+	const parts = tents.flatMap(([z, w]) => tent(z as number, w as number));
+	// The cable tray from the combiner boxes along to the inverter.
+	const far = Math.max(...tents.map(([, w]) => (w as number) / 2 + 0.04));
+	const [first, last] = [tents[0]?.[0] ?? 0, tents.at(-1)?.[0] ?? 0];
+	const inverter = cornerAt(1, level === 1 ? 0.62 : 0.8);
+	parts.push(p(box(0.03, 0.01, last - first + 0.04, far, 0.005, (first + last) / 2), STEEL), p(beam([far, 0.005, last], [inverter.x + 0.04, 0.005, inverter.z - 0.06], 0.03, 0.01), STEEL));
 	// An inverter cabinet and its meter.
 	parts.push(...onCorner(1, [p(box(0.12, 0.13, 0.07, 0, 0.075, 0), [0.8, 0.82, 0.84]), p(box(0.14, 0.012, 0.09, 0, 0.146, 0), STEEL), p(box(0.04, 0.03, 0.006, -0.025, 0.1, 0.037), YELLOW), p(box(0.14, 0.02, 0.09, 0, 0.01, 0), STONE)], level === 1 ? 0.62 : 0.8));
 	if (level >= 2) parts.push(...onCorner(4, [p(post(0.008, 0.36, 0, 0.18, 0, 4), STEEL), p(box(0.12, 0.006, 0.006, 0, 0.34, 0), STEEL), ...[-0.05, 0.05].map((x) => p(blob(0.014, x, 0.34, 0), TRIM)), p(new THREE.ConeGeometry(0.02, 0.06, 4).rotateZ(TURN).translate(0.03, 0.385, 0), RED)], 0.82));
@@ -1760,46 +1842,153 @@ const market = (level: number): Part[] => {
 	}
 	return parts;
 };
-/** A greenhouse: glass on a white frame over beds of green, a water tank, and more houses as it grows. */
+/**
+ * A greenhouse as growers at sea build them: a Venlo glasshouse of narrow spans, each with its own glass ridge, the roof
+ * vents along the ridges propped open, gutters between the spans on slim posts. Inside, raised channels of greens grow
+ * in running water. The cooling is a seawater greenhouse's: brown cardboard pads along one side kept wet with seawater,
+ * the fans in the other side drawing air through them. A reverse-osmosis skid makes fresh water for the tank.
+ */
 const greenhouse = (level: number): Part[] => {
-	const house1 = (x: number, z: number, w: number, d: number, h: number): Part[] => [
-		p(box(w + 0.03, 0.02, d + 0.03, x, 0.01, z), STONE),
-		// Beds inside, seen through the glass.
-		...[-1, 0, 1].map((k) => p(box(w * 0.86, 0.035, d * 0.2, x, 0.0375, z + k * d * 0.3), SOIL)),
-		...[-1, 0, 1].flatMap((k) => [-2, -1, 0, 1, 2].map((m) => p(blob(0.026, x + m * w * 0.17, 0.07, z + k * d * 0.3, [1, 1.1, 1], 6, 4), (m + k) % 2 ? LEAF : LEAF2))),
-		// Glass walls and a glass roof in two slopes, on a frame.
-		...[-1, 1].map((sz) => p(box(w, h, 0.008, x, h / 2 + 0.02, z + (sz * d) / 2), GLASS)),
-		...[-1, 1].map((sx) => p(box(0.008, h, d, x + (sx * w) / 2, h / 2 + 0.02, z), GLASS)),
-		...[-1, 1].map((sz) => p(new THREE.BoxGeometry(w + 0.02, 0.008, d * 0.56).rotateX(sz * 0.5).translate(x, h + 0.02 + d * 0.13, z + sz * d * 0.24), GLASS)),
-		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.014, h + 0.02, 0.014, x + (sx * w) / 2, h / 2 + 0.01, z + (sz * d) / 2), TRIM))),
-		p(box(w + 0.03, 0.014, 0.014, x, h + 0.02 + d * 0.26, z), TRIM),
-		...[-1, 1].map((sz) => p(box(w + 0.02, 0.012, 0.012, x, h + 0.02, z + (sz * d) / 2), TRIM)),
-		...[-0.25, 0, 0.25].map((k) => p(box(0.01, h, 0.01, x + k * w, h / 2 + 0.02, z + d / 2 + 0.002), TRIM)),
+	const RISE = 0.06;
+	/** A glasshouse of `spans` spans across x, ridges along z, centred on (x, z). */
+	const venlo = (x: number, z: number, w: number, d: number, h: number, spans: number): Part[] => {
+		const sw = w / spans;
+		const parts: Part[] = [
+			p(box(w + 0.03, 0.02, d + 0.03, x, 0.01, z), STONE),
+			// A low wall all round; above it the glass is clear, drawn as its glazing bars, so the crop shows through.
+			...[-1, 1].map((sz) => p(box(w, 0.05, 0.016, x, 0.045, z + (sz * d) / 2), STONE)),
+			...[-1, 1].map((sx) => p(box(0.016, 0.05, d, x + (sx * w) / 2, 0.045, z), STONE)),
+			...[-1, 1].map((sz) => p(box(w, 0.008, 0.01, x, 0.02 + h * 0.6, z + (sz * d) / 2), TRIM)),
+			// The evaporator pads along the -x side with the trough that wets them, and the fans in the +x side.
+			p(box(0.014, h * 0.62, d - 0.03, x - w / 2 - 0.004, 0.07 + h * 0.31 - 0.02, z), CARD),
+			p(box(0.03, 0.02, d, x - w / 2 - 0.012, 0.07 + h * 0.62 - 0.01, z), STEEL),
+			...Array.from({ length: Math.max(1, Math.round(d / 0.12)) }, (_, n, all = Math.max(1, Math.round(d / 0.12))) => {
+				const fz = z - d / 2 + ((n + 0.5) * d) / all;
+				return [p(box(0.024, 0.08, 0.08, x + w / 2 + 0.006, 0.11, fz), STEEL), p(box(0.026, 0.062, 0.062, x + w / 2 + 0.008, 0.11, fz), DARK), p(box(0.028, 0.008, 0.07, x + w / 2 + 0.008, 0.11, fz), STEEL)];
+			}).flat(),
+			// The frame: corner posts, the eaves, and the gutters between spans on their posts.
+			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.014, h + 0.02, 0.014, x + (sx * w) / 2, h / 2 + 0.01, z + (sz * d) / 2), TRIM))),
+			...[-1, 1].map((sz) => p(box(w + 0.02, 0.012, 0.012, x, h + 0.02, z + (sz * d) / 2), TRIM)),
+			...Array.from({ length: spans + 1 }, (_, n) => [p(box(0.022, 0.014, d + 0.03, x - w / 2 + n * sw, h + 0.024, z), TRIM), ...[-1, 1].map((sz) => p(box(0.01, h, 0.01, x - w / 2 + n * sw, h / 2 + 0.02, z + (sz * d) / 2 + sz * 0.002), TRIM))]).flat(),
+		];
+		for (let n = 0; n < spans; n++) {
+			const cx = x - w / 2 + (n + 0.5) * sw;
+			// The span's glass roof, its ridge, and two vents propped open off the ridge on alternate sides.
+			parts.push(p(gable(sw, RISE, d, cx, h + 0.02, z), GLASS), p(box(0.012, 0.012, d + 0.01, cx, h + 0.02 + RISE + 0.004, z), TRIM));
+			const slope = Math.atan2(RISE, sw / 2);
+			for (const k of [-1, 1]) {
+				const side = (n + (k > 0 ? 1 : 0)) % 2 ? 1 : -1;
+				const vz = z + k * d * 0.24;
+				parts.push(p(new THREE.BoxGeometry(sw * 0.42, 0.006, 0.07).translate(side * sw * 0.21, 0, 0).rotateZ(side * -(slope - 0.55)).translate(cx, h + 0.02 + RISE + 0.008, vz), [0.7, 0.86, 0.88]));
+			}
+			// A channel of greens under each span.
+			parts.push(p(box(sw * 0.5, 0.05, d * 0.82, cx, 0.045, z), WHITE), p(box(sw * 0.44, 0.035, d * 0.78, cx, 0.085, z), n % 2 ? LEAF : LEAF2));
+		}
+		// The door in the near gable end.
+		parts.push(p(box(0.08, 0.15, 0.01, x + w / 2 - sw / 2, 0.095, z + d / 2 + 0.012), TRIM), p(box(0.064, 0.14, 0.012, x + w / 2 - sw / 2, 0.09, z + d / 2 + 0.014), [0.4, 0.62, 0.66]));
+		return parts;
+	};
+	/** The reverse-osmosis skid: pressure vessels racked on a frame, its pump, and a pipe to the tank. */
+	const skid = (x: number, z: number): Part[] => [
+		p(box(0.2, 0.012, 0.09, x, 0.006, z), STEEL),
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.01, 0.12, 0.01, x + sx * 0.09, 0.06, z + sz * 0.035), STEEL))),
+		...[0.05, 0.1].flatMap((y) => [-0.02, 0.02].map((dz) => p(new THREE.CylinderGeometry(0.016, 0.016, 0.2, 6).rotateZ(TURN).translate(x, y, z + dz), WHITE))),
+		p(post(0.022, 0.05, x - 0.06, 0.04, z + 0.07, 8), BLUE),
+		p(box(0.04, 0.03, 0.03, x - 0.02, 0.025, z + 0.07), DARK),
 	];
-	const parts: Part[] = level >= 3 ? [...house1(0, -0.22, 1.0, 0.36, 0.2), ...house1(-0.18, 0.28, 0.62, 0.34, 0.17)] : level === 2 ? [...house1(0, -0.2, 0.9, 0.34, 0.18), ...house1(-0.2, 0.28, 0.5, 0.3, 0.15)] : house1(0, -0.08, 0.8, 0.4, 0.17);
-	// The water tank on its stand, a barrow of pots, a compost box.
-	const [tx, tz] = level >= 2 ? [0.42, 0.3] : [0.4, 0.36];
-	parts.push(...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.16, 0.012, tx + sx * 0.05, 0.08, tz + sz * 0.05), STEEL))), p(post(0.085, 0.13, tx, 0.225, tz, 10), BLUE), p(post(0.09, 0.012, tx, 0.296, tz, 10), STEEL));
-	parts.push(p(box(0.12, 0.05, 0.09, -0.42, 0.025, 0.4 - (level >= 2 ? 0.86 : 0)), WOOD), ...flowers(-0.3, 0.42, 4, 0.05, 0, 1));
-	if (level >= 3) parts.push(...tree(0.46, -0.02, 0.6), p(post(0.05, 0.1, 0.3, 0.05, 0.44, 8), TEAL));
+	const parts: Part[] = level >= 3 ? [...venlo(0, -0.15, 1.0, 0.56, 0.2, 5), ...venlo(-0.22, 0.32, 0.48, 0.22, 0.16, 2)] : level === 2 ? venlo(0, -0.12, 0.9, 0.52, 0.18, 5) : venlo(0, -0.08, 0.8, 0.44, 0.17, 4);
+	// The water tank on its stand, the skid that fills it, a barrow of pots.
+	const [tx, tz] = level >= 2 ? [0.44, 0.32] : [0.4, 0.36];
+	parts.push(...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.16, 0.012, tx + sx * 0.05, 0.08, tz + sz * 0.05), STEEL))), p(post(0.075, 0.12, tx, 0.22, tz, 10), BLUE), p(post(0.08, 0.012, tx, 0.286, tz, 10), STEEL));
+	if (level >= 2) parts.push(...skid(0.17, 0.34), p(beam([0.27, 0.1, 0.34], [tx - 0.06, 0.2, tz], 0.01), STEEL));
+	else parts.push(p(box(0.12, 0.05, 0.09, -0.42, 0.025, 0.36), WOOD), ...flowers(-0.3, 0.38, 4, 0.05, 0, 1));
 	return parts;
 };
-/** A tidal generator: turbine drums in yellow cradles at the deck's edge, floats on arms that work with the swell, and a transformer with its lamp. */
+/**
+ * A tidal generator as a floating wave plant really is one: oscillating water columns. Under each concrete chamber roof
+ * the sea rises and falls in a well open below the deck, pushing air up a neck, through a butterfly valve, round an elbow
+ * and through a Wells turbine whose blades turn the same way whichever way the air goes, and out of a bellmouth over
+ * the side. Cables in a tray run to a converter house and a fenced transformer; at the top level a gantry hoist lifts a
+ * turbine out for overhaul.
+ */
 const tidal = (level: number): Part[] => {
-	const drum = (z: number): Part[] => [
-		p(new THREE.CylinderGeometry(0.13, 0.13, 0.5, 12).rotateZ(TURN).translate(0.05, 0.16, z), STEEL),
-		...[-0.2, 0.3].map((x) => p(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 12).rotateZ(TURN).translate(x, 0.16, z), DARK)),
-		...[-0.12, 0.22].flatMap((x) => [p(box(0.03, 0.2, 0.3, x, 0.1, z), YELLOW), p(box(0.05, 0.02, 0.34, x, 0.01, z), DARK)]),
-		// The arm out over the water and the float on its end.
-		p(beam([0.3, 0.2, z], [0.86, 0.1, z], 0.022), YELLOW),
-		p(blob(0.075, 0.9, 0.06, z, [1, 0.8, 1], 8, 5), ORANGE),
-		p(post(0.012, 0.1, 0.9, 0.14, z, 5), DARK),
+	const CONCRETE: Rgb = [0.62, 0.63, 0.62];
+	const CASING: Rgb = [0.22, 0.42, 0.56];
+	const Y = 0.2;
+	/** One column: its chamber roof at (x, z), the air leaving toward +x. */
+	const column = (x: number, z: number): Part[] => [
+		// The chamber roof, a hatch with its handle, and a relief valve.
+		p(box(0.3, 0.05, 0.24, x, 0.025, z), CONCRETE),
+		p(box(0.31, 0.012, 0.25, x, 0.056, z), shade(CONCRETE, 0.82)),
+		p(box(0.08, 0.01, 0.08, x - 0.08, 0.066, z + 0.06), STEEL),
+		p(box(0.03, 0.006, 0.006, x - 0.08, 0.074, z + 0.035), YELLOW),
+		p(post(0.014, 0.07, x - 0.09, 0.095, z - 0.07, 6), STEEL),
+		p(post(0.026, 0.016, x - 0.09, 0.136, z - 0.07, 6), RED),
+		// The neck up from the chamber, its flanges and the butterfly valve with its actuator.
+		p(post(0.05, Y - 0.06, x, 0.06 + (Y - 0.06) / 2, z, 8), CASING),
+		...[0.075, 0.13].map((y) => p(post(0.06, 0.012, x, y, z, 8), DARK)),
+		p(box(0.05, 0.04, 0.04, x, 0.13, z - 0.075), YELLOW),
+		// The elbow, then the turbine duct along x: a wider casing round the rotor, the generator in it, the bellmouth.
+		p(blob(0.052, x, Y, z, [1, 1, 1], 8, 4), CASING),
+		p(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 8).rotateZ(TURN).translate(x + 0.05, Y, z), CASING),
+		p(new THREE.CylinderGeometry(0.068, 0.068, 0.12, 10).rotateZ(TURN).translate(x + 0.16, Y, z), CASING),
+		...[0.1, 0.22].map((dx) => p(new THREE.CylinderGeometry(0.076, 0.076, 0.012, 10).rotateZ(TURN).translate(x + dx, Y, z), DARK)),
+		p(box(0.06, 0.04, 0.05, x + 0.16, Y + 0.085, z), DARK),
+		p(box(0.012, 0.02, 0.012, x + 0.18, Y + 0.112, z + 0.015), YELLOW),
+		p(new THREE.CylinderGeometry(0.09, 0.055, 0.07, 10, 1, true).rotateZ(TURN).translate(x + 0.255, Y, z), CASING),
+		p(new THREE.ConeGeometry(0.032, 0.06, 6).rotateZ(-TURN).translate(x + 0.25, Y, z), DARK),
+		// The duct's saddles on the chamber roof.
+		...[0.1, 0.22].map((dx) => p(box(0.03, Y - 0.12, 0.08, x + dx, 0.06 + (Y - 0.12) / 2, z), STEEL)),
 	];
-	const rows = [[0], [-0.26, 0.26], [-0.42, 0, 0.42]][level - 1] ?? [0];
-	const parts: Part[] = [p(post(0.6, 0.012, -0.05, 0.006, 0, 6), [0.6, 0.62, 0.63]), ...rows.flatMap(drum)];
-	// The transformer, fenced, with its lamp and a cable run to each drum.
-	parts.push(p(box(0.2, 0.2, 0.24, -0.48, 0.1, 0), [0.5, 0.56, 0.52]), p(box(0.22, 0.02, 0.26, -0.48, 0.21, 0), DARK), ...[-0.07, 0.07].map((z) => p(post(0.012, 0.09, -0.48, 0.265, z, 6), TRIM)), p(box(0.03, 0.03, 0.03, -0.48, 0.33, 0), LAMP), p(box(0.012, 0.11, 0.012, -0.48, 0.275, 0), DARK));
-	parts.push(...rows.map((z) => p(beam([-0.38, 0.03, 0], [-0.2, 0.03, z], 0.014), DARK)), ...fence(-0.64, -0.2, -0.64, 0.2, 0.07, YELLOW, 0.1, 2));
+	const zs = [[0], [-0.24, 0.24], [-0.4, 0, 0.4]][level - 1] ?? [0];
+	const x0 = level >= 3 ? 0.12 : 0.22;
+	const parts: Part[] = zs.flatMap((z) => column(x0, z));
+	// A cable tray from each column back to the switch gear.
+	const tx = -0.52;
+	const spine = x0 - 0.2;
+	parts.push(
+		p(box(0.04, 0.014, Math.max(...zs) - Math.min(...zs) + 0.04, spine, 0.007, (Math.max(...zs) + Math.min(...zs)) / 2), STEEL),
+		...zs.map((z) => p(box(0.07, 0.014, 0.04, spine + 0.035, 0.007, z), STEEL)),
+		p(box(spine - tx - 0.1, 0.014, 0.04, (spine + tx + 0.1) / 2, 0.007, 0), STEEL),
+	);
+	// The transformer, fenced, with bushings on its lid and cooling fins down its side.
+	parts.push(
+		p(box(0.16, 0.16, 0.2, tx, 0.1, 0), [0.5, 0.56, 0.52]),
+		p(box(0.18, 0.02, 0.22, tx, 0.01, 0), STONE),
+		p(box(0.17, 0.012, 0.21, tx, 0.186, 0), DARK),
+		...[-0.06, 0, 0.06].map((z) => p(post(0.01, 0.06, tx, 0.22, z, 6), BRICK)),
+		...[-0.06, 0, 0.06].map((z) => p(blob(0.012, tx, 0.255, z), TRIM)),
+		...[-0.06, -0.02, 0.02, 0.06].map((z) => p(box(0.03, 0.12, 0.008, tx + 0.095, 0.09, z), shade([0.5, 0.56, 0.52], 0.8))),
+		...fence(tx - 0.13, -0.17, tx - 0.13, 0.17, 0.08, YELLOW, 0.085, 2),
+		...fence(tx - 0.13, -0.17, tx + 0.13, -0.17, 0.08, YELLOW, 0.085, 2),
+		...fence(tx - 0.13, 0.17, tx + 0.13, 0.17, 0.08, YELLOW, 0.085, 2),
+		p(box(0.05, 0.05, 0.006, tx, 0.05, 0.174), YELLOW),
+	);
+	if (level >= 2) {
+		// The converter house: the turbines' power made fit for the grid, its door and its air vents.
+		const [cx, cz] = [-0.32, -0.4];
+		parts.push(
+			p(box(0.26, 0.17, 0.14, cx, 0.095, cz), WHITE),
+			p(box(0.28, 0.016, 0.16, cx, 0.188, cz), STEEL),
+			p(box(0.27, 0.012, 0.15, cx, 0.006, cz), STONE),
+			p(box(0.06, 0.13, 0.01, cx + 0.07, 0.075, cz + 0.071), BLUE),
+			...[-0.09, -0.03].map((dx) => p(box(0.04, 0.05, 0.01, cx + dx, 0.12, cz + 0.071), DARK)),
+			p(box(0.05, 0.03, 0.05, cx - 0.06, 0.21, cz), STEEL),
+		);
+	}
+	if (level >= 3) {
+		// A gantry over the turbines on two portal frames, its hoist trolley and hook.
+		const [gx0, gx1] = [0.02, 0.34];
+		const span = 0.56;
+		parts.push(
+			...[-span, span].flatMap((z) => [p(box(0.024, 0.44, 0.024, gx0, 0.22, z), YELLOW), p(box(0.024, 0.44, 0.024, gx1, 0.22, z), YELLOW), p(box(gx1 - gx0 + 0.03, 0.03, 0.03, (gx0 + gx1) / 2, 0.44, z), YELLOW), p(box(0.06, 0.012, 0.06, gx0, 0.006, z), DARK), p(box(0.06, 0.012, 0.06, gx1, 0.006, z), DARK)]),
+			p(box(0.03, 0.04, span * 2 + 0.03, (gx0 + gx1) / 2, 0.475, 0), YELLOW),
+			p(box(0.06, 0.04, 0.07, (gx0 + gx1) / 2, 0.44, 0.22), DARK),
+			p(box(0.004, 0.12, 0.004, (gx0 + gx1) / 2, 0.36, 0.22), DARK),
+			p(box(0.024, 0.02, 0.012, (gx0 + gx1) / 2, 0.295, 0.22), RED),
+			...lampPost(-0.5, 0.42, 0.34),
+		);
+	}
 	return parts;
 };
 type ClimateBuild = "aquarium" | "wind" | "lighthouse" | "station";
