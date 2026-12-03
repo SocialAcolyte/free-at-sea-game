@@ -58,7 +58,7 @@ import {
 	TUG_REACH,
 	WADE,
 } from "./survive";
-import { createBoat, helmWheel } from "./boat";
+import { createBoat, helmOf, scaleOf } from "./boat";
 import { type Books, creditsOf, type Deck, explain, type Flow, flowOf, fmt, habitatLift, needLine, platformLines, seabedLines, shortages, siteLines, specOf, statLines, sunOf, type Town, tradeOf, type Use, worthOf } from "./economy";
 import { BEATS, type Beat, CHAPTERS, type Choices, type Ending, lostEnding, recognition, remembered, type StoryView, wonEnding } from "./story";
 import { callingOf, type Mood, nameOf, TRADES } from "./faces";
@@ -965,7 +965,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const [c, s] = [Math.cos(tug.heading), Math.sin(tug.heading)];
 		const [x, z] = [tug.x + c * at.ahead - s * at.side, tug.z + s * at.ahead + c * at.side];
 		// The height of the boat's floor where chests are lashed, in its model's units (boats are drawn at 0.7).
-		const deck = 0.7 * { tug: 0.31, dinghy: 0.07, skiff: 0.07, speedboat: 0.08, jetski: 0.1, sub: 0.6, plane: 0.12 }[me.vessel];
+		const deck = scaleOf(me.vessel) * { tug: 0.31, dinghy: 0.07, skiff: 0.07, speedboat: 0.08, jetski: 0.1, sub: 0.6, plane: 0.12 }[me.vessel];
 		const sea = (tug.depth ?? 0) > 0.02 ? -(tug.depth ?? 0) : Math.max(raft.heightAt(tug.x, tug.z, 1), tug.y ?? -9);
 		return { x, y: sea + deck, z, yaw: -tug.heading + chest.yaw };
 	};
@@ -1000,7 +1000,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (onBoat >= CHESTS_PER_BOAT || me.vessel === "sub") return null;
 			// Lashed on the afterdeck, the stern sheets, behind the seats or on a float, in model units (drawn at 0.7).
 			const [aft, beam] = ({ tug: [-0.72, 0.2], dinghy: [-0.12, 0.1], skiff: [-0.38, 0.1], speedboat: [-0.5, 0.11], jetski: [-0.34, 0.05], sub: [0, 0], plane: [0.05, 0.34] } as const)[me.vessel];
-			return { on: "boat", ahead: 0.7 * aft, side: 0.7 * beam * (onBoat ? 1 : -1) };
+			return { on: "boat", ahead: scaleOf(me.vessel) * aft, side: scaleOf(me.vessel) * beam * (onBoat ? 1 : -1) };
 		}
 		const yaw = follow.yaw();
 		let [x, z] = [me.x - Math.cos(yaw) * 0.2, me.z - Math.sin(yaw) * 0.2];
@@ -3942,7 +3942,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				if (aboard) {
 					me.aboard = 0;
 					Object.assign(own, raft.clearOfDecks(own.x, own.z, TUG_ROOM + 0.05), { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
-					follow.face(own.heading);
+					follow.face(own.heading, helmOf(me.vessel).look);
 				} else Object.assign(me, { x: out.to.x, z: out.to.z });
 				audio.dock();
 			},
@@ -4177,7 +4177,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			own.boat.moveTo(own.x, own.z);
 			own.boat.face(-own.heading);
 			me.aboard = 0;
-			follow.face(own.heading);
+			follow.face(own.heading, helmOf(me.vessel).look);
 		} else if (where === 2 && land !== null && land >= WADE) Object.assign(me, { x, z, ashore: true });
 		else if (!hullAt(x, z) || depth >= HULL) Object.assign(me, { x, z, wet: true, depth: where === 1 ? depth : 0 });
 	}
@@ -4278,7 +4278,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** How far from a deck's middle a hull's bow, middle or stern is stopped: the deck's corners, and half a boat's beam. */
 	const DECK_TOUCH = 1.12;
 	/** How far the bow and the stern of each boat are from its middle. */
-	const HULL_HALF: Record<VesselId, number> = { tug: 0.56, dinghy: 0.3, skiff: 0.42, speedboat: 0.52, jetski: 0.26, sub: 0.42, plane: 0.45 };
+	const HULL_HALF: Record<VesselId, number> = { tug: 0.56, dinghy: 0.3, skiff: 0.42, speedboat: 0.31, jetski: 0.14, sub: 0.42, plane: 0.45 };
 	// ── Free building: modules on a grid, set down by hand (blocks.ts) ─────────────────────────────────────────────────
 	const blocks = createBlocks(save?.kit);
 	/** The grid lies still in the town's own frame; what is built on it rides the swell as one piece, with the town's middle. */
@@ -4994,34 +4994,40 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let trawled = 0;
 	const FITTINGS: Record<string, readonly [number, number, number]> = { boatArm: [-0.2, 0.27, 0.1], boatNet: [-0.52, 0.24, 0], boatLamp: [0.5, 0.3, 0] };
 	/**
-	 * The wheel in the wheelhouse, a hand's breadth ahead of and below the eye, facing it: it stands with the boat, not
-	 * with the view, and turns as the boat is turning (so a storm's kick shows in it). The fist is put on its rim.
+	 * The helm of the boat the colonist is in, as it is drawn: the eye, where the body sits or stands, and where each hand
+	 * holds the wheel, tiller, bars, stick or yoke, which turns with the helm. Each is a point of the hull's own model, so
+	 * the eye is where a person would be and the fists stay on the control however hard it is put over.
 	 */
-	let wheel: THREE.Mesh | null = null;
-	let wheelTurn = 0;
-	let lastGrip: [number, number, number] = [0, 0, 0];
-	const RIM = new THREE.Vector3();
-	const WHEEL_AT = { ahead: 0.09, down: 0.05, r: 0.024 };
-	const hideWheel = () => {
-		if (wheel) wheel.visible = false;
+	const helmState = { turn: 0, side: 1, swing: 0 };
+	/** How high the shader lifts a point of the hull off its matrix: the swell under it (a sub under water feels less of it). */
+	const swellOn = (tug: (typeof tugs)[number], x: number, z: number) => raft.heightAt(x, z, 1) * (me.vessel === "sub" ? Math.max(0, Math.min(1, 1 - 2.5 * (tug.depth ?? 0))) : 1);
+	const helmNow = (tug: (typeof tugs)[number]) => {
+		const at = tug.boat.helm(helmState.swing);
+		if (!at) return null;
+		for (const v of [at.eye, at.body?.at, at.right?.at, at.left?.at]) if (v) v.y += swellOn(tug, v.x, v.z);
+		return at;
 	};
-	const placeWheel = (tug: (typeof tugs)[number], eye: { x: number; y: number; z: number }) => {
-		wheel ??= scene.adopt(new THREE.Mesh(helmWheel(), scene.shader(STILL, FRAGMENT)));
-		wheel.frustumCulled = false;
-		wheel.visible = true;
-		const [c, s] = [Math.cos(tug.heading), Math.sin(tug.heading)];
-		wheel.position.set(eye.x + c * WHEEL_AT.ahead, eye.y - WHEEL_AT.down, eye.z + s * WHEEL_AT.ahead);
-		wheel.scale.setScalar(WHEEL_AT.r);
-		// Face the eye from a little below, so its rim tips back toward the helmsman.
-		wheel.lookAt(eye.x - c * 0.05, eye.y + 0.02, eye.z - s * 0.05);
-		wheelTurn += (Math.max(-1, Math.min(1, tug.turn / 1.45)) * 2.4 - wheelTurn) * 0.2;
-		wheel.rotateZ(-wheelTurn);
-		// The fist holds the rim a little right of the top, and is carried round with it.
-		wheel.updateMatrixWorld(true);
-		const grip = bodies.toView(wheel.localToWorld(RIM.set(Math.cos(Math.PI / 2 - 0.6), Math.sin(Math.PI / 2 - 0.6), 0.1)));
-		lastGrip = [grip.x, grip.y, grip.z];
-		return { angle: wheelTurn / 2.4, grip: lastGrip };
+	/** Each frame: the helm put over as the rudder is, smoothly, and a dinghy's helm sitting out on the side away from the sail. */
+	const steerHelm = (tug: (typeof tugs)[number], dt: number) => {
+		const [ix] = me.held ? [me.held.ix] : [me.ix];
+		helmState.turn += ((me.crane ? 0 : Math.max(-1, Math.min(1, ix))) - helmState.turn) * Math.min(1, dt * 7);
+		// The boom out to starboard puts the helm on the port side, and the other way about; it crosses as she goes about,
+		// once the boom is well over, not while the sail only flaps head to wind.
+		if (Math.abs(me.boom) > 0.3) helmState.side = me.boom > 0 ? -1 : 1;
+		helmState.swing += (helmState.side - helmState.swing) * Math.min(1, dt * 2.5);
+		tug.boat.steer(helmState.turn, helmState.side);
 	};
+	const toView = (v: THREE.Vector3) => bodies.toView(v.clone()).toArray();
+	const viewGrip = (grip: { at: THREE.Vector3; along: THREE.Vector3 } | null) => {
+		if (!grip) return null;
+		const at = toView(grip.at);
+		const tip = toView(grip.at.clone().add(grip.along.clone().multiplyScalar(0.01)));
+		return { at, along: [(tip[0] - at[0]) / 0.01, (tip[1] - at[1]) / 0.01, (tip[2] - at[2]) / 0.01] as [number, number, number] };
+	};
+	/** For tests: where the fists are drawn against where the control is held, in the view's frame. */
+	let gripsSeen: { right: number | null; left: number | null; turn: number; at: number[]; figure: boolean } = { right: null, left: null, turn: 0, at: [], figure: false };
+	/** The left hand, once it has been wanted. */
+	let lefty: ReturnType<typeof bodies.hand> | null = null;
 	/** The crane, posed as it is worked: stowed, swung and reached out by hand, the wire paid down to what it lifts. */
 	let crane: ReturnType<typeof bodies.arm> | null = null;
 	const cranePose = { slew: STOWED.slew, lift: STOWED.lift, knuckle: STOWED.knuckle, drop: 0, extend: 1 };
@@ -5407,6 +5413,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		tug.boat.moveTo(tug.x, tug.z);
 		tug.boat.face(-tug.heading);
 		tug.depth = 0;
+		// At the new helm the view looks over its bow, tipped down so its control is in sight.
+		if (!above) follow.face(tug.heading, helmOf(next).look);
 		audio.horn();
 		ui.news(lying ? `Aboard the ${VESSELS[next].name.toLowerCase()}` : room ? `Out in the ${VESSELS[next].name.toLowerCase()}: the ${VESSELS[left0(spares)].name.toLowerCase()} lies here` : `Out in the ${VESSELS[next].name.toLowerCase()}`, "good");
 	};
@@ -5733,7 +5741,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				Object.assign(me, { aboard: 0, ashore: false, trip: false });
 				// It casts off from open water, never from on top of a deck.
 				Object.assign(own, raft.clearOfDecks(own.x, own.z, TUG_ROOM + 0.05), { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
-				follow.face(own.heading);
+				follow.face(own.heading, helmOf(me.vessel).look);
 				audio.horn();
 			}
 			return;
@@ -6074,11 +6082,27 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const drop = find.y - wy;
 		return [find.lies === "shoal" ? "Shoal" : itemName(find.item), `${Math.max(1, shown(find.d))} m`, way, drop < -0.25 ? `${shown(-drop)} m down` : drop > 0.25 ? `${shown(drop)} m up` : ""].filter(Boolean).join(" · ");
 	};
+	/** A figure faces +z; a boat's bow is +x of its own frame. */
+	const QUARTER = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
 	/** The colonist as a figure, for when they are seen from above: walking, running, swimming, vaulting, climbing, asleep. */
 	const showBody = () => {
 		if (me.mesh) {
-			// Seen through their own eyes, the colonist never sees themself; from above they are a figure that walks, runs, swims, vaults and climbs.
-			me.mesh.group.visible = above && me.aboard < 0;
+			// Seen through their own eyes, the colonist never sees themself; from above they are a figure that walks, runs,
+			// swims, vaults and climbs, and stands or sits at the helm of their boat with their hands on its control.
+			const tug = tugs[me.aboard];
+			const helm = tug && !me.move && tug.upset === undefined ? helmNow(tug) : null;
+			me.mesh.group.visible = above && (me.aboard < 0 || Boolean(helm?.body));
+			if (tug && helm?.body) {
+				const group = me.mesh.group;
+				group.position.copy(helm.body.at);
+				group.quaternion.copy(tug.boat.attitude(group.quaternion)).multiply(QUARTER);
+				group.updateMatrixWorld(true);
+				const local = (grip: { at: THREE.Vector3 } | null) => (grip ? group.worldToLocal(grip.at.clone()) : null);
+				me.mesh.steer?.({ seated: helm.body.seated, feet: helm.body.feet, left: local(helm.left), right: local(helm.right) });
+				me.mesh.pose(time, helm.body.seated ? "sit" : "idle", 0);
+				return;
+			}
+			me.mesh.steer?.(null);
 			const speed = me.wet ? Math.hypot(me.vx, me.vy, me.vz) : Math.hypot(me.wx, me.wz);
 			const gait: Gait = me.asleep >= 0 ? "sleep" : me.move ? (me.move.arc < 0 ? "climb" : "vault") : me.wet ? (me.depth > 0.05 ? "dive" : speed > 0.12 ? "swim" : "tread") : me.stair ? "walk" : speed > 0.95 ? "run" : speed > 0.06 ? "walk" : "idle";
 			me.mesh.pose(time, gait, speed);
@@ -7080,14 +7104,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// Through the colonist's eyes: standing on a deck, or up in the tug's wheelhouse.
 				const tug = tugs[me.aboard];
 				const off = !tug && (me.wet || me.ashore || me.move !== null);
+				let helmAt: ReturnType<typeof helmNow> = null;
 				const eye = me.move
 					? moveEye()
 					: tug
 						? (() => {
-								// The helm's place in each boat: the wheelhouse, the dinghy's stern sheets, the skiff's console, the sub's dome.
-								const [ahead, up] = ({ tug: [0.32, 0.62], dinghy: [-0.16, 0.3], skiff: [-0.08, 0.36], speedboat: [-0.1, 0.3], jetski: [-0.06, 0.3], sub: [0.3, 0.14], plane: [0.18, 0.42] } as const)[me.vessel];
-								const deep = tug.depth ?? 0;
-								return { x: tug.x + Math.cos(tug.heading) * ahead, y: (deep > 0.02 ? -deep : Math.max(raft.heightAt(tug.x, tug.z, 1), tug.y ?? -9)) + up, z: tug.z + Math.sin(tug.heading) * ahead };
+								// The helm's place in each boat, as its model has it: the tug's flying bridge, the dinghy's side deck, the
+								// skiff's console, the speedboat's bucket seat, the jet ski's saddle, the sub's dome, the seaplane's cockpit.
+								steerHelm(tug, dt);
+								helmAt = helmNow(tug);
+								return helmAt ? { x: helmAt.eye.x, y: helmAt.eye.y, z: helmAt.eye.z } : { x: tug.x, y: raft.heightAt(tug.x, tug.z, 1) + 0.3, z: tug.z };
 							})()
 						: { x: me.x, y: footLift() + FREEBOARD + EYE + me.y + (!me.level && !me.stair && uses.get(raft.nearestDeck(me.x, me.z).i) === "dock" ? DOCK_DECK : 0), z: me.z };
 				if (!me.move && !tug && (me.wet || me.ashore)) {
@@ -7134,10 +7160,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// A swimmer under way pulls with the arm, stroke after stroke, quicker the faster they go.
 				const stroking = me.wet && !tug && !me.move && time - me.moving < 0.2 && going > 0.08;
 				if (stroking && !hand.busy && time >= fight.locked && !fight.cue) hand.play("stroke", Math.max(0.6, 1.05 - 0.35 * Math.min(1, going / 0.9)));
-				const helm = tug && !me.move && !above && under < 0.1 && (me.vessel === "tug" || me.vessel === "skiff") ? placeWheel(tug, eye) : (hideWheel(), null);
-				hand.update(time, dt, { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)), helm, alight: living.burning()?.id === "torch" });
+				// At the helm both fists are on the control, where it is drawn this frame: the hands are hung on the eye first.
+				bodies.aim(eye, yawNow, follow.pitch(), !above && !fade && me.asleep < 0 && !lost && !(tug && under > 0.1));
+				const atHelm = tug && helmAt && !me.move && !above && under < 0.1 ? helmAt : null;
+				const [right, left] = [viewGrip(atHelm?.right ?? null), viewGrip(atHelm?.left ?? null)];
+				const sway = { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)), alight: living.burning()?.id === "torch" };
+				hand.update(time, dt, { ...sway, helm: right });
+				const other = left ? bodies.leftHand() : null;
+				if (other) other.update(time, dt, { ...sway, helm: left });
+				if (lefty) lefty.group.visible = left !== null;
+				lefty = other ?? lefty;
+				// How far each fist is from where the control is held, as drawn: nothing at all once the hand has closed on it.
+				const fistOff = (who: typeof hand | null, grip: typeof right) => (who?.fist && grip ? who.fist().distanceTo(new THREE.Vector3(...grip.at)) : null);
+				gripsSeen = { right: fistOff(hand, right), left: fistOff(other, left), turn: helmState.turn, at: [...((right ?? left)?.at ?? [])], figure: Boolean(me.mesh?.group.visible) };
 				yawWas = yawNow;
-				bodies.aim(eye, yawNow, follow.pitch(), !above && !fade && me.asleep < 0 && !lost && !(tug && under > 0.1) && !(tug && me.vessel === "sub"));
 				bodies.tick(time, dt, me.wet && me.depth > 0.05 && !tug ? eye : null);
 				shine(look.light.night);
 				return { view: spy ? spyView : view, look };
@@ -7386,7 +7422,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			npcs: [...villageViews.values()].map((one) => one.people.debug()),
 			villages: { count: allVillages().length, squares: [...villageViews.keys()], list: allVillages().map((v) => ({ id: v.id, name: v.name, kind: v.kind, x: v.x, z: v.z, extent: v.extent, jetty: v.jetty.tie, caches: v.loot.map((c) => ({ id: c.id, x: c.x, z: c.z })) })), seen: [...villageLog.seen], taken: [...villageLog.taken], here: villageHere()?.village.name ?? null, cache: villageHere()?.cache?.id ?? null },
 			/** The helm's wheel, if it is showing: where it is and how far it is turned; and the crane's ring. */
-			wheel: wheel?.visible ? { x: wheel.position.x, y: wheel.position.y, z: wheel.position.z, turn: wheelTurn, eye: { ...eyeAt }, grip: lastGrip } : null,
+			helm: { ...gripsSeen, side: helmState.side, eye: { ...eyeAt } },
 			pod: creatures.pod(),
 			/** The land: the light, what is out on it, and how near. */
 			shore: { light: lit, near: shoreNear, out: lurkers.debug(), land: scenery.hasLand(), lights: lightsNow(), shining: litNow, meadows: scenery.meadowCount() },
@@ -7900,7 +7936,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** For tests: turns the view from the helm by `turn` radians off the bow (π looks aft). */
 		testLook(turn: number) {
 			const tug = tugs[me.aboard];
-			if (tug) follow.face(tug.heading + turn);
+			if (tug) follow.face(tug.heading + turn, helmOf(me.vessel).look);
 		},
 		/** For tests: the chests about, where each stands and what is in it. */
 		testChests: () => chests.map((c) => ({ id: c.id, on: c.at.on, items: [...c.items], visible: c.mesh.visible, at: chestPlace(c) })),
@@ -8681,7 +8717,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				scene.drop(finale.plane);
 				if (finale.boat) scene.drop(finale.boat);
 			}
-			for (const gone of [wheel, hookRing?.plain, hookRing?.lit, ...bubbles.map((b) => b.mesh)]) if (gone) scene.drop(gone);
+			for (const gone of [hookRing?.plain, hookRing?.lit, ...bubbles.map((b) => b.mesh)]) if (gone) scene.drop(gone);
 			audio.motor(0, null);
 			for (const drawn of peers.values()) dropPeer(drawn);
 			peers.clear();

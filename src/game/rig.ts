@@ -495,6 +495,27 @@ const reach = (pose: Pose, side: "L" | "R", target: THREE.Vector3, pole: readonl
 	pose[`e${side}`] = bend;
 };
 
+/** A figure at the helm: see `steer` on the body. */
+export interface HelmHold {
+	seated: boolean;
+	feet: number;
+	left: THREE.Vector3 | null;
+	right: THREE.Vector3 | null;
+}
+const reachTo = new THREE.Vector3();
+/** A pose put at the helm: sitting up on a seat with the feet down on the sole, or standing; the hands on the control. */
+const atHelm = (pose: Pose, helm: HelmHold, time: number, k: number) => {
+	if (helm.seated) {
+		Object.assign(pose, { py: 0.0105, pz: 0, pitch: -0.05, lean: 0.14 + 0.01 * Math.sin(time * 1.7), side: 0, twist: 0, nod: 0.06, turn: 0.08 * Math.sin(time * 0.3) });
+		plant(pose, "L", 0.03, Math.min(-0.004, helm.feet * k));
+		plant(pose, "R", 0.03, Math.min(-0.004, helm.feet * k));
+		pose.bL = pose.bR = 0.14;
+	} else Object.assign(pose, { lean: 0.08, nod: 0.05, turn: 0.06 * Math.sin(time * 0.3) });
+	// Elbows down and a little out.
+	if (helm.left) reach(pose, "L", reachTo.copy(helm.left).multiplyScalar(k), [0.6, -1, -0.3]);
+	if (helm.right) reach(pose, "R", reachTo.copy(helm.right).multiplyScalar(k), [-0.6, -1, -0.3]);
+};
+
 /**
  * Where a gait wants every joint at a moment: `phase` is its stride (radians), `shot` how far through a one-shot (0 to
  * 1). `form` is the build: a smaller one still puts its hands and feet on the ladder's rungs and the rail where they are.
@@ -860,10 +881,20 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	let under = 0;
 	const lit = new THREE.Vector3();
 
+	let steering: HelmHold | null = null;
+
 	return {
 		group,
 		/** Standing height, cap and all. */
 		height: 0.141 * form.size,
+		/**
+		 * At a boat's helm: standing (the group's origin under the feet) or sitting (under the seat of the trousers, the
+		 * feet `feet` below it), with each hand on the control where it is held, in the group's frame; null lets go.
+		 * Put a sitting figure's gait to "sit" and a standing one's to "idle".
+		 */
+		steer(helm: HelmHold | null) {
+			steering = helm;
+		},
 		/**
 		 * Works the joints for a moment of a gait: see the note at the top of this file for where each gait keeps the
 		 * origin and how the one-shots are keyed. `speed` is over the ground or through the water, in world units a
@@ -885,6 +916,7 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			phase += dt * cadence(gait, speed) * TAU;
 			const shot = gait === "vault" ? Math.min((time - started) / VAULT_SECONDS, 1) : gait === "hurt" ? Math.min((time - started) / HURT_SECONDS, 1) : 0;
 			const goal = want(gait, time, phase, speed, shot, pitch, form);
+			if (steering) atHelm(goal, steering, time, 1 / form.size);
 			// The free arm carries what it holds.
 			const carry = holding ? CARRY[holding] : undefined;
 			const carries = CARRIES[gait] ?? 0;
@@ -1088,7 +1120,36 @@ const HOLDS: Record<ToolId, { tip: number; flex: number; roll: number; pitch: nu
 	hammer: { tip: -0.45, flex: 0, roll: 0, pitch: 0, size: 0.7 },
 };
 
-export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material) {
+/** Where a hand holds a control at the helm, in the camera's space: the middle of the fist, and the way the rim or bar runs through it, out of the thumb's side. */
+export interface HelmGrip {
+	at: readonly [number, number, number];
+	along: readonly [number, number, number];
+}
+/** Below and outside the shoulder: the forearm is laid back toward here from whatever the fist holds, so the elbow hangs. */
+const ELBOW_HINT = new THREE.Vector3(0.07, -0.08, 0.02);
+/** The middle of the closed fist from the elbow, in the arm's own metres, with the wrist straight. */
+const FIST = new THREE.Vector3(-0.036, 0.002, -FOREARM - 0.088);
+const scratchGrip = { x: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3(), m: new THREE.Matrix4() };
+/**
+ * The forearm's place and turn (its origin is the elbow) that put the middle of the fist on `at` with the bar running
+ * through it as near along `along` as a wrist allows, thumb that way: the forearm lies back from the fist toward the
+ * elbow's side, and the fist turns about it to take the bar, which crosses it at a slant where it must (a wheel's rim
+ * at ten to two). With the wrist straight, the fist's frame is the forearm's.
+ */
+const gripPose = (at: THREE.Vector3, along: THREE.Vector3, position: THREE.Vector3, turn: THREE.Quaternion) => {
+	const { x, y, z, m } = scratchGrip;
+	z.copy(ELBOW_HINT).sub(at).normalize();
+	y.copy(along).normalize();
+	y.addScaledVector(z, -y.dot(z));
+	if (y.lengthSq() < 1e-8) y.set(0, 1, 0).addScaledVector(z, -z.y);
+	y.normalize();
+	x.crossVectors(y, z);
+	turn.setFromRotationMatrix(m.makeBasis(x, y, z));
+	position.copy(FIST).multiplyScalar(ARM).applyQuaternion(turn);
+	position.subVectors(at, position);
+};
+
+export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material, left = false) {
 	const own = material ? null : makeSkin(true);
 	const skin = material ?? (own as ReturnType<typeof makeSkin>).material;
 	const mesh = (parts: Part[]) => meshOf(parts, skin);
@@ -1171,6 +1232,11 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	let holding: ToolId | null = null;
 
 	let helmOn = 0;
+	const lastGrip = { at: new THREE.Vector3(), along: new THREE.Vector3(0, 1, 0) };
+	const [gripAt, gripTurn] = [new THREE.Vector3(), new THREE.Quaternion()];
+	// A left hand is the right one seen in a mirror: the group is flipped across x, and so is what it is asked to hold.
+	const mirror = left ? -1 : 1;
+	group.scale.x = mirror;
 
 	let action: Exclude<HandAction, "idle"> | null = null;
 	let [began, lasts, clock] = [0, 1, 0];
@@ -1236,7 +1302,7 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		 * view is turning in radians a second, positive to the left (the hand trails it), `wet` darkens the sleeve, and
 		 * `under` lets the arm drift as it does under water, washes its colour out and puts a torch out.
 		 */
-		update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: { angle: number; grip: [number, number, number] | null } | null; alight?: boolean }) {
+		update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: HelmGrip | null; alight?: boolean }) {
 			clock = time;
 			const step = Math.min(Math.max(dt, 0), 0.1);
 			let move: Grasp = STILL;
@@ -1245,18 +1311,19 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 				if (u >= 1 || u < 0) action = null;
 				else move = at(u);
 			}
-			// At the helm the fist closes on the wheel's rim, wherever that lies in the view (`helm.grip`, in the hand's
-			// own frame), and goes round with it.
-			const onRim = sway.helm?.grip ?? null;
-			helmOn += ((onRim ? 1 : 0) - helmOn) * Math.min(1, step * 6);
-			// Both hands are wanted on the wheel: what was held is put by.
-			for (const [id, tool] of tools) tool.visible = id === holding && helmOn < 0.5;
-			if (onRim && helmOn > 0.02 && !action) {
-				const [hx, hy, hz] = onRim;
-				const k = helmOn;
-				const turnOf = sway.helm?.angle ?? 0;
-				move = { x: k * (hx - HAND_REST.x), y: k * (hy - HAND_REST.y), z: k * (hz - HAND_REST.z), yaw: 0.1 * k, pitch: 0.25 * k, roll: (0.55 - 0.45 * turnOf) * k, tip: -0.2 * k, flex: 0.15 * k, curl: k > 0.5 ? 1 : null };
+			// At the helm the fist closes on the control (a wheel's rim, a tiller, the bars, a stick), wherever that lies in
+			// the view, and goes round with it: see `gripPose`. The left hand is the right one mirrored, so what it is given
+			// in the view's frame is mirrored into its own.
+			const onRim = sway.helm ?? null;
+			if (onRim) {
+				lastGrip.at.set(onRim.at[0] * mirror, onRim.at[1], onRim.at[2]);
+				lastGrip.along.set(onRim.along[0] * mirror, onRim.along[1], onRim.along[2]).normalize();
 			}
+			helmOn += ((onRim ? 1 : 0) - helmOn) * Math.min(1, step * 6);
+			if (helmOn > 0.995 && onRim) helmOn = 1;
+			// Both hands are wanted at the helm: what was held is put by.
+			for (const [id, tool] of tools) tool.visible = id === holding && helmOn < 0.5;
+			if (helmOn > 0.02 && !action) move = { ...STILL, curl: helmOn > 0.4 ? 1 : null };
 			const hold = holding ? HOLDS[holding] : null;
 			stride += step * (5.5 + 3.5 * sway.moving) * Math.min(1, sway.moving * 3);
 			lag += (Math.max(-1, Math.min(1, sway.turn * 0.35)) - lag) * Math.min(1, step * 7);
@@ -1271,13 +1338,19 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			arm.rotation.set(HAND_REST.pitch + move.pitch + (hold?.pitch ?? 0) + 0.03 * bob * Math.cos(stride) + 0.1 * float * Math.sin(time * 1.1), HAND_REST.yaw + move.yaw - 0.25 * lag + 0.08 * float * Math.sin(time * 0.7), HAND_REST.roll + move.roll + (hold?.roll ?? 0) + 0.12 * lag + float * (0.35 + 0.1 * Math.sin(time * 0.8)));
 			along.set(0, 0, -FOREARM * ARM).applyEuler(turn.set(arm.rotation.x, arm.rotation.y, arm.rotation.z, "YXZ"));
 			arm.position.set(x - along.x, y - along.y, z - along.z);
+			if (helmOn > 0.001 && !action) {
+				// Eased from wherever it was onto the control, then held there exactly.
+				gripPose(lastGrip.at, lastGrip.along, gripAt, gripTurn);
+				arm.position.lerp(gripAt, helmOn);
+				arm.quaternion.slerp(gripTurn, helmOn);
+			}
 			along.copy(SHOULDER).sub(arm.position);
 			for (const upper of uppers) {
 				upper.position.copy(arm.position);
 				upper.scale.set(ARM, ARM, along.length());
 				upper.quaternion.setFromUnitVectors(AHEAD, plumb.set(0, 0, 0, 1) && along.clone().normalize());
 			}
-			wrist.rotation.set((hold?.tip ?? 0) + move.tip, (hold?.flex ?? 0) + move.flex + 0.1 * float, 0);
+			wrist.rotation.set(((hold?.tip ?? 0) + move.tip) * (1 - helmOn), ((hold?.flex ?? 0) + move.flex + 0.1 * float) * (1 - helmOn), 0);
 
 			// The fingers: a relaxed half curl, a fist round whatever is held, or what the action asks.
 			const target = holding ? 0.86 : (move.curl ?? 0.3 - 0.14 * float + 0.03 * Math.sin(time * 1.3));
@@ -1310,6 +1383,13 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			own?.under(drift * 0.75);
 			own?.soak(wet);
 		},
+		/** Where the middle of the fist is in the camera's space, as it is seen (a left hand's is not mirrored back). */
+		fist(out = new THREE.Vector3()) {
+			group.updateWorldMatrix(true, true);
+			out.setFromMatrixPosition(grip.matrixWorld);
+			group.parent?.worldToLocal(out);
+			return out;
+		},
 		/** A wetsuit's sleeve in place of the jacket's. */
 		wear(id: GearId, on: boolean) {
 			if (id !== "wetsuit") return;
@@ -1320,6 +1400,7 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		follow(camera: THREE.Camera) {
 			camera.updateWorldMatrix(true, false);
 			camera.matrixWorld.decompose(group.position, group.quaternion, group.scale);
+			group.scale.x *= mirror;
 		},
 		/** The hand's own material's light: see the note at the top of this file. Does nothing to a material it was given. */
 		light(night: number, sun?: THREE.Vector3, sky?: RigSky) {
