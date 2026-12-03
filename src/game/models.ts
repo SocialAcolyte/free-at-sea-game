@@ -12,7 +12,7 @@ import type { TessellateScene } from "@/lab/tessellate/scene";
 import { beam, blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW } from "./shapes";
 import { couplingHalf } from "./gear";
 import { prop } from "./props";
-import type { BuildId } from "./world";
+import { type BuildId, SEA_ROOM } from "./world";
 
 const WALL: Rgb = [0.93, 0.9, 0.82];
 const WALL2: Rgb = [0.86, 0.78, 0.66];
@@ -2404,43 +2404,616 @@ export const upperDeck = (level: number, open = 0, span = false): Part[] => {
 	return parts;
 };
 
-/**
- * A lower deck: a room of glass hung under a deck, down in the water. A steel frame of six posts and three hoops, a
- * planked floor `depth` under the deck's planks, a skirting and a head band of pale glass with the rest left clear to
- * see out through, lamps at the posts, and a ladder up to a hatch in the deck. Drawn from the deck's planks at 0.
- */
-export const lowerDeckParts = (depth: number): Part[] => {
-	const R = 0.86;
-	const floor: Rgb = [0.74, 0.72, 0.66];
-	const parts: Part[] = [
-		p(post(R, 0.05, 0, -depth - 0.025, 0, 6).rotateY(Math.PI / 6), floor),
-		p(post(R * 0.6, 0.004, 0, -depth + 0.002, 0, 6).rotateY(Math.PI / 6), shade(floor, 0.86)),
-		p(post(R + 0.03, 0.05, 0, -depth - 0.075, 0, 6).rotateY(Math.PI / 6), STEEL),
-	];
-	for (let n = 0; n < 6; n++) {
-		const [c, next] = [cornerAt(n, R), cornerAt(n + 1, R)];
-		parts.push(
-			p(box(0.045, depth - 0.4, 0.045, c.x, -(depth + 0.4) / 2, c.z), TRIM),
-			p(box(0.05, 0.05, 0.05, c.x, -depth + 0.72, c.z), LAMP),
-			...[-depth + 0.03, -depth + 0.62, -0.5].map((y) => p(beam([c.x, y, c.z], [next.x, y, next.z], 0.03, 0.03), STEEL)),
-			// A skirting of glass round the floor and a band of it under the hull; clear between, to see the sea.
-			p(beam([c.x, -depth + 0.1, c.z], [next.x, -depth + 0.1, next.z], 0.12, 0.008), GLASS),
-			p(beam([c.x, -0.58, c.z], [next.x, -0.58, next.z], 0.1, 0.008), GLASS),
-			p(box(0.012, depth - 0.56, 0.012, (c.x + next.x) / 2, -(depth + 0.5) / 2, (c.z + next.z) / 2), STEEL),
-		);
+// ---------------------------------------------------------------------------------------------------------------
+// Sea rooms: rooms of steel and thick acrylic stacked under a deck, down in the water, each a level `SEA_ROOM.height`
+// high. Drawn in the deck's frame with its planks at 0, like the rest of a deck.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What a sea room is fitted out as. */
+export type SeaFit = "lounge" | "bunks" | "garden" | "workshop";
+export const SEA_FITS: readonly { id: SeaFit; label: string }[] = [
+	{ id: "lounge", label: "Lounge" },
+	{ id: "bunks", label: "Bunks" },
+	{ id: "garden", label: "Garden" },
+	{ id: "workshop", label: "Workshop" },
+];
+const SR = SEA_ROOM.radius;
+const SH = SEA_ROOM.height;
+/** How far the glass of a wall stands from the middle, and the line halfway to the next deck, where a tunnel's halves meet. */
+const APO = SR * Math.cos(Math.PI / 6);
+const MIDLINE = Math.sqrt(3) / 2;
+/** A wall is three bays between frames: steel below the glass to `SILL`, acrylic to `HEAD`, steel above. */
+const BAY = SR / 3;
+const [SILL, HEAD] = [0.05, 0.255];
+/** The ladder well, the same on every level. */
+const SHAFT = { x: 0.5, z: 0, half: 0.055, ladder: 0.535 };
+/** The doorway through a wall to a tunnel: half its width, its height, and the corners taken off its head. */
+const DOORWAY = { w: 0.085, h: 0.235, cut: 0.035 };
+/** A tunnel's section: half its width at the glass, the height its sides stand to, and its flat roof's half width and height. */
+const TUBE = { w: 0.115, h: 0.24, top: 0.27, tw: 0.075 };
+/** The underside of a level's lined ceiling: under the plate of the level over it, or the hull. */
+const CEILING = SH - 0.03;
+/** Where the back of anything against a wall stands. */
+const BACK = 0.672;
+
+const HULL: Rgb = [0.86, 0.84, 0.77];
+const FRAME: Rgb = [0.24, 0.26, 0.29];
+const LINING: Rgb = [0.9, 0.89, 0.85];
+const SOLE: Rgb = [0.58, 0.42, 0.27];
+const SEA_GLASS: Rgb = [0.62, 0.9, 0.95];
+const LED: Rgb = [1.5, 0.42, 1.45];
+const DOOR_PAINT: Rgb = [0.74, 0.3, 0.2];
+const FABRICS: readonly Rgb[] = [[0.18, 0.42, 0.46], [0.8, 0.58, 0.22], [0.64, 0.3, 0.24]];
+
+/** Parts drawn for edge 0 (facing +x) turned onto edge or corner direction `a` (radians from +x toward +z). */
+const toward = (a: number, parts: Part[]): Part[] => parts.map((g) => g.rotateY(-a));
+/** A hexagon of the rooms' frame, corner radius `r`, with square holes [x, z, half] cut in it. */
+const hexShape = (r: number, holes: readonly (readonly [number, number, number])[] = []) => {
+	const shape = new THREE.Shape(Array.from({ length: 6 }, (_, k) => new THREE.Vector2(r * Math.cos(Math.PI / 6 + (k * Math.PI) / 3), r * Math.sin(Math.PI / 6 + (k * Math.PI) / 3))));
+	for (const [x, z, h] of holes) shape.holes.push(new THREE.Path([new THREE.Vector2(x - h, z - h), new THREE.Vector2(x + h, z - h), new THREE.Vector2(x + h, z + h), new THREE.Vector2(x - h, z + h)]));
+	return shape;
+};
+/** A flat plate of a shape lying in x, z: its top at `top`, `thick` deep. */
+const plate = (shape: THREE.Shape, top: number, thick: number) => new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments: 1 }).rotateX(TURN).translate(0, top, 0);
+/** A doorway's outline, `w` either side of 0 and from the floor to `h`, its top corners cut: as [across, up] points. */
+const doorOutline = (w: number, h: number, cut: number): [number, number][] => [[-w, 0], [-w, h - cut], [-w + cut, h], [w - cut, h], [w, h - cut], [w, 0]];
+/** Bars along a run of [z, y] points at x, a frame round an opening or a hoop round a tunnel. */
+const bars = (x: number, points: readonly (readonly [number, number])[], t: number, d: number, tint: Rgb): Part[] =>
+	points.slice(1).map(([z, y], n) => {
+		const [z0, y0] = points[n] as readonly [number, number];
+		return p(beam([x, y0, z0], [x, y, z], t, d), tint);
+	});
+
+/** A sea room's parts in three lots: the steel seen from the water, what is inside (lit by the room's own lamps), and the acrylic. */
+type SeaLots = { outside: Part[]; inside: Part[]; glass: Part[] };
+const lots = (): SeaLots => ({ outside: [], inside: [], glass: [] });
+
+/** One wall, drawn for edge 0: frames between three bays, acrylic in two or three of them, and a doorway in the middle one when the wall is joined. */
+const seaWall = (joined: boolean, top: boolean): SeaLots => {
+	const { outside, inside, glass } = lots();
+	for (const b of [-1, 0, 1]) {
+		const z = b * BAY;
+		if (b === 0 && joined) {
+			// Plate round the doorway, its frame inside, a sill flush with the floor, and a sign over it.
+			const outline = doorOutline(DOORWAY.w, DOORWAY.h, DOORWAY.cut);
+			const shape = new THREE.Shape([new THREE.Vector2(-BAY / 2, 0), ...outline.map(([u, v]) => new THREE.Vector2(u, v)), new THREE.Vector2(BAY / 2, 0), new THREE.Vector2(BAY / 2, SH), new THREE.Vector2(-BAY / 2, SH)]);
+			outside.push(p(new THREE.ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: false, curveSegments: 1 }).rotateY(-TURN).translate(APO + 0.012, 0, 0), HULL));
+			inside.push(p(new THREE.ExtrudeGeometry(shape, { depth: 0.008, bevelEnabled: false, curveSegments: 1 }).rotateY(-TURN).translate(APO - 0.002, 0, 0), LINING));
+			inside.push(...bars(APO - 0.016, outline.map(([u, v]) => [u * 1.12, v + (v > 0 ? 0.012 : 0)] as [number, number]), 0.02, 0.022, FRAME));
+			inside.push(p(box(0.03, 0.004, DOORWAY.w * 2, APO - 0.004, 0.006, 0), DARK));
+			inside.push(p(box(0.004, 0.012, 0.06, APO - 0.028, DOORWAY.h + 0.03, 0), YELLOW));
+			continue;
+		}
+		// The pane: thick acrylic, held at its edges between an inner and an outer flange.
+		glass.push(p(box(0.014, HEAD - SILL + 0.012, BAY - 0.02, APO, (SILL + HEAD) / 2, z), SEA_GLASS));
+		inside.push(p(box(0.008, 0.014, BAY - 0.02, APO - 0.012, SILL + 0.004, z), FRAME), p(box(0.008, 0.014, BAY - 0.02, APO - 0.012, HEAD - 0.004, z), FRAME));
+		outside.push(p(box(0.008, 0.014, BAY - 0.02, APO + 0.012, SILL + 0.004, z), HULL), p(box(0.008, 0.014, BAY - 0.02, APO + 0.012, HEAD - 0.004, z), HULL));
+		// Steel under the pane and over it, lined inside.
+		outside.push(p(box(0.012, SILL, BAY, APO + 0.004, SILL / 2, z), HULL), p(box(0.012, SH - HEAD, BAY, APO + 0.004, (SH + HEAD) / 2, z), HULL));
+		inside.push(p(box(0.006, SILL - 0.004, BAY - 0.01, APO - 0.006, SILL / 2, z), LINING), p(box(0.006, SH - HEAD, BAY - 0.01, APO - 0.006, (SH + HEAD) / 2, z), LINING));
+		// A strip of warm light along the head of the glass, under a little pelmet.
+		inside.push(p(box(0.012, 0.008, BAY - 0.05, APO - 0.016, HEAD + 0.006, z), LINING), p(box(0.006, 0.004, BAY - 0.06, APO - 0.018, HEAD, z), LAMP));
 	}
-	// The ladder to the hatch, and the hatch's coaming on the deck above.
-	parts.push(
-		...[-0.05, 0.05].map((dz) => p(box(0.014, depth, 0.014, 0.5, -depth / 2, dz), STEEL)),
-		...Array.from({ length: 9 }, (_, n) => p(box(0.014, 0.012, 0.1, 0.5, -depth + 0.12 + n * 0.16, 0), STEEL)),
-		...[-1, 1].flatMap((side) => [p(box(0.2, 0.03, 0.016, 0.5, 0.015, side * 0.09), YELLOW), p(box(0.016, 0.03, 0.2, 0.5 + side * 0.09, 0.015, 0), YELLOW)]),
-		p(box(0.17, 0.004, 0.17, 0.5, 0.004, 0), DARK),
-		// A bench and a chart table, to be somewhere.
-		p(box(0.3, 0.05, 0.1, -0.35, -depth + 0.06, 0.4), WOOD),
-		p(box(0.22, 0.012, 0.16, -0.4, -depth + 0.11, -0.35), WOOD),
-		...[-0.49, -0.31].map((x) => p(box(0.012, 0.1, 0.012, x, -depth + 0.05, -0.35), DARK)),
+	// Frames between the bays, standing proud of the plating both sides.
+	for (const s of [-1, 1]) outside.push(p(box(0.05, SH, 0.022, APO + 0.004, SH / 2, (s * BAY) / 2), FRAME));
+	// The ring beam round the foot of the room, and round its head where it meets the hull.
+	outside.push(p(box(0.046, 0.05, SR + 0.03, APO + 0.014, 0, 0), HULL));
+	if (top) outside.push(p(box(0.04, 0.03, SR + 0.03, APO + 0.012, SH - 0.015, 0), HULL));
+	return { outside, inside, glass };
+};
+
+/** Half a tunnel, drawn for edge 0: from the wall out to the line between the decks, where the other room's half meets it. */
+const seaTunnel = (): SeaLots => {
+	const { outside, inside, glass } = lots();
+	const section: [number, number][] = [[-TUBE.w, 0], [-TUBE.w, TUBE.h], [-TUBE.tw, TUBE.top], [TUBE.tw, TUBE.top], [TUBE.w, TUBE.h], [TUBE.w, 0]];
+	/** The section pushed out a little, for the hoops to stand outside the glass. */
+	const out = (k: number) => section.map(([z, y]) => [z * (1 + k / TUBE.w), y + (y > 0.1 ? k : 0)] as [number, number]);
+	const hoops = [APO + 0.026, (APO + MIDLINE) / 2 + 0.008, MIDLINE - 0.008];
+	for (const [n, x] of hoops.entries()) outside.push(...bars(x, out(0.011), n === 2 ? 0.016 : 0.022, 0.026, n === 2 ? FRAME : HULL));
+	// The acrylic between the hoops: the sides, the corners and the roof.
+	for (let n = 0; n < 2; n++) {
+		const [x0, x1] = [hoops[n] as number, hoops[n + 1] as number];
+		glass.push(...section.slice(1).map(([z, y], k) => p(beam([(x0 + x1) / 2, (section[k] as [number, number])[1], (section[k] as [number, number])[0]], [(x0 + x1) / 2, y, z], x1 - x0, 0.01), SEA_GLASS)));
+	}
+	// The floor: a steel plate on a keel, a covering to walk on, and a strip of light along the roof.
+	outside.push(p(box(MIDLINE - APO + 0.006, 0.03, TUBE.w * 2 + 0.03, (APO - 0.006 + MIDLINE) / 2, -0.015, 0), HULL));
+	outside.push(p(box(MIDLINE - APO + 0.006, 0.02, 0.04, (APO - 0.006 + MIDLINE) / 2, -0.04, 0), FRAME));
+	inside.push(p(box(MIDLINE - APO, 0.004, TUBE.w * 2 - 0.004, (APO + MIDLINE) / 2 + 0.004, 0.002, 0), SOLE));
+	inside.push(p(box(MIDLINE - APO - 0.03, 0.005, 0.02, (APO + MIDLINE) / 2, TUBE.top - 0.004, 0), LAMP));
+	// The pressure door, swung out into the tunnel and laid back against its side: its leaf, wheel and hinges.
+	const leaf = new THREE.Shape(doorOutline(DOORWAY.w, DOORWAY.h, DOORWAY.cut).map(([u, v]) => new THREE.Vector2(u + DOORWAY.w, v)));
+	const x0 = APO + 0.018;
+	const wz = TUBE.w - 0.03;
+	inside.push(p(new THREE.ExtrudeGeometry(leaf, { depth: 0.012, bevelEnabled: false, curveSegments: 1 }).translate(x0, 0.006, TUBE.w - 0.022), DOOR_PAINT));
+	inside.push(p(ring(0.032, 0.004, x0 + DOORWAY.w, 0.13, wz, 10), BRASS), p(beam([x0 + DOORWAY.w - 0.03, 0.13, wz], [x0 + DOORWAY.w + 0.03, 0.13, wz], 0.004), BRASS), p(beam([x0 + DOORWAY.w, 0.1, wz], [x0 + DOORWAY.w, 0.16, wz], 0.004), BRASS));
+	inside.push(...[0.05, 0.18].map((y) => p(box(0.014, 0.02, 0.02, x0 - 0.004, y, TUBE.w - 0.02), FRAME)));
+	return { outside, inside, glass };
+};
+
+/** The ladder in the well, from `from` up to `to`: two stiles and rungs a foot apart. */
+const shaftLadder = (from: number, to: number): Part[] => [
+	...[-0.033, 0.033].map((z) => p(box(0.008, to - from, 0.008, SHAFT.ladder, (from + to) / 2, z), STEEL)),
+	...Array.from({ length: Math.floor((to - from - 0.01) / 0.026) }, (_, n) => p(box(0.006, 0.006, 0.066, SHAFT.ladder, from + 0.022 + n * 0.026, 0), STEEL)),
+];
+
+/** The floor and ceiling of a level, the frame that carries them, its lights, and the well through it. */
+const seaShell = (below: boolean): SeaLots => {
+	const { outside, inside } = lots();
+	const hole = below ? [[SHAFT.x, SHAFT.z, SHAFT.half] as const] : [];
+	const covering = 0.785;
+	// The floor: a steel plate, and the deck laid on it inside.
+	outside.push(p(plate(hexShape(SR + 0.02, hole), 0, 0.026), HULL));
+	inside.push(p(plate(hexShape(covering, hole), 0.004, 0.004), SOLE));
+	// The ceiling: lined, with three beams across it, a vent in the middle and the well's trunk.
+	inside.push(
+		p(plate(hexShape(SR - 0.01, [[SHAFT.x, SHAFT.z, SHAFT.half]]), CEILING, 0.006), LINING),
+		...[0, 1, 2].map((k) => {
+			const [a, b] = [cornerAt(k, SR - 0.03), cornerAt(k + 3, SR - 0.03)];
+			return p(beam([a.x, CEILING - 0.014, a.z], [b.x, CEILING - 0.014, b.z], 0.018, 0.016), FRAME);
+		}),
+		p(post(0.05, 0.012, 0, CEILING - 0.012, 0, 12), FRAME),
+		p(post(0.036, 0.004, 0, CEILING - 0.019, 0, 12), DARK),
+		...[-1, 1].flatMap((s) => [p(box(SHAFT.half * 2 + 0.02, 0.024, 0.01, SHAFT.x, CEILING - 0.014, s * (SHAFT.half + 0.005)), YELLOW), p(box(0.01, 0.024, SHAFT.half * 2 + 0.02, SHAFT.x + s * (SHAFT.half + 0.005), CEILING - 0.014, SHAFT.z), YELLOW)]),
 	);
+	// Seams between the planks of the deck, round the well.
+	for (let n = -21; n <= 21; n++) {
+		const z = n * 0.036;
+		const half = (Math.abs(z) <= covering / 2 ? 1 : (covering - Math.abs(z)) / (covering / 2)) * covering * Math.cos(Math.PI / 6) - 0.01;
+		if (half < 0.05) continue;
+		const runs: [number, number][] = below && Math.abs(z) < SHAFT.half + 0.004 ? [[-half, SHAFT.x - SHAFT.half - 0.004], [SHAFT.x + SHAFT.half + 0.004, half]] : [[-half, half]];
+		for (const [x0, x1] of runs)
+			if (x1 > x0)
+				inside.push(
+					p(
+						patch(
+							[
+								[x0, z - 0.0012],
+								[x1, z - 0.0012],
+								[x1, z + 0.0012],
+								[x0, z + 0.0012],
+							],
+							0.0085,
+						),
+						shade(SOLE, 0.8),
+					),
+				);
+	}
+	// Lights in the ceiling over each way to a wall.
+	for (let n = 0; n < 6; n++) {
+		const [x, z] = [0.3 * Math.cos((n * Math.PI) / 3), 0.3 * Math.sin((n * Math.PI) / 3)];
+		inside.push(p(post(0.028, 0.006, x, CEILING - 0.009, z, 10), FRAME), p(post(0.022, 0.004, x, CEILING - 0.013, z, 10), LAMP));
+	}
+	// A column at each corner, and a lamp on each inside.
+	for (let k = 0; k < 6; k++) {
+		const a = Math.PI / 6 + (k * Math.PI) / 3;
+		const [c, lamp] = [cornerAt(k, SR - 0.004), cornerAt(k, SR - 0.05)];
+		outside.push(p(box(0.056, SH, 0.05, 0, SH / 2, 0).rotateY(-a).translate(c.x, 0, c.z), FRAME));
+		// A floodlight on every other column, out over the water.
+		if (k % 2 === 0) outside.push(p(box(0.03, 0.024, 0.03, 0.04, 0.07, 0).rotateY(-a).translate(c.x, 0, c.z), DARK), p(box(0.004, 0.018, 0.024, 0.056, 0.07, 0).rotateY(-a).translate(c.x, 0, c.z), LAMP));
+		inside.push(p(box(0.014, 0.022, 0.02, 0, 0.17, 0).rotateY(-a).translate(lamp.x, 0, lamp.z), LAMP), p(box(0.018, 0.006, 0.024, 0, 0.184, 0).rotateY(-a).translate(lamp.x, 0, lamp.z), DARK));
+	}
+	if (below) {
+		// The hatch down: a yellow coaming round it, its lid stood open, and rails up from the ladder to hold.
+		inside.push(
+			...[-1, 1].flatMap((s) => [p(box(SHAFT.half * 2 + 0.02, 0.01, 0.01, SHAFT.x, 0.009, s * (SHAFT.half + 0.005)), YELLOW), p(box(0.01, 0.01, SHAFT.half * 2 + 0.02, SHAFT.x + s * (SHAFT.half + 0.005), 0.009, SHAFT.z), YELLOW)]),
+			p(box(SHAFT.half * 2, 0.11, 0.008, SHAFT.x, 0.068, -SHAFT.half - 0.012), [0.88, 0.74, 0.2]),
+			p(ring(0.02, 0.003, SHAFT.x, 0.07, -SHAFT.half - 0.018, 8), DARK),
+			...[-0.033, 0.033].flatMap((z) => [p(box(0.008, 0.09, 0.008, SHAFT.ladder, 0.045, z), STEEL), p(beam([SHAFT.ladder, 0.09, z], [SHAFT.ladder - 0.03, 0.1, z], 0.008), STEEL)]),
+		);
+	} else {
+		// Under the lowest level: beams across its floor, a ring round it, and a few anodes.
+		for (const k of [0, 1, 2]) {
+			const [a, b] = [cornerAt(k, SR), cornerAt(k + 3, SR)];
+			outside.push(p(beam([a.x, -0.04, a.z], [b.x, -0.04, b.z], 0.03, 0.03), FRAME));
+		}
+		outside.push(p(post(0.12, 0.04, 0, -0.045, 0, 12), FRAME), ...[0.5, 2.6, 4.7].map((a) => p(box(0.08, 0.02, 0.04, 0.45 * Math.cos(a), -0.04, 0.45 * Math.sin(a)), [0.7, 0.72, 0.72])));
+		// Weed taken hold along the beams underneath.
+		for (let n = 0; n < 10; n++) {
+			const [a, r, long] = [n * 2.1, 0.2 + 0.055 * n, 0.04 + 0.05 * Math.abs(Math.sin(n * 1.9))];
+			outside.push(p(new THREE.ConeGeometry(0.014, long, 3).scale(1, 1, 0.3).rotateX(Math.PI).rotateY(n).translate(r * Math.cos(a), -0.055 - long / 2, r * Math.sin(a)), n % 3 ? [0.17, 0.4, 0.24] : LEAF2));
+		}
+	}
+	return { outside, inside, glass: [] };
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// The fittings: each made about its own foot, its back toward +x (to a wall) and its front toward -x, unless it says.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A length of curved banquette: a plinth, a cushion and a back, facing +x. */
+const banquette = (len: number, fabric: Rgb): Part[] => [
+	p(box(0.046, 0.026, len, 0, 0.013, 0), shade(WOOD, 0.7)),
+	p(box(0.046, 0.014, len + 0.002, 0.002, 0.033, 0), fabric),
+	p(box(0.014, 0.05, len + 0.002, -0.022, 0.062, 0), fabric),
+	p(box(0.016, 0.006, len + 0.004, -0.024, 0.088, 0), shade(fabric, 0.8)),
+];
+/** A low round table with a bowl and a book on it. */
+const lowTable = (): Part[] => [
+	p(post(0.044, 0.006, 0, 0.034, 0, 12), WOOD),
+	p(post(0.012, 0.03, 0, 0.016, 0, 8), DARK),
+	p(post(0.026, 0.004, 0, 0.002, 0, 10), DARK),
+	p(blob(0.012, 0.012, 0.042, -0.01, [1, 0.5, 1], 8, 3), WHITE),
+	p(box(0.022, 0.004, 0.016, -0.014, 0.039, 0.012).rotateY(0.4), RED),
+];
+/** A plant in a tall pot: a fig, a fern or a palm. */
+const pottedPlant = (kind: number): Part[] => {
+	const pot: Part[] = [p(taper(0.026, 0.019, 0.05, 0, 0.025, 0, 8), kind === 1 ? TILE : WHITE), p(post(0.024, 0.004, 0, 0.049, 0, 8), SOIL)];
+	if (kind === 0)
+		return [
+			...pot,
+			p(beam([0, 0.05, 0], [0.004, 0.14, 0], 0.006), TRUNK),
+			...Array.from({ length: 7 }, (_, n) => p(blob(0.028, 0.02 * Math.cos(n * 2.4), 0.1 + n * 0.012, 0.02 * Math.sin(n * 2.4), [1, 0.7, 0.5], 5, 3).rotateY(n), n % 2 ? LEAF : LEAF2)),
+		];
+	if (kind === 1) return [...pot, ...Array.from({ length: 8 }, (_, n) => p(new THREE.ConeGeometry(0.012, 0.07, 3).scale(1, 1, 0.3).rotateZ(0.6 + 0.15 * (n % 3)).rotateY((n * Math.PI) / 4).translate(0, 0.075, 0), n % 2 ? LEAF2 : LEAF))];
+	return [...pot, p(beam([0, 0.05, 0], [0.01, 0.16, 0], 0.008), TRUNK), ...Array.from({ length: 6 }, (_, n) => p(beam([0.01, 0.16, 0], [0.01 + 0.06 * Math.cos(n * 1.05), 0.13, 0.06 * Math.sin(n * 1.05)], 0.006, 0.026), n % 2 ? LEAF2 : LEAF))];
+};
+/** A standing lamp: a stem on a foot, and a glowing shade. */
+const floorLamp = (): Part[] => [p(post(0.016, 0.004, 0, 0.002, 0, 8), DARK), p(post(0.003, 0.15, 0, 0.075, 0, 5), DARK), p(taper(0.012, 0.022, 0.026, 0, 0.152, 0, 8), [1.4, 1.15, 0.7])];
+/** A round rug. */
+const rug = (r: number, tint: Rgb): Part[] => [p(post(r, 0.003, 0, 0.0065, 0, 16), tint), p(post(r * 0.72, 0.003, 0, 0.0075, 0, 16), shade(tint, 0.8))];
+/** A low sideboard along a wall, with a lamp and books on it. */
+const sideboard = (len: number): Part[] => [
+	p(box(0.04, 0.05, len, -0.02, 0.027, 0), WOOD),
+	p(box(0.002, 0.04, 0.002, -0.041, 0.028, 0), DARK),
+	...[-1, 1].map((s) => p(box(0.002, 0.04, 0.002, -0.041, 0.028, (s * len) / 4), DARK)),
+	p(box(0.036, 0.004, len - 0.01, -0.02, 0.002, 0), DARK),
+	...[0, 1, 2, 3].map((n) => p(box(0.026, 0.03, 0.006, -0.02, 0.067, -len / 2 + 0.03 + n * 0.008), FLOWERS[n] as Rgb)),
+	p(post(0.008, 0.03, -0.02, 0.067, len / 2 - 0.03, 6), BRASS),
+	p(taper(0.01, 0.016, 0.018, -0.02, 0.09, len / 2 - 0.03, 8), [1.4, 1.15, 0.7]),
+];
+
+/** A double bunk along a wall, its length along z: two berths with mattress, pillow and blanket, a ladder, a lamp at each head. */
+const bunkBed = (blankets: readonly [Rgb, Rgb]): Part[] => {
+	const [L, D] = [0.17, 0.075];
+	const x = -D / 2;
+	const berth = (y: number, blanket: Rgb): Part[] => [
+		p(box(D, 0.014, L, x, y, 0), WOOD),
+		p(box(D - 0.006, 0.012, L - 0.006, x, y + 0.013, 0), WHITE),
+		p(box(D - 0.022, 0.01, 0.028, x, y + 0.024, -L / 2 + 0.022), [0.98, 0.98, 0.96]),
+		p(box(D - 0.002, 0.006, L * 0.62, x, y + 0.021, L * 0.18), blanket),
+		p(box(0.008, 0.014, 0.012, -0.006, y + 0.045, -L / 2 + 0.03), DARK),
+		p(box(0.004, 0.008, 0.008, -0.012, y + 0.042, -L / 2 + 0.03), LAMP),
+	];
+	return [
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.008, 0.172, 0.008, x + (sx * (D - 0.008)) / 2, 0.086, (sz * (L - 0.008)) / 2), WOOD))),
+		...berth(0.02, blankets[0]),
+		...berth(0.112, blankets[1]),
+		...[-1, 1].flatMap((sz) => [p(box(D, 0.034, 0.006, x, 0.04, (sz * L) / 2), WOOD), p(box(D, 0.034, 0.006, x, 0.14, (sz * L) / 2), WOOD)]),
+		// The rail along the open side of the top berth, and the ladder up at its foot.
+		p(box(0.006, 0.006, L * 0.55, -D + 0.002, 0.152, -L * 0.18), WOOD),
+		p(box(0.006, 0.03, 0.006, -D + 0.002, 0.137, 0.0), WOOD),
+		...[0.045, 0.081].map((z) => p(box(0.006, 0.17, 0.006, -D - 0.006, 0.085, z), STEEL)),
+		...[0.03, 0.06, 0.09, 0.12, 0.15].map((y) => p(box(0.005, 0.005, 0.036, -D - 0.006, y, 0.063), STEEL)),
+		// Drawers under the bottom berth.
+		...[-1, 1].map((s) => p(box(0.004, 0.012, 0.07, -D + 0.002, 0.007, s * 0.042), shade(WOOD, 0.8))),
+	];
+};
+/** A bank of three tall lockers, side by side along z. */
+const lockers = (): Part[] => [
+	...[-1, 0, 1].flatMap((n) => [
+		p(box(0.04, 0.15, 0.038, -0.02, 0.077, n * 0.04), [0.48, 0.58, 0.66]),
+		p(box(0.002, 0.02, 0.026, -0.041, 0.13, n * 0.04), DARK),
+		p(box(0.002, 0.02, 0.026, -0.041, 0.1, n * 0.04), DARK),
+		p(box(0.004, 0.016, 0.004, -0.042, 0.075, n * 0.04 + 0.012), STEEL),
+	]),
+	p(box(0.042, 0.004, 0.124, -0.02, 0.154, 0), DARK),
+];
+/** A little desk with a stool and an angled reading lamp. */
+const desk = (): Part[] => [
+	p(box(0.045, 0.005, 0.1, -0.022, 0.062, 0), WOOD),
+	...[-1, 1].map((s) => p(box(0.04, 0.06, 0.005, -0.022, 0.03, s * 0.046), WOOD)),
+	p(box(0.024, 0.016, 0.03, -0.015, 0.072, 0.02), [0.3, 0.32, 0.36]),
+	p(box(0.026, 0.002, 0.02, -0.024, 0.065, -0.012), WHITE),
+	p(post(0.006, 0.004, -0.01, 0.066, -0.035, 6), DARK),
+	p(beam([-0.01, 0.066, -0.035], [-0.016, 0.1, -0.03], 0.003), DARK),
+	p(beam([-0.016, 0.1, -0.03], [-0.032, 0.092, -0.022], 0.003), DARK),
+	p(taper(0.004, 0.009, 0.012, -0.034, 0.088, -0.022, 6), LAMP),
+	p(post(0.014, 0.004, -0.065, 0.038, 0, 8), [0.18, 0.42, 0.46]),
+	p(post(0.003, 0.036, -0.065, 0.018, 0, 4), DARK),
+];
+
+/** A hydroponic rack along a wall: three trays of greens under pink grow lights. */
+const growRack = (len = 0.22): Part[] => {
+	const D = 0.05;
+	const parts: Part[] = [
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.006, 0.17, 0.006, -D / 2 + (sx * (D - 0.006)) / 2, 0.085, (sz * (len - 0.006)) / 2), WHITE))),
+		p(box(D, 0.006, len, -D / 2, 0.168, 0), WHITE),
+		...[0.04, 0.14].map((y) => p(beam([-0.004, y, -len / 2], [-0.004, y, len / 2], 0.006), [0.3, 0.55, 0.75])),
+	];
+	for (const [n, y] of [0.012, 0.065, 0.118].entries()) {
+		parts.push(p(box(D, 0.01, len - 0.004, -D / 2, y, 0), [0.92, 0.93, 0.9]), p(box(D - 0.01, 0.002, len - 0.014, -D / 2, y + 0.006, 0), [0.15, 0.2, 0.18]));
+		// Greens in two rows: lettuces, chard, and herbs.
+		for (let k = 0; k < 7; k++)
+			for (const row of [-1, 1]) {
+				const [x, z] = [-D / 2 + row * 0.012, -len / 2 + 0.018 + k * ((len - 0.036) / 6)];
+				const pick = (k + n + (row > 0 ? 1 : 0)) % 3;
+				parts.push(pick === 2 ? p(cone(0.008, 0.026, x, y + 0.02, z, 5), LEAF) : p(blob(0.012, x, y + 0.014, z, [1, pick ? 0.75 : 0.55, 1], 6, 3), pick ? LEAF2 : [0.46, 0.7, 0.3]));
+			}
+		// Grow lights under the shelf above.
+		parts.push(p(box(D - 0.014, 0.003, len - 0.02, -D / 2, y + 0.047, 0), LED), p(box(0.005, 0.006, len - 0.02, -D + 0.004, y + 0.045, 0), LED));
+	}
 	return parts;
+};
+/** A water tank on a plinth, with its pump and pipes. */
+const waterTank = (): Part[] => [
+	p(box(0.12, 0.01, 0.12, -0.06, 0.005, 0), FRAME),
+	p(post(0.05, 0.13, -0.06, 0.075, 0, 12), [0.3, 0.52, 0.7]),
+	p(dome(0.05, -0.06, 0.14, 0, 12), [0.3, 0.52, 0.7]),
+	...[0.04, 0.11].map((y) => p(post(0.052, 0.006, -0.06, y, 0, 12), [0.22, 0.4, 0.56])),
+	p(box(0.006, 0.1, 0.012, -0.112, 0.07, 0.02), [0.85, 0.9, 0.95]),
+	p(box(0.03, 0.03, 0.04, -0.03, 0.025, -0.06), [0.3, 0.32, 0.36]),
+	p(wheel(0.012, 0.006, -0.03, 0.03, -0.083, 8), DARK),
+	p(beam([-0.03, 0.04, -0.06], [-0.006, 0.12, -0.06], 0.008), [0.3, 0.55, 0.75]),
+	p(beam([-0.006, 0.12, -0.06], [-0.006, 0.12, 0.08], 0.008), [0.3, 0.55, 0.75]),
+];
+/** A potting bench: trays of seedlings, pots, a bag of growing medium and a watering can. */
+const pottingBench = (): Part[] => [
+	p(box(0.05, 0.006, 0.15, -0.025, 0.07, 0), WOOD),
+	...[-1, 1].flatMap((s) => [p(box(0.006, 0.07, 0.006, -0.045, 0.035, s * 0.068), WOOD), p(box(0.006, 0.07, 0.006, -0.005, 0.035, s * 0.068), WOOD)]),
+	p(box(0.046, 0.004, 0.14, -0.025, 0.022, 0), WOOD),
+	p(box(0.036, 0.008, 0.06, -0.025, 0.077, -0.035), [0.2, 0.2, 0.2]),
+	...Array.from({ length: 8 }, (_, n) => p(blob(0.005, -0.035 + (n % 2) * 0.018, 0.084, -0.06 + Math.floor(n / 2) * 0.016, [1, 0.8, 1], 5, 3), LEAF2)),
+	...[0, 1, 2].map((n) => p(taper(0.008, 0.006, 0.014, -0.03, 0.08, 0.02 + n * 0.018, 6), TILE)),
+	p(box(0.03, 0.03, 0.04, -0.025, 0.04, 0.0).rotateY(0.2), [0.55, 0.42, 0.25]),
+	p(post(0.008, 0.016, -0.02, 0.032, 0.05, 8), [0.3, 0.6, 0.4]),
+	p(beam([-0.02, 0.036, 0.058], [-0.02, 0.044, 0.07], 0.003), [0.3, 0.6, 0.4]),
+];
+
+/** A workbench with a vice at one end, tools on it and a board of them behind. */
+const workbench = (): Part[] => {
+	const [L, D, H] = [0.19, 0.06, 0.075];
+	return [
+		p(box(D, 0.008, L, -D / 2, H, 0), WOOD),
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.007, H, 0.007, -D / 2 + (sx * (D - 0.008)) / 2, H / 2, (sz * (L - 0.01)) / 2), FRAME))),
+		p(box(D - 0.006, 0.005, L - 0.012, -D / 2, 0.02, 0), FRAME),
+		// The vice, its jaws over the front edge and its bar.
+		p(box(0.022, 0.012, 0.022, -D + 0.008, H + 0.01, L / 2 - 0.03), [0.2, 0.36, 0.52]),
+		...[0, 1].map((n) => p(box(0.006, 0.014, 0.024, -D + 0.002 - n * 0.008, H + 0.022, L / 2 - 0.03), DARK)),
+		p(beam([-D - 0.012, H + 0.012, L / 2 - 0.046], [-D - 0.012, H + 0.012, L / 2 - 0.014], 0.003), STEEL),
+		// Tools: a hammer, a spanner, a red box of them.
+		p(beam([-0.03, H + 0.006, -0.02], [-0.03, H + 0.006, 0.02], 0.004), WOOD),
+		p(box(0.016, 0.008, 0.007, -0.03, H + 0.008, 0.022), DARK),
+		p(box(0.004, 0.002, 0.03, -0.045, H + 0.005, -0.03).rotateY(0.5), STEEL),
+		p(box(0.022, 0.018, 0.04, -0.02, H + 0.013, -0.065), RED),
+		p(box(0.008, 0.004, 0.03, -0.02, H + 0.024, -0.065), DARK),
+		// The pegboard behind, with tools hung on it, and a lamp over the work.
+		p(box(0.005, 0.085, L, -0.003, H + 0.05, 0), [0.72, 0.62, 0.46]),
+		...Array.from({ length: 7 }, (_, n) => p(box(0.004, 0.02 + (n % 3) * 0.008, 0.006, -0.008, H + 0.06, -L / 2 + 0.03 + n * 0.022), n % 3 ? STEEL : RED)),
+		p(box(0.02, 0.006, L * 0.7, -0.015, H + 0.095, 0), DARK),
+		p(box(0.012, 0.003, L * 0.6, -0.018, H + 0.091, 0), LAMP),
+		// Crates under it.
+		p(box(0.044, 0.03, 0.06, -0.03, 0.038, -0.05), [0.2, 0.4, 0.62]),
+		p(box(0.044, 0.024, 0.05, -0.03, 0.035, 0.05), CARD),
+	];
+};
+/** Steel shelving along a wall, stacked with crates and boxes. */
+const shelving = (seed: number): Part[] => {
+	const [L, D] = [0.18, 0.046];
+	const tints: readonly Rgb[] = [CARD, [0.2, 0.4, 0.62], ORANGE, [0.3, 0.5, 0.3], [0.6, 0.6, 0.58]];
+	const parts: Part[] = [...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.006, 0.18, 0.006, -D / 2 + (sx * (D - 0.006)) / 2, 0.09, (sz * (L - 0.006)) / 2), FRAME)))];
+	for (const [n, y] of [0.012, 0.06, 0.108, 0.156].entries()) {
+		parts.push(p(box(D, 0.004, L, -D / 2, y, 0), STEEL));
+		let z = -L / 2 + 0.006;
+		for (let k = 0; z < L / 2 - 0.03; k++) {
+			const w = 0.034 + 0.012 * ((seed + n + k) % 3);
+			const h = 0.026 + 0.01 * ((seed * 3 + n + k * 2) % 3);
+			if (z + w > L / 2 - 0.004) break;
+			const tint = tints[(seed + n * 2 + k) % tints.length] as Rgb;
+			parts.push(p(box(D - 0.008, h, w - 0.004, -D / 2, y + 0.002 + h / 2, z + w / 2), tint), p(box(D - 0.004, 0.004, w - 0.002, -D / 2, y + 0.002 + h, z + w / 2), shade(tint, 0.75)));
+			z += w;
+		}
+	}
+	return parts;
+};
+/** A rack of diving gear: wetsuits hung on a rail, tanks standing in a frame, fins and masks on a shelf. */
+const diveRack = (): Part[] => {
+	const L = 0.22;
+	const suit = (z: number, stripe: Rgb): Part[] => [
+		p(beam([-0.02, 0.16, z - 0.012], [-0.02, 0.165, z], 0.003), STEEL),
+		p(beam([-0.02, 0.165, z], [-0.02, 0.16, z + 0.012], 0.003), STEEL),
+		p(box(0.012, 0.055, 0.03, -0.02, 0.13, z), DARK),
+		...[-1, 1].map((s) => p(box(0.01, 0.045, 0.008, -0.02, 0.135, z + s * 0.02), DARK)),
+		...[-1, 1].map((s) => p(box(0.01, 0.05, 0.012, -0.02, 0.078, z + s * 0.008), DARK)),
+		p(box(0.013, 0.008, 0.031, -0.02, 0.125, z), stripe),
+	];
+	return [
+		...[-1, 1].map((s) => p(box(0.008, 0.18, 0.008, -0.02, 0.09, (s * L) / 2), FRAME)),
+		p(box(0.006, 0.006, L, -0.02, 0.172, 0), FRAME),
+		...suit(-0.07, YELLOW),
+		...suit(-0.015, BLUE),
+		...suit(0.04, RED),
+		// Tanks, yellow, valves up, against a bar.
+		...[0.07, 0.092].flatMap((z) => [p(post(0.011, 0.07, -0.018, 0.037, z, 8), YELLOW), p(dome(0.011, -0.018, 0.072, z, 8), YELLOW), p(box(0.006, 0.012, 0.006, -0.018, 0.088, z), DARK)]),
+		p(box(0.006, 0.006, 0.05, -0.006, 0.05, 0.081), FRAME),
+		// A low shelf with fins and masks.
+		p(box(0.04, 0.004, 0.13, -0.022, 0.03, -0.04), STEEL),
+		...[-0.08, -0.06].map((z) => p(box(0.032, 0.003, 0.012, -0.022, 0.034, z), [0.15, 0.4, 0.7])),
+		...[-0.025, -0.005].map((z) => p(box(0.014, 0.01, 0.016, -0.03, 0.037, z), [0.1, 0.12, 0.14])),
+	];
+};
+/** A roll-around tool chest: a stack of red drawers on castors, a top box with its lid shut. */
+const toolChest = (): Part[] => [
+	p(box(0.04, 0.07, 0.07, -0.02, 0.042, 0), RED),
+	...[0.022, 0.038, 0.054, 0.07].flatMap((y) => [p(box(0.002, 0.002, 0.066, -0.0405, y, 0), shade(RED, 0.6)), p(box(0.004, 0.003, 0.03, -0.042, y - 0.006, 0), STEEL)]),
+	p(box(0.038, 0.02, 0.068, -0.02, 0.087, 0), shade(RED, 0.85)),
+	p(box(0.004, 0.004, 0.03, -0.04, 0.09, 0), STEEL),
+	...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(wheel(0.004, 0.004, -0.02 + sx * 0.014, 0.004, sz * 0.028, 6), DARK))),
+];
+/** A table for four with its chairs round it. */
+const messTable = (): Part[] => [
+	p(post(0.05, 0.005, 0, 0.062, 0, 12), WOOD),
+	p(post(0.008, 0.06, 0, 0.03, 0, 6), DARK),
+	p(post(0.024, 0.004, 0, 0.002, 0, 8), DARK),
+	p(blob(0.01, 0.01, 0.07, 0.01, [1, 0.6, 1], 6, 3), WHITE),
+	...[0, 1, 2, 3].flatMap((n) => {
+		const a = (n * Math.PI) / 2 + Math.PI / 4;
+		const [x, z] = [0.07 * Math.cos(a), 0.07 * Math.sin(a)];
+		return [p(box(0.03, 0.004, 0.03, 0, 0, 0).rotateY(-a).translate(x, 0.038, z), FABRICS[n % 3] as Rgb), p(box(0.004, 0.034, 0.028, 0.016, 0, 0).rotateY(-a).translate(x, 0.056, z), shade(WOOD, 0.8)), ...[-1, 1].map((s) => p(box(0.004, 0.036, 0.004, 0, 0.018, 0).translate(0.012 * Math.cos(a) - s * 0.012 * Math.sin(a), 0, 0.012 * Math.sin(a) + s * 0.012 * Math.cos(a)).translate(x, 0, z), DARK))];
+	}),
+];
+/** An easy chair, facing -x. */
+const armchair = (fabric: Rgb): Part[] => [
+	p(box(0.05, 0.024, 0.05, 0, 0.014, 0), fabric),
+	p(box(0.046, 0.012, 0.044, -0.002, 0.032, 0), shade(fabric, 1.1)),
+	p(box(0.012, 0.05, 0.05, 0.02, 0.05, 0), fabric),
+	...[-1, 1].map((s) => p(box(0.05, 0.02, 0.008, 0, 0.036, s * 0.022), shade(fabric, 0.9))),
+];
+/** A dive compressor on its frame: motor, pump and a bottle lying on its side. */
+const compressor = (): Part[] => [
+	p(box(0.06, 0.008, 0.09, -0.03, 0.004, 0), FRAME),
+	p(box(0.04, 0.04, 0.04, -0.03, 0.028, -0.022), RED),
+	p(wheel(0.016, 0.03, -0.03, 0.032, 0.02, 8).rotateY(0).translate(0, 0, 0), [0.75, 0.75, 0.72]),
+	p(wheel(0.014, 0.05, -0.03, 0.06, 0.012, 8).rotateY(0), [0.3, 0.32, 0.36]),
+	p(beam([-0.03, 0.048, -0.022], [-0.03, 0.06, 0.0], 0.004), BRASS),
+];
+
+/** Something fitted in a room: what it is, where its foot stands, which way it is turned, and whether it is in the way. */
+type Fitting = { make: () => Part[]; x: number; z: number; turn: number; walk?: boolean };
+/** A fitting stood against wall `n` (the wall of edge n), `along` it from the middle, its back to the wall. */
+const onWall = (n: number, along: number, make: () => Part[], x = BACK): Fitting => {
+	const a = (n * Math.PI) / 3;
+	return { make, x: x * Math.cos(a) - along * Math.sin(a), z: x * Math.sin(a) + along * Math.cos(a), turn: -a };
+};
+/** A fitting in the corner of the room toward corner `k`, `r` out from the middle and `side` across, turned `turn` from facing out. */
+const inCorner = (k: number, r: number, make: () => Part[], side = 0, turn = 0, walk = false): Fitting => {
+	const a = Math.PI / 6 + (k * Math.PI) / 3;
+	return { make, x: r * Math.cos(a) - side * Math.sin(a), z: r * Math.sin(a) + side * Math.cos(a), turn: turn - a, walk };
+};
+/** A curved banquette round a low table, toward corner `k`, so whoever sits on it looks out at the glass. */
+const nook = (k: number, fabric: Rgb): Fitting[] => {
+	const [r, rho, count, spread] = [0.5, 0.13, 5, 2.2];
+	const len = 2 * rho * Math.sin(spread / count / 2) * 1.04;
+	return [
+		...Array.from({ length: count }, (_, n) => {
+			const phi = Math.PI + (n - (count - 1) / 2) * (spread / count);
+			return inCorner(k, r + rho * Math.cos(phi), () => banquette(len, fabric), rho * Math.sin(phi), -phi - Math.PI);
+		}),
+		inCorner(k, r, lowTable),
+		inCorner(k, r - 0.04, () => rug(0.17, [0.8, 0.7, 0.52]), 0, 0, true),
+	];
+};
+const FITTINGS: Record<SeaFit, () => Fitting[]> = {
+	lounge: () => [
+		...nook(1, FABRICS[0] as Rgb),
+		...nook(3, FABRICS[1] as Rgb),
+		...nook(5, FABRICS[2] as Rgb),
+		inCorner(0, 0.68, () => pottedPlant(0)),
+		inCorner(2, 0.68, () => pottedPlant(2)),
+		inCorner(4, 0.68, () => pottedPlant(1)),
+		onWall(2, -0.2, () => sideboard(0.2)),
+		onWall(4, 0.2, () => sideboard(0.2)),
+		onWall(0, 0.26, floorLamp, 0.62),
+		onWall(0, -0.26, () => pottedPlant(1), 0.62),
+		inCorner(2, 0.42, () => pottedPlant(0)),
+		inCorner(4, 0.42, () => pottedPlant(2)),
+	],
+	bunks: () => [
+		onWall(3, 0.17, () => bunkBed([[0.2, 0.36, 0.6], [0.64, 0.3, 0.24]])),
+		onWall(3, -0.17, () => bunkBed([[0.3, 0.5, 0.3], [0.8, 0.58, 0.22]])),
+		onWall(2, 0.27, lockers),
+		onWall(4, -0.27, lockers),
+		onWall(1, -0.22, desk),
+		onWall(5, 0.22, desk),
+		onWall(2, -0.24, () => pottedPlant(1)),
+		onWall(0, 0.26, () => shelving(4), 0.66),
+		inCorner(3, 0.36, () => rug(0.13, [0.62, 0.52, 0.4]), 0, 0, true),
+		inCorner(1, 0.5, messTable),
+		inCorner(5, 0.56, () => armchair(FABRICS[0] as Rgb), 0, Math.PI),
+		inCorner(5, 0.66, floorLamp, 0.07),
+		inCorner(4, 0.68, () => pottedPlant(0)),
+		inCorner(0, 0.68, () => pottedPlant(2)),
+	],
+	garden: () => [
+		...[1, 2, 4, 5].flatMap((n) => [onWall(n, 0.2, () => growRack()), onWall(n, -0.2, () => growRack())]),
+		onWall(3, 0.21, waterTank, BACK),
+		onWall(3, -0.2, pottingBench),
+		onWall(0, 0.25, () => growRack(0.16)),
+		onWall(0, -0.25, () => growRack(0.16)),
+		inCorner(2, 0.42, () => pottedPlant(2)),
+		inCorner(3, 0.42, () => pottedPlant(0)),
+	],
+	workshop: () => [
+		onWall(3, 0.17, workbench),
+		onWall(3, -0.17, workbench),
+		onWall(2, 0.2, () => shelving(0)),
+		onWall(2, -0.2, () => shelving(3)),
+		onWall(4, 0.2, () => shelving(5)),
+		onWall(4, -0.2, () => shelving(1)),
+		onWall(1, -0.2, diveRack),
+		onWall(5, 0.2, diveRack),
+		onWall(1, 0.24, compressor),
+		onWall(5, -0.24, () => shelving(2)),
+		inCorner(3, 0.44, toolChest, 0, Math.PI),
+	],
+};
+const fittingParts = (fit: SeaFit): Part[] => FITTINGS[fit]().flatMap(({ make, x, z, turn }) => make().map((g) => g.rotateY(turn).translate(x, 0, z)));
+/** For each fitting that is in the way, its footprint about its own foot: [x0, z0, x1, z1]. */
+const footprints = new Map<SeaFit, { x: number; z: number; turn: number; box: readonly [number, number, number, number] }[]>();
+/**
+ * Whether the fittings of a sea room stop somebody walking at a point `x`, `z` from the room's middle (in the same
+ * frame as `seaRoomParts`). Only what stands on the floor counts, padded for the body; walls and the well are the game's.
+ */
+export const seaRoomSolid = (fit: SeaFit, x: number, z: number): boolean => {
+	let made = footprints.get(fit);
+	if (!made) {
+		made = FITTINGS[fit]()
+			.filter((f) => !f.walk)
+			.map(({ make, x, z, turn }) => {
+				const g = mergeGeometries(make().map((part) => (part.index ? part.toNonIndexed() : part)));
+				g.computeBoundingBox();
+				const b = g.boundingBox as THREE.Box3;
+				g.dispose();
+				return { x, z, turn, box: [b.min.x, b.min.z, b.max.x, b.max.z] as const };
+			});
+		footprints.set(fit, made);
+	}
+	const PAD = 0.02;
+	for (const f of made) {
+		const [dx, dz] = [x - f.x, z - f.z];
+		const [c, s] = [Math.cos(f.turn), Math.sin(f.turn)];
+		// Back into the fitting's own frame: undo rotateY(turn).
+		const [lx, lz] = [dx * c - dz * s, dx * s + dz * c];
+		if (lx > f.box[0] - PAD && lx < f.box[2] + PAD && lz > f.box[1] - PAD && lz < f.box[3] + PAD) return true;
+	}
+	return false;
+};
+
+/** A level of sea room, in its three lots. */
+const seaRoom = (level: number, joins: readonly boolean[], fit: SeaFit, below: boolean): SeaLots => {
+	const room = seaShell(below);
+	const add = (made: SeaLots, a = 0) => {
+		room.outside.push(...toward(a, made.outside));
+		room.inside.push(...toward(a, made.inside));
+		room.glass.push(...toward(a, made.glass));
+	};
+	for (let n = 0; n < 6; n++) {
+		add(seaWall(Boolean(joins[n]), level === 1), (n * Math.PI) / 3);
+		if (joins[n]) add(seaTunnel(), (n * Math.PI) / 3);
+	}
+	room.inside.push(...fittingParts(fit));
+	// The ladder: up to the level over this one, or from the first level up through the hull to the hatch in the deck.
+	const floor = SEA_ROOM.top - level * SH;
+	room.inside.push(...shaftLadder(0, level === 1 ? -floor : SH));
+	if (level === 1) {
+		// The trunk it climbs through the hull, hidden in the hull but for its foot.
+		const [h, y] = [-floor - SH, SH + (-floor - SH) / 2];
+		room.inside.push(...[-1, 1].flatMap((s) => [p(box(SHAFT.half * 2 + 0.02, h, 0.01, SHAFT.x, y, s * (SHAFT.half + 0.005)), FRAME), p(box(0.01, h, SHAFT.half * 2 + 0.02, SHAFT.x + s * (SHAFT.half + 0.005), y, SHAFT.z), FRAME)]));
+	}
+	for (const g of [...room.outside, ...room.inside, ...room.glass]) g.translate(0, floor, 0);
+	// The hatch's coaming on the deck above.
+	if (level === 1) room.outside.push(...[-1, 1].flatMap((side) => [p(box(0.2, 0.03, 0.016, SHAFT.x, 0.015, side * 0.09), YELLOW), p(box(0.016, 0.03, 0.2, SHAFT.x + side * 0.09, 0.015, 0), YELLOW)]), p(box(0.17, 0.004, 0.17, SHAFT.x, 0.004, 0), DARK));
+	return room;
+};
+
+/**
+ * One level of sea room under a deck: level 1 hangs from the hull, each level under the one before. A steel frame of
+ * columns and ring beams, acrylic between the frames, a plated floor and ceiling, lights, the ladder well at (0.5, 0)
+ * and the room's fittings. `joins[n]` opens the middle of wall n into half a glass tunnel toward the deck across edge
+ * n; `below` cuts a hatch in the floor for the ladder of a level under this one. Drawn from the deck's planks at 0.
+ */
+export const seaRoomParts = (level: number, joins: readonly boolean[], fit: SeaFit, below: boolean): Part[] => {
+	const { outside, inside, glass } = seaRoom(level, joins, fit, below);
+	return [...outside, ...inside, ...glass];
 };
 
 /** Where a stair runs on a deck: a strip inside one edge, drawn here for edge 0 (facing +x). What stands lower than `over` in it is stepped over. */
@@ -2593,6 +3166,17 @@ export const upperSolid = (high: boolean) => solidOf(mergeGeometries(upperDeck(1
 
 export const createModels = (scene: TessellateScene) => {
 	const material = scene.shader(vertex(0, 0.15), FRAGMENT);
+	/** What is seen through: the sea rooms' acrylic, drawn thinly and after the rest, and casting no shadow. */
+	const acrylic = scene.shader(vertex(0, 0.15), FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .22);"));
+	acrylic.transparent = true;
+	acrylic.depthWrite = false;
+	delete acrylic.userData.depth;
+	/**
+	 * Inside a sea room: dry, and lit warm by its own lamps whatever the hour, so the sun (faint this deep, and in the
+	 * hull's shadow), the water's blue and its dimming with depth are left off; seen from out in the water it is still
+	 * lost in the murk with distance like anything else.
+	 */
+	const indoors = scene.shader(vertex(0, 0.15), FRAGMENT.replace("float lit = sunlit(vWorld, N);", "float lit = 0.;").replace("col += lamplit(paint, vWorld, N);", "col += lamplit(paint, vWorld, N);\n\tcol += paint * vec3(1., .8, .6) * (.3 + .14 * max(-N.y, 0.)) * (1. + 1.6 * uNight);").replace("if (sunk > 0.) {", "if (sunk > 0.) {\n\t\tvec3 dry = col;").replace("if (uUnder > .5) {", "col = dry;\n\t\tif (uUnder > .5) {"));
 	const shared = new Map<string, THREE.BufferGeometry>();
 	const geometryFor = (key: string, make: () => Part[]) => {
 		let made = shared.get(key);
@@ -2678,8 +3262,8 @@ export const createModels = (scene: TessellateScene) => {
 	];
 
 	let ticked = 0;
-	/** Lower decks, by the deck each hangs under. */
-	const sunkDecks = new Map<number, THREE.Mesh>();
+	/** Sea rooms, by the deck they hang under: a mesh of each level's steel and one of its acrylic. */
+	const sunkDecks = new Map<number, THREE.Mesh[]>();
 	const solids = new Map<string, Solid>();
 	const solidFor = (key: string, shape: () => THREE.BufferGeometry, lift = 0, fill = true) => {
 		let made = solids.get(key);
@@ -2698,15 +3282,33 @@ export const createModels = (scene: TessellateScene) => {
 		 * by what the deck wears round its rim (rails, posts, planters), and by the stair and columns of a deck over it.
 		 * `upper` is the key of the build on the deck above, when it is that deck being walked.
 		 */
-		/** Hangs a lower deck under deck `owner`, `depth` under its planks; null takes it away. */
-		lower(owner: number, at: { x: number; z: number } | null, depth = 1.5) {
-			const old = sunkDecks.get(owner);
-			if (old) scene.drop(old);
+		/**
+		 * Hangs sea rooms under deck `owner`: `rooms[0]` is level 1, under the hull, and each after it a level lower. Each
+		 * level's walls open onto a tunnel where `joins` says, and has a hatch down where another level hangs under it.
+		 * Null or no rooms takes them away.
+		 */
+		lower(owner: number, at: { x: number; z: number } | null, rooms: readonly { joins: readonly boolean[]; fit: SeaFit }[] = []) {
+			for (const mesh of sunkDecks.get(owner) ?? []) scene.drop(mesh);
 			sunkDecks.delete(owner);
-			if (!at) return;
-			const mesh = scene.adopt(new THREE.Mesh(geometryFor(`lower:${depth}`, () => lowerDeckParts(depth)), material));
-			mesh.position.set(at.x, FREEBOARD, at.z);
-			sunkDecks.set(owner, mesh);
+			if (!at || !rooms.length) return;
+			const meshes: THREE.Mesh[] = [];
+			rooms.forEach(({ joins, fit }, n) => {
+				const below = n < rooms.length - 1;
+				const key = `sea:${n + 1}:${joins.reduce((bits, on, k) => bits | (on ? 1 << k : 0), 0)}:${fit}:${below}`;
+				let room: SeaLots | null = null;
+				const made = () => (room ??= seaRoom(n + 1, joins, fit, below));
+				const outside = scene.adopt(new THREE.Mesh(geometryFor(`${key}:out`, () => made().outside), material));
+				// Inside is lit by the room's own lamps, not by what light gets down through the water.
+				const inside = scene.adopt(new THREE.Mesh(geometryFor(`${key}:in`, () => made().inside), indoors));
+				// The acrylic is seen through, after the rest, and casts no shadow.
+				const glass = scene.adopt(new THREE.Mesh(geometryFor(`${key}:glass`, () => made().glass), acrylic));
+				glass.renderOrder = 2;
+				for (const mesh of [outside, inside, glass]) {
+					mesh.position.set(at.x, FREEBOARD, at.z);
+					meshes.push(mesh);
+				}
+			});
+			sunkDecks.set(owner, meshes);
 		},
 		/** Whether the build standing on deck `key` stops a walker at a point from that deck's middle. */
 		builtSolid(key: number, dx: number, dz: number) {
@@ -2836,7 +3438,7 @@ export const createModels = (scene: TessellateScene) => {
 			for (const owner of [...standing.keys()]) lift(owner);
 			for (const there of raised.values()) scene.drop(there.mesh);
 			raised.clear();
-			for (const mesh of sunkDecks.values()) scene.drop(mesh);
+			for (const meshes of sunkDecks.values()) for (const mesh of meshes) scene.drop(mesh);
 			sunkDecks.clear();
 			for (const mesh of joined.values()) scene.drop(mesh);
 			joined.clear();
@@ -2854,6 +3456,8 @@ export const createModels = (scene: TessellateScene) => {
 			for (const made of shared.values()) made.dispose();
 			shared.clear();
 			material.dispose();
+			acrylic.dispose();
+			indoors.dispose();
 			many.dispose();
 		},
 		/**
@@ -2878,16 +3482,17 @@ export const createModels = (scene: TessellateScene) => {
 		 * a gate or a gap where a neighbour or a path joins, and the way to its door. `use` is what stands on it (a build's
 		 * id, or "bare"); `sides[n]` is what lies across flat edge n, which faces n × 60° from +x toward +z. `gaps[n]` is
 		 * where a gangway crosses that edge's rail, along it as the rail is drawn: the rail opens there. It replaces
-		 * whatever the deck wore before, and `clear` takes it off.
+		 * whatever the deck wore before, and `clear` takes it off. `underside` false leaves off the weed and chain under
+		 * the hull: a deck with sea rooms hung under it.
 		 */
-		dress(owner: number, at: { x: number; z: number }, use: string, sides: readonly Side[], gaps: readonly (readonly Gap[])[] = []) {
+		dress(owner: number, at: { x: number; z: number }, use: string, sides: readonly Side[], gaps: readonly (readonly Gap[])[] = [], underside = true) {
 			const pieces: (readonly [string, number])[] = [];
 			for (let n = 0; n < 6; n++) {
 				const key = pieceFor(use, sides[n] ?? "water", owner * 7 + n * 5);
 				if (key) pieces.push([gappedKey(key, gaps[n]), (-n * Math.PI) / 3]);
 			}
 			// Every hull that floats has its underside (a dock is planks on the water).
-			if (use !== "dock") pieces.push(["under", 0]);
+			if (use !== "dock" && underside) pieces.push(["under", 0]);
 			// The front walk turns with the build: houses face different ways.
 			if (DOORS.has(use)) pieces.push(["front", use === "house" ? (Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) * Math.PI) / 3 - TURN : -TURN]);
 			dressed.set(owner, { x: at.x, z: at.z, pieces });
