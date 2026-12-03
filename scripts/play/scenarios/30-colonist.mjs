@@ -947,7 +947,10 @@ export default [
 			const power = await game.call(`g.explain("power")`);
 			truthy(power.lines.some((line) => /parts 1\b/.test(line)) && power.lines.some((line) => /Needed .*parts 0/.test(line)), `the town's power readout counts the parts (${power.lines.join(" | ")})`);
 			const food = await game.call(`g.explain("food")`);
-			truthy(food.lines.some((line) => /parts 0\.5/.test(line)), `the town's food readout counts the parts (${food.lines.join(" | ")})`);
+			truthy(
+				food.lines.some((line) => /parts 0\.5/.test(line)),
+				`the town's food readout counts the parts (${food.lines.join(" | ")})`,
+			);
 			const drift = await game.g(`d.drift`);
 			const panel = await game.call(`g.testCellAt([${at[0] + 17}, 0, ${at[2]}])`);
 			await game.call(`[g.testEye(${panel.x + drift.x + 0.45}, 0.75, ${panel.z + drift.z + 0.85}, ${panel.x + drift.x + 0.05}, 0.35, ${panel.z + drift.z}), g.testRun(0.1)]`);
