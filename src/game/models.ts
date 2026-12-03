@@ -1199,22 +1199,45 @@ const clinic = (level: number): Part[] => {
 };
 
 const solar = (level: number): Part[] => {
-	// Rows of panels tilted at the sun on braced frames; more rows, then batteries and a transformer, as it grows.
+	// Solar as it is built at sea: low east-west tents of panels, each pair tilted only a little toward the morning and
+	// the evening sun so the wind has nothing to get under, on rails over concrete ballast, with walkways between for
+	// washing the salt off. A combiner box at the end of each tent, a cable tray to the inverter; more tents, then
+	// batteries and a transformer, as it grows.
 	const PANEL: Rgb = [0.08, 0.14, 0.34];
-	const tilt = (g: THREE.BufferGeometry, z: number) => g.rotateX(-0.5).translate(0, 0.2, z);
-	const row = (z: number, w: number): Part[] => [
-		p(tilt(new THREE.BoxGeometry(w, 0.02, 0.26), z), PANEL),
-		p(tilt(new THREE.BoxGeometry(w + 0.03, 0.01, 0.29).translate(0, -0.012, 0), z), STEEL),
-		p(tilt(new THREE.BoxGeometry(w, 0.004, 0.008).translate(0, 0.011, 0), z), [0.5, 0.6, 0.78]),
-		...Array.from({ length: Math.round(w / 0.18) - 1 }, (_, n) => p(tilt(new THREE.BoxGeometry(0.008, 0.004, 0.26).translate(-w / 2 + (w * (n + 1)) / Math.round(w / 0.18), 0.011, 0), z), [0.5, 0.6, 0.78])),
-		...[-1, 1].flatMap((side) => {
-			const x = side * (w / 2 - 0.07);
-			return [p(box(0.012, 0.24, 0.012, x, 0.12, z + 0.09), DARK), p(box(0.012, 0.14, 0.012, x, 0.07, z - 0.09), DARK), p(beam([x, 0.02, z + 0.09], [x, 0.13, z - 0.09], 0.008), DARK)];
-		}),
-		p(box(0.04, 0.05, 0.03, w / 2 - 0.07, 0.07, z + 0.11), TRIM),
-	];
-	const rows = level === 1 ? [[-0.2, 0.9], [0.2, 0.9]] : [[-0.45, 0.7], [-0.15, 1.05], [0.15, 1.05], [0.45, 0.7]];
-	const parts = rows.flatMap(([z, w]) => row(z as number, w as number));
+	const LINE: Rgb = [0.5, 0.6, 0.78];
+	const TILT = 0.2;
+	const SIDE = 0.13;
+	const rise = SIDE * Math.sin(TILT);
+	const tent = (z: number, w: number): Part[] => {
+		const modules = Math.max(2, Math.round(w / 0.14));
+		const half = (k: number): Part[] => {
+			const lean = (g: THREE.BufferGeometry) => g.translate(0, 0, (k * SIDE) / 2).rotateX(k * TILT).translate(0, 0.07, z);
+			return [
+				p(lean(new THREE.BoxGeometry(w, 0.014, SIDE)), PANEL),
+				p(lean(new THREE.BoxGeometry(w + 0.012, 0.008, SIDE + 0.01).translate(0, -0.009, 0)), [0.78, 0.8, 0.82]),
+				...Array.from({ length: modules - 1 }, (_, n) => p(lean(new THREE.BoxGeometry(0.006, 0.004, SIDE).translate(-w / 2 + (w * (n + 1)) / modules, 0.008, 0)), LINE)),
+				p(lean(new THREE.BoxGeometry(w, 0.004, 0.005).translate(0, 0.008, 0)), LINE),
+			];
+		};
+		return [
+			...half(1),
+			...half(-1),
+			p(box(w + 0.01, 0.01, 0.02, 0, 0.074, z), [0.78, 0.8, 0.82]),
+			// The rails and the ballast blocks under them.
+			...[-1, 1].map((k) => p(box(w, 0.012, 0.012, 0, 0.03, z + k * SIDE * 0.8), STEEL)),
+			...Array.from({ length: Math.round(w / 0.3) + 1 }, (_, n, all = Math.round(w / 0.3) + 1) => p(box(0.05, 0.024, SIDE * 2 + 0.02, -w / 2 + 0.03 + ((w - 0.06) * n) / (all - 1), 0.012, z), STONE)),
+			// The combiner box at the tent's end.
+			p(box(0.012, 0.05, 0.04, w / 2 + 0.012, 0.045, z), TRIM),
+			p(box(0.014, 0.012, 0.042, w / 2 + 0.012, 0.072, z), STEEL),
+		];
+	};
+	const tents = level === 1 ? [[-0.17, 0.92], [0.17, 0.92]] : [[-0.36, 0.86], [0, 1.08], [0.36, 0.86]];
+	const parts = tents.flatMap(([z, w]) => tent(z as number, w as number));
+	// The cable tray from the combiner boxes along to the inverter.
+	const far = Math.max(...tents.map(([, w]) => (w as number) / 2 + 0.04));
+	const [first, last] = [tents[0]?.[0] ?? 0, tents.at(-1)?.[0] ?? 0];
+	const inverter = cornerAt(1, level === 1 ? 0.62 : 0.8);
+	parts.push(p(box(0.03, 0.01, last - first + 0.04, far, 0.005, (first + last) / 2), STEEL), p(beam([far, 0.005, last], [inverter.x + 0.04, 0.005, inverter.z - 0.06], 0.03, 0.01), STEEL));
 	// An inverter cabinet and its meter.
 	parts.push(...onCorner(1, [p(box(0.12, 0.13, 0.07, 0, 0.075, 0), [0.8, 0.82, 0.84]), p(box(0.14, 0.012, 0.09, 0, 0.146, 0), STEEL), p(box(0.04, 0.03, 0.006, -0.025, 0.1, 0.037), YELLOW), p(box(0.14, 0.02, 0.09, 0, 0.01, 0), STONE)], level === 1 ? 0.62 : 0.8));
 	if (level >= 2) parts.push(...onCorner(4, [p(post(0.008, 0.36, 0, 0.18, 0, 4), STEEL), p(box(0.12, 0.006, 0.006, 0, 0.34, 0), STEEL), ...[-0.05, 0.05].map((x) => p(blob(0.014, x, 0.34, 0), TRIM)), p(new THREE.ConeGeometry(0.02, 0.06, 4).rotateZ(TURN).translate(0.03, 0.385, 0), RED)], 0.82));
