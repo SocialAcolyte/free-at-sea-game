@@ -1671,6 +1671,87 @@ export default [
 		},
 	},
 	{
+		name: "builder-costs",
+		about:
+			"Outside Creative the builder's parts cost what they are made of: the picker shows a deck's driftwood and what is held, a click pays for it out of the store, Shift-click gives most of it back, undo gives back exactly, a fill is refused with how many could be paid for, and a foam pontoon wants credits",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await colonist(ctx);
+			// The field guide is filled in beforehand, so that what is short is not talked over.
+			await game.call(`[g.testKnown(), g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await clearCards(game);
+			const at = (await game.call(`g.testBlocks()`)).at;
+			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			const wood = async () => (await game.g(`d.body.store.wood ?? 0`)) + (await game.g(`d.body.bag.wood ?? 0`));
+			const undo = () => game.dom(`dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true }))`);
+			// A deck in hand: the picker says what it costs and that there is none of it.
+			await game.waitText("[data-prompt]", /BUILD: PICK A PART/i);
+			await game.page.press("1");
+			equal(await game.call(`g.building()`), true, "a part in hand outside Creative");
+			await game.waitVisible("[data-builder] [data-cost]");
+			matches(await game.words("[data-builder] [data-cost] [data-need]"), /Cost 3 Driftwood/i, "a deck's cost in the picker");
+			truthy(await game.exists("[data-builder] [data-cost] [data-short]"), "and the driftwood held marked short");
+			matches(await game.text("[data-prompt]"), /PLACE DECK · 3 DRIFTWOOD/i, "and in the prompt");
+			// With nothing gathered a click lays nothing, and says why.
+			await game.call(`g.testTip(0.6, 0.5)`);
+			await sleep(200);
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.2)`);
+			equal(await count(), 0, "no deck with nothing to pay with");
+			matches(await game.text("[data-news]"), /DECK: SHORT 3 DRIFTWOOD/i, "short, said");
+			// Five driftwood in the store: a deck takes three of them.
+			await game.call(`g.testGive("wood", 5, true)`);
+			await game.waitText("[data-builder] [data-cost] [data-have]", /HAVE 5 DRIFTWOOD/i);
+			falsy(await game.exists("[data-builder] [data-cost] [data-short]"), "enough held, nothing short");
+			await sleep(200);
+			await game.page.screenshot("test-results/shots/builder-cost.png");
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.2)`);
+			equal([await count(), await wood()], [1, 2], "a deck laid, paid for with three driftwood");
+			// Taken away, most of it comes back; undone, it is paid for again at what came back.
+			await game.page.click(box.x, box.y, 8);
+			await game.call(`g.testRun(0.2)`);
+			equal([await count(), await wood()], [0, 4], "Shift-click takes it away and gives two of three back");
+			await undo();
+			await game.call(`g.testRun(0.2)`);
+			equal([await count(), await wood()], [1, 2], "undoing the removal puts it back for the two it gave");
+			await undo();
+			await game.call(`g.testRun(0.2)`);
+			equal([await count(), await wood()], [0, 5], "undoing the deck gives back all three");
+			// A fill of three more decks wants nine: with two, none is laid, and it says none could be.
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.2)`);
+			equal([await count(), await wood()], [1, 2], "a deck laid again");
+			await game.call(`g.testAimAt(${at[0] + 9}, 0, ${at[2] + 9})`);
+			await game.call(`g.testBlock(${at[0] + 6}, 0, ${at[2] + 9}, "floor")`);
+			await game.call(`g.testLastPut(${at[0] + 6}, 0, ${at[2] + 9}, "f")`);
+			const before = await count();
+			await game.call(`g.testFill()`);
+			equal([await count(), await wood()], [before, 2], "a fill short of driftwood lays nothing and takes nothing");
+			matches(await game.text("[data-news]"), /FILL OF 3: SHORT 7 DRIFTWOOD · ENOUGH FOR 0/i, "and says how many it could pay for");
+			await game.call(`g.testGive("wood", 7, true)`);
+			await game.call(`g.testAimAt(${at[0] + 9}, 0, ${at[2] + 9})`);
+			await game.call(`g.testFill()`);
+			equal([await count(), await wood()], [before + 3, 0], "with enough, the fill is laid and paid for");
+			// A foam pontoon is bought: ten credits are not enough; steel drums are welded from scrap instead.
+			await game.call(`g.builderPick("build", 7)`);
+			await game.waitText("[data-builder] [data-cost] [data-need]", /COST 24 CREDITS/i);
+			equal(await game.g(`d.credits`), 10, "ten credits to start");
+			await game.call(`g.testAimAt(${at[0] + 3}, -2, ${at[2] - 6})`);
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.2)`);
+			matches(await game.text("[data-news]"), /PONTOON: SHORT 14 CREDITS/i, "short of credits, said");
+			truthy(await game.exists("[data-builder] [data-cost] [data-short]"), "the credits held marked short");
+			await game.page.screenshot("test-results/shots/builder-cost-short.png");
+			await game.call(`[g.builderPick("styles", 1), g.testGive("scrap", 4, true)]`);
+			const n = await count();
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.2)`);
+			equal([await count(), await game.g(`d.body.store.scrap ?? 0`), await game.g(`d.credits`)], [n + 1, 0, 10], "steel drums paid in scrap, credits untouched");
+		},
+	},
+	{
 		name: "lost",
 		about: "Starving costs a life and leaves the survivor half fed; the last life lost ends the run, and there is nothing to continue",
 		async run(ctx) {

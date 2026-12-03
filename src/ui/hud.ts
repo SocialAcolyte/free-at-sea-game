@@ -492,6 +492,27 @@ export const ui: Ui & Extras = {
 		};
 		bar.replaceChildren(...(state ? state.rows.map((one) => row(one.name, one.list)) : []));
 		if (state) bar.lastElementChild?.append(toggle("turn", "Turn", false), toggle("pass", state.pass ? "Walk-through" : "Solid", state.pass));
+		// Outside Creative: what the part in hand costs, and what is held of each thing it takes, short ones marked.
+		if (state?.cost) {
+			const line = document.createElement("p");
+			line.dataset.cost = "";
+			const need = document.createElement("span");
+			need.dataset.need = "";
+			need.textContent = `Cost ${state.cost.need}`;
+			const held = document.createElement("span");
+			held.dataset.have = "";
+			held.append(
+				"Have ",
+				...state.cost.have.flatMap((one, n) => {
+					const span = document.createElement("span");
+					span.textContent = one.text;
+					span.toggleAttribute("data-short", one.short);
+					return n ? [" · ", span] : [span];
+				}),
+			);
+			line.append(need, ...(state.cost.have.length ? [held] : []));
+			bar.prepend(line);
+		}
 	},
 	helm(state) {
 		el.helm.hidden = state === null;

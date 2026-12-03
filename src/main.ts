@@ -887,7 +887,7 @@ const start = async () => {
 		}
 		// A card's answers, by the number beside each.
 		if (/^[1-9]$/.test(event.key) && !event.repeat && answerCard(Number(event.key) - 1)) return;
-		// In Creative the number keys take a building module in hand; 0 puts it away.
+		// The number keys take a building module in hand; 0 puts it away.
 		if (/^[0-9]$/.test(event.key) && !event.repeat && game?.colonist && (event.key !== "0" || game.building()) && game.pickBlock(event.key === "0" ? 99 : Number(event.key))) return;
 		if (event.key === "Home") eye()?.home();
 		if (game?.colonist && !event.repeat) {
