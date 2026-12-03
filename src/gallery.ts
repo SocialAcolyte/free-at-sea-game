@@ -23,14 +23,14 @@ import { COLOURS, PARTS, stylesOf } from "./game/blocks";
 import { BOAT_ARM_AT, BOAT_LAMP_AT, BOAT_NET_AT, BUNK_SLEEP, createBoatArm, type FitId, FLAME_AT, gear } from "./game/gear";
 import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } from "./game/props";
 import { RUBBISH, rubbishShape } from "./game/trash";
-import { createModels, type LinkKind, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
+import { createModels, type LinkKind, type SeaFit, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createBody, createHand, type Gait, type GearId, type HandAction, type ToolId } from "./game/rig";
 import { createScenery } from "./game/scenery";
 import { createSeabed, floorAt, SEABED } from "./game/seabed";
 import { FRAGMENT, painted, type Rgb, STILL, vertex } from "./game/shapes";
 import { createSurvey } from "./game/survey";
 import { createWeather, type WeatherKind } from "./game/weather";
-import type { BuildId } from "./game/world";
+import { type BuildId, SEA_ROOM } from "./game/world";
 
 const ALL: BuildId[] = ["house", "grass", "fish", "farm", "mine", "port", "comms", "drones", "hall", "school", "clinic", "solar", "factory", "street", "dock", "market", "greenhouse", "tidal", "aquarium", "wind", "lighthouse", "station"] as BuildId[];
 /** What the deck shader paints under some builds, stood in for here by a flat disc. */
@@ -216,13 +216,47 @@ if (query.has("boats")) {
 	createBoat(scene, "tug").moveTo(-1.6, 2 * GAP + (query.has("links") ? 2 : 0));
 	createBoat(scene, "mover").moveTo(1.6, 2 * GAP + (query.has("links") ? 2 : 0));
 }
-if (query.has("sea")) {
+/** `kit&sea` shows the sea rooms instead of the kit (and no seabed). */
+const seaRooms = query.has("kit") && query.has("sea");
+if (query.has("sea") && !seaRooms) {
 	const seabed = createSeabed(scene);
 	SEABED.forEach((kind, n) => seabed.place(kind.id, (n - 2) * 8, 6));
 	scene.seeBelow(0.22);
 }
 const lurkers: { made: ReturnType<typeof createLurker>; state: LurkerState | null }[] = [];
-if (query.has("kit")) {
+/** Where `room` puts the eye in the sea rooms: x, z from the stack's middle and the level, at a settler's eye height. */
+let seaEye: { x: number; y: number; z: number } | null = null;
+if (seaRooms) {
+	// Sea rooms: three levels under one deck (a lounge, bunks, a garden) with someone in the first, and two rooms side
+	// by side joined by a tunnel. `room=x,z,level` looks out from inside the stack with `yaw` and `pitch`.
+	const hull = painted(new THREE.CylinderGeometry(0.955, 0.955, 0.96, 6).translate(0, FREEBOARD - 0.48, 0), [0.74, 0.75, 0.74]);
+	const stack = { x: -1.1, z: 0.4 };
+	const pair = [{ x: 1.1, z: -0.6 }, { x: 1.1 + Math.sqrt(3), z: -0.6 }];
+	const none = [false, false, false, false, false, false];
+	const decks: [number, { x: number; z: number }, Side[], { joins: boolean[]; fit: SeaFit }[]][] = [
+		[1, stack, ["water", "water", "water", "water", "water", "water"], (["lounge", "bunks", "garden"] as SeaFit[]).map((fit) => ({ joins: none, fit }))],
+		[2, pair[0] as { x: number; z: number }, ["deck", "water", "water", "water", "water", "water"], [{ joins: [true, false, false, false, false, false], fit: "workshop" }]],
+		[3, pair[1] as { x: number; z: number }, ["water", "water", "water", "deck", "water", "water"], [{ joins: [false, false, false, true, false, false], fit: "lounge" }]],
+	];
+	for (const [owner, at, sides, rooms] of decks) {
+		scene.adopt(new THREE.Mesh(hull, still)).position.set(at.x, 0, at.z);
+		models.dress(owner, at, "bare", sides, [], false);
+		models.lower(owner, at, rooms);
+	}
+	const gangway = scene.adopt(new THREE.Mesh(gear("gangway"), still));
+	gangway.position.set(((pair[0]?.x ?? 0) + (pair[1]?.x ?? 0)) / 2, FREEBOARD + 0.004, pair[0]?.z ?? 0);
+	const floor = (level: number) => FREEBOARD + SEA_ROOM.top - level * SEA_ROOM.height;
+	const who = models.figure();
+	who.position.set(stack.x - 0.18, floor(1) + 0.008, stack.z + 0.02);
+	who.rotation.y = -0.6;
+	const smith = models.figure([0.3, 0.5, 0.8]);
+	smith.position.set((pair[0]?.x ?? 0) - 0.5, floor(1) + 0.008, (pair[0]?.z ?? 0) + 0.12);
+	smith.rotation.y = Math.PI / 2;
+	models.figure([0.8, 0.3, 0.3]).position.set(stack.x + 0.2, FREEBOARD, stack.z - 0.3);
+	const room = query.get("room")?.split(",").map(Number);
+	if (room) seaEye = { x: stack.x + (room[0] ?? 0), y: floor(room[2] ?? 1) + 0.008 + num("tall", 0.12), z: stack.z + (room[1] ?? 0) };
+	if (!query.has("nosee")) scene.seeBelow(num("see", 0.22));
+} else if (query.has("kit")) {
 	// The building kit: every part in a row, and put together as a cabin on pontoons with a room hung under it.
 	const parts: THREE.BufferGeometry[] = [];
 	const put = (made: THREE.BufferGeometry[], cx: number, cz: number, turn = 0, y = 0) => parts.push(...made.map((g) => g.rotateY((turn * Math.PI) / 2).translate(cx * U, y, cz * U)));
@@ -627,7 +661,7 @@ if (scenery) {
 const eye = query.get("eye")?.split(",").map(Number) as [number, number] | undefined;
 if (query.has("survey")) createSurvey(scene, [{ x: 0, z: 0 } as never, { x: 8, z: 0 } as never]).select(1);
 
-const [az, el, distance, lookX, lookZ, cy] = [num("az", 1.1), num("el", 0.62), num("d", builds.length * 2.6 + 6), num("cx", 0), num("cz", 0), num("cy", 0.5)];
+const [az, el, distance, lookX, lookZ, cy] = seaRooms ? [num("az", 1.25), num("el", 0.05), num("d", 9), num("cx", 0.2), num("cz", 0), num("cy", -1.1)] : [num("az", 1.1), num("el", 0.62), num("d", builds.length * 2.6 + 6), num("cx", 0), num("cz", 0), num("cy", 0.5)];
 const kind: WeatherKind = query.get("weather") === "storm" ? "Storm" : query.get("weather") === "windy" ? "Windy" : "Clear";
 // The game dims the day under weather and roughens the sea: the same here.
 const dim = kind === "Storm" ? 0.55 : kind === "Windy" ? 0.9 : 1;
@@ -705,6 +739,16 @@ const draw = (time: number) => {
 			camera.updateProjectionMatrix();
 			camera.lookAt(camera.position.x + Math.cos(yaw) * Math.cos(pitch), camera.position.y + Math.sin(pitch), camera.position.z + Math.sin(yaw) * Math.cos(pitch));
 			hand.follow(camera);
+			return;
+		}
+		if (seaEye) {
+			// From inside a sea room, at a settler's eye height.
+			const [yaw, pitch] = [num("yaw", 0), num("pitch", 0)];
+			camera.position.set(seaEye.x, seaEye.y, seaEye.z);
+			camera.fov = num("fov", 70);
+			camera.near = 0.01;
+			camera.updateProjectionMatrix();
+			camera.lookAt(seaEye.x + Math.cos(yaw) * Math.cos(pitch), seaEye.y + Math.sin(pitch), seaEye.z + Math.sin(yaw) * Math.cos(pitch));
 			return;
 		}
 		if (eye && scenery) {

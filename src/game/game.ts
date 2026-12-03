@@ -1600,7 +1600,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const savedUses = new Map(save?.uses ?? []);
 	const savedCrops = new Map(save?.crops ?? []);
 	for (const j of [...lowers]) {
-		if (stateOf(j) === "moored") models.lower(j, spotOf(j), LOWER_DEPTH);
+		if (stateOf(j) === "moored") models.lower(j, spotOf(j), [{ joins: [false, false, false, false, false, false], fit: "lounge" }]);
 		else lowers.delete(j);
 	}
 	for (const [j, edge] of uppers) {
@@ -2388,7 +2388,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Hangs a lower deck under deck `i`. */
 	const sinkDeck = (i: number) => {
 		lowers.add(i);
-		models.lower(i, spotOf(i), LOWER_DEPTH);
+		models.lower(i, spotOf(i), [{ joins: [false, false, false, false, false, false], fit: "lounge" }]);
 		fit(up(i, SUNK), "bare");
 		census();
 		settle();
