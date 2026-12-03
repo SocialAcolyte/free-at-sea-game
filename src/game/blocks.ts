@@ -10,6 +10,7 @@
  * Nothing here draws (kit.ts has the models). A cell is three whole numbers, x and z across the water and y up; cell
  * y = 0 has its foot at a deck's planks (`DECK_Y` over the water). Lengths are the game's units: one is 12 m.
  */
+import type { ItemId } from "./props";
 
 /** A cell's side across the water, in the game's units: 1.5 m. */
 export const BLOCK = 0.125;
@@ -80,6 +81,96 @@ type PartSpec = { id: string; label: string; slot: "floor" | "edge" | "fill"; kg
 /** The styles a part comes in: just the one, for most machines. */
 export const stylesOf = (id: string): readonly string[] => partOf(id)?.styles ?? ["Standard"];
 export const partOf = (id: string): PartSpec | undefined => PARTS.find((m) => m.id === id);
+
+/**
+ * What a part costs outside Creative, from what it is made of: what is gathered (a driftwood baulk, a sheet of scrap
+ * off the wreck, a stone off the beach, a bundle of kelp for rope and mulch) and credits for what the yard has to sell
+ * because it cannot be gathered: glazing, cast acrylic, moulded foam, cement, canvas, lamps, and every machine.
+ * A cell is 1.5 m square, so one item stands for roughly 60 to 100 kg of what goes into it; the heaviest parts (ballast,
+ * a wave float) are charged less than their tonnes would say, so they can be built at all. Credits are at Medium's
+ * prices (the mode scales them). A list is one cost a style, in the order of the part's styles; one cost is for them all.
+ */
+type Price = Partial<Record<ItemId | "credits", number>>;
+export const COSTS: Record<PartId, readonly Price[]> = {
+	// Larch boards on joists; open steel grating; a poured slab on scrap rebar; tiles bedded on boards.
+	floor: [{ wood: 3 }, { scrap: 2 }, { stone: 3, scrap: 1 }, { wood: 2, stone: 1 }],
+	// Boarded and shingled frames are all timber; render is lime and stone on the frame; corrugated is sheet over it.
+	wall: [{ wood: 3 }, { wood: 3 }, { wood: 2, stone: 2 }, { wood: 2, scrap: 1 }],
+	// A boarded frame with a glazed sash bought in.
+	window: [{ wood: 2, credits: 6 }],
+	// A panelled door: timber, and its hinges and latch from scrap.
+	door: [{ wood: 3, scrap: 1 }],
+	rail: [{ wood: 1 }, { scrap: 1 }, { wood: 1, kelp: 1 }, { wood: 2 }],
+	// Battens on rafters, under clay or slate (stone), sheet, thatch (kelp stands in for palm), or bought solar tiles.
+	roof: [{ wood: 2, stone: 2 }, { wood: 2, stone: 2 }, { wood: 2, scrap: 2 }, { wood: 2, kelp: 3 }, { wood: 2, scrap: 1, credits: 40 }],
+	stair: [{ wood: 2 }, { scrap: 2 }],
+	// Moulded foam is bought; oil drums are welded from the wreck; a caisson is cast from stone.
+	float: [{ credits: 24 }, { scrap: 4 }, { stone: 5, scrap: 1 }],
+	// Fourteen tonnes of concrete: stone for the aggregate, the cement bought.
+	ballast: [{ stone: 10, credits: 10 }],
+	leg: [{ scrap: 2 }],
+	// Steel plate between frames; the port's thick glass bought in.
+	hull: [{ scrap: 6, credits: 8 }, { scrap: 7 }],
+	// Cast acrylic is bought: framed in steel, or one sheet.
+	glass: [{ scrap: 2, credits: 40 }, { scrap: 1, credits: 50 }],
+	// A round steel door with its seals and dogs machined.
+	lock: [{ scrap: 6, credits: 20 }],
+	post: [{ wood: 1 }, { scrap: 1 }],
+	lamp: [{ scrap: 1, credits: 4 }, { scrap: 2, credits: 6 }],
+	// A frame, and canvas bought.
+	awning: [{ wood: 1, credits: 4 }],
+	// Two timber berths on mattresses stuffed with dried kelp, as eelgrass mattresses were.
+	bunk: [{ wood: 2, kelp: 2 }],
+	table: [{ wood: 1 }],
+	// A timber bed of kelp mulch.
+	planter: [{ wood: 2, kelp: 3 }],
+	solar: [{ scrap: 1, credits: 30 }],
+	wind: [{ scrap: 2, credits: 40 }],
+	wave: [{ scrap: 10, credits: 100 }],
+	battery: [{ scrap: 1, credits: 120 }],
+	desal: [{ scrap: 2, credits: 80 }],
+	// Welded from drums and plate off the wreck.
+	tank: [{ scrap: 3 }],
+	// A timber trough on a scrap stand; the pumps and lights bought.
+	bed: [{ wood: 1, scrap: 1, credits: 15 }],
+	// Rope laid from kelp, held down by a stone.
+	mussel: [{ kelp: 3, stone: 1 }],
+	kelp: [{ kelp: 2, stone: 1 }],
+};
+/** A part's cost: the items it takes, in the order they are listed, and credits. */
+export interface PartCost {
+	items: [ItemId, number][];
+	credits: number;
+}
+export const FREE: PartCost = { items: [], credits: 0 };
+/** What taking a part away gives back of what it cost. */
+export const GIVES_BACK = 0.75;
+const costFrom = (price: Price): PartCost => ({ items: (Object.entries(price) as [ItemId | "credits", number][]).filter((pair): pair is [ItemId, number] => pair[0] !== "credits" && pair[1] > 0), credits: price.credits ?? 0 });
+/** What a part costs in a style, at Medium's prices. */
+export const partCost = (id: string, style = 0): PartCost => {
+	const prices: readonly Price[] = id in COSTS ? COSTS[id as PartId] : [];
+	const price = prices[style] ?? prices[0];
+	return price ? costFrom(price) : FREE;
+};
+/** A cost with its credits at a mode's prices. */
+export const pricedAt = (cost: PartCost, prices: number): PartCost => ({ items: cost.items, credits: Math.round(cost.credits * prices) });
+/** Several costs added together, each `times` over. */
+export const sumCosts = (costs: readonly PartCost[], times = 1): PartCost => {
+	const items = new Map<ItemId, number>();
+	for (const cost of costs) for (const [id, n] of cost.items) items.set(id, (items.get(id) ?? 0) + n * times);
+	return { items: [...items], credits: costs.reduce((sum, cost) => sum + cost.credits * times, 0) };
+};
+/** What comes back when a part is taken away: most of each thing it cost, rounded. */
+export const backOf = (cost: PartCost): PartCost => ({ items: cost.items.map(([id, n]) => [id, Math.round(n * GIVES_BACK)] as [ItemId, number]).filter(([, n]) => n > 0), credits: Math.round(cost.credits * GIVES_BACK) });
+export const isFree = (cost: PartCost) => cost.credits <= 0 && cost.items.every(([, n]) => n <= 0);
+/** What is lacking to pay a cost, with `have` of each item and `credits` in hand: FREE when it can be paid. */
+export const shortOf = (cost: PartCost, have: (id: ItemId) => number, credits: number): PartCost => ({
+	items: cost.items.filter(([id, n]) => have(id) < n).map(([id, n]) => [id, n - have(id)]),
+	credits: Math.max(0, cost.credits - credits),
+});
+/** How many times over a cost can be paid. */
+export const howMany = (cost: PartCost, have: (id: ItemId) => number, credits: number) =>
+	Math.min(Infinity, ...cost.items.filter(([, n]) => n > 0).map(([id, n]) => Math.floor(have(id) / n)), ...(cost.credits > 0 ? [Math.floor(credits / cost.credits)] : []));
 
 /** Paints. The first is the part's own. */
 export const COLOURS = [

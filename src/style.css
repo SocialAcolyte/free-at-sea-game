@@ -4096,6 +4096,14 @@ body:has(canvas[data-tessellate]:not([data-live])) .choices {
 	opacity: 1;
 }
 
+.builder [data-cost] {
+	padding-block: 0.3rem;
+}
+
+.builder [data-cost] [data-short] {
+	color: var(--bad);
+}
+
 /* The rows have the room the prompts' long line of modules took. */
 body[data-building] .prompt {
 	bottom: 6.2rem;

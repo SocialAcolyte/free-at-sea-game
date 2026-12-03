@@ -13,7 +13,7 @@ import { createLurkers, lightOf, type Light } from "./lurkers";
 import { LURKER_NAME, prop } from "./props";
 import { ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
 import { FRAGMENT, LAMP, painted, STILL, vertex, vertexMany } from "./shapes";
-import { BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, packPart, type PartId, partOf, PARTS, type Placed, RISE, slotOf, stylesOf, unpackPart } from "./blocks";
+import { backOf, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { KIT } from "./kit";
 import { GUIDE, grownAt, growthStage } from "./fieldguide";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -395,7 +395,7 @@ export interface Ui {
 	closing(ending: Ending): void;
 	/** The tug's instruments while the colonist is aboard: knots, compass heading, what the engine is doing, and the tow; null ashore. */
 	/** The builder's rows while a module is in hand: what there is to build of, as, and in what paint, the one chosen marked. */
-	builder?(state: { rows: { name: string; list: { label: string; on: boolean }[] }[]; pass: boolean } | null): void;
+	builder?(state: { rows: { name: string; list: { label: string; on: boolean }[] }[]; pass: boolean; cost?: { need: string; have: { text: string; short: boolean }[] } | null } | null): void;
 	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null } | null): void;
 	/** A line of news across the top for a few seconds. */
 	news(text: string, tone?: "good" | "bad"): void;
@@ -4642,10 +4642,54 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const mine = cellAt(me.x, me.wet ? -me.depth - 0.1 : FREEBOARD + me.y + 0.02, me.z, GRID);
 		return cell[0] === mine[0] && cell[2] === mine[2] && cell[1] === mine[1];
 	};
+	// ── What the builder's parts cost: nothing in Creative; otherwise what they are made of (blocks.ts `COSTS`) ──────────
+	/** A part's cost in a style, credits at the mode's prices. */
+	const partPrice = (id: string, style: number): PartCost => (mode.creative ? FREE : pricedAt(partCost(id, style), mode.prices));
+	const costText = (cost: PartCost) => [billText(cost.items, climate.id), cost.credits > 0 ? `${cost.credits} credits` : ""].filter(Boolean).join(" · ");
+	/** What is lacking to pay a cost, said: "" when it can be paid. */
+	const lackOf = (cost: PartCost) => (isFree(cost) ? "" : costText(shortOf(cost, have, credits)));
+	/** Pays a cost: its items out of the store first, then the bag, and its credits. */
+	const payPart = (cost: PartCost) => {
+		if (isFree(cost)) return;
+		for (const [id, n] of cost.items) draw(id, n);
+		if (cost.credits > 0) {
+			credits -= cost.credits;
+			ui.bump("credits");
+		}
+		ui.float(`−${costText(cost)}`, size.width / 2, size.height * 0.55);
+		dirty = true;
+	};
+	/** Gives a cost back: its items into the store (the bag may be full), and its credits. */
+	const refundPart = (cost: PartCost) => {
+		if (isFree(cost)) return;
+		for (const [id, n] of cost.items) body.store.set(id, (body.store.get(id) ?? 0) + n);
+		if (cost.credits > 0) {
+			credits += cost.credits;
+			ui.bump("credits");
+		}
+		ui.float(`+${costText(cost)}`, size.width / 2, size.height * 0.55, "good");
+		dirty = true;
+	};
+	/** What the part in hand costs, and what is held of each thing it takes: for the builder's row. Null in Creative. */
+	const handCost = () => {
+		if (!building || mode.creative) return null;
+		const cost = partPrice(building, making.style);
+		return {
+			need: costText(cost) || "Free",
+			have: [...cost.items.map(([id, n]) => ({ text: `${have(id)} ${itemName(id, have(id))}`, short: have(id) < n })), ...(cost.credits > 0 ? [{ text: `${credits} credits`, short: credits < cost.credits }] : [])],
+		};
+	};
 	const placeBlock = () => {
 		const at = building ? aimBlock().put : null;
 		if (!building || !at || (!below && occupied(at)) || blocks.size >= 20000) return audio.deny();
+		const cost = partPrice(building, making.style);
+		const lacking = lackOf(cost);
+		if (lacking) {
+			ui.news(`${partOf(building)?.label ?? ""}: short ${lacking}`, "bad");
+			return audio.deny();
+		}
 		if (!blocks.put(at[0], at[1], at[2], building, turnNow(), making.colour, worldClock(), making.style, making.pass)) return audio.deny();
+		payPart(cost);
 		const slot = slotOf(building, turnNow());
 		lastPut = slot ? blocks.at(at[0], at[1], at[2], slot) : null;
 		if (lastPut) remember({ put: [lastPut], took: [] });
@@ -4656,6 +4700,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const digBlock = () => {
 		const hit = building ? aimBlock().hit : null;
 		if (!hit || !blocks.take(hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
+		refundPart(backOf(partPrice(hit.id, hit.style)));
 		remember({ put: [], took: [hit] });
 		hand.play("pull", 0.25);
 		audio.castOff();
@@ -4685,6 +4730,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					if (one) put.push(one);
 				}
 		if (!put.length) return audio.deny();
+		// The whole fill is paid for, or none of it is built: short, it is all taken up again, and how many could be is said.
+		const each = partPrice(building, from.style);
+		const lacking = lackOf(sumCosts([each], put.length));
+		if (lacking) {
+			for (const one of put) blocks.take(one.at[0], one.at[1], one.at[2], one.slot);
+			const can = howMany(each, have, credits);
+			ui.news(`Fill of ${put.length}: short ${lacking} · enough for ${can}`, "bad");
+			return audio.deny();
+		}
+		payPart(sumCosts([each], put.length));
 		remember({ put, took: [] });
 		lastPut = put[put.length - 1] ?? lastPut;
 		hand.play("reach", 0.25);
@@ -4696,8 +4751,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const undoBlock = () => {
 		const step = undone.pop();
 		if (!step) return audio.deny();
-		for (const one of step.put) blocks.take(one.at[0], one.at[1], one.at[2], one.slot);
-		for (const one of step.took) restore(one);
+		// Exactly as it was: what was set down is paid back in full, and what was taken away is paid for again at what it gave back.
+		const owed = sumCosts(step.took.map((one) => backOf(partPrice(one.id, one.style))));
+		const lacking = lackOf(owed);
+		if (lacking) {
+			undone.push(step);
+			ui.news(`Undo: short ${lacking}`, "bad");
+			return audio.deny();
+		}
+		refundPart(sumCosts(step.put.filter((one) => blocks.take(one.at[0], one.at[1], one.at[2], one.slot)).map((one) => partPrice(one.id, one.style))));
+		payPart(sumCosts(step.took.filter((one) => restore(one)).map((one) => backOf(partPrice(one.id, one.style)))));
 		lastPut = null;
 		audio.castOff();
 		dirty = true;
@@ -6243,6 +6306,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 							{ name: "colours", list: COLOURS.map((c, n) => ({ label: c.label, on: n === making.colour })) },
 						]),
 						pass: making.pass,
+						cost: handCost(),
 					}
 				: null,
 		);
@@ -6702,7 +6766,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (!tug) {
 			const near = own ? Math.hypot(own.x - me.x, own.z - me.z) <= BOARD_REACH : false;
 			const casting = !me.level && !me.stair && fishingSpot() !== null;
-			if (below && me.aboard < 0 && !building) return ui.prompt([...(freeBuild && mode.creative ? [{ key: "1-9", label: "Build under the water: pick a part" }] : []), { key: "W A S D", label: "Swim the view" }, { key: "Drag", label: "Look" }, { key: "Scroll", label: "Depth" }, { label: "Supplier: seabed builds" }]);
+			if (below && me.aboard < 0 && !building) return ui.prompt([...(freeBuild ? [{ key: "1-9", label: "Build under the water: pick a part" }] : []), { key: "W A S D", label: "Swim the view" }, { key: "Drag", label: "Look" }, { key: "Scroll", label: "Depth" }, { label: "Supplier: seabed builds" }]);
 			if (me.stair) return ui.prompt([{ key: "W", label: me.stair.dir > 0 ? "Up the stair" : "Down the stair" }, { key: "S", label: "Back" }]);
 			if (building) {
 				const b = blocks.buoyancy();
@@ -6711,7 +6775,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const grown = reef.slice(1).reduce((sum, v) => sum + v, 0);
 				const tonnes = (v: number) => `${Math.round(Math.abs(v)).toLocaleString("en")} t`;
 				return ui.prompt([
-					{ key: "Click", label: `Place ${partOf(building)?.label.toLowerCase() ?? ""}`, act: "place" as const },
+					{ key: "Click", label: `Place ${partOf(building)?.label.toLowerCase() ?? ""}${mode.creative ? "" : ` · ${costText(partPrice(building, making.style)) || "free"}`}`, act: "place" as const },
 					{ key: "Shift click", label: "Remove", act: "dig" as const },
 					{ key: "[ ] ;", label: `Part · style: ${(stylesOf(building)[making.style] ?? "").toLowerCase()}` },
 					{ key: ", . /", label: "Paint · turn" },
@@ -6743,7 +6807,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				...(atBench() ? [ready ? { key: "K", label: `Make: ${ready.name}`, act: "make" as const } : { key: "Tab", label: "Workbench", act: "tech" as const }] : []),
 				...(atBunk() ? [sleepy() ? { key: "Z", label: "Sleep till morning", act: "sleep" as const } : { label: "Bunk: sleep here from evening" }] : []),
 				...(stairHere ? [{ label: "Stair: walk onto its foot" }] : []),
-				...(mode.creative && freeBuild ? [{ key: "1-9", label: "Build: pick a part" }] : []),
+				...(freeBuild ? [{ key: "1-9", label: "Build: pick a part" }] : []),
 				...(hatchHere() >= 0 ? [{ key: "E", label: "Down the hatch", act: "use" as const }] : lowers.has(raft.nearestDeck(me.x, me.z).i) ? [{ label: "Hatch: the yellow square" }] : []),
 				...(casting ? [netOut() > 0 ? { label: `Net is out · ${Math.ceil(netOut())} s` } : { key: "F", label: "Fish", act: "fish" as const }] : []),
 				near ? { key: "E", label: "Board the tug", act: "use" } : own?.called ? { key: "E", label: "Whistle again", act: "use" } : { key: "E", label: "Call the tug", act: "use" },
@@ -7734,7 +7798,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** Whether the colonist has a module in hand, to build with; and takes module `n` (1 and up) in hand, or puts it away (the same again, or 0). */
 		building: () => building !== null,
 		pickBlock(n: number) {
-			if (!colonist || !mode.creative || !freeBuild) return false;
+			if (!colonist || !freeBuild) return false;
 			const next = PARTS[n - 1]?.id ?? null;
 			building = next === building ? null : next;
 			if (building) ui.news(partOf(building)?.about ?? "", "good");
@@ -7767,7 +7831,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** From the builder's rows: the material, shape or paint with that place in its row; and a quarter turn more. */
 		builderPick(row: "build" | "fit" | "live" | "styles" | "colours" | "turn" | "pass", n = 0) {
-			if (!colonist || !mode.creative) return;
+			if (!colonist || !freeBuild) return;
 			const was = building;
 			if (row === "build" || row === "fit" || row === "live") takeUp(PARTS.filter((m) => m.group === row)[n]?.id ?? building);
 			if (row === "styles" && building) {
@@ -7786,7 +7850,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		builderStep(row: "shapes" | "styles" | "colours", by: number) {
 			if (row === "colours") return this.builderPick("colours", making.colour + by);
 			if (row === "styles") return this.builderPick("styles", making.style + by);
-			if (!colonist || !mode.creative || !building) return;
+			if (!colonist || !freeBuild || !building) return;
 			takeUp(PARTS[(PARTS.findIndex((m) => m.id === building) + by + PARTS.length) % PARTS.length]?.id ?? building);
 			ui.news(partOf(building ?? "")?.about ?? "", "good");
 		},

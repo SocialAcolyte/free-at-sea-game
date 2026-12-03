@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCK, CELL_M3, cellAt, cornerOf, createBlocks, DECK_Y, NEEDS, packPart, PARTS, RISE, SEA_DENSITY, stylesOf, unpackPart } from "@/game/blocks";
+import { backOf, BLOCK, CELL_M3, cellAt, cornerOf, COSTS, createBlocks, DECK_Y, FREE, GIVES_BACK, howMany, isFree, NEEDS, packPart, partCost, PARTS, pricedAt, RISE, SEA_DENSITY, shortOf, stylesOf, sumCosts, unpackPart } from "@/game/blocks";
 import { KIT } from "@/game/kit";
 
 const origin = { x: 0, z: 0 };
@@ -268,5 +268,60 @@ describe("styles and walking through", () => {
 		expect(blocks.systems().made).toBeCloseTo(1.5, 6);
 		blocks.put(5, 2, 0, "floor");
 		expect(blocks.systems().made).toBe(0);
+	});
+});
+
+describe("what parts cost", () => {
+	const shelf = (stock: Partial<Record<string, number>>) => (id: string) => stock[id] ?? 0;
+	it("has a cost for every part, and one for each style where a part's are listed by style", () => {
+		for (const part of PARTS) {
+			const price = COSTS[part.id];
+			expect(price, part.id).toBeDefined();
+			expect([1, stylesOf(part.id).length], part.id).toContain(price.length);
+			for (let style = 0; style < stylesOf(part.id).length; style++) {
+				const cost = partCost(part.id, style);
+				expect(isFree(cost), `${part.id} ${style}`).toBe(false);
+				for (const [, n] of cost.items) expect(Number.isInteger(n) && n > 0).toBe(true);
+				expect(Number.isInteger(cost.credits) && cost.credits >= 0).toBe(true);
+			}
+		}
+	});
+	it("charges what a part is made of: timber in wood, steel in scrap, and credits for what is bought", () => {
+		expect(partCost("floor", 0)).toEqual({ items: [["wood", 3]], credits: 0 });
+		expect(partCost("hull", 1)).toEqual({ items: [["scrap", 7]], credits: 0 });
+		expect(partCost("float", 0)).toEqual({ items: [], credits: 24 });
+		expect(partCost("float", 1)).toEqual({ items: [["scrap", 4]], credits: 0 });
+		for (const machine of ["solar", "wind", "wave", "battery", "desal"]) expect(partCost(machine).credits, machine).toBeGreaterThan(0);
+		expect(partCost("nothing")).toEqual(FREE);
+		// A style a part does not come in is priced as its first.
+		expect(partCost("floor", 9)).toEqual(partCost("floor", 0));
+	});
+	it("scales credits by the mode's prices, adds costs together and gives most of one back", () => {
+		expect(pricedAt(partCost("solar"), 1.25)).toEqual({ items: [["scrap", 1]], credits: 38 });
+		expect(sumCosts([partCost("floor"), partCost("door")], 2)).toEqual({
+			items: [
+				["wood", 12],
+				["scrap", 2],
+			],
+			credits: 0,
+		});
+		expect(GIVES_BACK).toBeGreaterThan(0.5);
+		expect(GIVES_BACK).toBeLessThan(1);
+		expect(backOf(partCost("floor"))).toEqual({ items: [["wood", 2]], credits: 0 });
+		expect(backOf(partCost("hull", 0))).toEqual({ items: [["scrap", 5]], credits: 6 });
+		for (const part of PARTS) {
+			const [cost, back] = [partCost(part.id), backOf(partCost(part.id))];
+			for (const [id, n] of cost.items) expect(back.items.find(([one]) => one === id)?.[1] ?? 0, part.id).toBeLessThanOrEqual(n);
+			expect(back.credits).toBeLessThanOrEqual(cost.credits);
+		}
+	});
+	it("says what is short of a cost, and how many times over it can be paid", () => {
+		const deck = partCost("floor");
+		expect(shortOf(deck, shelf({ wood: 5 }), 0)).toEqual({ items: [], credits: 0 });
+		expect(shortOf(deck, shelf({ wood: 1 }), 0)).toEqual({ items: [["wood", 2]], credits: 0 });
+		expect(shortOf(partCost("solar"), shelf({}), 10)).toEqual({ items: [["scrap", 1]], credits: 20 });
+		expect(howMany(deck, shelf({ wood: 10 }), 0)).toBe(3);
+		expect(howMany(partCost("hull", 0), shelf({ scrap: 30 }), 17)).toBe(2);
+		expect(howMany(FREE, shelf({}), 0)).toBe(Infinity);
 	});
 });
