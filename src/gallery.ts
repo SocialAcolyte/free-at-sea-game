@@ -22,6 +22,7 @@ import { kitBaked, kitPost, STOREY, U } from "./game/kit";
 import { COLOURS, PARTS } from "./game/blocks";
 import { BOAT_ARM_AT, BOAT_LAMP_AT, BOAT_NET_AT, BUNK_SLEEP, createBoatArm, type FitId, FLAME_AT, gear } from "./game/gear";
 import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } from "./game/props";
+import { RUBBISH, rubbishShape } from "./game/trash";
 import { createModels, type LinkKind, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createBody, createHand, type Gait, type GearId, type HandAction, type ToolId } from "./game/rig";
 import { createScenery } from "./game/scenery";
@@ -63,7 +64,8 @@ const models = createModels(scene);
 // Lit and floated the way the models are, so they sit on these decks as they do on the game's.
 const still = scene.shader(vertex(0, 0.15), FRAGMENT);
 // `zoo` shows the sea animals instead: one of each, swimming on the spot above the water. `turn` faces them another way.
-const zoo = query.has("zoo") ? createZoo(scene) : null;
+// `zoo=shark` (a comma list) shows only those, the first in the middle; `man` stands a swimmer's height beside them for scale.
+const zoo = query.has("zoo") ? createZoo(scene, query.get("zoo")?.split(",").filter(Boolean)) : null;
 Object.assign(window, { __zoo: zoo });
 // `dress` lays out a small town to walk through, `upper` shows the upper decks, `water` puts boats and splashes on open sea.
 const special = zoo || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet", "kit"].some((key) => query.has(key));
@@ -305,6 +307,8 @@ if (query.has("props")) {
 		mesh.position.set([0, -3.6, 3.4][n] as number, 0, [6, 3.4, 4][n] as number);
 		tally.push(`${id}: ${prop(id).getAttribute("position").count / 3}`);
 	});
+	// The rubbish adrift, off the beach, as the game draws it.
+	RUBBISH.forEach(({ id }, n) => scene.adopt(new THREE.Mesh(rubbishShape(id), afloat)).position.set((n - 1.5) * 0.5, 0, 1.15));
 	for (const id of [...items, "ladder", "sternLadder"] as PropId[]) tally.push(`${id}: ${prop(id).getAttribute("position").count / 3}`);
 }
 // `rig` stands the jointed body up in its gaits: `rig=all` one of each in a row, or `rig=walk` (a comma list) with
@@ -364,6 +368,8 @@ if (query.has("rig")) {
 		who.position.set(-((strip > 1 ? strip : list.length) / 2) * 0.22 - 0.12, GROUND, 0);
 	}
 }
+// A swimmer beside the zoo's animals, for their size: `man=x` puts them along the row.
+if (zoo && query.has("man")) standBody(num("man", 0), 0.25, "swim", 1, undefined, 1.2);
 // `hand` looks through the colonist's eyes on a deck, with the right hand in view: `hand=swing&t=0.2` holds an action
 // `t` seconds in (`hand=idle` just rests), `hold` puts a tool in it, `moving`, `turning`, `under` and `wet` are its sway.
 const hand = query.has("hand") ? createHand() : null;
