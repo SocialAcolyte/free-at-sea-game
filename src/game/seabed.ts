@@ -11,8 +11,12 @@ import { fishAt, oreAt } from "./world";
 const SAND: Rgb = [0.5, 0.56, 0.5];
 const SILT: Rgb = [0.3, 0.4, 0.42];
 const ROCK: Rgb = [0.22, 0.26, 0.3];
-const ORE: Rgb = [1.0, 0.72, 0.16];
 const KELP: Rgb = [0.16, 0.44, 0.24];
+/** Kelp proper is a brown alga: olive and gold, not green. */
+const WRACK: Rgb = [0.4, 0.33, 0.1];
+const WRACK2: Rgb = [0.5, 0.42, 0.15];
+/** Where the ground is rich the rock is crusted and stained the rust-ochre of the metal in it. */
+const ORE_STAIN: Rgb = [0.8, 0.54, 0.17];
 const CORALS: Rgb[] = [
 	[0.95, 0.42, 0.5],
 	[0.98, 0.62, 0.3],
@@ -22,6 +26,15 @@ const FISHES: Rgb[] = [
 	[1.0, 0.55, 0.15],
 	[0.8, 0.86, 0.92],
 	[0.95, 0.82, 0.25],
+];
+/**
+ * Fish as they school out here, each dark along the back and silver-white beneath: jacks, all silver; a snapper with a
+ * yellow stripe down its side; a red-orange one. The flank is the colour in `FISHES`.
+ */
+const FISH_BACKS: Rgb[] = [
+	[0.62, 0.3, 0.18],
+	[0.22, 0.34, 0.42],
+	[0.3, 0.4, 0.5],
 ];
 
 const REACH = 150;
@@ -60,9 +73,54 @@ const HAZARD: Rgb = [0.9, 0.7, 0.12];
 const WHITE: Rgb = [0.92, 0.92, 0.9];
 const KELP2: Rgb = [0.3, 0.52, 0.2];
 const p = painted;
-/** A little fish, nose toward +x, turned and put somewhere. */
-const swimmer = (x: number, y: number, z: number, tint: Rgb, turn = 0, s = 1) =>
-	[p(box(0.34 * s, 0.14 * s, 0.07 * s, 0, 0, 0), tint), p(cone(0.1 * s, 0.16 * s, 0, 0, 0, 4).rotateZ(-Math.PI / 2).translate(-0.24 * s, 0, 0), tint)].map((g) => g.rotateY(turn).translate(x, y, z));
+/** Paint that changes over a part, vertex by vertex: a fish's dark back, a coral's pale tips. */
+const shaded = (geometry: THREE.BufferGeometry, paint: (x: number, y: number, z: number) => Rgb) => {
+	const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+	const at = flat.getAttribute("position");
+	const tint = new Float32Array(at.count * 3);
+	for (let i = 0; i < at.count; i++) tint.set(paint(at.getX(i), at.getY(i), at.getZ(i)), i * 3);
+	flat.setAttribute("aTint", new THREE.BufferAttribute(tint, 3));
+	flat.deleteAttribute("uv");
+	return flat;
+};
+const hashAt = (x: number, y: number, z: number, seed: number) => {
+	const v = Math.sin(Math.round(x * 997) * 12.9898 + Math.round(y * 997) * 78.233 + Math.round(z * 997) * 37.719 + seed * 4.1) * 43758.5453;
+	return v - Math.floor(v);
+};
+/**
+ * A smooth shape knocked into a stone: each corner pushed out from the middle or in by up to `amount` of its distance,
+ * the same wherever faces share a corner so it stays whole, and the faces left flat so it breaks the light as rock does.
+ */
+const rough = (geometry: THREE.BufferGeometry, amount: number, seed = 0) => {
+	geometry.computeBoundingBox();
+	const mid = geometry.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
+	const at = geometry.getAttribute("position");
+	for (let i = 0; i < at.count; i++) {
+		const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+		const k = 1 + amount * (2 * hashAt(x, y, z, seed) - 1);
+		at.setXYZ(i, mid.x + (x - mid.x) * k, mid.y + (y - mid.y) * k, mid.z + (z - mid.z) * k);
+	}
+	const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+	flat.computeVertexNormals();
+	return flat;
+};
+/**
+ * A fish about 0.33 long at `s` 1, nose toward +x: a deep body dark along the back, its colour on the flank and silver
+ * beneath, a forked tail and a fin on the back. `kind` is one of `FISHES`.
+ */
+const fishParts = (kind: number, s = 1) => {
+	const [flank, back] = [FISHES[kind % FISHES.length] as Rgb, FISH_BACKS[kind % FISH_BACKS.length] as Rgb];
+	const BELLY: Rgb = [0.9, 0.9, 0.86];
+	const skin = (_x: number, y: number): Rgb => (y > 0 ? blend(flank, back, ramp(0.01, 0.05, y / s)) : blend(flank, BELLY, ramp(-0.01, -0.05, y / s)));
+	return [
+		shaded(new THREE.SphereGeometry(0.11, 7, 5).scale(1.5 * s, 0.68 * s, 0.38 * s), skin),
+		// The tail: two lobes forked out from a narrow stock.
+		...[1, -1].map((side) => p(new THREE.ConeGeometry(0.03 * s, 0.13 * s, 3).scale(1, 1, 0.3).rotateZ(-Math.PI / 2 + side * 0.55).translate(-0.2 * s, side * 0.035 * s, 0), back)),
+		p(new THREE.ConeGeometry(0.035 * s, 0.08 * s, 3).scale(1, 1, 0.25).rotateZ(0.5).translate(0.0, 0.07 * s, 0), back),
+	];
+};
+/** A fish of `kind` a metre or so long at `s` 1, turned and put somewhere: for the builds, where they keep to the reef. */
+const swimmer = (x: number, y: number, z: number, kind: number, turn = 0, s = 1) => fishParts(kind, 0.3 * s).map((g) => g.rotateY(turn).translate(x, y, z));
 
 /** Each build as parts standing on the seabed at height `y`, reaching up toward the surface at 0. */
 const MAKERS: Record<SeabedId, (y: number) => THREE.BufferGeometry[]> = {
@@ -75,8 +133,8 @@ const MAKERS: Record<SeabedId, (y: number) => THREE.BufferGeometry[]> = {
 				const long = 3.2 + ((n + row) % 3) * 0.7;
 				const lean = 0.25 * Math.sin(n * 1.7 + row);
 				return [
-					p(beam([x, -1.2, z], [x + lean, -1.2 - long, z + 0.1], 0.07, 0.3), (n + row) % 2 ? KELP : KELP2),
-					...[0.3, 0.55, 0.8].map((t, k) => p(new THREE.BoxGeometry(0.34, 0.05, 0.16).rotateZ(k % 2 ? 0.5 : -0.5).translate(x + lean * t + (k % 2 ? 0.16 : -0.16), -1.2 - long * t, z + 0.1 * t), KELP2)),
+					p(beam([x, -1.2, z], [x + lean, -1.2 - long, z + 0.1], 0.07, 0.3), (n + row) % 2 ? WRACK : WRACK2),
+					...[0.3, 0.55, 0.8].map((t, k) => p(new THREE.BoxGeometry(0.34, 0.05, 0.16).rotateZ(k % 2 ? 0.5 : -0.5).translate(x + lean * t + (k % 2 ? 0.16 : -0.16), -1.2 - long * t, z + 0.1 * t), WRACK2)),
 				];
 			}),
 		]),
@@ -97,7 +155,7 @@ const MAKERS: Record<SeabedId, (y: number) => THREE.BufferGeometry[]> = {
 				p(cone(0.24, 0.6, x + 0.3, y + r * 0.85 + 0.2, z, 5), CORALS[n % CORALS.length] as Rgb),
 				p(cone(0.14, 0.4, x + 0.45, y + r * 0.7 + 0.15, z + 0.2, 5), CORALS[(n + 2) % CORALS.length] as Rgb),
 				p(blob(0.2, x - 0.3, y + r * 0.8, z + 0.2, [1, 0.7, 1]), CORALS[(n + 1) % CORALS.length] as Rgb),
-				...swimmer(x + r + 0.3, y + r * 0.6 + 0.2 * n, z - 0.2, FISHES[n % FISHES.length] as Rgb, n * 1.3, 0.8),
+				...swimmer(x + r + 0.3, y + r * 0.6 + 0.2 * n, z - 0.2, n, n * 1.3, 0.8),
 			];
 		}),
 	// A braced steel jacket from the seabed to a deck above the waves: quarters, a helideck, a derrick, a crane, a flare.
@@ -190,7 +248,7 @@ const MAKERS: Record<SeabedId, (y: number) => THREE.BufferGeometry[]> = {
 		p(beam([0, y + 0.2, 0.2], [0.2, -0.2, 0.3], 0.03), DARK),
 		p(box(0.4, 0.2, 0.4, 0, y + 0.1, 0.2), CONCRETE),
 		p(blob(0.2, 0.2, -0.12, 0.3, [1, 1.2, 1]), [0.95, 0.42, 0.5]),
-		...[0, 1, 2, 3].flatMap((n) => swimmer(1.6 * Math.cos(n * 1.1 + 0.4), y + 1.1 + 0.35 * n, 1.6 * Math.sin(n * 1.1 + 0.4), FISHES[n % FISHES.length] as Rgb, -n * 1.1 - 2, 0.5)),
+		...[0, 1, 2, 3].flatMap((n) => swimmer(1.6 * Math.cos(n * 1.1 + 0.4), y + 1.1 + 0.35 * n, 1.6 * Math.sin(n * 1.1 + 0.4), n, -n * 1.1 - 2, 0.5)),
 	],
 	// A mooring: a concrete sinker with a ring, a length of chain up to a pickup buoy just under the deck it holds.
 	anchor: (y) => [
@@ -241,6 +299,8 @@ const ramp = (lo: number, hi: number, v: number) => {
 const blend = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const GRIT: Rgb = [0.74, 0.74, 0.62];
 const MAT: Rgb = [0.2, 0.36, 0.24];
+/** The short olive weed that furs the tops of rocks. */
+const TURF: Rgb = [0.26, 0.3, 0.16];
 const PALE_SAND: Rgb = [0.78, 0.78, 0.64];
 const DARK_SAND: Rgb = [0.4, 0.46, 0.42];
 /** What the ground is at a point: how much of it is bare rock, shell grit, a mat of weed; and the sand's ripples (-1 trough to 1 crest). */
@@ -261,44 +321,99 @@ const surfaceAt = (x: number, z: number): { paint: Rgb; lift: number } => {
 	let paint = blend(blend(PALE_SAND, DARK_SAND, 0.5 - 0.5 * g.ripple), SILT, g.silt * 0.6);
 	paint = blend(paint, GRIT, g.grit * 0.7);
 	paint = blend(paint, MAT, g.mat * 0.8);
-	// Rock is dark and broken; where the ground is rich the ore shows in it.
+	// Rock is dark and broken; where the ground is rich it is stained in broad blotches the rust-ochre of the metal in
+	// it (broad, so the coarse ground far off shows them as well as the fine ground near), and nodules lie about on it.
 	const broken = noise(x * 1.9, z * 1.9, 11);
 	paint = blend(paint, blend(ROCK, [0.34, 0.37, 0.38], broken), g.rock);
-	if (g.ore > 0.6 && lattice(Math.floor(x * 1.4), Math.floor(z * 1.4), 13) < (g.ore - 0.5) * 0.5) paint = ORE;
+	paint = blend(paint, ORE_STAIN, 0.7 * ramp(0.55, 0.78, g.ore) * ramp(0.42, 0.72, noise(x * 0.16, z * 0.16, 13)));
 	const lift = 0.02 + 0.02 * (g.ripple + 1) + 0.05 * g.rock * broken + 0.02 * g.mat;
 	return { paint, lift };
 };
 
 /** Unit pieces of what grows and lies on the bottom, each about its own foot. */
 const DECOR = {
-	rock: () => [painted(blob(0.5, 0, 0.16, 0, [1, 0.6, 0.85], 6, 4), ROCK), painted(blob(0.3, 0.3, 0.1, 0.2, [1, 0.6, 1], 5, 3), [0.3, 0.33, 0.35]), painted(blob(0.2, -0.1, 0.3, -0.05, [1, 0.5, 1], 5, 3), MAT)],
+	// Boulders and slabs knocked rough, faceted as broken stone is, with weed on the top of the big one.
+	rock: () => [painted(rough(blob(0.5, 0, 0.16, 0, [1, 0.6, 0.85], 7, 5), 0.22, 1), ROCK), painted(rough(blob(0.3, 0.3, 0.1, 0.2, [1, 0.6, 1], 6, 4), 0.25, 2), [0.3, 0.33, 0.35]), painted(rough(blob(0.2, -0.1, 0.3, -0.05, [1, 0.5, 1], 5, 3), 0.2, 3), TURF)],
 	// A ledge: slabs lying one on another, weed along the top.
-	ledge: () => [painted(box(1, 0.16, 0.6, 0, 0.08, 0), ROCK), painted(box(0.8, 0.14, 0.5, 0.08, 0.22, 0.03).rotateY(0.2), [0.3, 0.33, 0.35]), painted(box(0.5, 0.1, 0.36, -0.1, 0.33, 0).rotateY(-0.3), ROCK), painted(box(0.4, 0.02, 0.28, -0.1, 0.39, 0).rotateY(-0.3), MAT)],
+	ledge: () => [painted(rough(new THREE.BoxGeometry(1, 0.16, 0.6, 4, 2, 3).translate(0, 0.08, 0), 0.2, 4), ROCK), painted(rough(new THREE.BoxGeometry(0.8, 0.14, 0.5, 3, 2, 2).rotateY(0.2).translate(0.08, 0.22, 0.03), 0.22, 5), [0.3, 0.33, 0.35]), painted(rough(new THREE.BoxGeometry(0.5, 0.1, 0.36, 2, 2, 2).rotateY(-0.3).translate(-0.1, 0.33, 0), 0.22, 6), ROCK), painted(rough(new THREE.BoxGeometry(0.4, 0.02, 0.28, 2, 1, 2).rotateY(-0.3).translate(-0.1, 0.385, 0), 0.2, 7), TURF)],
+	// Nodules: lumps of metal ore lying loose on rich ground, black-brown, crusted rust and ochre on top.
+	nodule: () =>
+		[
+			[0, 0, 0.5],
+			[0.6, 0.2, 0.35],
+			[-0.45, 0.4, 0.3],
+			[0.2, -0.6, 0.28],
+		].map(([x, z, r], n) => shaded(rough(blob(r as number, x as number, (r as number) * 0.5, z as number, [1.2, 0.7, 1], 6, 4), 0.28, 10 + n), (_x, y) => blend([0.12, 0.1, 0.08], ORE_STAIN, ramp(0.45, 0.8, y / (r as number))))),
 	weed: () => [0, 1.05, 2.1].flatMap((a, n) => [painted(new THREE.ConeGeometry(0.07, 1 - n * 0.2, 3).scale(1, 1, 0.2).rotateZ(0.12 * (n - 1)).rotateY(a).translate(0.05 * Math.cos(a), 0.5 - n * 0.1, 0.05 * Math.sin(a)), n === 1 ? KELP2 : KELP)]),
 	redweed: () => [0, 1.6, 3.2, 4.6].map((a, n) => painted(new THREE.ConeGeometry(0.1, 0.7 + 0.1 * n, 3).scale(1, 1, 0.25).rotateZ(0.3).rotateY(a).translate(0.08 * Math.cos(a), 0.36, 0.08 * Math.sin(a)), n % 2 ? [0.5, 0.2, 0.22] : [0.62, 0.3, 0.2])),
 	shell: () => [painted(blob(0.5, 0, 0.14, 0, [1, 0.4, 0.8], 5, 3), GRIT), painted(blob(0.3, 0.5, 0.1, 0.4, [1, 0.4, 0.8], 5, 3), [0.9, 0.8, 0.74])],
 	star: () => [0, 1, 2, 3, 4].map((n) => painted(new THREE.ConeGeometry(0.16, 0.5, 4).scale(1, 1, 0.35).rotateX(Math.PI / 2).translate(0, 0.04, 0.24).rotateY(n * 1.2566), n % 2 ? [0.95, 0.5, 0.2] : [0.9, 0.42, 0.18])),
 	urchin: () => [painted(blob(0.3, 0, 0.26, 0, [1, 0.8, 1], 6, 4), [0.12, 0.1, 0.16]), ...[0, 1, 2, 3, 4, 5, 6].map((n) => painted(new THREE.ConeGeometry(0.03, 0.5, 3).translate(0, 0.45, 0).rotateX(0.9 * ((n % 3) - 1) + 0.3).rotateY(n * 0.9), [0.2, 0.16, 0.26]))],
-	// Corals: a branching stag, a brain, a fan.
-	stag: () => [0, 1, 2, 3, 4].map((n) => painted(new THREE.ConeGeometry(0.09, 0.8 - 0.08 * n, 4).translate(0, 0.4 - 0.04 * n, 0).rotateZ(0.5 * Math.sin(n * 2.2)).rotateX(0.5 * Math.cos(n * 1.7)).rotateY(n * 1.3), n % 2 ? (CORALS[0] as Rgb) : [1, 0.6, 0.62])),
-	brain: () => [painted(blob(0.5, 0, 0.3, 0, [1, 0.72, 1], 7, 5), CORALS[1] as Rgb), painted(blob(0.3, 0.42, 0.18, 0.2, [1, 0.72, 1], 6, 4), [0.95, 0.75, 0.4]), painted(blob(0.52, 0, 0.04, 0, [1.1, 0.2, 1.1], 7, 3), ROCK)],
-	fan: () => [painted(new THREE.CircleGeometry(0.5, 7, 0, Math.PI).translate(0, 0.12, 0), CORALS[2] as Rgb), painted(box(0.05, 0.6, 0.03, 0, 0.3, 0), [0.5, 0.26, 0.6]), painted(box(0.03, 0.4, 0.03, 0.2, 0.3, 0).rotateZ(-0.5), [0.5, 0.26, 0.6]), painted(box(0.03, 0.4, 0.03, -0.2, 0.3, 0).rotateZ(0.5), [0.5, 0.26, 0.6])],
-	// Kelp: a stipe a unit tall with blades off it and a float at each; it is stretched to its height.
+	// Corals. Staghorn: round branches that fork like antlers, golden brown with the growing tips pale.
+	stag: () =>
+		[0, 1, 2, 3, 4].flatMap((n) => {
+			const [lean, turn, long] = [0.35 + 0.25 * Math.sin(n * 2.2), n * 1.3, 0.75 - 0.08 * n];
+			const tip = (_x: number, y: number): Rgb => blend([0.62, 0.46, 0.26], [0.95, 0.9, 0.78], ramp(long * 0.6, long, y));
+			const fork = 0.5 * long;
+			return [
+				shaded(new THREE.CylinderGeometry(0.03, 0.06, long, 5).translate(0, long / 2, 0).rotateZ(lean).rotateY(turn), tip),
+				shaded(
+					new THREE.CylinderGeometry(0.025, 0.04, long * 0.5, 4)
+						.translate(0, long * 0.25, 0)
+						.rotateZ(lean - 0.7)
+						.translate(-Math.sin(lean) * fork, Math.cos(lean) * fork, 0)
+						.rotateY(turn),
+					(_x, y) => blend([0.62, 0.46, 0.26], [0.95, 0.9, 0.78], ramp(fork + long * 0.2, fork + long * 0.45, y)),
+				),
+			];
+		}),
+	// A brain coral: a mound in the dull greens and tans real ones are, on a skirt of dead rock.
+	brain: () => [painted(blob(0.5, 0, 0.3, 0, [1, 0.72, 1], 7, 5), [0.64, 0.58, 0.36]), painted(blob(0.3, 0.42, 0.18, 0.2, [1, 0.72, 1], 6, 4), [0.5, 0.56, 0.36]), painted(blob(0.52, 0, 0.04, 0, [1.1, 0.2, 1.1], 7, 3), ROCK)],
+	// A sea fan: one flat lace of branches standing across the current, purple, the branches a darker vein in it.
+	fan: () => {
+		const lace = new THREE.CircleGeometry(0.5, 11, 0, Math.PI);
+		const at = lace.getAttribute("position");
+		for (let i = 0; i < at.count; i++) {
+			const [x, y] = [at.getX(i), at.getY(i)];
+			// A gently lobed edge, taller than it is wide.
+			const k = 0.9 + 0.1 * Math.sin(Math.atan2(y, x) * 7 + 1);
+			if (Math.hypot(x, y) > 0.01) at.setXY(i, x * k, y * k * 1.15);
+		}
+		const [LACE, VEIN]: [Rgb, Rgb] = [
+			[0.56, 0.28, 0.6],
+			[0.42, 0.18, 0.46],
+		];
+		// Two faces back to back, a hair apart, so it shows from either side.
+		const sheet = painted(lace.translate(0, 0.08, 0.004), LACE);
+		const back = sheet.clone().rotateY(Math.PI);
+		const veins = [-1.15, -0.6, 0, 0.6, 1.15].flatMap((a, n) => [
+			painted(beam([0, 0.06, 0], [0.3 * Math.sin(a), 0.08 + 0.4 * Math.cos(a), 0], 0.016, 0.03), VEIN),
+			painted(beam([0.3 * Math.sin(a), 0.08 + 0.4 * Math.cos(a), 0], [0.44 * Math.sin(a + (n % 2 ? 0.2 : -0.2)), 0.08 + 0.52 * Math.cos(a + (n % 2 ? 0.2 : -0.2)), 0], 0.012, 0.026), VEIN),
+		]);
+		return [sheet, back, ...veins, painted(box(0.06, 0.12, 0.05, 0, 0.04, 0), VEIN)];
+	},
+	// Kelp: a brown stipe a unit tall, stretched to its height, with long blades streaming up off it, each from its float.
 	kelp: () => [
-		painted(box(0.035, 1, 0.035, 0, 0.5, 0), [0.3, 0.34, 0.16]),
-		...[0.15, 0.3, 0.45, 0.6, 0.75, 0.9].flatMap((y, n) => [painted(new THREE.ConeGeometry(0.055, 0.34, 3).scale(1, 1, 0.2).rotateZ(n % 2 ? -1.1 : 1.1).translate(n % 2 ? 0.15 : -0.15, y + 0.03, 0).rotateY(n * 1.9), n % 3 ? KELP : KELP2), painted(blob(0.03, 0, y, 0, [1, 1, 1], 4, 3), [0.5, 0.5, 0.2])]),
+		painted(box(0.03, 1, 0.03, 0, 0.5, 0), [0.32, 0.26, 0.1]),
+		...[0.12, 0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.82, 0.9].flatMap((y, n) => {
+			const side = n % 2 ? 1 : -1;
+			return [
+				painted(beam([0, y, 0], [side * 0.07, y + 0.15, 0], 0.05, 0.008).rotateY(n * 1.9), n % 3 ? WRACK : WRACK2),
+				painted(blob(0.022, 0, y, 0, [1, 1.3, 1], 4, 3).rotateY(n * 1.9), [0.55, 0.47, 0.18]),
+			];
+		}),
 	],
 	// Something small adrift in the water, to swim past.
 	mote: () => [painted(new THREE.OctahedronGeometry(0.5, 0), [0.75, 0.85, 0.85])],
 };
 type Decor = keyof typeof DECOR;
 /** How many of each can be near at once. */
-const ROOM: Record<Decor, number> = { rock: 220, ledge: 40, weed: 420, redweed: 160, shell: 260, star: 50, urchin: 50, stag: 110, brain: 110, fan: 90, kelp: 240, mote: 520 };
+const ROOM: Record<Decor, number> = { rock: 220, ledge: 40, nodule: 160, weed: 420, redweed: 160, shell: 260, star: 50, urchin: 50, stag: 110, brain: 110, fan: 90, kelp: 240, mote: 520 };
 const SWAYS: Partial<Record<Decor, number>> = { weed: 0.22, redweed: 0.18, kelp: 0.16, fan: 0.05, mote: 0 };
 export const createSeabed = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
 	// The whole bed, coarsely: its paint is the same as the fine ground's that is laid over it near the eye, and it lies
-	// a hand's breadth under the true floor so that the fine ground is always the one on top.
+	// a little under the true floor (its long flat facets cut across hollows) so that the fine ground is always on top.
 	const step = 3;
 	const position: number[] = [];
 	const tint: number[] = [];
@@ -309,19 +424,16 @@ export const createSeabed = (scene: TessellateScene) => {
 				[x + step, z],
 				[x, z + step],
 				[x + step, z + step],
-			].map(([cx, cz]) => new THREE.Vector3(cx as number, floor(cx as number, cz as number) - 0.1, cz as number));
+			].map(([cx, cz]) => new THREE.Vector3(cx as number, floor(cx as number, cz as number) - 0.3, cz as number));
 			const [a, b, c, d] = corners as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 			for (const [p, q, r] of [
 				[a, c, b],
 				[b, c, d],
 			] as const) {
-				// Rich ground is dark rock shot through with ore, a facet at a time, so it reads from above; the rest takes the fine ground's paint.
-				const [mx, mz] = [(p.x + q.x + r.x) / 3, (p.z + q.z + r.z) / 3];
-				const ore = oreAt(mx, mz);
-				const rich: Rgb | null = ore > 0.6 ? (hashed(mx * 7 + mz) < (ore - 0.5) * 0.9 ? ORE : ROCK) : null;
+				// The fine ground's own paint, so rich ground reads from above as dark rock stained with ore.
 				for (const v of [p, q, r]) {
 					position.push(v.x, v.y, v.z);
-					tint.push(...(rich ?? surfaceAt(v.x + 0.37, v.z + 0.21).paint));
+					tint.push(...surfaceAt(v.x + 0.37, v.z + 0.21).paint);
 				}
 			}
 		}
@@ -427,7 +539,8 @@ export const createSeabed = (scene: TessellateScene) => {
 					const y = floor(x, z) + 0.01;
 					const garden = waters === "warm" ? 1 : waters === "cold" ? 0 : ramp(0.45, 0.6, noise(x * 0.035, z * 0.035, 17));
 					const life = 0.35 + 0.65 * fishAt(x, z);
-					if (g.rock > 0.5) {
+					if (g.ore > 0.58 && pick < 0.2 * ramp(0.58, 0.8, g.ore)) put("nodule", x, y, z, (0.05 + 0.08 * big) * grown, (0.05 + 0.08 * big) * grown, turn);
+					else if (g.rock > 0.5) {
 						if (pick < 0.3) put("rock", x, y, z, (0.12 + 0.5 * big * big) * grown, (0.12 + 0.6 * big * big) * grown, turn);
 						else if (pick < 0.36) put("ledge", x, y, z, (0.5 + 0.9 * big) * grown, (0.5 + 0.7 * big) * grown, turn);
 						else if (pick < 0.46) put("urchin", x, y, z, 0.09 * grown, 0.09 * grown, turn);
@@ -467,25 +580,18 @@ export const createSeabed = (scene: TessellateScene) => {
 		if (close && Math.hypot(eye.x + slid.x - laid.x, eye.z + slid.z - laid.z) > 2.2) lay(eye.x + slid.x, eye.z + slid.z);
 	};
 
-	// Shoals: each a ring of fish that swims round its own middle.
-	const fish = (tintOf: Rgb) =>
+	// Shoals: each a school of fish a metre or so long, milling round its own middle.
+	const fish = (kind: number) =>
 		mergeGeometries(
-			Array.from({ length: 46 }, (_, k) => {
-				const a = (k / 46) * Math.PI * 2 + hashed(k + 0.6) * 0.5;
-				const r = 1.6 + hashed(k) * 2.2;
-				const big = 0.75 + 0.6 * hashed(k + 0.9);
-				// A fish: a deep little body, darker along the back, a forked tail and a fin.
-				const body = [
-					painted(blob(0.11, 0, 0, 0, [1.5, 0.75, 0.42], 6, 4), tintOf),
-					painted(blob(0.085, 0.01, 0.035, 0, [1.4, 0.5, 0.36], 5, 3), [tintOf[0] * 0.6, tintOf[1] * 0.6, tintOf[2] * 0.7]),
-					painted(cone(0.07, 0.11, 0, 0, 0, 3).scale(1, 1, 0.25).rotateZ(-Math.PI / 2).translate(-0.2, 0, 0), tintOf),
-					painted(cone(0.035, 0.07, 0.02, 0.09, 0, 3).scale(1, 1, 0.25), tintOf),
-				];
+			Array.from({ length: 60 }, (_, k) => {
+				const a = (k / 60) * Math.PI * 2 + hashed(k + 0.6) * 0.5;
+				const r = 0.7 + hashed(k) * 1.2;
+				const big = 0.75 + 0.5 * hashed(k + 0.9);
 				// Nosed the way the ring goes round: turning by a growing angle about y carries a point at bearing a toward (sin a, -cos a).
-				return body.map((g) => g.scale(big, big, big).rotateY(Math.PI / 2 - a).translate(r * Math.cos(a), (hashed(k + 0.3) - 0.5) * 1.8, r * Math.sin(a)));
+				return fishParts(kind, 0.3 * big).map((g) => g.rotateY(Math.PI / 2 - a).translate(r * Math.cos(a), (hashed(k + 0.3) - 0.5) * 0.9, r * Math.sin(a)));
 			}).flat(),
 		);
-	const kinds = FISHES.map(fish);
+	const kinds = FISHES.map((_, n) => fish(n));
 	const shoals: { mesh: THREE.Mesh; spin: number; x: number; z: number }[] = [];
 	for (let n = 0; n < 260 && shoals.length < 34; n++) {
 		const [x, z] = [(hashed(n + 3.3) - 0.5) * 2 * (REACH - 20), (hashed(n + 5.9) - 0.5) * 2 * (REACH - 20)];
