@@ -2152,16 +2152,40 @@ const gate = (tint: Rgb, z = 0.8): Part[] => [
 const hitch = (): Part[] => couplingHalf().map((g) => g.rotateY(-TURN).translate(0, 0, 0.866));
 /** A railing along an edge at `z`, from one corner to the other or between two points, on a toe board. */
 const rail = (z: number, tint: Rgb, from = -z * T30, to = z * T30, posts = 4): Part[] => [...fence(from, z, to, z, 0.075, tint, (to - from) / posts, 2), p(box(to - from, 0.012, 0.016, (from + to) / 2, 0.006, z), shade(tint, 0.7))];
+/** Where a gangway crosses an edge's rail: from one point along it to another, as the rail is drawn (looking out along +z, the edge along x). */
+export type Gap = readonly [number, number];
+/** How far out from a deck's middle the rail round its rim stands. */
+export const RAIL_OUT = 0.8;
+/** How far along the rail from the middle of its edge to either corner. */
+export const RAIL_HALF = RAIL_OUT * T30;
+/** What is left of an edge from `from` to `to` with the gaps taken out of it: the stretches still to be railed. */
+const ungapped = (from: number, to: number, gaps: readonly Gap[]) => {
+	const runs: [number, number][] = [];
+	let at = from;
+	for (const [a, b] of [...gaps].sort((p, q) => p[0] - q[0])) {
+		if (a > at) runs.push([at, Math.min(a, to)]);
+		at = Math.max(at, b);
+	}
+	if (at < to) runs.push([at, to]);
+	return runs.filter(([a, b]) => b - a > 0.02);
+};
+/** A rail round a deck's rim, open where a gangway crosses it: each stretch left ends on a post. */
+const railed = (tint: Rgb, gaps: readonly Gap[] = []): Part[] => {
+	if (!gaps.length) return rail(RAIL_OUT, tint);
+	return ungapped(-RAIL_HALF, RAIL_HALF, gaps).flatMap(([a, b]) => rail(RAIL_OUT, tint, a, b, Math.max(1, Math.round((4 * (b - a)) / (2 * RAIL_HALF)))));
+};
+/** Whether a point along an edge is in one of its gaps, or within `room` of one. */
+const gapped = (x: number, gaps: readonly Gap[], room = 0) => gaps.some(([a, b]) => x > a - room && x < b + room);
 const WALK = [0.665, 0.815] as const;
 /**
  * What a deck wears along one edge, by what the deck is and what lies across that edge. Each is drawn looking out
  * along +z with the edge along x, and stays under about 150 triangles: every deck in town wears six of them.
  */
-const DRESS: Record<string, () => Part[]> = {
+const DRESS: Record<string, (gaps?: readonly Gap[]) => Part[]> = {
 	// A built deck: a paved walk round its rim. Railed against open water,
-	"yard-water": () => [...band(...WALK, 6, [SAND, SAND2]), ...rail(0.8, TRIM)],
+	"yard-water": (gaps = []) => [...band(...WALK, 6, [SAND, SAND2]), ...railed(TRIM, gaps)],
 	// here and there with a lamp on the rail,
-	"yard-lamp": () => [...band(...WALK, 6, [SAND, SAND2]), ...rail(0.8, TRIM), ...standard(0.8 * T30 * 0.5, 0.8)],
+	"yard-lamp": (gaps = []) => [...band(...WALK, 6, [SAND, SAND2]), ...railed(TRIM, gaps), ...(gapped(RAIL_HALF * 0.5, gaps, 0.03) ? [] : standard(RAIL_HALF * 0.5, RAIL_OUT))],
 	// open to the deck next door across a plate, with a planter by it,
 	"yard-deck": () => [...band(...WALK, 6, [SAND, SAND2]), ...gate(TRIM), ...planter(0.37, 0.72, 1)],
 	// and gated where a path comes in from the street: a lit post each side, and rail out to the corners.
@@ -2170,12 +2194,14 @@ const DRESS: Record<string, () => Part[]> = {
 		...[-1, 1].flatMap((side) => [...fence(side * 0.8 * T30, 0.8, side * 0.2, 0.8, 0.075, TRIM, 1, 2), p(box(0.02, 0.15, 0.02, side * 0.2, 0.075, 0.8), TRIM), p(box(0.034, 0.03, 0.034, side * 0.2, 0.165, 0.8), LAMP)]),
 	],
 	// A park: a gravel walk round the lawn, a rope on timber posts against the water with shrubs along it,
-	"park-water": () => [
+	"park-water": (gaps = []) => [
 		...band(...WALK, 6, [GRAVEL, GRAVEL2]),
-		...[-1, -0.5, 0, 0.5, 1].map((u) => p(box(0.018, 0.07, 0.018, u * 0.8 * T30, 0.035, 0.8), TRUNK)),
-		p(beam([-0.8 * T30, 0.06, 0.8], [0.8 * T30, 0.06, 0.8], 0.007), ROPE),
-		p(blob(0.06, -0.3, 0.04, 0.63, [1, 0.8, 0.8]), LEAF2),
-		p(blob(0.05, 0.12, 0.035, 0.635, [1.3, 0.8, 0.8]), LEAF),
+		...ungapped(-RAIL_HALF, RAIL_HALF, gaps).flatMap(([a, b]) => [
+			...[...new Set([a, ...[-1, -0.5, 0, 0.5, 1].map((u) => u * RAIL_HALF).filter((x) => x > a + 0.03 && x < b - 0.03), b])].map((x) => p(box(0.018, 0.07, 0.018, x, 0.035, RAIL_OUT), TRUNK)),
+			p(beam([a, 0.06, RAIL_OUT], [b, 0.06, RAIL_OUT], 0.007), ROPE),
+		]),
+		...(gapped(-0.3, gaps, 0.07) ? [] : [p(blob(0.06, -0.3, 0.04, 0.63, [1, 0.8, 0.8]), LEAF2)]),
+		...(gapped(0.12, gaps, 0.07) ? [] : [p(blob(0.05, 0.12, 0.035, 0.635, [1.3, 0.8, 0.8]), LEAF)]),
 	],
 	// the gravel carried on under the lawn that joins two parks,
 	"park-park": () => band(...WALK, 6, [GRAVEL, GRAVEL2]),
@@ -2228,7 +2254,7 @@ const DRESS: Record<string, () => Part[]> = {
 		];
 	},
 	// A bare deck gets a plain rail against the water, so nobody walks off it.
-	"bare-water": () => rail(0.8, STEEL),
+	"bare-water": (gaps = []) => railed(STEEL, gaps),
 	// and opens for the gangway where another deck lies alongside.
 	"bare-deck": () => gate(STEEL),
 	// What a hull wears below the water, for whoever swims under it: weed hanging from the turn of the bilge and in
@@ -2277,6 +2303,20 @@ const pieceFor = (use: string, side: Side, pick: number): string | null => {
 	return side === "water" ? (pick % 3 ? "yard-water" : "yard-lamp") : side === "street" ? "yard-street" : "yard-deck";
 };
 
+/**
+ * An edge's dressing, by its key: what `pieceFor` names, and after a "|" the stretches of its rail a gangway crosses,
+ * each "from:to" along it, for the rail to open there.
+ */
+const dressOf = (key: string): Part[] => {
+	const [name = key, cut] = key.split("|");
+	const gaps = (cut ?? "")
+		.split(",")
+		.filter(Boolean)
+		.map((one) => one.split(":").map(Number) as unknown as Gap);
+	return (DRESS[name] as (gaps?: readonly Gap[]) => Part[])(gaps);
+};
+/** The key for an edge's dressing with its rail opened over `gaps`: only the dressings railed against open water open. */
+const gappedKey = (key: string, gaps: readonly Gap[] | undefined) => (gaps?.length && ["yard-water", "yard-lamp", "park-water", "bare-water"].includes(key) ? `${key}|${gaps.map(([a, b]) => `${a.toFixed(2)}:${b.toFixed(2)}`).join(",")}` : key);
 /** How far from a deck's middle a boarding ladder hangs: just outside its rail. */
 export const LADDER_OUT = 0.84;
 /** How far above a deck an upper deck's planks stand. */
@@ -2540,7 +2580,7 @@ export const deckParts = (use: string, level: number, owner: number, sides: read
 	}
 	for (let n = 0; n < 6; n++) {
 		const key = pieceFor(use, sides[n] ?? "water", owner * 7 + n * 5);
-		if (key) parts.push(...onSide(0, (DRESS[key] as () => Part[])()).map((g) => g.rotateY((-n * Math.PI) / 3)));
+		if (key) parts.push(...onSide(0, dressOf(key)).map((g) => g.rotateY((-n * Math.PI) / 3)));
 	}
 	if (DOORS.has(use)) parts.push(...onSide(0, (DRESS.front as () => Part[])()).map((g) => g.rotateY((turnOf(use, owner) * Math.PI) / 3 - TURN)));
 	return parts;
@@ -2548,7 +2588,7 @@ export const deckParts = (use: string, level: number, owner: number, sides: read
 
 /** What is solid of a build at a level, and of an upper deck seen from below: for tests and for looking at. */
 export const buildSolid = (build: BuildId, level: number) => solidOf(mergeGeometries(MAKERS[build as BuildId | ClimateBuild](level)), build === "dock" ? DOCK_DECK : 0);
-export const dressSolid = (key: string) => solidOf(mergeGeometries(onSide(0, (DRESS[key] as () => Part[])())), 0, false);
+export const dressSolid = (key: string) => solidOf(mergeGeometries(onSide(0, dressOf(key))), 0, false);
 export const upperSolid = (high: boolean) => solidOf(mergeGeometries(upperDeck(1)), high ? UPPER_HEIGHT + 0.05 : 0, false);
 
 export const createModels = (scene: TessellateScene) => {
@@ -2591,7 +2631,7 @@ export const createModels = (scene: TessellateScene) => {
 			if (pool && pool.room >= need) continue;
 			if (pool) scene.drop(pool.mesh);
 			const room = Math.max(24, need * 2);
-			const mesh = scene.adopt(new THREE.InstancedMesh(geometryFor(`dress-${key}`, () => onSide(0, (DRESS[key] as () => Part[])())), many, room));
+			const mesh = scene.adopt(new THREE.InstancedMesh(geometryFor(`dress-${key}`, () => onSide(0, dressOf(key))), many, room));
 			pools.set(key, { mesh, room });
 		}
 		for (const pool of pools.values()) pool.mesh.count = 0;
@@ -2711,7 +2751,7 @@ export const createModels = (scene: TessellateScene) => {
 				for (const [key, turn] of worn.pieces) {
 					if (key === "under") continue;
 					const [x, z] = unturned(dx, dz, turn);
-					if (solidAt(solidFor(`dress-${key}`, () => geometryFor(`dress-${key}`, () => onSide(0, (DRESS[key] as () => Part[])())), 0, false), x, z)) return true;
+					if (solidAt(solidFor(`dress-${key}`, () => geometryFor(`dress-${key}`, () => onSide(0, dressOf(key))), 0, false), x, z)) return true;
 				}
 			}
 			const deck = raised.get(owner);
@@ -2836,14 +2876,15 @@ export const createModels = (scene: TessellateScene) => {
 		/**
 		 * Dresses deck `owner`, centred at `at`, for walking: a walk round its rim, rails where an edge faces open water,
 		 * a gate or a gap where a neighbour or a path joins, and the way to its door. `use` is what stands on it (a build's
-		 * id, or "bare"); `sides[n]` is what lies across flat edge n, which faces n × 60° from +x toward +z. It replaces
+		 * id, or "bare"); `sides[n]` is what lies across flat edge n, which faces n × 60° from +x toward +z. `gaps[n]` is
+		 * where a gangway crosses that edge's rail, along it as the rail is drawn: the rail opens there. It replaces
 		 * whatever the deck wore before, and `clear` takes it off.
 		 */
-		dress(owner: number, at: { x: number; z: number }, use: string, sides: readonly Side[]) {
+		dress(owner: number, at: { x: number; z: number }, use: string, sides: readonly Side[], gaps: readonly (readonly Gap[])[] = []) {
 			const pieces: (readonly [string, number])[] = [];
 			for (let n = 0; n < 6; n++) {
 				const key = pieceFor(use, sides[n] ?? "water", owner * 7 + n * 5);
-				if (key) pieces.push([key, (-n * Math.PI) / 3]);
+				if (key) pieces.push([gappedKey(key, gaps[n]), (-n * Math.PI) / 3]);
 			}
 			// Every hull that floats has its underside (a dock is planks on the water).
 			if (use !== "dock") pieces.push(["under", 0]);
