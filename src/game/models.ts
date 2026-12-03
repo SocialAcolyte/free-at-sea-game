@@ -1784,22 +1784,91 @@ const greenhouse = (level: number): Part[] => {
 	if (level >= 3) parts.push(...tree(0.46, -0.02, 0.6), p(post(0.05, 0.1, 0.3, 0.05, 0.44, 8), TEAL));
 	return parts;
 };
-/** A tidal generator: turbine drums in yellow cradles at the deck's edge, floats on arms that work with the swell, and a transformer with its lamp. */
+/**
+ * A tidal generator as a floating wave plant really is one: oscillating water columns. Under each concrete chamber roof
+ * the sea rises and falls in a well open below the deck, pushing air up a neck, through a butterfly valve, round an elbow
+ * and through a Wells turbine whose blades turn the same way whichever way the air goes, and out of a bellmouth over
+ * the side. Cables in a tray run to a converter house and a fenced transformer; at the top level a gantry hoist lifts a
+ * turbine out for overhaul.
+ */
 const tidal = (level: number): Part[] => {
-	const drum = (z: number): Part[] => [
-		p(new THREE.CylinderGeometry(0.13, 0.13, 0.5, 12).rotateZ(TURN).translate(0.05, 0.16, z), STEEL),
-		...[-0.2, 0.3].map((x) => p(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 12).rotateZ(TURN).translate(x, 0.16, z), DARK)),
-		...[-0.12, 0.22].flatMap((x) => [p(box(0.03, 0.2, 0.3, x, 0.1, z), YELLOW), p(box(0.05, 0.02, 0.34, x, 0.01, z), DARK)]),
-		// The arm out over the water and the float on its end.
-		p(beam([0.3, 0.2, z], [0.86, 0.1, z], 0.022), YELLOW),
-		p(blob(0.075, 0.9, 0.06, z, [1, 0.8, 1], 8, 5), ORANGE),
-		p(post(0.012, 0.1, 0.9, 0.14, z, 5), DARK),
+	const CONCRETE: Rgb = [0.62, 0.63, 0.62];
+	const CASING: Rgb = [0.22, 0.42, 0.56];
+	const Y = 0.2;
+	/** One column: its chamber roof at (x, z), the air leaving toward +x. */
+	const column = (x: number, z: number): Part[] => [
+		// The chamber roof, a hatch with its handle, and a relief valve.
+		p(box(0.3, 0.05, 0.24, x, 0.025, z), CONCRETE),
+		p(box(0.31, 0.012, 0.25, x, 0.056, z), shade(CONCRETE, 0.82)),
+		p(box(0.08, 0.01, 0.08, x - 0.08, 0.066, z + 0.06), STEEL),
+		p(box(0.03, 0.006, 0.006, x - 0.08, 0.074, z + 0.035), YELLOW),
+		p(post(0.014, 0.07, x - 0.09, 0.095, z - 0.07, 6), STEEL),
+		p(post(0.026, 0.016, x - 0.09, 0.136, z - 0.07, 6), RED),
+		// The neck up from the chamber, its flanges and the butterfly valve with its actuator.
+		p(post(0.05, Y - 0.06, x, 0.06 + (Y - 0.06) / 2, z, 8), CASING),
+		...[0.075, 0.13].map((y) => p(post(0.06, 0.012, x, y, z, 8), DARK)),
+		p(box(0.05, 0.04, 0.04, x, 0.13, z - 0.075), YELLOW),
+		// The elbow, then the turbine duct along x: a wider casing round the rotor, the generator in it, the bellmouth.
+		p(blob(0.052, x, Y, z, [1, 1, 1], 8, 4), CASING),
+		p(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 8).rotateZ(TURN).translate(x + 0.05, Y, z), CASING),
+		p(new THREE.CylinderGeometry(0.068, 0.068, 0.12, 10).rotateZ(TURN).translate(x + 0.16, Y, z), CASING),
+		...[0.1, 0.22].map((dx) => p(new THREE.CylinderGeometry(0.076, 0.076, 0.012, 10).rotateZ(TURN).translate(x + dx, Y, z), DARK)),
+		p(box(0.06, 0.04, 0.05, x + 0.16, Y + 0.085, z), DARK),
+		p(box(0.012, 0.02, 0.012, x + 0.18, Y + 0.112, z + 0.015), YELLOW),
+		p(new THREE.CylinderGeometry(0.09, 0.055, 0.07, 10, 1, true).rotateZ(TURN).translate(x + 0.255, Y, z), CASING),
+		p(new THREE.ConeGeometry(0.032, 0.06, 6).rotateZ(-TURN).translate(x + 0.25, Y, z), DARK),
+		// The duct's saddles on the chamber roof.
+		...[0.1, 0.22].map((dx) => p(box(0.03, Y - 0.12, 0.08, x + dx, 0.06 + (Y - 0.12) / 2, z), STEEL)),
 	];
-	const rows = [[0], [-0.26, 0.26], [-0.42, 0, 0.42]][level - 1] ?? [0];
-	const parts: Part[] = [p(post(0.6, 0.012, -0.05, 0.006, 0, 6), [0.6, 0.62, 0.63]), ...rows.flatMap(drum)];
-	// The transformer, fenced, with its lamp and a cable run to each drum.
-	parts.push(p(box(0.2, 0.2, 0.24, -0.48, 0.1, 0), [0.5, 0.56, 0.52]), p(box(0.22, 0.02, 0.26, -0.48, 0.21, 0), DARK), ...[-0.07, 0.07].map((z) => p(post(0.012, 0.09, -0.48, 0.265, z, 6), TRIM)), p(box(0.03, 0.03, 0.03, -0.48, 0.33, 0), LAMP), p(box(0.012, 0.11, 0.012, -0.48, 0.275, 0), DARK));
-	parts.push(...rows.map((z) => p(beam([-0.38, 0.03, 0], [-0.2, 0.03, z], 0.014), DARK)), ...fence(-0.64, -0.2, -0.64, 0.2, 0.07, YELLOW, 0.1, 2));
+	const zs = [[0], [-0.24, 0.24], [-0.4, 0, 0.4]][level - 1] ?? [0];
+	const x0 = level >= 3 ? 0.12 : 0.22;
+	const parts: Part[] = zs.flatMap((z) => column(x0, z));
+	// A cable tray from each column back to the switch gear.
+	const tx = -0.52;
+	const spine = x0 - 0.2;
+	parts.push(
+		p(box(0.04, 0.014, Math.max(...zs) - Math.min(...zs) + 0.04, spine, 0.007, (Math.max(...zs) + Math.min(...zs)) / 2), STEEL),
+		...zs.map((z) => p(box(0.07, 0.014, 0.04, spine + 0.035, 0.007, z), STEEL)),
+		p(box(spine - tx - 0.1, 0.014, 0.04, (spine + tx + 0.1) / 2, 0.007, 0), STEEL),
+	);
+	// The transformer, fenced, with bushings on its lid and cooling fins down its side.
+	parts.push(
+		p(box(0.16, 0.16, 0.2, tx, 0.1, 0), [0.5, 0.56, 0.52]),
+		p(box(0.18, 0.02, 0.22, tx, 0.01, 0), STONE),
+		p(box(0.17, 0.012, 0.21, tx, 0.186, 0), DARK),
+		...[-0.06, 0, 0.06].map((z) => p(post(0.01, 0.06, tx, 0.22, z, 6), BRICK)),
+		...[-0.06, 0, 0.06].map((z) => p(blob(0.012, tx, 0.255, z), TRIM)),
+		...[-0.06, -0.02, 0.02, 0.06].map((z) => p(box(0.03, 0.12, 0.008, tx + 0.095, 0.09, z), shade([0.5, 0.56, 0.52], 0.8))),
+		...fence(tx - 0.13, -0.17, tx - 0.13, 0.17, 0.08, YELLOW, 0.085, 2),
+		...fence(tx - 0.13, -0.17, tx + 0.13, -0.17, 0.08, YELLOW, 0.085, 2),
+		...fence(tx - 0.13, 0.17, tx + 0.13, 0.17, 0.08, YELLOW, 0.085, 2),
+		p(box(0.05, 0.05, 0.006, tx, 0.05, 0.174), YELLOW),
+	);
+	if (level >= 2) {
+		// The converter house: the turbines' power made fit for the grid, its door and its air vents.
+		const [cx, cz] = [-0.32, -0.4];
+		parts.push(
+			p(box(0.26, 0.17, 0.14, cx, 0.095, cz), WHITE),
+			p(box(0.28, 0.016, 0.16, cx, 0.188, cz), STEEL),
+			p(box(0.27, 0.012, 0.15, cx, 0.006, cz), STONE),
+			p(box(0.06, 0.13, 0.01, cx + 0.07, 0.075, cz + 0.071), BLUE),
+			...[-0.09, -0.03].map((dx) => p(box(0.04, 0.05, 0.01, cx + dx, 0.12, cz + 0.071), DARK)),
+			p(box(0.05, 0.03, 0.05, cx - 0.06, 0.21, cz), STEEL),
+		);
+	}
+	if (level >= 3) {
+		// A gantry over the turbines on two portal frames, its hoist trolley and hook.
+		const [gx0, gx1] = [0.02, 0.34];
+		const span = 0.56;
+		parts.push(
+			...[-span, span].flatMap((z) => [p(box(0.024, 0.44, 0.024, gx0, 0.22, z), YELLOW), p(box(0.024, 0.44, 0.024, gx1, 0.22, z), YELLOW), p(box(gx1 - gx0 + 0.03, 0.03, 0.03, (gx0 + gx1) / 2, 0.44, z), YELLOW), p(box(0.06, 0.012, 0.06, gx0, 0.006, z), DARK), p(box(0.06, 0.012, 0.06, gx1, 0.006, z), DARK)]),
+			p(box(0.03, 0.04, span * 2 + 0.03, (gx0 + gx1) / 2, 0.475, 0), YELLOW),
+			p(box(0.06, 0.04, 0.07, (gx0 + gx1) / 2, 0.44, 0.22), DARK),
+			p(box(0.004, 0.12, 0.004, (gx0 + gx1) / 2, 0.36, 0.22), DARK),
+			p(box(0.024, 0.02, 0.012, (gx0 + gx1) / 2, 0.295, 0.22), RED),
+			...lampPost(-0.5, 0.42, 0.34),
+		);
+	}
 	return parts;
 };
 type ClimateBuild = "aquarium" | "wind" | "lighthouse" | "station";
