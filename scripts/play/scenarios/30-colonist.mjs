@@ -890,6 +890,73 @@ export default [
 		},
 	},
 	{
+		name: "supply",
+		about:
+			"What parts built by hand make goes to the town: solar panels add to its power and mussel lines to its food, in the town's units a shift (a person's day in the builder is a resident's shift in the town); a hydroponic bed draws power from it; bunks are room for settlers; the builder and the town's power and food readouts say so",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await clearCards(game);
+			const at = (await game.call(`g.testBlocks()`)).at;
+			const put = (x, y, z, id) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", 0, 0)`);
+			const deckAt = async (x) => {
+				await put(x, -2, 0, "float");
+				await put(x, -1, 0, "float");
+				await put(x, 0, 0, "floor");
+			};
+			// What the town lands, leaving out the larder, which is only eaten when a shift runs short.
+			const FLOW = `({ made: d.flow.powerMade, used: d.flow.powerUsed, landed: d.flow.foodMade - d.flow.foodBy.larder, parts: d.flow.powerBy.parts, draws: d.flow.powerTo.parts, food: d.flow.foodBy.parts, powered: d.flow.powered })`;
+			const before = await game.g(FLOW);
+			equal([before.parts, before.draws, before.food], [0, 0, 0], "nothing from parts before any is built");
+			await game.page.press("2");
+			// Eight panels on a deck on pontoons, and sixteen mussel lines hung under the water.
+			for (let n = 0; n < 8; n++) {
+				await deckAt(14 + n);
+				await put(14 + n, 0, 0, "solar");
+			}
+			for (let n = 0; n < 16; n++) await put(14 + n, -3, 2, "mussel");
+			await game.call(`g.testRun(0.3)`);
+			const built = await game.g(FLOW);
+			// 15 kWh a day is 1 power a shift (five people's houses); 9 kg a day is 1 food a shift (one resident's).
+			close(built.parts, (8 * 1.8) / 15, 1e-6, "the panels' power in the town's units");
+			close(built.made - before.made, (8 * 1.8) / 15, 1e-6, "the town's power made rises by as much");
+			close(built.food, (16 * 0.25) / 9, 1e-6, "the mussels' food in the town's units");
+			close(built.landed - before.landed, (16 * 0.25) / 9, 1e-6, "the town's food rises by as much");
+			// A hydroponic bed draws on the town's power, and grows as far as the town's power runs it.
+			await deckAt(23);
+			await put(23, 0, 0, "bed");
+			await game.call(`g.testRun(0.3)`);
+			const bed = await game.g(FLOW);
+			close(bed.draws, 0.6 / 15, 1e-6, "power the bed draws");
+			close(bed.used - built.used, 0.6 / 15, 1e-6, "the town's power used rises by as much");
+			close(bed.food - built.food, (0.2 / 9) * bed.powered, 1e-6, "the bed's lettuce, as far as the town's power runs it");
+			// Bunks are room for a colonist's settlers, beside the houses.
+			const room = await game.call(`g.testSettle(40)`);
+			await deckAt(24);
+			await deckAt(25);
+			await put(24, 0, 0, "bunk");
+			await put(25, 0, 0, "bunk");
+			await game.call(`g.testRun(0.3)`);
+			equal(await game.call(`g.testSettle(40)`), room + 4, "two bunks sleep four more");
+			const prompt = await game.text("[data-prompt]");
+			matches(prompt, /TO THE TOWN A SHIFT: POWER \+0\.96, USES 0\.04 · FOOD \+0\.4\d · BEDS 4/i, "what goes to the town, in the builder");
+			const power = await game.call(`g.explain("power")`);
+			truthy(power.lines.some((line) => /parts 1\b/.test(line)) && power.lines.some((line) => /Needed .*parts 0/.test(line)), `the town's power readout counts the parts (${power.lines.join(" | ")})`);
+			const food = await game.call(`g.explain("food")`);
+			truthy(food.lines.some((line) => /parts 0\.5/.test(line)), `the town's food readout counts the parts (${food.lines.join(" | ")})`);
+			const drift = await game.g(`d.drift`);
+			const panel = await game.call(`g.testCellAt([${at[0] + 17}, 0, ${at[2]}])`);
+			await game.call(`[g.testEye(${panel.x + drift.x + 0.45}, 0.75, ${panel.z + drift.z + 0.85}, ${panel.x + drift.x + 0.05}, 0.35, ${panel.z + drift.z}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/supply.png");
+			await game.call(`g.testEye()`);
+		},
+	},
+	{
 		name: "kit",
 		about:
 			"The builder's own tools: a part's style and paint picked by key, a wall made walk-through is walked through and lets the sea into a room, a row of wall filled from the last one with a click, a part's look copied from one already built, the last steps undone, and slopes laid the same way climbing into one roof with a single ridge",
