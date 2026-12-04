@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { beam, blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW } from "./shapes";
+import { beam, blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW, type Xyz } from "./shapes";
 import { couplingHalf } from "./gear";
 import { prop } from "./props";
 import { type BuildId, SEA_ROOM } from "./world";
@@ -2502,13 +2502,13 @@ const seaWall = (joined: boolean, top: boolean): SeaLots => {
 	return { outside, inside, glass };
 };
 
-/** Half a tunnel, drawn for edge 0: from the wall out to the line between the decks, where the other room's half meets it. */
-const seaTunnel = (): SeaLots => {
+/** Half a tunnel, drawn for edge 0: from the wall (at `from`) out to the line between the decks, where the other room's half meets it. */
+const seaTunnel = (from = APO): SeaLots => {
 	const { outside, inside, glass } = lots();
 	const section: [number, number][] = [[-TUBE.w, 0], [-TUBE.w, TUBE.h], [-TUBE.tw, TUBE.top], [TUBE.tw, TUBE.top], [TUBE.w, TUBE.h], [TUBE.w, 0]];
 	/** The section pushed out a little, for the hoops to stand outside the glass. */
 	const out = (k: number) => section.map(([z, y]) => [z * (1 + k / TUBE.w), y + (y > 0.1 ? k : 0)] as [number, number]);
-	const hoops = [APO + 0.026, (APO + MIDLINE) / 2 + 0.008, MIDLINE - 0.008];
+	const hoops = [from + 0.026, (from + MIDLINE) / 2 + 0.008, MIDLINE - 0.008];
 	for (const [n, x] of hoops.entries()) outside.push(...bars(x, out(0.011), n === 2 ? 0.016 : 0.022, 0.026, n === 2 ? FRAME : HULL));
 	// The acrylic between the hoops: the sides, the corners and the roof.
 	for (let n = 0; n < 2; n++) {
@@ -2516,13 +2516,13 @@ const seaTunnel = (): SeaLots => {
 		glass.push(...section.slice(1).map(([z, y], k) => p(beam([(x0 + x1) / 2, (section[k] as [number, number])[1], (section[k] as [number, number])[0]], [(x0 + x1) / 2, y, z], x1 - x0, 0.01), SEA_GLASS)));
 	}
 	// The floor: a steel plate on a keel, a covering to walk on, and a strip of light along the roof.
-	outside.push(p(box(MIDLINE - APO + 0.006, 0.03, TUBE.w * 2 + 0.03, (APO - 0.006 + MIDLINE) / 2, -0.015, 0), HULL));
-	outside.push(p(box(MIDLINE - APO + 0.006, 0.02, 0.04, (APO - 0.006 + MIDLINE) / 2, -0.04, 0), FRAME));
-	inside.push(p(box(MIDLINE - APO, 0.004, TUBE.w * 2 - 0.004, (APO + MIDLINE) / 2 + 0.004, 0.002, 0), SOLE));
-	inside.push(p(box(MIDLINE - APO - 0.03, 0.005, 0.02, (APO + MIDLINE) / 2, TUBE.top - 0.004, 0), LAMP));
+	outside.push(p(box(MIDLINE - from + 0.006, 0.03, TUBE.w * 2 + 0.03, (from - 0.006 + MIDLINE) / 2, -0.015, 0), HULL));
+	outside.push(p(box(MIDLINE - from + 0.006, 0.02, 0.04, (from - 0.006 + MIDLINE) / 2, -0.04, 0), FRAME));
+	inside.push(p(box(MIDLINE - from, 0.004, TUBE.w * 2 - 0.004, (from + MIDLINE) / 2 + 0.004, 0.002, 0), SOLE));
+	inside.push(p(box(MIDLINE - from - 0.03, 0.005, 0.02, (from + MIDLINE) / 2, TUBE.top - 0.004, 0), LAMP));
 	// The pressure door, swung out into the tunnel and laid back against its side: its leaf, wheel and hinges.
 	const leaf = new THREE.Shape(doorOutline(DOORWAY.w, DOORWAY.h, DOORWAY.cut).map(([u, v]) => new THREE.Vector2(u + DOORWAY.w, v)));
-	const x0 = APO + 0.018;
+	const x0 = from + 0.018;
 	const wz = TUBE.w - 0.03;
 	inside.push(p(new THREE.ExtrudeGeometry(leaf, { depth: 0.012, bevelEnabled: false, curveSegments: 1 }).translate(x0, 0.006, TUBE.w - 0.022), DOOR_PAINT));
 	inside.push(p(ring(0.032, 0.004, x0 + DOORWAY.w, 0.13, wz, 10), BRASS), p(beam([x0 + DOORWAY.w - 0.03, 0.13, wz], [x0 + DOORWAY.w + 0.03, 0.13, wz], 0.004), BRASS), p(beam([x0 + DOORWAY.w, 0.1, wz], [x0 + DOORWAY.w, 0.16, wz], 0.004), BRASS));
@@ -3016,6 +3016,115 @@ export const seaRoomParts = (level: number, joins: readonly boolean[], fit: SeaF
 	return [...outside, ...inside, ...glass];
 };
 
+/** Grey concrete, for sinkers on the seabed. */
+const CONCRETE_GREY: Rgb = [0.6, 0.62, 0.62];
+/** How wide a glass dome under the water is, from its middle to its glass at the floor. */
+export const DOME_RADIUS = 0.8;
+/** How high the dome's steel ring stands before the glass begins, and the heights its bands of glass rise between, as angles up from level. */
+const DOME_KNEE = 0.035;
+const DOME_BANDS = [0, 0.44, 0.9, 1.25, Math.PI / 2] as const;
+/** A flat many-sided shape of radius `r` with square holes [x, z, half] in it. */
+const discShape = (r: number, holes: readonly (readonly [number, number, number])[] = [], sides = 36) => {
+	const shape = new THREE.Shape(Array.from({ length: sides }, (_, k) => new THREE.Vector2(r * Math.cos((k * 2 * Math.PI) / sides), r * Math.sin((k * 2 * Math.PI) / sides))));
+	for (const [x, z, h] of holes) shape.holes.push(new THREE.Path([new THREE.Vector2(x - h, z - h), new THREE.Vector2(x + h, z - h), new THREE.Vector2(x + h, z + h), new THREE.Vector2(x - h, z + h)]));
+	return shape;
+};
+/** A flat four-cornered pane through four points, seen from both sides. */
+const domePane = (a: Xyz, b: Xyz, c: Xyz, d: Xyz) => {
+	const g = new THREE.BufferGeometry();
+	g.setAttribute("position", new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d, ...a, ...c, ...b, ...a, ...d, ...c], 3));
+	g.computeVertexNormals();
+	return g;
+};
+/** A point on the dome, `a` round from +x toward +z and `e` up from level. */
+const onDome = (a: number, e: number, r = DOME_RADIUS): Xyz => [r * Math.cos(e) * Math.cos(a), DOME_KNEE + r * Math.sin(e), r * Math.cos(e) * Math.sin(a)];
+
+/**
+ * A glass dome under the water, its floor where level `level` of the rooms under a deck would have theirs: a round
+ * steel floor on a ring, a dome of acrylic panes in twelve gores and four bands between steel ribs, a lamp at its
+ * crown, its fittings, and a moon pool at (0.5, 0) to swim in and out by, with a ladder down into the sea. `joins[n]`
+ * opens the foot of the gore facing edge n into a doorway and half a tunnel to the room across that edge. It is held
+ * down by three wires to sinkers on the seabed, `depth` under its floor. Drawn from the deck's planks' height at 0.
+ */
+const seaDome = (level: number, joins: readonly boolean[], fit: SeaFit, depth: number): SeaLots => {
+	const { outside, inside, glass } = lots();
+	const R = DOME_RADIUS;
+	const pool = [[SHAFT.x, SHAFT.z, SHAFT.half] as const];
+	// The floor: a plate on a ring beam, and a deck laid on it, round the moon pool.
+	outside.push(p(plate(discShape(R + 0.035, pool), 0, 0.03), HULL), p(new THREE.CylinderGeometry(R + 0.04, R + 0.04, 0.06, 36, 1, true).translate(0, -0.01, 0), FRAME));
+	inside.push(p(plate(discShape(R - 0.02, pool), 0.004, 0.004), SOLE));
+	// The knee: a short band of steel round the foot of the glass.
+	outside.push(p(new THREE.CylinderGeometry(R + 0.006, R + 0.006, DOME_KNEE, 36, 1, true).translate(0, DOME_KNEE / 2, 0), HULL));
+	const GORES = 12;
+	const span = (2 * Math.PI) / GORES;
+	for (let k = 0; k < GORES; k++) {
+		const [a0, a1] = [(k - 0.5) * span, (k + 0.5) * span];
+		// The gore facing a joined edge opens at its foot into a doorway.
+		const door = k % 2 === 0 && joins[k / 2];
+		for (let b = 0; b < DOME_BANDS.length - 1; b++) {
+			const [e0, e1] = [DOME_BANDS[b] as number, DOME_BANDS[b + 1] as number];
+			if (door && b === 0) continue;
+			if (b === DOME_BANDS.length - 2) glass.push(p(domePane(onDome(a0, e0), onDome(a1, e0), onDome(a1, e1 - 0.001), onDome(a0, e1 - 0.001)), SEA_GLASS));
+			else glass.push(p(domePane(onDome(a0, e0), onDome(a1, e0), onDome(a1, e1), onDome(a0, e1)), SEA_GLASS));
+		}
+		// The rib between this gore and the next, from the knee to the crown, and the ring beams across the gore.
+		for (let b = 0; b < DOME_BANDS.length - 2; b++) outside.push(p(beam(onDome(a1, DOME_BANDS[b] as number, R + 0.008), onDome(a1, DOME_BANDS[b + 1] as number, R + 0.008), 0.016, 0.022), FRAME));
+		outside.push(p(beam(onDome(a1, DOME_BANDS[3], R + 0.008), onDome(a1, Math.PI / 2 - 0.12, R + 0.008), 0.014, 0.018), FRAME));
+		for (const e of [DOME_BANDS[1], DOME_BANDS[2], DOME_BANDS[3]]) outside.push(p(beam(onDome(a0, e, R + 0.006), onDome(a1, e, R + 0.006), 0.012, 0.016), FRAME));
+		// A lamp on every other rib, inside, a little over head height.
+		if (k % 2) inside.push(p(box(0.014, 0.022, 0.024, 0, 0, 0).translate(...onDome(a1, 0.5, R - 0.03)), LAMP));
+	}
+	// The crown: a steel ring that the ribs meet, a vent and a lamp hanging under it.
+	outside.push(p(post(0.1, 0.03, 0, DOME_KNEE + R - 0.01, 0, 12), FRAME));
+	inside.push(p(post(0.004, 0.16, 0, DOME_KNEE + R - 0.1, 0, 5), DARK), p(taper(0.03, 0.06, 0.05, 0, DOME_KNEE + R - 0.2, 0, 10), FRAME), p(post(0.05, 0.006, 0, DOME_KNEE + R - 0.226, 0, 10), LAMP));
+	// Doorways where tunnels join: a steel portal across the foot of the gore, with the door's frame round it, and half a tunnel beyond.
+	for (let n = 0; n < 6; n++) {
+		if (!joins[n]) continue;
+		const at = R * Math.cos(span / 2) - 0.01;
+		const [hw, hh] = [R * Math.sin(span / 2), DOME_KNEE + R * Math.sin(DOME_BANDS[1])];
+		const outline = doorOutline(DOORWAY.w, DOORWAY.h, DOORWAY.cut);
+		const shape = new THREE.Shape([new THREE.Vector2(-hw, 0), ...outline.map(([u, v]) => new THREE.Vector2(u, v)), new THREE.Vector2(hw, 0), new THREE.Vector2(hw * 0.94, hh), new THREE.Vector2(-hw * 0.94, hh)]);
+		const parts: SeaLots = lots();
+		parts.outside.push(p(new THREE.ExtrudeGeometry(shape, { depth: 0.014, bevelEnabled: false, curveSegments: 1 }).rotateY(-TURN).translate(at + 0.014, 0, 0), HULL));
+		parts.inside.push(...bars(at - 0.006, outline.map(([u, v]) => [u * 1.12, v + (v > 0 ? 0.012 : 0)] as [number, number]), 0.02, 0.022, FRAME));
+		parts.inside.push(p(box(0.004, 0.012, 0.06, at - 0.016, DOORWAY.h + 0.03, 0), YELLOW));
+		const tube = seaTunnel(at);
+		for (const [into, from] of [[parts.outside, tube.outside], [parts.inside, tube.inside], [parts.glass, tube.glass]] as const) into.push(...from);
+		outside.push(...toward((n * Math.PI) / 3, parts.outside));
+		inside.push(...toward((n * Math.PI) / 3, parts.inside));
+		glass.push(...toward((n * Math.PI) / 3, parts.glass));
+	}
+	inside.push(...fittingParts(fit));
+	// The moon pool: a yellow coaming round the opening, the sea standing in it, a trunk down through the floor and a ladder into the water.
+	inside.push(
+		...[-1, 1].flatMap((s) => [p(box(SHAFT.half * 2 + 0.02, 0.016, 0.01, SHAFT.x, 0.012, s * (SHAFT.half + 0.005)), YELLOW), p(box(0.01, 0.016, SHAFT.half * 2 + 0.02, SHAFT.x + s * (SHAFT.half + 0.005), 0.012, SHAFT.z), YELLOW)]),
+		...shaftLadder(-0.16, 0.06),
+		...[-0.033, 0.033].map((z) => p(beam([SHAFT.ladder, 0.06, z], [SHAFT.ladder - 0.03, 0.09, z], 0.008), STEEL)),
+	);
+	outside.push(...[-1, 1].flatMap((s) => [p(box(SHAFT.half * 2 + 0.02, 0.08, 0.008, SHAFT.x, -0.04, s * (SHAFT.half + 0.004)), FRAME), p(box(0.008, 0.08, SHAFT.half * 2 + 0.02, SHAFT.x + s * (SHAFT.half + 0.004), -0.04, SHAFT.z), FRAME)]));
+	glass.push(p(box(SHAFT.half * 2, 0.002, SHAFT.half * 2, SHAFT.x, -0.045, SHAFT.z), [0.3, 0.6, 0.66]));
+	// Floodlights on the ring, out over the water.
+	for (let k = 0; k < 6; k++) {
+		const a = Math.PI / 6 + (k * Math.PI) / 3;
+		outside.push(p(box(0.03, 0.024, 0.03, R + 0.05, 0.0, 0).rotateY(-a), DARK), p(box(0.004, 0.018, 0.024, R + 0.066, 0.0, 0).rotateY(-a), LAMP));
+	}
+	// Held down: three wires from padeyes under the floor to concrete sinkers on the seabed.
+	if (depth > 0.1)
+		for (let k = 0; k < 3; k++) {
+			const a = Math.PI / 2 + (k * 2 * Math.PI) / 3;
+			const [x, z, wx, wz] = [0.6 * Math.cos(a), 0.6 * Math.sin(a), 0.9 * Math.cos(a), 0.9 * Math.sin(a)];
+			outside.push(p(box(0.05, 0.03, 0.05, x, -0.03, z), FRAME), p(beam([x, -0.04, z], [wx, -depth + 0.05, wz], 0.006), DARK), p(box(0.16, 0.08, 0.16, wx, -depth + 0.03, wz).rotateY(a), CONCRETE_GREY), p(box(0.04, 0.03, 0.04, wx, -depth + 0.085, wz), FRAME));
+		}
+	const floor = SEA_ROOM.top - level * SH;
+	for (const g of [...outside, ...inside, ...glass]) g.translate(0, floor, 0);
+	return { outside, inside, glass };
+};
+/** A glass dome's parts, all in one list: for the gallery. */
+export const seaDomeParts = (level: number, joins: readonly boolean[], fit: SeaFit, depth: number): Part[] => {
+	const { outside, inside, glass } = seaDome(level, joins, fit, depth);
+	return [...outside, ...inside, ...glass];
+};
+
 /** Where a stair runs on a deck: a strip inside one edge, drawn here for edge 0 (facing +x). What stands lower than `over` in it is stepped over. */
 const STAIR = { x0: 0.58, x1: 0.8, z0: -0.4, z1: 0.36, over: 0.3 };
 const extents = new Map<string, { height: number; clear: boolean[] }>();
@@ -3262,6 +3371,8 @@ export const createModels = (scene: TessellateScene) => {
 	];
 
 	let ticked = 0;
+	/** Glass domes under the water, by their cell. */
+	const domes = new Map<string, THREE.Mesh[]>();
 	/** Sea rooms, by the deck they hang under: a mesh of each level's steel and one of its acrylic. */
 	const sunkDecks = new Map<number, THREE.Mesh[]>();
 	const solids = new Map<string, Solid>();
@@ -3309,6 +3420,25 @@ export const createModels = (scene: TessellateScene) => {
 				}
 			});
 			sunkDecks.set(owner, meshes);
+		},
+		/**
+		 * Stands a glass dome, filed as `key`, with its middle at `at` and its floor where level `level` of the rooms under
+		 * a deck have theirs; joined across the edges `joins` says, fitted out as `fit`, held by wires `depth` down to the
+		 * seabed. Null takes it away.
+		 */
+		dome(key: string, at: { x: number; z: number } | null, level = 1, joins: readonly boolean[] = [], fit: SeaFit = "lounge", depth = 0) {
+			for (const mesh of domes.get(key) ?? []) scene.drop(mesh);
+			domes.delete(key);
+			if (!at) return;
+			const name = `dome:${level}:${joins.reduce((bits, on, k) => bits | (on ? 1 << k : 0), 0)}:${fit}:${Math.round(depth * 20)}`;
+			let made: SeaLots | null = null;
+			const make = () => (made ??= seaDome(level, joins, fit, Math.round(depth * 20) / 20));
+			const outside = scene.adopt(new THREE.Mesh(geometryFor(`${name}:out`, () => make().outside), material));
+			const inside = scene.adopt(new THREE.Mesh(geometryFor(`${name}:in`, () => make().inside), indoors));
+			const glass = scene.adopt(new THREE.Mesh(geometryFor(`${name}:glass`, () => make().glass), acrylic));
+			glass.renderOrder = 2;
+			for (const mesh of [outside, inside, glass]) mesh.position.set(at.x, FREEBOARD, at.z);
+			domes.set(key, [outside, inside, glass]);
 		},
 		/** Whether the build standing on deck `key` stops a walker at a point from that deck's middle. */
 		builtSolid(key: number, dx: number, dz: number) {

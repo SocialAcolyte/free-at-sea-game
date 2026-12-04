@@ -151,6 +151,8 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	/** Pontoon → its shove: where its drift centre started and ends, and when. */
 	const shoves = new Map<number, { from: Vec; to: Vec; start: number }>();
 	const taken = new Set<string>();
+	/** Cells no platform may be berthed in: where a glass dome stands under the water. */
+	const closed = new Set<string>();
 	/** Moored pontoons, oldest first, and where each sits. */
 	const order: number[] = [];
 	const berth = new Map<number, { q: number; r: number }>();
@@ -373,7 +375,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			const [q, r] = key.split(",").map(Number) as [number, number];
 			for (const [dq, dr] of SIDES) {
 				const [nq, nr] = [q + dq, r + dr];
-				if (taken.has(`${nq},${nr}`)) continue;
+				if (taken.has(`${nq},${nr}`) || closed.has(`${nq},${nr}`)) continue;
 				const s = slotAt(nq, nr);
 				const score = Math.hypot(s.x - from.x, s.z - from.z) - ENCLOSED * around(nq, nr);
 				if (score < bestScore) {
@@ -442,7 +444,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			for (const [dq, dr] of SIDES) {
 				const [nq, nr] = [q + dq, r + dr];
 				const key = `${nq},${nr}`;
-				if (taken.has(key) || seen.has(key)) continue;
+				if (taken.has(key) || closed.has(key) || seen.has(key)) continue;
 				seen.add(key);
 				const slot = slotAt(nq, nr);
 				const d = Math.hypot(slot.x - tow.at.x, slot.z - tow.at.z);
@@ -567,7 +569,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 				for (const [dq, dr] of SIDES) {
 					const [nq, nr] = [q + dq, r + dr];
 					const k = `${nq},${nr}`;
-					if (!taken.has(k) && !open.has(k)) open.set(k, { q: nq, r: nr, ...slotAt(nq, nr) });
+					if (!taken.has(k) && !closed.has(k) && !open.has(k)) open.set(k, { q: nq, r: nr, ...slotAt(nq, nr) });
 				}
 			}
 			return [...open.values()];
@@ -657,6 +659,13 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 			for (const [i, slot] of berth) if (slot.q === q && slot.r === r && state.get(i) === "moored") return i;
 			return -1;
 		},
+		/** Whether no platform has a berth in a cell, nor is on its way to one there. */
+		free: (q: number, r: number) => !taken.has(`${q},${r}`),
+		/** Shuts a cell to platforms (`on`), or opens it again: a dome stands there. */
+		close(q: number, r: number, on: boolean) {
+			if (on) closed.add(`${q},${r}`);
+			else closed.delete(`${q},${r}`);
+		},
 		cellAt: (x: number, z: number) => {
 			const r = Math.round((z - origin.z) / 1.5);
 			const q = Math.round((x - origin.x) / SQRT3 - r / 2);
@@ -717,7 +726,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		makeWay: (x: number, z: number, room: number, except = -1) => makeWay(x, z, room, time, except),
 		/** Has the tug tow pontoon `i` round to the open berth `q`, `r`; false if it can't. */
 		moorAt(i: number, q: number, r: number) {
-			if (state.get(i) !== "adrift" || taken.has(`${q},${r}`)) return false;
+			if (state.get(i) !== "adrift" || taken.has(`${q},${r}`) || closed.has(`${q},${r}`)) return false;
 			const from = where(i);
 			const to = slotAt(q, r);
 			const at = { x: from.x, z: from.z };

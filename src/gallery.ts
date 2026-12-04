@@ -233,6 +233,7 @@ if (seaRooms) {
 	const stack = { x: -1.1, z: 0.4 };
 	const pair = [{ x: 1.1, z: -0.6 }, { x: 1.1 + Math.sqrt(3), z: -0.6 }];
 	const none = [false, false, false, false, false, false];
+	const floor = (level: number) => FREEBOARD + SEA_ROOM.top - level * SEA_ROOM.height;
 	const decks: [number, { x: number; z: number }, Side[], { joins: boolean[]; fit: SeaFit }[]][] = [
 		[1, stack, ["water", "water", "water", "water", "water", "water"], (["lounge", "bunks", "garden"] as SeaFit[]).map((fit) => ({ joins: none, fit }))],
 		[2, pair[0] as { x: number; z: number }, ["deck", "water", "water", "water", "water", "water"], [{ joins: [true, false, false, false, false, false], fit: "workshop" }]],
@@ -243,9 +244,18 @@ if (seaRooms) {
 		models.dress(owner, at, "bare", sides, [], false);
 		models.lower(owner, at, rooms);
 	}
+	if (query.has("dome")) {
+		// Two glass domes out past the pair, under open water: the first joined to the pair's second room and to the other dome.
+		const S = Math.sqrt(3);
+		const one = { x: (pair[1]?.x ?? 0) + S, z: pair[1]?.z ?? 0 };
+		const two = { x: one.x + S * Math.cos(Math.PI / 3), z: one.z + S * Math.sin(Math.PI / 3) };
+		models.lower(3, pair[1] as { x: number; z: number }, [{ joins: [true, false, false, true, false, false], fit: "lounge" }]);
+		models.dome("a", one, 1, [false, true, false, true, false, false], "garden", 2.5);
+		models.dome("b", two, 1, [false, false, false, false, true, false], "lounge", 2.5);
+		models.figure([0.3, 0.7, 0.4]).position.set(one.x - 0.3, floor(1) + 0.008, one.z + 0.1);
+	}
 	const gangway = scene.adopt(new THREE.Mesh(gear("gangway"), still));
 	gangway.position.set(((pair[0]?.x ?? 0) + (pair[1]?.x ?? 0)) / 2, FREEBOARD + 0.004, pair[0]?.z ?? 0);
-	const floor = (level: number) => FREEBOARD + SEA_ROOM.top - level * SEA_ROOM.height;
 	const who = models.figure();
 	who.position.set(stack.x - 0.18, floor(1) + 0.008, stack.z + 0.02);
 	who.rotation.y = -0.6;

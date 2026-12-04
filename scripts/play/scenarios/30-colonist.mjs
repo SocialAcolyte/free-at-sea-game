@@ -771,6 +771,66 @@ export default [
 		},
 	},
 	{
+		name: "glass-dome",
+		about:
+			"A glass dome stands under open water beside a deck with rooms under it and joins them through a tunnel; it is walked into from the rooms and fitted out; C at its moon pool goes out into the sea and E under it comes back up into it; the sea round it is solid to a swimmer; tapped again it goes a level deeper; it is there after a reload and can be taken away",
+		timeout: 150000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			const deck = await game.call(`g.testLower()`);
+			more(deck, -1, "a room under a deck");
+			const dome = await game.call(`g.testDome(${deck}, undefined, "garden")`);
+			more(dome, -1, "a dome beside it");
+			await game.call(`g.testRun(0.1)`);
+			const [one] = await game.g(`d.domes`);
+			equal(one.level, 1, "at the first level");
+			more(one.joins, 0, "joined to the room beside it");
+			more(await game.g(`d.sea.find((s) => s.j === ${deck}).joins[0]`), 0, "and the room to it");
+			const room = await game.g(`d.sea.find((s) => s.j === ${deck})`);
+			const apart = Math.hypot(one.x - room.x, one.z - room.z);
+			const [ux, uz] = [(one.x - room.x) / apart, (one.z - room.z) / apart];
+			equal(await game.call(`g.testInSea(${deck}, 1, ${ux * 0.8}, ${uz * 0.8})`), deck, "the tunnel from the room");
+			equal(await game.call(`g.testInSea(${deck}, 1, ${ux * 1.0}, ${uz * 1.0})`), dome, "goes on into the dome");
+			// Inside, looking about.
+			equal(await game.call(`g.testInSea(${dome}, 1, ${-ux * 0.3}, ${-uz * 0.3})`), dome, "standing in the dome");
+			await game.call(`g.testTip(${Math.atan2(uz, ux)}, -0.25)`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/dome-inside.png");
+			const fit = await game.g(`d.domes[0].fit`);
+			await game.call(`[g.act("make"), g.testRun(0.2)]`);
+			equal((await game.g(`d.domes[0].fit`)) !== fit, true, "K fits it out as something else");
+			// Out through the moon pool, and back up into it.
+			await game.call(`g.testInSea(${dome}, 1)`);
+			await game.call(`[g.act("dive"), g.testRun(0.2)]`);
+			const out = await game.g(`({ wet: d.swimmer.wet, depth: d.swimmer.depth, cellar: d.me.cellar })`);
+			equal(out.wet, true, "C at the moon pool: into the sea");
+			equal(out.cellar, false, "out of the dome");
+			more(out.depth, 1, "under it");
+			equal(await game.call(`g.testUnderPool(${dome})`), true, "under the moon pool");
+			await game.call(`[g.act("use"), g.testRun(0.2)]`);
+			const back = await game.g(`({ cellar: d.me.cellar, on: d.me.on, wet: d.swimmer.wet })`);
+			equal([back.cellar, back.on, back.wet], [true, dome, false], "E: up into the dome");
+			// From outside, in the water.
+			await game.call(`[g.testEye(${one.x + ux * 1.8 + uz * 1.2}, -1.0, ${one.z + uz * 1.8 - ux * 1.2}, ${(one.x + room.x) / 2}, -1.0, ${(one.z + room.z) / 2}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/dome-outside.png");
+			await game.call(`g.testEye()`);
+			equal(await game.call(`g.testSinkDome(${dome})`), "", "tapped again: a level deeper");
+			await game.call(`g.testRun(0.1)`);
+			equal(await game.g(`[d.domes[0].level, d.domes[0].joins]`), [2, 0], "level 2, where nothing beside it is");
+			await game.call(`g.save()`);
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			equal(await game.g(`d.domes.map((d) => d.level)`), [2], "the dome, after a reload");
+			equal(await game.call(`g.testRemoveDome(${dome})`), 0, "taken away");
+		},
+	},
+	{
 		name: "builder",
 		about:
 			"In Creative a number key takes a part of the building kit in hand: a click lays a deck where the hand points, another part goes in the same cell (a wall on its far edge), and Shift-click takes one away; a stair is climbed to the storey above and a wall there stops a walker; what is built is weighed against the sea; it is all there after a reload",

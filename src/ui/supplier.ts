@@ -11,10 +11,10 @@ import { $, $$, app, audio, body } from "./app";
 import { ui } from "./hud";
 import { tour } from "./tour";
 
-type ToolId = BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower";
+type ToolId = BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower" | "dome";
 
 const GROUPS: { id: string; label: string; ids: string[] }[] = [
-	{ id: "platforms", label: "Platforms", ids: ["flotation", "street", "dock", "upper", "lower"] },
+	{ id: "platforms", label: "Platforms", ids: ["flotation", "street", "dock", "upper", "lower", "dome"] },
 	{ id: "homes", label: "Homes", ids: ["house", "farm", "fish", "greenhouse"] },
 	{ id: "power", label: "Power", ids: ["solar", "wind", "tidal"] },
 	{ id: "industry", label: "Industry", ids: ["mine", "factory", "port", "drones", "market"] },
@@ -155,7 +155,7 @@ export const shopOpen = () => body.hasAttribute("data-shop");
 word.addEventListener("click", () => shop(!shopOpen()));
 
 // The list, group by group.
-const tools: { id: ToolId; label: string; deep?: boolean; only?: string }[] = [...PLATFORMS, { id: "upper", label: "Upper Deck" }, { id: "lower", label: "Lower Deck" }, ...BUILDS, { id: "upgrade", label: "Upgrade" }, ...SEABED.map((kind) => ({ ...kind, deep: true })), { id: "clear", label: "Clear" }];
+const tools: { id: ToolId; label: string; deep?: boolean; only?: string }[] = [...PLATFORMS, { id: "upper", label: "Upper Deck" }, { id: "lower", label: "Lower Deck" }, { id: "dome", label: "Glass Dome" }, ...BUILDS, { id: "upgrade", label: "Upgrade" }, ...SEABED.map((kind) => ({ ...kind, deep: true })), { id: "clear", label: "Clear" }];
 const placed = new Set(GROUPS.flatMap((group) => group.ids));
 for (const group of [...GROUPS, { id: "more", label: "More", ids: tools.filter((tool) => !placed.has(tool.id)).map((tool) => tool.id) }]) {
 	if (!group.ids.length) continue;

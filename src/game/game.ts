@@ -71,7 +71,7 @@ import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourM
 import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf } from "./tech";
 import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
 import { type Berth, createRaft, HURRY } from "./raft";
-import { createModels, DOCK_DECK, extentOf, type Gap, RAIL_HALF, RAIL_OUT, SEA_FITS, type SeaFit, seaRoomSolid, turnOf, UPPER_HEIGHT } from "./models";
+import { createModels, DOCK_DECK, DOME_RADIUS, extentOf, type Gap, RAIL_HALF, RAIL_OUT, SEA_FITS, type SeaFit, seaRoomSolid, turnOf, UPPER_HEIGHT } from "./models";
 import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
 import { createVillages, planVillages, type Village, villageGround, villageSolid } from "./villages";
@@ -301,6 +301,8 @@ export interface Save {
 	lowers?: number[];
 	/** The rooms hung under each deck, a level at a time from the top: what each is fitted out as. */
 	sea?: [number, string[]][];
+	/** Glass domes under the water: each one's cell, the level its floor is at and what it is fitted out as. */
+	domes?: [number, number, number, string][];
 	/** Modules built freely on the grid (blocks.ts): each one's cell and what it is. */
 	kit?: BlockSave;
 	/** What has been entered in the field guide (fieldguide.ts). */
@@ -667,7 +669,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let shipped = shared?.shipped ?? save?.shipped ?? 0;
 	let residents = 0;
 	let jobs = 0;
-	let tool: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower" | null = null;
+	let tool: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower" | "dome" | null = null;
 	/**
 	 * What has been built on the seabed. `x`, `z` are in the town's own metres, kept in step with where the thing lies in
 	 * the world (`wx`, `wz`) as the town drifts over it. One tied to a deck (`deck` ≥ 0) goes with the town instead.
@@ -1499,6 +1501,18 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const seaLevels = (j: number) => lowers.get(j)?.length ?? 0;
 	/** How far under a deck's planks the floor of its rooms' level `n` (1 the top) is. */
 	const seaFloor = (n: number) => SEA_ROOM.top - n * SEA_ROOM.height;
+	/** Glass domes under the water, out over open water beside the town, by cell: the level their floor is at and what they are fitted out as. */
+	const domes = new Map<string, { q: number; r: number; level: number; fit: SeaFit }>(
+		(save?.domes ?? []).filter(([, , level, fit]) => level >= 1 && level <= SEA_ROOM.levels && FITS.includes(fit as SeaFit)).map(([q, r, level, fit]) => [`${q},${r}`, { q, r, level, fit: fit as SeaFit }]),
+	);
+	/** Rooms are filed by the deck they hang under; a dome by a number of its own from here, made from its cell. */
+	const DOME_IDS = 8_000_000;
+	const domeId = (q: number, r: number) => DOME_IDS + (q + 2000) * 4000 + (r + 2000);
+	const domeOf = (id: number) => (id < DOME_IDS ? undefined : domes.get(`${Math.floor((id - DOME_IDS) / 4000) - 2000},${((id - DOME_IDS) % 4000) - 2000}`));
+	/** Whether the room filed as `id` has a level `n` (1 the top). */
+	const roomHas = (id: number, n: number) => (id >= DOME_IDS ? domeOf(id)?.level === n : seaLevels(id) >= n);
+	/** What the room filed as `id` is fitted out as at level `n`. */
+	const fitOf = (id: number, n: number): SeaFit => (id >= DOME_IDS ? domeOf(id)?.fit : lowers.get(id)?.[n - 1]) ?? "lounge";
 	const firstOf = (j: number) => firsts.get(j) ?? 1;
 	/** Whether there is a deck at storey `n` (1 and up) of the stack over `j`. */
 	const has = (j: number, n: number) => uppers.has(j) && n >= firstOf(j) && n <= storeys(j);
@@ -1522,7 +1536,39 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		});
 	};
 	/** Which edges of level `n` (1 the top) of the rooms under `j` join a room at the same level under the deck beside. */
-	const seaJoins = (j: number, n: number) => besideOf(j).map((k) => k >= 0 && !air.has(k) && stateOf(k) === "moored" && seaLevels(k) >= n);
+	const seaJoins = (j: number, n: number) => {
+		const c = bare.cell(j);
+		return c ? joinsAt(c.q, c.r, n) : [false, false, false, false, false, false];
+	};
+	/** Where the middle of the room filed as `id` is. */
+	const roomSpot = (id: number) => {
+		const d = domeOf(id);
+		return d ? bare.slot(d.q, d.r) : spotOf(id);
+	};
+	/** The room at level `n` in a cell of the grid: the deck it hangs under, a dome, or -1. */
+	const roomIn = (q: number, r: number, n: number) => {
+		const j = bare.at(q, r);
+		if (j >= 0) return seaLevels(j) >= n ? j : -1;
+		const d = domes.get(`${q},${r}`);
+		return d && d.level === n ? domeId(q, r) : -1;
+	};
+	/** Which edges of a cell join a room at level `n` in the cell across them. */
+	const joinsAt = (q: number, r: number, n: number) => EDGE_CELLS.map(([dq, dr]) => roomIn(q + dq, r + dr, n) >= 0);
+	/** Stands the dome in a cell as it is now (or takes it away), joined to whatever is beside it at its level, its wires down to the seabed. */
+	const drawDome = (key: string) => {
+		const d = domes.get(key);
+		if (!d) return models.dome(key, null);
+		const at = bare.slot(d.q, d.r);
+		models.dome(key, at, d.level, joinsAt(d.q, d.r, d.level), d.fit, Math.max(0, seaFloor(d.level) - floorAt(at.x + adrift.x, at.z + adrift.z)));
+	};
+	/** Draws again the rooms in a cell and in every cell beside it: the tunnels between them come and go with them. */
+	const drawNear = (q: number, r: number) => {
+		for (const [dq, dr] of [[0, 0], ...EDGE_CELLS]) {
+			const j = bare.at(q + dq, r + dr);
+			if (j >= 0 && (lowers.has(j) || (dq === 0 && dr === 0))) drawSea(j);
+			if (domes.has(`${q + dq},${r + dr}`)) drawDome(`${q + dq},${r + dr}`);
+		}
+	};
 	/** Draws the rooms under deck `j`, each level joined to the rooms beside it at that level; and its hull without the weed and chain that would hang through them. */
 	const drawSea = (j: number) => {
 		models.lower(j, lowers.has(j) && stateOf(j) === "moored" ? spotOf(j) : null, (lowers.get(j) ?? []).map((fit, n) => ({ joins: seaJoins(j, n + 1), fit })));
@@ -1614,6 +1660,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const savedCrops = new Map(save?.crops ?? []);
 	for (const j of [...lowers.keys()]) if (stateOf(j) !== "moored") lowers.delete(j);
 	for (const j of lowers.keys()) drawSea(j);
+	for (const [key, d] of domes) {
+		bare.close(d.q, d.r, true);
+		drawDome(key);
+	}
 	for (const [j, edge] of uppers) {
 		void edge;
 		if (stateOf(j) === "moored") drawStack(j, true);
@@ -2283,6 +2333,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		for (let n = 0; n < areaMarks; n++) structures.clear(AREA - n);
 		areaMarks = 0;
 		hovered = over;
+		if (tool === "dome") return void areas();
 		if (tool === "lower") {
 			areas();
 			for (const node of nodeList) if (!lowerRefused(node.i)) structures.raise(AREA - areaMarks++, node, OVER_GOOD, time, true);
@@ -2398,12 +2449,69 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return "";
 	};
 	const lowerCost = () => (mode.creative ? 0 : Math.round(LOWER_COST * mode.prices * rule().prices));
+	/** A dome costs a room and a half: more glass, and the wires and sinkers to hold it down. */
+	const domeCost = () => (mode.creative ? 0 : Math.round(LOWER_COST * 1.5 * mode.prices * rule().prices));
+	/** The cell of the grid a point on screen looks at, at the height of the domes. */
+	const cellUnder = (x: number, y: number) => {
+		sight.setFromCamera(new THREE.Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), scene.camera);
+		const { origin, direction } = sight.ray;
+		const t = (FREEBOARD + seaFloor(1) + 0.3 - origin.y) / direction.y;
+		if (Math.abs(direction.y) < 1e-4 || t <= 0 || t > 60) return null;
+		return bare.cellAt(origin.x + direction.x * t, origin.z + direction.z * t);
+	};
+	/** Why a dome cannot stand in a cell with its floor at level `level`, or "". */
+	const domeRefused = (q: number, r: number, level = 1): string => {
+		if (bare.at(q, r) >= 0 || !bare.free(q, r)) return "A deck is here, or is on its way";
+		for (const at of air.values()) if (at.q === q && at.r === r) return "Under a deck built out over the water";
+		if (!EDGE_CELLS.some(([dq, dr]) => bare.at(q + dq, r + dr) >= 0 || domes.has(`${q + dq},${r + dr}`))) return "Only beside the town or another dome";
+		const c = bare.slot(q, r);
+		if (floorAt(c.x + adrift.x, c.z + adrift.z) > seaFloor(level) - 0.2) return "The water is too shallow here";
+		return "";
+	};
+	/** Stands a dome in a cell; it joins whatever is beside it at its level. Its number. */
+	const placeDome = (q: number, r: number, level = 1, fit: SeaFit = "lounge") => {
+		domes.set(`${q},${r}`, { q, r, level, fit });
+		bare.close(q, r, true);
+		drawNear(q, r);
+		builtAt = -1;
+		census();
+		dirty = true;
+		return domeId(q, r);
+	};
+	/** Takes the dome in a cell away; whoever is in it is put in the sea under it. */
+	const removeDome = (q: number, r: number) => {
+		const key = `${q},${r}`;
+		if (!domes.has(key)) return;
+		if (me.cellar && me.on === domeId(q, r)) swimOut();
+		domes.delete(key);
+		bare.close(q, r, false);
+		models.dome(key, null);
+		drawNear(q, r);
+		builtAt = -1;
+		census();
+		dirty = true;
+	};
+	/** Sets the dome in a cell a level deeper, or back up to the first from the last. Why not, or "". */
+	const sinkDome = (q: number, r: number) => {
+		const d = domes.get(`${q},${r}`);
+		if (!d) return "No dome";
+		const next = (d.level % SEA_ROOM.levels) + 1;
+		const c = bare.slot(q, r);
+		if (floorAt(c.x + adrift.x, c.z + adrift.z) > seaFloor(next) - 0.2) return "The water is too shallow for it deeper";
+		if (me.cellar && me.on === domeId(q, r)) return "Not with you in it";
+		d.level = next;
+		drawNear(q, r);
+		dirty = true;
+		return "";
+	};
 	/** Hangs another level of rooms under deck `i`, under the last; it and the rooms beside it at that level are joined. Its number. */
 	const sinkDeck = (i: number, fit?: SeaFit) => {
 		const fits = lowers.get(i) ?? [];
 		fits.push(fit ?? (["lounge", "bunks", "garden", "workshop"] as const)[fits.length % 4] ?? "lounge");
 		lowers.set(i, fits);
-		for (const k of [i, ...besideOf(i)]) if (lowers.has(k)) drawSea(k);
+		const c = bare.cell(i);
+		if (c) drawNear(c.q, c.r);
+		else drawSea(i);
 		builtAt = -1;
 		census();
 		showAreas();
@@ -2420,7 +2528,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (fits.length) Object.assign(me, { deep: fits.length, y: seaFloor(fits.length) });
 			else Object.assign(me, { cellar: false, y: 0, deep: 1, on: -1 });
 		}
-		for (const k of [i, ...besideOf(i)]) if (lowers.has(k) || k === i) drawSea(k);
+		const c = bare.cell(i);
+		if (c) drawNear(c.q, c.r);
+		else drawSea(i);
 		builtAt = -1;
 		census();
 		dirty = true;
@@ -2673,7 +2783,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		for (const slot of pending) structures.raise(MARKER - markers++, slot, ORDERED_PRISM, time, true);
 		// Every open berth shows while a platform is being picked, and while the colonist has one on the line.
 		// So do they while a build is picked: tapped onto a berth, it is ordered platform and all.
-		const picking = isPlatform(tool) || (tool !== null && tool !== "clear" && tool !== "upgrade" && tool !== "upper" && tool !== "lower" && !isSeabed(tool));
+		const picking = isPlatform(tool) || (tool !== null && tool !== "clear" && tool !== "upgrade" && tool !== "upper" && tool !== "lower" && tool !== "dome" && !isSeabed(tool));
 		if (!picking && me.towing < 0) return;
 		for (const slot of raft.openBerths()) {
 			// A dock is only offered a berth that keeps a side on open water.
@@ -3483,6 +3593,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const next = use !== "bare" && use !== "street" && use !== "dock" && level(i) < MAX_LEVEL && !mode.creative ? upgradeCost(i) : null;
 		// Where the deck stands among the levels, for whoever is reading its numbers.
 		const storey = isUpper(i) ? ["Upper deck: up the stair from the deck below"] : uppers.has(i) ? [`Under an upper deck: only builds up to ${shown(UPPER_CLEAR)} m tall, clear of the stair`] : [];
+		if (tool === "dome") return { label: "Glass Dome", dim: true, lines: ["Tap open water beside the town: the dome stands under it"] };
 		if (tool === "lower") {
 			const why = lowerRefused(lower(i));
 			return { label: mode.creative ? "Lower Deck" : `Lower Deck · ${tag("lower", lowerCost())}`, dim: why !== "" || !afford("lower", lowerCost()), lines: [why, seaLevels(lower(i)) ? `Level ${seaLevels(lower(i)) + 1} of rooms, ${shown(-seaFloor(seaLevels(lower(i)) + 1))} m down` : `A room under this deck, ${shown(-seaFloor(1))} m down`].filter(Boolean) };
@@ -3582,6 +3693,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			storeys: [...uppers.keys()].filter((j) => stateOf(j) === "moored" && storeys(j) > 1).map((j) => [j, storeys(j)] as [number, number]),
 			air: [...air].filter(([v]) => uppers.has(v)).map(([v, at]) => [v, at.q, at.r] as [number, number, number]),
 			sea: [...lowers].filter(([j]) => stateOf(j) === "moored").map(([j, fits]) => [j, [...fits]] as [number, string[]]),
+			domes: [...domes.values()].map((d) => [d.q, d.r, d.level, d.fit] as [number, number, number, string]),
 			kit: blocks.save(),
 			guide: [...guide],
 			firsts: [...firsts].filter(([j]) => uppers.has(j)),
@@ -3747,7 +3859,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	/** What stands between a colonist and something the Supplier sells: its plan is not learned ("Workbench"), or their level is short ("Level 5"); "" when it is sold. */
 	const lockOf = (what: string) => living.lock(what);
-	const titleOf = (id: string) => [...BUILDS, ...PLATFORMS, ...SEABED].find((kind) => kind.id === id)?.label ?? ({ upper: "Upper Deck", base: "A second base", lane: "Shipping lanes", grass: "Park" } as Record<string, string>)[id] ?? id;
+	const titleOf = (id: string) => [...BUILDS, ...PLATFORMS, ...SEABED].find((kind) => kind.id === id)?.label ?? ({ upper: "Upper Deck", lower: "Lower Deck", dome: "Glass Dome", base: "A second base", lane: "Shipping lanes", grass: "Park" } as Record<string, string>)[id] ?? id;
 	const tag = (what: string, cost: number) => (lockOf(what) ? lockOf(what) : survival ? billText(billFor(what, cost), climate.id) : String(cost));
 	const afford = (what: string, cost: number) => mode.creative || (!lockOf(what) && (survival ? billFor(what, cost).every(([id, n]) => have(id) >= n) : credits >= cost));
 	/** Pays for something: credits, or in Survival its materials out of the store and the bag. False, and said, if it cannot be met. */
@@ -4344,7 +4456,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const s = blocks.systems();
 		const beds = built.beds;
 		// The rooms under the decks: a bunk room sleeps four, and a garden grows greens under its lamps, a kilo and more a day for six kWh.
-		const sea = [...lowers].filter(([j]) => stateOf(j) === "moored").flatMap(([, fits]) => fits);
+		const sea = [...[...lowers].filter(([j]) => stateOf(j) === "moored").flatMap(([, fits]) => fits), ...[...domes.values()].map((d) => d.fit)];
 		const count = (fit: SeaFit) => sea.filter((f) => f === fit).length;
 		built = { ...kitSupply({ ...s, used: s.used + 6 * count("garden"), foodPowered: s.foodPowered + 1.2 * count("garden") }), beds: s.beds + 4 * count("bunks") };
 		if (colonist && s.beds !== beds) census();
@@ -4957,8 +5069,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// In the rooms under the decks: what each is fitted out with, and the ladder up its middle.
 			const j = seaAt(x, z, me.deep);
 			if (j < 0) return false;
-			const [lx, lz] = [x - spotOf(j).x, z - spotOf(j).z];
-			return seaRoomSolid(lowers.get(j)?.[me.deep - 1] ?? "lounge", lx, lz) || Math.hypot(lx - 0.5, lz) < 0.04;
+			const [lx, lz] = [x - roomSpot(j).x, z - roomSpot(j).z];
+			return seaRoomSolid(fitOf(j, me.deep), lx, lz) || Math.hypot(lx - 0.5, lz) < 0.04;
 		}
 		const over = me.level ? levelBase(x, z) : -1;
 		const j = me.level ? (over >= 0 ? over : me.on) : raft.nearestDeck(x, z).i;
@@ -5026,35 +5138,71 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return j >= 0 && lowers.has(j) && Math.hypot(spotOf(j).x + 0.5 - me.x, spotOf(j).z - me.z) < 0.3 ? j : -1;
 	};
 	/**
-	 * Which deck's rooms a point is in at level `n` of them (1 the top): inside one, or along its half of a tunnel to the
-	 * room beside it at that level. -1 where there is no floor.
+	 * Which room a point is in at level `n` (1 the top): the deck whose rooms it is in, or a dome; inside one, or along
+	 * its half of a tunnel to the room beside it at that level. -1 where there is no floor.
 	 */
 	const seaAt = (x: number, z: number, n: number) => {
-		const j = raft.nearestDeck(x, z).i;
-		if (j < 0 || seaLevels(j) < n) return -1;
-		const [lx, lz] = [x - spotOf(j).x, z - spotOf(j).z];
-		if (inHex(lx, lz, 0.78)) return j;
-		const joins = seaJoins(j, n);
+		const { q, r } = bare.cellAt(x, z);
+		const id = roomIn(q, r, n);
+		if (id < 0) return -1;
+		const c = bare.slot(q, r);
+		const [lx, lz] = [x - c.x, z - c.z];
+		if (inHex(lx, lz, 0.78)) return id;
+		const joins = joinsAt(q, r, n);
 		for (let e = 0; e < 6; e++) {
 			if (!joins[e]) continue;
-			const [c, s] = [Math.cos((e * Math.PI) / 3), Math.sin((e * Math.PI) / 3)];
-			const [along, across] = [lx * c + lz * s, -lx * s + lz * c];
-			if (along > 0.5 && along < 0.9 && Math.abs(across) < 0.075) return j;
+			const [cos, sin] = [Math.cos((e * Math.PI) / 3), Math.sin((e * Math.PI) / 3)];
+			const [along, across] = [lx * cos + lz * sin, -lx * sin + lz * cos];
+			if (along > 0.5 && along < 0.9 && Math.abs(across) < 0.075) return id;
 		}
 		return -1;
 	};
-	/** Whether the colonist, down in the rooms, stands at the ladder up the middle of the one they are in. */
-	const atLadder = () => me.cellar && Math.hypot(spotOf(me.on).x + 0.5 - me.x, spotOf(me.on).z - me.z) < 0.24;
-	/** Puts the colonist at the foot of the ladder in level `n` of the rooms under deck `j`. */
+	/** Whether a point at height `y` in the world is inside the steel and glass of rooms under a deck or of a dome: solid, to a swimmer. */
+	const seaSolid = (x: number, z: number, y: number) => {
+		const { q, r } = bare.cellAt(x, z);
+		const c = bare.slot(q, r);
+		const [lx, lz] = [x - c.x, z - c.z];
+		const j = bare.at(q, r);
+		if (j >= 0) return lowers.has(j) && inHex(lx, lz, 0.9) && y > FREEBOARD + seaFloor(seaLevels(j)) - 0.07 && y < FREEBOARD + SEA_ROOM.top;
+		const d = domes.get(`${q},${r}`);
+		if (!d) return false;
+		const [h, y0] = [Math.hypot(lx, lz), FREEBOARD + seaFloor(d.level)];
+		return h < DOME_RADIUS + 0.05 && y > y0 - 0.07 && y < y0 + 0.06 + Math.sqrt(Math.max(0, (DOME_RADIUS + 0.03) ** 2 - h * h));
+	};
+	/** The dome whose moon pool a swimmer is under, near enough to climb up into it: its number, or -1. */
+	const poolOver = () => {
+		if (!me.wet || me.depth < 0.05) return -1;
+		const { q, r } = bare.cellAt(me.x, me.z);
+		const d = domes.get(`${q},${r}`);
+		if (!d) return -1;
+		const c = bare.slot(q, r);
+		const y0 = FREEBOARD + seaFloor(d.level);
+		return Math.hypot(me.x - c.x - 0.5, me.z - c.z) < 0.18 && -me.depth < y0 && -me.depth > y0 - 0.45 ? domeId(q, r) : -1;
+	};
+	/** Whether the colonist, down in the rooms, stands at the ladder (or a dome's moon pool) of the one they are in. */
+	const atLadder = () => me.cellar && Math.hypot(roomSpot(me.on).x + 0.5 - me.x, roomSpot(me.on).z - me.z) < 0.24;
+	/** Puts the colonist at the foot of the ladder in level `n` of the room filed as `j`. */
 	const seaDown = (j: number, n: number) => {
-		const c = spotOf(j);
+		const c = roomSpot(j);
 		Object.assign(me, { cellar: true, on: j, deep: n, y: seaFloor(n), x: c.x + 0.36, z: c.z, wx: 0, wz: 0, level: 0, stair: null });
 		audio.dock();
 	};
-	/** Up the ladder a level (out of the hatch onto the deck from the top one), or down it, `down`. Whether there was a way. */
+	/** Out of a dome by its moon pool, into the sea under it. */
+	const swimOut = () => {
+		const c = roomSpot(me.on);
+		const y0 = FREEBOARD + seaFloor(me.deep);
+		Object.assign(me, { cellar: false, deep: 1, on: -1, level: 0, stair: null, y: 0, x: c.x + 0.5, z: c.z, wet: true, depth: Math.max(0.1, -y0 + 0.14), rising: false, towed: false, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0 });
+		audio.water();
+	};
+	/** Up the ladder a level (out of the hatch onto the deck from the top one), or down it, `down`; in a dome, down through the moon pool into the sea. Whether there was a way. */
 	const useHatch = (down = false) => {
 		if (me.cellar) {
 			if (!atLadder()) return false;
+			if (me.on >= DOME_IDS) {
+				if (!down) return false;
+				swimOut();
+				return true;
+			}
 			if (down) {
 				if (seaLevels(me.on) <= me.deep) return false;
 				seaDown(me.on, me.deep + 1);
@@ -5079,11 +5227,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Fits the room the colonist stands in out as the next thing: a lounge, bunks, a garden, a workshop. */
 	const refit = () => {
 		const j = seaAt(me.x, me.z, me.deep);
+		if (j < 0) return false;
+		const now = FITS[(FITS.indexOf(fitOf(j, me.deep)) + 1) % FITS.length] as SeaFit;
+		const d = domeOf(j);
 		const fits = lowers.get(j);
-		if (!fits) return false;
-		const now = FITS[(FITS.indexOf(fits[me.deep - 1] ?? "lounge") + 1) % FITS.length] as SeaFit;
-		fits[me.deep - 1] = now;
-		drawSea(j);
+		if (d) {
+			d.fit = now;
+			drawDome(`${d.q},${d.r}`);
+		} else if (fits) {
+			fits[me.deep - 1] = now;
+			drawSea(j);
+		} else return false;
 		builtAt = -1;
 		census();
 		dirty = true;
@@ -5999,6 +6153,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				return ui.news(`Fed: the ${pod.kind}s stay longer, and come back sooner`, "good");
 			}
 			if (what !== "use") return;
+			// Under a dome's moon pool: up the ladder into it, out of the water.
+			const pool = poolOver();
+			if (pool >= 0) {
+				Object.assign(me, { wet: false, depth: 0, rising: false, towed: false, vx: 0, vy: 0, vz: 0 });
+				seaDown(pool, domeOf(pool)?.level ?? 1);
+				return ui.news("Glass dome", "good");
+			}
 			// A boat left lying, nearer than their own: that is the one they climb into.
 			const spare = spareNear();
 			if (spare) takeSpare(spare);
@@ -6295,6 +6456,22 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			} else {
 				[nx, nz] = [me.x, me.z];
 				me.vx = me.vz = 0;
+			}
+		}
+		// The rooms under the decks and the glass domes are steel and glass: swum round, or into a dome by its moon pool from under it.
+		if (!seaSolid(me.x, me.z, -me.depth) && seaSolid(nx, nz, -depth)) {
+			if (!seaSolid(nx, nz, -me.depth)) {
+				depth = me.depth;
+				me.vy = 0;
+			} else if (!seaSolid(nx, me.z, -depth)) {
+				nz = me.z;
+				me.vz = 0;
+			} else if (!seaSolid(me.x, nz, -depth)) {
+				nx = me.x;
+				me.vx = 0;
+			} else {
+				[nx, nz, depth] = [me.x, me.z, me.depth];
+				me.vx = me.vz = me.vy = 0;
 			}
 		}
 		living.practise("swim", Math.hypot(nx - me.x, nz - me.z, depth - me.depth));
@@ -6913,7 +7090,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			// A deck that has gone from under them: back onto the nearest.
 			const under = raft.nearestDeck(me.x, me.z);
-			if (me.cellar && seaLevels(me.on) < me.deep) Object.assign(me, { cellar: false, y: 0, deep: 1, on: -1 });
+			if (me.cellar && !roomHas(me.on, me.deep)) Object.assign(me, { cellar: false, y: 0, deep: 1, on: -1 });
 			if (!me.level && !me.cellar && under.i >= 0 && under.d > 1.05 && standAt(me.x, me.z) === null) Object.assign(me, { x: under.x + ((me.x - under.x) / under.d) * 0.9, z: under.z + ((me.z - under.z) / under.d) * 0.9 });
 			body.breath = Math.min(kit().breath, body.breath + BREATH_BACK * dt);
 		}
@@ -6939,7 +7116,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return ui.prompt([
 				...(building ? [{ key: "Click", label: `Place ${partOf(building)?.label.toLowerCase() ?? ""}`, act: "place" as const }, { key: "Shift click", label: "Remove", act: "dig" as const }] : []),
 				...(me.towed ? [{ key: "H", label: "Let go", act: "hold" as const }, { label: "It goes where you look" }] : []),
-				...(spareNear()
+				...(poolOver() >= 0
+					? [{ key: "E", label: "Up into the dome", act: "use" as const }]
+					: spareNear()
 					? [{ key: "E", label: `Climb aboard the ${VESSELS[spareNear()?.kind ?? "tug"].name.toLowerCase()}`, act: "use" as const }]
 					: tugs[0]?.upset !== undefined
 					? out && out.d <= 0.001 && out.kind === "tug"
@@ -7027,12 +7206,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (me.cellar) {
 				// Down in the rooms under the decks: which level, what this one is fitted out as, and the ladder.
 				const j = seaAt(me.x, me.z, me.deep);
-				const fit = SEA_FITS.find((f) => f.id === lowers.get(j)?.[me.deep - 1])?.label ?? "";
+				const fit = j >= 0 ? (SEA_FITS.find((f) => f.id === fitOf(j, me.deep))?.label ?? "") : "";
 				const ladder = atLadder();
-				const deeper = seaLevels(me.on) > me.deep;
+				const dome = me.on >= DOME_IDS;
+				const deeper = !dome && seaLevels(me.on) > me.deep;
 				return ui.prompt([
-					{ label: `Lower deck${seaLevels(me.on) > 1 ? ` · level ${me.deep} of ${seaLevels(me.on)}` : ""} · ${shown(-seaFloor(me.deep))} m down` },
-					...(ladder ? [{ key: "E", label: me.deep > 1 ? "Up the ladder" : "Up the hatch", act: "use" as const }] : [{ label: "Ladder: by the wall, toward the hatch" }]),
+					{ label: dome ? `Glass dome · ${shown(-seaFloor(me.deep))} m down` : `Lower deck${seaLevels(me.on) > 1 ? ` · level ${me.deep} of ${seaLevels(me.on)}` : ""} · ${shown(-seaFloor(me.deep))} m down` },
+					...(dome
+						? ladder
+							? [{ key: "C", label: "Out through the moon pool", act: "dive" as const }]
+							: [{ label: "Moon pool: the yellow square" }]
+						: ladder
+						? [{ key: "E", label: me.deep > 1 ? "Up the ladder" : "Up the hatch", act: "use" as const }]
+						: [{ label: "Ladder: by the wall, toward the hatch" }]),
 					...(ladder && deeper ? [{ key: "C", label: "Down the ladder", act: "dive" as const }] : []),
 					...(j >= 0 ? [{ key: "K", label: `Fit out: ${fit}`, act: "make" as const }] : []),
 					...(fit === "Bunks" ? [{ label: "Sleeps 4" }] : fit === "Garden" ? [{ label: "Greens under lamps: 1.2 kg a day for 6 kWh" }] : []),
@@ -7589,7 +7775,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return { view: spy ? spyView : over, look };
 		},
 		/** Picks what the next tap on a bare deck builds; "clear" strips a deck; null puts the tools away. */
-		setTool(next: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower" | null) {
+		setTool(next: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower" | "dome" | null) {
 			tool = next;
 			mark();
 			showAreas();
@@ -7598,6 +7784,24 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (lost) return;
 			dirty = true;
 			// An upper deck: over a full deck whose build is low enough and leaves an edge clear for the stair.
+			if (tool === "dome") {
+				// Open water beside the town: a dome under it. Tapped again, it goes a level deeper.
+				const cell = cellUnder(x, y);
+				if (!cell) return;
+				if (domes.has(`${cell.q},${cell.r}`)) {
+					const why = sinkDome(cell.q, cell.r);
+					if (why) return ui.say(why, x, y);
+					audio.plant();
+					return ui.say(`Level ${domes.get(`${cell.q},${cell.r}`)?.level ?? 1}: ${shown(-seaFloor(domes.get(`${cell.q},${cell.r}`)?.level ?? 1))} m down`, x, y);
+				}
+				const why = domeRefused(cell.q, cell.r);
+				if (why) return ui.say(why, x, y);
+				if (!pay("dome", domeCost(), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
+				placeDome(cell.q, cell.r);
+				gain("build");
+				audio.plant();
+				return;
+			}
 			if (tool === "lower") {
 				const picked = pickAt(x, y, true);
 				if (picked < 0) return;
@@ -7662,6 +7866,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			// Clearing the seabed: the nearest thing built there goes.
 			if (tool === "clear" && below) {
+				// A dome, where one is tapped.
+				const cell = cellUnder(x, y);
+				if (cell && domes.has(`${cell.q},${cell.r}`)) {
+					removeDome(cell.q, cell.r);
+					audio.castOff();
+					return showAreas();
+				}
 				// The bottom level of the rooms under a deck, where one is tapped.
 				const rooms = pickAt(x, y, true);
 				if (rooms >= 0 && lowers.has(rooms)) {
@@ -7839,6 +8050,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			ladders: [...ladderOf].map(([i, edge]) => ({ i, edge, ...spotOf(i) })),
 			saga: survival ? { view: { ...sagaView(), firsts: [...body.firsts] }, finale: finale ? { since: time - finale.since, plane: finale.plane.position.toArray(), boat: finale.boat?.position.toArray() ?? null } : null, telling: telling?.id ?? null, kind: tellingKind } : null,
 			me: { x: me.x, z: me.z, aboard: me.aboard, towing: me.towing, level: me.level, y: me.y, on: me.on, stair: me.stair && { ...me.stair, of: stairLength }, cellar: me.cellar, deep: me.deep },
+			domes: [...domes.values()].map((d) => ({ ...d, id: domeId(d.q, d.r), ...bare.slot(d.q, d.r), joins: joinsAt(d.q, d.r, d.level).filter(Boolean).length })),
 			sea: [...lowers].map(([j, fits]) => ({ j, x: spotOf(j).x, z: spotOf(j).z, fits: [...fits], joins: fits.map((_, n) => seaJoins(j, n + 1).filter(Boolean).length) })),
 			/** Drift: how far the town has gone from its founding site, where it is in the world, how it is moving, the current there, and what the water is good for. */
 			drift: { ...driftNow(), x: adrift.x, z: adrift.z, world: whereIs(index), vx: way.vx, vz: way.vz, stream: stream(), push: { ...push }, here, map: { fish: map.fish, mine: map.mine, crops: map.crops, calm: map.calm } },
@@ -8345,11 +8557,37 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			raiseLower(i);
 			return seaLevels(i);
 		},
-		/** For tests: the colonist put at a point in level `n` of the rooms under deck `j`, `dx`, `dz` from its middle. */
+		/** For tests: the colonist put at a point in level `n` of the room filed as `j` (a deck's, or a dome's), `dx`, `dz` from its middle. */
 		testInSea(j: number, n: number, dx = 0.36, dz = 0) {
 			seaDown(j, n);
-			Object.assign(me, { x: spotOf(j).x + dx, z: spotOf(j).z + dz });
+			Object.assign(me, { x: roomSpot(j).x + dx, z: roomSpot(j).z + dz });
 			return seaAt(me.x, me.z, n);
+		},
+		/** For tests: a dome stood beside deck `i`, across edge `edge` (the first edge with room for one, without), fitted out as `fit`. Its number, or -1. */
+		testDome(i: number, edge?: number, fit: SeaFit = "lounge") {
+			const c = bare.cell(i);
+			if (!c) return -1;
+			const free = EDGE_CELLS.map(([dq, dr]) => [c.q + dq, c.r + dr] as const).filter(([q, r], e) => (edge === undefined || e === edge) && !domes.has(`${q},${r}`) && !domeRefused(q, r));
+			const [q, r] = free[0] ?? [];
+			return q === undefined || r === undefined ? -1 : placeDome(q, r, 1, fit);
+		},
+		/** For tests: the dome numbered `id` sunk a level deeper; "" or why not. And taken away. */
+		testSinkDome(id: number) {
+			const d = domeOf(id);
+			return d ? sinkDome(d.q, d.r) : "No dome";
+		},
+		testRemoveDome(id: number) {
+			const d = domeOf(id);
+			if (d) removeDome(d.q, d.r);
+			return domes.size;
+		},
+		/** For tests: the colonist put in the sea under the moon pool of dome `id`, `below` under its floor. */
+		testUnderPool(id: number, below = 0.15) {
+			const d = domeOf(id);
+			if (!d) return false;
+			const c = bare.slot(d.q, d.r);
+			Object.assign(me, { cellar: false, on: -1, deep: 1, aboard: -1, ashore: false, level: 0, y: 0, stair: null, move: null, x: c.x + 0.5, z: c.z, wet: true, depth: -(FREEBOARD + seaFloor(d.level)) + below, rising: false, towed: false, vx: 0, vy: 0, vz: 0 });
+			return poolOver() === id;
 		},
 		testHatch(i: number) {
 			const c = spotOf(lower(i));
@@ -8686,6 +8924,23 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				]);
 				return point !== null;
 			}
+			if (tool === "dome") {
+				const cell = cellUnder(x, y);
+				if (!cell) {
+					ui.tip("Glass Dome", x, y, true, ["Point at open water beside the town"]);
+					return false;
+				}
+				const there = domes.get(`${cell.q},${cell.r}`);
+				const why = there ? "" : domeRefused(cell.q, cell.r);
+				const cost = domeCost();
+				ui.tip(there ? "Glass Dome · deeper" : cost ? `Glass Dome · ${tag("dome", cost)}` : "Glass Dome", x, y, why !== "" || (!there && !afford("dome", cost)), [
+					why,
+					there ? `Now level ${there.level}, ${shown(-seaFloor(there.level))} m down: tap to sink it a level` : `${shown(-seaFloor(1))} m down, held by wires to the seabed`,
+					"Joins rooms and domes beside it at the same level",
+					"Swim up into it through the moon pool, or walk in by a tunnel",
+				].filter(Boolean));
+				return why === "";
+			}
 			if (tool === "upper") {
 				const tapped = pickAt(x, y, true);
 				const deck = tapped >= 0 ? up(lower(tapped), storeys(lower(tapped))) : -1;
@@ -8849,8 +9104,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return null;
 		},
 		/** What something in the Supplier's list is and does, in today's conditions and at today's tax. */
-		describe(id: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower"): { title: string; lines: string[] } {
+		describe(id: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower" | "dome"): { title: string; lines: string[] } {
 			const priced = (label: string, cost: number) => (mode.creative || !cost ? label : survival ? `${label} · ${tag(id, cost)}` : `${label} · ${cost} credits`);
+			if (id === "dome") return { title: priced("Glass Dome", domeCost()), lines: [`A dome of glass under open water beside the town, ${shown(-seaFloor(1))} m down`, "Tap it again to sink it a level, down to four", "Joins rooms and domes beside it at the same level", "Swim in through its moon pool", "Pick it, then tap the water"] };
 			if (id === "lower") return { title: priced("Lower Deck", lowerCost()), lines: [`A room with windows on the sea under a deck, ${shown(-seaFloor(1))} m down`, `Up to ${SEA_ROOM.levels} levels, one under the other, a ladder between`, "Rooms under decks side by side join at the same level", "Fitted out down there: lounge, bunks, garden or workshop", "Pick it, then tap a marked deck"] };
 			if (id === "upper") return { title: priced("Upper Deck", upperCost()), lines: [...upperLines(), "Pick it, then tap a marked deck"] };
 			if (id === "clear") return { title: "Clear", lines: ["Tap a build to remove it: the deck stays", "Nothing is refunded", "Below, it removes what stands on the seabed"] };
