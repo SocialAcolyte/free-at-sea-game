@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { beam, blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, rooted, STILL, taper, WINDOW } from "./shapes";
+import { createReef, type Home, type Structure } from "./reef";
 import { fishAt, oreAt } from "./world";
 
 const SAND: Rgb = [0.5, 0.56, 0.5];
@@ -81,6 +82,20 @@ const shaded = (geometry: THREE.BufferGeometry, paint: (x: number, y: number, z:
 	for (let i = 0; i < at.count; i++) tint.set(paint(at.getX(i), at.getY(i), at.getZ(i)), i * 3);
 	flat.setAttribute("aTint", new THREE.BufferAttribute(tint, 3));
 	flat.deleteAttribute("uv");
+	return flat;
+};
+/** Paint by face: each triangle wholly one colour, by where its middle is: grooves and patches that read as such. */
+const faceted = (geometry: THREE.BufferGeometry, paint: (x: number, y: number, z: number) => Rgb) => {
+	const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+	const at = flat.getAttribute("position");
+	const tint = new Float32Array(at.count * 3);
+	for (let i = 0; i + 2 < at.count; i += 3) {
+		const c = paint((at.getX(i) + at.getX(i + 1) + at.getX(i + 2)) / 3, (at.getY(i) + at.getY(i + 1) + at.getY(i + 2)) / 3, (at.getZ(i) + at.getZ(i + 1) + at.getZ(i + 2)) / 3);
+		for (let k = 0; k < 3; k++) tint.set(c, (i + k) * 3);
+	}
+	flat.setAttribute("aTint", new THREE.BufferAttribute(tint, 3));
+	flat.deleteAttribute("uv");
+	flat.computeVertexNormals();
 	return flat;
 };
 const hashAt = (x: number, y: number, z: number, seed: number) => {
@@ -354,6 +369,57 @@ const surfaceAt = (x: number, z: number): { paint: Rgb; lift: number } => {
 	return { paint, lift };
 };
 
+/** Branching coral: forking round branches from a point, toward `tip` at their ends. */
+const thicket = (x: number, z: number, s: number, stem: Rgb, tip: Rgb, seed: number) =>
+	[0, 1, 2, 3, 4, 5].flatMap((n) => {
+		const [lean, turn, long] = [0.3 + 0.3 * Math.sin(n * 2.2 + seed), n * 1.15 + seed, (0.75 - 0.06 * n) * s];
+		const paint = (_x: number, y: number): Rgb => blend(stem, tip, ramp(long * 0.5, long, y));
+		return [shaded(new THREE.CylinderGeometry(0.03 * s, 0.05 * s, long, 5).translate(0, long / 2, 0).rotateZ(lean).rotateY(turn).translate(x, 0, z), paint), shaded(new THREE.CylinderGeometry(0.022 * s, 0.035 * s, long * 0.5, 4).translate(0, long * 0.25, 0).rotateZ(lean - 0.7).translate(-Math.sin(lean) * long * 0.5, Math.cos(lean) * long * 0.5, 0).rotateY(turn).translate(x, 0, z), (_x2, y) => blend(stem, tip, ramp(long * 0.5, long * 0.85, y)))];
+	});
+/** A coral head, of two makes: a mixed head, and a thicket of branching coral with fans. */
+const bommie = (make: number) => {
+	const parts: THREE.BufferGeometry[] = [painted(rough(blob(0.5, 0, 0.1, 0, [1, 0.6, 0.9], 8, 5), 0.18, 21 + make), [0.46, 0.43, 0.36])];
+	const lift = (g: THREE.BufferGeometry, y: number) => g.translate(0, y, 0);
+	if (make === 0) {
+		// A table coral on its stem, its rim pale where it grows.
+		parts.push(painted(new THREE.CylinderGeometry(0.05, 0.08, 0.22, 6).translate(-0.14, 0.46, 0.05), [0.5, 0.46, 0.3]), shaded(new THREE.CylinderGeometry(0.33, 0.28, 0.05, 10).translate(-0.14, 0.58, 0.05), (x, _y, z) => (Math.hypot(x + 0.14, z - 0.05) > 0.27 ? [0.92, 0.88, 0.62] : [0.62, 0.6, 0.32])));
+		parts.push(shaded(blob(0.2, 0.26, 0.38, -0.12, [1, 0.75, 1], 8, 5), (x, _y, z) => (Math.sin(x * 60 + z * 40) > 0 ? [0.86, 0.72, 0.32] : [0.56, 0.62, 0.28])));
+		parts.push(...thicket(0.2, 0.25, 0.32, [0.62, 0.38, 0.6], [1, 0.62, 0.86], 1).map((g) => lift(g, 0.32)));
+		parts.push(...thicket(-0.3, -0.2, 0.26, [0.45, 0.5, 0.62], [0.55, 0.82, 1], 2).map((g) => lift(g, 0.24)));
+		// A plate coral jutting from the side.
+		parts.push(painted(new THREE.CylinderGeometry(0.18, 0.15, 0.03, 8).rotateZ(0.35).translate(0.38, 0.22, 0.18), [0.95, 0.55, 0.3]));
+		// Sea whips: thin stems standing up, red and purple.
+		for (let n = 0; n < 4; n++) parts.push(painted(beam([-0.05 + 0.08 * n, 0.4, -0.3 + 0.04 * n], [-0.08 + 0.1 * n + 0.06 * Math.sin(n * 2), 0.92 - 0.06 * n, -0.36 + 0.05 * n], 0.018, 0.018), n % 2 ? [0.8, 0.22, 0.3] : [0.62, 0.25, 0.7]));
+		parts.push(painted(new THREE.CylinderGeometry(0.07, 0.06, 0.24, 7, 1, true).translate(0.05, 0.5, 0.32), [0.98, 0.78, 0.22]), painted(new THREE.CircleGeometry(0.06, 7).rotateX(-Math.PI / 2).translate(0.05, 0.58, 0.32), [0.2, 0.1, 0.1]));
+	} else {
+		// A thicket of branching coral over the whole head, in two colours, with fans and a barrel sponge.
+		parts.push(...thicket(0, 0, 0.5, [0.7, 0.55, 0.3], [0.98, 0.92, 0.7], 0).map((g) => lift(g, 0.36)));
+		parts.push(...thicket(0.26, -0.18, 0.34, [0.35, 0.5, 0.6], [0.5, 0.92, 0.95], 3).map((g) => lift(g, 0.24)));
+		parts.push(...thicket(-0.25, 0.2, 0.3, [0.6, 0.3, 0.5], [0.98, 0.5, 0.75], 5).map((g) => lift(g, 0.22)));
+		for (const [x, z, a, k] of [
+			[-0.3, -0.2, 0.4, 0],
+			[0.3, 0.25, 2.1, 1],
+		] as const)
+			parts.push(painted(new THREE.CircleGeometry(0.24, 9, 0, Math.PI).scale(1, 1.2, 1).rotateY(a).translate(x, 0.24, z), k ? [0.78, 0.3, 0.42] : [0.6, 0.3, 0.7]));
+		parts.push(painted(new THREE.CylinderGeometry(0.13, 0.09, 0.26, 8, 1, true).translate(0.34, 0.3, -0.2), [0.7, 0.42, 0.26]), painted(new THREE.CircleGeometry(0.11, 8).rotateX(-Math.PI / 2).translate(0.34, 0.4, -0.2), [0.22, 0.12, 0.08]));
+	}
+	return parts;
+};
+/** A plumose anemone in its colour: a column a unit tall, crowned with frilled lobes. */
+const plumose = (column: Rgb, crown: Rgb) => [
+	painted(new THREE.CylinderGeometry(0.15, 0.22, 0.85, 6, 1, true).translate(0, 0.42, 0), column),
+	painted(new THREE.CylinderGeometry(0.3, 0.15, 0.12, 6).translate(0, 0.9, 0), crown),
+	...Array.from({ length: 4 }, (_, n) => painted(blob(0.15, 0.17 * Math.cos(n * 1.57 + 0.4), 0.98 + 0.04 * Math.sin(n * 2), 0.17 * Math.sin(n * 1.57 + 0.4), [1, 0.5, 1], 5, 2), crown)),
+];
+/** Plumose anemones crowding a patch of rock: a clump of them, tall and short, a unit across and a unit tall at most. */
+const plumeField = (column: Rgb, crown: Rgb) =>
+	[
+		[0, 0, 1],
+		[0.3, 0.12, 0.7],
+		[-0.22, 0.25, 0.8],
+		[0.1, -0.32, 0.55],
+		[-0.3, -0.18, 0.6],
+	].flatMap(([x, z, h]) => plumose(column, crown).map((g) => g.scale(0.45 * (h as number), h as number, 0.45 * (h as number)).translate(x as number, 0, z as number)));
 /** Unit pieces of what grows and lies on the bottom, each about its own foot. */
 const DECOR = {
 	// Boulders and slabs knocked rough, faceted as broken stone is, with weed on the top of the big one.
@@ -392,7 +458,28 @@ const DECOR = {
 			];
 		}),
 	// A brain coral: a mound in the dull greens and tans real ones are, on a skirt of dead rock.
-	brain: () => [painted(blob(0.5, 0, 0.3, 0, [1, 0.72, 1], 7, 5), [0.64, 0.58, 0.36]), painted(blob(0.3, 0.42, 0.18, 0.2, [1, 0.72, 1], 6, 4), [0.5, 0.56, 0.36]), painted(blob(0.52, 0, 0.04, 0, [1.1, 0.2, 1.1], 7, 3), ROCK)],
+	brain: (fine = true) => [faceted(blob(0.5, 0, 0.3, 0, [1, 0.72, 1], fine ? 11 : 7, fine ? 6 : 4), (x, _y, z) => (Math.sin(x * 30 + Math.sin(z * 9) * 3) > 0 ? [0.9, 0.74, 0.32] : [0.48, 0.38, 0.16])), faceted(blob(0.3, 0.42, 0.18, 0.2, [1, 0.72, 1], fine ? 8 : 6, fine ? 5 : 3), (x, _y, z) => (Math.sin(z * 34 + Math.sin(x * 11) * 3) > 0 ? [0.62, 0.82, 0.42] : [0.28, 0.42, 0.2])), painted(blob(0.52, 0, 0.04, 0, [1.1, 0.2, 1.1], 7, 3), ROCK)],
+	// A coral head: a mound of old reef rock grown over by every kind of coral at once. A table coral spread flat on its
+	// stem, a grooved brain coral, thickets of branching coral bright at the tips, a plate coral, sea whips, a sponge.
+	bommie: () => bommie(0),
+	bommie2: () => bommie(1),
+	// A boulder of cold water: dark rock crusted pink with coralline weed, plumose anemones and dead man's fingers on it,
+	// green urchins in its cracks, a yellow sponge.
+	boulder: () => [
+		painted(rough(blob(0.5, 0, 0.16, 0, [1, 0.62, 0.85], 8, 5), 0.2, 31), [0.26, 0.28, 0.3]),
+		shaded(rough(blob(0.47, 0.02, 0.22, 0.02, [0.95, 0.5, 0.8], 7, 4), 0.2, 32), (x, y, z) => (y > 0.3 && Math.sin(x * 17 + z * 11) > -0.2 ? [0.82, 0.48, 0.55] : [0.3, 0.33, 0.33])),
+		...[
+			[-0.12, 0.42, 0.05, 0],
+			[0.15, 0.4, -0.1, 1],
+			[0.05, 0.44, 0.18, 0],
+		].flatMap(([x, y, z, k]) => plumose(k ? [0.95, 0.6, 0.36] : [0.94, 0.92, 0.88], k ? [1, 0.72, 0.45] : [0.99, 0.97, 0.93]).map((g) => g.scale(0.28, 0.32, 0.28).translate(x as number, y as number, z as number))),
+		...[0, 1, 2].map((n) => painted(blob(0.07, 0.3 + 0.05 * n, 0.32 + 0.06 * n, 0.18 - 0.07 * n, [0.8, 1.6, 0.8], 5, 3), [0.98, 0.62, 0.3])),
+		...[
+			[0.38, 0.12, 0.2],
+			[-0.3, 0.14, -0.25],
+		].flatMap(([x, y, z]) => [painted(blob(0.07, x as number, y as number, z as number, [1, 0.7, 1], 6, 3), [0.32, 0.45, 0.22]), ...[0, 1, 2, 3, 4, 5].map((n) => painted(new THREE.ConeGeometry(0.012, 0.1, 3).translate(0, 0.05, 0).rotateX(0.9 * ((n % 3) - 1) + 0.2).rotateY(n * 1.05).translate(x as number, y as number, z as number), [0.42, 0.55, 0.3]))]),
+		painted(blob(0.12, -0.28, 0.3, 0.15, [1.3, 0.6, 1], 6, 3), [0.95, 0.82, 0.3]),
+	],
 	// A sea fan: one flat lace of branches standing across the current, purple, the branches a darker vein in it.
 	fan: () => {
 		const lace = new THREE.CircleGeometry(0.5, 11, 0, Math.PI);
@@ -423,17 +510,56 @@ const DECOR = {
 			const side = n % 2 ? 1 : -1;
 			return [
 				painted(beam([0, y, 0], [side * 0.07, y + 0.15, 0], 0.05, 0.008).rotateY(n * 1.9), n % 3 ? WRACK : WRACK2),
-				painted(blob(0.022, 0, y, 0, [1, 1.3, 1], 4, 3).rotateY(n * 1.9), [0.55, 0.47, 0.18]),
+				painted(new THREE.OctahedronGeometry(0.022, 0).scale(1, 1.3, 1).translate(0, y, 0).rotateY(n * 1.9), [0.55, 0.47, 0.18]),
 			];
 		}),
 	],
 	// Something small adrift in the water, to swim past.
 	mote: () => [painted(new THREE.OctahedronGeometry(0.5, 0), [0.75, 0.85, 0.85])],
+	// A sea anemone of warm water: a stout magenta column, an oral disc, a crown of green tentacles pale at their tips.
+	anemone: () => [
+		painted(new THREE.CylinderGeometry(0.3, 0.36, 0.3, 8).translate(0, 0.15, 0), [0.78, 0.16, 0.42]),
+		painted(new THREE.CylinderGeometry(0.4, 0.3, 0.06, 8).translate(0, 0.32, 0), [0.62, 0.56, 0.3]),
+		...Array.from({ length: 22 }, (_, n) => {
+			const outer = n < 12;
+			const a = (outer ? n / 12 : (n - 12) / 10) * Math.PI * 2 + (outer ? 0 : 0.3);
+			const ring = outer ? 0.34 : 0.18;
+			return shaded(
+				new THREE.ConeGeometry(0.05, 0.42, 4, 2)
+					.translate(0, 0.21, 0)
+					.rotateZ(-(outer ? 0.95 : 0.45))
+					.rotateY(-a)
+					.translate(ring * Math.cos(a), 0.33, ring * Math.sin(a)),
+				(_x, y) => blend([0.5, 0.6, 0.3], [0.9, 0.93, 0.62], ramp(0.48, 0.66, y)),
+			);
+		}),
+	],
+	// Plumose anemones, of cold water: a smooth column, and a crown frilled into lobes. White, or orange.
+	plumose: () => plumeField([0.94, 0.92, 0.88], [0.99, 0.97, 0.93]),
+	plumoseOrange: () => plumeField([0.95, 0.6, 0.36], [1, 0.72, 0.45]),
+	// A giant clam set into the reef, its wavy shell open and its mantle spread to the sun: blue, green, flecked.
+	clam: () => [
+		...[1, -1].map((s) => shaded(blob(0.5, 0, 0.16, s * 0.1, [1, 0.42, 0.34], 9, 4), (x) => (Math.sin(x * 28) > 0 ? [0.86, 0.84, 0.76] : [0.7, 0.68, 0.6]))),
+		shaded(blob(0.46, 0, 0.26, 0, [1, 0.16, 0.3], 9, 3), (x, _y, z) => (Math.sin(x * 34 + z * 20) > 0.4 ? [0.35, 0.9, 0.85] : [0.1, 0.4, 0.78])),
+	],
+	// Turtle grass: a tuft of long flat blades.
+	seagrass: () => Array.from({ length: 6 }, (_, n) => painted(new THREE.PlaneGeometry(0.07, 1, 1, 3).translate(0, 0.5, 0).rotateZ(0.18 * Math.sin(n * 2.1)).rotateY(n * 0.9).translate(0.12 * Math.cos(n * 2.4), 0, 0.12 * Math.sin(n * 2.4)), n % 2 ? [0.26, 0.5, 0.2] : [0.36, 0.58, 0.24])),
+	// Tube sponges: open pipes standing up, purple and yellow, dark down inside.
+	tubes: () =>
+		[
+			[0, 0, 0.72, 0.14, 0],
+			[0.22, 0.1, 0.5, 0.11, 1],
+			[-0.16, 0.16, 0.44, 0.1, 0],
+		].flatMap(([x, z, h, r, k]) => [painted(new THREE.CylinderGeometry(r as number, (r as number) * 0.85, h as number, 7, 1, true).translate(x as number, (h as number) / 2, z as number), k ? [0.95, 0.78, 0.25] : [0.58, 0.3, 0.66]), painted(new THREE.CircleGeometry((r as number) * 0.85, 7).rotateX(-Math.PI / 2).translate(x as number, (h as number) - 0.06, z as number), [0.16, 0.08, 0.16])]),
+	// Breadcrumb sponge crusting cold rock: soft yellow lumps with dark vents.
+	crumb: () => [painted(blob(0.42, 0, 0.12, 0, [1.2, 0.4, 1], 7, 4), [0.92, 0.8, 0.3]), painted(blob(0.26, 0.32, 0.1, 0.22, [1, 0.5, 1], 6, 3), [0.95, 0.66, 0.24]), ...[0, 1, 2].map((n) => painted(blob(0.05, -0.15 + n * 0.16, 0.27 - 0.04 * n, 0.05 * n, [1, 0.4, 1], 5, 2), [0.3, 0.22, 0.12]))],
+	// A cushion star: thick, five-sided and puffed up, red with pale knobs.
+	cushion: () => [painted(new THREE.CylinderGeometry(0.42, 0.5, 0.18, 5).translate(0, 0.09, 0), [0.82, 0.3, 0.14]), painted(new THREE.ConeGeometry(0.42, 0.16, 5).translate(0, 0.26, 0), [0.88, 0.36, 0.16]), ...Array.from({ length: 10 }, (_, n) => painted(blob(0.05, 0.28 * Math.cos((n / 10) * Math.PI * 2), 0.2, 0.28 * Math.sin((n / 10) * Math.PI * 2), [1, 0.7, 1], 4, 2), [0.98, 0.78, 0.45]))],
 };
 type Decor = keyof typeof DECOR;
 /** How many of each can be near at once. */
-const ROOM: Record<Decor, number> = { rock: 220, ledge: 40, nodule: 160, weed: 420, redweed: 160, shell: 260, star: 50, urchin: 50, stag: 110, brain: 110, fan: 90, kelp: 240, mote: 520 };
-const SWAYS: Partial<Record<Decor, number>> = { weed: 0.22, redweed: 0.18, kelp: 0.16, fan: 0.05, mote: 0 };
+const ROOM: Record<Decor, number> = { rock: 220, ledge: 40, nodule: 160, weed: 420, redweed: 160, shell: 260, star: 50, urchin: 50, stag: 240, brain: 200, fan: 170, kelp: 520, mote: 520, anemone: 70, bommie: 70, bommie2: 60, boulder: 90, plumose: 120, plumoseOrange: 80, clam: 50, seagrass: 700, tubes: 80, crumb: 80, cushion: 30 };
+const SWAYS: Partial<Record<Decor, number>> = { weed: 0.22, redweed: 0.18, kelp: 0.16, fan: 0.05, mote: 0, anemone: 0.35, plumose: 0.06, plumoseOrange: 0.06, seagrass: 0.3 };
 export const createSeabed = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
 	// The whole bed, coarsely: its paint is the same as the fine ground's that is laid over it near the eye, and it lies
@@ -487,7 +613,7 @@ export const createSeabed = (scene: TessellateScene) => {
 			for (let k = 0; k < 7; k++) {
 				const [a, r] = [k * 0.9 + n, (0.15 + 0.6 * hashed(n + k * 0.31)) * s];
 				const kind = (["stag", "brain", "fan"] as const)[(n + k) % 3] as "stag" | "brain" | "fan";
-				growth.push(...at(DECOR[kind](), x + r * Math.cos(a), y + 0.3 * s * (1 - r / s), z + r * Math.sin(a), (0.25 + 0.3 * hashed(k * 7 + n)) * s, undefined, a * 3));
+				growth.push(...at(kind === "brain" ? DECOR.brain(false) : DECOR[kind](), x + r * Math.cos(a), y + 0.3 * s * (1 - r / s), z + r * Math.sin(a), (0.25 + 0.3 * hashed(k * 7 + n)) * s, undefined, a * 3));
 			}
 		}
 	}
@@ -516,6 +642,19 @@ export const createSeabed = (scene: TessellateScene) => {
 	) as unknown as Record<Decor, THREE.InstancedMesh>;
 	/** What the water is: null leaves each stretch of bottom to be coral garden or kelp as it falls. */
 	let waters: "warm" | "cold" | null = null;
+	/** How much of a coral garden a stretch of bottom is (warm water, 1), or kelp ground (cold, 0). */
+	const gardenAt = (x: number, z: number) => (waters === "warm" ? 1 : waters === "cold" ? 0 : ramp(0.45, 0.6, noise(x * 0.035, z * 0.035, 17)));
+	/** Where the warm sand is grown over with seagrass: 0 bare to 1 a meadow. */
+	const meadowAt = (x: number, z: number) => ramp(0.58, 0.72, noise(x * 0.11, z * 0.11, 23));
+	// The reef's animals stand on the ground as it is drawn near the eye: over the true floor by its ripples and rock.
+	const reef = createReef(scene, (x, z) => floor(x, z) + 0.012 + surfaceAt(x, z).lift);
+	/** What is built under the water round the town, as the game last said; and where the eye was when it was last filled. */
+	let structures: Structure[] = [];
+	let structuresKey = "";
+	const gathered = { x: 1e9, z: 1e9, key: "" };
+	const eyeAt = new THREE.Vector3(0, 10, 0);
+	let clock = 0;
+	let paraded = false;
 	const laid = { x: 1e9, z: 1e9 };
 	const placing = new THREE.Matrix4();
 	const turned = new THREE.Quaternion();
@@ -543,11 +682,16 @@ export const createSeabed = (scene: TessellateScene) => {
 		(patch.getAttribute("aTint") as THREE.BufferAttribute).needsUpdate = true;
 		patch.computeVertexNormals();
 		for (const mesh of Object.values(decor)) mesh.count = 0;
+		/** What life gathers round, for the reef's fish and animals. */
+		const homes: Home[] = [];
+		const HOMES: Partial<Record<Decor, Home["kind"]>> = { stag: "stag", brain: "coral", fan: "coral", bommie: "coral", bommie2: "coral", boulder: "rock", rock: "rock", ledge: "ledge", kelp: "kelp", seagrass: "grass", anemone: "anemone", plumose: "plumose", plumoseOrange: "plumose", clam: "clam", tubes: "sponge" };
 		const put = (kind: Decor, x: number, y: number, z: number, w: number, h: number, turn: number) => {
 			const mesh = decor[kind];
 			if (mesh.count >= ROOM[kind]) return;
 			placing.compose(spot.set(x, y, z), turned.setFromAxisAngle(UP, turn), size.set(w, h, w));
 			mesh.setMatrixAt(mesh.count++, placing);
+			const home = HOMES[kind];
+			if (home && (kind !== "rock" || w > 0.2) && (kind !== "kelp" || lattice(Math.round(x * 10), Math.round(z * 10), 3) < 0.25)) homes.push({ kind: home, x, y, z, size: w * 0.5, warm: gardenAt(x, z) > 0.5 });
 		};
 		const [CELL, NEAR] = [1, 13];
 		for (let gx = Math.floor((cx - NEAR) / CELL); gx <= Math.floor((cx + NEAR) / CELL); gx++) {
@@ -561,24 +705,43 @@ export const createSeabed = (scene: TessellateScene) => {
 					const [pick, big, turn] = [lattice(gx, gz, k + 40), lattice(gx, gz, k + 50), lattice(gx, gz, k + 60) * 6.283];
 					const g = groundAt(x, z);
 					const y = floor(x, z) + 0.01;
-					const garden = waters === "warm" ? 1 : waters === "cold" ? 0 : ramp(0.45, 0.6, noise(x * 0.035, z * 0.035, 17));
+					const garden = gardenAt(x, z);
+					const warm = garden > 0.5;
+					const patch = ramp(0.38, 0.62, noise(x * 0.085, z * 0.085, 29));
 					const life = 0.35 + 0.65 * fishAt(x, z);
+					// Kelp is never let up to the surface, whatever the sea is doing over it.
+					const kelpTall = (h: number) => Math.min(h, Math.max(0.3, -1.6 - y));
 					if (g.ore > 0.58 && pick < 0.2 * ramp(0.58, 0.8, g.ore)) put("nodule", x, y, z, (0.05 + 0.08 * big) * grown, (0.05 + 0.08 * big) * grown, turn);
 					else if (g.rock > 0.5) {
 						if (pick < 0.3) put("rock", x, y, z, (0.12 + 0.5 * big * big) * grown, (0.12 + 0.6 * big * big) * grown, turn);
 						else if (pick < 0.36) put("ledge", x, y, z, (0.5 + 0.9 * big) * grown, (0.5 + 0.7 * big) * grown, turn);
 						else if (pick < 0.46) put("urchin", x, y, z, 0.09 * grown, 0.09 * grown, turn);
-						else if (pick < 0.6 * life) put(garden > 0.5 ? "fan" : "redweed", x, y, z, (0.2 + 0.25 * big) * grown, (0.2 + 0.3 * big) * grown, turn);
+						else if (pick < 0.6 * life) put(warm ? "fan" : "redweed", x, y, z, (0.2 + 0.25 * big) * grown, (0.2 + 0.3 * big) * grown, turn);
+						// What else settles on rock: anemones (with their clownfish), giant clams and sponges in warm water;
+						// plumose anemones crowding the cold rock, white and orange, and breadcrumb sponge.
+						else if (warm && pick < 0.6 * life + 0.12) put(big < 0.3 ? "anemone" : big < 0.55 ? "clam" : "tubes", x, y, z, (big < 0.3 ? 0.22 : big < 0.55 ? 0.12 : 0.2) * grown, (big < 0.3 ? 0.18 : big < 0.55 ? 0.12 : 0.22 + 0.2 * big) * grown, turn);
+						else if (!warm && pick < 0.6 * life + 0.06) put("boulder", x, y - 0.02, z, (0.25 + 0.45 * big) * grown, (0.22 + 0.4 * big) * grown, turn);
+						else if (!warm && pick < 0.6 * life + 0.2) put(big < 0.45 ? "plumose" : big < 0.75 ? "plumoseOrange" : "crumb", x, y, z, (big < 0.75 ? 0.14 + 0.08 * big : 0.18) * grown, (big < 0.75 ? 0.06 + 0.05 * big : 0.14) * grown, turn);
+						// Kelp holds on to rock: in cold water the rocky ground is a forest of it.
+						else if (!warm && pick < 0.6 * life + 0.45) put("kelp", x, y, z, 0.6 + 0.4 * big, kelpTall((0.9 + 2.4 * big) * grown), turn);
 					} else if (g.mat > 0.4) {
 						if (pick < 0.75) put("weed", x, y, z, (0.14 + 0.16 * big) * grown, (0.12 + 0.3 * big) * grown, turn);
 						else if (pick < 0.85) put("redweed", x, y, z, 0.2 * grown, (0.15 + 0.15 * big) * grown, turn);
-						else if (garden < 0.5 && pick < 0.85 + 0.15 * life) put("kelp", x, y, z, 0.6 + 0.4 * big, (0.8 + 2.4 * big) * grown, turn);
+						else if (!warm && pick < 0.85 + 0.15 * life) put("kelp", x, y, z, 0.6 + 0.4 * big, kelpTall((0.8 + 2.4 * big) * grown), turn);
 					} else if (pick < 0.07) put("rock", x, y, z, (0.06 + 0.2 * big * big) * grown, (0.06 + 0.2 * big * big) * grown, turn);
 					else if (pick < 0.07 + 0.2 * g.grit + 0.03) put("shell", x, y, z, (0.03 + 0.035 * big) * grown, (0.03 + 0.035 * big) * grown, turn);
-					else if (pick < 0.13) put("star", x, y, z, 0.07 * grown, 0.07 * grown, turn);
-					else if (pick < 0.13 + 0.16 * garden * life) put((["stag", "brain", "fan"] as const)[Math.floor(big * 2.99)] as Decor, x, y, z, (0.12 + 0.3 * big) * grown, (0.12 + 0.3 * big) * grown, turn);
-					else if (pick < 0.13 + 0.1 * (1 - garden) * life) put("kelp", x, y, z, 0.6 + 0.4 * big, (0.7 + 2.6 * big) * grown, turn);
+					else if (pick < 0.13) put(warm && big > 0.55 ? "cushion" : "star", x, y, z, (warm && big > 0.55 ? 0.09 : 0.07) * grown, 0.07 * grown, turn);
+					// Coral grows in patch reefs with sand between them, built up in heads; kelp in forests, among boulders.
+					else if (warm && patch > 0.2 && pick < 0.13 + 0.12 * patch) put(big < 0.55 ? "bommie" : "bommie2", x, y - 0.02, z, (0.3 + 0.5 * big) * (0.75 + 0.5 * patch) * grown, (0.28 + 0.45 * big) * (0.75 + 0.5 * patch) * grown, turn);
+					else if (!warm && patch > 0.25 && pick < 0.13 + 0.06 * patch) put("boulder", x, y - 0.02, z, (0.3 + 0.4 * big) * grown, (0.28 + 0.35 * big) * grown, turn);
+					else if (pick < 0.13 + garden * life * (0.04 + 0.6 * patch)) put((["stag", "brain", "fan"] as const)[Math.floor(big * 2.99)] as Decor, x, y, z, (big > 0.66 ? 0.1 + 0.12 * big : 0.12 + 0.3 * big) * (1 + 0.25 * patch) * grown, (big > 0.66 ? 0.1 + 0.12 * big : 0.12 + 0.3 * big) * (1 + 0.3 * patch) * grown, turn);
+					else if (warm && patch > 0.3 && pick < 0.13 + 0.75 * patch * life) put(big < 0.4 ? "anemone" : big < 0.6 ? "clam" : "tubes", x, y, z, (big < 0.4 ? 0.22 : big < 0.6 ? 0.12 : 0.2) * grown, (big < 0.4 ? 0.18 : big < 0.6 ? 0.12 : 0.22 + 0.2 * big) * grown, turn);
+					else if (pick < 0.13 + (1 - garden) * life * (0.04 + 0.5 * patch)) put("kelp", x, y, z, 0.6 + 0.4 * big, kelpTall((0.7 + 2.6 * big) * grown), turn);
+					// Seagrass meadows on the warm sand, where seahorses hold on.
+					else if (warm && pick < 0.36 + 0.55 * meadowAt(x, z)) put("seagrass", x, y, z, (0.12 + 0.08 * big) * grown, (0.1 + 0.12 * big) * grown, turn);
 					else if (pick < 0.36) put("weed", x, y, z, 0.1 * grown, (0.06 + 0.1 * big) * grown, turn);
+					// Open sand: where rays lie and garden eels stand.
+					else if (pick > 0.93 && far < NEAR - 2) homes.push({ kind: "sand", x, y, z, size: 0.3, warm });
 				}
 				// Motes hang in the water over every cell, at their own heights.
 				for (let k = 0; k < 2; k++) {
@@ -591,6 +754,9 @@ export const createSeabed = (scene: TessellateScene) => {
 			}
 		}
 		for (const mesh of Object.values(decor)) mesh.instanceMatrix.needsUpdate = true;
+		// What has been built on the bottom near by draws the most.
+		for (const there of built.values()) if (Math.hypot(there.x - cx, there.z - cz) < NEAR) homes.push({ kind: "build", build: there.kind, x: there.x, y: floor(there.x, there.z), z: there.z, size: 1.5, warm: gardenAt(there.x, there.z) > 0.5 });
+		if (!paraded) reef.lay(homes, cx, cz);
 	};
 	// Something always drawn, to learn where the eye is: the fine ground and the growth are only there for an eye
 	// near or under the surface, and are laid again when it has moved on a few strokes.
@@ -600,6 +766,7 @@ export const createSeabed = (scene: TessellateScene) => {
 	watcher.onBeforeRender = (_renderer, _scene, camera) => {
 		if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
 		const eye = camera.position;
+		eyeAt.copy(eye);
 		close = eye.y < 3.5;
 		if (close && Math.hypot(eye.x + slid.x - laid.x, eye.z + slid.z - laid.z) > 2.2) lay(eye.x + slid.x, eye.z + slid.z);
 	};
@@ -644,7 +811,7 @@ export const createSeabed = (scene: TessellateScene) => {
 		shoals.push({ mesh, spin, x, z });
 	}
 
-	const built = new Map<string, { mesh: THREE.Mesh; x: number; z: number }>();
+	const built = new Map<string, { mesh: THREE.Mesh; x: number; z: number; kind: SeabedId }>();
 	/** How far the world has slid under the view: everything here is drawn that much back. */
 	const slid = { x: 0, z: 0 };
 	const key = (x: number, z: number) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
@@ -661,7 +828,8 @@ export const createSeabed = (scene: TessellateScene) => {
 				scene.drop(old.mesh);
 				old.mesh.geometry.dispose();
 			}
-			built.set(key(x, z), { mesh, x, z });
+			built.set(key(x, z), { mesh, x, z, kind });
+			laid.x = 1e9;
 		},
 		remove(x: number, z: number) {
 			const there = built.get(key(x, z));
@@ -672,6 +840,8 @@ export const createSeabed = (scene: TessellateScene) => {
 		},
 		/** Takes everything built off the seabed: the view is going to another town. */
 		clear() {
+			structures = [];
+			structuresKey = "";
 			for (const there of built.values()) {
 				scene.drop(there.mesh);
 				there.mesh.geometry.dispose();
@@ -687,6 +857,7 @@ export const createSeabed = (scene: TessellateScene) => {
 			for (const mesh of Object.values(decor)) mesh.position.set(-dx, 0, -dz);
 			for (const shoal of shoals) shoal.mesh.position.set(shoal.x - dx, shoal.mesh.position.y, shoal.z - dz);
 			for (const there of built.values()) there.mesh.position.set(there.x - dx, 0, there.z - dz);
+			reef.shift(dx, dz);
 		},
 		/**
 		 * The point on the seabed under a place on screen (-1 to 1 each way), in the world's own metres, snapped to a
@@ -710,9 +881,40 @@ export const createSeabed = (scene: TessellateScene) => {
 			return null;
 		},
 		tick(dt: number) {
+			clock += dt;
 			for (const { mesh, spin } of shoals) mesh.rotation.y += spin * dt;
 			fine.visible = close;
 			for (const mesh of Object.values(decor)) mesh.visible = close && mesh.count > 0;
+			// Round what is built: filled again when the eye has moved on, or what is built has changed.
+			if (close && (structuresKey !== gathered.key || Math.hypot(eyeAt.x - gathered.x, eyeAt.z - gathered.z) > 2.5)) {
+				Object.assign(gathered, { x: eyeAt.x, z: eyeAt.z, key: structuresKey });
+				reef.gather(
+					structures.map((st) => ({ ...st, warm: gardenAt(st.x + slid.x, st.z + slid.z) > 0.5 })),
+					eyeAt.x,
+					eyeAt.z,
+				);
+			}
+			if (close) reef.tick(clock, { x: eyeAt.x + slid.x, y: eyeAt.y, z: eyeAt.z + slid.z });
+			reef.show(close, close);
+		},
+		/**
+		 * Says what is built under the water round the town, in the town's frame (as the view is drawn): domes, stacks of
+		 * sea rooms and hulls. Fish gather round them and things grow on them; `warm` is worked out here, by the water.
+		 */
+		gather(list: readonly Omit<Structure, "warm">[]) {
+			structures = list.map((st) => ({ ...st, warm: false }));
+			structuresKey = structures.map((st) => `${st.kind}${Math.round(st.x * 20)},${Math.round(st.z * 20)},${Math.round(st.floor * 20)},${st.levels ?? 1},${st.stage ?? 0},${(st.joins ?? []).map((j) => j.map(Number).join("")).join("/")},${(st.open ?? []).map(Number).join("")}`).join(";");
+		},
+		/** The guide ids of the reef's animals within `reach` of a point in the town's frame (the view's). */
+		sighted(x: number, y: number, z: number, reach: number) {
+			return reef.sighted({ x: x + slid.x, y, z: z + slid.z }, { x, y, z }, reach);
+		},
+		/** For tests: how many of each fish and animal are laid round the eye. */
+		reefCounts: () => reef.counts(),
+		/** For the gallery: one of every kind of reef animal in a row, held there (the eye's own laying is stopped). */
+		parade(x: number, z: number) {
+			paraded = true;
+			reef.parade(x, z);
 		},
 		/** Thins a shoal: fishing is failing. `left` is the share of fish that stay, 0 to 1. */
 		thin(left: number) {
@@ -725,6 +927,7 @@ export const createSeabed = (scene: TessellateScene) => {
 		waters(kind: "warm" | "cold" | null) {
 			waters = kind;
 			laid.x = 1e9;
+			gathered.key = "";
 		},
 		/** Every shoal: where its middle is in the world, and how deep it swims. */
 		shoals: () => shoals.map((shoal) => ({ x: shoal.x, y: shoal.mesh.position.y, z: shoal.z })),

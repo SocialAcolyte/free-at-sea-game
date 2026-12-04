@@ -307,6 +307,8 @@ export interface Save {
 	kit?: BlockSave;
 	/** What has been entered in the field guide (fieldguide.ts). */
 	guide?: string[];
+	/** When each dome (`dome:q,r`) and each deck's rooms (`sea:j`) went under the water, on the world's clock: what grows on them grows from then. */
+	since?: [string, number][];
 	/** Where the colonist is when they are off the decks: x, z in the town's metres, 1 in the water or 2 on land, and how deep. */
 	me?: [number, number, number, number];
 	/** Campfires ashore: where each is in the world, and the clock time it burns out. */
@@ -3699,6 +3701,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			domes: [...domes.values()].map((d) => [d.q, d.r, d.level, d.fit] as [number, number, number, string]),
 			kit: blocks.save(),
 			guide: [...guide],
+			since: [...since].map(([key, at]) => [key, Math.round(at)] as [string, number]),
 			firsts: [...firsts].filter(([j]) => uppers.has(j)),
 			settlers,
 			ore: Math.round(ore * 10) / 10,
@@ -4579,7 +4582,63 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		WARM
 			? { name: "coral", stage: 3, tint: [1, 0.5, 0.22], make: SPOTS.flatMap(([x, z], n) => [() => tuft(B * 0.075, B * (0.5 + 0.12 * (n % 3)), x * B, z * B, 0.35 * (n % 2 ? 1 : -1)), () => tuft(B * 0.06, B * 0.34, x * B * 0.8, z * B * 0.8, 0.6 * (n % 2 ? -1 : 1))]) }
 			: { name: "kelp", stage: 3, tint: [0.44, 0.4, 0.13], make: SPOTS.slice(0, 5).map(([x, z], n) => () => new THREE.BoxGeometry(B * 0.16, B * (1.3 + 0.3 * (n % 3)), B * 0.02).translate(0, B * (0.65 + 0.15 * (n % 3)), 0).rotateZ(0.14 * (n % 2 ? 1 : -1)).rotateY(n * 1.1).translate(x * B, 0, z * B)) },
+		// With the large growth come anemones (magenta with green tentacles in warm water; white plumose ones in cold) and sponge.
+		WARM
+			? {
+					name: "anemone",
+					stage: 3,
+					tint: [1, 1, 1],
+					make: ([[0.36, 0.3], [-0.2, -0.36]] as const).flatMap(([x, z]) => [
+						() => painted(new THREE.CylinderGeometry(B * 0.05, B * 0.06, B * 0.08, 6).translate(x * B, B * 0.04, z * B), [0.82, 0.2, 0.45]),
+						...[0, 1, 2, 3, 4, 5, 6].map((n) => () => painted(new THREE.ConeGeometry(B * 0.016, B * 0.1, 3).translate(0, B * 0.05, 0).rotateZ(0.75).rotateY(n * 0.9).translate(x * B, B * 0.075, z * B), [0.62, 0.78, 0.42])),
+					]),
+				}
+			: {
+					name: "plumose",
+					stage: 3,
+					tint: [1, 1, 1],
+					make: ([[0.36, 0.3], [-0.2, -0.36], [0.08, 0.4]] as const).flatMap(([x, z], n) => [() => painted(new THREE.CylinderGeometry(B * 0.03, B * 0.045, B * (0.2 + 0.06 * n), 6).translate(x * B, B * (0.1 + 0.03 * n), z * B), n === 1 ? [0.95, 0.6, 0.36] : [0.94, 0.92, 0.88]), () => painted(new THREE.SphereGeometry(B * 0.065, 6, 3).scale(1, 0.55, 1).translate(x * B, B * (0.21 + 0.06 * n), z * B), n === 1 ? [1, 0.72, 0.45] : [0.99, 0.97, 0.93])]),
+				},
+		{ name: "sponge", stage: 3, tint: [0.95, 0.72, 0.24], make: [() => new THREE.SphereGeometry(B * 0.08, 6, 3).scale(1.3, 0.5, 1).translate(-0.06 * B, B * 0.02, 0.36 * B), () => new THREE.SphereGeometry(B * 0.05, 6, 3).scale(1.2, 0.6, 1).translate(0.04 * B, B * 0.02, 0.4 * B)] },
 	];
+	/** When what is under the water went under: what grows on the domes and rooms grows from then. */
+	const since = new Map<string, number>(save?.since ?? []);
+	let reefAt = -1;
+	/**
+	 * Tells the seabed what is built under the water round the town, and how far each is grown over, so that fish
+	 * gather round it and things grow on it (the artificial-reef effect): each dome, each deck's stack of rooms, and the
+	 * hulls of the decks that have none hung under them.
+	 */
+	const gatherReef = () => {
+		const now = worldClock();
+		const grown = (key: string) => {
+			if (!since.has(key)) since.set(key, now);
+			const stage = growthStage((now - (since.get(key) ?? now)) / DAY_SECONDS);
+			for (const id of grownAt(stage, WARM)) enter(id);
+			return stage;
+		};
+		const kept = new Set<string>();
+		const list: Parameters<typeof seabed.gather>[0][number][] = [];
+		for (const d of domes.values()) {
+			const key = `dome:${d.q},${d.r}`;
+			kept.add(key);
+			const at = bare.slot(d.q, d.r);
+			const open = EDGE_CELLS.map(([dq, dr]) => bare.at(d.q + dq, d.r + dr) < 0 && !domes.has(`${d.q + dq},${d.r + dr}`) && ![...air.values()].some((c) => c.q === d.q + dq && c.r === d.r + dr));
+			list.push({ kind: "dome", x: at.x, z: at.z, floor: FREEBOARD + seaFloor(d.level), joins: [joinsAt(d.q, d.r, d.level)], stage: grown(key), open });
+		}
+		for (const [j, fits] of lowers) {
+			if (stateOf(j) !== "moored") continue;
+			const key = `sea:${j}`;
+			kept.add(key);
+			const at = spotOf(j);
+			const c = bare.cell(j);
+			const open = EDGE_CELLS.map(([dq, dr]) => !c || (!lowers.has(bare.at(c.q + dq, c.r + dr)) && !domes.has(`${c.q + dq},${c.r + dr}`)));
+			list.push({ kind: "room", x: at.x, z: at.z, floor: FREEBOARD + seaFloor(1), levels: fits.length, joins: fits.map((_, n) => seaJoins(j, n + 1)), stage: grown(key), open });
+		}
+		for (const k of raft.list()) if (!isUpper(k) && !lowers.has(k) && stateOf(k) === "moored") list.push({ kind: "hull", x: spotOf(k).x, z: spotOf(k).z, floor: -0.6 });
+		for (const key of [...since.keys()]) if (!kept.has(key)) since.delete(key);
+		seabed.gather(list);
+	};
 	const paintOf = (one: Placed): Rgb => COLOURS[one.colour]?.tint ?? OWN.get(`${one.id}:${one.style}`) ?? [1, 1, 1];
 	/** One of something to draw: where it stands from the grid's own corner, turned and painted how. */
 	interface Row {
@@ -6735,9 +6794,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const far = Math.hypot(belowAt.x, belowAt.z);
 			if (far > 14) Object.assign(belowAt, { x: (belowAt.x / far) * 14, z: (belowAt.z / far) * 14 });
 		}
+		if (time > reefAt + 0.5) {
+			reefAt = time;
+			gatherReef();
+		}
 		if (colonist && time > lookedAt + 1) {
 			lookedAt = time;
 			for (const kind of creatures?.sighted(eyeAt.x, eyeAt.y, eyeAt.z, 7) ?? []) enter(kind);
+			// The reef's fish and animals are entered when they are close enough to see well: a few strokes off.
+			for (const kind of seabed.sighted(eyeAt.x, eyeAt.y, eyeAt.z, 1.4)) enter(kind);
 			if (toTell.length && time - toldAt > 5 && time - cleaned.said > 5) {
 				toldAt = time;
 				ui.news(`Field guide: ${toTell.shift()}`, "good");
@@ -7765,7 +7830,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				if (!me.move && !tug && (me.wet || me.ashore)) {
 					// Swimming, the eye rides at the waterline or goes under with them; ashore, it follows the ground.
 					const top = raft.heightAt(me.x, me.z, 1);
-					const want = me.ashore ? (ground(me.x, me.z) ?? 0) + EYE : me.depth > 0.05 ? -me.depth + Math.min(0, top) - 0.02 : Math.max(0.025, top + 0.04 + 0.012 * Math.sin(time * 2.4));
+					// Down at the bottom the eye keeps over the sand's ripples and the rock, whatever the swell over it.
+					const want = me.ashore ? (ground(me.x, me.z) ?? 0) + EYE : me.depth > 0.05 ? Math.max(-me.depth + Math.min(0, top) - 0.02, floorAt(me.x + adrift.x, me.z + adrift.z) + 0.17) : Math.max(0.025, top + 0.04 + 0.012 * Math.sin(time * 2.4));
 					me.eye += (want - me.eye) * Math.min(1, dt * 12);
 					eye.y = me.eye;
 				} else me.eye = eye.y;
@@ -8633,6 +8699,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const free = EDGE_CELLS.map(([dq, dr]) => [c.q + dq, c.r + dr] as const).filter(([q, r], e) => (edge === undefined || e === edge) && !domes.has(`${q},${r}`) && !domeRefused(q, r));
 			const [q, r] = free[0] ?? [];
 			return q === undefined || r === undefined ? -1 : placeDome(q, r, 1, fit);
+		},
+		/** For tests: how deep the seabed is under a point of the world. */
+		testFloor: (x: number, z: number) => floorAt(x, z),
+		/** For tests: how many of each reef fish, bottom animal and growth are laid round the eye. */
+		testReef: () => ({ ...seabed.reefCounts(), near: seabed.sighted(scene.camera.position.x, scene.camera.position.y, scene.camera.position.z, 2.5) }),
+		/** For tests: everything under the water (domes, rooms) made `days` older, so what grows on it shows. */
+		testAge(days: number) {
+			gatherReef();
+			for (const [key, at] of since) since.set(key, at - days * DAY_SECONDS);
+			gatherReef();
+			return seabed.reefCounts();
 		},
 		/** For tests: the dome numbered `id` sunk a level deeper; "" or why not. And taken away. */
 		testSinkDome(id: number) {
