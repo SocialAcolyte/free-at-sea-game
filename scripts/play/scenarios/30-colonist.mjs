@@ -546,8 +546,22 @@ export default [
 					await sleep(60);
 					await game.page.screenshot(`test-results/shots/helm-${id}-${way}.png`);
 				}
+				if (id === "plane") {
+					// The yoke comes back under the hands as she is put to climb.
+					await game.call(`[g.testDrive(0, 0.2), g.testRun(1)]`);
+					await game.waitFor(`Math.abs(d.helm.turn) < 0.05 && ${on}`, { what: "the yoke level, in hand" });
+					const level = await game.g(`d.helm`);
+					// Space is let go of by the page's own keys on the next frame: the yoke is read while it is held.
+					const back = await game.call(`(g.swim(1), g.testRun(1), g.debug().helm)`);
+					more(back.pull, 0.9, "the yoke pulled right back");
+					less(Math.max(back.right, back.left), 0.0015, "both hands still on the yoke");
+					more(Math.hypot(...back.at.map((v, n) => v - level.at[n])), 0.004, "the yoke pulled back under the hands");
+					await sleep(60);
+					await game.page.screenshot("test-results/shots/helm-plane-pull.png");
+					await game.call(`[g.swim(0), g.testRun(0.5)]`);
+				}
 				await game.call(`[g.testDrive(0, 0), g.setAbove(true), g.testRun(0.5)]`);
-				equal(await game.g(`d.helm.figure`), id !== "sub", id === "sub" ? "nobody seen through the sub's dome" : `someone at the ${id}'s helm, seen from above`);
+				equal(await game.g(`d.helm.figure`), true, `someone at the ${id}'s helm, seen from above`);
 				await game.call(`[g.testDrive(null), g.setAbove(false)]`);
 			}
 		},

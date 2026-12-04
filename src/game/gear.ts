@@ -636,11 +636,11 @@ function crate(): Part[] {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Where the crane's foot bolts to the tug's afterdeck, to starboard between the funnel and the winch: world scale, the tug's frame. */
-export const BOAT_ARM_AT = { x: -0.29, y: 0.217, z: 0.15 } as const;
+export const BOAT_ARM_AT = { x: -0.29, y: 0.105, z: 0.15 } as const;
 /** Where the trawl gallows stands: the top of the stern bulwark on the centre line, over the stern ladder. */
-export const BOAT_NET_AT = { x: -0.567, y: 0.26, z: 0 } as const;
+export const BOAT_NET_AT = { x: -0.567, y: 0.148, z: 0 } as const;
 /** Where the work light stands: the front of the wheelhouse roof, looking forward. Its lens is 0.019 ahead and 0.047 up. */
-export const BOAT_LAMP_AT = { x: 0.26, y: 0.511, z: 0 } as const;
+export const BOAT_LAMP_AT = { x: 0.26, y: 0.399, z: 0 } as const;
 
 /** The crane's measures: the boom's pivot above the foot, the boom and jib pivot to pivot, and the fall's shortest length. */
 export const BOAT_ARM = { pivot: 0.1, boom: 0.2, jib: 0.16, fall: 0.022 } as const;
@@ -879,7 +879,7 @@ const boatNet = (): Part[] => [
 
 /**
  * The trawl shot: the same gallows, the warps running from its blocks down to the water astern, the float line on
- * the surface and the bag streaming away under it to the cod end. Origin `BOAT_NET_AT` (the water is 0.26 below it);
+ * the surface and the bag streaming away under it to the cod end. Origin `BOAT_NET_AT` (the water is 0.15 below it);
  * the net reaches 1.25 astern and 0.5 under the surface.
  */
 const boatNetOut = (): Part[] => {

@@ -507,7 +507,7 @@ if (query.has("gear")) {
 		scene.adopt(craneArm.group);
 		if (query.has("slew")) craneArm.pose(num("slew", 0), num("lift", 0.6), num("knuckle", -1), num("drop", 0.05));
 		const who = createBody();
-		who.group.position.set(-0.36, 0.217, -0.1);
+		who.group.position.set(-0.36, 0.105, -0.1);
 		who.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));
 		scene.adopt(who.group);
 		bodies.push({ body: who, gait: "idle", at: 0, done: false });
@@ -591,7 +591,7 @@ if (query.has("sheet")) {
 	tug.moveTo(-8, 10.5);
 	const riding = scene.shader(vertex(1, 1), FRAGMENT);
 	for (const [id, at] of [["boatNet", BOAT_NET_AT], ["boatLamp", BOAT_LAMP_AT], ["boatArm", BOAT_ARM_AT]] as const) scene.adopt(new THREE.Mesh(gear(id), riding)).position.set(-8 + at.x, at.y, 10.5 + at.z);
-	standBody(-8.36, 10.4, "idle", 1, undefined, 0.217);
+	standBody(-8.36, 10.4, "idle", 1, undefined, 0.105);
 	const tug2 = createBoat(scene, "tug");
 	tug2.moveTo(-5.6, 10.5);
 	scene.adopt(new THREE.Mesh(gear("boatNetOut"), riding)).position.set(-5.6 + BOAT_NET_AT.x, BOAT_NET_AT.y, 10.5);
