@@ -114,11 +114,35 @@ const fishParts = (kind: number, s = 1) => {
 	const skin = (_x: number, y: number): Rgb => (y > 0 ? blend(flank, back, ramp(0.01, 0.05, y / s)) : blend(flank, BELLY, ramp(-0.01, -0.05, y / s)));
 	return [
 		shaded(new THREE.SphereGeometry(0.11, 7, 5).scale(1.5 * s, 0.68 * s, 0.38 * s), skin),
-		// The tail: two lobes forked out from a narrow stock.
-		...[1, -1].map((side) => p(new THREE.ConeGeometry(0.03 * s, 0.13 * s, 3).scale(1, 1, 0.3).rotateZ(-Math.PI / 2 + side * 0.55).translate(-0.2 * s, side * 0.035 * s, 0), back)),
+		// The tail: two lobes forked out from a narrow stock, each broad at its root and tapering back and out to a point.
+		...[1, -1].map((side) => p(new THREE.ConeGeometry(0.03 * s, 0.13 * s, 3).scale(1, 1, 0.3).rotateZ(Math.PI / 2 - side * 0.55).translate(-0.225 * s, side * 0.034 * s, 0), back)),
 		p(new THREE.ConeGeometry(0.035 * s, 0.08 * s, 3).scale(1, 1, 0.25).rotateZ(0.5).translate(0.0, 0.07 * s, 0), back),
 	];
 };
+/**
+ * A shoal's fish, swimming: a wave runs down each from its nose, throwing the tail from side to side and the head
+ * hardly at all, as fast as the fish is going round (`uSpin` is how fast the shoal turns, radians a second).
+ */
+const SCHOOLING = `
+attribute vec3 aTint;
+attribute vec4 aSwim;
+uniform float uSpin;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	float s = aSwim.z;
+	float beat = 6.2831853 * (uSpin * aSwim.w * uTime + fract(aSwim.w * 13.7));
+	vec3 p = position;
+	p.xz += aSwim.xy * (.03 - .1 * s + .2 * s * s) * sin(beat - 6. * s);
+	vec4 w = modelMatrix * vec4(p, 1.);
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(modelMatrix) * normal);
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
 /** A fish of `kind` a metre or so long at `s` 1, turned and put somewhere: for the builds, where they keep to the reef. */
 const swimmer = (x: number, y: number, z: number, kind: number, turn = 0, s = 1) => fishParts(kind, 0.3 * s).map((g) => g.rotateY(turn).translate(x, y, z));
 
@@ -580,25 +604,44 @@ export const createSeabed = (scene: TessellateScene) => {
 		if (close && Math.hypot(eye.x + slid.x - laid.x, eye.z + slid.z - laid.z) > 2.2) lay(eye.x + slid.x, eye.z + slid.z);
 	};
 
-	// Shoals: each a school of fish a metre or so long, milling round its own middle.
+	// Shoals: each a school of fish a metre or so long, milling round its own middle at two or three lengths a second.
+	// Each fish beats its tail as it goes (see `SCHOOLING`): each point of it is given which way is sideways for that
+	// fish and how long it is, how far back from its nose the point is, and how many beats the fish makes for each
+	// radian the shoal turns, which is how fast it is going (its ring) over its stride (most of its length).
 	const fish = (kind: number) =>
 		mergeGeometries(
 			Array.from({ length: 60 }, (_, k) => {
 				const a = (k / 60) * Math.PI * 2 + hashed(k + 0.6) * 0.5;
 				const r = 0.7 + hashed(k) * 1.2;
 				const big = 0.75 + 0.5 * hashed(k + 0.9);
+				const [s, turn] = [0.3 * big, Math.PI / 2 - a];
+				const length = 0.445 * s;
 				// Nosed the way the ring goes round: turning by a growing angle about y carries a point at bearing a toward (sin a, -cos a).
-				return fishParts(kind, 0.3 * big).map((g) => g.rotateY(Math.PI / 2 - a).translate(r * Math.cos(a), (hashed(k + 0.3) - 0.5) * 0.9, r * Math.sin(a)));
+				return fishParts(kind, s).map((g) => {
+					const at = g.getAttribute("position");
+					const swim = new Float32Array(at.count * 4);
+					for (let i = 0; i < at.count; i++) swim.set([Math.sin(turn) * length, Math.cos(turn) * length, Math.max(0, (0.165 * s - at.getX(i)) / length), r / (0.7 * length)], i * 4);
+					g.setAttribute("aSwim", new THREE.BufferAttribute(swim, 4));
+					return g.rotateY(turn).translate(r * Math.cos(a), (hashed(k + 0.3) - 0.5) * 0.9, r * Math.sin(a));
+				});
 			}).flat(),
 		);
 	const kinds = FISHES.map((_, n) => fish(n));
+	const schooling = scene.shader(SCHOOLING, FRAGMENT);
+	const turning = { value: 0 };
+	schooling.uniforms = { ...schooling.uniforms, uSpin: turning };
 	const shoals: { mesh: THREE.Mesh; spin: number; x: number; z: number }[] = [];
 	for (let n = 0; n < 260 && shoals.length < 34; n++) {
 		const [x, z] = [(hashed(n + 3.3) - 0.5) * 2 * (REACH - 20), (hashed(n + 5.9) - 0.5) * 2 * (REACH - 20)];
 		if (fishAt(x, z) < 0.55) continue;
-		const mesh = scene.adopt(new THREE.Mesh(kinds[n % kinds.length], material));
+		const mesh = scene.adopt(new THREE.Mesh(kinds[n % kinds.length], schooling));
 		mesh.position.set(x, -2.2 - hashed(n + 1.1) * 3.5, z);
-		shoals.push({ mesh, spin: 0.25 + hashed(n + 2.2) * 0.4, x, z });
+		const spin = 0.12 + hashed(n + 2.2) * 0.2;
+		mesh.onBeforeRender = () => {
+			turning.value = spin;
+			schooling.uniformsNeedUpdate = true;
+		};
+		shoals.push({ mesh, spin, x, z });
 	}
 
 	const built = new Map<string, { mesh: THREE.Mesh; x: number; z: number }>();
