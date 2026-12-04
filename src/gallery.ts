@@ -709,7 +709,8 @@ const draw = (time: number) => {
 		scene.ripple(4 + 2.2 * Math.cos(n * 2.4), 1.5 * Math.sin(n * 1.7) - 1, 0.5 + (n % 3) * 0.7);
 		splashed += 0.9;
 	}
-	zoo?.tick(time, num("turn", 0), num("roll", 0));
+	// `t` holds the zoo's clock, to look at one moment of a beat.
+	zoo?.tick(query.has("t") ? num("t", 0) : time, num("turn", 0), num("roll", 0));
 	if (sheetZoo) {
 		// The animals pose themselves along z = 0: moved down the sheet to their own row once they have.
 		sheetZoo.tick(time, num("turn", 0));
