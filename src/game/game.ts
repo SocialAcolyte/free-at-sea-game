@@ -7763,9 +7763,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 							})()
 						: { x: me.x, y: footLift() + FREEBOARD + EYE + me.y + (!me.level && !me.stair && uses.get(raft.nearestDeck(me.x, me.z).i) === "dock" ? DOCK_DECK : 0), z: me.z };
 				if (!me.move && !tug && (me.wet || me.ashore)) {
-					// Swimming, the eye rides at the waterline or goes under with them; ashore, it follows the ground.
+					// Swimming, the eye rides at the waterline or goes under with them; ashore, it follows the ground. The body rides
+					// the swell, crest and trough alike, and the eye with it: held up at the calm sea's level over a storm's trough, it
+					// would be left in the air above the swimmer and whatever swims with them.
 					const top = raft.heightAt(me.x, me.z, 1);
-					const want = me.ashore ? (ground(me.x, me.z) ?? 0) + EYE : me.depth > 0.05 ? -me.depth + Math.min(0, top) - 0.02 : Math.max(0.025, top + 0.04 + 0.012 * Math.sin(time * 2.4));
+					const want = me.ashore ? (ground(me.x, me.z) ?? 0) + EYE : me.depth > 0.05 ? -me.depth + top - 0.02 : top + 0.04 + 0.012 * Math.sin(time * 2.4);
 					me.eye += (want - me.eye) * Math.min(1, dt * 12);
 					eye.y = me.eye;
 				} else me.eye = eye.y;

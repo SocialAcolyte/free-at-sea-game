@@ -136,8 +136,9 @@ const limb = (parts: Geo[], pivot: readonly [number, number, number], axis: Limb
 
 /**
  * Bends an animal as it swims. Every part (the body, and each limb turned about its joint) is first set in the body's
- * own frame, so a wave down the body carries the fins and flukes on it along with the skin; then into the world. Near
- * the surface it rides the swell as the water does.
+ * own frame, so a wave down the body carries the fins and flukes on it along with the skin; then into the world. There
+ * it rides the swell, each point by as much as the water where it is rises or falls, so that whatever is under the
+ * surface stays under it and whatever is out stays out, in any sea.
  */
 const SWIM = `
 attribute vec3 aTint;
@@ -172,7 +173,8 @@ void main() {
 	n.z -= sign(vBody.z) * 2. * uFlap.x * past * sin(f) * n.y;
 	n.x -= uFlap.x * past * past * uFlap.z * cos(f) * n.y;
 	vec4 w = uFrame * vec4(p, 1.);
-	w.y += uRide * swell(uFrame[3].xz, 1.).x;
+	// Each point by the swell where it is, so all of it keeps its height against the water there, crest or trough.
+	w.y += uRide * swell(w.xz, 1.).x;
 	vWorld = w.xyz;
 	vNormal = normalize(mat3(uFrame) * n);
 	vPaint = aTint;
@@ -827,6 +829,55 @@ export interface Swimmer {
 export const SHARK = { range: 8, circle: 5, warn: 3.5, charge: 2.4, rest: 30, idle: 0.012, deep: 0.05, under: 0.03, bait: 0.015, baitMost: 5, reel: 2.4, faster: 0.14 } as const;
 /** The pod: seconds it stays with a swimmer, what each fish fed adds and the most it adds, how near it must be to keep sharks off, and how much sooner it comes back for each fish ever fed. */
 export const POD = { stay: 25, fed: 15, fedMost: 60, guard: 3, sooner: 0.25, soonest: 0.4 } as const;
+/** How far an eye under the water can make anything out, world units: further off, an animal is lost in the murk. */
+const MURK = 70;
+/**
+ * The water the sharks, turtles and rays keep to: how far the town or the colonist may go from it before it follows on,
+ * and how fast it does (a shark's cruise); how far behind it may be left before they are met again further on, and how
+ * far ahead; and how far the town or the colonist must be put at a stroke, or how fast, for it to go with them.
+ */
+const HAUNT = { leash: 6, follow: 0.25, lost: 40, meet: 26, jump: 6, jumpRate: 30 } as const;
+/** A whale's visit: how many times it comes up, seconds each, and how deep it swims between them. */
+const WHALE = { rolls: 3, each: 10, deep: -1.3 } as const;
+/**
+ * A whale's roll, through one visit to the surface, as [share of the way through, height of its middle against the
+ * surface, pitch nose up]: up from the deep, its back out and the blow, the head down and the flukes up, and down and away
+ * under them. Its breach: up steep and fast, clear, falling back, and down.
+ */
+const ROLL = [
+	[0, WHALE.deep, 0],
+	[0.18, -0.35, 0.22],
+	[0.3, -0.08, 0.12],
+	[0.45, 0, -0.05],
+	[0.58, -0.1, -0.45],
+	[0.68, -0.3, -0.95],
+	[0.8, -0.75, -1],
+	[0.92, -1.2, -0.45],
+	[1, WHALE.deep, 0],
+] as const;
+const BREACH = [
+	[0, WHALE.deep, 0],
+	[0.15, -0.9, 0.9],
+	[0.25, -0.35, 1.05],
+	[0.4, 0.32, 0],
+	[0.52, -0.25, -0.9],
+	[0.62, -0.6, -1],
+	[0.8, -1.05, -0.5],
+	[1, WHALE.deep, 0],
+] as const;
+/** Height and pitch at `u` of the way through a list of them, smoothly through each in turn. */
+const through = (keys: readonly (readonly [number, number, number])[], u: number): [number, number] => {
+	const at = (k: number) => keys[Math.min(keys.length - 1, Math.max(0, k))] ?? [0, 0, 0];
+	let k = 1;
+	while (k < keys.length - 1 && u > at(k)[0]) k++;
+	const [a, b, c, d] = [at(k - 2), at(k - 1), at(k), at(k + 1)];
+	const f = Math.min(1, Math.max(0, (u - b[0]) / Math.max(c[0] - b[0], 1e-6)));
+	// Catmull–Rom through the four about it.
+	const spline = (p0: number, p1: number, p2: number, p3: number) => 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f * f * f);
+	return [spline(a[1], b[1], c[1], d[1]), spline(a[2], b[2], c[2], d[2])];
+};
+const rolling = (u: number) => through(ROLL, u);
+const breaching = (u: number) => through(BREACH, u);
 
 /** A living animal in the scene: its group, its limbs to beat, and how far through its beat it is. */
 interface Animal {
@@ -841,7 +892,7 @@ interface Animal {
 	/** How fast it has been going, world units a second, and when it was last posed. */
 	speed: number;
 	last: number;
-	/** How much it rides the swell, 0 to 1: 1 lying at the surface. */
+	/** How much it rides the swell, 0 to 1: 1 (every animal in the sea) keeps its height against the water where it is; 0 holds still, as in the gallery. */
 	ride: number;
 	/** What its parts are drawn with this frame: see `SWIM`. */
 	wave: THREE.Vector4;
@@ -855,6 +906,15 @@ const GRAVITY = 7;
 const DESIGNS = { whale, dolphin, orca, shark, turtle, ray };
 type Kind = keyof typeof DESIGNS;
 
+/** The shaders' `swell()` height at a point and a time, with the full chop, before the sea's calm scales it. */
+const seaSwell = (x: number, z: number, t: number) => {
+	const train = (dx: number, dz: number, length: number, a: number, speed: number) => {
+		const l = Math.hypot(dx, dz);
+		return a * Math.sin(((2 * Math.PI) / length) * ((dx / l) * x + (dz / l) * z) - speed * t);
+	};
+	return train(1, 0.35, 46, 0.5, 0.52) + train(0.8, -0.6, 24, 0.22, 0.78) + train(-0.2, 1, 13, 0.085, 1.1);
+};
+
 const stock = (scene: TessellateScene) => {
 	const material = scene.shader(SWIM, MARKED);
 	// Its own uniforms on top of the scene's (the same objects, so the clock and the light still reach it), set for each
@@ -866,6 +926,7 @@ const stock = (scene: TessellateScene) => {
 	const all: Animal[] = [];
 	return {
 		all,
+		material,
 		/** A new animal of a kind, sized to its real length, hidden until it is posed. */
 		spawn(kind: Kind): Animal {
 			let design = made.get(kind);
@@ -935,7 +996,10 @@ const pose = (animal: Animal, time: number, x: number, y: number, z: number, hea
 };
 
 export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
-	const { spawn, all } = stock(scene);
+	const { spawn, all, material } = stock(scene);
+	/** The sea's height at a point, as the last frame drew it: the shaders' `swell()`, all three trains. */
+	const { uCalm, uTime } = material.uniforms as Record<string, { value: number } | undefined>;
+	const surface = (x: number, z: number) => (uCalm?.value ?? 1) * seaSwell(x, z, uTime?.value ?? 0);
 	const still = scene.shader(STILL, FRAGMENT);
 
 	// Spray: thrown up by a blow, a leap or a breach. Each drop is a sliver drawn out along the way it is flying, so a
@@ -959,7 +1023,8 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			if (!d) continue;
 			const a = Math.random() * Math.PI * 2;
 			const r = Math.sqrt(Math.random()) * out;
-			d.mesh.position.set(x + Math.cos(a) * r * 0.1, y, z + Math.sin(a) * r * 0.1);
+			// From the surface where it is, however the swell has it.
+			d.mesh.position.set(x + Math.cos(a) * r * 0.1, y + surface(x, z), z + Math.sin(a) * r * 0.1);
 			d.mesh.visible = true;
 			Object.assign(d, { vx: Math.cos(a) * r, vz: Math.sin(a) * r, vy: up * (0.45 + Math.random() * 0.75), size: size * (0.3 + 1.2 * Math.random() ** 2), life: 0 });
 		}
@@ -980,11 +1045,81 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	let time = 0;
 	/** Fish fed to the pod this session, for when nobody is in the water to say how many it has had. */
 	let friends = 0;
-	// A whale's visit: where it is, where it is heading, when it began and whether it will breach.
-	let whaleVisit: { x: number; z: number; heading: number; start: number; breach: boolean; blown: number; landed: boolean } | null = null;
+
+	// Every animal here keeps its height against the sea's surface where it is, and rides it: a storm's swell, tens of
+	// metres from trough to crest, carries them up and down with the water rather than leaving them in the air or deep
+	// under a crest. Heights below are measured from the surface: 0 at it, below 0 under it.
+	for (const animal of all) animal.ride = 1;
+	/** Whether the eye is under the water. */
+	const eyeUnder = () => scene.camera.position.y < surface(scene.camera.position.x, scene.camera.position.z);
+	/**
+	 * Whether a point whose highest part stands `top` above the sea could be seen from the eye: anything out of the water
+	 * can be, and under it only by an eye that is under too, within what the murk lets it see.
+	 */
+	const seen = (x: number, top: number, z: number) => top > -0.02 || (eyeUnder() && Math.hypot(x - scene.camera.position.x, z - scene.camera.position.z) < MURK);
+	const point = new THREE.Vector3();
+	/** How high an animal's highest and lowest points stand against the sea where each of them is, as it is posed now: every `every`th point of it. */
+	const heights = (animal: Animal, every = 3) => {
+		const { group } = animal;
+		group.updateMatrixWorld(true);
+		let [top, bottom] = [-Infinity, Infinity];
+		for (const child of group.children) {
+			const position = (child as THREE.Mesh).geometry.getAttribute("position");
+			for (let i = 0; i < position.count; i += every) {
+				point.fromBufferAttribute(position, i).applyMatrix4(child.matrixWorld);
+				const high = point.y - (1 - animal.ride) * surface(point.x, point.z);
+				top = Math.max(top, high);
+				bottom = Math.min(bottom, high);
+			}
+		}
+		return { top, bottom };
+	};
+	/** Shows or hides an animal, as it is posed now, only if nobody can see it come or go. */
+	const showIf = (animal: Animal, want: boolean) => {
+		if (animal.group.visible === want) return;
+		const { x, z } = animal.group.position;
+		if (!seen(x, heights(animal, 4).top, z)) animal.group.visible = want;
+	};
+
+	/**
+	 * Where the sharks, turtles and rays keep: water of their own, which stays where it is as the town or the colonist
+	 * moves about it. Swum or sailed away from, it follows on at a shark's cruise; left far behind, they are met again
+	 * further on, out of sight. Put somewhere else at a stroke (a game begun, a place gone to), they are there too.
+	 */
+	const haunt = { x: 0, z: 0, set: false, wasX: 0, wasZ: 0 };
+	const keepUp = (focus: Focus, dt: number) => {
+		const moved = Math.hypot(focus.x - haunt.wasX, focus.z - haunt.wasZ);
+		Object.assign(haunt, { wasX: focus.x, wasZ: focus.z });
+		if (!haunt.set || moved > Math.max(HAUNT.jump, HAUNT.jumpRate * dt)) return void Object.assign(haunt, { x: focus.x, z: focus.z, set: true });
+		const [dx, dz] = [focus.x - haunt.x, focus.z - haunt.z];
+		const d = Math.hypot(dx, dz);
+		if (d > HAUNT.lost && !eyeUnder()) Object.assign(haunt, { x: focus.x + (dx / d) * HAUNT.meet, z: focus.z + (dz / d) * HAUNT.meet });
+		else if (d > HAUNT.leash) {
+			const step = Math.min(d - HAUNT.leash, HAUNT.follow * dt);
+			haunt.x += (dx / d) * step;
+			haunt.z += (dz / d) * step;
+		}
+	};
+
+	// A whale's visit: where it is, where it is heading, when it began and whether it will breach; when it has done
+	// with the surface it swims on down, out of sight, before it is gone.
+	let whaleVisit: { x: number; z: number; heading: number; start: number; breach: boolean; blown: number; landed: boolean; y: number; pitch: number; roll: number } | null = null;
 	let nextWhale = 14 + Math.random() * 20;
-	// A pod's pass: the line it swims and when it began.
-	let podVisit: { x: number; z: number; heading: number; start: number; mates: Animal[]; fast: number; air: boolean[]; attended?: boolean } | null = null;
+	/** For tests: whether the next whale breaches, rather than leaving it to chance. */
+	let breachNext: boolean | null = null;
+	// A pod's pass: the line it swims and when it began; where each of them is, whether it has been under yet (it is not
+	// shown before), whether it is on its way to its place in the line, and whether it has gone.
+	let podVisit: {
+		x: number;
+		z: number;
+		heading: number;
+		start: number;
+		mates: Animal[];
+		fast: number;
+		air: boolean[];
+		attended?: boolean;
+		at: { x: number; y: number; z: number; heading: number; under: boolean; joining: boolean; gone: boolean }[];
+	} | null = null;
 	let nextPod = 45 + Math.random() * 45;
 	/** The pod with a swimmer: until when, where each of them is, and whether it has been said. */
 	let attend: { until: number; fed: number; at: { x: number; y: number; z: number; heading: number; blew?: number }[] } | null = null;
@@ -1011,21 +1146,19 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			time += dt;
 			const cold = hooks.climate() === "north-swell";
 			const warm = hooks.climate() === "lagoon";
+			keepUp(focus, dt);
 
-			// Sharks circle under the town, deeper and wider the bigger it is.
+			// Sharks circle in their own water, under the town if that is where it is, deeper and wider the bigger the town.
 			const swimmer = hooks.swimmer?.() ?? null;
 			sharks.forEach((animal, n) => {
-				animal.group.visible = n < (warm ? 3 : 2);
 				const r = focus.radius * 0.55 + 1.6 + n * 1.3;
 				const turn = n % 2 ? -1 : 1;
 				const a = turn * ((time * (0.42 + 0.08 * n)) / Math.max(r, 2) + n * 2.2);
 				const spot = circling[n];
-				if (spot) Object.assign(spot, { x: focus.x + r * Math.cos(a), y: -0.7 - n * 0.45 + 0.15 * Math.sin(time * 0.4 + n), z: focus.z + r * Math.sin(a), heading: a + (turn * Math.PI) / 2 });
+				if (spot) Object.assign(spot, { x: haunt.x + r * Math.cos(a), y: -0.7 - n * 0.45 + 0.15 * Math.sin(time * 0.4 + n), z: haunt.z + r * Math.sin(a), heading: a + (turn * Math.PI) / 2 });
 				// The one that is hunting has left its round: it is posed below.
-				if (spot && !(hunt.mode !== "none" && hunt.n === n)) {
-					animal.ride = 0;
-					pose(animal, time, spot.x, spot.y, spot.z, spot.heading);
-				}
+				if (spot && !(hunt.mode !== "none" && hunt.n === n)) pose(animal, time, spot.x, spot.y, spot.z, spot.heading);
+				showIf(animal, n < (warm ? 3 : 2) || (hunt.mode !== "none" && hunt.n === n));
 			});
 			// A shark notices a swimmer, circles, closes, and charges: out of the water, in the shallows or among dolphins it gives up.
 			{
@@ -1054,8 +1187,9 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 					let pitch = 0;
 					let roll = 0;
 					if (hunt.mode === "away" || !swimmer) {
+						// Back to its round, and into it where it has got to.
 						hunt.heading = toward(hunt, home.x, home.y, home.z, 1.8, dt, hunt.heading);
-						if (Math.hypot(hunt.x - home.x, hunt.y - home.y, hunt.z - home.z) < 0.3) hunt.mode = "none";
+						if (Math.hypot(hunt.x - home.x, hunt.y - home.y, hunt.z - home.z) < 0.05) hunt.mode = "none";
 					} else if (hunt.mode === "charge") {
 						hunt.heading = toward(hunt, swimmer.x, Math.min(-0.06, swimmer.y), swimmer.z, SHARK.charge * (1 + SHARK.faster * hunt.round), dt, hunt.heading);
 						effort = 2.2;
@@ -1088,8 +1222,6 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 							hooks.shark?.("closing");
 						} else if (closing && t > SHARK.warn) Object.assign(hunt, { mode: "charge", since: time });
 					}
-					// With its fin through the surface it keeps to the surface as the swell lifts it.
-					hunter.ride = smooth(-0.3, -0.08, hunt.y);
 					pose(hunter, time, hunt.x, hunt.y, hunt.z, hunt.heading, pitch, roll, effort);
 					// A fin through the surface leaves a mark on it.
 					if (hunt.y > -0.1 && Math.floor(time * 3) !== Math.floor((time - dt) * 3)) scene.ripple(hunt.x, hunt.z, 0.25);
@@ -1099,7 +1231,6 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			// or so, a manta a little faster.
 			wanderers.forEach((one, n) => {
 				const { animal } = one;
-				animal.group.visible = !cold;
 				const turtle = animal.kind === "turtle";
 				// A turtle's breath: up over `RISE` seconds, at the surface for `LIE`, and down again over `RISE`.
 				const [RISE, LIE] = [8, 6];
@@ -1111,7 +1242,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const along = Math.hypot(rx * Math.sin(one.round), rz * 1.3 * Math.cos(one.round * 1.3));
 				one.round += (dt * animal.swim.cruise * (1 - 0.7 * up)) / Math.max(along, 0.5);
 				const a = one.round;
-				const [x, z] = [focus.x + rx * Math.cos(a), focus.z + rz * Math.sin(a * 1.3)];
+				const [x, z] = [haunt.x + rx * Math.cos(a), haunt.z + rz * Math.sin(a * 1.3)];
 				const [dx, dz] = [-rx * Math.sin(a), rz * 1.3 * Math.cos(a * 1.3)];
 				const deep = -0.55 - n * 0.3 + 0.2 * Math.sin(time * 0.3 + n);
 				// At the surface it lies a little nose-up, so the head is out of the water and the shell awash; going up and
@@ -1119,52 +1250,63 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const y = deep + (-0.012 - deep) * up;
 				const climb = since > 0 && since < RISE ? 1 : since > RISE + LIE && since < RISE * 2 + LIE ? -1 : 0;
 				const slope = climb * Math.sin(Math.PI * Math.min(1, Math.max(0, (climb > 0 ? since : since - RISE - LIE) / RISE)));
-				animal.ride = turtle ? smooth(0.85, 1, up) : 0;
 				pose(animal, time, x, y, z, Math.atan2(dz, dx), turtle ? 0.6 * slope + 0.32 * lying * up + 0.08 * Math.sin(time * 0.5 + n) * (1 - up) : 0.08 * Math.sin(time * 0.5 + n), 0, lying ? 0.35 : 1);
+				showIf(animal, !cold);
 				// Its head breaks the water.
-				if (turtle && !one.up && up > 0.97) scene.ripple(x, z, 0.18);
+				if (turtle && !one.up && up > 0.97 && animal.group.visible) scene.ripple(x, z, 0.18);
 				one.up = up > 0.97;
 			});
 
-			// A whale, far off: it rolls its back out of the water a few times, blows, and now and then breaches.
+			// A whale, far off: it rolls its back out of the water a few times, blows, and now and then breaches. Not where a
+			// diver could see it come: it comes another time.
 			if (!whaleVisit && time > nextWhale) {
 				const a = Math.random() * Math.PI * 2;
 				const d = focus.radius + 10 + Math.random() * 14;
-				whaleVisit = { x: focus.x + d * Math.cos(a), z: focus.z + d * Math.sin(a), heading: a + Math.PI / 2 + (Math.random() - 0.5), start: time, breach: Math.random() < 0.4, blown: -1, landed: false };
-				hooks.whale?.();
+				const [x, z] = [focus.x + d * Math.cos(a), focus.z + d * Math.sin(a)];
+				if (seen(x, WHALE.deep + big.group.scale.x / 2, z)) nextWhale = time + 5;
+				else {
+					whaleVisit = { x, z, heading: a + Math.PI / 2 + (Math.random() - 0.5), start: time, breach: breachNext ?? Math.random() < 0.4, blown: -1, landed: false, y: WHALE.deep, pitch: 0, roll: 0 };
+					breachNext = null;
+					hooks.whale?.();
+				}
 			}
 			if (whaleVisit) {
 				const v = whaleVisit;
 				const t = time - v.start;
-				const rolls = 3;
-				const each = 7;
-				const roll = Math.floor(t / each);
-				const u = (t % each) / each;
+				const roll = Math.floor(t / WHALE.each);
+				const u = (t % WHALE.each) / WHALE.each;
 				const [fx, fz] = [Math.cos(v.heading), Math.sin(v.heading)];
 				// At a humpback's cruise, a few metres a second.
 				const [x, z] = [v.x + fx * t * 0.3, v.z + fz * t * 0.3];
-				const last = roll === rolls - 1 && v.breach;
-				if (roll >= rolls) {
-					big.group.visible = false;
-					whaleVisit = null;
-					nextWhale = time + (cold ? 30 : 55) + Math.random() * 45;
+				const last = roll === WHALE.rolls - 1 && v.breach;
+				if (roll >= WHALE.rolls) {
+					// Done with the surface: on and down, and gone once it is out of anybody's sight.
+					v.y = Math.max(-3, v.y - dt * 0.12);
+					v.pitch += (-0.12 - v.pitch) * (1 - Math.exp(-dt));
+					v.roll += (0 - v.roll) * (1 - Math.exp(-dt));
+					pose(big, time, x, v.y, z, v.heading, v.pitch, v.roll, 1);
+					showIf(big, false);
+					if (!big.group.visible || t > WHALE.each * WHALE.rolls + 90) {
+						big.group.visible = false;
+						whaleVisit = null;
+						nextWhale = time + (cold ? 30 : 55) + Math.random() * 45;
+					}
 				} else {
-					big.group.visible = true;
-					// A roll shows the back and then the flukes; a breach throws most of it clear and falls back on its side.
-					const s = Math.min(u / 0.6, 1);
-					const arc = Math.sin(Math.PI * s);
-					const y = last ? -0.4 + 0.72 * arc : -0.19 + 0.19 * arc;
-					const pitch = last ? 1.05 * Math.cos(Math.PI * s) : 0.3 * Math.cos(Math.PI * s) - (s > 0.75 ? 0.5 * (s - 0.75) * 4 : 0);
-					// Rolling at the surface it lifts and falls with the swell; clear of it in a breach, it does not.
-					big.ride = smooth(-0.3, -0.12, y) * (1 - smooth(0.02, 0.15, y));
-					pose(big, time, x, y, z, v.heading, pitch, last ? 1.1 * s : 0, last ? 0.3 : 1);
-					if (!last && v.blown < roll && u > 0.22) {
+					// A roll comes up from below, shows the back, blows, and dives: the flukes come up as the head goes down, and
+					// go under after it. A breach throws most of it clear and falls back on its side, and it dives from there.
+					const [y, pitch] = last ? breaching(u) : rolling(u);
+					const s = Math.min(1, Math.max(0, (u - 0.18) / 0.4));
+					const side = last ? 1.1 * smooth(0, 0.3, s) * (1 - smooth(0.62, 0.95, u)) : 0;
+					Object.assign(v, { y, pitch, roll: side });
+					pose(big, time, x, y, z, v.heading, pitch, side, last ? 0.3 + 0.7 * smooth(0.6, 0.8, u) : 1);
+					showIf(big, true);
+					if (!last && v.blown < roll && u > 0.3) {
 						v.blown = roll;
 						// The blow, from the blowhole a quarter of the way back from the snout: a bushy column some 3 m high.
 						throwUp(x + fx * 0.3, 0.05, z + fz * 0.3, 24, 2.3, 0.16, 0.8);
 						scene.ripple(x + fx * 0.3, z + fz * 0.3, 0.35);
 					}
-					if (last && !v.landed && u > 0.55) {
+					if (last && !v.landed && u > 0.46) {
 						v.landed = true;
 						throwUp(x, 0.1, z, 70, 3.2, 1.4, 1.3);
 						scene.ripple(x, z, 1.3);
@@ -1174,22 +1316,26 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				}
 			}
 
-			// A pod comes by close: dolphins leaping in turn, or orcas rolling their fins through the surface.
+			// A pod comes by close: dolphins leaping in turn, or orcas rolling their fins through the surface. It comes from
+			// out of sight: not while a diver could see it come.
 			if (!podVisit && time > nextPod) {
 				const a = Math.random() * Math.PI * 2;
 				const d = focus.radius + 2 + Math.random() * 2.5;
 				const heading = a + Math.PI / 2;
 				const mates = cold ? orcas : pod.slice(0, 3 + Math.floor(Math.random() * 3));
 				// It starts astern of where it will pass, and swims the tangent.
-				podVisit = { x: focus.x + d * Math.cos(a) - Math.cos(heading) * 13, z: focus.z + d * Math.sin(a) - Math.sin(heading) * 13, heading, start: time, mates, fast: cold ? 1.5 : 2.1, air: mates.map(() => false) };
-				hooks.dolphin?.();
+				const [x, z] = [focus.x + d * Math.cos(a) - Math.cos(heading) * 13, focus.z + d * Math.sin(a) - Math.sin(heading) * 13];
+				if (seen(x, -0.1, z)) nextPod = time + 1;
+				else {
+					podVisit = { x, z, heading, start: time, mates, fast: cold ? 1.5 : 2.1, air: mates.map(() => false), at: mates.map(() => ({ x, y: -0.3, z, heading, under: false, joining: false, gone: false })) };
+					hooks.dolphin?.();
+				}
 			}
-			// With someone in the water the pod turns aside to them, and stays a while.
+			// With someone in the water the pod turns aside to them, and stays a while: each from where it is.
 			if (podVisit && !attend && !podVisit.attended && swimmer && !swimmer.shallow) {
 				const v = podVisit;
 				v.attended = true;
-				const lead = (time - v.start) * v.fast;
-				const at = v.mates.map((_, n) => ({ x: v.x + Math.cos(v.heading) * (lead - n * 0.55), y: -0.12, z: v.z + Math.sin(v.heading) * (lead - n * 0.55), heading: v.heading }));
+				const at = v.at.map((p) => ({ x: p.x, y: Math.min(p.y, -0.05), z: p.z, heading: p.heading }));
 				attend = { until: time + POD.stay, fed: 0, at };
 				hooks.pod?.("came");
 			}
@@ -1197,18 +1343,22 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const v = podVisit;
 				const stay = attend;
 				if (!swimmer || (time > stay.until && !swimmer.held)) {
-					// Off again, on from where the leader is, the way it is heading.
+					// Off again, on from where the leader is, the way it is heading: each swims to its place in the line from
+					// where it is.
 					const lead = stay.at[0] ?? { x: v.x, z: v.z, heading: v.heading };
 					Object.assign(v, { x: lead.x, z: lead.z, heading: lead.heading, start: time - (26 / v.fast + 2 - 7) });
 					v.x -= Math.cos(v.heading) * (time - v.start) * v.fast;
 					v.z -= Math.sin(v.heading) * (time - v.start) * v.fast;
+					v.at.forEach((p, n) => {
+						const mate = stay.at[n];
+						if (mate) Object.assign(p, { x: mate.x, y: mate.y, z: mate.z, heading: mate.heading, under: true, joining: true });
+					});
 					attend = null;
 					hooks.pod?.("left");
 				} else {
 					v.mates.forEach((animal, n) => {
 						const mate = stay.at[n];
 						if (!mate) return;
-						animal.group.visible = true;
 						const a = time * 0.9 + (n * Math.PI * 2) / v.mates.length;
 						const r = 0.5 + 0.16 * n;
 						// The one whose fin is held swims just ahead, the way it is towing; the rest keep a ring round the swimmer.
@@ -1216,7 +1366,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						// Each comes up to breathe every quarter minute or so, its back just breaking the water for a breath.
 						const cycle = (time + n * 5.3) / 16;
 						const breathe = towing ? 0 : Math.sin(Math.PI * Math.min(1, (cycle % 1) / 0.16)) ** 2;
-						const [gx, gy, gz] = towing ? [swimmer.x + swimmer.hx * 0.22, -0.1, swimmer.z + swimmer.hz * 0.22] : [swimmer.x + r * Math.cos(a), Math.min(-0.12, swimmer.y + 0.15 * Math.sin(time * 0.7 + n)), swimmer.z + r * Math.sin(a)];
+						const [gx, gy, gz] = towing ? [swimmer.x + swimmer.hx * 0.22, Math.min(-0.06, swimmer.y), swimmer.z + swimmer.hz * 0.22] : [swimmer.x + r * Math.cos(a), Math.min(-0.12, swimmer.y + 0.15 * Math.sin(time * 0.7 + n)), swimmer.z + r * Math.sin(a)];
 						const was = mate.y;
 						mate.heading = toward(mate, gx, gy + (-0.02 - gy) * breathe, gz, towing ? 6 : 3.4, dt, mate.heading);
 						if (towing) mate.heading = Math.atan2(swimmer.hz, swimmer.hx);
@@ -1225,51 +1375,74 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 							scene.ripple(mate.x, mate.z, cold ? 0.3 : 0.18);
 							throwUp(mate.x, 0.03, mate.z, cold ? 10 : 5, cold ? 1.4 : 1, 0.08, cold ? 0.5 : 0.35);
 						}
-						animal.ride = smooth(-0.1, -0.03, mate.y);
 						// Nose up as it rises, down as it goes under again.
 						const rising = dt > 0 ? (mate.y - was) / dt : 0;
 						pose(animal, time, mate.x, mate.y, mate.z, mate.heading, Math.max(-0.4, Math.min(0.4, rising * 1.2)), 0, 1.2);
+						const p = v.at[n];
+						if (p) Object.assign(p, { x: mate.x, y: mate.y, z: mate.z, heading: mate.heading });
+						showIf(animal, true);
 					});
 				}
 			} else if (podVisit) {
 				const v = podVisit;
 				const t = time - v.start;
 				const [fx, fz] = [Math.cos(v.heading), Math.sin(v.heading)];
-				if (t > 26 / v.fast + 2) {
+				const over = t > 26 / v.fast + 2;
+				v.mates.forEach((animal, n) => {
+					const p = v.at[n];
+					if (!p || p.gone) return;
+					const along = t * v.fast - n * 0.55;
+					const side = (n % 2 ? 1 : -1) * (0.3 + 0.28 * n);
+					const [x, z] = [v.x + fx * along - fz * side, v.z + fz * along + fx * side];
+					// Each leaps on its own beat, up and over in an arc and then under for a while, the first leap a little after
+					// the one ahead of it. Once the pass is over they leap no more, and go on under.
+					const beat = cold ? 4.6 : 2.3;
+					const late = t - n * 0.62;
+					const u = (((late % beat) + beat) % beat) / beat;
+					const up = cold ? 0.42 : 0.36;
+					const inAir = late > 0 && u < up && !(over && !v.air[n]);
+					const s = u / up;
+					const arc = inAir ? Math.sin(Math.PI * s) : 0;
+					// A dolphin clears the water by a body length or so; an orca only rolls its back and fin out.
+					let y = over && !inAir ? (cold ? -0.4 : -0.3) : cold ? -0.28 + 0.3 * arc : -0.1 + 0.32 * arc;
+					let pitch = inAir ? (cold ? 0.35 : 0.85) * Math.cos(Math.PI * s) : 0;
+					let heading = v.heading;
+					if (p.joining) {
+						// Back from the swimmer, to its place in the line: faster than the line goes, until it is there.
+						heading = toward(p, x, y, z, v.fast * 1.7, dt, p.heading);
+						[y, pitch] = [p.y, 0];
+						if (Math.hypot(p.x - x, p.y - y, p.z - z) < 0.05) p.joining = false;
+					} else {
+						const was = p.y;
+						Object.assign(p, { x, z, heading });
+						p.y = over && !inAir ? was + (y - was) * (1 - Math.exp(-dt * 2)) : y;
+						y = p.y;
+					}
+					pose(animal, time, p.x, y, p.z, heading, pitch, 0, inAir ? 0.4 : 1.4);
+					p.heading = heading;
+					if (!inAir) p.under = true;
+					// Not shown until it has been under once (it comes from out of sight), and gone once it is out of sight after.
+					if (over) {
+						showIf(animal, false);
+						if (!animal.group.visible) p.gone = true;
+					} else if (p.under) showIf(animal, true);
+					if (inAir !== v.air[n]) {
+						v.air[n] = inAir;
+						if (!animal.group.visible) return;
+						scene.ripple(x, z, cold ? 0.45 : 0.25);
+						if (!cold) throwUp(x, 0.02, z, 8, 1.1, 0.3, 0.55);
+						// An orca blows as its back comes up: a bushy puff a couple of metres high, from the blowhole ahead of the fin.
+						else if (inAir) throwUp(x + fx * 0.17, 0.04, z + fz * 0.17, 12, 1.5, 0.1, 0.55);
+						if (!inAir && n === 0) hooks.splash?.(0.35);
+					}
+				});
+				if (v.at.every((p) => p.gone) || t > 26 / v.fast + 2 + 60) {
 					for (const animal of v.mates) animal.group.visible = false;
 					podVisit = null;
 					// A pod that has been fed comes back sooner.
 					nextPod = time + ((warm ? 80 : 130) + Math.random() * 80) * Math.max(POD.soonest, 1 / (1 + POD.sooner * (swimmer?.friends ?? friends)));
-				} else {
-					v.mates.forEach((animal, n) => {
-						animal.group.visible = true;
-						const along = t * v.fast - n * 0.55;
-						const side = (n % 2 ? 1 : -1) * (0.3 + 0.28 * n);
-						const [x, z] = [v.x + fx * along - fz * side, v.z + fz * along + fx * side];
-						// Each leaps on its own beat: up and over in an arc, then under for a while.
-						const beat = cold ? 4.6 : 2.3;
-						const u = ((t + n * 0.62) % beat) / beat;
-						const up = cold ? 0.42 : 0.36;
-						const inAir = u < up;
-						const s = u / up;
-						const arc = inAir ? Math.sin(Math.PI * s) : 0;
-						// A dolphin clears the water by a body length or so; an orca only rolls its back and fin out.
-						const y = cold ? -0.28 + 0.3 * arc : -0.1 + 0.32 * arc;
-						const pitch = inAir ? (cold ? 0.35 : 0.85) * Math.cos(Math.PI * s) : 0;
-						animal.ride = cold ? smooth(-0.3, -0.1, y) : 0;
-						pose(animal, time, x, y, z, v.heading, pitch, 0, inAir ? 0.4 : 1.4);
-						if (inAir !== v.air[n]) {
-							v.air[n] = inAir;
-							scene.ripple(x, z, cold ? 0.45 : 0.25);
-							if (!cold) throwUp(x, 0.02, z, 8, 1.1, 0.3, 0.55);
-							// An orca blows as its back comes up: a bushy puff a couple of metres high, from the blowhole ahead of the fin.
-							else if (inAir) throwUp(x + fx * 0.17, 0.04, z + fz * 0.17, 12, 1.5, 0.1, 0.55);
-							if (!inAir && n === 0) hooks.splash?.(0.35);
-						}
-					});
 				}
 			}
-
 			for (const d of spray) {
 				if (!d.mesh.visible) continue;
 				d.life += dt;
@@ -1287,11 +1460,12 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				// Drawn out along its flight: a streak when fast, a bead as it slows at the top.
 				d.mesh.scale.set(girth, girth * (0.45 + Math.min(speed * 0.5, 1.6)), girth);
 				if (speed > 1e-3) d.mesh.quaternion.setFromUnitVectors(UP, flying.set(d.vx / speed, d.vy / speed, d.vz / speed));
-				if (d.mesh.position.y < -0.03) d.mesh.visible = false;
+				if (d.mesh.position.y < surface(d.mesh.position.x, d.mesh.position.z) - 0.03) d.mesh.visible = false;
 			}
 		},
-		/** For tests: bring a whale and a pod on now, and send the turtles up to breathe. */
-		hurry() {
+		/** For tests: bring a whale (one that breaches, or not, if it is said) and a pod on now, and send the turtles up to breathe. */
+		hurry(breach?: boolean) {
+			breachNext = breach ?? null;
 			nextWhale = 0;
 			nextPod = 0;
 			for (const one of wanderers) if (one.animal.kind === "turtle") one.breath = Math.min(one.breath, time);
@@ -1306,7 +1480,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 		},
 		/** How the pod stands to the swimmer: whether it is with them, how far the nearest of it is, and what it is. */
 		/** The kinds of animal in sight within `reach` of a point. */
-		sighted: (x: number, y: number, z: number, reach: number) => [...new Set(all.filter((a) => a.group.visible && Math.hypot(a.group.position.x - x, a.group.position.y - y, a.group.position.z - z) <= reach).map((a) => a.kind))],
+		sighted: (x: number, y: number, z: number, reach: number) => [...new Set(all.filter((a) => a.group.visible && Math.hypot(a.group.position.x - x, a.group.position.y + a.ride * surface(a.group.position.x, a.group.position.z) - y, a.group.position.z - z) <= reach).map((a) => a.kind))],
 		pod() {
 			const s = hooks.swimmer?.() ?? null;
 			const far = attend && s ? Math.min(...attend.at.map((mate) => Math.hypot(mate.x - s.x, mate.y - s.y, mate.z - s.z))) : Infinity;
@@ -1340,6 +1514,17 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			if (hunt.mode !== "none" && hunt.mode !== "away") Object.assign(hunt, { mode: "away", since: time, rest: time + SHARK.rest });
 			hunt.interest = 0;
 		},
+		/**
+		 * For tests: every animal as it is drawn now, with how high its highest and lowest points stand above the sea's
+		 * surface where each of them is (below 0, under it).
+		 */
+		/** For tests: the sea's height at a point, as the last frame drew it. */
+		sea: surface,
+		census: () =>
+			all.map((animal) => {
+				const { x, y, z } = animal.group.position;
+				return { kind: animal.kind, shown: animal.group.visible, x, y, z, pitch: animal.group.rotation.z, ...heights(animal), sea: surface(x, z) };
+			}),
 		debug: () => ({ whale: whaleVisit && { x: whaleVisit.x, z: whaleVisit.z }, pod: podVisit && { x: podVisit.x, z: podVisit.z, n: podVisit.mates.length, attending: attend !== null, until: attend ? attend.until - time : 0, mates: attend?.at.map((mate) => ({ x: mate.x, y: mate.y, z: mate.z })) }, nextPod: nextPod - time, sharks: sharks.filter((a) => a.group.visible).length, hunt: { ...hunt, rest: hunt.rest - time } }),
 	};
 };
