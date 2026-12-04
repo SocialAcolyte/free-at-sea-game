@@ -7,12 +7,13 @@
  * with fins cut from flat shapes and a tail (or wings) that beats.
  */
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { FRAGMENT, type Rgb, STILL } from "./shapes";
 
 type Geo = THREE.BufferGeometry;
-type Paint = Rgb | ((x: number, y: number, z: number) => Rgb);
+/** A colour, or a colour for each point by where it is on the part (and which way the skin faces there). */
+type Paint = Rgb | ((x: number, y: number, z: number, facing: THREE.Vector3) => Rgb);
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const smooth = (lo: number, hi: number, v: number) => {
@@ -24,8 +25,13 @@ const smooth = (lo: number, hi: number, v: number) => {
 const tinted = (geometry: Geo, paint: Paint): Geo => {
 	const flat = geometry.index ? geometry.toNonIndexed() : geometry;
 	const at = flat.getAttribute("position");
+	const normal = flat.hasAttribute("normal") ? flat.getAttribute("normal") : null;
+	const facing = new THREE.Vector3();
 	const tint = new Float32Array(at.count * 3);
-	for (let i = 0; i < at.count; i++) tint.set(typeof paint === "function" ? paint(at.getX(i), at.getY(i), at.getZ(i)) : paint, i * 3);
+	for (let i = 0; i < at.count; i++) {
+		if (normal) facing.fromBufferAttribute(normal, i);
+		tint.set(typeof paint === "function" ? paint(at.getX(i), at.getY(i), at.getZ(i), facing) : paint, i * 3);
+	}
 	flat.setAttribute("aTint", new THREE.BufferAttribute(tint, 3));
 	flat.deleteAttribute("uv");
 	return flat;
@@ -35,26 +41,34 @@ const tinted = (geometry: Geo, paint: Paint): Geo => {
  * A body turned from a profile: `stations` are [x along the body, radius], tail first. It is then pressed to a
  * height and width, and its normals kept smooth so it reads as one skin.
  */
-const turned = (stations: readonly (readonly [number, number])[], height: number, width: number, around = 20): Geo => {
+const turned = (stations: readonly (readonly [number, number])[], height: number, width: number, around = 32, along = 5): Geo => {
 	const first = stations[0] ?? [0, 0];
 	const last = stations[stations.length - 1] ?? [0, 0];
 	const points = [[first[0] - 0.004, 0] as const, ...stations, [last[0] + 0.004, 0] as const].map(([x, r]) => new THREE.Vector2(r, x));
-	const lathe = new THREE.LatheGeometry(new THREE.SplineCurve(points).getPoints(stations.length * 5), around);
+	const lathe = new THREE.LatheGeometry(new THREE.SplineCurve(points).getPoints(stations.length * along), around);
 	lathe.rotateZ(-Math.PI / 2);
 	lathe.scale(1, height, width);
-	lathe.computeVertexNormals();
-	return lathe;
+	return knit(lathe);
+};
+/** Joins a shape's seams (a lathe's first and last meridian, the points at its two ends) so its skin is shaded as one piece. */
+const knit = (geometry: Geo): Geo => {
+	geometry.deleteAttribute("uv");
+	geometry.deleteAttribute("normal");
+	const joined = mergeVertices(geometry, 1e-5);
+	joined.computeVertexNormals();
+	return joined;
 };
 
 /**
  * Presses a turned body into a living shape: `form` gives, at each point along it, how much taller the back is,
- * how much deeper the belly, and how wide. Round spindles become flat-headed, deep-chested, narrow-tailed.
+ * how much deeper the belly, how wide, and how far the whole section is lifted (a snout carried low, a flat crown).
+ * Round spindles become flat-headed, deep-chested, narrow-tailed.
  */
-const sculpt = (geometry: Geo, form: (x: number) => readonly [top: number, bottom: number, width: number]): Geo => {
+const sculpt = (geometry: Geo, form: (x: number, y: number, z: number) => readonly [top: number, bottom: number, width: number, lift?: number]): Geo => {
 	const at = geometry.getAttribute("position");
 	for (let i = 0; i < at.count; i++) {
-		const [top, bottom, width] = form(at.getX(i));
-		at.setY(i, at.getY(i) * (at.getY(i) > 0 ? top : bottom));
+		const [top, bottom, width, lift = 0] = form(at.getX(i), at.getY(i), at.getZ(i));
+		at.setY(i, at.getY(i) * (at.getY(i) > 0 ? top : bottom) + lift);
 		at.setZ(i, at.getZ(i) * width);
 	}
 	geometry.computeVertexNormals();
@@ -62,18 +76,175 @@ const sculpt = (geometry: Geo, form: (x: number) => readonly [top: number, botto
 };
 const ramp = (x: number, from: number, to: number, a: number, b: number) => a + (b - a) * smooth(from, to, x);
 
-/** A fin cut from a flat outline in the x–y plane, with softened edges; `thick` is how fat it is at the root. */
-const blade = (outline: readonly (readonly [number, number])[], thick: number): Geo => {
-	const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
-	const cut = new THREE.ExtrudeGeometry(shape, { depth: thick * 0.4, bevelEnabled: true, bevelThickness: thick * 0.3, bevelSize: thick * 0.5, bevelSegments: 2, curveSegments: 8 });
-	cut.translate(0, 0, -thick * 0.2);
-	return cut;
+type Outline = readonly (readonly [number, number])[];
+interface Foil {
+	/** Rows from root to tip, and columns from the leading edge to the trailing edge, each side. */
+	rows?: number;
+	cols?: number;
+	/** How far the root is carried on into the body, so it stands out of the skin with no gap where the body curves away. */
+	sink?: number;
+	/** How far along the chord the fin is thickest, 0 to 1. */
+	crest?: number;
+	/** How the fin keeps its thickness toward the tip: 1 tapers it evenly, less keeps it full and rounds it off at the end (a paddle). */
+	taper?: number;
+	/** A cupped fin (a flipper, a paddle): the middle of each chord stands this far out of the plane, as a fraction of the chord. */
+	cup?: number;
+	/** The fin curls out of its plane toward the tip by this much of its span (a fluke's drooping tips, a pectoral's bend). */
+	curl?: number;
+}
+/**
+ * A fin with a body to it, not a cut-out: its outline is drawn in the x–y plane, the root along y = 0, from the root's
+ * leading end round the tip and back to the root's trailing end; the tip is the point farthest from the root. Each
+ * chord from the leading edge to the trailing edge is a foil, round at the front and drawn out thin behind, `thick` at
+ * the root and thinning to nothing at the tip, so the fin catches the light as a solid thing and its edges run fine.
+ */
+const fin = (outline: Outline, thick: number, { rows = 10, cols = 8, sink = thick * 1.4, crest = 0.3, taper = 1, cup = 0, curl = 0 }: Foil = {}): Geo => {
+	let tip = 0;
+	outline.forEach(([, y], n) => {
+		if (Math.abs(y) > Math.abs(outline[tip]?.[1] ?? 0)) tip = n;
+	});
+	const up = Math.sign(outline[tip]?.[1] ?? 1) || 1;
+	const span = Math.abs(outline[tip]?.[1] ?? 1);
+	const edge = (points: Outline) => new THREE.CatmullRomCurve3(points.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, "centripetal");
+	const lead = edge(outline.slice(0, tip + 1));
+	const trail = edge(outline.slice(tip).reverse());
+	// The section: a foil thickest at `crest`, round-nosed and fine at the trailing edge; its peak is 1.
+	const k = Math.log(0.5) / Math.log(crest);
+	const section = (v: number) => Math.sin(Math.PI * v ** k) ** 0.8;
+	const position: number[] = [];
+	const index: number[] = [];
+	const across = cols + 1;
+	const sinkRow = sink > 0 ? 1 : 0;
+	for (const face of [1, -1]) {
+		const start = position.length / 3;
+		for (let i = -sinkRow; i <= rows; i++) {
+			// Rows crowd toward the tip, where the outline turns.
+			const u = Math.sin((Math.PI / 2) * Math.max(0, i / rows));
+			const a = lead.getPointAt(u);
+			const b = trail.getPointAt(u);
+			const drop = i < 0 ? -up * sink : 0;
+			const half = 0.5 * thick * (1 - u) ** (0.5 * taper) * (1 - 0.35 * taper * u);
+			const chord = Math.hypot(b.x - a.x, b.y - a.y);
+			const out = curl * span * u * u;
+			for (let j = 0; j <= cols; j++) {
+				// Columns crowd toward the edges.
+				const v = (1 - Math.cos((Math.PI * j) / cols)) / 2;
+				const z = face * half * section(v) + cup * chord * 4 * v * (1 - v) + out;
+				position.push(a.x + (b.x - a.x) * v, a.y + (b.y - a.y) * v + drop, z);
+			}
+		}
+		for (let i = 0; i < rows + sinkRow; i++)
+			for (let j = 0; j < cols; j++) {
+				const n = start + i * across + j;
+				index.push(n, n + across, n + 1, n + 1, n + across, n + across + 1);
+			}
+	}
+	// Which way the faces were wound depends on which way the outline runs: each side is turned to face outward.
+	const g = new THREE.BufferGeometry();
+	g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+	const p = (n: number) => new THREE.Vector3(position[n * 3], position[n * 3 + 1], position[n * 3 + 2]);
+	const m = Math.floor(rows / 2) * across + Math.floor(cols / 2);
+	const facing = p(m + across).sub(p(m)).cross(p(m + 1).sub(p(m))).z;
+	const half = index.length / 2;
+	for (let n = 0; n < index.length; n += 3) {
+		const flip = (n < half) === facing < 0;
+		if (flip) [index[n + 1], index[n + 2]] = [index[n + 2] ?? 0, index[n + 1] ?? 0];
+	}
+	g.setIndex(index);
+	g.computeVertexNormals();
+	return g;
 };
+/**
+ * Where a fin's edges are, `span` out from its root: the leading edge's x and the trailing edge's, read off the outline
+ * (as `fin` takes it) in straight pieces. For painting a margin along an edge.
+ */
+const edgesAt = (outline: Outline, span: number): readonly [lead: number, trail: number] => {
+	let tip = 0;
+	outline.forEach(([, y], n) => {
+		if (Math.abs(y) > Math.abs(outline[tip]?.[1] ?? 0)) tip = n;
+	});
+	const along = (chain: Outline) => {
+		for (let n = 1; n < chain.length; n++) {
+			const [x0, y0] = chain[n - 1] ?? [0, 0];
+			const [x1, y1] = chain[n] ?? [0, 0];
+			if ((Math.abs(y0) <= span && Math.abs(y1) >= span) || (Math.abs(y0) >= span && Math.abs(y1) <= span)) return x0 + (x1 - x0) * (Math.abs(y1) === Math.abs(y0) ? 0 : (span - Math.abs(y0)) / (Math.abs(y1) - Math.abs(y0)));
+		}
+		return outline[tip]?.[0] ?? 0;
+	};
+	return [along(outline.slice(0, tip + 1)), along(outline.slice(tip).reverse())];
+};
+/** A fin cut from a flat outline in the x–y plane: see `fin`. */
+const blade = (outline: Outline, thick: number, foil?: Foil): Geo => fin(outline, thick, foil);
 /** The same fin laid flat in the water plane (x–z), for flukes and paddles. */
-const flat = (outline: readonly (readonly [number, number])[], thick: number): Geo => blade(outline, thick).rotateX(Math.PI / 2);
-const orb = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1): Geo => new THREE.SphereGeometry(r, 10, 8).scale(sx, sy, sz).translate(x, y, z);
+const flat = (outline: Outline, thick: number, foil?: Foil): Geo => fin(outline, thick, foil).rotateX(Math.PI / 2);
+const orb = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, detail = 1): Geo => new THREE.SphereGeometry(r, Math.round(10 * detail), Math.round(8 * detail)).scale(sx, sy, sz).translate(x, y, z);
 /** Both sides: a part and its mirror across the animal's middle. */
 const pair = (make: (side: 1 | -1) => Geo): Geo[] => [make(1), make(-1)];
+/**
+ * Finds the skin of a body, for setting eyes, gills and knobs on it: `at(x, round)` is where a line out from the middle of
+ * the body at `x`, `round` radians round from the side (π/2 the top of the back, -π/2 the belly), comes through the
+ * skin, and which way the skin faces there. `side` picks the left or the right flank.
+ */
+const skinOf = (body: Geo) => {
+	const mesh = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+	const ray = new THREE.Raycaster();
+	const hits: THREE.Intersection[] = [];
+	return (x: number, round: number, side: 1 | -1 = 1, centre = 0) => {
+		ray.set(new THREE.Vector3(x, centre, 0), new THREE.Vector3(0, Math.sin(round), Math.cos(round) * side));
+		hits.length = 0;
+		mesh.raycast(ray, hits);
+		const hit = hits.sort((a, b) => b.distance - a.distance)[0];
+		const point = hit?.point ?? new THREE.Vector3(x, centre, 0);
+		const normal = hit?.face?.normal.clone() ?? new THREE.Vector3(0, Math.sin(round), Math.cos(round) * side);
+		return { point, normal: normal.dot(ray.ray.direction) < 0 ? normal.negate() : normal };
+	};
+};
+type Spot = ReturnType<ReturnType<typeof skinOf>>;
+/** Sets a part on the skin: drawn about its own middle with its +y facing out, it is turned to the skin's facing there and sunk `sink` into it. */
+const onSkin = (part: Geo, at: Spot, sink = 0): Geo => {
+	part.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), at.normal));
+	return part.translate(at.point.x - at.normal.x * sink, at.point.y - at.normal.y * sink, at.point.z - at.normal.z * sink);
+};
+/**
+ * A line drawn on the skin (a mouth, a gill slit, a blowhole): a narrow ribbon laid along `path`, each point
+ * `[x, round, centre]` as `skinOf` takes them, standing just proud of the skin and narrowing at its ends.
+ */
+const stroke = (skin: ReturnType<typeof skinOf>, path: readonly (readonly [number, number, number?])[], width: number, side: 1 | -1 = 1, steps = 14, proud = 0.0006): Geo => {
+	const curve = new THREE.CatmullRomCurve3(path.map(([x, round, centre = 0]) => new THREE.Vector3(x, round, centre)));
+	const spots = Array.from({ length: steps + 1 }, (_, n) => {
+		const p = curve.getPoint(n / steps);
+		return skin(p.x, p.y, side, p.z);
+	});
+	const position: number[] = [];
+	const normal: number[] = [];
+	const edges = spots.map((spot, n) => {
+		const ahead = (spots[Math.min(n + 1, steps)] ?? spot).point;
+		const behind = (spots[Math.max(n - 1, 0)] ?? spot).point;
+		const across = ahead.clone().sub(behind).cross(spot.normal).normalize();
+		const w = (width / 2) * Math.sin(Math.PI * (0.08 + (0.84 * n) / steps)) ** 0.5;
+		const lifted = spot.point.clone().addScaledVector(spot.normal, proud);
+		return [lifted.clone().addScaledVector(across, w), lifted.clone().addScaledVector(across, -w), spot.normal] as const;
+	});
+	for (let n = 0; n < steps; n++) {
+		const [a, b, na] = edges[n] as (typeof edges)[number];
+		const [c, d, nc] = edges[n + 1] as (typeof edges)[number];
+		// Wound to face out of the skin.
+		const out = b.clone().sub(a).cross(c.clone().sub(a)).dot(na) > 0;
+		const tris = out ? [a, b, c, c, b, d] : [a, c, b, c, d, b];
+		const ns = out ? [na, na, nc, nc, na, nc] : [na, nc, na, nc, nc, na];
+		tris.forEach((v, k) => {
+			position.push(v.x, v.y, v.z);
+			const m = ns[k] ?? na;
+			normal.push(m.x, m.y, m.z);
+		});
+	}
+	const g = new THREE.BufferGeometry();
+	g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+	g.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
+	return g;
+};
+/** A body's profile from its depth nose to tail: [x, full depth] pairs become the radii a turned body is made from. */
+const depths = (table: readonly (readonly [number, number])[]) => table.map(([x, d]) => [x, d / 2] as const);
 
 /** Dark above shading to pale below: `line` is where they meet (-1 belly to 1 back), `soft` how gradual. */
 const countershade =
@@ -215,81 +386,130 @@ const ORCA_PAINT: Rgb = [-1, 0, 0];
 
 const EYE: Rgb = [0.04, 0.04, 0.05];
 
-/** A crescent tail fluke, one side, in the water plane: root at the origin, tip swept back and out. */
+/**
+ * A dolphin's or an orca's tail fluke, one side, in the water plane: root at the origin, the leading edge swept back to
+ * a pointed tip, and the trailing edge cut in toward the notch in the middle.
+ */
 const FLUKE = [
-	[0.02, 0],
-	[-0.02, 0.07],
-	[-0.09, 0.15],
-	[-0.15, 0.19],
-	[-0.125, 0.11],
-	[-0.085, 0.05],
-	[-0.075, 0],
+	[0.03, 0],
+	[0.012, 0.03],
+	[-0.022, 0.07],
+	[-0.065, 0.11],
+	[-0.105, 0.14],
+	[-0.13, 0.152],
+	[-0.135, 0.146],
+	[-0.112, 0.112],
+	[-0.088, 0.072],
+	[-0.074, 0.036],
+	[-0.072, 0.012],
+	[-0.082, 0],
 ] as const;
-const flukes = (scale: number, tint: Paint, thick: number): Geo[] =>
-	pair((side) => tinted(flat(FLUKE.map(([x, z]) => [x * scale, z * scale * side] as const), thick), tint));
+const flukes = (scale: number, tint: Paint, thick: number, foil?: Foil): Geo[] =>
+	pair((side) => tinted(flat(FLUKE.map(([x, z]) => [x * scale, z * scale * side] as const), thick, { crest: 0.25, ...foil }), tint));
 
 const dolphin = (): Design => {
-	const [CAPE, FLANK, BELLY]: [Rgb, Rgb, Rgb] = [
-		[0.2, 0.26, 0.34],
-		[0.5, 0.57, 0.64],
-		[0.9, 0.9, 0.88],
+	const [CAPE, FLANK, BELLY, STRIPE]: [Rgb, Rgb, Rgb, Rgb] = [
+		[0.1, 0.115, 0.14],
+		[0.36, 0.39, 0.43],
+		[0.9, 0.87, 0.85],
+		[0.17, 0.19, 0.22],
 	];
-	const H = 1;
-	// Three tones, as a bottlenose has: a dark cape over the back, grey flanks, a pale belly.
-	const skin = (x: number, y: number, z: number): Rgb => {
-		const v = y / 0.11;
-		const flank = mix(BELLY, FLANK, smooth(-0.75, -0.2, v));
-		return mix(flank, CAPE, smooth(0.15, 0.6, v + 0.25 * smooth(0.2, -0.3, x)));
-	};
-	const body = turned(
-		[
-			[-0.46, 0.02],
-			[-0.38, 0.034],
-			[-0.24, 0.062],
-			[-0.08, 0.094],
-			[0.1, 0.108],
-			[0.24, 0.1],
-			[0.32, 0.082],
-			[0.365, 0.056],
-			[0.39, 0.036],
-			[0.44, 0.03],
-			[0.5, 0.016],
-		],
-		H,
-		0.86,
+	/** How far the beak is carried below the line of the body. */
+	const low = (x: number) => ramp(x, 0.38, 0.45, 0, -0.016);
+	// A common bottlenose, from field-guide plates and photographs: about five lengths to its depth, deepest in front of
+	// the fin; a rounded melon over a short thick beak with a crease between them; a slim tail stock pressed into keels.
+	const body = sculpt(
+		turned(
+			depths([
+				[-0.495, 0.026],
+				[-0.47, 0.044],
+				[-0.43, 0.062],
+				[-0.36, 0.09],
+				[-0.26, 0.126],
+				[-0.15, 0.16],
+				[-0.05, 0.184],
+				[0.05, 0.192],
+				[0.15, 0.186],
+				[0.24, 0.168],
+				[0.31, 0.146],
+				[0.36, 0.124],
+				[0.4, 0.096],
+				[0.425, 0.07],
+				[0.44, 0.058],
+				[0.47, 0.05],
+				[0.5, 0.026],
+			]),
+			1,
+			1,
+			36,
+		),
+		// The melon stands up over the beak, which is carried low; the lower jaw runs straight back under the head.
+		(x) => [ramp(x, 0.26, 0.38, 1, 1.14) * ramp(x, 0.405, 0.445, 1, 0.66), ramp(x, 0.3, 0.44, 1, 0.9), ramp(x, -0.46, -0.14, 0.36, 0.86) * ramp(x, 0.25, 0.42, 1, 1.06), low(x)],
 	);
-	// Deeper in the chest than it is wide, and a tail stock that is a blade set on edge.
-	sculpt(body, (x) => [1, ramp(x, 0.1, -0.3, 1.08, 0.9), ramp(x, -0.44, -0.2, 0.42, 1)]);
+	const skin = skinOf(body);
+	// Three tones: a dark cape down the back that dips to a point on the flank below the fin, grey flanks, and a pale
+	// belly that reaches up under the jaw and fades out under the tail stock; a dark line runs from the eye to the
+	// flipper, and the beak is grey above and pale below.
+	const paint = (x: number, y: number, z: number): Rgb => {
+		const e = (y - low(x)) / Math.max(Math.hypot(y - low(x), z), 1e-4);
+		const capeLine = 0.42 - 0.38 * Math.exp(-(((x + 0.02) / 0.12) ** 2)) - 0.12 * smooth(0.2, 0.36, x) - 0.3 * smooth(0.39, 0.45, x) - 0.12 * smooth(-0.3, -0.45, x);
+		const bellyLine = -0.42 + 0.32 * smooth(0.3, 0.42, x) - 0.5 * smooth(-0.2, -0.4, x);
+		let c = mix(BELLY, FLANK, smooth(bellyLine - 0.07, bellyLine + 0.07, e));
+		c = mix(c, CAPE, smooth(capeLine - 0.1, capeLine + 0.1, e));
+		// The eye stripe: from the eye down and back to where the flipper joins.
+		const along = (0.385 - x) / 0.11;
+		if (along > -0.1 && along < 1.1) {
+			const line = -0.05 - 0.45 * along;
+			c = mix(c, STRIPE, 0.9 * smooth(0.11, 0.04, Math.abs(e - line)) * smooth(-0.1, 0.1, along) * smooth(1.1, 0.9, along));
+		}
+		return c;
+	};
+	// A tall fin swept back to a hooked tip, broad at the base.
 	const DORSAL = [
-		[0.09, 0],
-		[0.04, 0.06],
-		[-0.03, 0.115],
-		[-0.085, 0.135],
-		[-0.07, 0.085],
-		[-0.065, 0.035],
-		[-0.085, 0],
+		[0.078, 0],
+		[0.052, 0.03],
+		[0.02, 0.06],
+		[-0.016, 0.086],
+		[-0.05, 0.103],
+		[-0.074, 0.11],
+		[-0.072, 0.096],
+		[-0.06, 0.07],
+		[-0.054, 0.04],
+		[-0.06, 0.014],
+		[-0.072, 0],
 	] as const;
+	// Flippers: narrow and pointed, swept back.
 	const FLIPPER = [
-		[0.03, 0],
-		[0.01, 0.04],
-		[-0.07, 0.13],
-		[-0.11, 0.14],
-		[-0.085, 0.07],
-		[-0.05, 0],
+		[0.028, 0],
+		[0.03, 0.03],
+		[0.012, 0.072],
+		[-0.022, 0.11],
+		[-0.058, 0.138],
+		[-0.078, 0.146],
+		[-0.072, 0.124],
+		[-0.058, 0.086],
+		[-0.046, 0.044],
+		[-0.034, 0],
 	] as const;
+	const flipper = (s: 1 | -1) => {
+		const at = skin(0.27, -0.75, s);
+		return tinted(flat(FLIPPER.map(([x, z]) => [x, z * s] as const), 0.02, { cup: -0.04 }).rotateX(0.62 * s).rotateY(-0.25 * s).translate(at.point.x, at.point.y + 0.004, at.point.z - 0.01 * s), (_x, _y, _z, n) => mix(STRIPE, FLANK, smooth(0.2, -0.6, n.y)));
+	};
 	return {
 		length: 0.25,
 		beat: 1.7,
 		swim: { bend: "up", reach: [0.012, -0.06, 0.13], wave: 4.5, cruise: 0.3 },
 		body: fixed([
-			tinted(body, skin),
-			tinted(blade(DORSAL, 0.02).translate(0.02, 0.098, 0), CAPE),
-			...pair((s) => tinted(flat(FLIPPER.map(([x, z]) => [x, z * s] as const), 0.016).rotateX(0.6 * s).translate(0.2, -0.055, 0.075 * s), mix(CAPE, FLANK, 0.3))),
-			...pair((s) => tinted(orb(0.011, 0.335, 0.012, 0.062 * s), EYE)),
-			// The line of the mouth.
-			...pair((s) => tinted(orb(0.05, 0.42, -0.012, 0.022 * s, 1, 0.07, 0.25), [0.12, 0.15, 0.2])),
+			tinted(body, paint),
+			tinted(blade(DORSAL, 0.026, { sink: 0.02 }).translate(0.0, skin(-0.02, Math.PI / 2).point.y - 0.003, 0), CAPE),
+			...pair(flipper),
+			...pair((s) => tinted(onSkin(orb(0.0085, 0, 0, 0, 1.2, 0.55, 1), skin(0.385, -0.05, s), 0.003), EYE)),
+			// The line of the mouth, straight down the beak and turned up a little at its corner.
+			...pair((s) => tinted(stroke(skin, [0.499, 0.47, 0.44, 0.415, 0.398].map((x, n) => [x, [-0.12, -0.22, -0.24, -0.2, -0.06][n] ?? 0, low(x)] as const), 0.0035, s), [0.07, 0.075, 0.09])),
+			// The blowhole, a crescent on the top of the head, its horns forward.
+			tinted(stroke(skin, [[0.338, 1.3], [0.33, Math.PI / 2], [0.338, Math.PI - 1.3]], 0.0035), [0.07, 0.075, 0.09]),
 		]),
-		limbs: [limb(flukes(0.72, CAPE, 0.016), [-0.455, 0, 0], "z", 0.28, 0.3)],
+		limbs: [limb(flukes(0.8, (_x, _y, _z, n) => (n.y < -0.3 ? FLANK : CAPE), 0.022), [-0.475, 0, 0], "z", 0.28, 0.3)],
 	};
 };
 
@@ -299,73 +519,123 @@ const orca = (): Design => {
 		[0.045, 0.05, 0.065],
 		[0.95, 0.95, 0.93],
 	];
-	const body = turned(
-		[
-			[-0.46, 0.024],
-			[-0.38, 0.045],
-			[-0.22, 0.09],
-			[-0.04, 0.128],
-			[0.14, 0.14],
-			[0.29, 0.128],
-			[0.4, 0.098],
-			[0.47, 0.058],
-			[0.5, 0.026],
-		],
-		1,
-		0.9,
-		24,
+	// A bull, from photographs and the survey drawings of adult males: some five lengths to its depth, deepest just behind
+	// the flippers; a blunt cone of a head with hardly a beak; a long tail stock pressed thin from side to side into keels
+	// above and below, still deep where the flukes join it.
+	const body = sculpt(
+		turned(
+			depths([
+				[-0.485, 0.034],
+				[-0.465, 0.054],
+				[-0.43, 0.072],
+				[-0.36, 0.1],
+				[-0.26, 0.142],
+				[-0.15, 0.176],
+				[-0.05, 0.198],
+				[0.05, 0.212],
+				[0.15, 0.218],
+				[0.26, 0.208],
+				[0.34, 0.184],
+				[0.4, 0.152],
+				[0.445, 0.118],
+				[0.475, 0.08],
+				[0.495, 0.038],
+			]),
+			1,
+			1,
+			36,
+		),
+		// The back is flatter than the belly is round; the head is carried a little low, its crown sloping to the snout.
+		(x) => [ramp(x, 0.3, 0.5, 1, 0.86), ramp(x, 0.0, -0.3, 1.06, 1) * ramp(x, 0.25, 0.45, 1, 1.08), ramp(x, -0.46, -0.12, 0.34, 0.86) * ramp(x, 0.28, 0.48, 1, 1.06), ramp(x, 0.3, 0.5, 0, -0.012)],
 	);
+	const skin = skinOf(body);
 	// Black, with a white chin and belly that sweeps up the flank behind the fin, a grey saddle behind the fin, and the
 	// eye patch: a white oval above and behind the eye, slanting up toward the back. All painted pixel by pixel (`ORCA_SKIN`).
-	// A bull's fin: as tall as a man, straight and upright.
+	// A bull's fin: as tall as a man (a fifth of its length and more), a tall straight-edged triangle leaning back a little.
 	const DORSAL = [
-		[0.09, 0],
-		[0.05, 0.12],
-		[0.0, 0.25],
-		[-0.04, 0.3],
-		[-0.06, 0.26],
-		[-0.065, 0.12],
-		[-0.08, 0],
+		[0.1, 0],
+		[0.072, 0.07],
+		[0.04, 0.15],
+		[0.005, 0.23],
+		[-0.022, 0.285],
+		[-0.034, 0.296],
+		[-0.042, 0.278],
+		[-0.048, 0.2],
+		[-0.055, 0.1],
+		[-0.068, 0.03],
+		[-0.085, 0],
 	] as const;
-	// The flippers are broad round paddles, not blades: an oval on a short stalk.
+	// The flippers are broad round paddles, not blades: half again as long as they are wide, narrow at the root, and full to
+	// a round end, a little cupped.
 	const PADDLE = [
-		[0.035, 0] as const,
-		...Array.from({ length: 13 }, (_, n) => {
-			const a = -0.5 + ((Math.PI + 1) * n) / 12;
-			return [-0.025 + 0.062 * Math.cos(a), 0.088 + 0.085 * Math.sin(a)] as const;
-		}),
-		[-0.062, 0] as const,
-	];
+		[0.026, 0],
+		[0.04, 0.035],
+		[0.048, 0.075],
+		[0.042, 0.115],
+		[0.022, 0.15],
+		[-0.008, 0.172],
+		[-0.036, 0.168],
+		[-0.058, 0.142],
+		[-0.066, 0.1],
+		[-0.058, 0.055],
+		[-0.042, 0.02],
+		[-0.032, 0],
+	] as const;
+	const flipper = (s: 1 | -1) => {
+		const at = skin(0.29, -0.62, s);
+		return tinted(flat(PADDLE.map(([x, z]) => [x, z * s] as const), 0.026, { taper: 0.45, cup: -0.05, rows: 12 }).rotateX(0.5 * s).rotateY(-0.32 * s).translate(at.point.x, at.point.y + 0.006, at.point.z - 0.012 * s), BLACK);
+	};
 	return {
 		length: 0.6,
 		beat: 1.1,
 		swim: { bend: "up", reach: [0.01, -0.055, 0.12], wave: 4.2, cruise: 0.5 },
 		body: fixed([
 			tinted(body, ORCA_PAINT),
-			tinted(blade(DORSAL, 0.024).translate(0.06, 0.13, 0), BLACK),
-			...pair((s) => tinted(flat(PADDLE.map(([x, z]) => [x, z * s] as const), 0.02).rotateX(0.55 * s).translate(0.22, -0.08, 0.1 * s), BLACK)),
-			...pair((s) => tinted(orb(0.008, 0.39, 0.022, 0.1 * s), EYE)),
+			tinted(blade(DORSAL, 0.034, { rows: 12, sink: 0.03 }).translate(0.045, skin(0.03, Math.PI / 2).point.y - 0.004, 0), BLACK),
+			...pair(flipper),
+			...pair((s) => tinted(onSkin(orb(0.0075, 0, 0, 0, 1.25, 0.6, 1), skin(0.385, -0.05, s), 0.003), EYE)),
 		]),
-		limbs: [limb(flukes(0.95, (_x, y) => (y < -0.004 ? WHITE : BLACK), 0.02), [-0.455, 0, 0], "z", 0.24, 0.3)],
+		// The flukes: a third of its length across; a bull's tips curl down. White beneath, edged in black.
+		limbs: [
+			limb(
+				flukes(
+					1.05,
+					(x, _y, z, n) => {
+						const [lead, trail] = edgesAt(FLUKE, Math.abs(z) / 1.05);
+						return n.y < 0 && x / 1.05 < lead - 0.012 && x / 1.05 > trail + 0.01 && Math.abs(z) < 0.135 ? WHITE : BLACK;
+					},
+					0.028,
+					{ curl: 0.12 },
+				),
+				[-0.47, 0, 0],
+				"z",
+				0.24,
+				0.3,
+			),
+		],
 	};
 };
 
 const whale = (): Design => {
-	const [BACK, BELLY, PALE]: [Rgb, Rgb, Rgb] = [
-		[0.09, 0.11, 0.15],
+	const [BACK, BELLY, PALE, GROOVE, KNOB]: [Rgb, Rgb, Rgb, Rgb, Rgb] = [
+		[0.08, 0.095, 0.13],
 		[0.82, 0.83, 0.82],
 		[0.9, 0.9, 0.88],
+		[0.36, 0.38, 0.41],
+		[0.06, 0.072, 0.1],
 	];
-	// A humpback: a long flat-topped head, a deep pleated throat, the body deepest a third of the way back,
-	// then a long tail stock that thins from side to side.
+	// A humpback, from field guides and the survey drawings: a long flat-topped head studded with knobs, a deep pleated
+	// throat, the body deepest a third of the way back, a small fin on a hump two thirds back, and a long tail stock
+	// pressed thin from side to side but still deep where the flukes join it.
 	const body = sculpt(
 		turned(
 			[
-				[-0.47, 0.016],
-				[-0.41, 0.026],
-				[-0.31, 0.044],
-				[-0.19, 0.068],
-				[-0.05, 0.09],
+				[-0.485, 0.02],
+				[-0.46, 0.03],
+				[-0.41, 0.041],
+				[-0.31, 0.058],
+				[-0.19, 0.077],
+				[-0.05, 0.093],
 				[0.09, 0.101],
 				[0.22, 0.102],
 				[0.33, 0.095],
@@ -377,75 +647,83 @@ const whale = (): Design => {
 			1,
 			40,
 		),
-		(x) => [ramp(x, 0.12, 0.48, 1, 0.62), 1 + 0.32 * smooth(-0.02, 0.24, x) * smooth(0.5, 0.36, x) - 0.12 * smooth(-0.1, -0.4, x), ramp(x, -0.44, -0.12, 0.5, 1) * ramp(x, 0.3, 0.5, 1, 0.86)],
+		(x) => [ramp(x, 0.12, 0.48, 1, 0.62), 1 + 0.32 * smooth(-0.02, 0.24, x) * smooth(0.5, 0.36, x) - 0.12 * smooth(-0.1, -0.4, x), ramp(x, -0.44, -0.12, 0.42, 1) * ramp(x, 0.3, 0.5, 1, 0.86)],
 	);
-	// A humpback: dark above, and under the chin and chest the long pleats of the throat.
+	const at = skinOf(body);
+	// Dark above and pale beneath, and under the chin and chest the long pleats of the throat, running back to the navel.
 	const skin = (x: number, y: number, z: number): Rgb => {
-		const v = y / 0.1;
-		let base = mix(BELLY, BACK, smooth(-0.7, -0.35, v));
-		// The line of the jaw, curving down and back from the snout.
-		const jaw = -0.12 - 1.5 * (0.5 - x);
-		if (x > 0.2 && Math.abs(v - jaw) < 0.07) base = mix(base, [0.05, 0.06, 0.08], 0.85);
-		if (v > -0.4 || x < -0.02) return base;
+		const e = y / Math.max(Math.hypot(y, z), 1e-4);
+		const base = mix(BELLY, BACK, smooth(-0.78, -0.5, e + 0.25 * smooth(-0.05, -0.3, x)));
+		if (e > -0.3 || x < -0.08) return base;
 		const round = Math.atan2(z, -y);
-		return mix(base, [0.4, 0.42, 0.44], 0.7 * (Math.sin(round * 30) > 0.1 ? 1 : 0) * smooth(-0.02, 0.06, x));
+		const groove = smooth(0.55, 0.85, Math.cos(round * 34)) * smooth(-0.08, 0.02, x) * smooth(-0.3, -0.5, e);
+		return mix(base, GROOVE, 0.75 * groove);
 	};
-	// The long flipper, knuckled along its leading edge and white underneath.
+	// The long flipper, a third of its length, knuckled along its leading edge: dark at the root above and white beyond,
+	// white beneath, as North Atlantic humpbacks have them.
 	const FLIPPER = [
 		[0.05, 0],
-		[0.045, 0.05],
-		[0.02, 0.1],
-		[0.025, 0.14],
-		[-0.005, 0.19],
-		[0.0, 0.23],
-		[-0.03, 0.28],
-		[-0.05, 0.33],
-		[-0.075, 0.335],
+		[0.048, 0.05],
+		[0.026, 0.1],
+		[0.03, 0.135],
+		[0.006, 0.18],
+		[0.01, 0.215],
+		[-0.018, 0.255],
+		[-0.014, 0.28],
+		[-0.042, 0.315],
+		[-0.062, 0.333],
+		[-0.078, 0.326],
 		[-0.08, 0.26],
-		[-0.065, 0.16],
-		[-0.06, 0.07],
+		[-0.068, 0.16],
+		[-0.062, 0.07],
 		[-0.05, 0],
 	] as const;
+	// The flukes: a third of its length across, the trailing edge scalloped and ragged, the tips pointed.
 	const FLUKE_WIDE = [
 		[0.03, 0],
 		[0.0, 0.06],
 		[-0.05, 0.14],
 		[-0.1, 0.2],
 		[-0.135, 0.225],
-		[-0.125, 0.17],
-		[-0.105, 0.15],
-		[-0.11, 0.115],
-		[-0.085, 0.095],
-		[-0.09, 0.06],
-		[-0.07, 0.04],
-		[-0.065, 0],
+		[-0.127, 0.19],
+		[-0.112, 0.162],
+		[-0.112, 0.13],
+		[-0.094, 0.108],
+		[-0.092, 0.076],
+		[-0.076, 0.05],
+		[-0.072, 0.022],
+		[-0.078, 0],
 	] as const;
-	// The knobs on the head (tubercles, each with a hair in it): rows of them down the snout and along the lower lip.
-	// Each is set on the skin: the profile's radius there, pressed as the body was.
-	const STATIONS = [
-		[0.27, 0.098],
-		[0.33, 0.095],
-		[0.41, 0.08],
-		[0.465, 0.058],
-		[0.5, 0.032],
+	// A small fin on a hump.
+	const DORSAL = [
+		[0.05, 0],
+		[0.022, 0.012],
+		[-0.008, 0.024],
+		[-0.03, 0.034],
+		[-0.046, 0.037],
+		[-0.05, 0.027],
+		[-0.052, 0.01],
+		[-0.062, 0],
 	] as const;
-	const radius = (x: number) => {
-		const k = STATIONS.findIndex(([at]) => at >= x);
-		const [a, b] = [STATIONS[Math.max(0, k - 1)] ?? STATIONS[0], STATIONS[Math.max(0, k)] ?? STATIONS[0]];
-		return a[1] + (b[1] - a[1]) * (b[0] === a[0] ? 0 : (x - a[0]) / (b[0] - a[0]));
-	};
+	// The knobs on the head (tubercles, each with a hair in it): rows down the snout, and a cluster on the chin. Each is a
+	// low rounded bump set into the skin, the colour of the back.
 	const knobs: Geo[] = [];
-	const KNOB: Rgb = [0.24, 0.27, 0.32];
-	for (let n = 0; n < 6; n++) {
-		const x = 0.485 - n * 0.026;
-		const [r, top] = [radius(x), ramp(x, 0.12, 0.48, 1, 0.62)];
-		for (const side of [0, 0.32, -0.32, 0.62, -0.62]) {
-			if (Math.abs(side) > 0.5 && n % 2) continue;
-			const z = side * r;
-			knobs.push(tinted(orb(0.0065, x, r * top * Math.sqrt(1 - side * side) - 0.002, z, 1, 0.8, 1), KNOB));
+	const jitter = (n: number) => Math.sin(n * 12.9898) * 43758.5453 - Math.floor(Math.sin(n * 12.9898) * 43758.5453);
+	for (const [round, count, from] of [
+		[Math.PI / 2, 9, 0.494],
+		[Math.PI / 2 - 0.42, 7, 0.482],
+		[Math.PI / 2 + 0.42, 7, 0.482],
+		[Math.PI / 2 - 0.85, 5, 0.47],
+		[Math.PI / 2 + 0.85, 5, 0.47],
+	] as const) {
+		for (let n = 0; n < count; n++) {
+			const x = from - n * 0.021 - 0.006 * jitter(n + round * 7);
+			knobs.push(tinted(onSkin(orb(0.0065, 0, 0, 0, 1, 0.55, 1, 0.6), at(x, round + 0.06 * (jitter(n * 3 + round) - 0.5)), 0.0015), KNOB));
 		}
-		// Along the lip of the lower jaw, both sides.
-		if (n < 5) knobs.push(...pair((s) => tinted(orb(0.006, x - 0.012, -0.12 * r + (0.5 - x) * 0.12, s * r * 0.97), KNOB)));
+	}
+	for (let n = 0; n < 14; n++) {
+		const side = n % 2 ? 1 : -1;
+		knobs.push(tinted(onSkin(orb(0.007, 0, 0, 0, 1, 0.6, 1, 0.6), at(0.486 - 0.012 * Math.floor(n / 2) - 0.008 * jitter(n), -0.55 - 0.45 * jitter(n + 40), side), 0.002), KNOB));
 	}
 	return {
 		length: 1.15,
@@ -454,137 +732,185 @@ const whale = (): Design => {
 		body: fixed([
 			tinted(body, skin),
 			...knobs,
-			tinted(orb(0.022, -0.15, 0.072, 0, 2.4, 0.8, 0.5), BACK),
-			tinted(blade([[0.04, 0], [-0.005, 0.022], [-0.04, 0.03], [-0.05, 0]] as const, 0.012).translate(-0.17, 0.074, 0), BACK),
-			tinted(orb(0.012, 0.27, 0.083, 0.011, 1.6, 0.4, 0.7), [0.06, 0.07, 0.09]),
-			tinted(orb(0.012, 0.27, 0.083, -0.011, 1.6, 0.4, 0.7), [0.06, 0.07, 0.09]),
-			...pair((s) => tinted(orb(0.007, 0.36, -0.03, 0.088 * s), EYE)),
+			// The hump, and the fin on it.
+			tinted(orb(0.022, -0.15, at(-0.15, Math.PI / 2).point.y - 0.012, 0, 2.4, 0.8, 0.55), BACK),
+			tinted(blade(DORSAL, 0.016, { sink: 0.012 }).translate(-0.17, at(-0.17, Math.PI / 2).point.y + 0.002, 0), BACK),
+			// The splashguard and the two blowholes behind it.
+			tinted(onSkin(orb(0.014, 0, 0, 0, 1.6, 0.35, 1.3), at(0.285, Math.PI / 2), 0.002), BACK),
+			...pair((s) => tinted(stroke(at, [[0.27, Math.PI / 2 - 0.1 * s], [0.255, Math.PI / 2 - 0.16 * s]], 0.005, 1, 4), [0.03, 0.035, 0.05])),
+			// The line of the mouth, arching from the tip of the snout down and back to below the eye.
+			...pair((s) => tinted(stroke(at, [[0.5, -0.05], [0.46, -0.1], [0.41, -0.2], [0.36, -0.36], [0.33, -0.52]], 0.005, s, 16), [0.03, 0.035, 0.05])),
+			...pair((s) => tinted(onSkin(orb(0.0075, 0, 0, 0, 1.2, 0.6, 1), at(0.36, -0.26, s), 0.003), EYE)),
 		]),
 		limbs: [
 			limb(
-				pair((s) => tinted(flat(FLUKE_WIDE.map(([x, z]) => [x * 1.25, z * 1.15 * s] as const), 0.014), (_x, y) => (y < 0 ? PALE : BACK))),
-				[-0.462, 0, 0],
+				pair((s) => tinted(flat(FLUKE_WIDE.map(([x, z]) => [x * 1.25, z * 1.15 * s] as const), 0.022, { rows: 12, crest: 0.25 }), (x, _y, z, n) => (n.y < 0 ? mix(PALE, BACK, Math.max(smooth(0.025, 0.008, x / 1.25 - edgesAt(FLUKE_WIDE, Math.abs(z) / 1.15)[1]), smooth(0.2, 0.24, Math.abs(z)), 0.85 * smooth(0.07, 0.03, Math.abs(z)))) : BACK))),
+				[-0.47, 0, 0],
 				"z",
 				0.2,
 				0.3,
 			),
 			...([1, -1] as const).map((s) =>
-				limb([tinted(flat(FLIPPER.map(([x, z]) => [x, z * s] as const), 0.014).rotateY(-0.45 * s).rotateX(0.5 * s), (x, y, z) => mix([0.24, 0.28, 0.34], PALE, Math.max(smooth(-0.055, -0.07, y), smooth(0.07, 0.12, Math.hypot(x, z)))))], [0.19, -0.075, 0.085 * s], "x", 0.22, 0.5, s),
+				limb(
+					[tinted(flat(FLIPPER.map(([x, z]) => [x, z * s] as const), 0.022, { rows: 16, taper: 0.8, cup: -0.02 }).rotateY(-0.45 * s).rotateX(0.5 * s), (x, _y, z, n) => mix([0.24, 0.28, 0.34], PALE, n.y < 0 ? 1 : smooth(0.1, 0.17, Math.hypot(x, z))))],
+					[0.19, -0.075, 0.085 * s],
+					"x",
+					0.22,
+					0.5,
+					s,
+				),
 			),
 		],
 	};
 };
 
 const shark = (): Design => {
-	// An oceanic whitetip: bronze-grey above and white beneath, a short blunt snout, and the fins it is named for:
-	// long broad paddles of pectorals and a tall dorsal with a rounded crown, each tipped in mottled white.
-	const [BACK, BELLY, TIP]: [Rgb, Rgb, Rgb] = [
-		[0.22, 0.21, 0.19],
+	// An oceanic whitetip, from the FAO species sheet and photographs: bronze-grey above and white beneath, a stocky body
+	// with a short, broadly rounded snout, small round eyes, five gill slits ahead of the pectorals, and the fins it is
+	// named for: pectorals long and broad as paddles, and a huge first dorsal with a rounded crown, each tipped in white.
+	const [BACK, BELLY, TIP, SLIT]: [Rgb, Rgb, Rgb, Rgb] = [
+		[0.22, 0.205, 0.18],
 		[0.95, 0.95, 0.92],
 		[0.9, 0.9, 0.86],
+		[0.1, 0.095, 0.09],
 	];
 	const body = sculpt(
 		turned(
 			[
-				[-0.42, 0.016],
-				[-0.34, 0.03],
-				[-0.22, 0.058],
+				[-0.42, 0.014],
+				[-0.37, 0.022],
+				[-0.3, 0.038],
+				[-0.2, 0.062],
 				[-0.06, 0.094],
 				[0.1, 0.108],
 				[0.24, 0.1],
-				[0.34, 0.084],
-				[0.42, 0.06],
-				[0.47, 0.04],
-				[0.495, 0.02],
+				[0.33, 0.086],
+				[0.4, 0.066],
+				[0.45, 0.048],
+				[0.48, 0.032],
+				[0.497, 0.016],
 			],
 			1,
 			0.84,
-			24,
+			36,
 		),
-		// A broad flat-topped head, and the tail stock pressed thin from side to side.
-		(x) => [ramp(x, 0.25, 0.5, 1, 0.82), ramp(x, 0.2, 0.45, 1, 0.8), ramp(x, -0.42, -0.2, 0.62, 1) * ramp(x, 0.3, 0.5, 1, 1.16)],
+		// A broad flat-topped head with the mouth under it, and the tail stock pressed thin from side to side.
+		(x) => [ramp(x, 0.25, 0.5, 1, 0.8), ramp(x, 0.2, 0.45, 1, 0.82), ramp(x, -0.42, -0.2, 0.62, 1) * ramp(x, 0.3, 0.5, 1, 1.18), ramp(x, 0.36, 0.5, 0, 0.008)],
 	);
+	const at = skinOf(body);
 	const skin = countershade(BACK, BELLY, 0.1, -0.2, 0.09);
 	/** A fin's paint: the body's bronze, going to white over the last of its reach. */
 	const tipped = (reach: (x: number, y: number, z: number) => number, from: number, to: number, base = BACK) => (x: number, y: number, z: number) => mix(base, TIP, smooth(from, to, reach(x, y, z)));
+	// The first dorsal: tall, its leading edge bowed, the crown broad and round, the trailing edge cut nearly straight down.
 	const DORSAL = [
 		[0.12, 0],
-		[0.09, 0.05],
-		[0.055, 0.1],
-		[0.025, 0.135],
-		[-0.01, 0.152],
-		[-0.04, 0.148],
-		[-0.058, 0.128],
-		[-0.058, 0.09],
-		[-0.062, 0.045],
-		[-0.09, 0.004],
-		[-0.075, 0],
+		[0.092, 0.05],
+		[0.06, 0.098],
+		[0.03, 0.13],
+		[0.0, 0.148],
+		[-0.025, 0.153],
+		[-0.045, 0.144],
+		[-0.056, 0.12],
+		[-0.058, 0.08],
+		[-0.062, 0.04],
+		[-0.078, 0.012],
+		[-0.096, 0],
 	] as const;
 	const SMALL = [
 		[0.03, 0],
-		[-0.015, 0.035],
-		[-0.03, 0.03],
-		[-0.03, 0],
+		[0.008, 0.022],
+		[-0.014, 0.036],
+		[-0.026, 0.032],
+		[-0.03, 0.012],
+		[-0.042, 0],
 	] as const;
 	// Longer than the head is, and broad all the way to a rounded end.
 	const PECTORAL = [
 		[0.05, 0],
-		[0.04, 0.05],
-		[0.0, 0.12],
-		[-0.045, 0.19],
-		[-0.08, 0.235],
-		[-0.105, 0.252],
-		[-0.128, 0.246],
-		[-0.136, 0.222],
-		[-0.12, 0.17],
-		[-0.095, 0.1],
-		[-0.075, 0.04],
-		[-0.065, 0],
+		[0.045, 0.05],
+		[0.02, 0.11],
+		[-0.02, 0.17],
+		[-0.06, 0.218],
+		[-0.092, 0.244],
+		[-0.115, 0.252],
+		[-0.132, 0.24],
+		[-0.134, 0.21],
+		[-0.118, 0.16],
+		[-0.096, 0.1],
+		[-0.078, 0.04],
+		[-0.068, 0],
 	] as const;
 	const PELVIC = [
 		[0.03, 0],
-		[-0.01, 0.045],
-		[-0.035, 0.05],
-		[-0.04, 0],
+		[0.012, 0.025],
+		[-0.014, 0.046],
+		[-0.034, 0.05],
+		[-0.04, 0.02],
+		[-0.045, 0],
 	] as const;
-	// The tail stands upright, the upper lobe the longer, both lobes rounded and pale at the end.
-	const CAUDAL = [
+	// The tail stands upright, the upper lobe the longer, with a notch below its tip; both lobes are pale at the end.
+	// Each lobe is its own fin, sharing the root where they meet.
+	const UPPER = [
 		[0.03, 0],
-		[-0.01, 0.05],
-		[-0.06, 0.12],
-		[-0.1, 0.18],
-		[-0.122, 0.205],
-		[-0.14, 0.198],
-		[-0.128, 0.15],
-		[-0.1, 0.09],
-		[-0.08, 0.04],
-		[-0.076, 0.01],
-		[-0.086, -0.03],
-		[-0.108, -0.08],
-		[-0.116, -0.11],
-		[-0.1, -0.114],
-		[-0.06, -0.07],
-		[-0.02, -0.035],
-		[0.03, -0.015],
+		[0.004, 0.035],
+		[-0.036, 0.085],
+		[-0.076, 0.14],
+		[-0.106, 0.183],
+		[-0.124, 0.205],
+		[-0.138, 0.2],
+		[-0.132, 0.178],
+		[-0.12, 0.17],
+		[-0.104, 0.12],
+		[-0.088, 0.065],
+		[-0.078, 0.025],
+		[-0.08, 0],
 	] as const;
+	const LOWER = [
+		[0.03, 0],
+		[0.004, -0.022],
+		[-0.036, -0.055],
+		[-0.078, -0.09],
+		[-0.104, -0.11],
+		[-0.116, -0.112],
+		[-0.112, -0.096],
+		[-0.096, -0.062],
+		[-0.084, -0.028],
+		[-0.08, 0],
+	] as const;
+	const CAUDAL = (_x: number, y: number) => mix(BACK, TIP, Math.max(smooth(0.165, 0.195, y), smooth(-0.088, -0.106, y)));
 	return {
 		length: 0.27,
 		beat: 0.9,
 		swim: { bend: "side", reach: [0.02, -0.08, 0.15], wave: 6, cruise: 0.45 },
 		body: fixed([
 			tinted(body, skin),
-			tinted(blade(DORSAL, 0.02), tipped((_x, y) => y, 0.112, 0.135)).translate(0.02, 0.094, 0),
-			tinted(blade(SMALL, 0.012).translate(-0.24, 0.054, 0), BACK),
-			tinted(blade(SMALL.map(([x, y]) => [x, -y] as const).reverse(), 0.012).translate(-0.22, -0.052, 0), BELLY),
-			// Laid a little down from the body; bronze above and white beneath, as the body is, and white at the end.
-			...pair((s) => tinted(flat(PECTORAL.map(([x, z]) => [x, z * s] as const), 0.016), tipped((_x, _y, z) => Math.abs(z), 0.185, 0.22, mix(BACK, EYE, 0.45))).rotateX(0.36 * s).translate(0.22, -0.055, 0.066 * s)),
-			...pair((s) => tinted(flat(PELVIC.map(([x, z]) => [x, z * s] as const), 0.01), tipped((_x, _y, z) => Math.abs(z), 0.03, 0.045)).rotateX(0.7 * s).translate(-0.08, -0.07, 0.035 * s)),
-			// Five gill slits, a round dark eye, and the mouth set well back under the snout.
-			...[0, 1, 2, 3, 4].flatMap((n) => pair((s) => tinted(orb(0.026, 0.33 - n * 0.018, -0.004, 0.077 * s, 0.07, 1, 0.12), [0.22, 0.21, 0.2]))),
-			...pair((s) => tinted(orb(0.008, 0.425, 0.016, 0.043 * s), EYE)),
-			tinted(orb(0.036, 0.405, -0.044, 0, 0.8, 0.1, 0.9), [0.22, 0.12, 0.12]),
+			tinted(blade(DORSAL, 0.026, { rows: 12, sink: 0.02 }), tipped((_x, y) => y, 0.11, 0.132)).translate(0.025, at(0.02, Math.PI / 2).point.y - 0.004, 0),
+			tinted(blade(SMALL, 0.012).translate(-0.245, at(-0.245, Math.PI / 2).point.y - 0.003, 0), BACK),
+			// The anal fin, under the second dorsal.
+			tinted(blade(SMALL.map(([x, y]) => [x, -y] as const), 0.012).translate(-0.225, at(-0.225, -Math.PI / 2).point.y + 0.003, 0), BELLY),
+			// Laid a little down from the body and swept back; bronze above and white beneath, as the body is, and white at the end.
+			...pair((s) => {
+				const root = at(0.24, -0.62, s);
+				return tinted(flat(PECTORAL.map(([x, z]) => [x, z * s] as const), 0.022, { taper: 0.6, cup: -0.03, rows: 12 }).rotateX(0.36 * s), (x, y, z, n) => mix(mix(BELLY, mix(BACK, EYE, 0.25), smooth(-0.3, 0.3, n.y)), TIP, smooth(0.19, 0.225, Math.abs(z)))).translate(root.point.x, root.point.y + 0.006, root.point.z - 0.012 * s);
+			}),
+			...pair((s) => {
+				const root = at(-0.08, -1.2, s);
+				return tinted(flat(PELVIC.map(([x, z]) => [x, z * s] as const), 0.012).rotateX(0.7 * s), tipped((_x, _y, z) => Math.abs(z), 0.03, 0.045)).translate(root.point.x, root.point.y + 0.004, root.point.z - 0.004 * s);
+			}),
+			// Five gill slits, a little bowed, the last over the root of the pectoral.
+			...[0, 1, 2, 3, 4].flatMap((n) =>
+				pair((s) => {
+					const x = 0.335 - n * 0.016;
+					const h = 0.36 - 0.03 * n;
+					return tinted(stroke(at, [[x + 0.003, h], [x - 0.002, 0.02], [x + 0.002, -h - 0.08]], 0.0028, s, 8), SLIT);
+				}),
+			),
+			...pair((s) => tinted(onSkin(orb(0.0085, 0, 0, 0, 1, 0.55, 1), at(0.425, 0.16, s), 0.003), EYE)),
+			// The mouth: a wide crescent under the snout, set well back; and the nostrils ahead of it.
+			tinted(stroke(at, [[0.388, -0.75], [0.418, -1.2], [0.428, -Math.PI / 2], [0.418, -Math.PI + 1.2], [0.388, -Math.PI + 0.75]], 0.0045, 1, 16), [0.2, 0.12, 0.12]),
+			...pair((s) => tinted(stroke(at, [[0.468, -0.95], [0.474, -1.15]], 0.004, s, 4), SLIT)),
 		]),
-		limbs: [limb([tinted(blade(CAUDAL, 0.016), (_x, y) => mix(BACK, TIP, Math.max(smooth(0.16, 0.19, y), smooth(-0.085, -0.105, y))))], [-0.415, 0, 0], "y", 0.2, 0.3)],
+		limbs: [limb([tinted(blade(UPPER, 0.018, { rows: 12, sink: 0 }), CAUDAL), tinted(blade(LOWER, 0.018, { sink: 0 }), CAUDAL)], [-0.415, 0, 0], "y", 0.2, 0.3)],
 	};
 };
 
@@ -593,22 +919,26 @@ const turtle = (): Design => {
 		[0.085, 0.075, 0.04],
 		[0.3, 0.19, 0.07],
 		[0.03, 0.025, 0.015],
-		[0.07, 0.065, 0.045],
+		[0.05, 0.038, 0.018],
 		[0.5, 0.44, 0.26],
 		[0.78, 0.7, 0.44],
 	];
-	// The carapace: a low smooth dome, broadest a little forward of the middle and narrowing to the tail, a heart from above.
-	const [HALF, WIDE, HIGH] = [0.37, 0.29, 0.15];
-	const dome = new THREE.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+	// The carapace: a low smooth dome, broadest a little forward of the middle and narrowing to the tail, a heart from
+	// above, as long as the animal is two thirds of; beneath it the plastron, nearly flat, meeting it at a firm edge.
+	const [HALF, WIDE, HIGH, LOW] = [0.37, 0.29, 0.15, 0.05];
 	const width = (u: number) => WIDE * (1 - 0.32 * smooth(0.1, -1, u) - 0.08 * smooth(0.6, 1, u));
-	{
-		const at = dome.getAttribute("position");
+	const shell = (top: boolean) => {
+		const g = new THREE.SphereGeometry(1, 56, 18, 0, Math.PI * 2, top ? 0 : Math.PI / 2, Math.PI / 2);
+		const at = g.getAttribute("position");
 		for (let i = 0; i < at.count; i++) {
-			const u = at.getX(i);
-			at.setXYZ(i, u * HALF, at.getY(i) * HIGH * (1 - 0.25 * smooth(0.2, -1, u)), at.getZ(i) * width(u));
+			const [u, y, w] = [at.getX(i), at.getY(i), at.getZ(i)];
+			// The dome is fullest over the middle and falls to the edge in a gentle curve; the rear marginals flare out a little.
+			const rise = top ? HIGH * (1 - 0.25 * smooth(0.2, -1, u)) * Math.abs(y) ** 0.75 : -LOW * Math.abs(y) ** 0.5 * (1 - 0.3 * smooth(0, -1, u));
+			at.setXYZ(i, u * HALF, rise, w * width(u));
 		}
-		dome.computeVertexNormals();
-	}
+		return knit(g);
+	};
+	const dome = shell(true);
 	// Its plates as a green turtle has them: five down the middle, four each side, and a ring of small ones round the
 	// edge; each plate dark olive-brown with amber streaks rayed out from its centre, the seams between them darker.
 	const plates = (x: number, _y: number, z: number): Rgb => {
@@ -636,18 +966,37 @@ const turtle = (): Design => {
 			seam = Math.min(Math.abs(u - (cuts[k - 1] ?? -1)), Math.abs(u - (cuts[k] ?? 1)), Math.abs(v) - 0.3, 0.84 - r) * 0.5;
 			centre = [((cuts[k - 1] ?? -1) + (cuts[k] ?? 1)) / 2, Math.sign(v) * 0.58];
 		}
-		const ray = Math.sin(Math.atan2(v - centre[1], u - centre[0]) * 7) * smooth(0.04, 0.2, Math.hypot(u - centre[0], v - centre[1]));
-		const fill = mix(SHELL, AMBER, 0.25 + 0.35 * Math.max(0, ray));
+		const ray = Math.sin(Math.atan2(v - centre[1], u - centre[0]) * 7 + Math.hypot(u - centre[0], v - centre[1]) * 6) * smooth(0.08, 0.26, Math.hypot(u - centre[0], v - centre[1]));
+		const fill = mix(SHELL, AMBER, 0.22 + 0.26 * Math.max(0, ray));
 		return mix(SEAM, fill, smooth(0.008, 0.03, seam));
 	};
-	// The head: short and blunt, its scales dark with pale edges; the throat and jaw pale.
-	const HEAD: Rgb = [0.15, 0.11, 0.05];
+	// The head: short and blunt with a rounded snout, on a thick neck; dark brown above, its big scales edged in pale yellow,
+	// and pale yellow on the throat and jaws.
+	const HEAD: Rgb = [0.16, 0.11, 0.05];
+	const head = sculpt(
+		turned(
+			[
+				[0.3, 0.045],
+				[0.36, 0.05],
+				[0.4, 0.058],
+				[0.44, 0.062],
+				[0.475, 0.054],
+				[0.5, 0.036],
+				[0.512, 0.014],
+			],
+			1,
+			0.86,
+			28,
+		),
+		(x) => [ramp(x, 0.4, 0.51, 1, 0.82), ramp(x, 0.36, 0.5, 1, 0.78), 1, ramp(x, 0.3, 0.42, -0.01, 0.006)],
+	);
+	const at = skinOf(head);
 	const scaled = (x: number, y: number, z: number): Rgb => {
-		if (y < -0.006) return mix(RIM, UNDER, 0.5);
-		const edge = Math.abs(Math.sin(x * 170 + Math.sin(z * 120)) * Math.sin(z * 150));
-		return mix(HEAD, RIM, 0.55 * smooth(0.12, 0.02, edge));
+		const e = (y - ramp(x, 0.3, 0.42, -0.01, 0.006)) / Math.max(Math.hypot(y - ramp(x, 0.3, 0.42, -0.01, 0.006), z), 1e-4);
+		return mix(UNDER, HEAD, smooth(-0.35, -0.05, e - 0.25 * smooth(0.36, 0.3, x)));
 	};
-	const limbPaint = (x: number, _y: number, z: number): Rgb => mix(SCALE, RIM, smooth(0.6, 0.9, Math.abs(Math.sin(x * 90 + z * 40) * Math.sin(z * 110))));
+	// Flippers: dark brown above with a pale edge behind, and pale beneath.
+	const limbPaint = (x: number, _y: number, z: number, n: THREE.Vector3): Rgb => (n.y < -0.2 ? mix(UNDER, RIM, 0.4) : mix(SCALE, RIM, 0.04 + 0.22 * smooth(0.6, 1, Math.sin(x * 55 + Math.abs(z) * 31) * Math.sin(Math.abs(z) * 64 - x * 12))));
 	// The fore flippers are long narrow wings that it flies with, half the shell in reach, with one claw on the leading edge.
 	const FRONT = [
 		[0.035, 0],
@@ -677,20 +1026,23 @@ const turtle = (): Design => {
 		swim: { flap: { amount: 1.1, root: 0.3, chord: 0, lag: 0.15 }, cruise: 0.1 },
 		body: fixed([
 			tinted(dome, plates),
-			// The plastron, pale and flat beneath, and the edge of the shell where it meets it.
-			tinted(orb(1, -0.01, -0.012, 0, HALF * 0.96, 0.045, WIDE * 0.86), UNDER),
-			tinted(orb(0.07, 0.43, 0.012, 0, 1.05, 0.62, 0.72), scaled),
-			tinted(orb(0.05, 0.36, 0.0, 0, 1.1, 0.7, 0.85), (_x, y) => (y < 0 ? UNDER : SCALE)),
-			// The beak: a pale cutting edge to the jaw.
-			tinted(orb(0.026, 0.49, -0.012, 0, 0.8, 0.3, 1.2), [0.5, 0.44, 0.3]),
-			...pair((s) => tinted(orb(0.009, 0.462, 0.026, 0.036 * s), EYE)),
-			tinted(new THREE.ConeGeometry(0.022, 0.07, 5).rotateZ(Math.PI / 2).translate(-0.4, 0, 0), SCALE),
+			// The plastron: pale yellow, its plates in pairs either side of a seam down the middle.
+			tinted(shell(false), (x, _y, z) => mix([0.55, 0.48, 0.28], UNDER, smooth(0.002, 0.008, Math.min(Math.abs(z), ...[-0.24, -0.1, 0.04, 0.17].map((c) => Math.abs(x - c)))))),
+			tinted(head, scaled),
+			// The scales of the crown: pale seams between a pair over the eyes and the plates behind them.
+			tinted(stroke(at, [[0.49, Math.PI / 2], [0.455, Math.PI / 2], [0.43, Math.PI / 2]], 0.0035, 1, 6), mix(HEAD, RIM, 0.5)),
+			...pair((s) => tinted(stroke(at, [[0.49, 1.1], [0.465, 0.95], [0.44, 1.05], [0.43, 1.45]], 0.0035, s, 8), mix(HEAD, RIM, 0.5))),
+			...pair((s) => tinted(stroke(at, [[0.425, 0.5], [0.41, 1], [0.4, 1.5]], 0.0035, s, 6), mix(HEAD, RIM, 0.5))),
+			// The beak: a pale cutting edge to the jaws, the line between them dark.
+			...pair((s) => tinted(stroke(at, [[0.512, -0.1], [0.495, -0.35], [0.47, -0.45], [0.448, -0.35]], 0.004, s, 10), [0.08, 0.06, 0.03])),
+			...pair((s) => tinted(onSkin(orb(0.011, 0, 0, 0, 1.15, 0.75, 1), at(0.468, 0.32, s), 0.004), EYE)),
+			tinted(new THREE.ConeGeometry(0.022, 0.07, 8).rotateZ(Math.PI / 2).scale(1, 0.6, 1).translate(-0.4, -0.012, 0), SCALE),
 		]),
 		limbs: [
 			...([1, -1] as const).map((s) =>
-				limb([tinted(flat(FRONT.map(([x, z]) => [x, z * s] as const), 0.016), limbPaint), tinted(new THREE.ConeGeometry(0.008, 0.024, 4).rotateZ(-Math.PI / 2).translate(0.05, 0, 0.12 * s), RIM)], [0.2, -0.015, 0.2 * s], "x", 0.55, 0, s, 0.45),
+				limb([tinted(flat(FRONT.map(([x, z]) => [x, z * s] as const), 0.03, { rows: 14, taper: 0.7, cup: -0.03, sink: 0.04 }), limbPaint), tinted(new THREE.ConeGeometry(0.008, 0.026, 6).rotateZ(-Math.PI / 2).translate(0.05, 0, 0.12 * s), RIM)], [0.2, -0.015, 0.2 * s], "x", 0.55, 0, s, 0.45),
 			),
-			...([1, -1] as const).map((s) => limb([tinted(flat(BACKF.map(([x, z]) => [x, z * s] as const), 0.014), limbPaint)], [-0.28, -0.015, 0.13 * s], "x", 0.25, 0.5, s)),
+			...([1, -1] as const).map((s) => limb([tinted(flat(BACKF.map(([x, z]) => [x, z * s] as const), 0.026, { taper: 0.6, sink: 0.04 }), limbPaint)], [-0.28, -0.015, 0.13 * s], "x", 0.25, 0.5, s)),
 		],
 	};
 };
@@ -708,22 +1060,23 @@ const ray = (): Design => {
 	 * falcon's. Painted as it is built: black above with the white shoulder patch of the species (the two make a
 	 * black T on the back between them), white beneath with a grey margin.
 	 */
+	const lead = (u: number) => 0.22 - 0.05 * u - 0.28 * u ** 2.4;
+	const deep = (u: number) => 0.42 * (1 - u) ** 0.9 + 0.015;
+	// The patch: a pale triangle on each shoulder, its point to the middle, with black ahead of it and behind; its front
+	// edge runs straight, square to the body, as the giant oceanic manta's does. `u` is out along the wing, `v` back across it.
+	const shoulders = (u: number, v: number): Rgb => mix(BACK, PATCH, smooth(0.06, 0.12, u) * smooth(0.5, 0.36, u + 0.6 * v) * smooth(0.1, 0.2, v));
 	const wing = (side: 1 | -1): Geo => {
 		const [span, chord] = [22, 10];
 		const position: number[] = [];
 		const tint: number[] = [];
 		const index: number[] = [];
-		const lead = (u: number) => 0.22 - 0.05 * u - 0.28 * u ** 2.4;
-		const deep = (u: number) => 0.42 * (1 - u) ** 0.9 + 0.015;
 		const at = (u: number, v: number, top: boolean) => {
 			const thick = (0.06 * (1 - u) ** 1.5 + 0.004) * Math.sin(Math.PI * v) ** 0.7;
 			return [lead(u) - deep(u) * v, (top ? thick : -thick * 0.55) - 0.045 * u * u, 0.5 * u * side] as const;
 		};
 		const paint = (u: number, v: number, top: boolean): Rgb => {
 			if (!top) return mix(BELLY, MARGIN, Math.max(smooth(0.8, 0.95, v), smooth(0.75, 0.95, u)));
-			// The patch: a pale triangle on the shoulder, its point to the middle, with black ahead of it and behind.
-			const patch = smooth(0.06, 0.12, u) * smooth(0.5, 0.36, u + 0.6 * v) * smooth(0.1, 0.2, v);
-			return mix(BACK, PATCH, patch);
+			return shoulders(u, v);
 		};
 		for (const top of [true, false]) {
 			const start = position.length / 3;
@@ -748,28 +1101,83 @@ const ray = (): Design => {
 		g.computeVertexNormals();
 		return g.toNonIndexed();
 	};
-	// The body: black above; white below, with a few dark spots between the gill slits (each manta's own pattern).
+	// The body: thick in the middle and flattened, merging into the wings, the head broad and square-fronted with the mouth
+	// across its front. Black above; white below.
+	const body = sculpt(
+		turned(
+			[
+				[-0.26, 0.018],
+				[-0.2, 0.05],
+				[-0.12, 0.1],
+				[-0.02, 0.132],
+				[0.08, 0.134],
+				[0.17, 0.12],
+				[0.23, 0.106],
+				[0.262, 0.09],
+				[0.274, 0.05],
+			],
+			1,
+			1,
+			40,
+		),
+		(x) => [ramp(x, 0.1, 0.27, 0.36, 0.22) * ramp(x, -0.26, -0.12, 0.6, 1), ramp(x, 0.14, 0.27, 0.3, 0.24), 1],
+	);
+	const at = skinOf(body);
+	// Painted as the wings are where it runs under them, so the shoulder patches go on across it without a break.
 	const hide = (x: number, y: number, z: number): Rgb => {
-		if (y > -0.004) return BACK;
-		const spot = Math.sin(x * 61 + 1.3) * Math.sin(z * 53 + 0.4) > 0.82 && x < 0.1 && x > -0.12;
-		return spot ? MARGIN : BELLY;
+		if (y < -0.004) return BELLY;
+		const u = Math.abs(z) / 0.5;
+		return shoulders(u, (lead(u) - x) / deep(u));
 	};
+	// A few dark spots low on the belly, behind the gill slits: each manta's own pattern, by which they are known.
+	const SPOTS = [
+		[-0.02, -1.25, 1, 1],
+		[-0.05, -1.4, 1, 0.7],
+		[-0.09, -1.2, -1, 0.9],
+		[0.0, -1.45, -1, 0.6],
+		[-0.11, -1.45, 1, 0.8],
+		[-0.04, -1.1, -1, 0.5],
+	] as const;
+	// The head fins (cephalic lobes), rolled up into horns as they are when it cruises: pointing forward and a little in,
+	// black outside and pale on the inner face that unrolls to feed.
+	const horn = (s: 1 | -1) =>
+		tinted(
+			sculpt(
+				turned(
+					[
+						[0, 0.016],
+						[0.03, 0.018],
+						[0.07, 0.015],
+						[0.105, 0.01],
+						[0.128, 0.004],
+					],
+					1,
+					0.6,
+					14,
+				),
+				(x) => [1, 1, 1, -0.6 * x * x],
+			),
+			(_x, _y, z) => (z * s < -0.004 ? mix(BELLY, MARGIN, 0.3) : BACK),
+		)
+			.rotateZ(-0.08)
+			.rotateY(0.16 * s)
+			.translate(0.235, -0.012, 0.094 * s);
 	return {
 		length: 0.58,
 		beat: 0.4,
 		swim: { flap: { amount: 0.85, root: 0.05, chord: 2.2, lag: 0 }, cruise: 0.12 },
 		body: fixed([
-			tinted(orb(0.5, 0.0, 0.0, 0, 0.48, 0.1, 0.24), hide),
-			// The mouth: wide, at the very front of the head, between the two head fins.
-			tinted(orb(0.07, 0.235, -0.004, 0, 0.2, 0.18, 1), [0.1, 0.1, 0.12]),
-			// The head fins (cephalic lobes), rolled up into horns as they are when it cruises, pointing forward and in.
-			...pair((s) => tinted(orb(0.062, 0, 0, 0, 1, 0.26, 0.28).rotateZ(-0.25).rotateY(0.12 * s).translate(0.26, -0.014, 0.092 * s), (_x, y) => (y < -0.008 ? MARGIN : BACK))),
-			...pair((s) => tinted(orb(0.011, 0.215, 0.006, 0.108 * s), EYE)),
-			// Five gill slits each side on the belly.
-			...[0, 1, 2, 3, 4].flatMap((n) => pair((s) => tinted(orb(0.022, 0.13 - n * 0.032, -0.046, (0.07 + 0.006 * n) * s, 0.12, 0.12, 1).rotateY(0.3 * s), [0.3, 0.3, 0.33]))),
-			// A short whip of a tail, with the small fin at its root.
-			tinted(new THREE.CylinderGeometry(0.008, 0.002, 0.3, 5).rotateZ(Math.PI / 2).translate(-0.37, 0.0, 0), BACK),
-			tinted(blade([[0.03, 0], [-0.01, 0.04], [-0.03, 0]] as const, 0.01).translate(-0.24, 0.02, 0), BACK),
+			tinted(body, hide),
+			// The mouth: wide, across the very front of the head, between the two head fins.
+			tinted(orb(0.068, 0.262, -0.008, 0, 0.16, 0.2, 1), [0.08, 0.08, 0.1]),
+			...pair(horn),
+			...pair((s) => tinted(onSkin(orb(0.011, 0, 0, 0, 1.1, 0.7, 1), at(0.2, 0.05, s), 0.004), EYE)),
+			// Five gill slits each side on the belly, each a short curve.
+			...[0, 1, 2, 3, 4].flatMap((n) => pair((s) => tinted(stroke(at, [[0.135 - n * 0.03, -1.0 - n * 0.02], [0.125 - n * 0.03, -1.12 - n * 0.02], [0.112 - n * 0.03, -1.22 - n * 0.02]], 0.004, s, 6), [0.32, 0.32, 0.35]))),
+			...SPOTS.map(([x, round, side, size]) => tinted(onSkin(orb(0.012 * size, 0, 0, 0, 1.3, 0.3, 1), at(x, round, side), 0.002), MARGIN)),
+			// A short whip of a tail, drooping a little, with the small fin at its root.
+			tinted(new THREE.CylinderGeometry(0.009, 0.0015, 0.25, 8, 6).rotateZ(Math.PI / 2).translate(-0.375, -0.004, 0), BACK),
+			tinted(blade([[0.03, 0], [0.0, 0.026], [-0.018, 0.036], [-0.026, 0.02], [-0.034, 0]] as const, 0.012), BACK).translate(-0.215, at(-0.215, Math.PI / 2).point.y - 0.003, 0),
 		]),
 		// The wings are bent as they beat, not swung stiff from the shoulder.
 		limbs: ([1, -1] as const).map((s) => limb([wing(s)], [0, 0, 0], "x", 0, 0, -s)),

@@ -26,7 +26,7 @@ import { RUBBISH, rubbishShape } from "./game/trash";
 import { createModels, FARM_BEDS, type LinkKind, type SeaFit, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createBody, createHand, type Gait, type GearId, type HandAction, type ToolId } from "./game/rig";
 import { createScenery } from "./game/scenery";
-import { createSeabed, floorAt, SEABED } from "./game/seabed";
+import { createSeabed, fishParts, floorAt, SEABED } from "./game/seabed";
 import { FRAGMENT, painted, type Rgb, STILL, vertex } from "./game/shapes";
 import { createSurvey } from "./game/survey";
 import { createWeather, type WeatherKind } from "./game/weather";
@@ -81,9 +81,12 @@ const models = createModels(scene);
 // Lit and floated the way the models are, so they sit on these decks as they do on the game's.
 const still = scene.shader(vertex(0, 0.15), FRAGMENT);
 // `zoo` shows the sea animals instead: one of each, swimming on the spot above the water. `turn` faces them another way.
-// `zoo=shark` (a comma list) shows only those, the first in the middle; `man` stands a swimmer's height beside them for scale.
+// `zoo=shark` (a comma list) shows only those, the first in the middle; `man` stands a swimmer's height beside them for scale;
+// `zy` lifts them higher (to look up at their bellies), `roll` lays them over and `t` holds the clock.
 const zoo = query.has("zoo") ? createZoo(scene, query.get("zoo")?.split(",").filter(Boolean)) : null;
 Object.assign(window, { __zoo: zoo });
+// `zoo=fish` shows a shoal's three kinds of fish side by side, each half a unit long, the second in the middle.
+if (query.get("zoo")?.split(",").includes("fish")) [0, 1, 2].forEach((kind) => scene.adopt(new THREE.Mesh(mergeGeometries(fishParts(kind)), still)).position.set((kind - 1) * 0.6, 1.2 + num("zy", 0), 0));
 // `dress` lays out a small town to walk through, `upper` shows the upper decks, `water` puts boats and splashes on open sea.
 const special = zoo || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet", "kit"].some((key) => query.has(key));
 const builds = special && !query.has("sheet") ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
@@ -725,6 +728,8 @@ const draw = (time: number) => {
 	}
 	// `t` holds the zoo's clock, to look at one moment of a beat.
 	zoo?.tick(query.has("t") ? num("t", 0) : time, num("turn", 0), num("roll", 0));
+	// `zy` lifts the zoo's animals that much higher, for room to look up at them from below without going under the water.
+	if (zoo && query.has("zy")) for (const animal of zoo.animals) animal.group.position.y += num("zy", 0);
 	if (sheetZoo) {
 		// The animals pose themselves along z = 0: moved down the sheet to their own row once they have.
 		sheetZoo.tick(time, num("turn", 0));

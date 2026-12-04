@@ -3,7 +3,7 @@
  * and the fish themselves. Always there; it only shows when the sea's surface is thinned to look below.
  */
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { beam, blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, rooted, STILL, taper, WINDOW } from "./shapes";
 import { fishAt, oreAt } from "./world";
@@ -28,8 +28,8 @@ const FISHES: Rgb[] = [
 	[0.95, 0.82, 0.25],
 ];
 /**
- * Fish as they school out here, each dark along the back and silver-white beneath: jacks, all silver; a snapper with a
- * yellow stripe down its side; a red-orange one. The flank is the colour in `FISHES`.
+ * Fish as they school out here, each dark along the back and silver-white beneath: a red-orange snapper; a silver one
+ * with a yellow stripe down its side, as a yellowtail snapper has; and a yellow jack. The flank is the colour in `FISHES`.
  */
 const FISH_BACKS: Rgb[] = [
 	[0.62, 0.3, 0.18],
@@ -105,19 +105,68 @@ const rough = (geometry: THREE.BufferGeometry, amount: number, seed = 0) => {
 	return flat;
 };
 /**
- * A fish about 0.33 long at `s` 1, nose toward +x: a deep body dark along the back, its colour on the flank and silver
- * beneath, a forked tail and a fin on the back. `kind` is one of `FISHES`.
+ * A fish about 0.45 long at `s` 1, nose toward +x: a deep body pressed thin from side to side (a jack's, a snapper's),
+ * dark along the back, its colour on the flank and silver beneath, on a slim tail stock; a deeply forked tail, a fin
+ * on the back and one under the tail stock. Kept to a hundred-odd triangles: a shoal has sixty of them. `kind` is one
+ * of `FISHES`; the second has a yellow stripe down its side, as a yellowtail snapper has.
  */
-const fishParts = (kind: number, s = 1) => {
+const FISH_PROFILE = [
+	[0.165, 0],
+	[0.142, 0.044],
+	[0.085, 0.072],
+	[-0.005, 0.074],
+	[-0.09, 0.044],
+	[-0.155, 0.016],
+	[-0.17, 0],
+] as const;
+const fishBody = (() => {
+	const g = new THREE.LatheGeometry(
+		FISH_PROFILE.map(([x, r]) => new THREE.Vector2(r, x)),
+		8,
+	);
+	g.rotateZ(-Math.PI / 2);
+	g.scale(1, 1, 0.42);
+	g.deleteAttribute("uv");
+	g.deleteAttribute("normal");
+	const joined = mergeVertices(g, 1e-5);
+	joined.computeVertexNormals();
+	return joined;
+})();
+/** A flat fin from an outline in the x–y plane: drawn from both sides, being thin. */
+const fishFin = (outline: readonly (readonly [number, number])[]) => new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), 1);
+const FISH_TAIL = fishFin([
+	[-0.155, 0.014],
+	[-0.215, 0.05],
+	[-0.285, 0.085],
+	[-0.262, 0.045],
+	[-0.222, 0.0],
+	[-0.262, -0.045],
+	[-0.285, -0.085],
+	[-0.215, -0.05],
+	[-0.155, -0.014],
+]);
+const FISH_DORSAL = fishFin([
+	[0.05, 0.07],
+	[0.01, 0.118],
+	[-0.03, 0.1],
+	[-0.09, 0.05],
+]);
+const FISH_ANAL = fishFin([
+	[-0.04, -0.065],
+	[-0.08, -0.085],
+	[-0.12, -0.03],
+]);
+export const fishParts = (kind: number, s = 1) => {
 	const [flank, back] = [FISHES[kind % FISHES.length] as Rgb, FISH_BACKS[kind % FISH_BACKS.length] as Rgb];
 	const BELLY: Rgb = [0.9, 0.9, 0.86];
-	const skin = (_x: number, y: number): Rgb => (y > 0 ? blend(flank, back, ramp(0.01, 0.05, y / s)) : blend(flank, BELLY, ramp(-0.01, -0.05, y / s)));
-	return [
-		shaded(new THREE.SphereGeometry(0.11, 7, 5).scale(1.5 * s, 0.68 * s, 0.38 * s), skin),
-		// The tail: two lobes forked out from a narrow stock, each broad at its root and tapering back and out to a point.
-		...[1, -1].map((side) => p(new THREE.ConeGeometry(0.03 * s, 0.13 * s, 3).scale(1, 1, 0.3).rotateZ(Math.PI / 2 - side * 0.55).translate(-0.225 * s, side * 0.034 * s, 0), back)),
-		p(new THREE.ConeGeometry(0.035 * s, 0.08 * s, 3).scale(1, 1, 0.25).rotateZ(0.5).translate(0.0, 0.07 * s, 0), back),
-	];
+	const STRIPE: Rgb = [0.95, 0.8, 0.2];
+	const striped = kind % FISHES.length === 1;
+	const skin = (_x: number, y: number): Rgb => {
+		const c = y > 0 ? blend(flank, back, ramp(0.01, 0.05, y)) : blend(flank, BELLY, ramp(-0.01, -0.05, y));
+		return striped ? blend(c, STRIPE, ramp(0.022, 0.006, Math.abs(y - 0.008))) : c;
+	};
+	const fins = striped ? STRIPE : blend(back, flank, 0.3);
+	return [shaded(fishBody.clone().scale(s, s, s), (x, y) => skin(x / s, y / s)), p(FISH_TAIL.clone().scale(s, s, s), fins), p(FISH_DORSAL.clone().scale(s, s, s), back), p(FISH_ANAL.clone().scale(s, s, s), blend(flank, BELLY, 0.5))];
 };
 /**
  * A shoal's fish, swimming: a wave runs down each from its nose, throwing the tail from side to side and the head
