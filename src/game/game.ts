@@ -10,6 +10,7 @@ import type { GameAudio } from "./audio";
 import { type createCreatures, SHARK, type Swimmer } from "./creatures";
 import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, type Light } from "./lurkers";
+import { type Around, createPelagic, type Kind as LifeKind } from "./pelagic";
 import { LURKER_NAME, prop } from "./props";
 import { ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
 import { DECK_CHOP, FRAGMENT, LAMP, painted, STILL, vertex, vertexDraped } from "./shapes";
@@ -632,6 +633,25 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	const finds = createHarvest(scene, { climate: climate.id, ground: scenery.ground, solid: scenery.solid, shoals: seabed.shoals(), taken: world.harvest, wreck: wreckAt, meadows: scenery.meadows() });
 	const lurkers = createLurkers(scene, { ground: scenery.ground, solid: scenery.solid, treeLine: scenery.treeLine });
+	// The open water's own life, out in the world about the town (pelagic.ts).
+	const pelagic = createPelagic(scene, { climate: climate.id, splash: (size) => audio.splash(size) });
+	/** What that life goes by this frame: the clock, the drift, the eye, the town, any swimmer and boats, the night and the sea. */
+	const lifeAround = (night: number): Around => {
+		const home = raft.bounds();
+		const at = colonist ? (tugs[me.aboard] ?? me) : home;
+		return {
+			time,
+			drift: adrift,
+			eye: scene.camera.position,
+			focus: { x: at.x, z: at.z, radius: colonist ? 2.5 : home.radius },
+			town: home,
+			night,
+			calm,
+			swimmer: colonist && me.wet && me.aboard < 0 && !lost ? { x: me.x, y: -me.depth, z: me.z } : null,
+			boats: tugs.filter((tug) => tug.placed !== false).map((tug) => ({ x: tug.x, z: tug.z, heading: tug.heading, speed: Math.abs(tug.speed) })),
+			land: (x, z) => ground(x - adrift.x, z - adrift.z) !== null,
+		};
+	};
 	/** Deck → the edge its boarding ladder hangs on. */
 	const ladderOf = new Map<number, number>();
 	let laddersStale = true;
@@ -6759,6 +6779,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (colonist && time > lookedAt + 1) {
 			lookedAt = time;
 			for (const kind of creatures?.sighted(eyeAt.x, eyeAt.y, eyeAt.z, 7) ?? []) enter(kind);
+			for (const kind of pelagic.sighted(eyeAt.x, eyeAt.y, eyeAt.z, 7, adrift)) enter(kind);
 			if (toTell.length && time - toldAt > 5 && time - cleaned.said > 5) {
 				toldAt = time;
 				ui.news(`Field guide: ${toTell.shift()}`, "good");
@@ -7649,6 +7670,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (ending()) nextDisaster = Math.max(nextDisaster, now + 120);
 			if (!lost && rank >= 1 && now > nextDisaster) disaster();
 			const look = under(lookFor(map, cycle), dt);
+			pelagic.tick(dt, lifeAround(look.light.night));
 			const night = look.light.night > 0.5;
 			if (night && !wasNight) audio.dusk();
 			wasNight = night;
@@ -8120,6 +8142,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			/** Lives, breath, hunger, the bag and the store; in Survival the level and what it brings. */
 			body: { lives: body.lives, breath: body.breath, hunger: body.hunger, bag: Object.fromEntries(body.bag), store: Object.fromEntries(body.store), carried: carried(), friends: body.friends, xp: body.xp, level: myLevel(), kit: kit(), nights: body.nights, harvested: body.harvested, escaped: body.escaped, firsts: [...body.firsts], name: body.name, opened: body.opened, ending: body.ending, done: body.done, fading: fade !== null, lost },
 			harvest: finds.debug(),
+			life: pelagic.debug(),
 			shark: creatures.hunt(),
 			/** What moves on the builds: the crane's hook, a farm's trolley; each about its deck's middle. */
 			movers: models.movers(),
@@ -8752,6 +8775,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** For tests: the nearest shark comes for the swimmer; the pod comes now; things into the bag or the store; lives, hunger and breath set. */
 		testShark: () => creatures.testShark(),
+		/** For tests: a group of the open water's life brought on at a point of the world; how far each animal drawn is over the surface; flying fish put up from the boats. */
+		testLife: (kind: LifeKind, x: number, z: number) => pelagic.bring(kind, x, z, lifeAround(lookFor(map, cycle).light.night)),
+		testAudit: () => pelagic.audit(),
+		testFlush: () => pelagic.testFlush(lifeAround(lookFor(map, cycle).light.night)),
 		testPod: () => creatures.testPod(),
 		testGive(item: ItemId, n = 1, stowed = false) {
 			if (stowed) body.store.set(item, (body.store.get(item) ?? 0) + n);
@@ -9513,6 +9540,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			bodies.dispose();
 			finds.dispose();
 			lurkers.dispose();
+			pelagic.dispose();
 			weatherFx?.dispose();
 			weatherFx = null;
 			(scene as unknown as { lights?: (list: never[]) => void }).lights?.([]);
