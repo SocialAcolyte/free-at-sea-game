@@ -833,6 +833,8 @@ export default [
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/dome-outside.png");
 			await game.call(`g.testEye()`);
+			equal(await game.call(`g.testSinkDome(${dome})`), "Not with you in it", "not sunk with the colonist in it");
+			await game.call(`g.testUnderPool(${dome})`);
 			equal(await game.call(`g.testSinkDome(${dome})`), "", "tapped again: a level deeper");
 			await game.call(`g.testRun(0.1)`);
 			equal(await game.g(`[d.domes[0].level, d.domes[0].joins]`), [2, 0], "level 2, where nothing beside it is");
