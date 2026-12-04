@@ -264,8 +264,8 @@ void main() {
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
-/** Stands still, many at once; what grows bends to the swell, more the higher up it. */
-export const rooted = (sway: number, drift = false) => `
+/** Stands still, many at once; what grows bends to the swell, more the higher up it. `under` keeps it under the surface, however deep the trough over it: tall kelp lies along the top. */
+export const rooted = (sway: number, drift = false, under = false) => `
 attribute vec3 aTint;
 varying vec3 vWorld;
 varying vec3 vNormal;
@@ -279,6 +279,7 @@ void main() {
 	w.x += up * sin(uTime * 1.1 + foot.x * .7 + foot.z * .4 + position.y * 2.);
 	w.z += up * cos(uTime * .9 + foot.z * .6 + position.y * 1.6) * .7;
 	${drift ? "w.xyz += vec3(sin(uTime * .31 + foot.z * 3.), sin(uTime * .23 + foot.x * 2.) * .5, cos(uTime * .27 + foot.x * 3.)) * .12;\n\t// What drifts in the water stays in it: under the surface where a trough has let it down, not left in the air.\n\tw.y = min(w.y, swell(w.xz, 1.).x - .06);" : ""}
+	${under ? "w.y = min(w.y, swell(w.xz, 1.).x - .08);" : ""}
 	vWorld = w.xyz;
 	vNormal = normalize(mat3(m) * normal);
 	vTint = aTint;
