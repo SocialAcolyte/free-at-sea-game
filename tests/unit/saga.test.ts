@@ -47,7 +47,7 @@ import { seeded, sum } from "./helpers";
 const FIRSTS = ["dive", "ashore", "shark", "dolphin", "hurt", "resident", "storm", "base", "lane"];
 const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 /** Everything the Supplier sells a survivor, by the id its bill is drawn up under. */
-const SOLD = [...BUILDS.map((b) => b.id), ...PLATFORMS.map((p) => p.id), ...SEABED.map((s) => s.id), "upper", "lower", "base", "lane"];
+const SOLD = [...BUILDS.map((b) => b.id), ...PLATFORMS.map((p) => p.id), ...SEABED.map((s) => s.id), "upper", "lower", "dome", "base", "lane"];
 const text = (beat: Beat, choices: Choices = {}) => (typeof beat.says === "string" ? beat.says : beat.says(choices));
 const everything = (choices: Choices = {}): SagaView => ({ level: MAX_LEVEL, night: 10000, residents: 10000, platforms: 10000, bases: 100, firsts: FIRSTS, choices });
 const allCards = (): Beat[] => [...SURVIVAL_OPENING, ...SURVIVAL_BEATS.map((b) => b.beat), ...ENDING];
