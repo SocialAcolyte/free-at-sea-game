@@ -360,9 +360,10 @@ vec3 orcaSkin(vec3 p) {
 	float e = p.y / max(length(vec2(p.y, p.z / .9)), 1e-4);
 	float up = asin(clamp(e, -1., 1.)) * .11;
 	float x = p.x;
-	// White below a line: up to the jaw at the chin, a narrow strip down the belly behind the flippers, then a lobe swept
+	// White below a line: up to the jaw at the chin and throat, ending ahead of the flippers (they are set in black), a
+	// narrow strip down the belly behind them, then a lobe swept
 	// up the flank behind the fin, its lower edge coming up to meet it in a point toward the tail; under the tail stock, black.
-	float upper = -.18 - .55 * smoothstep(.24, .1, x) + 1.25 * smoothstep(-.06, -.3, x);
+	float upper = -.16 - .64 * smoothstep(.35, .27, x) + 1.25 * smoothstep(-.04, -.3, x);
 	float lower = -1.6 + 2.15 * smoothstep(-.19, -.36, x);
 	float white = smoothstep(upper + .035, upper - .035, e) * smoothstep(lower - .035, lower + .035, e);
 	// The eye patch: an oval above and behind the eye, its long axis slanting up toward the back.
@@ -769,7 +770,7 @@ const shark = (): Design => {
 	// with a short, broadly rounded snout, small round eyes, five gill slits ahead of the pectorals, and the fins it is
 	// named for: pectorals long and broad as paddles, and a huge first dorsal with a rounded crown, each tipped in white.
 	const [BACK, BELLY, TIP, SLIT]: [Rgb, Rgb, Rgb, Rgb] = [
-		[0.22, 0.205, 0.18],
+		[0.145, 0.132, 0.11],
 		[0.95, 0.95, 0.92],
 		[0.9, 0.9, 0.86],
 		[0.1, 0.095, 0.09],
@@ -786,16 +787,16 @@ const shark = (): Design => {
 				[0.24, 0.1],
 				[0.33, 0.086],
 				[0.4, 0.066],
-				[0.45, 0.048],
-				[0.48, 0.032],
-				[0.497, 0.016],
+				[0.45, 0.05],
+				[0.478, 0.036],
+				[0.497, 0.018],
 			],
 			1,
 			0.84,
 			36,
 		),
 		// A broad flat-topped head with the mouth under it, and the tail stock pressed thin from side to side.
-		(x) => [ramp(x, 0.25, 0.5, 1, 0.8), ramp(x, 0.2, 0.45, 1, 0.82), ramp(x, -0.42, -0.2, 0.62, 1) * ramp(x, 0.3, 0.5, 1, 1.18), ramp(x, 0.36, 0.5, 0, 0.008)],
+		(x) => [ramp(x, 0.25, 0.5, 1, 0.8), ramp(x, 0.2, 0.45, 1, 0.82), ramp(x, -0.42, -0.2, 0.62, 1) * ramp(x, 0.3, 0.5, 1, 1.3), ramp(x, 0.36, 0.5, 0, 0.008)],
 	);
 	const at = skinOf(body);
 	const skin = countershade(BACK, BELLY, 0.1, -0.2, 0.09);
