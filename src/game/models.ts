@@ -389,7 +389,7 @@ const grass = (level: number): Part[] => {
 		bush(0.6, 0.02),
 		...[0, 1, 2, 3, 4].map((n) => p(new THREE.BoxGeometry(0.07, 0.012, 0.06).rotateY(n * 0.7).translate(0.72 - n * 0.15, 0.006, -0.06 - 0.07 * Math.sin(n * 0.9)), STONE)),
 		p(post(0.11, 0.014, 0.12, 0.007, -0.56, 6), SOIL),
-		...[0, 1, 2, 3, 4, 5].map((n) => p(new THREE.BoxGeometry(0.03, 0.03, 0.03).rotateY(n).translate(0.12 + 0.07 * Math.cos(n * 1.05), 0.03, -0.56 + 0.07 * Math.sin(n * 1.05)), flowerTint(n))),
+		...[0, 1, 2, 3, 4, 5].flatMap((n) => flowers(0.12 + 0.07 * Math.cos(n * 1.05), -0.56 + 0.07 * Math.sin(n * 1.05), 1, 0, 0, n, -0.008)),
 	];
 	if (level >= 2) {
 		// A pond with reeds, lilies and a duck, a bridge over it, more trees and a lamp.
