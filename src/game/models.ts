@@ -654,6 +654,50 @@ const farm = (level: number): Part[] => {
 	return parts;
 };
 
+/**
+ * A crown sheave on a derrick's water table at height `top`: the grooved wheel standing on its axle between two
+ * bearing blocks, its hub and spokes, the fast line coming up from the mine's winch drum (on corner 3) into the groove
+ * and over the top, and the line leaving its far side straight down the derrick's middle to the travelling block.
+ * An obstruction light stands at the table's corner.
+ */
+const sheave = (top: number): Part[] => {
+	const r = 0.075;
+	const yc = top + r + 0.014;
+	const drum = cornerAt(3, 0.55);
+	const [far, drumY] = [Math.hypot(drum.x, drum.z), 0.095];
+	// Drawn in the wheel's own plane, u out toward the drum: the hub at u = r, so the line down leaves at u = 0.
+	const [du, dv] = [far - r, drumY - yc];
+	// The rope lies proud of the flanges, so it shows over the top.
+	const rope = r + 0.005;
+	const meet = Math.atan2(dv, du) + Math.acos(rope / Math.hypot(du, dv));
+	const on = (t: number, at = rope): [number, number, number] => [r + at * Math.cos(t), yc + at * Math.sin(t), 0];
+	const WRAP = 9;
+	const RED_LIGHT: Rgb = [1.7, 0.22, 0.14];
+	const local: Part[] = [
+		// The two flanges of the rim and the tread between them, the spokes, the hub and the axle through it.
+		...[-1, 1].map((s) => p(ring(r, 0.006, r, yc, s * 0.011, 18), YELLOW)),
+		p(ring(r - 0.009, 0.006, r, yc, 0, 18), shade(YELLOW, 0.75)),
+		...Array.from({ length: 6 }, (_, n) => p(beam(on(0, 0.012), on((n * Math.PI) / 3 + 0.3, r - 0.012), 0.008, 0.01), YELLOW)),
+		p(wheel(0.02, 0.034, r, yc, 0, 8), DARK),
+		p(wheel(0.007, 0.12, r, yc, 0, 6), STEEL),
+		// The bearing blocks, capped, on their pedestals bolted to the table.
+		...[-1, 1].flatMap((s) => [
+			p(box(0.026, yc - top - 0.01, 0.014, r, top + (yc - top - 0.01) / 2, s * 0.05), DARK),
+			p(box(0.04, 0.026, 0.022, r, yc, s * 0.05), STEEL),
+			p(box(0.044, 0.006, 0.026, r, yc + 0.016, s * 0.05), DARK),
+			p(box(0.05, 0.006, 0.03, r, top + 0.003, s * 0.05), DARK),
+		]),
+		// The rope in the groove, from where the fast line meets it, over the top, to where the line down leaves.
+		...Array.from({ length: WRAP }, (_, n) => p(beam(on(meet + ((Math.PI - meet) * n) / WRAP), on(meet + ((Math.PI - meet) * (n + 1)) / WRAP), 0.009, 0.008), DARK)),
+		p(beam(on(meet), [far, drumY, 0], 0.006), DARK),
+		p(beam([r - rope, yc, 0], [r - rope, 0.63, 0], 0.006), DARK),
+		// The obstruction light.
+		p(post(0.004, 0.05, -0.085, top + 0.025, 0.085, 4), DARK),
+		p(blob(0.012, -0.085, top + 0.056, 0.085), RED_LIGHT),
+	];
+	return at(local, 0, 0, -Math.atan2(drum.z, drum.x));
+};
+
 const mine = (level: number): Part[] => {
 	// Ore brought up from the seabed as nodule miners do it: a lattice derrick holds a riser pipe that runs down through a
 	// moonpool in the deck to a collector on the bottom. The slurry comes up the riser, round a gooseneck to a dewatering
@@ -677,13 +721,12 @@ const mine = (level: number): Part[] => {
 				]),
 			];
 		}).flat(),
-		// The crown block and its sheave, the travelling block hung from it, and a light.
-		p(box(0.16, 0.05, 0.16, 0, h + 0.03), DARK),
-		p(wheel(0.06, 0.024, 0, h + 0.09, 0, 10), YELLOW),
-		...[-0.02, 0.02].map((x) => p(box(0.004, h - 0.6, 0.004, x, (h + 0.6) / 2, 0), DARK)),
+		// The water table on the derrick's head, the crown sheave on it (see `sheave`), and the travelling block hung from it.
+		p(box(0.2, 0.03, 0.2, 0, h + 0.04), DARK),
+		...[-1, 1].map((k) => p(box(0.2, 0.01, 0.01, 0, h + 0.06, k * 0.095), YELLOW)),
+		...sheave(h + 0.055),
 		p(box(0.07, 0.07, 0.05, 0, 0.58, 0), YELLOW),
-		p(blob(0.03, 0, h + 0.18, 0), LAMP),
-		p(box(0.008, 0.06, 0.008, 0, h + 0.14, 0), DARK),
+		p(wheel(0.022, 0.054, 0, 0.6, 0, 8), DARK),
 		// The riser from the block down through the moonpool, its flanges, and the moonpool's hatch frame.
 		p(post(0.024, 0.54, 0, 0.27, 0, 8), STEEL),
 		...[0.14, 0.3, 0.46].map((y) => p(post(0.032, 0.012, 0, y, 0, 8), DARK)),
@@ -705,7 +748,6 @@ const mine = (level: number): Part[] => {
 			p(new THREE.CylinderGeometry(0.045, 0.045, 0.1, 8).rotateZ(TURN).translate(0, 0.05, 0.19), STEEL),
 			p(box(0.14, 0.02, 0.1, 0, 0.01, 0.19), DARK),
 		]),
-		p(beam([cornerAt(3, 0.55).x, 0.08, cornerAt(3, 0.55).z], [0, h + 0.09, 0], 0.006), DARK),
 		// The belt conveyor from under the screen up to the heap: its frame, the ore on the belt, the head drum, its legs.
 		...(() => {
 			const [a, b] = [[0, 0.09, 0.42], [0, 0.26, 0.66]] as const;
@@ -1850,6 +1892,24 @@ const market = (level: number): Part[] => {
  */
 const greenhouse = (level: number): Part[] => {
 	const RISE = 0.06;
+	/**
+	 * A roof vent hinged on a ridge at (x, y, z), on the `side` (±1 in x) of a span `sw` across: a sash of glass in its
+	 * frame, swung up off the roof, the dark gap it has opened in the glass under it, and the stay holding it open.
+	 */
+	const vent = (x: number, y: number, z: number, sw: number, side: number): Part[] => {
+		const slope = Math.atan2(RISE, sw / 2);
+		const [len, wide] = [sw * 0.3, 0.085];
+		const lift = 0.95 - slope;
+		const sash = (g: THREE.BufferGeometry) => g.rotateZ(side * lift).translate(x, y, z);
+		const [ex, ey] = [side * len * Math.cos(lift), len * Math.sin(lift)];
+		return [
+			p(new THREE.BoxGeometry(len, 0.002, wide).translate((side * len) / 2, 0.002, 0).rotateZ(-side * slope).translate(x, y, z), shade(GLASS, 0.42)),
+			p(sash(new THREE.BoxGeometry(len, 0.003, wide - 0.008).translate((side * len) / 2, 0, 0)), [0.74, 0.9, 0.92]),
+			...[-1, 1].map((k) => p(sash(new THREE.BoxGeometry(len, 0.007, 0.006).translate((side * len) / 2, 0.001, (k * wide) / 2)), TRIM)),
+			p(sash(new THREE.BoxGeometry(0.007, 0.007, wide).translate(side * len, 0.001, 0)), TRIM),
+			p(beam([x + ex * 0.8, y + ey * 0.8, z], [x + ex * 0.8, y - Math.abs(ex * 0.8) * Math.tan(slope) - 0.002, z], 0.004), DARK),
+		];
+	};
 	/** A glasshouse of `spans` spans across x, ridges along z, centred on (x, z). */
 	const venlo = (x: number, z: number, w: number, d: number, h: number, spans: number): Part[] => {
 		const sw = w / spans;
@@ -1873,14 +1933,11 @@ const greenhouse = (level: number): Part[] => {
 		];
 		for (let n = 0; n < spans; n++) {
 			const cx = x - w / 2 + (n + 0.5) * sw;
-			// The span's glass roof, its ridge, and two vents propped open off the ridge on alternate sides.
+			// The span's glass roof and its ridge, and along the ridge its vents, hinged there and propped open on
+			// alternate sides of it (see `vent`).
 			parts.push(p(gable(sw, RISE, d, cx, h + 0.02, z), GLASS), p(box(0.012, 0.012, d + 0.01, cx, h + 0.02 + RISE + 0.004, z), TRIM));
-			const slope = Math.atan2(RISE, sw / 2);
-			for (const k of [-1, 1]) {
-				const side = (n + (k > 0 ? 1 : 0)) % 2 ? 1 : -1;
-				const vz = z + k * d * 0.24;
-				parts.push(p(new THREE.BoxGeometry(sw * 0.42, 0.006, 0.07).translate(side * sw * 0.21, 0, 0).rotateZ(side * -(slope - 0.55)).translate(cx, h + 0.02 + RISE + 0.008, vz), [0.7, 0.86, 0.88]));
-			}
+			const vents = Math.max(2, Math.round(d / 0.15));
+			for (let k = 0; k < vents; k++) parts.push(...vent(cx, h + 0.02 + RISE + 0.006, z - d / 2 + ((k + 0.5) * d) / vents, sw, (n + k) % 2 ? 1 : -1));
 			// A channel of greens under each span.
 			parts.push(p(box(sw * 0.5, 0.05, d * 0.82, cx, 0.045, z), WHITE), p(box(sw * 0.44, 0.035, d * 0.78, cx, 0.085, z), n % 2 ? LEAF : LEAF2));
 		}
