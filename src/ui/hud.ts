@@ -235,9 +235,9 @@ export const ui: Ui & Extras = {
 		// The game's own air line stands in for the one kept here.
 		body.toggleAttribute("data-air-meter", list.some((each) => each.id === "air"));
 	},
-	hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, orders, effects: hanging, power, food, stock, harbour, collect, larder, drift, bases }) {
+	hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, orders, effects: hanging, power, food, water, stock, harbour, collect, larder, drift, bases }) {
 		const pair = (of: { made: number; needed: number }) => `${fmt(of.made)} / ${fmt(of.needed)}`;
-		const key = `${drift.state}${Math.round(drift.knots * 100)}${drift.point}${drift.hold}/${drift.need}|${bases.count}/${bases.lanes}/${bases.name}|${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}|${hanging.join()}|${pair(power)}|${pair(food)}|${stock ? `${fmt(stock.ore)}/${fmt(stock.goods)}/${stock.store}` : ""}|${fmt(harbour.traffic)}/${fmt(harbour.capacity)}|${collect}|${Math.round(larder)}`;
+		const key = `${drift.state}${Math.round(drift.knots * 100)}${drift.point}${drift.hold}/${drift.need}|${bases.count}/${bases.lanes}/${bases.name}|${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}|${hanging.join()}|${pair(power)}|${pair(food)}|${pair(water)}|${stock ? `${fmt(stock.ore)}/${fmt(stock.goods)}/${stock.store}` : ""}|${fmt(harbour.traffic)}/${fmt(harbour.capacity)}|${collect}|${Math.round(larder)}`;
 		if (mood !== mooded) {
 			mooded = mood;
 			el.mood.innerHTML = face(7, mood);
@@ -257,6 +257,7 @@ export const ui: Ui & Extras = {
 		};
 		readout("power", power);
 		readout("food", food);
+		readout("water", water);
 		$("[data-hud-stock]").hidden = stock === null;
 		put("[data-ore]", fmt(stock?.ore ?? 0));
 		put("[data-goods]", fmt(stock?.goods ?? 0));

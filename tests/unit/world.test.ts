@@ -127,7 +127,7 @@ describe("ranks", () => {
 	});
 
 	it("ask only for builds that exist, and the last for recognition", () => {
-		const known = ["fed", "powered", "content", "wired", "harbour", "recognised"];
+		const known = ["fed", "powered", "watered", "content", "wired", "harbour", "recognised"];
 		const ids: string[] = BUILDS.map((b) => b.id);
 		for (const rank of RANKS) for (const need of rank.needs) expect(known.includes(need) || ids.includes(need), need).toBe(true);
 		expect(RANKS.at(-1)?.needs).toContain("recognised");

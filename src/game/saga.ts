@@ -96,6 +96,7 @@ const RECIPES: Record<string, Recipe> = {
 	dock: [["wood", 0.7], ["stone", 0.3]],
 	upper: [["wood", 0.6], ["scrap", 0.4]],
 	lower: [["scrap", 0.5], ["shell", 0.3], ["stone", 0.2]],
+	dome: [["scrap", 0.4], ["shell", 0.4], ["stone", 0.2]],
 	// On a deck
 	grass: [["kelp", 0.5], ["fruit", 0.25], ["shell", 0.25]],
 	house: [["wood", 0.6], ["scrap", 0.4]],
@@ -174,7 +175,7 @@ export const XP: Record<string, number> = { harvest: 2, eat: 1, build: 25, upgra
 export const UNLOCK_AT: Record<string, number> = {
 	street: 2, fish: 2, farm: 3, grass: 3, solar: 5, kelp: 6, upper: 8, habitat: 8, comms: 10, coral: 10, mine: 12,
 	drones: 15, wind: 15, foundation: 18, factory: 20, school: 25, clinic: 30, lighthouse: 30, port: 35, station: 40,
-	aquarium: 40, base: 40, lane: 45, rig: 45, hall: 50, greenhouse: 6, market: 14, tidal: 22, lower: 12,
+	aquarium: 40, base: 40, lane: 45, rig: 45, hall: 50, greenhouse: 6, market: 14, tidal: 22, lower: 12, dome: 16,
 };
 /** What the Supplier starts selling between two levels. */
 export const soldBetween = (from: number, to: number): string[] => Object.entries(UNLOCK_AT).filter(([, level]) => level > from && level <= to).map(([id]) => id);

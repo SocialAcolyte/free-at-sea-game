@@ -113,19 +113,25 @@ void main() {
 			if (vGrow < -.5) {
 				albedo = mix(albedo, green, bed);
 			} else {
-				// Game: a tilled bed. Sprouts swell into leaves with vGrow; at 1 they carry fruit.
+				// Game: the farm's raised beds, four along x, two each side of a middle aisle: the soil in them, and the
+				// crop in two staggered rows to a bed. Sprouts swell into leaves with vGrow; at 1 they carry fruit. The
+				// beds' frames are the farm's model (FARM_BEDS in game/models.ts): these numbers must agree with them.
+				vec2 q = vLocal * .955;
+				float near = abs(q.y) < .2 ? .115 : .285;
+				float zc = sign(q.y) * near;
+				float qa = length(fwidth(q)) * .75;
+				float bed = smoothstep(qa, -qa, max(abs(q.x) - .46, abs(q.y - zc) - .05));
 				float grow = clamp(vGrow, 0., 1.);
 				float ripe = step(1., vGrow);
 				vec3 soil = mix(vec3(.16, .11, .07), vec3(.28, .2, .12), n);
-				vec2 g = vLocal * vec2(4.6, 5.4);
-				soil *= .8 + .2 * (.5 + .5 * cos(g.y * 6.2831853));
+				vec2 g = vec2(q.x / .05, (q.y - zc + .05) / .05);
 				g.x += .5 * mod(floor(g.y), 2.);
-				vec2 id = floor(g);
+				vec2 id = floor(g) + vec2(0., zc * 40.);
 				vec2 f = fract(g) - .5;
 				float h = hash21(id + floor(vRand.xy * 97.));
-				f += (vec2(h, fract(h * 7.3)) - .5) * .16;
-				float aa = length(fwidth(vLocal)) * 4.;
-				float size = (.1 + .32 * grow) * (.8 + .4 * h);
+				f += (vec2(h, fract(h * 7.3)) - .5) * .12;
+				float aa = length(fwidth(g)) * 1.2;
+				float size = (.1 + .34 * grow) * (.8 + .4 * h);
 				float leaf = smoothstep(size + aa, size - aa, length(f));
 				vec3 leafCol = mix(vec3(.18, .4, .13), vec3(.46, .64, .2), h);
 				vec3 crop = vRand.z < .34 ? vec3(.88, .15, .1) : vRand.z < .67 ? vec3(.96, .5, .07) : vec3(.97, .8, .18);
@@ -133,7 +139,7 @@ void main() {
 				float fruit = ripe * smoothstep(size * .55 + aa, size * .55 - aa, length(f - vec2(.05, -.04)));
 				vec3 plot = mix(mix(soil, leafCol, leaf), crop, fruit);
 				vec3 mean = mix(soil, mix(leafCol, crop, ripe * .4), min(3.1 * size * size, 1.));
-				plot = mix(plot, mean, smoothstep(.2, .55, aa));
+				plot = mix(plot, mean, smoothstep(.3, .7, aa));
 				albedo = mix(albedo, plot, bed);
 			}
 		} else if (vKind > 2.5) {

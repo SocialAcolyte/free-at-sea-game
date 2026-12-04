@@ -546,8 +546,22 @@ export default [
 					await sleep(60);
 					await game.page.screenshot(`test-results/shots/helm-${id}-${way}.png`);
 				}
+				if (id === "plane") {
+					// The yoke comes back under the hands as she is put to climb.
+					await game.call(`[g.testDrive(0, 0.2), g.testRun(1)]`);
+					await game.waitFor(`Math.abs(d.helm.turn) < 0.05 && ${on}`, { what: "the yoke level, in hand" });
+					const level = await game.g(`d.helm`);
+					// Space is let go of by the page's own keys on the next frame: the yoke is read while it is held.
+					const back = await game.call(`(g.swim(1), g.testRun(1), g.debug().helm)`);
+					more(back.pull, 0.9, "the yoke pulled right back");
+					less(Math.max(back.right, back.left), 0.0015, "both hands still on the yoke");
+					more(Math.hypot(...back.at.map((v, n) => v - level.at[n])), 0.004, "the yoke pulled back under the hands");
+					await sleep(60);
+					await game.page.screenshot("test-results/shots/helm-plane-pull.png");
+					await game.call(`[g.swim(0), g.testRun(0.5)]`);
+				}
 				await game.call(`[g.testDrive(0, 0), g.setAbove(true), g.testRun(0.5)]`);
-				equal(await game.g(`d.helm.figure`), id !== "sub", id === "sub" ? "nobody seen through the sub's dome" : `someone at the ${id}'s helm, seen from above`);
+				equal(await game.g(`d.helm.figure`), true, `someone at the ${id}'s helm, seen from above`);
 				await game.call(`[g.testDrive(null), g.setAbove(false)]`);
 			}
 		},
@@ -771,6 +785,68 @@ export default [
 		},
 	},
 	{
+		name: "glass-dome",
+		about:
+			"A glass dome stands under open water beside a deck with rooms under it and joins them through a tunnel; it is walked into from the rooms and fitted out; C at its moon pool goes out into the sea and E under it comes back up into it; the sea round it is solid to a swimmer; tapped again it goes a level deeper; it is there after a reload and can be taken away",
+		timeout: 150000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			const deck = await game.call(`g.testLower()`);
+			more(deck, -1, "a room under a deck");
+			const dome = await game.call(`g.testDome(${deck}, undefined, "garden")`);
+			more(dome, -1, "a dome beside it");
+			await game.call(`g.testRun(0.1)`);
+			const [one] = await game.g(`d.domes`);
+			equal(one.level, 1, "at the first level");
+			more(one.joins, 0, "joined to the room beside it");
+			more(await game.g(`d.sea.find((s) => s.j === ${deck}).joins[0]`), 0, "and the room to it");
+			const room = await game.g(`d.sea.find((s) => s.j === ${deck})`);
+			const apart = Math.hypot(one.x - room.x, one.z - room.z);
+			const [ux, uz] = [(one.x - room.x) / apart, (one.z - room.z) / apart];
+			equal(await game.call(`g.testInSea(${deck}, 1, ${ux * 0.8}, ${uz * 0.8})`), deck, "the tunnel from the room");
+			equal(await game.call(`g.testInSea(${deck}, 1, ${ux * 1.0}, ${uz * 1.0})`), dome, "goes on into the dome");
+			// Inside, looking about.
+			equal(await game.call(`g.testInSea(${dome}, 1, ${-ux * 0.3}, ${-uz * 0.3})`), dome, "standing in the dome");
+			await game.call(`g.testTip(${Math.atan2(uz, ux)}, -0.25)`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/dome-inside.png");
+			const fit = await game.g(`d.domes[0].fit`);
+			await game.call(`[g.act("make"), g.testRun(0.2)]`);
+			equal((await game.g(`d.domes[0].fit`)) !== fit, true, "K fits it out as something else");
+			// Out through the moon pool, and back up into it.
+			await game.call(`g.testInSea(${dome}, 1)`);
+			await game.call(`[g.act("dive"), g.testRun(0.2)]`);
+			const out = await game.g(`({ wet: d.swimmer.wet, depth: d.swimmer.depth, cellar: d.me.cellar })`);
+			equal(out.wet, true, "C at the moon pool: into the sea");
+			equal(out.cellar, false, "out of the dome");
+			more(out.depth, 1, "under it");
+			equal(await game.call(`g.testUnderPool(${dome})`), true, "under the moon pool");
+			await game.call(`[g.act("use"), g.testRun(0.2)]`);
+			const back = await game.g(`({ cellar: d.me.cellar, on: d.me.on, wet: d.swimmer.wet })`);
+			equal([back.cellar, back.on, back.wet], [true, dome, false], "E: up into the dome");
+			// From outside, in the water.
+			await game.call(`[g.testEye(${one.x + ux * 1.8 + uz * 1.2}, -1.0, ${one.z + uz * 1.8 - ux * 1.2}, ${(one.x + room.x) / 2}, -1.0, ${(one.z + room.z) / 2}), g.testRun(0.1)]`);
+			await sleep(300);
+			await game.page.screenshot("test-results/shots/dome-outside.png");
+			await game.call(`g.testEye()`);
+			equal(await game.call(`g.testSinkDome(${dome})`), "Not with you in it", "not sunk with the colonist in it");
+			await game.call(`g.testUnderPool(${dome})`);
+			equal(await game.call(`g.testSinkDome(${dome})`), "", "tapped again: a level deeper");
+			await game.call(`g.testRun(0.1)`);
+			equal(await game.g(`[d.domes[0].level, d.domes[0].joins]`), [2, 0], "level 2, where nothing beside it is");
+			await game.call(`g.save()`);
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			equal(await game.g(`d.domes.map((d) => d.level)`), [2], "the dome, after a reload");
+			equal(await game.call(`g.testRemoveDome(${dome})`), 0, "taken away");
+		},
+	},
+	{
 		name: "builder",
 		about:
 			"In Creative a number key takes a part of the building kit in hand: a click lays a deck where the hand points, another part goes in the same cell (a wall on its far edge), and Shift-click takes one away; a stair is climbed to the storey above and a wall there stops a walker; what is built is weighed against the sea; it is all there after a reload",
@@ -970,7 +1046,7 @@ export default [
 	{
 		name: "supply",
 		about:
-			"What parts built by hand make goes to the town: solar panels add to its power and mussel lines to its food, in the town's units a shift (a person's day in the builder is a resident's shift in the town); a hydroponic bed draws power from it; bunks are room for settlers; the builder and the town's power and food readouts say so",
+			"What parts built by hand make goes to the town: solar panels add to its power by the sun and the hour, mussel lines to its food, a membrane and rain off roofs into a tank to its water, in the town's units a shift (a person's day in the builder is a resident's shift in the town); a hydroponic bed draws power from it; bunks are room for settlers and draw power for them; the builder and the town's power, food and water readouts say so",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -986,10 +1062,10 @@ export default [
 				await put(x, -1, 0, "float");
 				await put(x, 0, 0, "floor");
 			};
-			// What the town lands, leaving out the larder, which is only eaten when a shift runs short.
-			const FLOW = `({ made: d.flow.powerMade, used: d.flow.powerUsed, landed: d.flow.foodMade - d.flow.foodBy.larder, parts: d.flow.powerBy.parts, draws: d.flow.powerTo.parts, food: d.flow.foodBy.parts, powered: d.flow.powered })`;
+			// What the town lands, leaving out the larder, which is only eaten when a shift runs short; and what the panels make now against their day's average.
+			const FLOW = `({ made: d.flow.powerMade, used: d.flow.powerUsed, landed: d.flow.foodMade - d.flow.foodBy.larder, parts: d.flow.powerBy.parts, draws: d.flow.powerTo.parts, food: d.flow.foodBy.parts, powered: d.flow.powered, sun: d.flow.partsSun, water: d.flow.waterBy.parts, waterMade: d.flow.waterMade, waterDrunk: d.flow.waterDrunk })`;
 			const before = await game.g(FLOW);
-			equal([before.parts, before.draws, before.food], [0, 0, 0], "nothing from parts before any is built");
+			equal([before.parts, before.draws, before.food, before.water], [0, 0, 0, 0], "nothing from parts before any is built");
 			await game.page.press("2");
 			// Eight panels on a deck on pontoons, and sixteen mussel lines hung under the water.
 			for (let n = 0; n < 8; n++) {
@@ -999,9 +1075,10 @@ export default [
 			for (let n = 0; n < 16; n++) await put(14 + n, -3, 2, "mussel");
 			await game.call(`g.testRun(0.3)`);
 			const built = await game.g(FLOW);
-			// 15 kWh a day is 1 power a shift (five people's houses); 9 kg a day is 1 food a shift (one resident's).
-			close(built.parts, (8 * 1.8) / 15, 1e-6, "the panels' power in the town's units");
-			close(built.made - before.made, (8 * 1.8) / 15, 1e-6, "the town's power made rises by as much");
+			// 15 kWh a day is 1 power a shift (five people's houses); 9 kg a day is 1 food a shift (one resident's). Near midday the sun is at twice its day's average and more.
+			more(built.sun, 1.5, "the panels near midday, against their day's average");
+			close(built.parts, ((8 * 1.8) / 15) * built.sun, 1e-6, "the panels' power in the town's units, by the sun now");
+			close(built.made - before.made, built.parts, 1e-6, "the town's power made rises by as much");
 			close(built.food, (16 * 0.25) / 9, 1e-6, "the mussels' food in the town's units");
 			close(built.landed - before.landed, (16 * 0.25) / 9, 1e-6, "the town's food rises by as much");
 			// A hydroponic bed draws on the town's power, and grows as far as the town's power runs it.
@@ -1012,7 +1089,7 @@ export default [
 			close(bed.draws, 0.6 / 15, 1e-6, "power the bed draws");
 			close(bed.used - built.used, 0.6 / 15, 1e-6, "the town's power used rises by as much");
 			close(bed.food - built.food, (0.2 / 9) * bed.powered, 1e-6, "the bed's lettuce, as far as the town's power runs it");
-			// Bunks are room for a colonist's settlers, beside the houses.
+			// Bunks are room for a colonist's settlers, beside the houses, and each sleeper draws a person's 3 kWh a day.
 			const room = await game.call(`g.testSettle(40)`);
 			await deckAt(24);
 			await deckAt(25);
@@ -1020,15 +1097,60 @@ export default [
 			await put(25, 0, 0, "bunk");
 			await game.call(`g.testRun(0.3)`);
 			equal(await game.call(`g.testSettle(40)`), room + 4, "two bunks sleep four more");
+			const bunks = await game.g(FLOW);
+			close(bunks.draws, (0.6 + 4 * 3) / 15, 1e-6, "power the bed and the four sleepers draw");
 			const prompt = await game.text("[data-prompt]");
-			matches(prompt, /TO THE TOWN A SHIFT: POWER \+0\.96, USES 0\.04 · FOOD \+0\.4\d · BEDS 4/i, "what goes to the town, in the builder");
+			matches(prompt, /TO THE TOWN A SHIFT: POWER \+\d\.\d+, USES 0\.84 · FOOD \+0\.4\d · BEDS 4/i, "what goes to the town, in the builder");
 			const power = await game.call(`g.explain("power")`);
-			truthy(power.lines.some((line) => /parts 1\b/.test(line)) && power.lines.some((line) => /Needed .*parts 0/.test(line)), `the town's power readout counts the parts (${power.lines.join(" | ")})`);
+			truthy(power.lines.some((line) => /Made .*parts \d/.test(line)) && power.lines.some((line) => /Needed .*parts 0\.8/.test(line)), `the town's power readout counts the parts (${power.lines.join(" | ")})`);
+			truthy(
+				power.lines.some((line) => /Parts now: panels ×\d/.test(line)),
+				`and says what the sun makes of them now (${power.lines.join(" | ")})`,
+			);
 			const food = await game.call(`g.explain("food")`);
 			truthy(
 				food.lines.some((line) => /parts 0\.5/.test(line)),
 				`the town's food readout counts the parts (${food.lines.join(" | ")})`,
 			);
+			// At night the panels make nothing; a battery bank carries them through it at their day's average; a storm halves the sun it stores.
+			await game.call(`[g.testNight(0.8), g.testRun(0.3)]`);
+			const night = await game.g(FLOW);
+			equal(night.sun, 0, "the panels after dark, with no battery");
+			close(night.parts, 0, 1e-9, "no power from them after dark");
+			await deckAt(26);
+			await put(26, 0, 0, "battery");
+			await game.call(`g.testRun(0.3)`);
+			const banked = await game.g(FLOW);
+			more(banked.sun, 0.5, "the panels after dark, carried by a battery bank");
+			close(banked.parts, ((8 * 1.8) / 15) * banked.sun, 1e-6, "their day's average, carried");
+			await game.call(`[g.setWeather("Storm"), g.testRun(0.3)]`);
+			const storm = await game.g(FLOW);
+			close(storm.sun, banked.sun / 2, 1e-6, "a storm halves the sun");
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			// Water: a membrane on the town's power, and four roofs draining to a tank.
+			const dry = await game.g(FLOW);
+			await deckAt(27);
+			await put(27, 0, 0, "desal");
+			await game.call(`g.testRun(0.3)`);
+			const pumped = await game.g(FLOW);
+			close(pumped.water - dry.water, 2 * pumped.powered, 1e-6, "a membrane's 1 m³ a day is 2 water a shift, as far as the town's power runs it");
+			close(pumped.waterMade - dry.waterMade, pumped.water - dry.water, 1e-6, "the town's water rises by as much");
+			for (let n = 0; n < 4; n++) {
+				await deckAt(28 + n);
+				await put(28 + n, 0, 0, "roof");
+			}
+			await game.call(`g.testRun(0.3)`);
+			equal((await game.g(FLOW)).water, pumped.water, "roofs catch nothing without a tank to run it into");
+			await deckAt(32);
+			await put(32, 0, 0, "tank");
+			await game.call(`g.testRun(0.3)`);
+			const rain = await game.g(FLOW);
+			close(rain.water - pumped.water, (4 * ((2.25 * 0.9) / 365)) / 0.5, 1e-6, "the rain off four roofs");
+			const fmt = (v) => String(Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
+			equal(await game.text("[data-water]"), `${fmt(rain.waterMade)} / ${fmt(rain.waterDrunk)}`, "the town's water readout");
+			const water = await game.call(`g.explain("water")`);
+			truthy(water.lines.some((line) => /Made .*parts \d/.test(line)) && water.lines.some((line) => /Needed .*100 litres a day/.test(line)), `the town's water readout counts the parts (${water.lines.join(" | ")})`);
+			matches(await game.text("[data-prompt]"), / · WATER \+\d/i, "what goes to the town's water, in the builder");
 			const drift = await game.g(`d.drift`);
 			const panel = await game.call(`g.testCellAt([${at[0] + 17}, 0, ${at[2]}])`);
 			await game.call(`[g.testEye(${panel.x + drift.x + 0.45}, 0.75, ${panel.z + drift.z + 0.85}, ${panel.x + drift.x + 0.05}, 0.35, ${panel.z + drift.z}), g.testRun(0.1)]`);

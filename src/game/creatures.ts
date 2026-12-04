@@ -93,6 +93,25 @@ interface Limb {
 	lag?: number;
 	/** Mirrored limbs swing opposite ways. */
 	sign?: number;
+	/** A flipper that is turned edge-on as it strokes, leading edge down on the downstroke: the most it turns, radians. */
+	feather?: number;
+}
+/**
+ * How the body itself moves as it swims. A wave runs down it from the nose to the tail, throwing each point aside (a
+ * fish, a shark) or up and down (a whale, which beats its flukes that way); it throws the tail far and the head hardly
+ * at all. Wings and long flippers bend along their span as they beat, the tips coming after the roots.
+ */
+interface Swim {
+	/** Which way the wave throws the body. */
+	bend?: "side" | "up";
+	/** How far, in body lengths, at `s` back from the nose (0) to the tail (1): `a + b s + c s²`. */
+	reach?: readonly [number, number, number];
+	/** How quickly the wave goes round along the body: radians a body length. Its wavelength is 2π over this. */
+	wave?: number;
+	/** Wings: how far the tips are thrown (by the square of the reach past the root), where the root is, how much the trailing edge comes after the leading edge (radians a unit), and how far in the beat the whole wing comes after it (0 to 1). */
+	flap?: { amount: number; root: number; chord: number; lag: number };
+	/** Cruising speed, world units a second: the beat quickens with speed above it and slows below. */
+	cruise: number;
 }
 interface Design {
 	body: Geo;
@@ -101,9 +120,10 @@ interface Design {
 	length: number;
 	/** Beats a second when cruising. */
 	beat: number;
+	swim: Swim;
 }
 const fixed = (parts: Geo[]) => mergeGeometries(parts);
-const limb = (parts: Geo[], pivot: readonly [number, number, number], axis: Limb["axis"], swing: number, lag = 0, sign = 1): Limb => ({
+const limb = (parts: Geo[], pivot: readonly [number, number, number], axis: Limb["axis"], swing: number, lag = 0, sign = 1, feather = 0): Limb => ({
 	// Parts are drawn about their own joint: the pivot is where that joint sits on the body.
 	geometry: mergeGeometries(parts),
 	pivot,
@@ -111,7 +131,87 @@ const limb = (parts: Geo[], pivot: readonly [number, number, number], axis: Limb
 	swing,
 	lag,
 	sign,
+	feather,
 });
+
+/**
+ * Bends an animal as it swims. Every part (the body, and each limb turned about its joint) is first set in the body's
+ * own frame, so a wave down the body carries the fins and flukes on it along with the skin; then into the world. Near
+ * the surface it rides the swell as the water does.
+ */
+const SWIM = `
+attribute vec3 aTint;
+uniform mat4 uLimb;
+uniform mat4 uFrame;
+uniform vec4 uWave;
+uniform vec4 uReach;
+uniform vec4 uFlap;
+uniform float uRide;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vPaint;
+varying vec3 vBody;
+
+void main() {
+	vec3 p = (uLimb * vec4(position, 1.)).xyz;
+	vec3 n = mat3(uLimb) * normal;
+	vBody = p;
+	// The wave down the body: uWave is its phase, the throw aside and up, and how fast it turns along the body.
+	float s = uReach.w - p.x;
+	float reach = uReach.x + s * (uReach.y + s * uReach.z);
+	float a = uWave.x - uWave.w * s;
+	float bend = reach * sin(a);
+	float slope = -(uReach.y + 2. * s * uReach.z) * sin(a) + reach * uWave.w * cos(a);
+	p.z += uWave.y * bend;
+	p.y += uWave.z * bend;
+	n.x -= slope * (uWave.y * n.z + uWave.z * n.y);
+	// Wings: beyond the root each point is thrown up and down by the square of how far out it is, the trailing edge last.
+	float past = max(abs(vBody.z) - uFlap.y, 0.);
+	float f = uFlap.w + uFlap.z * vBody.x;
+	p.y += uFlap.x * past * past * sin(f);
+	n.z -= sign(vBody.z) * 2. * uFlap.x * past * sin(f) * n.y;
+	n.x -= uFlap.x * past * past * uFlap.z * cos(f) * n.y;
+	vec4 w = uFrame * vec4(p, 1.);
+	w.y += uRide * swell(uFrame[3].xz, 1.).x;
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(uFrame) * n);
+	vPaint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+/**
+ * An orca's markings, worked out where each pixel falls on the body rather than at its corners, so their edges run
+ * clean. Painted wherever the paint is the signal [-1, 0, 0]. `e` is how high round the body a point is, -1 under the
+ * belly to 1 along the spine; `up` is the same as a distance up the side from the waterline of the body.
+ */
+const ORCA_SKIN = `
+vec3 orcaSkin(vec3 p) {
+	float e = p.y / max(length(vec2(p.y, p.z / .9)), 1e-4);
+	float up = asin(clamp(e, -1., 1.)) * .11;
+	float x = p.x;
+	// White below a line: up to the jaw at the chin, a narrow strip down the belly behind the flippers, then a lobe swept
+	// up the flank behind the fin, its lower edge coming up to meet it in a point toward the tail; under the tail stock, black.
+	float upper = -.18 - .55 * smoothstep(.24, .1, x) + 1.25 * smoothstep(-.06, -.3, x);
+	float lower = -1.6 + 2.15 * smoothstep(-.19, -.36, x);
+	float white = smoothstep(upper + .035, upper - .035, e) * smoothstep(lower - .035, lower + .035, e);
+	// The eye patch: an oval above and behind the eye, its long axis slanting up toward the back.
+	vec2 d = vec2(x - .3, up - .043);
+	d = vec2(d.x * .96 + d.y * .28, -d.x * .28 + d.y * .96) / vec2(.07, .02);
+	float eye = smoothstep(1.08, .92, length(d));
+	// The saddle: grey across the back behind the fin.
+	float saddle = smoothstep(1.1, .8, length(vec2((x + .1) / .09, (1. - e) / .22)));
+	vec3 c = mix(vec3(.045, .05, .065), vec3(.95, .95, .93), max(white, eye));
+	return mix(c, vec3(.2, .21, .24), saddle * .8);
+}
+`;
+/** The shared fragment shader, with the paint coming in as `vPaint`, and an orca's skin painted where it is asked for. */
+const MARKED = (() => {
+	const head = "varying vec3 vTint;";
+	const start = "void main() {";
+	if (!FRAGMENT.includes(head) || !FRAGMENT.includes(start)) throw new Error("creatures: the shared fragment shader has changed shape");
+	return FRAGMENT.replace(head, `varying vec3 vPaint;\nvarying vec3 vBody;\nvec3 vTint;\n${ORCA_SKIN}`).replace(start, `${start}\n\tvTint = vPaint.r < -.5 ? orcaSkin(vBody) : vPaint;`);
+})();
+const ORCA_PAINT: Rgb = [-1, 0, 0];
 
 const EYE: Rgb = [0.04, 0.04, 0.05];
 
@@ -180,6 +280,7 @@ const dolphin = (): Design => {
 	return {
 		length: 0.25,
 		beat: 1.7,
+		swim: { bend: "up", reach: [0.012, -0.06, 0.13], wave: 4.5, cruise: 0.3 },
 		body: fixed([
 			tinted(body, skin),
 			tinted(blade(DORSAL, 0.02).translate(0.02, 0.098, 0), CAPE),
@@ -188,15 +289,15 @@ const dolphin = (): Design => {
 			// The line of the mouth.
 			...pair((s) => tinted(orb(0.05, 0.42, -0.012, 0.022 * s, 1, 0.07, 0.25), [0.12, 0.15, 0.2])),
 		]),
-		limbs: [limb(flukes(0.72, CAPE, 0.016), [-0.455, 0, 0], "z", 0.5, 0.25)],
+		limbs: [limb(flukes(0.72, CAPE, 0.016), [-0.455, 0, 0], "z", 0.28, 0.3)],
 	};
 };
 
 const orca = (): Design => {
-	const [BLACK, WHITE, GREY]: [Rgb, Rgb, Rgb] = [
+	// The same black and white as the skin's (`ORCA_SKIN`), for the fins and flukes.
+	const [BLACK, WHITE]: [Rgb, Rgb] = [
 		[0.045, 0.05, 0.065],
 		[0.95, 0.95, 0.93],
-		[0.36, 0.38, 0.42],
 	];
 	const body = turned(
 		[
@@ -215,14 +316,7 @@ const orca = (): Design => {
 		24,
 	);
 	// Black, with a white chin and belly that sweeps up the flank behind the fin, a grey saddle behind the fin, and the
-	// eye patch: a white oval above and behind the eye, slanting up toward the back.
-	const skin = (x: number, y: number): Rgb => {
-		const v = y / 0.14;
-		const sweep = -0.42 + 0.5 * smooth(-0.02, -0.26, x) * smooth(-0.44, -0.3, x);
-		const c = mix(WHITE, BLACK, smooth(sweep - 0.06, sweep + 0.06, v));
-		const saddle = smooth(0.55, 0.8, v) * smooth(-0.24, -0.12, x) * smooth(0.03, -0.05, x);
-		return mix(c, GREY, saddle * 0.85);
-	};
+	// eye patch: a white oval above and behind the eye, slanting up toward the back. All painted pixel by pixel (`ORCA_SKIN`).
 	// A bull's fin: as tall as a man, straight and upright.
 	const DORSAL = [
 		[0.09, 0],
@@ -245,15 +339,14 @@ const orca = (): Design => {
 	return {
 		length: 0.6,
 		beat: 1.1,
+		swim: { bend: "up", reach: [0.01, -0.055, 0.12], wave: 4.2, cruise: 0.5 },
 		body: fixed([
-			tinted(body, skin),
+			tinted(body, ORCA_PAINT),
 			tinted(blade(DORSAL, 0.024).translate(0.06, 0.13, 0), BLACK),
 			...pair((s) => tinted(flat(PADDLE.map(([x, z]) => [x, z * s] as const), 0.02).rotateX(0.55 * s).translate(0.22, -0.08, 0.1 * s), BLACK)),
-			// The patch lies on the skin, its long axis slanting up toward the back, tilted to face out and a little up.
-			...pair((s) => tinted(orb(0.078, 0, 0, 0, 1, 0.25, 0.14).rotateZ(-0.2).rotateX(-0.37 * s).translate(0.325, 0.044, 0.097 * s), WHITE)),
 			...pair((s) => tinted(orb(0.008, 0.39, 0.022, 0.1 * s), EYE)),
 		]),
-		limbs: [limb(flukes(0.95, (_x, y) => (y < -0.004 ? WHITE : BLACK), 0.02), [-0.455, 0, 0], "z", 0.42, 0.25)],
+		limbs: [limb(flukes(0.95, (_x, y) => (y < -0.004 ? WHITE : BLACK), 0.02), [-0.455, 0, 0], "z", 0.24, 0.3)],
 	};
 };
 
@@ -357,6 +450,7 @@ const whale = (): Design => {
 	return {
 		length: 1.15,
 		beat: 0.32,
+		swim: { bend: "up", reach: [0.008, -0.045, 0.1], wave: 4, cruise: 0.3 },
 		body: fixed([
 			tinted(body, skin),
 			...knobs,
@@ -371,8 +465,8 @@ const whale = (): Design => {
 				pair((s) => tinted(flat(FLUKE_WIDE.map(([x, z]) => [x * 1.25, z * 1.15 * s] as const), 0.014), (_x, y) => (y < 0 ? PALE : BACK))),
 				[-0.462, 0, 0],
 				"z",
-				0.38,
-				0.25,
+				0.2,
+				0.3,
 			),
 			...([1, -1] as const).map((s) =>
 				limb([tinted(flat(FLIPPER.map(([x, z]) => [x, z * s] as const), 0.014).rotateY(-0.45 * s).rotateX(0.5 * s), (x, y, z) => mix([0.24, 0.28, 0.34], PALE, Math.max(smooth(-0.055, -0.07, y), smooth(0.07, 0.12, Math.hypot(x, z)))))], [0.19, -0.075, 0.085 * s], "x", 0.22, 0.5, s),
@@ -476,6 +570,7 @@ const shark = (): Design => {
 	return {
 		length: 0.27,
 		beat: 0.9,
+		swim: { bend: "side", reach: [0.02, -0.08, 0.15], wave: 6, cruise: 0.45 },
 		body: fixed([
 			tinted(body, skin),
 			tinted(blade(DORSAL, 0.02), tipped((_x, y) => y, 0.112, 0.135)).translate(0.02, 0.094, 0),
@@ -489,7 +584,7 @@ const shark = (): Design => {
 			...pair((s) => tinted(orb(0.008, 0.425, 0.016, 0.043 * s), EYE)),
 			tinted(orb(0.036, 0.405, -0.044, 0, 0.8, 0.1, 0.9), [0.22, 0.12, 0.12]),
 		]),
-		limbs: [limb([tinted(blade(CAUDAL, 0.016), (_x, y) => mix(BACK, TIP, Math.max(smooth(0.16, 0.19, y), smooth(-0.085, -0.105, y))))], [-0.415, 0, 0], "y", 0.5, 0.25)],
+		limbs: [limb([tinted(blade(CAUDAL, 0.016), (_x, y) => mix(BACK, TIP, Math.max(smooth(0.16, 0.19, y), smooth(-0.085, -0.105, y))))], [-0.415, 0, 0], "y", 0.2, 0.3)],
 	};
 };
 
@@ -579,6 +674,7 @@ const turtle = (): Design => {
 	return {
 		length: 0.11,
 		beat: 0.55,
+		swim: { flap: { amount: 1.1, root: 0.3, chord: 0, lag: 0.15 }, cruise: 0.1 },
 		body: fixed([
 			tinted(dome, plates),
 			// The plastron, pale and flat beneath, and the edge of the shell where it meets it.
@@ -592,7 +688,7 @@ const turtle = (): Design => {
 		]),
 		limbs: [
 			...([1, -1] as const).map((s) =>
-				limb([tinted(flat(FRONT.map(([x, z]) => [x, z * s] as const), 0.016), limbPaint), tinted(new THREE.ConeGeometry(0.008, 0.024, 4).rotateZ(-Math.PI / 2).translate(0.05, 0, 0.12 * s), RIM)], [0.2, -0.015, 0.2 * s], "x", 0.55, 0, s),
+				limb([tinted(flat(FRONT.map(([x, z]) => [x, z * s] as const), 0.016), limbPaint), tinted(new THREE.ConeGeometry(0.008, 0.024, 4).rotateZ(-Math.PI / 2).translate(0.05, 0, 0.12 * s), RIM)], [0.2, -0.015, 0.2 * s], "x", 0.55, 0, s, 0.45),
 			),
 			...([1, -1] as const).map((s) => limb([tinted(flat(BACKF.map(([x, z]) => [x, z * s] as const), 0.014), limbPaint)], [-0.28, -0.015, 0.13 * s], "x", 0.25, 0.5, s)),
 		],
@@ -661,6 +757,7 @@ const ray = (): Design => {
 	return {
 		length: 0.58,
 		beat: 0.4,
+		swim: { flap: { amount: 0.85, root: 0.05, chord: 2.2, lag: 0 }, cruise: 0.12 },
 		body: fixed([
 			tinted(orb(0.5, 0.0, 0.0, 0, 0.48, 0.1, 0.24), hide),
 			// The mouth: wide, at the very front of the head, between the two head fins.
@@ -674,7 +771,8 @@ const ray = (): Design => {
 			tinted(new THREE.CylinderGeometry(0.008, 0.002, 0.3, 5).rotateZ(Math.PI / 2).translate(-0.37, 0.0, 0), BACK),
 			tinted(blade([[0.03, 0], [-0.01, 0.04], [-0.03, 0]] as const, 0.01).translate(-0.24, 0.02, 0), BACK),
 		]),
-		limbs: ([1, -1] as const).map((s) => limb([wing(s)], [0, 0, 0], "x", 0.42, 0, -s)),
+		// The wings are bent as they beat, not swung stiff from the shoulder.
+		limbs: ([1, -1] as const).map((s) => limb([wing(s)], [0, 0, 0], "x", 0, 0, -s)),
 	};
 };
 
@@ -730,13 +828,25 @@ export const SHARK = { range: 8, circle: 5, warn: 3.5, charge: 2.4, rest: 30, id
 /** The pod: seconds it stays with a swimmer, what each fish fed adds and the most it adds, how near it must be to keep sharks off, and how much sooner it comes back for each fish ever fed. */
 export const POD = { stay: 25, fed: 15, fedMost: 60, guard: 3, sooner: 0.25, soonest: 0.4 } as const;
 
-/** A living animal in the scene: its group, and its limbs to beat. */
+/** A living animal in the scene: its group, its limbs to beat, and how far through its beat it is. */
 interface Animal {
 	group: THREE.Group;
-	limbs: { node: THREE.Object3D; axis: Limb["axis"]; swing: number; lag: number; sign: number }[];
+	limbs: { node: THREE.Object3D; axis: Limb["axis"]; swing: number; lag: number; sign: number; feather: number }[];
 	beat: number;
 	seed: number;
 	kind: string;
+	swim: Swim;
+	/** Where in its beat it is, radians: it runs on faster or slower as the animal swims faster or slower. */
+	phase: number;
+	/** How fast it has been going, world units a second, and when it was last posed. */
+	speed: number;
+	last: number;
+	/** How much it rides the swell, 0 to 1: 1 lying at the surface. */
+	ride: number;
+	/** What its parts are drawn with this frame: see `SWIM`. */
+	wave: THREE.Vector4;
+	reach: THREE.Vector4;
+	flap: THREE.Vector4;
 }
 
 const SPRAY = 120;
@@ -746,12 +856,15 @@ const DESIGNS = { whale, dolphin, orca, shark, turtle, ray };
 type Kind = keyof typeof DESIGNS;
 
 const stock = (scene: TessellateScene) => {
-	const material = scene.shader(STILL, FRAGMENT);
+	const material = scene.shader(SWIM, MARKED);
+	// Its own uniforms on top of the scene's (the same objects, so the clock and the light still reach it), set for each
+	// part of each animal as it is drawn.
+	const own = { uLimb: { value: new THREE.Matrix4() }, uFrame: { value: new THREE.Matrix4() }, uWave: { value: new THREE.Vector4() }, uReach: { value: new THREE.Vector4() }, uFlap: { value: new THREE.Vector4() }, uRide: { value: 0 } };
+	material.uniforms = { ...material.uniforms, ...own };
 	const made = new Map<Kind, Design>();
 	let born = 0;
 	const all: Animal[] = [];
 	return {
-		material,
 		all,
 		/** A new animal of a kind, sized to its real length, hidden until it is posed. */
 		spawn(kind: Kind): Animal {
@@ -766,33 +879,64 @@ const stock = (scene: TessellateScene) => {
 				const node = new THREE.Mesh(part.geometry, material);
 				node.position.set(...part.pivot);
 				group.add(node);
-				return { node, axis: part.axis, swing: part.swing, lag: part.lag ?? 0, sign: part.sign ?? 1 };
+				return { node, axis: part.axis, swing: part.swing, lag: part.lag ?? 0, sign: part.sign ?? 1, feather: part.feather ?? 0 };
 			});
 			group.scale.setScalar(design.length);
 			group.rotation.order = "YZX";
 			group.visible = false;
-			for (const child of group.children) child.frustumCulled = false;
+			const { swim } = design;
+			const animal: Animal = { group, limbs, beat: design.beat, seed: born++ * 1.71, kind, swim, phase: 0, speed: swim.cruise, last: -1, ride: 0, wave: new THREE.Vector4(), reach: new THREE.Vector4(...(swim.reach ?? [0, 0, 0]), 0.5), flap: new THREE.Vector4() };
+			animal.phase = animal.seed;
+			for (const child of group.children) {
+				child.frustumCulled = false;
+				child.onBeforeRender = () => {
+					own.uLimb.value = child.matrix;
+					own.uFrame.value = group.matrixWorld;
+					own.uWave.value = animal.wave;
+					own.uReach.value = animal.reach;
+					own.uFlap.value = animal.flap;
+					own.uRide.value = animal.ride;
+					material.uniformsNeedUpdate = true;
+				};
+			}
 			scene.adopt(group);
-			const animal = { group, limbs, beat: design.beat, seed: born++ * 1.71, kind };
 			all.push(animal);
 			return animal;
 		},
 	};
 };
 
-/** Points an animal along a heading over the water, nose up or down by `pitch`, rolled by `roll`, and beats its limbs. */
+/**
+ * Points an animal along a heading over the water, nose up or down by `pitch`, rolled by `roll`, and swims it: the
+ * beat runs faster the faster it has been going (measured from where it was last posed), and `effort` throws it wider.
+ */
 const pose = (animal: Animal, time: number, x: number, y: number, z: number, heading: number, pitch = 0, roll = 0, effort = 1) => {
-	animal.group.position.set(x, y, z);
-	const phase = time * animal.beat * Math.PI * 2 + animal.seed;
-	for (const part of animal.limbs) part.node.rotation[part.axis] = part.sign * part.swing * effort * Math.sin(phase - part.lag * Math.PI * 2);
-	// The body answers the tail a little, so it swims rather than slides.
-	const sway = animal.limbs[0]?.axis === "y" ? 0.09 * effort * Math.sin(phase) : 0;
-	const nod = animal.limbs[0]?.axis === "z" ? 0.05 * effort * Math.sin(phase) : 0;
-	animal.group.rotation.set(roll, -heading + sway, pitch + nod);
+	const { group, swim } = animal;
+	const dt = time - animal.last;
+	if (dt > 0 && dt < 0.3) {
+		const went = Math.hypot(x - group.position.x, y - group.position.y, z - group.position.z) / dt;
+		animal.speed += (Math.min(went, swim.cruise * 4) - animal.speed) * (1 - Math.exp(-dt * 2.5));
+		// Real fish keep to about the same stride: the beat follows the speed, within what the animal can do.
+		animal.phase += Math.PI * 2 * animal.beat * Math.min(2.4, Math.max(0.45, animal.speed / swim.cruise)) * Math.min(dt, 0.1);
+	} else if (dt !== 0) animal.speed = swim.cruise;
+	animal.last = time;
+	group.position.set(x, y, z);
+	group.rotation.set(roll, -heading, pitch);
+	const { phase } = animal;
+	const stroke = Math.min(effort, 1.6);
+	for (const part of animal.limbs) {
+		const at = phase - part.lag * Math.PI * 2;
+		part.node.rotation[part.axis] = part.sign * part.swing * stroke * Math.sin(at);
+		if (part.feather) part.node.rotation.z = -part.feather * stroke * Math.cos(at);
+	}
+	animal.wave.set(phase, swim.bend === "side" ? stroke : 0, swim.bend === "up" ? stroke : 0, swim.wave ?? 0);
+	const flap = swim.flap;
+	if (flap) animal.flap.set(flap.amount * stroke, flap.root, flap.chord, phase - flap.lag * Math.PI * 2);
 };
 
 export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
-	const { material, spawn, all } = stock(scene);
+	const { spawn, all } = stock(scene);
+	const still = scene.shader(STILL, FRAGMENT);
 
 	// Spray: thrown up by a blow, a leap or a breach. Each drop is a sliver drawn out along the way it is flying, so a
 	// burst reads as streaks of water rather than a handful of balls; the smallest hang as mist and the air slows them.
@@ -804,7 +948,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	const UP = new THREE.Vector3(0, 1, 0);
 	const flying = new THREE.Vector3();
 	const spray = Array.from({ length: SPRAY }, () => {
-		const mesh = scene.adopt(new THREE.Mesh(drop, material));
+		const mesh = scene.adopt(new THREE.Mesh(drop, still));
 		mesh.visible = false;
 		return { mesh, vx: 0, vy: 0, vz: 0, size: 1, life: 0 };
 	});
@@ -827,6 +971,11 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	const sharks = Array.from({ length: 3 }, () => spawn("shark"));
 	const turtles = Array.from({ length: 2 }, () => spawn("turtle"));
 	const rays = Array.from({ length: 2 }, () => spawn("ray"));
+	/**
+	 * Turtles and rays each go round a loop of their own: how far round it they are, and, for a turtle, its breathing.
+	 * A turtle stays down a minute or so, swims up, lies at the surface with its head out for a few breaths, and dives.
+	 */
+	const wanderers = [...turtles, ...rays].map((animal, n) => ({ animal, round: n * 1.7, breath: animal.kind === "turtle" ? 12 + n * 17 + Math.random() * 15 : Infinity, up: false }));
 
 	let time = 0;
 	/** Fish fed to the pod this session, for when nobody is in the water to say how many it has had. */
@@ -838,7 +987,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	let podVisit: { x: number; z: number; heading: number; start: number; mates: Animal[]; fast: number; air: boolean[]; attended?: boolean } | null = null;
 	let nextPod = 45 + Math.random() * 45;
 	/** The pod with a swimmer: until when, where each of them is, and whether it has been said. */
-	let attend: { until: number; fed: number; at: { x: number; y: number; z: number; heading: number }[] } | null = null;
+	let attend: { until: number; fed: number; at: { x: number; y: number; z: number; heading: number; blew?: number }[] } | null = null;
 	/** A shark's hunt: which shark, what it is doing and since when, where it is, how its interest stands, and when it may begin again. */
 	/** `round` counts the charges a swimmer has turned in this fight: each comes in faster. `reel` is the shark swinging wide after a blow, before it comes again. */
 	const hunt = { mode: "none" as "none" | "circle" | "warn" | "charge" | "reel" | "away", n: 0, since: 0, x: 0, y: 0, z: 0, heading: 0, interest: 0, rest: 0, round: 0 };
@@ -873,7 +1022,10 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const spot = circling[n];
 				if (spot) Object.assign(spot, { x: focus.x + r * Math.cos(a), y: -0.7 - n * 0.45 + 0.15 * Math.sin(time * 0.4 + n), z: focus.z + r * Math.sin(a), heading: a + (turn * Math.PI) / 2 });
 				// The one that is hunting has left its round: it is posed below.
-				if (spot && !(hunt.mode !== "none" && hunt.n === n)) pose(animal, time, spot.x, spot.y, spot.z, spot.heading);
+				if (spot && !(hunt.mode !== "none" && hunt.n === n)) {
+					animal.ride = 0;
+					pose(animal, time, spot.x, spot.y, spot.z, spot.heading);
+				}
 			});
 			// A shark notices a swimmer, circles, closes, and charges: out of the water, in the shallows or among dolphins it gives up.
 			{
@@ -936,19 +1088,42 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 							hooks.shark?.("closing");
 						} else if (closing && t > SHARK.warn) Object.assign(hunt, { mode: "charge", since: time });
 					}
+					// With its fin through the surface it keeps to the surface as the swell lifts it.
+					hunter.ride = smooth(-0.3, -0.08, hunt.y);
 					pose(hunter, time, hunt.x, hunt.y, hunt.z, hunt.heading, pitch, roll, effort);
 					// A fin through the surface leaves a mark on it.
 					if (hunt.y > -0.1 && Math.floor(time * 3) !== Math.floor((time - dt) * 3)) scene.ripple(hunt.x, hunt.z, 0.25);
 				} else hunt.mode = "none";
 			}
-			// Turtles and rays wander the warmer water, a few metres down.
-			[...turtles, ...rays].forEach((animal, n) => {
+			// Turtles and rays wander the warmer water, a few metres down, at their own pace: a turtle at a metre a second
+			// or so, a manta a little faster.
+			wanderers.forEach((one, n) => {
+				const { animal } = one;
 				animal.group.visible = !cold;
-				const [rx, rz, w] = [focus.radius + 5 + n * 2.4, focus.radius + 3.5 + n * 1.8, 0.035 + n * 0.008];
-				const a = time * w + n * 1.7;
+				const turtle = animal.kind === "turtle";
+				// A turtle's breath: up over `RISE` seconds, at the surface for `LIE`, and down again over `RISE`.
+				const [RISE, LIE] = [8, 6];
+				const since = time - one.breath;
+				if (since > RISE * 2 + LIE) one.breath = time + 40 + Math.random() * 50;
+				const up = since < 0 ? 0 : since < RISE ? smooth(0, RISE, since) : since < RISE + LIE ? 1 : 1 - smooth(RISE + LIE, RISE * 2 + LIE, since);
+				const lying = since > RISE && since < RISE + LIE ? 1 : 0;
+				const [rx, rz] = [focus.radius + 5 + n * 2.4, focus.radius + 3.5 + n * 1.8];
+				const along = Math.hypot(rx * Math.sin(one.round), rz * 1.3 * Math.cos(one.round * 1.3));
+				one.round += (dt * animal.swim.cruise * (1 - 0.7 * up)) / Math.max(along, 0.5);
+				const a = one.round;
 				const [x, z] = [focus.x + rx * Math.cos(a), focus.z + rz * Math.sin(a * 1.3)];
 				const [dx, dz] = [-rx * Math.sin(a), rz * 1.3 * Math.cos(a * 1.3)];
-				pose(animal, time, x, -0.55 - n * 0.3 + 0.2 * Math.sin(time * 0.3 + n), z, Math.atan2(dz, dx), 0.08 * Math.sin(time * 0.5 + n));
+				const deep = -0.55 - n * 0.3 + 0.2 * Math.sin(time * 0.3 + n);
+				// At the surface it lies a little nose-up, so the head is out of the water and the shell awash; going up and
+				// down it points the way it goes.
+				const y = deep + (-0.012 - deep) * up;
+				const climb = since > 0 && since < RISE ? 1 : since > RISE + LIE && since < RISE * 2 + LIE ? -1 : 0;
+				const slope = climb * Math.sin(Math.PI * Math.min(1, Math.max(0, (climb > 0 ? since : since - RISE - LIE) / RISE)));
+				animal.ride = turtle ? smooth(0.85, 1, up) : 0;
+				pose(animal, time, x, y, z, Math.atan2(dz, dx), turtle ? 0.6 * slope + 0.32 * lying * up + 0.08 * Math.sin(time * 0.5 + n) * (1 - up) : 0.08 * Math.sin(time * 0.5 + n), 0, lying ? 0.35 : 1);
+				// Its head breaks the water.
+				if (turtle && !one.up && up > 0.97) scene.ripple(x, z, 0.18);
+				one.up = up > 0.97;
 			});
 
 			// A whale, far off: it rolls its back out of the water a few times, blows, and now and then breaches.
@@ -980,6 +1155,8 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 					const arc = Math.sin(Math.PI * s);
 					const y = last ? -0.4 + 0.72 * arc : -0.19 + 0.19 * arc;
 					const pitch = last ? 1.05 * Math.cos(Math.PI * s) : 0.3 * Math.cos(Math.PI * s) - (s > 0.75 ? 0.5 * (s - 0.75) * 4 : 0);
+					// Rolling at the surface it lifts and falls with the swell; clear of it in a breach, it does not.
+					big.ride = smooth(-0.3, -0.12, y) * (1 - smooth(0.02, 0.15, y));
 					pose(big, time, x, y, z, v.heading, pitch, last ? 1.1 * s : 0, last ? 0.3 : 1);
 					if (!last && v.blown < roll && u > 0.22) {
 						v.blown = roll;
@@ -1036,10 +1213,22 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						const r = 0.5 + 0.16 * n;
 						// The one whose fin is held swims just ahead, the way it is towing; the rest keep a ring round the swimmer.
 						const towing = swimmer.held && n === 0;
+						// Each comes up to breathe every quarter minute or so, its back just breaking the water for a breath.
+						const cycle = (time + n * 5.3) / 16;
+						const breathe = towing ? 0 : Math.sin(Math.PI * Math.min(1, (cycle % 1) / 0.16)) ** 2;
 						const [gx, gy, gz] = towing ? [swimmer.x + swimmer.hx * 0.22, -0.1, swimmer.z + swimmer.hz * 0.22] : [swimmer.x + r * Math.cos(a), Math.min(-0.12, swimmer.y + 0.15 * Math.sin(time * 0.7 + n)), swimmer.z + r * Math.sin(a)];
-						mate.heading = toward(mate, gx, gy, gz, towing ? 6 : 3.4, dt, mate.heading);
+						const was = mate.y;
+						mate.heading = toward(mate, gx, gy + (-0.02 - gy) * breathe, gz, towing ? 6 : 3.4, dt, mate.heading);
 						if (towing) mate.heading = Math.atan2(swimmer.hz, swimmer.hx);
-						pose(animal, time, mate.x, mate.y, mate.z, mate.heading, 0, 0, 1.2);
+						if (!towing && breathe > 0.9 && mate.blew !== Math.floor(cycle)) {
+							mate.blew = Math.floor(cycle);
+							scene.ripple(mate.x, mate.z, cold ? 0.3 : 0.18);
+							throwUp(mate.x, 0.03, mate.z, cold ? 10 : 5, cold ? 1.4 : 1, 0.08, cold ? 0.5 : 0.35);
+						}
+						animal.ride = smooth(-0.1, -0.03, mate.y);
+						// Nose up as it rises, down as it goes under again.
+						const rising = dt > 0 ? (mate.y - was) / dt : 0;
+						pose(animal, time, mate.x, mate.y, mate.z, mate.heading, Math.max(-0.4, Math.min(0.4, rising * 1.2)), 0, 1.2);
 					});
 				}
 			} else if (podVisit) {
@@ -1067,11 +1256,14 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						// A dolphin clears the water by a body length or so; an orca only rolls its back and fin out.
 						const y = cold ? -0.28 + 0.3 * arc : -0.1 + 0.32 * arc;
 						const pitch = inAir ? (cold ? 0.35 : 0.85) * Math.cos(Math.PI * s) : 0;
+						animal.ride = cold ? smooth(-0.3, -0.1, y) : 0;
 						pose(animal, time, x, y, z, v.heading, pitch, 0, inAir ? 0.4 : 1.4);
 						if (inAir !== v.air[n]) {
 							v.air[n] = inAir;
 							scene.ripple(x, z, cold ? 0.45 : 0.25);
 							if (!cold) throwUp(x, 0.02, z, 8, 1.1, 0.3, 0.55);
+							// An orca blows as its back comes up: a bushy puff a couple of metres high, from the blowhole ahead of the fin.
+							else if (inAir) throwUp(x + fx * 0.17, 0.04, z + fz * 0.17, 12, 1.5, 0.1, 0.55);
 							if (!inAir && n === 0) hooks.splash?.(0.35);
 						}
 					});
@@ -1098,10 +1290,11 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				if (d.mesh.position.y < -0.03) d.mesh.visible = false;
 			}
 		},
-		/** For tests: bring a whale and a pod on now, and say what is about. */
+		/** For tests: bring a whale and a pod on now, and send the turtles up to breathe. */
 		hurry() {
 			nextWhale = 0;
 			nextPod = 0;
+			for (const one of wanderers) if (one.animal.kind === "turtle") one.breath = Math.min(one.breath, time);
 		},
 		/** For tests: the nearest shark takes an interest in the swimmer at once; and the pod comes now. */
 		testShark() {
@@ -1172,6 +1365,9 @@ export const createZoo = (scene: TessellateScene, only?: readonly string[]) => {
 		tick(time: number, turn = 0, roll = 0) {
 			animals.forEach((animal, n) => {
 				animal.group.visible = true;
+				// On the spot, at its cruising beat: held to the clock, so a held clock holds the beat where it is.
+				animal.phase = time * animal.beat * Math.PI * 2 + animal.seed;
+				animal.last = time;
 				pose(animal, time, (spots[n] ?? 0) - middle, 1.2, 0, turn, 0, roll);
 			});
 		},

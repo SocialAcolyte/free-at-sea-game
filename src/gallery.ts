@@ -23,7 +23,7 @@ import { COLOURS, PARTS, stylesOf } from "./game/blocks";
 import { BOAT_ARM_AT, BOAT_LAMP_AT, BOAT_NET_AT, BUNK_SLEEP, createBoatArm, type FitId, FLAME_AT, gear } from "./game/gear";
 import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } from "./game/props";
 import { RUBBISH, rubbishShape } from "./game/trash";
-import { createModels, type LinkKind, type SeaFit, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
+import { createModels, FARM_BEDS, type LinkKind, type SeaFit, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createBody, createHand, type Gait, type GearId, type HandAction, type ToolId } from "./game/rig";
 import { createScenery } from "./game/scenery";
 import { createSeabed, floorAt, SEABED } from "./game/seabed";
@@ -36,11 +36,28 @@ const ALL: BuildId[] = ["house", "grass", "fish", "farm", "mine", "port", "comms
 /** What the deck shader paints under some builds, stood in for here by a flat disc. */
 const MIDDLE: Partial<Record<BuildId, readonly [number, number, number]>> = {
 	fish: [0.05, 0.3, 0.42],
-	farm: [0.24, 0.17, 0.1],
 	mine: [0.26, 0.24, 0.22],
 	drones: [0.2, 0.22, 0.25],
 	grass: [0.27, 0.38, 0.17],
 	solar: [0.1, 0.14, 0.26],
+};
+/** The deck shader's soil in a farm's beds and its crop half grown: two staggered rows of leaves to a bed. */
+const farmBeds = () =>
+	mergeGeometries(
+		FARM_BEDS.flatMap(([x0, x1, z0, z1]) => [
+			painted(new THREE.BoxGeometry(x1 - x0, 0.004, z1 - z0).translate((x0 + x1) / 2, 0.002, (z0 + z1) / 2), [0.22, 0.15, 0.09]),
+			...Array.from({ length: Math.floor((x1 - x0) / 0.05) * 2 }, (_, n) => {
+				const row = n % 2;
+				const x = x0 + 0.025 + Math.floor(n / 2) * 0.05 + row * 0.0125;
+				return painted(new THREE.SphereGeometry(0.016, 6, 3).scale(1, 0.4, 1).translate(x, 0.004, (z0 + z1) / 2 + (row ? 0.025 : -0.025)), n % 3 ? [0.3, 0.52, 0.18] : [0.2, 0.42, 0.15]);
+			}),
+		]),
+	);
+/** What stands in for the deck shader under a build: the farm's beds, or a disc of the paint in `MIDDLE`. */
+const middleOf = (build: string) => {
+	if (build === "farm") return farmBeds();
+	const paint = MIDDLE[build as BuildId];
+	return paint ? painted(new THREE.CylinderGeometry(0.67, 0.67, 0.004, 6), paint) : null;
 };
 
 const query = new URLSearchParams(location.search);
@@ -85,11 +102,8 @@ builds.forEach((build, column) => {
 		if (build !== "dock") {
 			const under = scene.adopt(new THREE.Mesh(build === "street" ? float : deck, still));
 			under.position.set(at.x, 0, at.z);
-			const paint = MIDDLE[build];
-			if (paint) {
-				const disc = scene.adopt(new THREE.Mesh(painted(new THREE.CylinderGeometry(0.67, 0.67, 0.004, 6), paint), still));
-				disc.position.set(at.x, FREEBOARD + 0.002, at.z);
-			}
+			const middle = middleOf(build);
+			if (middle) scene.adopt(new THREE.Mesh(middle, still)).position.set(at.x, FREEBOARD + 0.002, at.z);
 		}
 		counts.length = 0;
 		// Houses are turned by their owner's number: pick one that leaves the door facing +z.
@@ -117,8 +131,8 @@ if (query.has("dress")) {
 		if (use !== "dock") {
 			const under = scene.adopt(new THREE.Mesh(use === "street" ? float : deck, still));
 			under.position.set(at.x, 0, at.z);
-			const paint = MIDDLE[use as BuildId];
-			if (paint) scene.adopt(new THREE.Mesh(painted(new THREE.CylinderGeometry(0.67, 0.67, 0.004, 6), paint), still)).position.set(at.x, FREEBOARD + 0.002, at.z);
+			const middle = middleOf(use);
+			if (middle) scene.adopt(new THREE.Mesh(middle, still)).position.set(at.x, FREEBOARD + 0.002, at.z);
 		}
 		if (use !== "bare") models.put(owner, at, use as BuildId, level, 0, true);
 		const sides = AROUND.map(([dq, dr]): Side => {
@@ -233,6 +247,7 @@ if (seaRooms) {
 	const stack = { x: -1.1, z: 0.4 };
 	const pair = [{ x: 1.1, z: -0.6 }, { x: 1.1 + Math.sqrt(3), z: -0.6 }];
 	const none = [false, false, false, false, false, false];
+	const floor = (level: number) => FREEBOARD + SEA_ROOM.top - level * SEA_ROOM.height;
 	const decks: [number, { x: number; z: number }, Side[], { joins: boolean[]; fit: SeaFit }[]][] = [
 		[1, stack, ["water", "water", "water", "water", "water", "water"], (["lounge", "bunks", "garden"] as SeaFit[]).map((fit) => ({ joins: none, fit }))],
 		[2, pair[0] as { x: number; z: number }, ["deck", "water", "water", "water", "water", "water"], [{ joins: [true, false, false, false, false, false], fit: "workshop" }]],
@@ -243,9 +258,18 @@ if (seaRooms) {
 		models.dress(owner, at, "bare", sides, [], false);
 		models.lower(owner, at, rooms);
 	}
+	if (query.has("dome")) {
+		// Two glass domes out past the pair, under open water: the first joined to the pair's second room and to the other dome.
+		const S = Math.sqrt(3);
+		const one = { x: (pair[1]?.x ?? 0) + S, z: pair[1]?.z ?? 0 };
+		const two = { x: one.x + S * Math.cos(Math.PI / 3), z: one.z + S * Math.sin(Math.PI / 3) };
+		models.lower(3, pair[1] as { x: number; z: number }, [{ joins: [true, false, false, true, false, false], fit: "lounge" }]);
+		models.dome("a", one, 1, [false, true, false, true, false, false], "garden", 2.5);
+		models.dome("b", two, 1, [false, false, false, false, true, false], "lounge", 2.5);
+		models.figure([0.3, 0.7, 0.4]).position.set(one.x - 0.3, floor(1) + 0.008, one.z + 0.1);
+	}
 	const gangway = scene.adopt(new THREE.Mesh(gear("gangway"), still));
 	gangway.position.set(((pair[0]?.x ?? 0) + (pair[1]?.x ?? 0)) / 2, FREEBOARD + 0.004, pair[0]?.z ?? 0);
-	const floor = (level: number) => FREEBOARD + SEA_ROOM.top - level * SEA_ROOM.height;
 	const who = models.figure();
 	who.position.set(stack.x - 0.18, floor(1) + 0.008, stack.z + 0.02);
 	who.rotation.y = -0.6;
@@ -507,7 +531,7 @@ if (query.has("gear")) {
 		scene.adopt(craneArm.group);
 		if (query.has("slew")) craneArm.pose(num("slew", 0), num("lift", 0.6), num("knuckle", -1), num("drop", 0.05));
 		const who = createBody();
-		who.group.position.set(-0.36, 0.217, -0.1);
+		who.group.position.set(-0.36, 0.105, -0.1);
 		who.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));
 		scene.adopt(who.group);
 		bodies.push({ body: who, gait: "idle", at: 0, done: false });
@@ -591,7 +615,7 @@ if (query.has("sheet")) {
 	tug.moveTo(-8, 10.5);
 	const riding = scene.shader(vertex(1, 1), FRAGMENT);
 	for (const [id, at] of [["boatNet", BOAT_NET_AT], ["boatLamp", BOAT_LAMP_AT], ["boatArm", BOAT_ARM_AT]] as const) scene.adopt(new THREE.Mesh(gear(id), riding)).position.set(-8 + at.x, at.y, 10.5 + at.z);
-	standBody(-8.36, 10.4, "idle", 1, undefined, 0.217);
+	standBody(-8.36, 10.4, "idle", 1, undefined, 0.105);
 	const tug2 = createBoat(scene, "tug");
 	tug2.moveTo(-5.6, 10.5);
 	scene.adopt(new THREE.Mesh(gear("boatNetOut"), riding)).position.set(-5.6 + BOAT_NET_AT.x, BOAT_NET_AT.y, 10.5);
@@ -699,7 +723,8 @@ const draw = (time: number) => {
 		scene.ripple(4 + 2.2 * Math.cos(n * 2.4), 1.5 * Math.sin(n * 1.7) - 1, 0.5 + (n % 3) * 0.7);
 		splashed += 0.9;
 	}
-	zoo?.tick(time, num("turn", 0), num("roll", 0));
+	// `t` holds the zoo's clock, to look at one moment of a beat.
+	zoo?.tick(query.has("t") ? num("t", 0) : time, num("turn", 0), num("roll", 0));
 	if (sheetZoo) {
 		// The animals pose themselves along z = 0: moved down the sheet to their own row once they have.
 		sheetZoo.tick(time, num("turn", 0));
