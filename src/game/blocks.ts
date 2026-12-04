@@ -41,6 +41,14 @@ const POST_HALF = 0.02;
 export const CLAD = ["Boards", "Shingles", "Render", "Corrugated"];
 /** Solar roof tiles: a roof's worth of panel, 1.5 kWh a day from a cell's slope under open sky. */
 const SOLAR_ROOF = 4;
+/**
+ * Rain caught off a roof into a tank, m³ a day: a cell's 2.25 m² under 1,000 mm of rain a year (about the world's
+ * average; the wet tropics get twice that) at a runoff factor of 0.9, as for tile or metal (docs/sea-facts.md). Some
+ * 5.5 litres a day: a roof of some 18 cells waters one person.
+ */
+export const RAIN_ROOF = (2.25 * 1 * 0.9) / 365;
+/** What a battery bank holds for the night, kWh: some 40 kWh of lead-acid in its 1.2 tonnes, used to half so it lasts. */
+export const BANK_KWH = 20;
 export const PARTS = [
 	{ id: "floor", label: "Deck", slot: "floor", kg: 190, m3: 0.35, seals: true, walk: "stand", group: "build", about: "Larch boards on joists: a floor, and the roof of the room under it", styles: ["Boards", "Grating", "Concrete", "Tiles"] },
 	{ id: "wall", label: "Wall", slot: "edge", kg: 230, m3: 0.3, seals: true, walk: "stop", group: "build", about: "Lapped boards on a frame, 3 m to the plate", styles: CLAD },
@@ -66,15 +74,19 @@ export const PARTS = [
 	{ id: "solar", label: "Solar panel", slot: "fill", kg: 60, m3: 0.05, seals: false, walk: "stop", group: "live", about: "220 W/m² at peak, 15% of that round the clock: 1.8 kWh a day, under open sky", power: 1.8, needs: "sky" },
 	{ id: "wind", label: "Marine turbine", slot: "fill", kg: 90, m3: 0.05, seals: false, walk: "stop", group: "live", about: "400 W in a 24-knot wind, a quarter of that on the average day: 2.4 kWh a day, under open sky", power: 2.4, needs: "sky" },
 	{ id: "wave", label: "Wave float", slot: "fill", kg: 1800, m3: 4, seals: false, walk: "stop", group: "live", about: "A 10 kW floater on an arm, a fifth of that on the average sea: 48 kWh a day, at the waterline", power: 48, needs: "waterline" },
-	{ id: "battery", label: "Battery bank", slot: "fill", kg: 1200, m3: 1.5, seals: false, walk: "stop", group: "live", about: "Carries the night: counted with the power, not made by it", power: 0 },
+	{ id: "battery", label: "Battery bank", slot: "fill", kg: 1200, m3: 1.5, seals: false, walk: "stop", group: "live", about: "Carries the night for the panels: 20 kWh, half its 40 kWh of lead-acid", power: 0 },
 	{ id: "desal", label: "Reverse osmosis", slot: "fill", kg: 400, m3: 0.8, seals: false, walk: "stop", group: "live", about: "Sea water through a membrane: 1 m³ of fresh a day for 4.5 kWh", power: -4.5, water: 1 },
 	{ id: "tank", label: "Water tank", slot: "fill", kg: 250, m3: 3.2, seals: false, walk: "stop", group: "live", about: "3 m³ of fresh water, and the rain off whatever roof drains to it" },
 	{ id: "bed", label: "Hydroponic bed", slot: "fill", kg: 180, m3: 0.3, seals: false, walk: "stop", group: "live", about: "Lettuce under cover, 32 kg per m² a year: 0.2 kg a day, for 0.6 kWh of pumps and light", power: -0.6, food: 0.2 },
 	{ id: "mussel", label: "Mussel line", slot: "fill", kg: 60, m3: 0.05, seals: false, walk: "none", group: "live", about: "Rope under the water, 11 kg of mussels a metre a year: 0.25 kg a day, and they clean the water they feed from", food: 0.25, needs: "under" },
 	{ id: "kelp", label: "Kelp line", slot: "fill", kg: 40, m3: 0.05, seals: false, walk: "none", group: "live", about: "Sugar kelp, 6 to 9 kg a metre of line a year: 0.18 kg a day, under the water", food: 0.18, needs: "under" },
 ] as const;
-/** What one person needs in a day, to live out there: water (the basic 50 litres), power, and food. */
-export const NEEDS = { water: 0.05, power: 3, food: 1.8 } as const;
+/**
+ * What one person needs in a day, to live out there: water, power, and food. Water is 100 litres: twice the basic
+ * 50 that covers drinking, cooking, washing and a toilet (Gleick), a little more than a cruising crew's comfortable
+ * 70 to 80, for a home with laundry.
+ */
+export const NEEDS = { water: 0.1, power: 3, food: 1.8 } as const;
 
 export type PartId = (typeof PARTS)[number]["id"];
 type PartSpec = { id: string; label: string; slot: "floor" | "edge" | "fill"; kg: number; m3: number; seals: boolean; walk: "stand" | "stop" | "door" | "stair" | "post" | "none"; group: string; about: string; power?: number; water?: number; food?: number; needs?: string; sleeps?: number; styles?: readonly string[] };
@@ -461,20 +473,24 @@ export const createBlocks = (saved: BlockSave = []) => {
 		 * What it makes and uses in a day, and how many people that keeps: power (kWh), fresh water (m³) and food (kg),
 		 * each part doing its work only where it can (a panel under open sky, a mussel line under the water, a wave
 		 * float at the waterline), and whichever of the three runs short first setting the number. `foodFree` and
-		 * `foodPowered` are the food from parts that need no power and from those that run on it, at full power: what
-		 * the town is given (economy.ts `kitSupply`), where the town's own power can run them.
+		 * `foodPowered` are the food from parts that need no power and from those that run on it, at full power, and
+		 * `rain` and `pumped` the same for water: what the town is given (economy.ts `kitSupply`), where the town's own
+		 * power can run them. `solar` and `wind` are the shares of `made` that the sun and the wind make, on the average
+		 * day, for the town to turn with its weather and the hour; `bank` is the kWh the battery banks hold.
 		 */
 		systems() {
-			let [made, used, water, foodFree, foodPowered, store, beds] = [0, 0, 0, 0, 0, 0, 0];
+			let [made, used, pumped, foodFree, foodPowered, store, beds, solar, wind, bank, roofs] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 			const idle: string[] = [];
 			for (const { at, id, style } of parts.values()) {
 				const part = partOf(id);
 				beds += part?.sleeps ?? 0;
 				const m = id === "roof" && style === SOLAR_ROOF ? { label: "Solar roof", power: 1.5, needs: "sky" } : part;
-				if (!m || (m.power === undefined && (m as { water?: number }).water === undefined && (m as { food?: number }).food === undefined && id !== "tank")) continue;
-				const [low, high] = [DECK_Y + at[1] * RISE, DECK_Y + (at[1] + 1) * RISE];
 				// Open sky: nothing over it but rails and the like. A floor or anything filling a cell overhead is a roof to it.
 				const roofed = column(at[0], at[2]).some((y) => y > at[1] && (get(at[0], y, at[2], "f") || get(at[0], y, at[2], "c")));
+				// Every roof the rain falls on drains to the tanks, solar tiles and all.
+				if (id === "roof" && !roofed && DECK_Y + at[1] * RISE >= 0) roofs++;
+				if (!m || (m.power === undefined && (m as { water?: number }).water === undefined && (m as { food?: number }).food === undefined && id !== "tank")) continue;
+				const [low, high] = [DECK_Y + at[1] * RISE, DECK_Y + (at[1] + 1) * RISE];
 				const ok = m.needs === "sky" ? !roofed && low >= 0 : m.needs === "under" ? high <= 0.12 && low < 0 : m.needs === "waterline" ? low < 0.12 && high > -0.12 : true;
 				if (!ok) {
 					idle.push(m.label);
@@ -482,19 +498,24 @@ export const createBlocks = (saved: BlockSave = []) => {
 				}
 				if ((m.power ?? 0) > 0) made += m.power ?? 0;
 				else used -= m.power ?? 0;
-				water += (m as { water?: number }).water ?? 0;
+				if (id === "solar" || id === "roof") solar += m.power ?? 0;
+				if (id === "wind") wind += m.power ?? 0;
+				pumped += (m as { water?: number }).water ?? 0;
 				if ((m.power ?? 0) < 0) foodPowered += (m as { food?: number }).food ?? 0;
 				else foodFree += (m as { food?: number }).food ?? 0;
 				if (id === "tank") store += 3;
+				if (id === "battery") bank += BANK_KWH;
 			}
+			// Rain is caught only where there is a tank to run it into.
+			const rain = store > 0 ? roofs * RAIN_ROOF : 0;
 			// With too little power, what runs on it (the membranes, the beds) makes that much less; a mussel line needs none.
 			const run = used > 0 ? Math.min(1, made / used) : 1;
-			const [freshWater, grown] = [water * run, foodFree + foodPowered * run];
+			const [freshWater, grown] = [rain + pumped * run, foodFree + foodPowered * run];
 			const spare = Math.max(0, made - used);
 			const people = { power: spare / NEEDS.power, water: freshWater / NEEDS.water, food: grown / NEEDS.food };
 			const keeps = Math.floor(Math.min(people.power, people.water, people.food) + 1e-9);
 			const short = (Object.entries(people) as [keyof typeof people, number][]).sort((a, b) => a[1] - b[1])[0]?.[0] ?? "power";
-			return { made, used, water: freshWater, food: grown, foodFree, foodPowered, store, keeps, short, idle: [...new Set(idle)], beds };
+			return { made, used, water: freshWater, rain, pumped, food: grown, foodFree, foodPowered, solar, wind, bank, store, keeps, short, idle: [...new Set(idle)], beds };
 		},
 		/**
 		 * What is under the water with open sea over it, where life settles: each floor and each solid thing filling a

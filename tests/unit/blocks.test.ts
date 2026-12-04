@@ -204,6 +204,23 @@ describe("keeping people alive", () => {
 		expect(dark.systems()).toMatchObject({ water: 0, keeps: 0 });
 	});
 
+	it("tells the sun's power and the wind's from the rest, and catches rain only off open roofs into a tank", () => {
+		const blocks = createBlocks();
+		blocks.put(0, 0, 0, "solar");
+		blocks.put(1, 0, 0, "roof", 0, 0, 0, 4);
+		blocks.put(2, 0, 0, "wind");
+		blocks.put(3, -2, 0, "wave");
+		blocks.put(4, 0, 0, "battery");
+		expect(blocks.systems()).toMatchObject({ solar: 3.3, wind: 2.4, bank: 20, rain: 0 });
+		blocks.put(5, 0, 0, "roof");
+		blocks.put(6, 0, 0, "roof");
+		blocks.put(6, 2, 0, "floor");
+		blocks.put(7, 0, 0, "tank");
+		// Two roofs under the sky, the solar tiles among them; the one under a floor catches nothing.
+		expect(blocks.systems().rain).toBeCloseTo((2 * 2.25 * 0.9) / 365, 9);
+		expect(blocks.systems().water).toBeCloseTo(blocks.systems().rain, 9);
+	});
+
 	it("short of power, only what runs on it makes less: a hydroponic bed slows, a mussel line does not", () => {
 		const blocks = createBlocks();
 		blocks.put(0, 0, 0, "bed");

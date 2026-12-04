@@ -234,6 +234,63 @@ export default [
 		},
 	},
 	{
+		name: "water",
+		about:
+			"Water: the port's plant and the houses' rain against what residents use; bunks built by hand house residents in a Mayor's town too and draw power for them; past what there is, water runs short, mood falls and the rank's need says so; the readouts show it",
+		async run(ctx) {
+			const game = await creative(ctx, { map: "High Seas" });
+			await game.answer();
+			await game.call(`[g.setWeather("Clear"), g.testRun(0.3)]`);
+			const bare = await game.order(2);
+			const WATER = `({ made: d.flow.waterMade, drunk: d.flow.waterDrunk, watered: d.flow.watered, by: d.flow.waterBy, residents: d.residents, draws: d.flow.powerTo.parts })`;
+			// The quay's port makes 20 m³ a day, 40 a shift: two hundred people's 100 litres.
+			const start = await game.g(WATER);
+			close(start.by.ports, 40, 1e-6, "water from the port's plant");
+			await game.call(`[g.testBuildAt(${bare[0]}, "house"), g.testBuildAt(${bare[1]}, "house")]`);
+			const homes = await game.g(WATER);
+			close(homes.by.rain, (2 * (380 * 0.9)) / 365 / 0.5, 1e-6, "rain off two houses");
+			close(homes.drunk, homes.residents * 0.2, 1e-6, "what the residents use");
+			equal(homes.watered, 1, "enough water for two houses");
+			// Bunks built by hand: each sleeps two, as residents, and each sleeper draws a person's 3 kWh a day.
+			const at = (await game.call(`g.testBlocks()`)).at;
+			const bunks = (from, n) => game.call(`(() => { for (let k = ${from}; k < ${from + n}; k++) g.testBlock(${at[0]} + 14 + (k % 20), Math.floor(k / 400), ${at[2]} + Math.floor(k / 20) % 20, "bunk"); return g.testBlocks().count; })()`);
+			await bunks(0, 10);
+			await game.call(`g.testRun(0.3)`);
+			const slept = await game.g(WATER);
+			equal(slept.residents, homes.residents + 20, "ten bunks house twenty more residents");
+			close(slept.draws, (20 * 3) / 15, 1e-6, "and draw power for them");
+			equal((await game.call(`g.explain("residents")`)).lines[0], `${slept.residents} in 2 houses and 20 bunk beds`, "the residents readout counts the bunks");
+			// A bunk room under a deck sleeps four, as residents too.
+			more(await game.call(`g.testLower(undefined, "bunks")`), -1, "a bunk room hung under a deck");
+			await game.call(`g.testRun(0.3)`);
+			const room = await game.g(WATER);
+			equal(room.residents, slept.residents + 4, "a bunk room houses four more");
+			close(room.draws - slept.draws, (4 * 3) / 15, 1e-6, "and draws power for them");
+			// Past what the port and the rain give, water runs short: mood falls, and the next rank's need says so.
+			await bunks(10, 100);
+			await game.call(`g.testRun(0.3)`);
+			const dry = await game.g(WATER);
+			equal(dry.residents, homes.residents + 224, "a hundred and ten bunks and the bunk room");
+			less(dry.watered, 1, "short of water");
+			close(dry.watered, dry.made / dry.drunk, 1e-6, "the share of it there is");
+			less((await game.g(`d.pressures`)).Thirsty, 0, "mood lost to the shortage");
+			const fmt = (v) => String(Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
+			await game.waitText("[data-hud]", new RegExp(`WATER \\| ${fmt(dry.made)} / ${fmt(dry.drunk)}`, "i"));
+			truthy(await game.dom(`document.querySelector("[data-water]").parentElement.hasAttribute("data-short")`), "the water readout marked short");
+			const told = await game.call(`g.explain("water")`);
+			truthy(told.lines.some((line) => /^Short: mood −/.test(line)) && told.lines.some((line) => /rain .*ports 40/.test(line)), `the water readout says why (${told.lines.join(" | ")})`);
+			const rank = await game.call(`g.explain("rank")`);
+			truthy(
+				rank.lines.some((line) => /Water \d+ \/ \d+/.test(line)),
+				`the next rank asks for water (${rank.lines.join(" | ")})`,
+			);
+			const box = await game.dom(`(() => { const b = document.querySelector("[data-water]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+			await game.page.move(box.x, box.y);
+			await sleep(400);
+			await game.page.screenshot("test-results/shots/water-readouts.png");
+		},
+	},
+	{
 		name: "pay",
 		about: "A shift pays the town its tax on rent and dues; a higher tax pays more and costs mood; laws cost upkeep",
 		async run(ctx) {

@@ -4,6 +4,12 @@ import { createBlocks, NEEDS, PARTS } from "@/game/blocks";
 import {
 	type Books,
 	climateLines,
+	daylightOf,
+	HOUSE_RAIN,
+	kitSunOf,
+	NIGHT_STORE,
+	PORT_WATER,
+	THIRST,
 	creditsOf,
 	type Deck,
 	explain,
@@ -13,6 +19,7 @@ import {
 	KG_PER_FOOD,
 	kitSupply,
 	KWH_PER_POWER,
+	M3_PER_WATER,
 	modeLines,
 	needLine,
 	placeLines,
@@ -29,6 +36,7 @@ import {
 	taxLines,
 	tradeOf,
 	type Use,
+	WATER_EACH,
 	worthOf,
 } from "@/game/economy";
 import { SEABED } from "@/game/seabed";
@@ -62,6 +70,7 @@ import {
 	STORM_SUN,
 	STREET_RENT,
 	STREET_TRADE,
+	WIND,
 } from "@/game/world";
 import { deck, seeded, town } from "./helpers";
 
@@ -513,10 +522,15 @@ describe("parts built by hand", () => {
 		// A resident eats 0.2 a shift, and a person 1.8 kg a day: 1 a shift is 9 kg a day.
 		expect(KG_PER_FOOD).toBeCloseTo(NEEDS.food / FOOD_EACH, 9);
 		expect(KG_PER_FOOD).toBeCloseTo(9, 9);
-		expect(kitSupply({ made: 15, used: 4.5, foodFree: 1.8, foodPowered: 0.9 })).toEqual({ power: 1, draw: 0.3, food: 0.2, grown: 0.1 });
+		expect(kitSupply({ made: 15, used: 4.5, foodFree: 1.8, foodPowered: 0.9 })).toMatchObject({ power: 1, draw: 0.3, food: 0.2, grown: 0.1, solar: 0, wind: 0, water: 0, pumped: 0 });
+		// A person needs 0.1 m³ a day and a resident uses 0.2 a shift: 1 water a shift is 0.5 m³ a day.
+		expect(M3_PER_WATER).toBeCloseTo(NEEDS.water / WATER_EACH, 9);
+		expect(M3_PER_WATER).toBeCloseTo(0.5, 9);
+		expect(kitSupply({ made: 0, used: 0, foodFree: 0, foodPowered: 0, rain: 0.5, pumped: 1 })).toMatchObject({ water: 1, pumped: 2 });
 		// What keeps one person in the builder keeps one resident in the town.
-		const one = kitSupply({ made: NEEDS.power, used: 0, foodFree: NEEDS.food, foodPowered: 0 });
+		const one = kitSupply({ made: NEEDS.power, used: 0, foodFree: NEEDS.food, foodPowered: 0, rain: NEEDS.water });
 		expect(one.food).toBeCloseTo(FOOD_EACH, 9);
+		expect(one.water).toBeCloseTo(WATER_EACH, 9);
 		expect(one.power).toBeCloseTo(-spec("house").power / (HOUSE_HOLDS[0] as number), 9);
 	});
 
@@ -551,5 +565,141 @@ describe("parts built by hand", () => {
 		const lit = flowOf(town([deck("house"), deck("solar")], { residents: 5, kit }));
 		expect(lit.powered).toBe(1);
 		expect(lit.foodBy.parts).toBeCloseTo(2.2 / 9, 9);
+	});
+});
+
+describe("panels and turbines built by hand", () => {
+	it("follow the sun through the day, which averages out to their day's figure", () => {
+		const day = Array.from({ length: 2000 }, (_, n) => daylightOf((n + 0.5) / 2000));
+		expect(day.reduce((a, b) => a + b, 0) / day.length).toBeCloseTo(1, 3);
+		// Nothing in the dark, most around midday, and a little at either end of the day.
+		expect(daylightOf(0.8)).toBe(0);
+		expect(daylightOf(0.3)).toBeGreaterThan(1.9);
+		expect(daylightOf(0.95)).toBeGreaterThan(0);
+		expect(daylightOf(0.95)).toBeLessThan(0.5);
+		// About a third of a day's sun has to be stored to give the average round the clock.
+		expect(NIGHT_STORE).toBeGreaterThan(0.3);
+		expect(NIGHT_STORE).toBeLessThan(0.37);
+	});
+
+	it("make power by the climate's sun, the storm and the hour; turbines by the wind; a wave float steadily", () => {
+		const blocks = createBlocks();
+		for (let n = 0; n < 4; n++) blocks.put(n, 0, 0, "solar");
+		blocks.put(5, 0, 0, "wind");
+		blocks.put(6, -2, 0, "wave");
+		const s = blocks.systems();
+		expect(s).toMatchObject({ solar: 4 * 1.8, wind: 2.4 });
+		expect(s.made).toBeCloseTo(4 * 1.8 + 2.4 + 48, 9);
+		const kit = kitSupply(s);
+		expect(kit.carry).toBe(0);
+		const at = (extra: Parameters<typeof town>[1]) => flowOf(town([], { kit, ...extra })).powerBy.parts;
+		// On an ordinary day at its average hour, what the builder says.
+		expect(at({})).toBeCloseTo(s.made / KWH_PER_POWER, 9);
+		const [sun, wind, wave] = [(4 * 1.8) / KWH_PER_POWER, 2.4 / KWH_PER_POWER, 48 / KWH_PER_POWER];
+		// At night the panels make nothing; at midday twice their average and more.
+		expect(at({ daylight: 0 })).toBeCloseTo(wind + wave, 9);
+		expect(at({ daylight: daylightOf(0.3) })).toBeCloseTo(sun * daylightOf(0.3) + wind + wave, 9);
+		// In a storm half the sun and twice the wind, as the Solar and Wind decks; a sunnier climate more.
+		const storm = flowOf(town([], { kit, sun: STORM_SUN, wind: WIND.Storm }));
+		expect(storm.powerBy.parts).toBeCloseTo(sun * STORM_SUN + wind * WIND.Storm + wave, 9);
+		expect(storm.partsSun).toBeCloseTo(STORM_SUN, 9);
+		expect(storm.partsWind).toBe(WIND.Storm);
+		expect(at({ sun: 1.2 })).toBeCloseTo(sun * 1.2 + wind + wave, 9);
+		// The town's power counts them as they are now.
+		const night = flowOf(town([], { kit, daylight: 0 }));
+		expect(night.powerMade).toBeCloseTo(night.powerBy.parts, 9);
+	});
+
+	it("are carried through the night by battery banks, as far as the banks hold", () => {
+		const blocks = createBlocks();
+		for (let n = 0; n < 20; n++) blocks.put(n, 0, 0, "solar");
+		blocks.put(0, 0, 2, "battery");
+		const s = blocks.systems();
+		expect(s.bank).toBe(20);
+		// 36 kWh of sun a day wants some 12 kWh held over: one bank of 20 carries it all.
+		const kit = kitSupply(s);
+		expect(kit.carry).toBe(1);
+		expect(flowOf(town([], { kit, daylight: 0 })).powerBy.parts).toBeCloseTo((20 * 1.8) / KWH_PER_POWER, 9);
+		// Still by the storm: a battery stores the sun there is, it makes none.
+		expect(kitSunOf(town([], { kit, daylight: 0, sun: STORM_SUN }))).toBeCloseTo(STORM_SUN, 9);
+		// Twice the panels on the same bank: about half of their night is carried.
+		for (let n = 0; n < 20; n++) blocks.put(n, 0, 4, "solar");
+		const half = kitSupply(blocks.systems());
+		expect(half.carry).toBeCloseTo(20 / (72 * NIGHT_STORE), 9);
+		expect(kitSunOf(town([], { kit: half, daylight: 0 }))).toBeCloseTo(half.carry ?? 0, 9);
+	});
+});
+
+describe("water", () => {
+	it("every resident uses some; houses catch rain, ports make it, and a house of the first two levels keeps itself", () => {
+		// Rain off a deck's 380 m² at 1,000 mm a year and 0.9 run off is about 0.94 m³ a day: nine people's 100 litres.
+		expect(HOUSE_RAIN * M3_PER_WATER).toBeCloseTo((380 * 0.9) / 365, 9);
+		expect(HOUSE_RAIN / WATER_EACH).toBeGreaterThan(HOUSE_HOLDS[1] as number);
+		expect(HOUSE_RAIN / WATER_EACH).toBeLessThan(HOUSE_HOLDS[2] as number);
+		// A port's plant is 20 m³ a day, 200 people's.
+		expect(PORT_WATER / WATER_EACH).toBeCloseTo(200, 9);
+		const one = flowOf(town([deck("house", { holds: 5 })], { residents: 5 }));
+		expect(one).toMatchObject({ waterDrunk: 5 * WATER_EACH, watered: 1 });
+		expect(one.waterBy).toEqual({ rain: HOUSE_RAIN, ports: 0, parts: 0 });
+		const dense = flowOf(town([deck("house", { level: 3, holds: 16 })], { residents: 16 }));
+		expect(dense.watered).toBeCloseTo(HOUSE_RAIN / (16 * WATER_EACH), 9);
+		expect(dense.watered).toBeLessThan(1);
+		const port = flowOf(town([deck("house", { level: 3, holds: 16 }), deck("port", { level: 2 })], { residents: 16 }));
+		expect(port.waterBy.ports).toBeCloseTo(PORT_WATER * worthOf(2), 9);
+		expect(port.watered).toBe(1);
+		expect(flowOf(town([])).watered).toBe(1);
+	});
+
+	it("short, every household's mood falls, and the rank's need says so", () => {
+		const dry = flowOf(town([], { residents: 10 }));
+		expect(dry.waterMade).toBe(0);
+		expect(shortages(dry).Thirsty).toBeCloseTo(-THIRST);
+		const half = flowOf(town([deck("house")], { residents: (2 * HOUSE_RAIN) / WATER_EACH }));
+		expect(half.watered).toBeCloseTo(0.5, 9);
+		expect(shortages(half).Thirsty).toBeCloseTo(-THIRST / 2);
+		expect(shortages(flowOf(town([deck("house")], { residents: 5 }))).Thirsty).toBeCloseTo(0);
+		const none = () => false;
+		expect(needLine("watered", half, none, 0)).toEqual({ label: `Water ${fmt(half.waterMade)} / ${fmt(half.waterDrunk)}`, done: false });
+		expect(needLine("watered", flowOf(town([deck("house")], { residents: 5 })), none, 0).done).toBe(true);
+		const lines = explain.water(half);
+		expect(lines[0]).toMatch(/^Made 1\.9: rain 1\.9$/);
+		expect(lines.some((line) => line.startsWith("Short: mood −15"))).toBe(true);
+	});
+
+	it("parts add to it: rain off roofs into a tank, and a membrane as far as the town's power runs it", () => {
+		const blocks = createBlocks();
+		for (let n = 0; n < 19; n++) blocks.put(n, 1, 0, "roof");
+		// No tank, no rain caught.
+		expect(blocks.systems().rain).toBe(0);
+		blocks.put(0, 0, 2, "tank");
+		const caught = blocks.systems();
+		expect(caught.rain).toBeCloseTo(19 * ((2.25 * 0.9) / 365), 9);
+		expect(caught.water).toBeCloseTo(caught.rain, 9);
+		expect(caught.rain).toBeGreaterThan(NEEDS.water);
+		blocks.put(2, 0, 2, "desal");
+		const s = blocks.systems();
+		expect(s.pumped).toBe(1);
+		const kit = kitSupply(s);
+		expect(kit.water).toBeCloseTo(caught.rain / M3_PER_WATER, 9);
+		expect(kit.pumped).toBeCloseTo(2, 9);
+		const lit = flowOf(town([deck("solar")], { kit }));
+		expect(lit.powered).toBe(1);
+		expect(lit.waterBy.parts).toBeCloseTo((kit.water ?? 0) + 2, 9);
+		// With no power for it, the membrane stops and the rain still runs.
+		const dark = flowOf(town([deck("house")], { residents: 5, kit: { ...kit, power: 0 } }));
+		expect(dark.powered).toBeLessThan(1);
+		expect(dark.waterBy.parts).toBeCloseTo((kit.water ?? 0) + 2 * dark.powered, 9);
+	});
+});
+
+describe("bunks built by hand", () => {
+	it("draw power for whoever sleeps in them, as a house's residents do", () => {
+		const blocks = createBlocks();
+		blocks.put(0, 0, 0, "bunk");
+		blocks.put(1, 0, 0, "bunk");
+		const s = blocks.systems();
+		expect(kitSupply({ ...s, beds: s.beds }).draw).toBeCloseTo((4 * NEEDS.power) / KWH_PER_POWER, 9);
+		// Four sleepers draw four fifths of what a level-1 house of five does.
+		expect(kitSupply({ ...s, beds: 4 }).draw).toBeCloseTo((-spec("house").power * 4) / (HOUSE_HOLDS[0] as number), 9);
 	});
 });
