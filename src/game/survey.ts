@@ -33,6 +33,7 @@ export const createSurvey = (scene: TessellateScene, sites: readonly Site[]) => 
 	const [plain, chosen] = [buoy(WHITE), buoy(YELLOW)];
 	const buoys = sites.map((site) => {
 		const mesh = scene.adopt(new THREE.Mesh(plain, material));
+		mesh.name = "survey";
 		mesh.position.set(site.x, 0, site.z);
 		return mesh;
 	});

@@ -6,7 +6,18 @@ import { prop, STERN_LADDER_AT } from "./props";
 import { beam, blob, box, FRAGMENT, LAMP, painted, post, type Rgb, ring, shade, tinted, vertex, wheel, type Xyz } from "./shapes";
 
 const VERTEX = vertex(1, 1);
-const SUB_VERTEX = VERTEX.replace("vec3 s = swell(mid.xz, 1.0);", "vec3 s = swell(mid.xz, 1.0) * clamp(1. + mid.y * 2.5, 0., 1.);");
+/** How far over a sub's middle its dome stands, and the water kept over that however deep the trough it is under. */
+export const SUB_TOP = 0.32;
+/**
+ * How much of the swell a sub `depth` under rides: all of it on the surface, less and less as it goes down, and under
+ * a few metres none; but never so little that a trough of the sea as rough as `calm` makes it (sea and swell at most
+ * `calm` × .82 down) could fall below its dome. The shader's twin is in `SUB_VERTEX`.
+ */
+export const subRide = (depth: number, calm: number) => Math.max(Math.min(1, Math.max(0, 1 - 2.5 * depth)), Math.min(1, Math.max(0, 1 - (depth - SUB_TOP) / Math.max(calm * 0.82, 0.01))));
+const SUB_VERTEX = VERTEX.replace(
+	"vec3 s = swell(mid.xz, 1.0);",
+	`vec3 s = swell(mid.xz, 1.0) * max(clamp(1. + mid.y * 2.5, 0., 1.), clamp(1. - (-mid.y - ${SUB_TOP.toFixed(2)}) / max(uCalm * .82, .01), 0., 1.));`,
+);
 if (SUB_VERTEX === VERTEX) throw new Error("boat.ts: the swell line of the boats' shader has changed");
 
 /** A hull seen from above: square stern, full sides, a pointed bow at +x. */
@@ -725,6 +736,7 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 	// A sub rides the swell on the surface and less and less of it as it goes down: under a few metres the water is still.
 	const shader = kind === "sub" ? SUB_VERTEX : VERTEX;
 	const mesh = scene.extra(kind === "tug" || kind === "mover" || kind === "cargo" ? geometryFor(kind) : SMALL[kind](), shader, FRAGMENT);
+	mesh.name = `boat:${kind}`;
 	const scale = scaleOf(kind);
 	// A seaplane's propeller turns on its own about the nose.
 	const prop = kind === "plane" ? scene.extra(propeller(), VERTEX, FRAGMENT) : null;

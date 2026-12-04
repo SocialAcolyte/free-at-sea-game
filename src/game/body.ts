@@ -10,7 +10,7 @@ import * as THREE from "three";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { createBoatArm } from "./gear";
 import type { Look } from "./skins";
-import { box, FRAGMENT, painted, type Rgb, STILL, vertex, vertexMany } from "./shapes";
+import { box, DECK_CHOP, DECK_LEAN, FRAGMENT, painted, type Rgb, STILL, vertex, vertexMany } from "./shapes";
 
 export type Gait = "idle" | "walk" | "run" | "swim" | "tread" | "dive" | "vault" | "climb" | "fall" | "sleep" | "sit" | "hurt";
 export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer";
@@ -245,8 +245,9 @@ const plainHand = (material: THREE.Material): Hand => {
 
 export const createBodies = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
-	const afloat = scene.shader(vertex(1, 0.6), FRAGMENT);
-	const onDeck = scene.shader(vertex(0, 0.15), FRAGMENT);
+	// What rides on a boat leans with the water as the boat does, all the way, so it stays where it is on her.
+	const afloat = scene.shader(vertex(1, 1), FRAGMENT);
+	const onDeck = scene.shader(vertex(DECK_CHOP, DECK_LEAN), FRAGMENT);
 	const holder = new THREE.Group();
 	holder.rotation.order = "YXZ";
 	scene.adopt(holder);
@@ -369,7 +370,7 @@ export const createBodies = (scene: TessellateScene) => {
 		},
 		/** Many of one piece that ride the swell, each under its own middle: couplings between decks. */
 		pieces(id: GearPiece, count: number) {
-			const mesh = scene.adopt(new THREE.InstancedMesh(gearOf(id), scene.shader(vertexMany(0, 0.15), FRAGMENT), count));
+			const mesh = scene.adopt(new THREE.InstancedMesh(gearOf(id), scene.shader(vertexMany(DECK_CHOP, DECK_LEAN), FRAGMENT), count));
 			mesh.frustumCulled = false;
 			mesh.count = 0;
 			all.add(mesh);

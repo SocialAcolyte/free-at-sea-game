@@ -82,6 +82,23 @@ const swell = (x: number, z: number, t: number, chop: number) => {
 	return train(1, 0.35, 46, 0.5, 0.52) + train(0.8, -0.6, 24, 0.22, 0.78) + chop * train(-0.2, 1, 13, 0.085, 1.1);
 };
 
+/**
+ * How far moored things go with the sea rather than lie steady on it, for a sea as rough as `calm`: 0 on an ordinary
+ * sea, 1 in a storm's. The twin of `rough()` in the shaders: a moored deck rides that share of the chop, and leans
+ * `deckLeanOf` of the swell's slope.
+ */
+export const roughOf = (calm: number) => smoothstep(1, 4, calm);
+export const deckLeanOf = (calm: number) => 0.15 + 0.85 * roughOf(calm);
+
+/** How fast `swell` at a point is gathering speed upward: its second derivative in time. */
+const lurch = (x: number, z: number, t: number, chop: number) => {
+	const train = (dx: number, dz: number, length: number, a: number, speed: number) => {
+		const l = Math.hypot(dx, dz);
+		return -speed * speed * a * Math.sin(((2 * Math.PI) / length) * ((dx / l) * x + (dz / l) * z) - speed * t);
+	};
+	return train(1, 0.35, 46, 0.5, 0.52) + train(0.8, -0.6, 24, 0.22, 0.78) + chop * train(-0.2, 1, 13, 0.085, 1.1);
+};
+
 const hash = (i: number) => {
 	const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
 	return x - Math.floor(x);
@@ -318,7 +335,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		const slot = berth.get(i);
 		if (slot && state.get(i) === "moored") {
 			const { x, z } = slotAt(slot.q, slot.r);
-			return new THREE.Vector3(x, calm * swell(x, z, time, 0) + FREEBOARD, z);
+			return new THREE.Vector3(x, calm * swell(x, z, time, roughOf(calm)) + FREEBOARD, z);
 		}
 		const h = home(i);
 		const rx = plan.rand[i * 4] ?? 0;
@@ -457,6 +474,18 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		return bestD > REACH * far ? null : { ...best, d: bestD };
 	};
 
+	/**
+	 * How far the swell lifts the deck of a moored deck whose middle is at `cx`, `cz`, at a point of it, as decks are
+	 * drawn: the swell under its middle, and its tilt across to the point.
+	 */
+	const deckLiftAt = (cx: number, cz: number, x: number, z: number) => {
+		const calm = options.calm();
+		const chop = roughOf(calm);
+		const h = (px: number, pz: number) => calm * swell(px, pz, time, chop);
+		const e = 0.02;
+		const [gx, gz] = [(h(cx + e, cz) - h(cx - e, cz)) / (2 * e), (h(cx, cz + e) - h(cx, cz - e)) / (2 * e)];
+		return h(cx, cz) + deckLeanOf(calm) * (gx * (x - cx) + gz * (z - cz));
+	};
 	return {
 		total,
 		/** Takes every pontoon off the water and unlocks it: the scene is going to another raft. */
@@ -780,10 +809,21 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		},
 		/** How high the water stands at a point just now: decks ride the long swell, loose things the chop too. */
 		heightAt: (x: number, z: number, chop: number) => options.calm() * swell(x, z, time, chop),
+		/** How fast the water at a point is gathering speed upward just now (m/s²; below zero as a crest falls away under it). */
+		lurchAt: (x: number, z: number, chop: number) => options.calm() * lurch(x, z, time, chop),
+		/** Which way the water slopes at a point, rise over run along x and z: what something riding it is tilted to. */
+		slopeAt(x: number, z: number, chop: number) {
+			const e = 0.02;
+			const h = (px: number, pz: number) => options.calm() * swell(px, pz, time, chop);
+			return { x: (h(x + e, z) - h(x - e, z)) / (2 * e), z: (h(x, z + e) - h(x, z - e)) / (2 * e) };
+		},
+		/** How much of the chop a moored deck rides just now (none on an ordinary sea, all of it in a storm's). */
+		deckChop: () => roughOf(options.calm()),
+		deckLiftAt,
 		/**
 		 * How far the swell lifts a deck's surface at a point, as the deck is drawn: the swell under the deck's middle,
-		 * and the deck's tilt across to the point (a seventh of the water's slope). Whoever stands on a deck stands on
-		 * this, so the deck does not rise and fall through them.
+		 * and the deck's tilt across to the point (a seventh of the water's slope, more in a storm's sea). Whoever stands
+		 * on a deck stands on this, so the deck does not rise and fall through them.
 		 */
 		deckLift(x: number, z: number) {
 			let [cx, cz, best] = [x, z, Infinity];
@@ -793,11 +833,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 				const d = Math.hypot(at.x - x, at.z - z);
 				if (d < best) [cx, cz, best] = [at.x, at.z, d];
 			}
-			const h = (px: number, pz: number) => options.calm() * swell(px, pz, time, 0);
-			const e = 0.02;
-			const h0 = h(cx, cz);
-			const [gx, gz] = [(h(cx + e, cz) - h(cx - e, cz)) / (2 * e), (h(cx, cz + e) - h(cx, cz - e)) / (2 * e)];
-			return h0 + 0.15 * (gx * (x - cx) + gz * (z - cz));
+			return deckLiftAt(cx, cz, x, z);
 		},
 		/** The moored deck whose centre is nearest a point, and how far off it is. */
 		nearestDeck(x: number, z: number) {

@@ -1867,8 +1867,10 @@ export const createScenery = (scene: TessellateScene) => {
 					if (shallows?.visible) tally.calls++;
 				}
 				if (FLOES.length) {
-					floeLook ??= scene.shader(vertexMany(1, 0.5), FRAGMENT);
+					// A floe lies on the water as the water lies under it: tilted all the way with the swell, not half of it.
+					floeLook ??= scene.shader(vertexMany(1, 1), FRAGMENT);
 					const ice = scene.adopt(new THREE.InstancedMesh(floe(), floeLook, FLOES.length));
+					ice.name = "floe";
 					const [placing, turn, up] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(0, 1, 0)];
 					FLOES.forEach(([x, z, s, a], n) => ice.setMatrixAt(n, placing.compose(new THREE.Vector3(x, 0, z), turn.setFromAxisAngle(up, a), new THREE.Vector3(s, 1, s))));
 					ice.rotation.y = built.turn;

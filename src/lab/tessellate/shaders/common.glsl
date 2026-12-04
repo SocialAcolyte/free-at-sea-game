@@ -15,6 +15,11 @@ uniform float uWind;
 uniform float uRain;
 uniform vec2 uCloud;
 
+/* Game: how far moored things (the decks, what stands on them, what hangs under them) go with the sea rather than lie
+   steady on it: 0 on an ordinary sea, where they ride the long swell and lean a little with it, rising to 1 as a storm's
+   sea gets up, when a deck rides the chop too and tilts with the swell as anything afloat does. Its twin is `roughOf`. */
+float rough() { return smoothstep(1., 4., uCalm); }
+
 /* Height in x, slope (d/dx, d/dz) in yz. `chop` scales the shortest train, which locked cells ignore. */
 vec3 swell(vec2 p, float chop) {
 	vec3 r = vec3(0.);
