@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { beam, blob, box, cone, cut, dome, FRAGMENT, gable, hip, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW, type Xyz } from "./shapes";
+import { beam, blob, box, cone, cut, DECK_CHOP, DECK_LEAN, dome, FRAGMENT, gable, hip, keptUnder, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW, type Xyz } from "./shapes";
 import { couplingHalf } from "./gear";
 import { prop } from "./props";
 import { type BuildId, SEA_ROOM } from "./world";
@@ -3477,18 +3477,27 @@ export const dressSolid = (key: string) => solidOf(mergeGeometries(onSide(0, dre
 export const upperSolid = (high: boolean) => solidOf(mergeGeometries(upperDeck(1)), high ? UPPER_HEIGHT + 0.05 : 0, false);
 
 export const createModels = (scene: TessellateScene) => {
-	const material = scene.shader(vertex(0, 0.15), FRAGMENT);
+	/** What is on a deck or hung under it rides as the decks do; a dome's crown, built a hand under the still water, is also kept under any trough deeper than that. */
+	const RIDE = vertex(DECK_CHOP, DECK_LEAN);
+	const UNDER = keptUnder(RIDE, 0.03);
+	const material = scene.shader(RIDE, FRAGMENT);
 	/** What is seen through: the sea rooms' acrylic, drawn thinly and after the rest, and casting no shadow. */
-	const acrylic = scene.shader(vertex(0, 0.15), FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .22);"));
-	acrylic.transparent = true;
-	acrylic.depthWrite = false;
-	delete acrylic.userData.depth;
+	const seeThrough = (ride: string) => {
+		const made = scene.shader(ride, FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .22);"));
+		made.transparent = true;
+		made.depthWrite = false;
+		delete made.userData.depth;
+		return made;
+	};
+	const acrylic = seeThrough(RIDE);
 	/**
 	 * Inside a sea room: dry, and lit warm by its own lamps whatever the hour, so the sun (faint this deep, and in the
 	 * hull's shadow), the water's blue and its dimming with depth are left off; seen from out in the water it is still
 	 * lost in the murk with distance like anything else.
 	 */
-	const indoors = scene.shader(vertex(0, 0.15), FRAGMENT.replace("float lit = sunlit(vWorld, N);", "float lit = 0.;").replace("col += lamplit(paint, vWorld, N);", "col += lamplit(paint, vWorld, N);\n\tcol += paint * vec3(1., .8, .6) * (.3 + .14 * max(-N.y, 0.)) * (1. + 1.6 * uNight);").replace("if (sunk > 0.) {", "if (sunk > 0.) {\n\t\tvec3 dry = col;").replace("if (uUnder > .5) {", "col = dry;\n\t\tif (uUnder > .5) {"));
+	const INDOORS = FRAGMENT.replace("float lit = sunlit(vWorld, N);", "float lit = 0.;").replace("col += lamplit(paint, vWorld, N);", "col += lamplit(paint, vWorld, N);\n\tcol += paint * vec3(1., .8, .6) * (.3 + .14 * max(-N.y, 0.)) * (1. + 1.6 * uNight);").replace("if (sunk > 0.) {", "if (sunk > 0.) {\n\t\tvec3 dry = col;").replace("if (uUnder > .5) {", "col = dry;\n\t\tif (uUnder > .5) {");
+	const indoors = scene.shader(RIDE, INDOORS);
+	const under = { material: scene.shader(UNDER, FRAGMENT), indoors: scene.shader(UNDER, INDOORS), acrylic: seeThrough(UNDER) };
 	const shared = new Map<string, THREE.BufferGeometry>();
 	const geometryFor = (key: string, make: () => Part[]) => {
 		let made = shared.get(key);
@@ -3510,7 +3519,7 @@ export const createModels = (scene: TessellateScene) => {
 	};
 	const joined = new Map<string, THREE.Mesh>();
 	// Dressing: every deck wears a piece on each edge, so each kind of piece is drawn once for the whole town.
-	const many = scene.shader(vertexMany(0, 0.15), FRAGMENT);
+	const many = scene.shader(vertexMany(DECK_CHOP, DECK_LEAN), FRAGMENT);
 	const dressed = new Map<number, { x: number; z: number; pieces: (readonly [string, number])[] }>();
 	const pools = new Map<string, { mesh: THREE.InstancedMesh; room: number }>();
 	const wanted = new Map<string, number>();
@@ -3528,6 +3537,7 @@ export const createModels = (scene: TessellateScene) => {
 			if (pool) scene.drop(pool.mesh);
 			const room = Math.max(24, need * 2);
 			const mesh = scene.adopt(new THREE.InstancedMesh(geometryFor(`dress-${key}`, () => onSide(0, dressOf(key))), many, room));
+			mesh.name = `dress:${key}`;
 			pools.set(key, { mesh, room });
 		}
 		for (const pool of pools.values()) pool.mesh.count = 0;
@@ -3617,8 +3627,9 @@ export const createModels = (scene: TessellateScene) => {
 				// The acrylic is seen through, after the rest, and casts no shadow.
 				const glass = scene.adopt(new THREE.Mesh(geometryFor(`${key}:glass`, () => made().glass), acrylic));
 				glass.renderOrder = 2;
-				for (const mesh of [outside, inside, glass]) {
+				for (const [mesh, part] of [[outside, "out"], [inside, "in"], [glass, "glass"]] as const) {
 					mesh.position.set(at.x, FREEBOARD, at.z);
+					mesh.name = `room:${part}`;
 					meshes.push(mesh);
 				}
 			});
@@ -3636,11 +3647,14 @@ export const createModels = (scene: TessellateScene) => {
 			const name = `dome:${level}:${joins.reduce((bits, on, k) => bits | (on ? 1 << k : 0), 0)}:${fit}:${Math.round(depth * 20)}`;
 			let made: SeaLots | null = null;
 			const make = () => (made ??= seaDome(level, joins, fit, Math.round(depth * 20) / 20));
-			const outside = scene.adopt(new THREE.Mesh(geometryFor(`${name}:out`, () => make().outside), material));
-			const inside = scene.adopt(new THREE.Mesh(geometryFor(`${name}:in`, () => make().inside), indoors));
-			const glass = scene.adopt(new THREE.Mesh(geometryFor(`${name}:glass`, () => make().glass), acrylic));
+			const outside = scene.adopt(new THREE.Mesh(geometryFor(`${name}:out`, () => make().outside), under.material));
+			const inside = scene.adopt(new THREE.Mesh(geometryFor(`${name}:in`, () => make().inside), under.indoors));
+			const glass = scene.adopt(new THREE.Mesh(geometryFor(`${name}:glass`, () => make().glass), under.acrylic));
 			glass.renderOrder = 2;
-			for (const mesh of [outside, inside, glass]) mesh.position.set(at.x, FREEBOARD, at.z);
+			for (const [mesh, part] of [[outside, "out"], [inside, "in"], [glass, "glass"]] as const) {
+				mesh.position.set(at.x, FREEBOARD, at.z);
+				mesh.name = `dome:${part}`;
+			}
 			domes.set(key, [outside, inside, glass]);
 		},
 		/** Whether the build standing on deck `key` stops a walker at a point from that deck's middle. */
@@ -3718,6 +3732,7 @@ export const createModels = (scene: TessellateScene) => {
 				shared.set(key, shape);
 			}
 			const mesh = scene.adopt(new THREE.Mesh(shape, material));
+			mesh.name = `build:${build}`;
 			mesh.position.set(at.x, FREEBOARD + up, at.z);
 			// Houses face different ways; everything else lines up with its deck.
 			if (build === "house") mesh.rotation.y = (Math.floor(Math.abs(Math.sin(owner * 91.7)) * 6) * Math.PI) / 3;
@@ -3791,6 +3806,7 @@ export const createModels = (scene: TessellateScene) => {
 			material.dispose();
 			acrylic.dispose();
 			indoors.dispose();
+			for (const made of Object.values(under)) made.dispose();
 			many.dispose();
 		},
 		/**

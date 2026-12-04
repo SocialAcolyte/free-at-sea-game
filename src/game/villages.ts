@@ -15,7 +15,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import type { ItemId } from "./saga";
-import { beam, blob, box, cone, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, shade, STILL, turned, vertex, wheel, WINDOW, type Xyz } from "./shapes";
+import { beam, blob, box, cone, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, riding, shade, STILL, turned, vertexRiding, wheel, WINDOW, type Xyz } from "./shapes";
 
 // ---------------------------------------------------------------------------------------------------------------
 // What a village is
@@ -1179,7 +1179,9 @@ const drawVillage = (v: Village, lean = false) => {
 	for (const f of v.features) {
 		const [x, z] = local(f.x, f.z);
 		const y = f.on === null ? 0 : platforms[f.on]!.top;
-		(AFLOAT.has(f.kind) ? afloat : still).push(...moved(featureParts(f.kind, rand, flag), x, y, z, f.turn));
+		// What floats rides the swell where it lies, not at the village's middle.
+		if (AFLOAT.has(f.kind)) afloat.push(...moved(featureParts(f.kind, rand, flag), x, y, z, f.turn).map((g) => riding(g, [x, 0, z])));
+		else still.push(...moved(featureParts(f.kind, rand, flag), x, y, z, f.turn));
 	}
 	// The village's own canoe at the jetty is tied to it.
 	const canoe = v.features.find((f) => f.kind === "canoe" && Math.hypot(f.x - v.jetty.x, f.z - v.jetty.z) < 0.5);
@@ -1187,7 +1189,9 @@ const drawVillage = (v: Village, lean = false) => {
 		const pl = platforms[jetty.from]!;
 		const a = Math.atan2(jetty.z - pl.z, jetty.x - pl.x);
 		const [cx, cz] = local(canoe.x, canoe.z);
-		still.push(...rope([jetty.x - Math.cos(a) * 0.08, pl.top + 0.03, jetty.z - Math.sin(a) * 0.08], [cx + Math.cos(a) * 0.2, 0.03, cz + Math.sin(a) * 0.2], 0.05));
+		// Its painter is made fast on the jetty and rides with the canoe at the other end.
+		const [from, to]: [Xyz, Xyz] = [[jetty.x - Math.cos(a) * 0.08, pl.top + 0.03, jetty.z - Math.sin(a) * 0.08], [cx + Math.cos(a) * 0.2, 0.03, cz + Math.sin(a) * 0.2]];
+		afloat.push(...rope(from, to, 0.05).map((g) => riding(g, [cx, 0, cz], 0, { from, to, end: 1 })));
 	}
 	return { still: mergeGeometries(still), afloat: afloat.length ? mergeGeometries(afloat) : null };
 };
@@ -1257,11 +1261,13 @@ const drawWithin = (v: Village) => {
 /** Draws the villages and keeps track of which caches have been taken. Every point it is asked about is in the world's own frame, before drift. */
 export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 	const material = scene.shader(STILL, FRAGMENT);
-	const riding = scene.shader(vertex(1, 1), FRAGMENT);
+	const afloatPaint = scene.shader(vertexRiding(1, 1), FRAGMENT);
 	const drawn = villages.map((v) => {
 		const { still, afloat } = drawWithin(v);
 		const mesh = scene.adopt(new THREE.Mesh(still, material));
-		const floats = afloat ? scene.adopt(new THREE.Mesh(afloat, riding)) : null;
+		const floats = afloat ? scene.adopt(new THREE.Mesh(afloat, afloatPaint)) : null;
+		mesh.name = "village";
+		if (floats) floats.name = "village:afloat";
 		// Standing still, a village can be left out of a frame it is not in; adopting turns that off.
 		mesh.frustumCulled = true;
 		const caches = v.loot.map((cache) => {
@@ -1330,7 +1336,7 @@ export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 			drawn.length = 0;
 			byId.clear();
 			material.dispose();
-			riding.dispose();
+			afloatPaint.dispose();
 		},
 	};
 	api.shift(0, 0);

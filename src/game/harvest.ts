@@ -144,6 +144,7 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		if (!pool) {
 			const count = finds.filter((other) => other.lies !== "shoal" && other.item === find.item && (other.lies === "float") === (find.lies === "float")).length;
 			const mesh = scene.adopt(new THREE.InstancedMesh(prop(find.item), find.lies === "float" ? afloat : still, count));
+			mesh.name = `harvest:${key}`;
 			mesh.frustumCulled = false;
 			pool = { mesh, ids: [] };
 			pools.set(key, pool);

@@ -58,8 +58,14 @@ void main() {
 	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);
 }`;
 
+/** A number for a shader, or an expression of its own (such as `DECK_CHOP`). */
+const glsl = (value: number | string, digits: number) => (typeof value === "number" ? value.toFixed(digits) : value);
+/** How much of the chop a moored deck rides, and how far it leans with the swell, as `hex.vert` has it: what is on a deck or hung under it rides so. */
+export const DECK_CHOP = "rough()";
+export const DECK_LEAN = "(.15 + .85 * rough())";
+
 /** Rides the swell under its own middle. `CHOP` and `LEAN` set how lively: a loose boat, or something on a moored deck. */
-export const vertex = (chop: number, lean: number) => `
+export const vertex = (chop: number | string, lean: number | string) => `
 attribute vec3 aTint;
 varying vec3 vWorld;
 varying vec3 vNormal;
@@ -68,14 +74,67 @@ varying vec3 vTint;
 void main() {
 	vec4 w = modelMatrix * vec4(position, 1.);
 	vec3 mid = modelMatrix[3].xyz;
-	vec3 s = swell(mid.xz, ${chop.toFixed(1)});
-	vec2 slope = s.yz * ${lean.toFixed(2)};
+	vec3 s = swell(mid.xz, ${glsl(chop, 1)});
+	vec2 slope = s.yz * ${glsl(lean, 2)};
 	w.y += s.x + dot(slope, w.xz - mid.xz);
 	vWorld = w.xyz;
 	vNormal = normalize(mat3(modelMatrix) * normal + vec3(-slope.x, 0., -slope.y));
 	vTint = aTint;
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
+
+/**
+ * The same ride as `vertex`, for one mesh of many floating things merged together: each part rides the swell under its
+ * own middle, not the mesh's. `aRide` (set by `riding`) is that middle in the mesh's own frame, and in w how much of
+ * the swell the part takes: 1 afloat, 0 made fast to something that stands still, between for a line from one to the other.
+ */
+export const vertexRiding = (chop: number | string, lean: number | string) => `
+attribute vec3 aTint;
+attribute vec4 aRide;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	vec4 w = modelMatrix * vec4(position, 1.);
+	vec3 mid = (modelMatrix * vec4(aRide.xyz, 1.)).xyz;
+	vec3 s = swell(mid.xz, ${glsl(chop, 1)}) * aRide.w;
+	vec2 slope = s.yz * ${glsl(lean, 2)};
+	w.y += s.x + dot(slope, w.xz - mid.xz);
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(modelMatrix) * normal + vec3(-slope.x, 0., -slope.y));
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+/**
+ * Marks a part for `vertexRiding`: it floats at `at` (in the frame it will be merged in), taking `share` of the swell;
+ * with `along`, the share runs from `share` at `along.from` to `along.end` at `along.to` (a line made fast at one end).
+ */
+export const riding = (geometry: THREE.BufferGeometry, at: Xyz, share = 1, along?: { from: Xyz; to: Xyz; end: number }) => {
+	const position = geometry.getAttribute("position");
+	const ride = new Float32Array(position.count * 4);
+	const [fx, fy, fz] = along?.from ?? [0, 0, 0];
+	const [dx, dy, dz] = along ? [along.to[0] - fx, along.to[1] - fy, along.to[2] - fz] : [0, 0, 0];
+	const length2 = dx * dx + dy * dy + dz * dz || 1;
+	for (let i = 0; i < position.count; i++) {
+		const t = along ? Math.min(1, Math.max(0, ((position.getX(i) - fx) * dx + (position.getY(i) - fy) * dy + (position.getZ(i) - fz) * dz) / length2)) : 0;
+		ride.set([at[0], at[1], at[2], along ? share + (along.end - share) * t : share], i * 4);
+	}
+	geometry.setAttribute("aRide", new THREE.BufferAttribute(ride, 4));
+	return geometry;
+};
+
+/**
+ * A riding vertex shader made to keep what it draws under the water: anything that would stand higher than `margin`
+ * under the surface just there is held down to it. For what is built to lie just under the surface (a dome's crown),
+ * which a trough deeper than it was built for would otherwise leave in the air.
+ */
+export const keptUnder = (shader: string, margin: number) => {
+	const kept = shader.replace("\tvWorld = w.xyz;", `\tw.y = min(w.y, swell(w.xz, 1.).x - ${margin.toFixed(2)});\n\tvWorld = w.xyz;`);
+	if (kept === shader) throw new Error("shapes.ts: keptUnder found no vWorld line to keep under");
+	return kept;
+};
 
 export const painted = (geometry: THREE.BufferGeometry, [r, g, b]: Rgb) => {
 	const flat = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -164,7 +223,7 @@ export const patch = (corners: readonly (readonly [number, number])[], y: number
 };
 
 /** The same ride as `vertex`, for many copies drawn at once: each copy rides the swell under its own middle. */
-export const vertexMany = (chop: number, lean: number) => `
+export const vertexMany = (chop: number | string, lean: number | string) => `
 attribute vec3 aTint;
 varying vec3 vWorld;
 varying vec3 vNormal;
@@ -174,11 +233,33 @@ void main() {
 	mat4 m = modelMatrix * instanceMatrix;
 	vec4 w = m * vec4(position, 1.);
 	vec3 mid = m[3].xyz;
-	vec3 s = swell(mid.xz, ${chop.toFixed(1)});
-	vec2 slope = s.yz * ${lean.toFixed(2)};
+	vec3 s = swell(mid.xz, ${glsl(chop, 1)});
+	vec2 slope = s.yz * ${glsl(lean, 2)};
 	w.y += s.x + dot(slope, w.xz - mid.xz);
 	vWorld = w.xyz;
 	vNormal = normalize(mat3(m) * normal + vec3(-slope.x, 0., -slope.y));
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+/**
+ * Many copies laid over the swell like a sheet: every point of them lifted by the sea just under it (riding `chop` of
+ * the chop), so a build that runs out over the water goes with the water everywhere along it, and nothing of it parts
+ * from the next piece.
+ */
+export const vertexDraped = (chop: number | string) => `
+attribute vec3 aTint;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	mat4 m = modelMatrix * instanceMatrix;
+	vec4 w = m * vec4(position, 1.);
+	vec3 s = swell(w.xz, ${glsl(chop, 1)});
+	w.y += s.x;
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(m) * normal + vec3(-s.y, 0., -s.z));
 	vTint = aTint;
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
@@ -197,7 +278,7 @@ void main() {
 	float up = position.y * position.y * ${sway.toFixed(2)} * length(m[1].xyz);
 	w.x += up * sin(uTime * 1.1 + foot.x * .7 + foot.z * .4 + position.y * 2.);
 	w.z += up * cos(uTime * .9 + foot.z * .6 + position.y * 1.6) * .7;
-	${drift ? "w.xyz += vec3(sin(uTime * .31 + foot.z * 3.), sin(uTime * .23 + foot.x * 2.) * .5, cos(uTime * .27 + foot.x * 3.)) * .12;" : ""}
+	${drift ? "w.xyz += vec3(sin(uTime * .31 + foot.z * 3.), sin(uTime * .23 + foot.x * 2.) * .5, cos(uTime * .27 + foot.x * 3.)) * .12;\n\t// What drifts in the water stays in it: under the surface where a trough has let it down, not left in the air.\n\tw.y = min(w.y, swell(w.xz, 1.).x - .06);" : ""}
 	vWorld = w.xyz;
 	vNormal = normalize(mat3(m) * normal);
 	vTint = aTint;
