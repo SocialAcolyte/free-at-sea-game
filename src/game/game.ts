@@ -4941,8 +4941,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let craneUntil = 0;
 	/**
 	 * How hard what is built on a deck is at it: the crane lifts while the yard is building a platform, a household's
-	 * boat is alongside, cargo is going out or something has just been landed; tractors work by day; rotors and the
-	 * pump turn as the wind blows; drones fly by day.
+	 * boat is alongside, cargo is going out or something has just been landed; a farm's trolley goes round by day;
+	 * rotors turn as the wind blows; drones fly by day.
 	 */
 	const working = (_owner: number, build: string) => {
 		if (build === "port") return [...orders.keys()].some((i) => !ready(i)) || boats.length > 0 || time < craneUntil || (!colonist && flow.shipGoods + flow.shipOre > 0.05) ? 1 : 0;
@@ -7821,7 +7821,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			body: { lives: body.lives, breath: body.breath, hunger: body.hunger, bag: Object.fromEntries(body.bag), store: Object.fromEntries(body.store), carried: carried(), friends: body.friends, xp: body.xp, level: myLevel(), kit: kit(), nights: body.nights, harvested: body.harvested, escaped: body.escaped, firsts: [...body.firsts], name: body.name, opened: body.opened, ending: body.ending, done: body.done, fading: fade !== null, lost },
 			harvest: finds.debug(),
 			shark: creatures.hunt(),
-			/** What moves on the builds: the crane's hook, tractors, pump wheels; each about its deck's middle. */
+			/** What moves on the builds: the crane's hook, a farm's trolley; each about its deck's middle. */
 			movers: models.movers(),
 			/** The stilt villages: how many, which are found, what is taken, and the one in reach. */
 			/** The villagers and their boats near the colonist, square by square. */

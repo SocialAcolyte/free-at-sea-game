@@ -23,7 +23,7 @@ import { COLOURS, PARTS, stylesOf } from "./game/blocks";
 import { BOAT_ARM_AT, BOAT_LAMP_AT, BOAT_NET_AT, BUNK_SLEEP, createBoatArm, type FitId, FLAME_AT, gear } from "./game/gear";
 import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } from "./game/props";
 import { RUBBISH, rubbishShape } from "./game/trash";
-import { createModels, type LinkKind, type SeaFit, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
+import { createModels, FARM_BEDS, type LinkKind, type SeaFit, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createBody, createHand, type Gait, type GearId, type HandAction, type ToolId } from "./game/rig";
 import { createScenery } from "./game/scenery";
 import { createSeabed, floorAt, SEABED } from "./game/seabed";
@@ -36,11 +36,28 @@ const ALL: BuildId[] = ["house", "grass", "fish", "farm", "mine", "port", "comms
 /** What the deck shader paints under some builds, stood in for here by a flat disc. */
 const MIDDLE: Partial<Record<BuildId, readonly [number, number, number]>> = {
 	fish: [0.05, 0.3, 0.42],
-	farm: [0.24, 0.17, 0.1],
 	mine: [0.26, 0.24, 0.22],
 	drones: [0.2, 0.22, 0.25],
 	grass: [0.27, 0.38, 0.17],
 	solar: [0.1, 0.14, 0.26],
+};
+/** The deck shader's soil in a farm's beds and its crop half grown: two staggered rows of leaves to a bed. */
+const farmBeds = () =>
+	mergeGeometries(
+		FARM_BEDS.flatMap(([x0, x1, z0, z1]) => [
+			painted(new THREE.BoxGeometry(x1 - x0, 0.004, z1 - z0).translate((x0 + x1) / 2, 0.002, (z0 + z1) / 2), [0.22, 0.15, 0.09]),
+			...Array.from({ length: Math.floor((x1 - x0) / 0.05) * 2 }, (_, n) => {
+				const row = n % 2;
+				const x = x0 + 0.025 + Math.floor(n / 2) * 0.05 + row * 0.0125;
+				return painted(new THREE.SphereGeometry(0.016, 6, 3).scale(1, 0.4, 1).translate(x, 0.004, (z0 + z1) / 2 + (row ? 0.025 : -0.025)), n % 3 ? [0.3, 0.52, 0.18] : [0.2, 0.42, 0.15]);
+			}),
+		]),
+	);
+/** What stands in for the deck shader under a build: the farm's beds, or a disc of the paint in `MIDDLE`. */
+const middleOf = (build: string) => {
+	if (build === "farm") return farmBeds();
+	const paint = MIDDLE[build as BuildId];
+	return paint ? painted(new THREE.CylinderGeometry(0.67, 0.67, 0.004, 6), paint) : null;
 };
 
 const query = new URLSearchParams(location.search);
@@ -85,11 +102,8 @@ builds.forEach((build, column) => {
 		if (build !== "dock") {
 			const under = scene.adopt(new THREE.Mesh(build === "street" ? float : deck, still));
 			under.position.set(at.x, 0, at.z);
-			const paint = MIDDLE[build];
-			if (paint) {
-				const disc = scene.adopt(new THREE.Mesh(painted(new THREE.CylinderGeometry(0.67, 0.67, 0.004, 6), paint), still));
-				disc.position.set(at.x, FREEBOARD + 0.002, at.z);
-			}
+			const middle = middleOf(build);
+			if (middle) scene.adopt(new THREE.Mesh(middle, still)).position.set(at.x, FREEBOARD + 0.002, at.z);
 		}
 		counts.length = 0;
 		// Houses are turned by their owner's number: pick one that leaves the door facing +z.
@@ -117,8 +131,8 @@ if (query.has("dress")) {
 		if (use !== "dock") {
 			const under = scene.adopt(new THREE.Mesh(use === "street" ? float : deck, still));
 			under.position.set(at.x, 0, at.z);
-			const paint = MIDDLE[use as BuildId];
-			if (paint) scene.adopt(new THREE.Mesh(painted(new THREE.CylinderGeometry(0.67, 0.67, 0.004, 6), paint), still)).position.set(at.x, FREEBOARD + 0.002, at.z);
+			const middle = middleOf(use);
+			if (middle) scene.adopt(new THREE.Mesh(middle, still)).position.set(at.x, FREEBOARD + 0.002, at.z);
 		}
 		if (use !== "bare") models.put(owner, at, use as BuildId, level, 0, true);
 		const sides = AROUND.map(([dq, dr]): Side => {

@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { beam, blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW } from "./shapes";
+import { beam, blob, box, cone, cut, dome, FRAGMENT, gable, hip, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW } from "./shapes";
 import { couplingHalf } from "./gear";
 import { prop } from "./props";
 import { type BuildId, SEA_ROOM } from "./world";
@@ -564,92 +564,210 @@ const fish = (level: number): Part[] => {
 	return parts;
 };
 
+/**
+ * The farm's raised beds, [x0, x1, z0, z1] on its deck: four long beds, two each side of a middle aisle the harvest
+ * trolley runs along. The deck shader paints the soil in them and the crop growing there (hex.frag), so the two agree.
+ */
+export const FARM_BEDS: readonly (readonly [number, number, number, number])[] = [
+	[-0.46, 0.46, -0.335, -0.235],
+	[-0.46, 0.46, -0.165, -0.065],
+	[-0.46, 0.46, 0.065, 0.165],
+	[-0.46, 0.46, 0.235, 0.335],
+];
+const SLEEPER: Rgb = [0.5, 0.37, 0.24];
+const POLY: Rgb = [0.88, 0.92, 0.9];
+const TANK: Rgb = [0.2, 0.36, 0.27];
+const PANEL: Rgb = [0.1, 0.14, 0.3];
+/** An open crate of produce, `tint` the crate and `full` what is in it. */
+const harvestCrate = (x: number, y: number, z: number, tint: Rgb, full: Rgb, turn = 0): Part[] =>
+	at([p(box(0.06, 0.03, 0.04, 0, 0.015, 0), tint), p(box(0.052, 0.006, 0.032, 0, 0.031, 0), shade(tint, 0.7)), ...[-0.014, 0.014].map((dx) => p(blob(0.012, dx, 0.034, 0, [1, 0.7, 1]), full))], x, z, turn, y);
+/**
+ * A farm on a deck at sea, grown as floating and rooftop farms grow food: raised beds of bought-in soil in timber
+ * sleepers, fed by a drip line from a rain tank that the shed's roof fills, a three-bay compost bin making the next
+ * year's soil, and a potting bench. It grows a polytunnel with roll-up sides, fruit trees in big planters and a harvest
+ * trolley; at the top, vertical hydroponic towers, beehives, and panels on the shed running the pump.
+ */
 const farm = (level: number): Part[] => {
-	// The crops are the bed on the deck; round it a barn, a fence, a trough, and a scarecrow keeping watch.
-	const rail = (n: number): Part[] => {
-		const [a, b] = [cornerAt(n, 0.8), cornerAt(n + 1, 0.8)];
-		const [x1, z1, x2, z2] = [a.x + (b.x - a.x) * 0.2, a.z + (b.z - a.z) * 0.2, a.x + (b.x - a.x) * 0.8, a.z + (b.z - a.z) * 0.8];
-		return fence(x1, z1, x2, z2, 0.07, WOOD, 0.19);
-	};
-	const parts = [
-		...onCorner(4, [
-			p(box(0.3, 0.2, 0.22, 0, 0.1, 0), RED),
-			...pitched(0.22, 0.3, 0.13, 0, 0.2, 0, SLATE, RED, 0.03, TURN),
-			p(box(0.13, 0.14, 0.012, 0, 0.07, 0.112), TRIM),
-			p(beam([-0.055, 0.01, 0.12], [0.055, 0.13, 0.12], 0.01), RED),
-			p(beam([0.055, 0.01, 0.12], [-0.055, 0.13, 0.12], 0.01), RED),
-			p(box(0.06, 0.05, 0.012, 0, 0.235, 0.112), DARK),
-			p(box(0.32, 0.014, 0.012, 0, 0.2, 0.113), TRIM),
-			p(wheel(0.04, 0.07, 0.2, 0.04, 0.03, 8), HAY),
-			p(wheel(0.04, 0.07, 0.2, 0.04, -0.06, 8), HAY),
-		]),
-		// The scarecrow.
-		p(box(0.012, 0.26, 0.012, 0.05, 0.13, 0.05), WOOD),
-		p(box(0.2, 0.014, 0.014, 0.05, 0.2, 0.05), WOOD),
-		p(box(0.1, 0.1, 0.03, 0.05, 0.17, 0.05), BLUE),
-		p(blob(0.035, 0.05, 0.27, 0.05), HAY),
-		p(post(0.06, 0.008, 0.05, 0.295, 0.05, 8), WOOD),
-		p(cone(0.035, 0.05, 0.05, 0.32, 0.05, 6), WOOD),
-		// The crop itself, in rows across the bed: seedlings at first, then a standing crop, a strip of grain, and at last a row of pumpkins.
-		...[-0.42, -0.31, -0.2, -0.09, 0.13, 0.24, 0.35, 0.46].flatMap((z, n) => {
-			const half = Math.min(0.5, (0.62 - Math.abs(z)) * 1.6);
-			const grain = level >= 2 && n >= 5;
-			const tall = grain ? 0.05 : [0.014, 0.034, 0.05][level - 1] ?? 0.014;
-			return [
-				p(box(half * 2, 0.008, 0.05, 0, 0.004, z), SOIL),
-				...(level === 1
-					? Array.from({ length: Math.floor(half * 14) }, (_, k) => p(box(0.018, tall, 0.018, -half + 0.04 + k * 0.142, tall / 2 + 0.006, z), LEAF2))
-					: [p(box(half * 2 - 0.04, tall, 0.034, 0, tall / 2 + 0.006, z), grain ? HAY : n % 2 ? LEAF : LEAF2)]),
-				...(level >= 3 && n === 3 ? [-0.3, -0.12, 0.18, 0.34].map((x) => p(blob(0.026, x, 0.024, z + 0.055, [1, 0.75, 1], 6, 4), ORANGE)) : []),
-			];
-		}),
-		...[0, 1, 2].flatMap(rail),
-		...onCorner(5, [p(box(0.16, 0.035, 0.06, 0, 0.03, 0), WOOD), p(box(0.14, 0.008, 0.045, 0, 0.046, 0), WATER), ...[-0.06, 0.06].map((x) => p(box(0.014, 0.02, 0.06, x, 0.01, 0), TRUNK))]),
-		...onCorner(3, [...chest(-0.05, 0, 0, 1, RED), ...chest(0.07, 0, 0.02, 1, ORANGE, 0.4), ...chest(0, 0.062, 0.01, 0.8, YELLOW, 0.2)], 0.66),
-	];
-	if (level >= 2) {
+	const parts: Part[] = [];
+	// The beds: sleeper walls round each, posts at the corners. The soil and the crop in them are the deck's (FARM_BEDS).
+	for (const [x0, x1, z0, z1] of FARM_BEDS) {
+		const [cx, cz, w, d] = [(x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0];
 		parts.push(
-			// A grain silo with its ladder, a hen house and hens, and the tractor.
-			...onCorner(1, [
-				p(post(0.1, 0.4, 0, 0.2, 0, 10), [0.72, 0.74, 0.76]),
-				p(post(0.103, 0.012, 0, 0.2, 0, 10), STEEL),
-				p(cone(0.11, 0.09, 0, 0.445, 0, 10), RED),
-				p(box(0.03, 0.4, 0.008, 0, 0.2, 0.104), DARK),
-				p(beam([0, 0.42, 0.1], [0.14, 0.05, 0.16], 0.016), STEEL),
-			]),
-			...onCorner(0, [
-				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.05, 0.012, sx * 0.06, 0.025, sz * 0.04 - 0.03), WOOD))),
-				p(box(0.16, 0.09, 0.11, 0, 0.095, -0.03), WOOD),
-				...pitched(0.16, 0.11, 0.05, 0, 0.14, -0.03, RED, WOOD, 0.02),
-				p(box(0.04, 0.045, 0.01, 0, 0.08, 0.026), DARK),
-				p(beam([0, 0.055, 0.03], [0, 0, 0.11], 0.035, 0.006), WOOD),
-				...[
-					[-0.09, 0.1],
-					[0.08, 0.13],
-				].flatMap(([x, z], n) => [p(blob(0.018, x as number, 0.02, z as number, [1.2, 1, 1]), n === 1 ? ORANGE : WHITE), p(box(0.008, 0.01, 0.008, (x as number) + 0.02, 0.04, z as number), RED)]),
-			]),
-			// The tractor works the rows: see `tractorParts`.
-			...[3, 5].flatMap(rail),
+			...[z0 - 0.006, z1 + 0.006].map((z) => p(box(w + 0.024, 0.03, 0.012, cx, 0.015, z), SLEEPER)),
+			...[x0 - 0.006, x1 + 0.006].map((x) => p(box(0.012, 0.03, d, x, 0.015, cz), SLEEPER)),
+			...[z0 - 0.006, z1 + 0.006].map((z) => p(box(w + 0.024, 0.004, 0.014, cx, 0.032, z), shade(SLEEPER, 1.2))),
+			...[x0, x1].flatMap((x) => [z0, z1].map((z) => p(box(0.016, 0.036, 0.016, x + Math.sign(x) * 0.006, 0.018, z + Math.sign(z - cz) * 0.006), shade(SLEEPER, 0.8)))),
+			// The drip line's tail from the header into the bed.
+			p(beam([-0.49, 0.01, cz], [x0 + 0.02, 0.034, cz], 0.005), DARK),
 		);
 	}
-	if (level >= 3) {
-		const pump = cornerAt(3, 0.8);
+	// The rain tank, filled from the shed's gutter, its pump, and the pipe to the drip header along the beds' west end.
+	const [tx, tz] = [-0.24, -0.5];
+	parts.push(
+		p(post(0.085, 0.012, tx, 0.006, tz, 12), STONE),
+		p(post(0.075, 0.12, tx, 0.072, tz, 12), TANK),
+		...[0.05, 0.1].map((y) => p(post(0.077, 0.008, tx, y, tz, 12), shade(TANK, 0.8))),
+		p(taper(0.03, 0.075, 0.018, tx, 0.141, tz, 12), TANK),
+		p(post(0.022, 0.008, tx, 0.154, tz, 8), shade(TANK, 0.75)),
+		p(box(0.016, 0.01, 0.01, tx + 0.04, 0.02, tz + 0.068), STEEL),
+		p(box(0.04, 0.03, 0.026, tx, 0.015, tz + 0.1), BLUE),
+		p(post(0.012, 0.034, tx - 0.026, 0.017, tz + 0.1, 8), DARK),
+		p(beam([tx, 0.01, tz + 0.07], [tx, 0.01, tz + 0.088], 0.006), DARK),
+		p(beam([tx, 0.008, tz + 0.113], [tx, 0.008, -0.4], 0.006), DARK),
+		p(beam([tx, 0.008, -0.4], [-0.49, 0.008, -0.4], 0.006), DARK),
+		p(beam([-0.49, 0.008, -0.4], [-0.49, 0.008, 0.29], 0.006), DARK),
+	);
+	// The shed: a lean-to of boards, its roof falling to a gutter over the tank; a door and a window to the beds.
+	const [sx, sz, sw, sd, low, high] = [0.0, -0.5, 0.22, 0.15, 0.15, 0.2];
+	const pitch = Math.atan2(high - low, sw);
+	const SHED: Rgb = [0.46, 0.58, 0.5];
+	parts.push(
+		p(cut([[-sw / 2, 0], [sw / 2, 0], [sw / 2, high], [-sw / 2, low]], sd).translate(sx, 0, sz), SHED),
+		...[-1, 1].flatMap((kx) => [-1, 1].map((kz) => p(box(0.012, kx > 0 ? high : low, 0.012, sx + (kx * sw) / 2, (kx > 0 ? high : low) / 2, sz + (kz * sd) / 2), TRIM))),
+		p(new THREE.BoxGeometry(sw + 0.05, 0.008, sd + 0.04).rotateZ(pitch).translate(sx, (low + high) / 2 + 0.008, sz), STEEL),
+		...Array.from({ length: 7 }, (_, n) => p(new THREE.BoxGeometry(sw + 0.05, 0.006, 0.006).rotateZ(pitch).translate(sx, (low + high) / 2 + 0.014, sz - sd / 2 - 0.01 + ((n + 0.5) * (sd + 0.02)) / 7), shade(STEEL, 1.15))),
+		p(box(0.07, 0.13, 0.008, sx + 0.04, 0.065, sz + sd / 2 + 0.004), DOOR),
+		p(box(0.008, 0.008, 0.01, sx + 0.015, 0.068, sz + sd / 2 + 0.01), BRASS),
+		p(box(0.05, 0.04, 0.008, sx - 0.055, 0.1, sz + sd / 2 + 0.004), WINDOW),
+		p(box(0.058, 0.006, 0.012, sx - 0.055, 0.078, sz + sd / 2 + 0.006), TRIM),
+		// The gutter along the low eave, and the downpipe from it into the tank's lid.
+		p(box(0.018, 0.014, sd + 0.04, sx - sw / 2 - 0.03, low - 0.008, sz), STEEL),
+		p(beam([sx - sw / 2 - 0.03, low - 0.012, tz], [tx + 0.04, 0.15, tz], 0.01), STEEL),
+	);
+	// The compost bin, three slatted bays facing the beds: fresh greens, then brown, then soil ready to go on.
+	parts.push(
+		...onCorner(
+			3,
+			[
+				...[-0.1, -0.034, 0.034, 0.1].map((x) => p(box(0.01, 0.06, 0.07, x, 0.03, 0), SLEEPER)),
+				...[0.012, 0.03, 0.048].map((y) => p(box(0.21, 0.012, 0.01, 0, y, -0.035), SLEEPER)),
+				...[0.01, 0.024].map((y) => p(box(0.21, 0.01, 0.008, 0, y, 0.035), shade(SLEEPER, 0.85))),
+				...[
+					[-0.067, [0.36, 0.42, 0.18]],
+					[0, [0.36, 0.26, 0.14]],
+					[0.067, SOIL],
+				].map(([x, tint]) => p(blob(0.034, x as number, 0.022, 0, [1, 0.8, 1]), tint as Rgb)),
+				// A fork left in the brown heap.
+				p(beam([0.006, 0.03, 0.006], [0.02, 0.1, 0.02], 0.005), WOOD),
+				p(box(0.024, 0.005, 0.005, 0.02, 0.1, 0.02), WOOD),
+				p(box(0.016, 0.018, 0.004, 0.004, 0.026, 0.004), STEEL),
+			],
+			0.68,
+		),
+	);
+	// The potting bench: seed trays and pots on it, a sack of compost under it.
+	parts.push(
+		...onCorner(
+			2,
+			[
+				p(box(0.18, 0.008, 0.07, 0, 0.075, 0), PLANK),
+				p(box(0.18, 0.006, 0.06, 0, 0.025, 0), shade(PLANK, 0.85)),
+				...[-1, 1].flatMap((kx) => [-1, 1].map((kz) => p(box(0.01, 0.075, 0.01, kx * 0.082, 0.0375, kz * 0.028), shade(PLANK, 0.8)))),
+				p(box(0.18, 0.04, 0.008, 0, 0.098, -0.031), PLANK),
+				...[-0.05, 0.01].flatMap((x) => [p(box(0.055, 0.008, 0.04, x, 0.083, 0.004), DARK), p(box(0.05, 0.006, 0.035, x, 0.089, 0.004), LEAF2)]),
+				...[0.05, 0.068].map((x, n) => p(taper(0.01, 0.007, 0.014, x, 0.086, n ? 0.012 : -0.008, 6), TILE)),
+				p(blob(0.011, 0.05, 0.1, -0.008), LEAF),
+				p(box(0.05, 0.03, 0.03, 0.02, 0.043, 0), [0.32, 0.3, 0.26]),
+			],
+			0.68,
+		),
+	);
+	// A barrow and the day's crates at the aisle's east end.
+	parts.push(
+		...at(
+			[
+				p(taper(0.03, 0.02, 0.025, 0, 0.045, 0, 4).rotateY(Math.PI / 4).scale(1.3, 1, 1), [0.2, 0.44, 0.32]),
+				p(wheel(0.014, 0.008, 0.045, 0.014, 0, 8), DARK),
+				...[-1, 1].flatMap((k) => [p(beam([0.04, 0.03, k * 0.008], [-0.07, 0.05, k * 0.022], 0.006), WOOD), p(box(0.006, 0.03, 0.006, -0.025, 0.015, k * 0.018), WOOD)]),
+				p(blob(0.022, 0, 0.06, 0, [1.2, 0.6, 1]), SOIL),
+			],
+			0.56,
+			-0.03,
+			0.4,
+		),
+		...harvestCrate(0.58, 0, 0.07, [0.2, 0.4, 0.62], RED, 0.2),
+		...harvestCrate(0.58, 0.032, 0.07, [0.2, 0.4, 0.62], LEAF2, 0.2),
+		...harvestCrate(0.53, 0, 0.1, [0.88, 0.62, 0.18], ORANGE, -0.3),
+	);
+	if (level >= 2) {
+		// A polytunnel over beds of its own, its hoops showing through the film and its sides rolled up for air; a door
+		// at the east end. The trolley that runs the aisle is the farm's mover (see `trolleyParts`).
+		const [px, pz, len, r, k] = [0, 0.53, 0.58, 0.12, 0.17 / 0.12];
+		const lift = 0.32;
+		const tunnel = (g: THREE.BufferGeometry) => g.scale(1, k, 1).translate(px, 0, pz);
 		parts.push(
-			// A glasshouse, beehives, and a wind pump on a lattice tower.
-			...onCorner(2, [
-				p(box(0.3, 0.12, 0.18, 0, 0.06, 0), GLASS),
-				p(gable(0.3, 0.08, 0.18, 0, 0.12, 0), GLASS),
-				...[-0.15, 0, 0.15].map((x) => p(box(0.008, 0.125, 0.186, x, 0.0625, 0), TRIM)),
-				p(box(0.01, 0.01, 0.19, 0, 0.2, 0), TRIM),
-				p(box(0.31, 0.02, 0.19, 0, 0.01, 0), STONE),
-				p(box(0.26, 0.05, 0.012, 0, 0.05, 0.092), LEAF2),
+			p(tunnel(new THREE.CylinderGeometry(r, r, len, 14, 1, true, lift, Math.PI - 2 * lift).rotateZ(TURN)), POLY),
+			p(tunnel(new THREE.CylinderGeometry(r - 0.002, r - 0.002, len, 14, 1, true, lift, Math.PI - 2 * lift).rotateZ(TURN).rotateY(Math.PI)), shade(POLY, 0.8)),
+			...[-1, 1].map((side) => p(tunnel(new THREE.CylinderGeometry(0.008, 0.008, len, 6).rotateZ(TURN).translate(0, r * Math.sin(lift), side * r * Math.cos(lift))), shade(POLY, 0.9))),
+			...Array.from({ length: 8 }, (_, n) => p(tunnel(new THREE.TorusGeometry(r + 0.002, 0.003, 4, 14, Math.PI).rotateY(TURN).translate(-len / 2 + (n * len) / 7, 0, 0)), [0.62, 0.66, 0.68])),
+			...[-1, 1].map((side) => p(box(len, 0.016, 0.01, px, 0.008, pz + side * r), SLEEPER)),
+			// The closed west end, and the east end with its door frame.
+			...[-1, 1].map((end) => p(new THREE.CircleGeometry(r, 14, 0, Math.PI).rotateY((end * Math.PI) / 2).scale(1, k, 1).translate(px + (end * len) / 2, 0, pz), shade(POLY, end > 0 ? 0.95 : 0.9))),
+			p(box(0.004, 0.13, 0.07, px + len / 2 + 0.003, 0.065, pz), [0.16, 0.2, 0.16]),
+			...[-1, 1].map((side) => p(box(0.01, 0.14, 0.01, px + len / 2 + 0.006, 0.07, pz + side * 0.038), WOOD)),
+			p(box(0.01, 0.01, 0.086, px + len / 2 + 0.006, 0.14, pz), WOOD),
+			// Inside: two beds of tomatoes on their canes.
+			...[-1, 1].flatMap((side) => [
+				p(box(len - 0.08, 0.026, 0.06, px, 0.013, pz + side * 0.05), SLEEPER),
+				p(box(len - 0.09, 0.008, 0.05, px, 0.028, pz + side * 0.05), SOIL),
+				...Array.from({ length: 6 }, (_, n) => {
+					const x = px - len / 2 + 0.08 + n * 0.085;
+					return [p(box(0.004, 0.11, 0.004, x, 0.085, pz + side * 0.05), WOOD), p(blob(0.022, x, 0.07, pz + side * 0.05, [0.9, 1.6, 0.9], 5, 3), n % 2 ? LEAF : LEAF2), p(blob(0.008, x + 0.012, 0.06, pz + side * 0.05 + 0.01), RED)];
+				}).flat(),
 			]),
-			...onEdge(3, [0, 1].flatMap((n) => [p(box(0.05, 0.05, 0.05, -0.14 + n * 0.07, 0.035, 0.02), n % 2 ? YELLOW : TRIM), p(box(0.06, 0.012, 0.06, -0.14 + n * 0.07, 0.066, 0.02), SLATE), p(box(0.04, 0.012, 0.04, -0.14 + n * 0.07, 0.006, 0.02), TRUNK)]), 0.6),
-			...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([pump.x + sx * 0.06, 0, pump.z + sz * 0.06], [pump.x + sx * 0.012, 0.6, pump.z + sz * 0.012], 0.01), STEEL))),
-			...[0.2, 0.4].map((y) => p(box(0.12 - y * 0.16, 0.008, 0.12 - y * 0.16, pump.x, y, pump.z), STEEL)),
-			// The wheel turns in the wind (see `pumpWheel`); its shaft and vane stand still.
-			...at([p(box(0.012, 0.012, 0.16, 0, 0, -0.08), STEEL), p(box(0.008, 0.07, 0.07, 0, 0, -0.16), RED)], pump.x, pump.z, pump.turn, 0.62),
 		);
+		// Fruit trees in big timber planters: a fig and a lemon.
+		const fruitTree = (fruit: Rgb): Part[] => [
+			p(box(0.12, 0.06, 0.12, 0, 0.03, 0), SLEEPER),
+			p(box(0.13, 0.008, 0.13, 0, 0.062, 0), shade(SLEEPER, 1.2)),
+			p(box(0.104, 0.004, 0.104, 0, 0.064, 0), SOIL),
+			p(beam([0, 0.06, 0], [0.006, 0.17, 0.004], 0.014), TRUNK),
+			p(blob(0.07, 0, 0.2, 0, [1, 0.8, 1]), LEAF),
+			p(blob(0.05, 0.04, 0.23, -0.02, [1, 0.8, 1], 5, 3), LEAF2),
+			p(blob(0.045, -0.04, 0.215, 0.03, [1, 0.8, 1], 5, 3), shade(LEAF, 0.9)),
+			...[
+				[0.05, 0.18, 0.03],
+				[-0.03, 0.17, -0.05],
+				[0.02, 0.2, 0.065],
+				[-0.06, 0.2, 0.0],
+			].map(([x, y, z]) => p(blob(0.011, x as number, y as number, z as number), fruit)),
+		];
+		parts.push(...onCorner(0, fruitTree([0.42, 0.24, 0.4]), 0.66), ...onCorner(5, fruitTree(YELLOW), 0.66));
+	}
+	if (level >= 3) {
+		// Vertical hydroponic towers on their reservoir: greens growing out of pockets all the way up.
+		const [hx, hz] = [0.27, -0.48];
+		parts.push(p(box(0.19, 0.024, 0.11, hx, 0.012, hz), WHITE), p(box(0.17, 0.004, 0.09, hx, 0.026, hz), [0.18, 0.34, 0.4]));
+		for (const [dx, dz] of [-0.06, 0, 0.06].flatMap((dx) => [-0.026, 0.026].map((dz) => [dx, dz] as const))) {
+			const [x, z] = [hx + dx, hz + dz];
+			parts.push(p(post(0.011, 0.13, x, 0.09, z, 8), WHITE), p(post(0.013, 0.008, x, 0.158, z, 8), STEEL));
+			for (let n = 0; n < 3; n++) {
+				for (let m = 0; m < 3; m++) {
+					const a = (m * 2 * Math.PI) / 3 + n * 1.05 + dx * 9;
+					parts.push(p(blob(0.012, x + 0.014 * Math.cos(a), 0.05 + n * 0.04, z + 0.014 * Math.sin(a), [1, 0.8, 1], 5, 3), (n + m) % 2 ? LEAF2 : [0.5, 0.7, 0.3]));
+				}
+			}
+		}
+		// Two hives at the aisle's west end, on their stand.
+		parts.push(
+			...at(
+				[
+					...[-1, 1].map((k) => p(box(0.16, 0.008, 0.008, 0, 0.022, k * 0.02), WOOD)),
+					...[-0.07, 0.07].flatMap((x) => [-1, 1].map((k) => p(box(0.008, 0.022, 0.008, x, 0.011, k * 0.02), WOOD))),
+					...[-0.04, 0.04].flatMap((x, n) => [
+						p(box(0.05, 0.03, 0.045, x, 0.041, 0), n ? YELLOW : WHITE),
+						p(box(0.05, 0.025, 0.045, x, 0.069, 0), n ? WHITE : [0.6, 0.78, 0.7]),
+						p(box(0.058, 0.01, 0.053, x, 0.086, 0), STEEL),
+						p(box(0.03, 0.004, 0.004, x, 0.03, 0.024), DARK),
+					]),
+				],
+				-0.58,
+				0,
+				TURN,
+			),
+		);
+		// Solar panels on the shed roof, running the pump.
+		parts.push(...[-0.05, 0.05].map((x) => p(new THREE.BoxGeometry(0.085, 0.008, 0.12).rotateZ(pitch).translate(sx + x, (low + high) / 2 + 0.018 + x * Math.tan(pitch), sz), PANEL)));
 	}
 	return parts;
 };
@@ -869,22 +987,19 @@ const HOOK = {
 	falls: (): Part[] => [-0.08, 0.08].map((dx) => p(box(0.005, 1, 0.005, dx, -0.5, 0), DARK)),
 	load: (): Part[] => [p(box(0.26, 0.014, 0.12, 0, 0, 0), YELLOW), ...crate(0, -0.075, 0, RED, 0.24)],
 };
-/** The farm's tractor, nose to +x, about the middle of its wheelbase on the ground. */
-const tractorParts = (): Part[] => [
-	p(box(0.12, 0.04, 0.05, 0.01, 0.055, 0), RED),
-	p(box(0.05, 0.06, 0.06, -0.035, 0.1, 0), WINDOW),
-	p(box(0.06, 0.008, 0.07, -0.035, 0.134, 0), RED),
-	...[-1, 1].flatMap((side) => [p(wheel(0.04, 0.02, -0.035, 0.04, side * 0.042, 8), DARK), p(wheel(0.024, 0.016, 0.055, 0.024, side * 0.036, 6), DARK)]),
-	p(box(0.008, 0.06, 0.008, 0.045, 0.105, 0.018), DARK),
-	// A harrow behind it.
-	p(box(0.03, 0.012, 0.11, -0.1, 0.02, 0), STEEL),
-	...[-0.04, 0, 0.04].map((z) => p(box(0.006, 0.02, 0.006, -0.1, 0.006, z), DARK)),
+/** The farm's harvest trolley, its handle toward -x: a flat bed on four castors with crates of the day's picking on it. */
+const trolleyParts = (): Part[] => [
+	p(box(0.11, 0.008, 0.05, 0, 0.026, 0), PLANK),
+	p(box(0.11, 0.012, 0.004, 0, 0.034, 0.025), STEEL),
+	p(box(0.11, 0.012, 0.004, 0, 0.034, -0.025), STEEL),
+	...[-0.045, 0.045].flatMap((x) => [-0.02, 0.02].map((z) => p(wheel(0.01, 0.006, x, 0.01, z, 6), DARK))),
+	...[-1, 1].map((k) => p(beam([-0.055, 0.026, k * 0.02], [-0.065, 0.095, k * 0.02], 0.006), STEEL)),
+	p(box(0.008, 0.008, 0.05, -0.065, 0.095, 0), DARK),
+	...harvestCrate(-0.02, 0.03, 0, [0.2, 0.4, 0.62], LEAF2),
+	...harvestCrate(0.035, 0.03, 0, [0.88, 0.62, 0.18], RED),
 ];
-/** The wind pump's wheel, turning about z: six sails round a hub. */
-const pumpWheel = (): Part[] => [...[0, 1, 2, 3, 4, 5].map((n) => p(new THREE.BoxGeometry(0.035, 0.13, 0.008).translate(0, 0.085, 0).rotateZ((n * Math.PI) / 3), TRIM)), p(wheel(0.02, 0.02, 0, 0, 0, 6), RED)];
-/** Where a build's moving parts are, about its deck's middle: the crane's boom height, the pump's hub. */
+/** Where a build's moving parts are, about its deck's middle: the crane's boom height. */
 const portHeight = (level: number) => (level >= 2 ? 0.95 : 0.75);
-const PUMP = () => cornerAt(3, 0.8);
 
 const comms = (level: number): Part[] => {
 	// A red and white lattice mast with dishes and aerials, its equipment hut, and a fence round the foot.
@@ -3243,8 +3358,8 @@ export const createModels = (scene: TessellateScene) => {
 		}
 		return made;
 	};
-	/** A part of a build that moves on its own: the crane's hook, a tractor, a pump's wheel. */
-	type Mover = { kind: "carriage" | "falls" | "load" | "tractor" | "pump"; mesh: THREE.Mesh; level: number };
+	/** A part of a build that moves on its own: the crane's hook, the farm's trolley. */
+	type Mover = { kind: "carriage" | "falls" | "load" | "cart"; mesh: THREE.Mesh; level: number };
 	const standing = new Map<number, { mesh: THREE.Mesh; born: number; drones: THREE.Mesh[]; rotors: { mesh: THREE.Mesh; h: number; r: number }[]; seed: number; build: string; level: number; lift: number; movers: Mover[]; clock: number; go: number; turned: number }>();
 	/** Upper decks, by the deck each stands over. */
 	const raised = new Map<number, { mesh: THREE.Mesh; born: number }>();
@@ -3471,7 +3586,7 @@ export const createModels = (scene: TessellateScene) => {
 				part.position.set(at.x, FREEBOARD + up, at.z);
 				return { kind, mesh: part, level };
 			};
-			const movers: Mover[] = build === "port" ? [moving("carriage", HOOK.carriage), moving("falls", HOOK.falls), moving("load", HOOK.load)] : build === "farm" ? [...(level >= 2 ? [moving("tractor", tractorParts)] : []), ...(level >= 3 ? [moving("pump", pumpWheel)] : [])] : [];
+			const movers: Mover[] = build === "port" ? [moving("carriage", HOOK.carriage), moving("falls", HOOK.falls), moving("load", HOOK.load)] : build === "farm" && level >= 2 ? [moving("cart", trolleyParts)] : [];
 			standing.set(owner, { mesh, born: instant ? -10 : now, drones: fleet, rotors, seed: owner * 1.37, build, level, lift: up, movers, clock: 0, go: 0, turned: owner * 1.37 });
 		},
 		/** Stands an upper deck over deck `owner`, its stair on edge `edge`; null takes it down. */
@@ -3585,14 +3700,14 @@ export const createModels = (scene: TessellateScene) => {
 		movers: () => [...standing.values()].flatMap((there) => there.movers.map((m) => ({ build: there.build, go: there.go, kind: m.kind, shown: m.mesh.visible, x: m.mesh.position.x - there.mesh.position.x, y: m.mesh.position.y, z: m.mesh.position.z - there.mesh.position.z }))),
 		/**
 		 * Once a frame. `working` says how hard the build on a deck is at it just now, 0 (idle) to 1 or a little over: a
-		 * crane only runs its round with something to lift, a tractor only works by day, rotors turn as the wind blows,
+		 * crane only runs its round with something to lift, a farm's trolley only goes round by day, rotors turn as the wind blows,
 		 * drones fly when there is flying to do. Left out, everything works.
 		 */
 		tick(now: number, working?: (owner: number, build: string) => number) {
 			if (stale) lay();
 			const dt = Math.min(0.1, Math.max(0, now - ticked));
 			ticked = now;
-			/** The moving parts of one build at a moment: the crane at its round of work, the tractor up and down the rows, the pump's wheel in the wind. */
+			/** The moving parts of one build at a moment: the crane at its round of work, the trolley up and down the farm's aisle. */
 			function work(movers: Mover[], mesh: THREE.Mesh, t: number, up: boolean, lift: number) {
 				const [bx, by, bz] = [mesh.position.x, FREEBOARD + lift, mesh.position.z];
 				// The crane's round, sixteen seconds: out along the boom over the water, lower, lift; back over the stacks, lower, lift.
@@ -3615,17 +3730,10 @@ export const createModels = (scene: TessellateScene) => {
 						const swing = 0.04 * Math.sin(t * 2.1) * (round < 4 || (round >= 8 && round < 12) ? 1 : 0.3);
 						mover.mesh.position.set(bx + runAt + swing * drop, by + h - drop, bz);
 						mover.mesh.rotation.z = -swing * 0.6;
-					} else if (mover.kind === "tractor") {
-						// Up and down the headland between the rows, turning at each end.
-						const a = t * 0.35;
-						const [x, z] = [0.4 * Math.sin(a), 0.02 + 0.025 * Math.sin(2 * a)];
-						const [vx, vz] = [0.4 * Math.cos(a), 0.05 * Math.cos(2 * a)];
-						mover.mesh.position.set(bx + x, by, bz + z);
-						mover.mesh.rotation.y = -Math.atan2(vz, vx);
 					} else {
-						const c = PUMP();
-						mover.mesh.position.set(bx + c.x, by + 0.62, bz + c.z);
-						mover.mesh.rotation.set(0, c.turn, t * 2.2, "YXZ");
+						// The farm's trolley, wheeled up and down the aisle between the beds and stopping at each end.
+						const x = 0.34 * Math.sin(t * 0.3);
+						mover.mesh.position.set(bx + x, by, bz);
 					}
 				}
 			}
