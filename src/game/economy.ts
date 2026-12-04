@@ -6,6 +6,8 @@
  * mines and factories slow down and every household's mood falls.
  * Food: ports land a little, fish pens, farms and kelp make the rest; every resident eats. Short of food, mood
  * falls; what is left over is sold.
+ * Water: every house catches the rain off its roofs and deck, ports run a desalination plant, and parts built by hand
+ * add to it; every resident drinks and washes. Short of water, mood falls.
  * The chain: mines dig ore into a heap of their own; collected, it goes to the ports' store, where factories turn it
  * into goods and ports ship goods first and then ore, and are paid for each unit. A fish pen's catch and a rig's oil
  * pile up where they are made, and are paid for when collected.
@@ -13,7 +15,7 @@
  * harbour with too few berths ships slowly.
  */
 import { DOCK_BERTHS, JAM_MOOD, OFF_GRID, PORT_BERTHS, POWER_REACH, TRAFFIC_PER_CARGO, TRAFFIC_PER_RESIDENT } from "./areas";
-import { NEEDS } from "./blocks";
+import { NEEDS, RAIN_ROOF } from "./blocks";
 import {
 	AQUARIUM_MOOD,
 	AQUARIUM_MOST,
@@ -26,6 +28,7 @@ import {
 	WIND,
 	BLACKOUT,
 	BUILDS,
+	DAWN,
 	type BuildId,
 	type BuildSpec,
 	CAST_EVERY,
@@ -51,6 +54,7 @@ import {
 	MAX_LEVEL,
 	type ModeSpec,
 	type Need,
+	NIGHT,
 	ORE_MINE,
 	ORE_PER_GOODS,
 	ORE_PRICE,
@@ -99,6 +103,8 @@ export interface Town {
 	sun: number;
 	/** What a wind turbine makes in this weather against a clear day. */
 	wind: number;
+	/** The sun just now against the day's average (`daylightOf`): what a panel built by hand with no battery makes by the hour. 1 when left out. */
+	daylight?: number;
 	/** Kelp farms and oil rigs, each counted by how rich its spot is (1 is ordinary). */
 	kelp: number;
 	rigs: number;
@@ -123,36 +129,85 @@ export interface Town {
 /**
  * What the parts built on the grid (blocks.ts) give the town each shift: power made, power drawn, food from parts
  * that need no power (mussel and kelp lines, planters), and food from parts that run on it (hydroponic beds), which
- * grows as far as the town's power runs them.
+ * grows as far as the town's power runs them. Of the power made, `solar` and `wind` are what panels and turbines make
+ * on the average day, which the town turns with its weather and the hour; `power` is the rest (wave floats), as
+ * steady. `water` is rain caught in tanks and `pumped` what the membranes make at full power. `carry` is the share of
+ * the panels' night the battery banks hold.
  */
 export interface KitSupply {
 	power: number;
 	draw: number;
 	food: number;
 	grown: number;
+	solar?: number;
+	wind?: number;
+	water?: number;
+	pumped?: number;
+	carry?: number;
 }
 
 /**
- * The builder counts by the real day (kWh, kg, from docs/sea-facts.md); the town counts in its own units a shift.
- * Both are turned through the one thing they share, a person:
+ * The builder counts by the real day (kWh, kg, m³, from docs/sea-facts.md); the town counts in its own units a shift.
+ * They are turned through the one thing they share, a person:
  * - Power. A level-1 house of `HOUSE_HOLDS[0]` (5) residents draws 1 a shift, and a person out there needs
  *   `NEEDS.power` (3 kWh) a day, so 1 power a shift is what 5 people use in a day: 15 kWh. A solar panel's 1.8 kWh is
  *   0.12; a Solar deck's 10 is 150 kWh, some 83 panels (a deck is about 380 m², room for some 170 of them packed edge
  *   to edge with no way between); a wave float's 48 kWh is 3.2, a fifth of a Tidal Generator.
  * - Food. A resident eats `FOOD_EACH` (0.2) a shift, and a person needs `NEEDS.food` (1.8 kg) a day, so 1 food a shift
  *   is 9 kg a day. A mussel line's 0.25 kg is 0.028; a Fish deck's 6 is 54 kg a day, some 216 lines.
+ * - Water. A resident uses `WATER_EACH` (0.2) a shift, and a person needs `NEEDS.water` (0.1 m³) a day, so 1 water a
+ *   shift is 0.5 m³ a day. A reverse-osmosis unit's 1 m³ is 2.
  * So whatever the builder says a part keeps, it keeps as many residents in the town: no more, and no less.
- * Fresh water is not reckoned in the town, which has no water to run short of: it stays the builder's own figure.
  */
 export const KWH_PER_POWER = (NEEDS.power * HOUSE_HOLDS[0]) / -(BUILDS.find((b) => b.id === "house")?.power ?? -1);
 export const KG_PER_FOOD = NEEDS.food / FOOD_EACH;
-/** A day's figures from the builder (blocks.ts `systems`) as the town's, a shift. */
-export const kitSupply = (s: { made: number; used: number; foodFree: number; foodPowered: number }): KitSupply => ({
-	power: s.made / KWH_PER_POWER,
-	draw: s.used / KWH_PER_POWER,
-	food: s.foodFree / KG_PER_FOOD,
-	grown: s.foodPowered / KG_PER_FOOD,
-});
+/** Water one resident drinks, cooks and washes with each shift, as food is eaten. */
+export const WATER_EACH = 0.2;
+export const M3_PER_WATER = NEEDS.water / WATER_EACH;
+/**
+ * Water a house catches a shift: the rain off its roofs and its deck, some 380 m², into a cistern under it, at the
+ * rate a roof built by hand catches it (blocks.ts `RAIN_ROOF`: 1,000 mm a year, 0.9 of it run off). Near 0.94 m³ a
+ * day: enough for nine people, so a house of the first two levels keeps itself and a bigger one does not.
+ */
+export const HOUSE_RAIN = (RAIN_ROOF * (380 / 2.25)) / M3_PER_WATER;
+/**
+ * Water a level-1 port's plant makes a shift: a containerised reverse-osmosis plant at the small end, 20 m³ a day
+ * (docs/sea-facts.md: 20 to 240), enough for 200 people. Its power is already taken out of what the port makes.
+ */
+export const PORT_WATER = 20 / M3_PER_WATER;
+/** Mood every household loses when the town has no water at all; a part-watered town loses a share. */
+export const THIRST = 0.3;
+/**
+ * The sun just now against the day's average, by the point of the day (0 to 1): up at dawn, highest midway, down as
+ * night falls, nothing in the dark. Its average over the day is 1, so a panel's day's figure is kept.
+ */
+export const daylightOf = (cycle: number) => {
+	const span = 1 - DAWN + NIGHT;
+	const up = ((((cycle - DAWN) % 1) + 1) % 1) / span;
+	return up >= 1 ? 0 : Math.sin(Math.PI * up) / ((span * 2) / Math.PI);
+};
+/**
+ * The share of a day's sun that a battery bank must hold for the panels to give their average round the clock: what
+ * falls short of the average after dark and at either end of the day. About a third.
+ */
+export const NIGHT_STORE = Array.from({ length: 1000 }, (_, n) => Math.max(0, 1 - daylightOf((n + 0.5) / 1000))).reduce((a, b) => a + b, 0) / 1000;
+/** A day's figures from the builder (blocks.ts `systems`) as the town's, a shift. Every bed's sleeper draws power, as a house's residents do. */
+export const kitSupply = (s: { made: number; used: number; foodFree: number; foodPowered: number; solar?: number; wind?: number; rain?: number; pumped?: number; bank?: number; beds?: number }): KitSupply => {
+	const [solar, wind] = [s.solar ?? 0, s.wind ?? 0];
+	return {
+		power: (s.made - solar - wind) / KWH_PER_POWER,
+		draw: (s.used + (s.beds ?? 0) * NEEDS.power) / KWH_PER_POWER,
+		food: s.foodFree / KG_PER_FOOD,
+		grown: s.foodPowered / KG_PER_FOOD,
+		solar: solar / KWH_PER_POWER,
+		wind: wind / KWH_PER_POWER,
+		water: (s.rain ?? 0) / M3_PER_WATER,
+		pumped: (s.pumped ?? 0) / M3_PER_WATER,
+		carry: solar > 0 ? Math.min(1, (s.bank ?? 0) / (solar * NIGHT_STORE)) : 0,
+	};
+};
+/** What the panels built by hand make just now against their day's average: the climate's sun and the storm, and the hour as far as no battery carries it. */
+export const kitSunOf = (town: Town) => town.sun * ((town.kit?.carry ?? 0) + (1 - (town.kit?.carry ?? 0)) * (town.daylight ?? 1));
 
 /** One shift's worth of everything. */
 export interface Flow {
@@ -168,6 +223,14 @@ export interface Flow {
 	fed: number;
 	/** Food nobody eats: it is sold. */
 	foodSpare: number;
+	waterMade: number;
+	waterDrunk: number;
+	watered: number;
+	/** Where the water comes from: the houses' rain, the ports' plants, the parts built by hand. */
+	waterBy: { rain: number; ports: number; parts: number };
+	/** What the panels and the turbines built by hand make just now against their day's average. */
+	partsSun: number;
+	partsWind: number;
 	/** What the mines could dig and the factories could make, and what they did. */
 	oreCould: number;
 	oreMade: number;
@@ -208,9 +271,12 @@ export const powerOf = (deck: Deck, powered: number) => (SLOWED.includes(deck.us
 
 /** What one shift makes of a town. Nothing is changed: the game keeps `ore`, `goods` and each mine's heap from the result on payday. */
 export const flowOf = (town: Town): Flow => {
-	let [jobs, powerMade, powerUsed, ports, offGrid, portFood] = [0, 0, 0, 0, 0, 0];
+	let [jobs, powerMade, powerUsed, ports, offGrid, portFood, houses] = [0, 0, 0, 0, 0, 0, 0];
 	const kit = town.kit ?? { power: 0, draw: 0, food: 0, grown: 0 };
-	const powerBy = { ports: 0, solar: 0, wind: 0, rigs: town.rigs * RIG_POWER, lanes: town.powerIn ?? 0, parts: kit.power };
+	// Panels by the sun and the hour, turbines by the wind, as the decks' own are; a wave float as steady as the swell.
+	const [partsSun, partsWind] = [kitSunOf(town), town.wind];
+	const partsPower = kit.power + (kit.solar ?? 0) * partsSun + (kit.wind ?? 0) * partsWind;
+	const powerBy = { ports: 0, solar: 0, wind: 0, rigs: town.rigs * RIG_POWER, lanes: town.powerIn ?? 0, parts: partsPower };
 	const powerTo = { houses: 0, works: 0, parts: kit.draw };
 	for (const deck of town.decks) {
 		const { use, level } = deck;
@@ -234,9 +300,10 @@ export const flowOf = (town: Town): Flow => {
 		}
 		if (use === "port") ports += worth;
 		if (use === "port") portFood += b.food * worth;
+		if (use === "house") houses++;
 	}
 	// Built parts are on the town's grid wherever they stand: they are built by hand, close to it.
-	powerMade += town.rigs * RIG_POWER + (town.powerIn ?? 0) + kit.power;
+	powerMade += town.rigs * RIG_POWER + (town.powerIn ?? 0) + partsPower;
 	powerUsed += kit.draw;
 	const staffed = jobs ? Math.min(1, town.residents / jobs) : 0;
 	const powered = powerUsed ? Math.min(1, powerMade / powerUsed) : 1;
@@ -269,6 +336,10 @@ export const flowOf = (town: Town): Flow => {
 	foodBy.larder = larderUsed;
 	const foodMade = landed + larderUsed;
 	const fed = foodEaten ? Math.min(1, foodMade / foodEaten) : 1;
+	// The membranes built by hand run as far as the town's power does; rain needs none.
+	const waterBy = { rain: houses * HOUSE_RAIN, ports: ports * PORT_WATER, parts: (kit.water ?? 0) + (kit.pumped ?? 0) * powered };
+	const waterMade = waterBy.rain + waterBy.ports + waterBy.parts;
+	const waterDrunk = town.residents * WATER_EACH;
 
 	const store = PORT_STORE * Math.max(1, ports);
 	const ships = (PORT_SHIPS * ports * staffed) / Math.max(1, town.jam ?? 1);
@@ -288,6 +359,12 @@ export const flowOf = (town: Town): Flow => {
 		foodEaten,
 		fed,
 		foodSpare: Math.max(0, landed - foodEaten - (town.foodOut ?? 0)),
+		waterMade,
+		waterDrunk,
+		watered: waterDrunk ? Math.min(1, waterMade / waterDrunk) : 1,
+		waterBy,
+		partsSun,
+		partsWind,
 		foodOut: town.foodOut ?? 0,
 		oreCould,
 		oreMade,
@@ -329,6 +406,7 @@ export const tradeOf = (town: Town, flow: Flow) => ({
 export const shortages = (flow: Flow) => ({
 	Hungry: -HUNGER * (1 - flow.fed),
 	"No power": -BLACKOUT * (1 - flow.powered),
+	Thirsty: -THIRST * (1 - flow.watered),
 });
 
 /** A number for a label: whole above ten, one decimal under. */
@@ -555,6 +633,7 @@ export const needLine = (need: Need, flow: Flow, has: (use: BuildId) => boolean,
 	if (need === "recognised") return recognised;
 	if (need === "fed") return { label: `Food ${fmt(flow.foodMade)} / ${fmt(flow.foodEaten)}`, done: flow.foodMade >= flow.foodEaten };
 	if (need === "powered") return { label: `Power ${fmt(flow.powerMade)} / ${fmt(flow.powerUsed)}`, done: flow.powerMade >= flow.powerUsed };
+	if (need === "watered") return { label: `Water ${fmt(flow.waterMade)} / ${fmt(flow.waterDrunk)}`, done: flow.waterMade >= flow.waterDrunk };
 	if (need === "content") return { label: sad ? `No sad households (${sad} now)` : "No sad households", done: sad === 0 };
 	return { label: specOf(need as BuildId)?.label ?? need, done: has(need as BuildId) };
 };
@@ -597,6 +676,7 @@ export const explain = {
 			flow.powered < 1 && `Mood −${fmt(BLACKOUT * 100 * (1 - flow.powered))}. Build more power`,
 			`Reach: ${POWER_REACH} decks from Solar, Wind or a Port, ${shown(6)} m from a rig. Streets carry it at no cost`,
 			flow.offGrid > 0 && `${flow.offGrid} off the grid: works run at ${Math.round(OFF_GRID * 100)}%, houses mood −12. Point at a deck to see why`,
+			flow.powerBy.parts > 0 && `Parts now: panels ×${fmt(flow.partsSun)} · turbines ×${fmt(flow.partsWind)} of the average day`,
 		]),
 	food: (flow: Flow, larder = 0): string[] =>
 		lines([
@@ -606,6 +686,13 @@ export const explain = {
 			flow.fed < 1 ? `Short: mood −${fmt(HUNGER * 100 * (1 - flow.fed))}. Fish by hand, build Fish or a Farm` : `Spare ${fmt(flow.foodSpare)}: sold at ${FOOD_PRICE} each before tax`,
 			`Larder ${fmt(larder)} / ${LARDER}: filled by fishing by hand, eaten only when a shift runs short`,
 			`Fish by hand: tap open water within ${shown(CAST_REACH)} m of a deck, every ${CAST_EVERY} s, for ${CAST_FOOD[0]} to ${CAST_FOOD[1]} food and ${CAST_PAY[0]} to ${CAST_PAY[1]} credits`,
+		]),
+	water: (flow: Flow): string[] =>
+		lines([
+			`Made ${fmt(flow.waterMade)}: ${lines([flow.waterBy.rain > 0 && `rain ${fmt(flow.waterBy.rain)}`, flow.waterBy.ports > 0 && `ports ${fmt(flow.waterBy.ports)}`, flow.waterBy.parts > 0 && `parts ${fmt(flow.waterBy.parts)}`]).join(" · ") || "none"}`,
+			`Needed ${fmt(flow.waterDrunk)}: each resident uses ${WATER_EACH} a shift, ${Math.round(NEEDS.water * 1000)} litres a day`,
+			flow.watered < 1 ? `Short: mood −${fmt(THIRST * 100 * (1 - flow.watered))}. Raise a Port, or build Reverse osmosis or a Water tank under roofs` : `Spare ${fmt(flow.waterMade - flow.waterDrunk)}`,
+			`Rain off each house ${fmt(HOUSE_RAIN)} · a level-1 Port ${fmt(PORT_WATER)}`,
 		]),
 	stock: (town: Town, flow: Flow, heaps = 0): string[] => [
 		`Ore ${fmt(town.ore)} · Goods ${fmt(town.goods)} · room for ${fmt(flow.store)} of each`,

@@ -429,7 +429,7 @@ export const RENT = 1;
 
 /** Something a rank asks for beyond its residents. */
 /** `wired`: every consumer has a power line. `harbour`: docks and ports enough for the traffic. `recognised`: the story's last step. */
-export type Need = "fed" | "powered" | "school" | "clinic" | "hall" | "comms" | "content" | "wired" | "harbour" | "recognised";
+export type Need = "fed" | "powered" | "watered" | "school" | "clinic" | "hall" | "comms" | "content" | "wired" | "harbour" | "recognised";
 
 /**
  * What a town is called as it grows. Each rank takes its residents, everything in `needs`, and `goods` shipped
@@ -437,11 +437,11 @@ export type Need = "fed" | "powered" | "school" | "clinic" | "hall" | "comms" | 
  */
 export const RANKS: readonly { at: number; label: string; needs: readonly Need[]; goods: number; opens: string }[] = [
 	{ at: 0, label: "Base", needs: [], goods: 0, opens: "" },
-	{ at: 20, label: "Colony", needs: ["fed", "powered"], goods: 0, opens: "Tidal waves and visitors from the mainland can now arrive" },
-	{ at: 60, label: "Settlement", needs: ["fed", "powered", "school", "wired"], goods: 0, opens: "Envoys now demand tribute: Lawyers and Diplomats can refuse them" },
-	{ at: 150, label: "Town", needs: ["fed", "powered", "clinic", "harbour"], goods: 40, opens: "The mainland now contests your independence" },
-	{ at: 400, label: "City", needs: ["fed", "powered", "hall", "comms", "harbour"], goods: 600, opens: "One rank left: Country, and independence" },
-	{ at: 1000, label: "Country", needs: ["fed", "powered", "content", "harbour", "recognised"], goods: 3000, opens: "Recognised as a country" },
+	{ at: 20, label: "Colony", needs: ["fed", "powered", "watered"], goods: 0, opens: "Tidal waves and visitors from the mainland can now arrive" },
+	{ at: 60, label: "Settlement", needs: ["fed", "powered", "watered", "school", "wired"], goods: 0, opens: "Envoys now demand tribute: Lawyers and Diplomats can refuse them" },
+	{ at: 150, label: "Town", needs: ["fed", "powered", "watered", "clinic", "harbour"], goods: 40, opens: "The mainland now contests your independence" },
+	{ at: 400, label: "City", needs: ["fed", "powered", "watered", "hall", "comms", "harbour"], goods: 600, opens: "One rank left: Country, and independence" },
+	{ at: 1000, label: "Country", needs: ["fed", "powered", "watered", "content", "harbour", "recognised"], goods: 3000, opens: "Recognised as a country" },
 ];
 /** The banner when the last rank is reached. */
 export const WON = "Independence";
