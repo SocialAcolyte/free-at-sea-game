@@ -421,9 +421,9 @@ const ladderParts = (down: number, up: number, inboard: number, out: number, wid
 /** Hung on a deck edge: 0.36 down to the water and 0.15 on under it, the rails rising over the deck's own railing. */
 const ladder = () => ladderParts(0.51, 0.125, 0.085, 0.024, 0.076, 0.034);
 /** Where the stern ladder hangs on the tug, in the tug's own frame at world scale: the top of the bulwark at the stern. */
-export const STERN_LADDER_AT = { x: -0.63, y: 0.26, z: 0 } as const;
-/** The tug's: from the top of its stern bulwark, 0.26 above the water, to 0.13 under. */
-const sternLadder = () => ladderParts(0.39, 0.07, 0.075, 0.018, 0.066, 0.034);
+export const STERN_LADDER_AT = { x: -0.63, y: 0.148, z: 0 } as const;
+/** The tug's: from the top of its stern bulwark, 0.15 above the water, to 0.13 under. */
+const sternLadder = () => ladderParts(0.28, 0.07, 0.075, 0.018, 0.066, 0.034);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Vessels

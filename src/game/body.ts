@@ -337,11 +337,13 @@ export const createBodies = (scene: TessellateScene) => {
 			holder.add(left.group);
 			return left;
 		},
-		aim(eye: { x: number; y: number; z: number }, yaw: number, pitch: number, shown: boolean) {
+		aim(eye: { x: number; y: number; z: number }, yaw: number, pitch: number, shown: boolean, lean?: THREE.Quaternion) {
 			holder.visible = shown;
 			holder.position.set(eye.x, eye.y, eye.z);
-			// The camera looks along (−cos yaw, ·, −sin yaw): the holder's −z is turned onto that.
+			// The camera looks along (−cos yaw, ·, −sin yaw): the holder's −z is turned onto that; then leant as the view is
+			// at a boat's helm.
 			holder.rotation.set(-pitch, Math.PI / 2 - yaw, 0);
+			if (lean) holder.quaternion.premultiply(lean);
 		},
 		/**
 		 * A piece of gear or furniture standing in the world: still, afloat like a boat, or on a deck. One on a deck is put
