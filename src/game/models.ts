@@ -116,9 +116,12 @@ const palm = (x: number, z: number, s = 1): Part[] => [
 	}),
 ];
 const bush = (x: number, z: number, s = 1): Part => p(blob(0.08 * s, x, 0.05 * s, z, [1, 0.8, 1]), LEAF2);
-/** A row of flowers on their leaves. */
+/** A row of flowers, each a tuft of leaves with a five-petalled head open on top of it. */
 const flowers = (x: number, z: number, count: number, dx: number, dz: number, from = 0, y = 0): Part[] =>
-	Array.from({ length: count }, (_, n) => p(new THREE.BoxGeometry(0.03, 0.03, 0.03).rotateY(n).translate(x + dx * n, y + 0.04, z + dz * n), flowerTint(n + from)));
+	Array.from({ length: count }, (_, n) => [
+		p(blob(0.017, x + dx * n, y + 0.02, z + dz * n, [1, 0.75, 1], 5, 3), n % 2 ? LEAF2 : shade(LEAF2, 0.85)),
+		p(new THREE.CylinderGeometry(0.015, 0.006, 0.01, 5).rotateY(n).translate(x + dx * n, y + 0.038, z + dz * n), flowerTint(n + from)),
+	]).flat();
 const lampPost = (x: number, z: number, h = 0.36): Part[] => [
 	p(post(0.02, 0.03, x, 0.015, z, 5), DARK),
 	p(post(0.009, h, x, h / 2, z, 4), DARK),
