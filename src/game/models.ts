@@ -244,7 +244,13 @@ const house = (level: number): Part[] => {
 			...fence(-0.5, 0.56, -0.5, 0.32),
 			...fence(0.5, 0.56, 0.5, 0.32),
 			p(box(0.26, 0.012, 0.16, -0.28, 0.006, 0.4), SOIL),
-			...[0, 1, 2, 3, 4, 5].map((n) => p(box(0.03, 0.03, 0.03, -0.36 + (n % 3) * 0.08, 0.025, 0.36 + Math.floor(n / 3) * 0.08), n === 4 ? ORANGE : LEAF2)),
+			// Cabbages in two rows, their outer leaves spread round a pale heart, and a pumpkin on its vine.
+			...[0, 1, 2, 3, 4, 5].flatMap((n) => {
+				const [x, z] = [-0.36 + (n % 3) * 0.08, 0.36 + Math.floor(n / 3) * 0.08];
+				return n === 4
+					? [p(blob(0.024, x, 0.026, z, [1.1, 0.75, 1], 8, 4), ORANGE), p(post(0.003, 0.012, x, 0.048, z, 4), TRUNK), p(blob(0.016, x + 0.03, 0.016, z, [1, 0.4, 1], 5, 3), LEAF2)]
+					: [p(blob(0.026, x, 0.018, z, [1, 0.45, 1], 7, 3), LEAF), p(blob(0.015, x, 0.026, z, [1, 0.9, 1], 6, 4), [0.62, 0.78, 0.42])];
+			}),
 			p(box(0.3, 0.012, 0.07, 0.3, 0.006, 0.47), SOIL),
 			...flowers(0.19, 0.47, 5, 0.055, 0, 1),
 			bush(0.42, 0.3, 0.9),
