@@ -4,7 +4,7 @@
  * close to; a glass dome and the rooms beside it draw fish, grow over with time, and are looked out of.
  */
 import { equal, includes, more } from "../lib/expect.mjs";
-import { sleep } from "../lib/game.mjs";
+import { sleep, until } from "../lib/game.mjs";
 
 const total = (counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
 
@@ -113,13 +113,23 @@ export default [
 			const dome = await game.call(`g.testDome(${deck}, undefined, "garden")`);
 			more(dome, -1, "a dome beside them");
 			await game.call(`g.testInSea(${dome}, 1, -0.3, 0.1)`);
-			await game.call(`g.testRun(1.2)`);
-			await sleep(300);
-			const fresh = await game.call(`g.testReef()`);
+			const fresh = await until(
+				async () => {
+					const counts = await game.call(`g.testReef()`);
+					return counts.built.snapper + counts.built.chromis > 0 ? counts : null;
+				},
+				{ timeout: 10000, what: "fish to gather round the dome" },
+			);
 			more(fresh.built.snapper + fresh.built.chromis, 10, "fish round the dome the day it is built");
 			await game.call(`g.testAge(6)`);
-			await game.call(`g.testRun(1.2)`);
-			const after = await game.call(`g.testReef()`);
+			// The seabed fills the water again on its next drawn frame.
+			const after = await until(
+				async () => {
+					const counts = await game.call(`g.testReef()`);
+					return counts.growth.barnacles + counts.growth.mussels > 0 ? counts : null;
+				},
+				{ timeout: 10000, what: "what grows on the dome to show" },
+			);
 			more(after.growth.barnacles + after.growth.mussels, 20, "shells on the steel");
 			more(after.growth.coral + after.growth.anemone, 5, "coral and anemones in warm water");
 			more(after.built.tang + after.built.parrot + after.built.sergeant, 0, "grazers at the frames");

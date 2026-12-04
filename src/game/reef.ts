@@ -509,8 +509,6 @@ const FISH = {
 	},
 } as const;
 type FishKind = keyof typeof FISH;
-const WARM_FISH: FishKind[] = ["tang", "parrot", "wrasse", "chromis", "sergeant", "clown", "butterfly", "grouper", "snapper"];
-const COLD_FISH: FishKind[] = ["cod", "pollock", "cuckoo", "ballan", "lump"];
 
 // ---------------------------------------------------------------------------------------------------------------
 // The animals of the bottom: each limb painted with how it moves (`aRig`: what kind of part, the joint it turns about,
@@ -552,7 +550,7 @@ void main() {
 		vec2 d = p.xz - joint;
 		float reach = length(d);
 		float curl = .5 + .5 * sin(t * 1.1 + aRig.w);
-		p.y += reach * reach * (.8 + 2.2 * curl * (1. - .6 * walk));
+		p.y += reach * reach * (.25 + .9 * curl * (1. - .6 * walk));
 		p.xz = joint + turn2(d, (.12 + .3 * walk) * sin(t * (1.3 + 2.4 * walk) + aRig.w - reach * 7.));
 	} else if (kind > 2.5 && kind < 3.5) {
 		p.z += .045 * smoothstep(-.05, -.6, p.x) * sin(t * 2.2 - p.x * 9.) * (.35 + walk);
@@ -628,7 +626,9 @@ const crabGeometry = (shell: Rgb, under: Rgb, legs: number, spiny: boolean) => {
 			const x = 0.18 - n * 0.17;
 			const root: Xyz = [x, 0.26, s * 0.4];
 			const out = 0.4 + legs * (0.55 - 0.05 * Math.abs(n - 1.5));
-			parts.push(...limbAlong([root, [x - 0.05 * (n - 1.5), 0.3 + legs * 0.42, s * (0.4 + out * 0.55)], [x - 0.12 * (n - 1.5), 0.0, s * (0.4 + out)]], 0.05, 0.022).map((g) => rig(g, shell, RIG.leg, [root[0], root[2]], (n % 2) * Math.PI + (s > 0 ? 0 : Math.PI))));
+			const knee: Xyz = [x - 0.05 * (n - 1.5), 0.3 + legs * 0.32, s * (0.4 + out * 0.55)];
+			parts.push(...limbAlong([root, knee, [x - 0.12 * (n - 1.5), 0.0, s * (0.4 + out)]], 0.075, 0.035).map((g) => rig(g, shell, RIG.leg, [root[0], root[2]], (n % 2) * Math.PI + (s > 0 ? 0 : Math.PI))));
+			parts.push(rig(lump(0.06, ...knee, [1, 1, 1], 5, 3), shell, RIG.leg, [root[0], root[2]], (n % 2) * Math.PI + (s > 0 ? 0 : Math.PI)));
 		}
 	return mergeGeometries(parts);
 };
@@ -673,8 +673,8 @@ const lobsterGeometry = (shell: Rgb, spot: Rgb, feelers: Rgb, clawed: boolean) =
 const octopusGeometry = (skin: Rgb, blotch: Rgb, pale: Rgb, freckle: Rgb) => {
 	const hot = (x: number, y: number, z: number): Rgb => (speckle(x, y, z, 24, 6) > 0.6 ? blotch : skin);
 	const calm = (x: number, y: number, z: number): Rgb => (speckle(x, y, z, 18, 8) > 0.7 ? freckle : pale);
-	const parts: Geo[] = [rig(lump(0.13, -0.13, 0.2, 0, [1.45, 1, 1.05], 8, 5).rotateZ(-0.45).translate(0, 0, 0), hot, RIG.still, [0, 0], 0, calm), rig(lump(0.09, 0.0, 0.1, 0, [1.1, 0.9, 1.15], 7, 4), hot, RIG.still, [0, 0], 0, calm)];
-	for (const s of [1, -1]) parts.push(rig(lump(0.035, 0.03, 0.16, s * 0.06, [1, 1, 1], 5, 3), [0.85, 0.8, 0.55]), rig(new THREE.BoxGeometry(0.012, 0.03, 0.01).translate(0.05, 0.165, s * 0.08), BLACK));
+	const parts: Geo[] = [rig(lump(0.17, -0.16, 0.24, 0, [1.4, 1, 1.05], 8, 5).rotateZ(-0.45), hot, RIG.still, [0, 0], 0, calm), rig(lump(0.12, 0.0, 0.11, 0, [1.1, 0.85, 1.15], 7, 4), hot, RIG.still, [0, 0], 0, calm)];
+	for (const s of [1, -1]) parts.push(rig(lump(0.045, 0.04, 0.19, s * 0.08, [1, 1, 1], 5, 3), [0.85, 0.8, 0.55]), rig(new THREE.BoxGeometry(0.014, 0.035, 0.012).translate(0.075, 0.195, s * 0.1), BLACK));
 	for (let k = 0; k < 8; k++) {
 		const a = ((k + 0.5) / 8) * TAU + 0.15 * Math.sin(k * 2.1);
 		const long = 0.42 + 0.06 * Math.sin(k * 1.7);
@@ -685,7 +685,7 @@ const octopusGeometry = (skin: Rgb, blotch: Rgb, pale: Rgb, freckle: Rgb) => {
 			return [r * Math.cos(b), 0.06 - 0.045 * (n / 5) + (n === 0 ? 0.03 : 0), r * Math.sin(b)];
 		});
 		const root = points[0] as Xyz;
-		parts.push(...limbAlong(points, 0.04, 0.006, 5).map((g) => rig(g, hot, RIG.arm, [root[0], root[2]], k * 1.9, calm)));
+		parts.push(...limbAlong(points, 0.065, 0.012, 5).map((g) => rig(g, hot, RIG.arm, [root[0], root[2]], k * 1.9, calm)));
 	}
 	return mergeGeometries(parts);
 };
@@ -793,13 +793,13 @@ const cucumberGeometry = (skin: Rgb, mark: Rgb, crown: Rgb | null) => {
 
 /** The animals of the bottom there are: what each is called in the guide, its size in the world's units, its model and how it is shown. */
 const CRITTERS = {
-	reefCrab: { guide: "reefcrab", size: 0.04, make: () => crabGeometry([0.55, 0.16, 0.12], [0.85, 0.6, 0.5], 0.55, true), den: "" },
+	reefCrab: { guide: "reefcrab", size: 0.045, make: () => crabGeometry([0.5, 0.14, 0.1], [0.82, 0.55, 0.42], 0.35, true), den: "" },
 	kingCrab: { guide: "kingcrab", size: 0.075, make: () => crabGeometry([0.72, 0.16, 0.1], [0.9, 0.78, 0.6], 1.05, true), den: "" },
 	spiny: { guide: "spinylobster", size: 0.07, make: () => lobsterGeometry([0.55, 0.3, 0.16], [0.95, 0.85, 0.55], [0.62, 0.38, 0.22], false), den: "" },
 	lobster: { guide: "lobster", size: 0.07, make: () => lobsterGeometry([0.12, 0.17, 0.32], [0.45, 0.55, 0.75], [0.72, 0.32, 0.18], true), den: "" },
-	dayOctopus: { guide: "octopus", size: 0.12, make: () => octopusGeometry([0.42, 0.22, 0.28], [0.26, 0.12, 0.18], [0.78, 0.72, 0.58], [0.95, 0.94, 0.86]), den: "" },
+	dayOctopus: { guide: "octopus", size: 0.12, make: () => octopusGeometry([0.55, 0.22, 0.3], [0.3, 0.1, 0.2], [0.7, 0.62, 0.46], [0.4, 0.34, 0.24]), den: "" },
 	curledOctopus: { guide: "curledoctopus", size: 0.1, make: () => octopusGeometry([0.8, 0.36, 0.2], [0.55, 0.2, 0.12], [0.86, 0.76, 0.62], [0.65, 0.45, 0.35]), den: "" },
-	stingray: { guide: "stingray", size: 0.2, make: () => rayGeometry((x, y, z) => (speckle(x, y, z, 16) > 0.85 ? [0.36, 0.33, 0.28] : [0.5, 0.46, 0.38]), false), den: "" },
+	stingray: { guide: "stingray", size: 0.2, make: () => rayGeometry((x, y, z) => (speckle(x, y, z, 16) > 0.85 ? [0.24, 0.22, 0.2] : [0.38, 0.34, 0.28]), false), den: "" },
 	thornback: { guide: "thornback", size: 0.15, make: () => rayGeometry((x, y, z) => (speckle(x, y, z, 22, 1) > 0.78 ? [0.88, 0.8, 0.6] : speckle(x, y, z, 22, 2) > 0.85 ? [0.25, 0.2, 0.14] : [0.56, 0.45, 0.3]), true), den: "" },
 	moray: { guide: "moray", size: 0.17, make: () => eelGeometry((x, y, z) => (speckle(x, y, z, 45, 7) > 0.55 ? [0.15, 0.12, 0.1] : [0.9, 0.86, 0.66]), false), den: "x" },
 	wolffish: { guide: "wolffish", size: 0.17, make: () => eelGeometry((x, y) => (Math.sin(x * 34) > 0.3 && y > -0.03 ? [0.26, 0.3, 0.34] : y > 0 ? [0.5, 0.55, 0.6] : [0.66, 0.68, 0.7]), true), den: "x" },
@@ -943,7 +943,7 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 	};
 	type School = ReturnType<typeof makeFish>;
 	/** Each kind of fish twice over: those of the bottom (in the world's frame, slid with it) and those round what is built (in the town's). */
-	const ROOMS: Record<FishKind, [number, number]> = { tang: [100, 70], parrot: [30, 20], wrasse: [100, 50], chromis: [300, 160], sergeant: [120, 90], clown: [40, 0], butterfly: [40, 40], grouper: [12, 8], snapper: [120, 140], cod: [30, 30], pollock: [160, 200], cuckoo: [50, 60], ballan: [40, 40], lump: [20, 20] };
+	const ROOMS: Record<FishKind, [number, number]> = { tang: [100, 90], parrot: [30, 30], wrasse: [100, 60], chromis: [300, 200], sergeant: [120, 110], clown: [40, 0], butterfly: [40, 40], grouper: [12, 8], snapper: [120, 140], cod: [30, 30], pollock: [160, 200], cuckoo: [50, 60], ballan: [40, 40], lump: [20, 20] };
 	const kinds = Object.keys(FISH) as FishKind[];
 	const bottomFish = Object.fromEntries(kinds.map((k) => [k, makeFish(k, ROOMS[k][0])])) as Record<FishKind, School>;
 	const builtFish = Object.fromEntries(kinds.filter((k) => ROOMS[k][1] > 0).map((k) => [k, makeFish(k, ROOMS[k][1])])) as Partial<Record<FishKind, School>>;
@@ -1231,10 +1231,11 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 				const open = [0, 1, 2, 3, 4, 5].filter((e) => st.open?.[e] ?? true);
 				const facing = (k: number) => ((open[Math.floor(hash(s, k) * open.length)] ?? 0) * Math.PI) / 3;
 				const passing: FishKind[] = open.length ? (warm ? ["tang", "tang", "tang", "butterfly", "butterfly", "sergeant", "sergeant", "sergeant", "wrasse", "wrasse", "parrot", "chromis", "chromis", "chromis", "chromis", "snapper"] : ["cod", "cuckoo", "cuckoo", "ballan", "ballan", "pollock", "pollock", "pollock", "pollock", "cod", "lump"]) : [];
-				passing.forEach((kind, k) => {
-					const a = facing(k + 60) + (hash(s, k + 63) - 0.5) * 0.7;
-					const r = R + 0.22 + 0.2 * hash(s, k + 61);
-					add(builtFish, kind, cruiser(kind, st.x + r * Math.cos(a), y0 + 0.1 + 0.55 * hash(s, k + 64), st.z + r * Math.sin(a), 0.06 + 0.12 * hash(s, k + 65), 0.25 + 0.2 * hash(s, k + 62), 0.05, 0.55, s + k * 17, mid, 0.8, 0.2));
+				[...passing, ...passing].forEach((kind, k) => {
+					const a = facing(k + 60) + (hash(s, k + 63) - 0.5) * 0.8;
+					// Never so close that its path would take it through the glass.
+					const r = R + 0.24 + 0.18 * hash(s, k + 61);
+					add(builtFish, kind, cruiser(kind, st.x + r * Math.cos(a), y0 + 0.1 + 0.55 * hash(s, k + 64), st.z + r * Math.sin(a), 0.05 + 0.1 * hash(s, k + 65), 0.25 + 0.2 * hash(s, k + 62), 0.05, 0.55, s + k * 17, mid, 0.8, 0.2));
 					seen(FISH[kind].guide, st.x, y0, st.z);
 				});
 				const grazers: FishKind[] = stage >= 1 && open.length ? (warm ? ["tang", "tang", "sergeant", "sergeant", "parrot", "tang", "wrasse", "parrot", "sergeant", "butterfly"] : ["cuckoo", "ballan", "cuckoo", "ballan", "lump", "cuckoo", "lump"]) : [];
@@ -1298,8 +1299,8 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 					const y0 = st.floor - n * ROOM.height;
 					const joins = st.joins?.[n] ?? [];
 					// Fish going by outside the panes, where there is open water across the wall.
-					for (let k = 0; k < (open.length ? 5 : 0); k++) {
-						const kind: FishKind = warm ? (["tang", "sergeant", "butterfly", "chromis", "wrasse"] as const)[k] ?? "tang" : (["cuckoo", "pollock", "ballan", "pollock", "cod"] as const)[k] ?? "cuckoo";
+					for (let k = 0; k < (open.length ? 8 : 0); k++) {
+						const kind: FishKind = warm ? (["tang", "sergeant", "butterfly", "chromis", "wrasse", "chromis", "tang", "parrot"] as const)[k] ?? "tang" : (["cuckoo", "pollock", "ballan", "pollock", "cod", "pollock", "cuckoo", "lump"] as const)[k] ?? "cuckoo";
 						const a = ((open[Math.floor(hash(s, n * 9 + k) * open.length)] ?? 0) * Math.PI) / 3 + (hash(s, n * 9 + k + 1) - 0.5) * 0.6;
 						const r = ROOM.radius + 0.12 + 0.12 * hash(s, n * 9 + k + 2);
 						add(builtFish, kind, cruiser(kind, st.x + r * Math.cos(a), y0 + 0.08 + 0.16 * hash(s, n * 9 + k + 3), st.z + r * Math.sin(a), 0.06 + 0.08 * hash(s, n * 9 + k + 4), 0.3, 0.03, 0.55, s + n * 31 + k, mid, 0.8, 0.2));
@@ -1323,11 +1324,11 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 							const d = (k / 3.4) * (ROOM.radius / 2);
 							const [x, z] = [st.x + nx * (ROOM.apothem + 0.04) + tx * d, st.z + nz * (ROOM.apothem + 0.04) + tz * d];
 							const pick = hash(s, n * 100 + e * 10 + k);
-							grow(pick < 0.5 ? "mussels" : "barnacles", x, y0 + 0.004, z, out, 0.035, k, mid);
-							if (pick > 0.3) grow("barnacles", st.x + nx * (ROOM.apothem + 0.012) + tx * d, y0 + ROOM.head + 0.024, st.z + nz * (ROOM.apothem + 0.012) + tz * d, out, 0.022, k, mid);
-							if (stage >= 3 && pick > 0.55) {
+							grow(pick < 0.5 ? "mussels" : "barnacles", x, y0 + 0.004, z, out, 0.045, k, mid);
+							if (pick > 0.3) grow(pick > 0.65 ? "mussels" : "barnacles", st.x + nx * (ROOM.apothem + 0.012) + tx * d, y0 + ROOM.head + 0.024, st.z + nz * (ROOM.apothem + 0.012) + tz * d, out, 0.03, k, mid);
+							if (stage >= 3 && pick > 0.4) {
 								const lean = out.clone().multiplyScalar(0.9).add(new THREE.Vector3(0, 0.45, 0)).normalize();
-								grow(warm ? (pick > 0.85 ? "anemone" : "coral") : pick > 0.85 ? "plumose" : "kelp", x, y0 + 0.02, z, lean, 0.04, k, mid, warm ? 0.04 : 0.07);
+								grow(warm ? (pick > 0.8 ? "anemone" : pick > 0.7 ? "sponge" : "coral") : pick > 0.8 ? "plumose" : pick > 0.7 ? "sponge" : "kelp", x, y0 + 0.02, z, lean, 0.05, k, mid, warm ? 0.05 : 0.08);
 							}
 						}
 					}
@@ -1528,4 +1529,3 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 export type Reef = ReturnType<typeof createReef>;
 /** Every kind of fish and bottom animal there is, by its guide id: for the field guide's own test. */
 export const REEF_GUIDE_IDS = [...new Set([...Object.values(FISH).map((f) => f.guide), ...Object.values(CRITTERS).map((c) => c.guide), "anemone", "plumose", "clam"])];
-export { COLD_FISH, WARM_FISH };

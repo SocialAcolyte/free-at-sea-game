@@ -634,7 +634,7 @@ export const createSeabed = (scene: TessellateScene) => {
 	fine.visible = false;
 	const decor = Object.fromEntries(
 		(Object.keys(DECOR) as Decor[]).map((kind) => {
-			const mesh = scene.adopt(new THREE.InstancedMesh(mergeGeometries(DECOR[kind]().map((g) => (g.index ? g.toNonIndexed() : g))), scene.shader(rooted(SWAYS[kind] ?? 0, kind === "mote"), FRAGMENT), ROOM[kind]));
+			const mesh = scene.adopt(new THREE.InstancedMesh(mergeGeometries(DECOR[kind]().map((g) => (g.index ? g.toNonIndexed() : g))), scene.shader(rooted(SWAYS[kind] ?? 0, kind === "mote", kind === "mote" || kind === "kelp"), FRAGMENT), ROOM[kind]));
 			mesh.frustumCulled = false;
 			mesh.count = 0;
 			return [kind, mesh];
