@@ -91,11 +91,6 @@ const onCorner = (n: number, parts: Part[], r = 0.74) => {
 	const c = cornerAt(n, r);
 	return at(parts, c.x, c.z, c.turn);
 };
-/** The same on the middle of edge `n`: edge 0 faces +x. */
-const onEdge = (n: number, parts: Part[], r = 0.7) => {
-	const a = (n * Math.PI) / 3;
-	return at(parts, r * Math.cos(a), r * Math.sin(a), Math.atan2(-Math.cos(a), -Math.sin(a)));
-};
 /** Parts drawn on a wall facing +z are turned onto a face of a block centred at x, z: 0 front, 1 right, 2 back, 3 left. */
 const onFace = (side: number, x: number, z: number, parts: Part[], y = 0) => at(parts, x, z, side * TURN, y);
 
@@ -537,7 +532,17 @@ const fish = (level: number): Part[] => {
 				p(beam([0, 0.2, -0.03], [0, 0.325, 0.09], 0.008), STEEL),
 				p(box(0.004, 0.2, 0.004, 0, 0.24, 0.16), DARK),
 				...chest(0, 0.1, 0.16, 0.7, ORANGE),
-				...crate(0.1, 0.065, -0.02, TEAL, 0.13, 0.4),
+				// Two insulated fish tubs, lidded, stacked by the davit.
+				...at(
+					[0, 0.064].flatMap((y) => [
+						p(box(0.11, 0.054, 0.08, 0, y + 0.03, 0), [0.22, 0.46, 0.64]),
+						p(box(0.118, 0.008, 0.088, 0, y + 0.06, 0), [0.88, 0.9, 0.9]),
+						...[-1, 1].map((k) => p(box(0.04, 0.012, 0.004, 0, y + 0.04, k * 0.041), DARK)),
+					]),
+					0.1,
+					-0.02,
+					0.4,
+				),
 			]),
 			// The feeder: a silo of pellets on legs, the blower under it, and the floating hose out over the collar to a
 			// spreader at the foot of the pole that throws the feed across the pen.
@@ -2073,7 +2078,24 @@ const greenhouse = (level: number): Part[] => {
 	const [tx, tz] = level >= 2 ? [0.44, 0.32] : [0.4, 0.36];
 	parts.push(...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.012, 0.16, 0.012, tx + sx * 0.05, 0.08, tz + sz * 0.05), STEEL))), p(post(0.075, 0.12, tx, 0.22, tz, 10), BLUE), p(post(0.08, 0.012, tx, 0.286, tz, 10), STEEL));
 	if (level >= 2) parts.push(...skid(0.17, 0.34), p(beam([0.27, 0.1, 0.34], [tx - 0.06, 0.2, tz], 0.01), STEEL));
-	else parts.push(p(box(0.12, 0.05, 0.09, -0.42, 0.025, 0.36), WOOD), ...flowers(-0.3, 0.38, 4, 0.05, 0, 1));
+	else
+		parts.push(
+			// A plant trolley of potted seedlings, its handle to the glasshouse, and a few pots set down beside it.
+			...at(
+				[
+					p(box(0.14, 0.008, 0.08, 0, 0.03, 0), STEEL),
+					p(box(0.14, 0.006, 0.08, 0, 0.085, 0), STEEL),
+					...[-1, 1].flatMap((kx) => [-1, 1].map((kz) => p(box(0.008, 0.09, 0.008, kx * 0.066, 0.045, kz * 0.036), STEEL))),
+					...[-1, 1].flatMap((kx) => [-1, 1].map((kz) => p(wheel(0.009, 0.006, kx * 0.06, 0.009, kz * 0.036, 6), DARK))),
+					p(box(0.008, 0.06, 0.08, -0.074, 0.12, 0), STEEL),
+					...[-0.045, -0.015, 0.015, 0.045].flatMap((x) => [-0.02, 0.02].flatMap((z, n) => [p(taper(0.012, 0.009, 0.018, x, 0.098, z, 6), TILE), p(blob(0.012, x, 0.114, z, [1, 0.8, 1], 5, 3), n ? LEAF2 : LEAF)])),
+				],
+				-0.4,
+				0.36,
+				0.3,
+			),
+			...[-0.27, -0.24, -0.255].flatMap((x, n) => [p(taper(0.014, 0.01, 0.022, x, 0.011, 0.4 + (n === 2 ? 0.03 : 0), 6), TILE), p(blob(0.016, x, 0.03, 0.4 + (n === 2 ? 0.03 : 0), [1, 0.9, 1], 5, 3), n ? LEAF : LEAF2)]),
+		);
 	return parts;
 };
 /**
