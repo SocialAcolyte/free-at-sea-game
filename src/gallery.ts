@@ -17,6 +17,8 @@ import { FREEBOARD } from "@/lab/tessellate/layout";
 import { createScene, lightAt } from "@/lab/tessellate/scene";
 import { createBoat } from "./game/boat";
 import { createCreatures, createZoo } from "./game/creatures";
+import { createPelagic, createPelagicZoo, type Kind as LifeKind } from "./game/pelagic";
+import { SPECIES } from "./game/species";
 import { clearWater } from "./game/raft";
 import { kitBaked, kitPost, STOREY, U } from "./game/kit";
 import { COLOURS, PARTS, stylesOf } from "./game/blocks";
@@ -84,8 +86,18 @@ const still = scene.shader(vertex(0, 0.15), FRAGMENT);
 // `zoo=shark` (a comma list) shows only those, the first in the middle; `man` stands a swimmer's height beside them for scale.
 const zoo = query.has("zoo") ? createZoo(scene, query.get("zoo")?.split(",").filter(Boolean)) : null;
 Object.assign(window, { __zoo: zoo });
+// The open water's species (`pelagic.ts`) in the zoo too: a row of their own behind the others, or alone when only they are named.
+// `pose` sets how far each has its sail up, its wings spread or its mouth open (1 by default); `zy` how high they are held
+// (below 0 is under the water: put the eye there with `under`), `glow` how bright what glows is.
+const zooNames = query.get("zoo")?.split(",").filter(Boolean) ?? [];
+const openWater = zooNames.filter((name) => name in SPECIES);
+const pelagicZoo = query.has("zoo") && (!zooNames.length || openWater.length) ? createPelagicZoo(scene, openWater, zooNames.length ? 0 : 2.4) : null;
+// `school` brings one group of the open water's life (a kind in `pelagic.ts`'s LIFE, as `ball`) at `sx`,`sz`, living as it does in
+// the game, in `climate`'s sea; `t` runs it on that far and holds it there. Seen best from under the water (`under`).
+const school = query.has("school") ? createPelagic(scene, { climate: query.get("climate") ?? "lagoon", keep: false }) : null;
+Object.assign(window, { __school: school });
 // `dress` lays out a small town to walk through, `upper` shows the upper decks, `water` puts boats and splashes on open sea.
-const special = zoo || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet", "kit"].some((key) => query.has(key));
+const special = zoo || school || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet", "kit"].some((key) => query.has(key));
 const builds = special && !query.has("sheet") ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
 const GAP = 2.5;
 const deck = painted(new THREE.CylinderGeometry(0.955, 0.955, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
@@ -707,6 +719,7 @@ scene.lights(
 Object.assign(window, { __weather: weather });
 let splashed = 0;
 let held = false;
+let schoolAt = -1;
 const draw = (time: number) => {
 	scene.resize();
 	models.tick(time);
@@ -725,6 +738,20 @@ const draw = (time: number) => {
 	}
 	// `t` holds the zoo's clock, to look at one moment of a beat.
 	zoo?.tick(query.has("t") ? num("t", 0) : time, num("turn", 0), num("roll", 0));
+	pelagicZoo?.tick(query.has("t") ? num("t", 0) : time, num("turn", 0), num("pose", 1), num("roll", 0), num("zy", 1.2), num("glow", 1));
+	if (school) {
+		const eyeAt = scene.camera.position;
+		const around = (at: number) => ({ time: at, drift: { x: 0, z: 0 }, eye: { x: eyeAt.x, y: eyeAt.y, z: eyeAt.z }, focus: { x: num("sx", 0), z: num("sz", 0), radius: 2 }, town: { x: 1e4, z: 1e4, radius: 0 }, night: light.night, calm: rough, swimmer: query.has("diver") ? { x: num("dx", 0), y: -num("dy", 0.6), z: num("dz", 0) } : null, boats: query.has("boat") ? [{ x: num("bx", 0), z: num("bz", 0), heading: num("bh", 0), speed: 2 }] : [], land: () => false });
+		if (schoolAt < 0) {
+			school.bring((query.get("school") ?? "ball") as LifeKind, num("sx", 0), num("sz", 0), around(0));
+			// A held clock is run up to from the start, so the group is where it would be by then.
+			for (let at = 0; at < num("t", 0); at += 1 / 30) school.tick(1 / 30, around(at));
+			schoolAt = 0;
+		}
+		if (!query.has("t")) school.tick(Math.min(time - schoolAt, 0.1), around(time));
+		else school.tick(0, around(num("t", 0)));
+		schoolAt = time;
+	}
 	if (sheetZoo) {
 		// The animals pose themselves along z = 0: moved down the sheet to their own row once they have.
 		sheetZoo.tick(time, num("turn", 0));
@@ -752,7 +779,9 @@ const draw = (time: number) => {
 	held = true;
 	lurk(query.has("t") ? num("t", 0) : time);
 	// `follow` keeps the first boat in the middle of the picture.
-	const [cx, cz] = query.has("follow") && boats[0] ? [boats[0].x + Math.cos(boats[0].heading) * boats[0].speed * time + lookX, boats[0].z + Math.sin(boats[0].heading) * boats[0].speed * time + lookZ] : [lookX, lookZ];
+	// `track` keeps the school's group in the middle of the picture (`cx`, `cz` then set the view off it); `track=fly`, the first flying fish.
+	const tracked = school && query.has("track") ? (query.get("track") === "fly" ? school.debug().fliers[0] : school.debug().groups[0]) : undefined;
+	const [cx, cz] = tracked ? [tracked.x + lookX, tracked.z + lookZ] : query.has("follow") && boats[0] ? [boats[0].x + Math.cos(boats[0].heading) * boats[0].speed * time + lookX, boats[0].z + Math.sin(boats[0].heading) * boats[0].speed * time + lookZ] : [lookX, lookZ];
 	scene.frame(time, 0, (camera) => {
 		camera.up.set(0, 1, 0);
 		if (hand) {
