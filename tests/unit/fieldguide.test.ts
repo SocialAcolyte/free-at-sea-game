@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GUIDE, grownAt, growthStage } from "@/game/fieldguide";
+import { REEF_GUIDE_IDS } from "@/game/reef";
 
 describe("what settles on a module under the water", () => {
 	it("comes a stage at a time: film, then shells, then the large growth", () => {
@@ -16,5 +17,10 @@ describe("what settles on a module under the water", () => {
 	it("has every entry written up, each with its own id", () => {
 		expect(new Set(GUIDE.map((one) => one.id)).size).toBe(GUIDE.length);
 		for (const one of GUIDE) expect(one.text.length).toBeGreaterThan(60);
+	});
+
+	it("has an entry for every fish and animal of the reef", () => {
+		const ids = new Set<string>(GUIDE.map((one) => one.id));
+		for (const id of REEF_GUIDE_IDS) expect(ids.has(id), id).toBe(true);
 	});
 });

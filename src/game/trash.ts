@@ -162,6 +162,7 @@ export const createTrash = (scene: TessellateScene, options: { seed: number; isL
 				if (made) scene.drop(made.mesh);
 				const room = Math.max(64, mine.length * 2);
 				const mesh = scene.adopt(new THREE.InstancedMesh(rubbishShape(id), material, room));
+				mesh.name = `trash:${id}`;
 				mesh.frustumCulled = false;
 				made = { mesh, room };
 				meshes.set(id, made);

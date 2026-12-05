@@ -11,7 +11,7 @@ import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import type { BaseRecord } from "./bases";
 import { deckParts, extentOf, type Side, UPPER_HEIGHT, upperDeck } from "./models";
-import { box, cone, FRAGMENT, gable, LAMP, painted, post, type Rgb, vertex, WINDOW } from "./shapes";
+import { box, cone, DECK_CHOP, DECK_LEAN, FRAGMENT, gable, LAMP, painted, post, type Rgb, riding, vertexRiding, WINDOW } from "./shapes";
 import type { BuildId } from "./world";
 
 const SQRT3 = Math.sqrt(3);
@@ -91,12 +91,20 @@ const silhouette = (record: BaseRecord, whole = false) => {
 		[-2, 1, 0, 0],
 	];
 	const parts: THREE.BufferGeometry[] = [];
+	// Each deck rides the swell under its own middle, as the town's own decks do: what has been put on since `from` is its.
+	const ridesAt = (from: number, x: number, z: number) => {
+		for (let k = from; k < parts.length; k++) riding(parts[k] as THREE.BufferGeometry, [x, 0, z]);
+	};
 	berths.forEach(([i, q, r], n) => {
 		const [x, z] = [SQRT3 * (q + r / 2), 1.5 * r];
+		const from = parts.length;
 		const use = (uses.get(i) as string | undefined) ?? (save ? "bare" : n === 0 ? "port" : "bare");
 		if (use === "dock") parts.push(p(box(1.6, 0.08, 0.7, x, 0.1, z), WOOD));
 		else parts.push(p(post(use === "street" ? 0.45 : 0.95, FREEBOARD + 0.5, x, (FREEBOARD - 0.5) / 2, z, 6), use === "street" ? DECK : HULL), p(post(use === "street" ? 0.42 : 0.9, 0.03, x, FREEBOARD + 0.015, z, 6), DECK));
-		if (!whole) return void parts.push(...block(use, levels.get(i) ?? 1, x, FREEBOARD, z, n));
+		if (!whole) {
+			parts.push(...block(use, levels.get(i) ?? 1, x, FREEBOARD, z, n));
+			return ridesAt(from, x, z);
+		}
 		// Drawn whole: the build as it is, and the rails, gates and walks its deck wears for what lies across each edge.
 		const sides = EDGES.map(([dq, dr]): Side => {
 			const next = berths.find(([, nq, nr]) => nq === q + dq && nr === r + dr);
@@ -104,24 +112,31 @@ const silhouette = (record: BaseRecord, whole = false) => {
 			return beside === null ? "water" : beside === "street" ? "street" : beside === "grass" ? "park" : "deck";
 		});
 		parts.push(...deckParts(use, levels.get(i) ?? 1, i, sides).map((g) => g.translate(x, FREEBOARD, z)));
+		ridesAt(from, x, z);
 	});
 	for (const [under] of save?.uppers ?? []) {
 		const slot = berths.find(([i]) => i === under);
 		if (!slot) continue;
 		const [x, z] = [SQRT3 * (slot[1] + slot[2] / 2), 1.5 * slot[2]];
 		const above = 100000 + under;
+		const from = parts.length;
 		if (whole) {
 			const edge = (save?.uppers ?? []).find(([j]) => j === under)?.[1] ?? 0;
 			parts.push(...upperDeck(1).map((g) => g.rotateY((-edge * Math.PI) / 3).translate(x, FREEBOARD, z)));
 			parts.push(...deckParts((uses.get(above) as string | undefined) ?? "bare", levels.get(above) ?? 1, above, []).filter(() => uses.has(above)).map((g) => g.translate(x, FREEBOARD + UPPER_HEIGHT, z)));
+			ridesAt(from, x, z);
 			continue;
 		}
 		parts.push(p(post(0.92, 0.06, x, FREEBOARD + UPPER_HEIGHT, z, 6), DECK), ...[0, 2, 4].map((n) => p(box(0.07, UPPER_HEIGHT, 0.07, x + 0.85 * Math.cos(n * 1.047 + 0.52), FREEBOARD + UPPER_HEIGHT / 2, z + 0.85 * Math.sin(n * 1.047 + 0.52)), STEEL)));
 		parts.push(...block((uses.get(above) as string | undefined) ?? "bare", levels.get(above) ?? 1, x, FREEBOARD + UPPER_HEIGHT + 0.03, z, under));
+		ridesAt(from, x, z);
 	}
 	// A flag at the quay, clear of the tallest roof, so a base reads as one from far off; and a light at its head.
 	const mast = Math.max(2.6, ...berths.map(([i], n) => tallOf((uses.get(i) as string | undefined) ?? (save ? "bare" : n === 0 ? "port" : "bare"), levels.get(i) ?? 1) + 0.7));
+	const quay = berths[0] ?? [0, 0, 0, 0];
+	const from = parts.length;
 	if (!whole) parts.push(p(post(0.04, mast, 0.5, FREEBOARD + mast / 2, 0.4, 5), DARK), p(box(0.7, 0.4, 0.04, 0.87, FREEBOARD + mast - 0.25, 0.4), [0.94, 0.72, 0.12]), p(box(0.14, 0.14, 0.14, 0.5, FREEBOARD + mast + 0.07, 0.4), LAMP));
+	ridesAt(from, SQRT3 * (quay[1] + quay[2] / 2), 1.5 * quay[2]);
 	return mergeGeometries(parts);
 };
 
@@ -130,7 +145,8 @@ const EDGES = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const;
 
 /** `whole` draws each town as it really is, build for build and rail for rail: for another player's town, which is come right up to. */
 export const createOutposts = (scene: TessellateScene, whole = false) => {
-	const material = scene.shader(vertex(0, 0), FRAGMENT);
+	// As the town's own decks ride: without the chop, leaning a little with the swell.
+	const material = scene.shader(vertexRiding(DECK_CHOP, DECK_LEAN), FRAGMENT);
 	const marks = new Map<number, { mesh: THREE.Mesh; x: number; z: number }>();
 	return {
 		/** Draws base `n` at its place in the world. */
@@ -141,6 +157,7 @@ export const createOutposts = (scene: TessellateScene, whole = false) => {
 				old.mesh.geometry.dispose();
 			}
 			const mesh = scene.adopt(new THREE.Mesh(silhouette(record, whole), material));
+			mesh.name = whole ? "outpost:peer" : "outpost";
 			const [dx, dz] = record.save?.drift ?? [0, 0];
 			marks.set(n, { mesh, x: record.at.x + dx, z: record.at.z + dz });
 		},

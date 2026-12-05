@@ -10,9 +10,10 @@ import type { GameAudio } from "./audio";
 import { type createCreatures, SHARK, type Swimmer } from "./creatures";
 import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, type Light } from "./lurkers";
+import { type Around, createPelagic, type Kind as LifeKind } from "./pelagic";
 import { LURKER_NAME, prop } from "./props";
 import { ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
-import { FRAGMENT, LAMP, painted, STILL, vertex, vertexMany } from "./shapes";
+import { DECK_CHOP, FRAGMENT, LAMP, painted, STILL, vertex, vertexDraped } from "./shapes";
 import { backOf, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { KIT } from "./kit";
 import { GUIDE, grownAt, growthStage } from "./fieldguide";
@@ -58,7 +59,7 @@ import {
 	TUG_REACH,
 	WADE,
 } from "./survive";
-import { createBoat, helmOf, scaleOf, TUG_DECK } from "./boat";
+import { createBoat, helmOf, scaleOf, subRide, TUG_DECK } from "./boat";
 import { type Books, creditsOf, daylightOf, type Deck, explain, type Flow, flowOf, fmt, habitatLift, type KitSupply, kitSupply, needLine, platformLines, seabedLines, shortages, siteLines, specOf, statLines, sunOf, type Town, tradeOf, type Use, worthOf } from "./economy";
 import { BEATS, type Beat, CHAPTERS, type Choices, type Ending, lostEnding, recognition, remembered, type StoryView, wonEnding } from "./story";
 import { callingOf, type Mood, nameOf, TRADES } from "./faces";
@@ -307,6 +308,8 @@ export interface Save {
 	kit?: BlockSave;
 	/** What has been entered in the field guide (fieldguide.ts). */
 	guide?: string[];
+	/** When each dome (`dome:q,r`) and each deck's rooms (`sea:j`) went under the water, on the world's clock: what grows on them grows from then. */
+	since?: [string, number][];
 	/** Where the colonist is when they are off the decks: x, z in the town's metres, 1 in the water or 2 on land, and how deep. */
 	me?: [number, number, number, number];
 	/** Campfires ashore: where each is in the world, and the clock time it burns out. */
@@ -498,16 +501,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Survival: alone, with lives, paying in what is gathered. It is fixed when the world is founded. */
 	const survival = play === "survival";
 	/** How high the land stands at a point in the town's own metres; null where there is none. */
-	/** Other players' decks, in the world's frame, with the middle of the town each rides the swell with. */
+	/** Other players' decks, in the world's frame, each riding the swell under its own middle as ours do, and the middle of the town each is in. */
 	const peerDecks: { x: number; z: number; bx: number; bz: number }[] = [];
-	/** A friend's deck underfoot: its planks' height as this game draws them, riding the swell at their town's middle. */
+	/** A friend's deck underfoot: its planks' height as this game draws them, riding the swell under the deck's own middle. */
 	/** Where the colonist's feet were on a friend's build, over the still sea; and the top of such a build under a point (set once the builder is made). */
 	const peerFoot = { y: 0.36 };
 	let buildTopAt: ((x: number, z: number) => number | null) | null = null;
 	const peerGround = (x: number, z: number): number | null => {
 		const top = buildTopAt?.(x, z);
 		if (top != null) return top;
-		for (const deck of peerDecks) if (Math.abs(deck.x - x - adrift.x) < 0.95 && Math.abs(deck.z - z - adrift.z) < 0.95 && Math.hypot(deck.x - x - adrift.x, deck.z - z - adrift.z) < 0.93) return FREEBOARD + 0.03 + raft.heightAt(deck.bx - adrift.x, deck.bz - adrift.z, 0);
+		for (const deck of peerDecks) if (Math.abs(deck.x - x - adrift.x) < 0.95 && Math.abs(deck.z - z - adrift.z) < 0.95 && Math.hypot(deck.x - x - adrift.x, deck.z - z - adrift.z) < 0.93) return FREEBOARD + 0.03 + raft.deckLiftAt(deck.x - adrift.x, deck.z - adrift.z, x, z);
 		return null;
 	};
 	const ground = (x: number, z: number) => scenery.ground(x + adrift.x, z + adrift.z) ?? villageGround(allVillages(), x + adrift.x, z + adrift.z) ?? peerGround(x, z);
@@ -632,6 +635,25 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	const finds = createHarvest(scene, { climate: climate.id, ground: scenery.ground, solid: scenery.solid, shoals: seabed.shoals(), taken: world.harvest, wreck: wreckAt, meadows: scenery.meadows() });
 	const lurkers = createLurkers(scene, { ground: scenery.ground, solid: scenery.solid, treeLine: scenery.treeLine });
+	// The open water's own life, out in the world about the town (pelagic.ts).
+	const pelagic = createPelagic(scene, { climate: climate.id, splash: (size) => audio.splash(size) });
+	/** What that life goes by this frame: the clock, the drift, the eye, the town, any swimmer and boats, the night and the sea. */
+	const lifeAround = (night: number): Around => {
+		const home = raft.bounds();
+		const at = colonist ? (tugs[me.aboard] ?? me) : home;
+		return {
+			time,
+			drift: adrift,
+			eye: scene.camera.position,
+			focus: { x: at.x, z: at.z, radius: colonist ? 2.5 : home.radius },
+			town: home,
+			night,
+			calm,
+			swimmer: colonist && me.wet && me.aboard < 0 && !lost ? { x: me.x, y: -me.depth, z: me.z } : null,
+			boats: tugs.filter((tug) => tug.placed !== false).map((tug) => ({ x: tug.x, z: tug.z, heading: tug.heading, speed: Math.abs(tug.speed) })),
+			land: (x, z) => ground(x - adrift.x, z - adrift.z) !== null,
+		};
+	};
 	/** Deck → the edge its boarding ladder hangs on. */
 	const ladderOf = new Map<number, number>();
 	let laddersStale = true;
@@ -948,6 +970,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const chests: Chest[] = [];
 	const addChest = (save: ChestSave) => {
 		const mesh = scene.adopt(new THREE.Mesh(chestShape, chestPaint));
+		mesh.name = "chest";
 		const chest: Chest = { id: save.id, at: save.at, yaw: save.yaw, items: new Map(save.items), mesh };
 		chests.push(chest);
 		return chest;
@@ -973,8 +996,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const [x, z] = [tug.x + c * at.ahead - s * at.side, tug.z + s * at.ahead + c * at.side];
 		// The height of the boat's floor where chests are lashed, in its model's units (each is drawn at its `scaleOf`).
 		const deck = scaleOf(me.vessel) * { tug: TUG_DECK, dinghy: 0.02, skiff: 0.02, speedboat: 0.08, jetski: 0.1, sub: 0.6, plane: 0.12 }[me.vessel];
-		const sea = (tug.depth ?? 0) > 0.02 ? -(tug.depth ?? 0) : Math.max(raft.heightAt(tug.x, tug.z, 1), tug.y ?? -9);
-		return { x, y: sea + deck, z, yaw: -tug.heading + chest.yaw };
+		// Where the boat's floor is drawn at that point: the swell under her middle (as much of it as a sub rides) and her
+		// tilt across to it, as her shader lifts her, and any height she is flying at off a crest.
+		const surface = raft.heightAt(tug.x, tug.z, 1);
+		const tilt = raft.slopeAt(tug.x, tug.z, 1);
+		const share = me.vessel === "sub" ? subRide(tug.depth ?? 0, calm) : 1;
+		const lift = share * (surface + tilt.x * (x - tug.x) + tilt.z * (z - tug.z));
+		const flying = (tug.depth ?? 0) > 0.02 ? 0 : Math.max(0, (tug.y ?? surface) - surface);
+		return { x, y: lift - (tug.depth ?? 0) + flying + deck, z, yaw: -tug.heading + chest.yaw };
 	};
 	const placeChests = () => {
 		for (const chest of chests) {
@@ -1331,7 +1360,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (below && (tool === "lower" || tool === "clear") && lowers.size && Math.abs(direction.y) > 1e-4) {
 			for (const j of lowers.keys()) {
 				const c = spotOf(j);
-				const t = (bare.heightAt(c.x, c.z, 0) + FREEBOARD + seaFloor(seaLevels(j)) - origin.y) / direction.y;
+				const t = (bare.heightAt(c.x, c.z, bare.deckChop()) + FREEBOARD + seaFloor(seaLevels(j)) - origin.y) / direction.y;
 				if (t > 0 && inHex(origin.x + direction.x * t - c.x, origin.z + direction.z * t - c.z, 0.9)) return j;
 			}
 		}
@@ -1342,7 +1371,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				if (stateOf(j) !== "moored") continue;
 				const c = spotOf(j);
 				for (let n = storeys(j); n >= firstOf(j); n--) {
-					const t = (hull.heightAt(c.x, c.z, 0) + FREEBOARD + UPPER_HEIGHT * n - origin.y) / direction.y;
+					const t = (hull.heightAt(c.x, c.z, hull.deckChop()) + FREEBOARD + UPPER_HEIGHT * n - origin.y) / direction.y;
 					if (t <= 0 || t >= nearest || !inHex(origin.x + direction.x * t - c.x, origin.z + direction.z * t - c.z, 0.955)) continue;
 					best = up(j, n);
 					nearest = t;
@@ -1651,7 +1680,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		screen(i: number, width: number, height: number) {
 			if (!isUpper(i)) return hull.screen(i, width, height);
 			const c = spotOf(lower(i));
-			lifted.set(c.x, hull.heightAt(c.x, c.z, 0) + FREEBOARD + heightOf(i), c.z).project(scene.camera);
+			lifted.set(c.x, hull.heightAt(c.x, c.z, hull.deckChop()) + FREEBOARD + heightOf(i), c.z).project(scene.camera);
 			return { x: ((lifted.x + 1) / 2) * width, y: ((1 - lifted.y) / 2) * height };
 		},
 	};
@@ -2410,7 +2439,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (Math.abs(direction.y) < 1e-4) return null;
 		for (let n = MOST_STOREYS; n >= 1; n--) {
 			const c0 = raft.bounds();
-			const t = (bare.heightAt(c0.x, c0.z, 0) + FREEBOARD + UPPER_HEIGHT * n - origin.y) / direction.y;
+			const t = (bare.heightAt(c0.x, c0.z, bare.deckChop()) + FREEBOARD + UPPER_HEIGHT * n - origin.y) / direction.y;
 			if (t <= 0) continue;
 			const cell = bare.cellAt(origin.x + direction.x * t, origin.z + direction.z * t);
 			if (bare.at(cell.q, cell.r) >= 0 || [...air.values()].some((at) => at.q === cell.q && at.r === cell.r)) continue;
@@ -3699,6 +3728,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			domes: [...domes.values()].map((d) => [d.q, d.r, d.level, d.fit] as [number, number, number, string]),
 			kit: blocks.save(),
 			guide: [...guide],
+			since: [...since].map(([key, at]) => [key, Math.round(at)] as [string, number]),
 			firsts: [...firsts].filter(([j]) => uppers.has(j)),
 			settlers,
 			ore: Math.round(ore * 10) / 10,
@@ -4466,13 +4496,18 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (sleeps !== beds) census();
 		return built;
 	};
-	/** The grid lies still in the town's own frame; what is built on it rides the swell as one piece, with the town's middle. */
+	/**
+	 * The grid lies still in the town's own frame; what is built on it is laid over the swell (as the decks ride it,
+	 * without the chop on an ordinary sea): every point of it lifted by the water under it, so a pontoon, a wave float or
+	 * a mussel line out over the water goes with the water there.
+	 */
 	const GRID = { x: 0, z: 0 };
 	const gridAt = (() => {
 		const c = raft.spot(quay);
 		return { x: c.x, z: c.z };
 	})();
-	const blockLift = () => raft.heightAt(gridAt.x, gridAt.z, 0);
+	/** How far the swell lifts what is built on the grid at a point: the water just under it, as the decks ride it. */
+	const blockLift = (x = gridAt.x, z = gridAt.z) => raft.heightAt(x, z, raft.deckChop());
 	/**
 	 * How far the swell lifts what the colonist stands on, where they stand: a deck on the water rides its own middle
 	 * and tilts across; a deck built out in the air rides the middle of its own cell, not the nearest deck's on the
@@ -4483,18 +4518,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const j = levelBase(x, z);
 			if (j >= 0 && air.has(j)) {
 				const c = spotOf(j);
-				const [h0, e] = [raft.heightAt(c.x, c.z, 0), 0.02];
-				const [gx, gz] = [(raft.heightAt(c.x + e, c.z, 0) - raft.heightAt(c.x - e, c.z, 0)) / (2 * e), (raft.heightAt(c.x, c.z + e, 0) - raft.heightAt(c.x, c.z - e, 0)) / (2 * e)];
-				return h0 + 0.15 * (gx * (x - c.x) + gz * (z - c.z));
+				return raft.deckLiftAt(c.x, c.z, x, z);
 			}
 		} else if (!me.cellar && blocks.size && (me.y > 0.01 || me.y < -0.01 || raft.nearestDeck(x, z).d >= 1.02)) {
 			const under = blocks.underfoot(x, z, FREEBOARD + me.y, GRID);
-			if (under.top !== null && Math.abs(under.top - (FREEBOARD + me.y)) < 0.05) return blockLift();
+			if (under.top !== null && Math.abs(under.top - (FREEBOARD + me.y)) < 0.05) return blockLift(x, z);
 		}
 		return raft.deckLift(x, z);
 	};
 	// A part's own colours are on its corners (`aShade`); the paint the builder gave it is on each one set down (`aTint`).
-	const blockShader = scene.shader(vertexMany(0, 0).replace("vec3 mid = m[3].xyz;", "vec3 mid = modelMatrix[3].xyz;").replace("attribute vec3 aTint;", "attribute vec3 aTint;\nattribute vec3 aShade;").replace("vTint = aTint;", "vTint = aTint * aShade;"), FRAGMENT);
+	const blockShader = scene.shader(vertexDraped(DECK_CHOP).replace("attribute vec3 aTint;", "attribute vec3 aTint;\nattribute vec3 aShade;").replace("vTint = aTint;", "vTint = aTint * aShade;"), FRAGMENT);
 	/**
 	 * A shape's pieces, each drawn about the middle of its cell's foot with the piece facing +z, so a quarter turn about
 	 * the vertical turns it: what is painted the module's colour, what is glass, and what is dark (a door's leaf).
@@ -4521,6 +4554,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			g.setAttribute("aTint", new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3));
 			const see = name.endsWith(":glass") ? glassShader : name.endsWith(":ghost") ? ghostShader : null;
 			const mesh = scene.adopt(new THREE.InstancedMesh(g, see ?? blockShader, room));
+			mesh.name = `block:${name}`;
 			if (see) mesh.renderOrder = 2;
 			mesh.frustumCulled = false;
 			mesh.position.set(gridAt.x, 0, gridAt.z);
@@ -4579,7 +4613,63 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		WARM
 			? { name: "coral", stage: 3, tint: [1, 0.5, 0.22], make: SPOTS.flatMap(([x, z], n) => [() => tuft(B * 0.075, B * (0.5 + 0.12 * (n % 3)), x * B, z * B, 0.35 * (n % 2 ? 1 : -1)), () => tuft(B * 0.06, B * 0.34, x * B * 0.8, z * B * 0.8, 0.6 * (n % 2 ? -1 : 1))]) }
 			: { name: "kelp", stage: 3, tint: [0.44, 0.4, 0.13], make: SPOTS.slice(0, 5).map(([x, z], n) => () => new THREE.BoxGeometry(B * 0.16, B * (1.3 + 0.3 * (n % 3)), B * 0.02).translate(0, B * (0.65 + 0.15 * (n % 3)), 0).rotateZ(0.14 * (n % 2 ? 1 : -1)).rotateY(n * 1.1).translate(x * B, 0, z * B)) },
+		// With the large growth come anemones (magenta with green tentacles in warm water; white plumose ones in cold) and sponge.
+		WARM
+			? {
+					name: "anemone",
+					stage: 3,
+					tint: [1, 1, 1],
+					make: ([[0.36, 0.3], [-0.2, -0.36]] as const).flatMap(([x, z]) => [
+						() => painted(new THREE.CylinderGeometry(B * 0.05, B * 0.06, B * 0.08, 6).translate(x * B, B * 0.04, z * B), [0.82, 0.2, 0.45]),
+						...[0, 1, 2, 3, 4, 5, 6].map((n) => () => painted(new THREE.ConeGeometry(B * 0.016, B * 0.1, 3).translate(0, B * 0.05, 0).rotateZ(0.75).rotateY(n * 0.9).translate(x * B, B * 0.075, z * B), [0.62, 0.78, 0.42])),
+					]),
+				}
+			: {
+					name: "plumose",
+					stage: 3,
+					tint: [1, 1, 1],
+					make: ([[0.36, 0.3], [-0.2, -0.36], [0.08, 0.4]] as const).flatMap(([x, z], n) => [() => painted(new THREE.CylinderGeometry(B * 0.03, B * 0.045, B * (0.2 + 0.06 * n), 6).translate(x * B, B * (0.1 + 0.03 * n), z * B), n === 1 ? [0.95, 0.6, 0.36] : [0.94, 0.92, 0.88]), () => painted(new THREE.SphereGeometry(B * 0.065, 6, 3).scale(1, 0.55, 1).translate(x * B, B * (0.21 + 0.06 * n), z * B), n === 1 ? [1, 0.72, 0.45] : [0.99, 0.97, 0.93])]),
+				},
+		{ name: "sponge", stage: 3, tint: [0.95, 0.72, 0.24], make: [() => new THREE.SphereGeometry(B * 0.08, 6, 3).scale(1.3, 0.5, 1).translate(-0.06 * B, B * 0.02, 0.36 * B), () => new THREE.SphereGeometry(B * 0.05, 6, 3).scale(1.2, 0.6, 1).translate(0.04 * B, B * 0.02, 0.4 * B)] },
 	];
+	/** When what is under the water went under: what grows on the domes and rooms grows from then. */
+	const since = new Map<string, number>(save?.since ?? []);
+	let reefAt = -1;
+	/**
+	 * Tells the seabed what is built under the water round the town, and how far each is grown over, so that fish
+	 * gather round it and things grow on it (the artificial-reef effect): each dome, each deck's stack of rooms, and the
+	 * hulls of the decks that have none hung under them.
+	 */
+	const gatherReef = () => {
+		const now = worldClock();
+		const grown = (key: string) => {
+			if (!since.has(key)) since.set(key, now);
+			const stage = growthStage((now - (since.get(key) ?? now)) / DAY_SECONDS);
+			for (const id of grownAt(stage, WARM)) enter(id);
+			return stage;
+		};
+		const kept = new Set<string>();
+		const list: Parameters<typeof seabed.gather>[0][number][] = [];
+		for (const d of domes.values()) {
+			const key = `dome:${d.q},${d.r}`;
+			kept.add(key);
+			const at = bare.slot(d.q, d.r);
+			const open = EDGE_CELLS.map(([dq, dr]) => bare.at(d.q + dq, d.r + dr) < 0 && !domes.has(`${d.q + dq},${d.r + dr}`) && ![...air.values()].some((c) => c.q === d.q + dq && c.r === d.r + dr));
+			list.push({ kind: "dome", x: at.x, z: at.z, floor: FREEBOARD + seaFloor(d.level), joins: [joinsAt(d.q, d.r, d.level)], stage: grown(key), open });
+		}
+		for (const [j, fits] of lowers) {
+			if (stateOf(j) !== "moored") continue;
+			const key = `sea:${j}`;
+			kept.add(key);
+			const at = spotOf(j);
+			const c = bare.cell(j);
+			const open = EDGE_CELLS.map(([dq, dr]) => !c || (!lowers.has(bare.at(c.q + dq, c.r + dr)) && !domes.has(`${c.q + dq},${c.r + dr}`)));
+			list.push({ kind: "room", x: at.x, z: at.z, floor: FREEBOARD + seaFloor(1), levels: fits.length, joins: fits.map((_, n) => seaJoins(j, n + 1)), stage: grown(key), open });
+		}
+		for (const k of raft.list()) if (!isUpper(k) && !lowers.has(k) && stateOf(k) === "moored") list.push({ kind: "hull", x: spotOf(k).x, z: spotOf(k).z, floor: -0.6 });
+		for (const key of [...since.keys()]) if (!kept.has(key)) since.delete(key);
+		seabed.gather(list);
+	};
 	const paintOf = (one: Placed): Rgb => COLOURS[one.colour]?.tint ?? OWN.get(`${one.id}:${one.style}`) ?? [1, 1, 1];
 	/** One of something to draw: where it stands from the grid's own corner, turned and painted how. */
 	interface Row {
@@ -4721,7 +4811,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	buildTopAt = (x, z) => {
 		const top = buildTop(x, z, peerFoot.y);
 		const mine = [...peerBuilds.values()][0];
-		return top === null || !mine ? null : top + raft.heightAt(mine.base.x - adrift.x, mine.base.z - adrift.z, 0);
+		return top === null || !mine ? null : top + raft.heightAt(x, z, raft.deckChop());
 	};
 	/** Whether anything built stands across the way from one point to another (each x, y, z): looked at every hand's breadth, so a long stride does not carry through a wall. */
 	const barredIn = (store: ReturnType<typeof createBlocks>, origin: { x: number; z: number }, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot: boolean) => {
@@ -4838,7 +4928,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// module looked at is built against; failing that the seabed is built on; failing that, open water a little ahead.
 			const cam = scene.camera;
 			const d = cam.getWorldDirection(new THREE.Vector3());
-			const lift = blockLift();
+			const lift = blockLift(cam.position.x, cam.position.z);
 			const eye = { x: cam.position.x, y: cam.position.y - lift, z: cam.position.z };
 			const REACH = 5;
 			const seen = blocks.cast(eye, d, REACH, GRID);
@@ -4861,7 +4951,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		const [yaw, pitch] = [follow.yaw(), follow.pitch()];
 		const dir = { x: -Math.cos(pitch) * Math.cos(yaw), y: -Math.sin(pitch), z: -Math.cos(pitch) * Math.sin(yaw) };
-		const lift = blockLift();
+		const lift = blockLift(eyeAt.x, eyeAt.z);
 		const eye = { x: eyeAt.x, y: eyeAt.y - lift, z: eyeAt.z };
 		const REACH = 1.7;
 		const seen = blocks.cast(eye, dir, REACH, GRID);
@@ -5505,7 +5595,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	 */
 	const helmState = { turn: 0, side: 1, swing: 0, pull: 0 };
 	/** How high the shader lifts a point of the hull off its matrix: the swell under it (a sub under water feels less of it). */
-	const swellOn = (tug: (typeof tugs)[number], x: number, z: number) => raft.heightAt(x, z, 1) * (me.vessel === "sub" ? Math.max(0, Math.min(1, 1 - 2.5 * (tug.depth ?? 0))) : 1);
+	const swellOn = (tug: (typeof tugs)[number], x: number, z: number) => raft.heightAt(x, z, 1) * (me.vessel === "sub" ? subRide(tug.depth ?? 0, calm) : 1);
 	const helmNow = (tug: (typeof tugs)[number]) => {
 		const at = tug.boat.helm(helmState.swing);
 		if (!at) return null;
@@ -5562,7 +5652,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** A ring on the water under the hook: white, and gold when something is in reach of it. */
 	let hookRing: { plain: THREE.Mesh; lit: THREE.Mesh } | null = null;
 	const ringOf = (tint: [number, number, number]) => {
-		const ring = scene.adopt(new THREE.Mesh(painted(new THREE.TorusGeometry(1, 0.028, 4, 48).rotateX(Math.PI / 2), tint), scene.shader(vertex(1, 0.4), FRAGMENT)));
+		// It lies on the water as the water lies there, tilted with it.
+		const ring = scene.adopt(new THREE.Mesh(painted(new THREE.TorusGeometry(1, 0.028, 4, 48).rotateX(Math.PI / 2), tint), scene.shader(vertex(1, 1), FRAGMENT)));
+		ring.name = "ring";
 		ring.frustumCulled = false;
 		ring.visible = false;
 		return ring;
@@ -5574,6 +5666,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		crane.group.updateMatrixWorld(true);
 		return crane.group.localToWorld(crane.hookAt(hookWorld));
 	};
+	/** Where something on the crane's hook is, `up` of the way from `from` on the bottom to the surface over it, wherever the surface is just then. */
+	const risen = (from: number, up: number, x: number, z: number) => from * (1 - up) + up * raft.heightAt(x, z, 1);
 	const fitOut = () => {
 		const own = tugs[0];
 		if (living.owned("boatArm") && colonist && me.vessel === "tug") {
@@ -5601,7 +5695,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					const crate = crates[me.lift.crate];
 					const find = me.lift.crate < 0 ? finds.get(me.lift.id) : null;
 					const from = crate ? floorAt(crate.wx, crate.wz) : (find?.y ?? 0);
-					if (hook) drop = Math.max(0, hook.y + cranePose.drop - from * (1 - up)) * (up < 0.15 ? up / 0.15 : 1);
+					// The wire is drawn riding the swell with the boat: it is paid down to where what is on the hook is drawn.
+					const at = crate ? { x: crate.wx - adrift.x, z: crate.wz - adrift.z } : find ? { x: find.x - adrift.x, z: find.z - adrift.z } : null;
+					if (hook && at) drop = Math.max(0, hook.y + cranePose.drop - (risen(from, up, at.x, at.z) - raft.heightAt(hook.x, hook.z, 1))) * (up < 0.15 ? up / 0.15 : 1);
 				}
 				cranePose.drop += (drop - cranePose.drop) * 0.3;
 				crane.pose(cranePose.slew, cranePose.lift, cranePose.knuckle, cranePose.drop, cranePose.extend);
@@ -5807,7 +5903,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			} else if (me.lift.crate >= 0) {
 				// The crate comes up on the hook.
 				const crate = crates[me.lift.crate];
-				if (crate) crate.mesh.position.y = floorAt(crate.wx, crate.wz) * (1 - up);
+				if (crate) crate.mesh.position.y = risen(floorAt(crate.wx, crate.wz), up, crate.wx - adrift.x, crate.wz - adrift.z);
 			}
 		}
 	};
@@ -5841,6 +5937,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (!bubble && bubbles.length < 48) {
 				const mesh = scene.adopt(new THREE.Mesh(painted(new THREE.IcosahedronGeometry(1, 0), [0.85, 0.95, 1]), scene.shader(STILL, FRAGMENT)));
 				mesh.frustumCulled = false;
+				mesh.name = "bubble";
 				bubble = { mesh, born: 0, vx: 0, vy: 0, vz: 0 };
 				bubbles.push(bubble);
 			}
@@ -5849,7 +5946,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const [c, s] = [Math.cos(tug.heading), Math.sin(tug.heading)];
 			// From either thruster, astern and to the side.
 			const [ax, az] = [-0.48 * 0.7, side * 0.32 * 0.7];
-			bubble.mesh.position.set(tug.x + c * ax - s * az, -(tug.depth ?? 0) + 0.05, tug.z + s * ax + c * az);
+			// Out of the thrusters where the sub is drawn, lifted as much as she is by the swell.
+			const [bx, bz] = [tug.x + c * ax - s * az, tug.z + s * ax + c * az];
+			bubble.mesh.position.set(bx, -(tug.depth ?? 0) + 0.05 + swellOn(tug, bx, bz), bz);
 			bubble.mesh.scale.setScalar(0.008 + Math.random() * 0.012);
 			Object.assign(bubble, { born: time, vx: -c * 0.3 * Math.sign(tug.speed || 1) + (Math.random() - 0.5) * 0.1, vy: 0.25 + Math.random() * 0.2, vz: -s * 0.3 * Math.sign(tug.speed || 1) + (Math.random() - 0.5) * 0.1 });
 			bubble.mesh.visible = true;
@@ -5863,7 +5962,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			b.mesh.position.z += b.vz * dt;
 			b.vx *= 1 - dt;
 			b.vz *= 1 - dt;
-			if (time - b.born > 2.5 || b.mesh.position.y > -0.02) b.mesh.visible = false;
+			// A bubble is gone at the surface, wherever the surface is just then.
+			if (time - b.born > 2.5 || b.mesh.position.y > raft.heightAt(b.mesh.position.x, b.mesh.position.z, 1) - 0.02) b.mesh.visible = false;
 		}
 	};
 	/** The boats the colonist owns, in the order Y goes through them; the one after the boat they have out, or null with only the tug. */
@@ -6020,8 +6120,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		boat.steer(helm.turn, side);
 		const seat = boat.helm(helm.swing);
 		// Lifted on the swell as the hull is (a sub under water feels less of it).
-		const calm = kind === "sub" ? Math.max(0, Math.min(1, 1 + 2.5 * at.y)) : 1;
-		if (seat) for (const v of [seat.eye, seat.body?.at, seat.right?.at, seat.left?.at]) if (v) v.y += raft.heightAt(v.x, v.z, 1) * calm;
+		const share = kind === "sub" ? subRide(-at.y, calm) : 1;
+		if (seat) for (const v of [seat.eye, seat.body?.at, seat.right?.at, seat.left?.at]) if (v) v.y += raft.heightAt(v.x, v.z, 1) * share;
 		drawn.crew.group.visible = holdHelm(drawn.crew, boat, seat);
 	};
 	/** The other players on the network, as drawn: see `showPeers`. */
@@ -6735,9 +6835,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const far = Math.hypot(belowAt.x, belowAt.z);
 			if (far > 14) Object.assign(belowAt, { x: (belowAt.x / far) * 14, z: (belowAt.z / far) * 14 });
 		}
+		if (time > reefAt + 0.5) {
+			reefAt = time;
+			gatherReef();
+		}
 		if (colonist && time > lookedAt + 1) {
 			lookedAt = time;
 			for (const kind of creatures?.sighted(eyeAt.x, eyeAt.y, eyeAt.z, 7) ?? []) enter(kind);
+			for (const kind of pelagic.sighted(eyeAt.x, eyeAt.y, eyeAt.z, 7, adrift)) enter(kind);
+			// The reef's fish and animals are entered when they are close enough to see well: a few strokes off.
+			for (const kind of seabed.sighted(eyeAt.x, eyeAt.y, eyeAt.z, 1.4)) enter(kind);
 			if (toTell.length && time - toldAt > 5 && time - cleaned.said > 5) {
 				toldAt = time;
 				ui.news(`Field guide: ${toTell.shift()}`, "good");
@@ -6763,7 +6870,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (cell && building) {
 				const c = cornerOf(cell, GRID);
 				const slot = aim?.put ? slotOf(building, turnNow()) : (aim?.hit?.slot ?? "c");
-				const lift = blockLift();
+				const lift = blockLift(c.x + B / 2, c.z + B / 2);
 				if (slot === "f") {
 					ghost.position.set(c.x + B / 2, c.y + lift - 0.02, c.z + B / 2);
 					ghost.scale.set(B, 0.026, B);
@@ -6962,9 +7069,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const surface = raft.heightAt(tug.x, tug.z, 1);
 			if (vessel.flies) Object.assign(tug, { y: aloftNow ? (tug.alt ?? 0) : surface, vy: 0, air: 0, sea: surface });
 			else if (!vessel.dives && dt > 0) {
-				const fall = (tug.vy ?? 0) - AIR_PULL * dt;
+				// She is never let fall slower than the water under her falls of itself: a boat lying still rides the
+				// biggest sea down off its crests. Only her own way over a crest, faster than it falls away, lifts her off.
+				// And a boat with hardly any way on (a quarter of full ahead) is not thrown at all, however fast the sea gets up.
+				const fall = (tug.vy ?? 0) - Math.max(AIR_PULL, -1.05 * raft.lurchAt(tug.x, tug.z, 1)) * dt;
 				const next = (tug.y ?? surface) + fall * dt;
-				if (next <= surface) {
+				if (next <= surface || (!tug.air && Math.abs(tug.speed) < 0.25 * FULL * vessel.power)) {
 					longestAir = Math.max(longestAir, tug.air ?? 0);
 					// Down from a long flight with the helm hard over, she catches a chine and goes over.
 					if ((tug.air ?? 0) > 1.3 && Math.abs(tug.turn) > 0.55 * VESSELS[me.vessel].turn) landedBadly = true;
@@ -6973,7 +7083,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 						if ((tug.air ?? 0) > 0.8) ui.news(`Airtime ${(tug.air ?? 0).toFixed(1)} s`);
 					}
 					// The sea's own rise is what throws her, up to a point: a hull lifts off a crest, it is not shot from it.
-					tug.vy = Math.max(-3, Math.min(1.3, (surface - (tug.sea ?? surface)) / dt));
+					tug.vy = Math.max(-6, Math.min(1.3, (surface - (tug.sea ?? surface)) / dt));
 					tug.y = surface;
 					tug.air = 0;
 				} else {
@@ -7625,6 +7735,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (ending()) nextDisaster = Math.max(nextDisaster, now + 120);
 			if (!lost && rank >= 1 && now > nextDisaster) disaster();
 			const look = under(lookFor(map, cycle), dt);
+			pelagic.tick(dt, lifeAround(look.light.night));
 			const night = look.light.night > 0.5;
 			if (night && !wasNight) audio.dusk();
 			wasNight = night;
@@ -7763,9 +7874,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 							})()
 						: { x: me.x, y: footLift() + FREEBOARD + EYE + me.y + (!me.level && !me.stair && uses.get(raft.nearestDeck(me.x, me.z).i) === "dock" ? DOCK_DECK : 0), z: me.z };
 				if (!me.move && !tug && (me.wet || me.ashore)) {
-					// Swimming, the eye rides at the waterline or goes under with them; ashore, it follows the ground.
+					// Swimming, the eye rides at the waterline or goes under with them; ashore, it follows the ground. The body rides
+					// the swell, crest and trough alike, and the eye with it: held up at the calm sea's level over a storm's trough, it
+					// would be left in the air above the swimmer and whatever swims with them.
 					const top = raft.heightAt(me.x, me.z, 1);
-					const want = me.ashore ? (ground(me.x, me.z) ?? 0) + EYE : me.depth > 0.05 ? -me.depth + Math.min(0, top) - 0.02 : Math.max(0.025, top + 0.04 + 0.012 * Math.sin(time * 2.4));
+					// Down at the bottom the eye keeps over the sand's ripples and the rock, whatever the swell over it.
+					const want = me.ashore ? (ground(me.x, me.z) ?? 0) + EYE : me.depth > 0.05 ? Math.max(-me.depth + top - 0.02, floorAt(me.x + adrift.x, me.z + adrift.z) + 0.17) : top + 0.04 + 0.012 * Math.sin(time * 2.4);
 					me.eye += (want - me.eye) * Math.min(1, dt * 12);
 					eye.y = me.eye;
 				} else me.eye = eye.y;
@@ -8094,6 +8208,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			/** Lives, breath, hunger, the bag and the store; in Survival the level and what it brings. */
 			body: { lives: body.lives, breath: body.breath, hunger: body.hunger, bag: Object.fromEntries(body.bag), store: Object.fromEntries(body.store), carried: carried(), friends: body.friends, xp: body.xp, level: myLevel(), kit: kit(), nights: body.nights, harvested: body.harvested, escaped: body.escaped, firsts: [...body.firsts], name: body.name, opened: body.opened, ending: body.ending, done: body.done, fading: fade !== null, lost },
 			harvest: finds.debug(),
+			life: pelagic.debug(),
 			shark: creatures.hunt(),
 			/** What moves on the builds: the crane's hook, a farm's trolley; each about its deck's middle. */
 			movers: models.movers(),
@@ -8398,7 +8513,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** For tests: a module put straight into a cell; what is built; and where the hand points. */
 		testBlock: (x: number, y: number, z: number, id: string, turn = 0, colour = 0, style = 0, pass = false) => blocks.put(x, y, z, id, turn, colour, 0, style, pass),
 		testDry: (x: number, y: number, z: number) => blocks.dry(x, y, z),
-		testCellAt: (cell: [number, number, number]) => ({ ...cornerOf(cell, GRID), lift: blockLift() }),
+		testCellAt: (cell: [number, number, number]) => {
+			const corner = cornerOf(cell, GRID);
+			return { ...corner, lift: blockLift(corner.x + B / 2, corner.z + B / 2) };
+		},
 		testBorn: (x: number, y: number, z: number, id: string, daysAgo: number) => blocks.put(x, y, z, id, 0, 0, worldClock() - daysAgo * DAY_SECONDS),
 		/** Enters everything in the guide at once, unsaid: for a test that is listening for other news. */
 		testKnown: () => GUIDE.forEach((one) => guide.add(one.id)),
@@ -8410,10 +8528,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			fillBlock();
 			aimedAt = null;
 		},
+		/** For tests: the height of the sea at a point of the town's frame, as it is drawn (chop and all), or as moored decks and what is built ride it (`deck`). */
+		testSea: (x: number, z: number, deck = false) => raft.heightAt(x, z, deck ? raft.deckChop() : 1),
 		/** For tests: the game's clock, and the clock the sea was last drawn by. They must be the same. */
 		testClocks: () => ({ game: time, drawn: scene.drawnAt() }),
 		testGuide: () => ({ entered: [...guide], reef: [...reef], systems: blocks.systems() }),
-		testBlocks: () => ({ lifts: { foot: footLift(), deck: raft.deckLift(me.x, me.z), grid: blockLift() }, ...blocks.buoyancy(), making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), y: me.y, building }),
+		testBlocks: () => ({ lifts: { foot: footLift(), deck: raft.deckLift(me.x, me.z), grid: blockLift(me.x, me.z) }, ...blocks.buoyancy(), making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), y: me.y, building }),
 		/** Takes out one boat by name, from the picker: where boats can be changed, and only one that is had. */
 		chooseBoat(id: string) {
 			const tug = tugs[0];
@@ -8634,6 +8754,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const [q, r] = free[0] ?? [];
 			return q === undefined || r === undefined ? -1 : placeDome(q, r, 1, fit);
 		},
+		/** For tests: how deep the seabed is under a point of the world. */
+		testFloor: (x: number, z: number) => floorAt(x, z),
+		/** For tests: how many of each reef fish, bottom animal and growth are laid round the eye. */
+		testReef: () => ({ ...seabed.reefCounts(), near: seabed.sighted(scene.camera.position.x, scene.camera.position.y, scene.camera.position.z, 2.5) }),
+		/** For tests: everything under the water (domes, rooms) made `days` older, so what grows on it shows. */
+		testAge(days: number) {
+			gatherReef();
+			for (const [key, at] of since) since.set(key, at - days * DAY_SECONDS);
+			gatherReef();
+			return seabed.reefCounts();
+		},
 		/** For tests: the dome numbered `id` sunk a level deeper; "" or why not. And taken away. */
 		testSinkDome(id: number) {
 			const d = domeOf(id);
@@ -8721,6 +8852,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** For tests: the nearest shark comes for the swimmer; the pod comes now; things into the bag or the store; lives, hunger and breath set. */
 		testShark: () => creatures.testShark(),
+		/** For tests: a group of the open water's life brought on at a point of the world; how far each animal drawn is over the surface; flying fish put up from the boats. */
+		testLife: (kind: LifeKind, x: number, z: number) => pelagic.bring(kind, x, z, lifeAround(lookFor(map, cycle).light.night)),
+		testAudit: () => pelagic.audit(),
+		testFlush: () => pelagic.testFlush(lifeAround(lookFor(map, cycle).light.night)),
 		testPod: () => creatures.testPod(),
 		testGive(item: ItemId, n = 1, stowed = false) {
 			if (stowed) body.store.set(item, (body.store.get(item) ?? 0) + n);
@@ -9304,7 +9439,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					// Their height is told from the still sea: here it is put on the sea as this game has it. Their town is drawn
 					// riding the swell at its middle, so on its decks they ride with it; in the water, with the water they are in.
 					const wet = peer.on ? peer.on === "water" : at.y < -0.02;
-					const lift = peer.on === "land" ? 0 : wet ? (at.y > -0.3 ? raft.heightAt(x, z, 1) : 0) - 0.09 : raft.nearestDeck(x, z).d < 1.02 ? raft.deckLift(x, z) : peer.base ? raft.heightAt(peer.base.x - adrift.x, peer.base.z - adrift.z, 0) : raft.heightAt(x, z, 0);
+					const lift = peer.on === "land" ? 0 : wet ? (at.y > -0.3 ? raft.heightAt(x, z, 1) : 0) - 0.09 : raft.nearestDeck(x, z).d < 1.02 ? raft.deckLift(x, z) : peer.base ? raft.heightAt(peer.base.x - adrift.x, peer.base.z - adrift.z, raft.deckChop()) : raft.heightAt(x, z, raft.deckChop());
 					drawn.figure.group.position.set(x, at.y + lift, z);
 					drawn.figure.group.rotation.y = -at.heading + Math.PI / 2;
 					drawn.figure.pose(time, wet ? (going > 0.1 ? "swim" : "tread") : going > 0.8 ? "run" : going > 0.06 ? "walk" : "idle", going);
@@ -9482,6 +9617,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			bodies.dispose();
 			finds.dispose();
 			lurkers.dispose();
+			pelagic.dispose();
 			weatherFx?.dispose();
 			weatherFx = null;
 			(scene as unknown as { lights?: (list: never[]) => void }).lights?.([]);

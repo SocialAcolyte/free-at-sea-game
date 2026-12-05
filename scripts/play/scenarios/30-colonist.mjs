@@ -1426,9 +1426,11 @@ export default [
 			);
 			const mine = await game.call(`g.testCellAt([${at[0] + 13}, 0, ${at[2]}])`);
 			const drift = await game.g(`d.drift`);
-			const top = await game.call(`g.testGround(${mine.x + drift.x + 14 + 0.06}, ${mine.z + drift.z + 0.06})`);
-			// Their decks and what they built ride the swell together: the cabin's floor is at the level of their decks.
-			const deck = await game.call(`g.testGround(${moved.decks[0][0]}, ${moved.decks[0][1]})`);
+			// Their decks and what they built ride the swell as ours do, each where it is: over the sea there, the cabin's
+			// floor is at the level of their decks.
+			const over = async (x, z) => (await game.call(`g.testGround(${x}, ${z})`)) - (await game.call(`g.testSea(${x - drift.x}, ${z - drift.z}, true)`));
+			const top = await over(mine.x + drift.x + 14 + 0.06, mine.z + drift.z + 0.06);
+			const deck = await over(moved.decks[0][0], moved.decks[0][1]);
 			close(top - deck, -0.03, 0.02, "the floor of the friend's cabin is stood on, level with their decks");
 			await game.call(`[g.testEye(${mine.x + drift.x + 14 - 0.5}, 0.75, ${mine.z + drift.z + 1.2}, ${mine.x + drift.x + 14 + 0.06}, 0.45, ${mine.z + drift.z + 0.1}), g.testRun(0.1)]`);
 			await sleep(300);

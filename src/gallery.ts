@@ -10,6 +10,8 @@
  * `lights` stands flames about: `x,y,z,r,g,b,reach` for each, with `;` between (colour and reach may be left off: a torch's).
  * `weather` is `storm` or `windy`, from the first frame (`strike=2` holds a lightning flash from that second on, `under` in
  * metres puts the eye below the surface). With `p` for the hour: `p=1` is night.
+ * `reef=warm` (or `cold`, or `mixed`) swims the eye over the bottom at `ex`, `ez`, `up` over it, looking `yaw` and `pitch`;
+ * with `dome` a glass dome and a stack of sea rooms stand there, grown over to `stage`, and `inside` puts the eye in the dome.
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -17,6 +19,8 @@ import { FREEBOARD } from "@/lab/tessellate/layout";
 import { createScene, lightAt } from "@/lab/tessellate/scene";
 import { createBoat } from "./game/boat";
 import { createCreatures, createZoo } from "./game/creatures";
+import { createPelagic, createPelagicZoo, type Kind as LifeKind } from "./game/pelagic";
+import { SPECIES } from "./game/species";
 import { clearWater } from "./game/raft";
 import { kitBaked, kitPost, STOREY, U } from "./game/kit";
 import { COLOURS, PARTS, stylesOf } from "./game/blocks";
@@ -26,7 +30,7 @@ import { RUBBISH, rubbishShape } from "./game/trash";
 import { createModels, FARM_BEDS, type LinkKind, type SeaFit, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createBody, createHand, type Gait, type GearId, type HandAction, type ToolId } from "./game/rig";
 import { createScenery } from "./game/scenery";
-import { createSeabed, floorAt, SEABED } from "./game/seabed";
+import { createSeabed, fishParts, floorAt, SEABED } from "./game/seabed";
 import { FRAGMENT, painted, type Rgb, STILL, vertex } from "./game/shapes";
 import { createSurvey } from "./game/survey";
 import { createWeather, type WeatherKind } from "./game/weather";
@@ -81,11 +85,24 @@ const models = createModels(scene);
 // Lit and floated the way the models are, so they sit on these decks as they do on the game's.
 const still = scene.shader(vertex(0, 0.15), FRAGMENT);
 // `zoo` shows the sea animals instead: one of each, swimming on the spot above the water. `turn` faces them another way.
-// `zoo=shark` (a comma list) shows only those, the first in the middle; `man` stands a swimmer's height beside them for scale.
+// `zoo=shark` (a comma list) shows only those, the first in the middle; `man` stands a swimmer's height beside them for scale;
+// `zy` lifts them higher (to look up at their bellies), `roll` lays them over and `t` holds the clock.
 const zoo = query.has("zoo") ? createZoo(scene, query.get("zoo")?.split(",").filter(Boolean)) : null;
 Object.assign(window, { __zoo: zoo });
+// `zoo=fish` shows a shoal's three kinds of fish side by side, each half a unit long, the second in the middle.
+if (query.get("zoo")?.split(",").includes("fish")) [0, 1, 2].forEach((kind) => scene.adopt(new THREE.Mesh(mergeGeometries(fishParts(kind)), still)).position.set((kind - 1) * 0.6, 1.2 + num("zy", 0), 0));
+// The open water's species (`pelagic.ts`) in the zoo too: a row of their own behind the others, or alone when only they are named.
+// `pose` sets how far each has its sail up, its wings spread or its mouth open (1 by default); `zy` how high they are held
+// (below 0 is under the water: put the eye there with `under`), `glow` how bright what glows is.
+const zooNames = query.get("zoo")?.split(",").filter(Boolean) ?? [];
+const openWater = zooNames.filter((name) => name in SPECIES);
+const pelagicZoo = query.has("zoo") && (!zooNames.length || openWater.length) ? createPelagicZoo(scene, openWater, zooNames.length ? 0 : 2.4) : null;
+// `school` brings one group of the open water's life (a kind in `pelagic.ts`'s LIFE, as `ball`) at `sx`,`sz`, living as it does in
+// the game, in `climate`'s sea; `t` runs it on that far and holds it there. Seen best from under the water (`under`).
+const school = query.has("school") ? createPelagic(scene, { climate: query.get("climate") ?? "lagoon", keep: false }) : null;
+Object.assign(window, { __school: school });
 // `dress` lays out a small town to walk through, `upper` shows the upper decks, `water` puts boats and splashes on open sea.
-const special = zoo || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet", "kit"].some((key) => query.has(key));
+const special = zoo || school || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet", "kit", "reef"].some((key) => query.has(key));
 const builds = special && !query.has("sheet") ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
 const GAP = 2.5;
 const deck = painted(new THREE.CylinderGeometry(0.955, 0.955, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
@@ -229,6 +246,40 @@ if (query.has("links")) {
 if (query.has("boats")) {
 	createBoat(scene, "tug").moveTo(-1.6, 2 * GAP + (query.has("links") ? 2 : 0));
 	createBoat(scene, "mover").moveTo(1.6, 2 * GAP + (query.has("links") ? 2 : 0));
+}
+/** `reef` puts the eye down among the life of the bottom (and round what is built under the water, with `dome`). */
+let reefBed: ReturnType<typeof createSeabed> | null = null;
+let reefEye: { x: number; y: number; z: number } | null = null;
+if (query.has("reef")) {
+	const kind = query.get("reef");
+	reefBed = createSeabed(scene);
+	reefBed.waters(kind === "warm" ? "warm" : kind === "cold" ? "cold" : null);
+	const [ex, ez] = [num("ex", 0), num("ez", 0)];
+	reefEye = { x: ex, y: floorAt(ex, ez) + num("up", 0.35), z: ez };
+	if (query.has("dome")) {
+		// A dome over open water, and beside it a stack of two levels of rooms under a deck, joined by a tunnel.
+		const floor = FREEBOARD + SEA_ROOM.top - SEA_ROOM.height;
+		const dome = { x: ex + num("dx", 1.4), z: ez + num("dz", 0) };
+		const room = { x: dome.x + Math.sqrt(3), z: dome.z };
+		models.dome("reef", dome, 1, [true, false, false, false, false, false], "garden", floor - floorAt(dome.x, dome.z));
+		scene.adopt(new THREE.Mesh(painted(new THREE.CylinderGeometry(0.955, 0.955, 0.96, 6).translate(0, FREEBOARD - 0.48, 0), [0.74, 0.75, 0.74]), still)).position.set(room.x, 0, room.z);
+		models.dress(1, room, "bare", ["water", "water", "water", "water", "water", "water"], [], false);
+		models.lower(1, room, [
+			{ joins: [false, false, false, true, false, false], fit: "lounge" },
+			{ joins: [false, false, false, false, false, false], fit: "bunks" },
+		]);
+		const stage = num("stage", 3);
+		reefBed.gather([
+			{ kind: "dome", x: dome.x, z: dome.z, floor, joins: [[true, false, false, false, false, false]], stage },
+			{ kind: "room", x: room.x, z: room.z, floor, levels: 2, joins: [[false, false, false, true, false, false], []], stage },
+			{ kind: "hull", x: room.x, z: room.z, floor: -0.6 },
+		]);
+		reefEye = query.has("inside") ? { x: dome.x - 0.25, y: floor + 0.13, z: dome.z + 0.1 } : { x: ex, y: num("ey", floor + 0.1), z: ez };
+	}
+	// `parade` lines up one of every reef animal in front of the eye, to look at.
+	if (query.has("parade")) reefBed.parade(num("px", ex - 1.2), num("pz", ez + 0.6));
+	scene.seeBelow(1);
+	Object.assign(window, { __reef: reefBed });
 }
 /** `kit&sea` shows the sea rooms instead of the kit (and no seabed). */
 const seaRooms = query.has("kit") && query.has("sea");
@@ -707,9 +758,11 @@ scene.lights(
 Object.assign(window, { __weather: weather });
 let splashed = 0;
 let held = false;
+let schoolAt = -1;
 const draw = (time: number) => {
 	scene.resize();
 	models.tick(time);
+	reefBed?.tick(Math.min(time - before, 0.1));
 	life?.tick(Math.min(time - before, 0.1), { x: 0, z: 0, radius: 2 } as Parameters<NonNullable<typeof life>["tick"]>[1]);
 	before = time;
 	boats.forEach((boat, n) => {
@@ -725,6 +778,22 @@ const draw = (time: number) => {
 	}
 	// `t` holds the zoo's clock, to look at one moment of a beat.
 	zoo?.tick(query.has("t") ? num("t", 0) : time, num("turn", 0), num("roll", 0));
+	// `zy` lifts the zoo's animals that much higher, for room to look up at them from below without going under the water.
+	if (zoo && query.has("zy")) for (const animal of zoo.animals) animal.group.position.y += num("zy", 0);
+	pelagicZoo?.tick(query.has("t") ? num("t", 0) : time, num("turn", 0), num("pose", 1), num("roll", 0), num("zy", 1.2), num("glow", 1));
+	if (school) {
+		const eyeAt = scene.camera.position;
+		const around = (at: number) => ({ time: at, drift: { x: 0, z: 0 }, eye: { x: eyeAt.x, y: eyeAt.y, z: eyeAt.z }, focus: { x: num("sx", 0), z: num("sz", 0), radius: 2 }, town: { x: 1e4, z: 1e4, radius: 0 }, night: light.night, calm: rough, swimmer: query.has("diver") ? { x: num("dx", 0), y: -num("dy", 0.6), z: num("dz", 0) } : null, boats: query.has("boat") ? [{ x: num("bx", 0), z: num("bz", 0), heading: num("bh", 0), speed: 2 }] : [], land: () => false });
+		if (schoolAt < 0) {
+			school.bring((query.get("school") ?? "ball") as LifeKind, num("sx", 0), num("sz", 0), around(0));
+			// A held clock is run up to from the start, so the group is where it would be by then.
+			for (let at = 0; at < num("t", 0); at += 1 / 30) school.tick(1 / 30, around(at));
+			schoolAt = 0;
+		}
+		if (!query.has("t")) school.tick(Math.min(time - schoolAt, 0.1), around(time));
+		else school.tick(0, around(num("t", 0)));
+		schoolAt = time;
+	}
 	if (sheetZoo) {
 		// The animals pose themselves along z = 0: moved down the sheet to their own row once they have.
 		sheetZoo.tick(time, num("turn", 0));
@@ -752,7 +821,9 @@ const draw = (time: number) => {
 	held = true;
 	lurk(query.has("t") ? num("t", 0) : time);
 	// `follow` keeps the first boat in the middle of the picture.
-	const [cx, cz] = query.has("follow") && boats[0] ? [boats[0].x + Math.cos(boats[0].heading) * boats[0].speed * time + lookX, boats[0].z + Math.sin(boats[0].heading) * boats[0].speed * time + lookZ] : [lookX, lookZ];
+	// `track` keeps the school's group in the middle of the picture (`cx`, `cz` then set the view off it); `track=fly`, the first flying fish.
+	const tracked = school && query.has("track") ? (query.get("track") === "fly" ? school.debug().fliers[0] : school.debug().groups[0]) : undefined;
+	const [cx, cz] = tracked ? [tracked.x + lookX, tracked.z + lookZ] : query.has("follow") && boats[0] ? [boats[0].x + Math.cos(boats[0].heading) * boats[0].speed * time + lookX, boats[0].z + Math.sin(boats[0].heading) * boats[0].speed * time + lookZ] : [lookX, lookZ];
 	scene.frame(time, 0, (camera) => {
 		camera.up.set(0, 1, 0);
 		if (hand) {
@@ -764,6 +835,18 @@ const draw = (time: number) => {
 			camera.updateProjectionMatrix();
 			camera.lookAt(camera.position.x + Math.cos(yaw) * Math.cos(pitch), camera.position.y + Math.sin(pitch), camera.position.z + Math.sin(yaw) * Math.cos(pitch));
 			hand.follow(camera);
+			return;
+		}
+		if (reefEye) {
+			// A diver's eye, down among the reef.
+			const [yaw, pitch] = [num("yaw", 0), num("pitch", -0.15)];
+			camera.position.set(reefEye.x, reefEye.y, reefEye.z);
+			camera.fov = num("fov", 70);
+			camera.near = 0.01;
+			camera.updateProjectionMatrix();
+			camera.lookAt(reefEye.x + Math.cos(yaw) * Math.cos(pitch), reefEye.y + Math.sin(pitch), reefEye.z + Math.sin(yaw) * Math.cos(pitch));
+			// `tx`, `tz` aim at a point on the bottom instead, `ty` over it.
+			if (query.has("tx")) camera.lookAt(num("tx", 0), floorAt(num("tx", 0), num("tz", 0)) + num("ty", 0.05), num("tz", 0));
 			return;
 		}
 		if (seaEye) {

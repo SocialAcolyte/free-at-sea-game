@@ -14,9 +14,11 @@ import { DAWN, DUSK, NIGHT, stepsOf } from "./world";
  * colonist walks at 0.66 and runs at 1.25, so a run gets away and a walk does not); how near is a blow (they stand 0.33
  * tall: an arm's length); how near they will stand at first; how far off they notice anybody; seconds before they
  * start to hunt, seconds the shore is left alone after a blow, and seconds they hang back when the light they were
- * held at goes out. All in world units: a person is 0.14 tall.
+ * held at goes out. Driven off or sent back by the day, they run for the trees at `flee` times their pace, and are gone
+ * once they are `lost` from the eye (and have run at least `off` seconds), or after `away` seconds however near. All in
+ * world units: a person is 0.14 tall.
  */
-export const LURKERS = { count: 5, pace: 0.75, drift: 0.32, hit: 0.2, apart: 2.4, sight: 45, rise: 2.5, rest: 8, daze: 1.5, crowd: 0.26 } as const;
+export const LURKERS = { count: 5, pace: 0.75, drift: 0.32, hit: 0.2, apart: 2.4, sight: 45, rise: 2.5, rest: 8, daze: 1.5, crowd: 0.26, flee: 1.6, off: 2.5, lost: 14, away: 10 } as const;
 /** The least land under them: they stop where the sand goes under the water. */
 const DRY = 0.06;
 
@@ -74,6 +76,28 @@ export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine 
 		});
 		return spots.length;
 	};
+	/** Whether one that has been running off long enough is gone: out of sight of the eye, or run off long enough however near it is. */
+	const gone = (lurker: (typeof made)[number]) => {
+		const ran = time - lurker.since;
+		if (ran < LURKERS.off) return false;
+		// The eye is in the town's frame, which is the world's moved by however far the town has drifted.
+		const eye = (scene as Partial<TessellateScene>).camera?.position;
+		return ran > LURKERS.away || !eye || Math.hypot(lurker.x - eye.x - slid.x, lurker.z - eye.z - slid.z) > LURKERS.lost;
+	};
+	/** Runs one off over dry land, away from `from` (or on the way it faces): back into the trees, not standing where it was turned. */
+	const flee = (lurker: (typeof made)[number], dt: number, from: { x: number; z: number } | null) => {
+		const off = from ? Math.hypot(lurker.x - from.x, lurker.z - from.z) : 0;
+		// It faces the way it runs: away from whoever turned it.
+		const away = off > 1e-3 && from ? Math.atan2(lurker.x - from.x, lurker.z - from.z) : lurker.facing;
+		const step = LURKERS.pace * LURKERS.flee * dt;
+		for (const turn of [0, 0.6, -0.6, 1.2, -1.2]) {
+			const [nx, nz] = [lurker.x + Math.sin(away + turn) * step, lurker.z + Math.cos(away + turn) * step];
+			if (!dry(nx, nz)) continue;
+			[lurker.x, lurker.z, lurker.facing] = [nx, nz, away + turn];
+			return;
+		}
+		lurker.facing = away;
+	};
 	return {
 		/**
 		 * One frame. `who` is the player in the world, and whether they stand on land; `bold` is how much faster than their
@@ -101,7 +125,8 @@ export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine 
 				// Daylight: back into the trees.
 				for (const lurker of out) {
 					if (lurker.state !== "fleeing") Object.assign(lurker, { state: "fleeing", since: time });
-					if (time - lurker.since > 2.5) lurker.out = false;
+					flee(lurker, dt, who);
+					if (gone(lurker)) lurker.out = false;
 				}
 			} else {
 				if (out.length === 0 && time > rest && treeLine(who.x, who.z, LURKERS.sight).length + (who.ashore ? 1 : 0) > 0) {
@@ -113,11 +138,12 @@ export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine 
 					if (!lurker.out) continue;
 					const [dx, dz] = [who.x - lurker.x, who.z - lurker.z];
 					const d = Math.hypot(dx, dz) || 1;
-					lurker.facing = Math.atan2(dx, dz);
 					if (lurker.state === "fleeing") {
-						if (time - lurker.since > 2.5) lurker.out = false;
+						flee(lurker, dt, who);
+						if (gone(lurker)) lurker.out = false;
 						continue;
 					}
+					lurker.facing = Math.atan2(dx, dz);
 					const hunting = light === "night" && who.ashore && time - lurker.since > LURKERS.rise;
 					// At night they come along the shore after someone in the water, as far as the land goes.
 					const following = light === "night" && !who.ashore && d < LURKERS.sight;
@@ -173,7 +199,7 @@ export const createLurkers = (scene: TessellateScene, { ground, solid, treeLine 
 			let near = Infinity;
 			for (const lurker of made) {
 				lurker.group.visible = lurker.out;
-				lurker.pose(time, lurker.out ? lurker.state : "hidden", lurker.state === "chasing" ? LURKERS.pace : lurker.state === "stalking" ? LURKERS.drift : 0);
+				lurker.pose(time, lurker.out ? lurker.state : "hidden", lurker.state === "chasing" ? LURKERS.pace : lurker.state === "fleeing" ? LURKERS.pace * LURKERS.flee : lurker.state === "stalking" ? LURKERS.drift : 0);
 				if (!lurker.out) continue;
 				lurker.group.position.set(lurker.x - slid.x, ground(lurker.x, lurker.z) ?? 0, lurker.z - slid.z);
 				lurker.group.rotation.y = lurker.facing;

@@ -39,8 +39,9 @@ void main() {
 	c += drone * (.5 + .45 * aRand.z) * vec2(cos(da), sin(da));
 	float yaw = ((aRand.z - .5) * 1.1 + .14 * sin(uTime * .12 + aRand.w * 30.)) * (1. - lock);
 
-	vec3 w = swell(c, 1. - lock);
-	vec2 slope = w.yz * (1. - lock * .85);
+	// Game: a moored deck leaves out the chop and leans a seventh of the swell's slope; in a storm's sea it goes with both.
+	vec3 w = swell(c, 1. - lock * (1. - rough()));
+	vec2 slope = w.yz * (1. - lock * .85 * (1. - rough()));
 
 	float height = aShape.y * mix(1., smoothstep(aTiming.x + .04, aTiming.x + .2, uProgress), building);
 	float y = aShape.z + (aTier < 1.5 ? height - (aTier > .5 ? min(.055, height) : 0.) : 0.);

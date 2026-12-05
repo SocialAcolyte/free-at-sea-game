@@ -95,3 +95,37 @@ describe("the Gaunts and a light", () => {
 		expect(nearest(lurkers.debug(), who)).toBeGreaterThan(2);
 	});
 });
+
+describe("the Gaunts sent back", () => {
+	/** The same beach, with an eye stood where the player is, so they can be seen go. */
+	const watched = (eye: { x: number; z: number }) =>
+		createLurkers({ ...scene(), camera: { position: { x: eye.x, y: 0.2, z: eye.z } } } as unknown as TessellateScene, { ground: () => 0.5, solid: () => false, treeLine: (x, z) => [-2, -1, 0, 1, 2].map((n) => ({ x: x + n * 0.9, z: z + 4, d: 4 })) });
+
+	it("run off after a blow, and are not gone while they are still near the eye", () => {
+		const who = { x: 0, z: 0 };
+		const lurkers = watched(who);
+		run(lurkers, who, 20, 1 / 60, () => TORCH.keeps * TORCH.low);
+		expect(run(lurkers, who, LURKERS.daze + 2, 1 / 60, () => 0)).toBe(true);
+		const struck = nearest(lurkers.debug(), who);
+		// They run: a moment later they are further off, and still there to be seen going.
+		run(lurkers, who, LURKERS.off + 0.5, 1 / 60, () => 0);
+		const out = lurkers.debug();
+		expect(out.length).toBeGreaterThan(0);
+		expect(out.every((one) => one.state === "fleeing")).toBe(true);
+		expect(nearest(out, who)).toBeGreaterThan(struck + LURKERS.pace * LURKERS.flee * LURKERS.off * 0.8);
+		// And gone in the end, however near the eye.
+		run(lurkers, who, LURKERS.away, 1 / 60, () => 0);
+		expect(lurkers.debug().filter((one) => one.state === "fleeing")).toEqual([]);
+	});
+
+	it("go back to the trees at daybreak, running, not standing where they were", () => {
+		const who = { x: 0, z: 0 };
+		const lurkers = watched(who);
+		run(lurkers, who, 20, 1 / 60, () => TORCH.keeps);
+		const before = lurkers.debug().map((one) => ({ ...one }));
+		for (let t = 0; t < 1.5; t += 1 / 60) lurkers.tick(1 / 60, "day", { ...who, ashore: true });
+		const after = lurkers.debug();
+		expect(after.length).toBe(before.length);
+		for (const [n, one] of after.entries()) expect(Math.hypot(one.x - who.x, one.z - who.z)).toBeGreaterThan(Math.hypot((before[n]?.x ?? 0) - who.x, (before[n]?.z ?? 0) - who.z) + 1);
+	});
+});
