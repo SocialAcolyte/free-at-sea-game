@@ -13,6 +13,7 @@ uniform float uCalm;
 uniform float uOvercast;
 uniform float uWind;
 uniform float uRain;
+uniform float uWet;
 uniform vec2 uCloud;
 
 /* Game: how far moored things (the decks, what stands on them, what hangs under them) go with the sea rather than lie

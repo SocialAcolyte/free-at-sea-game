@@ -201,6 +201,12 @@ void main() {
 		albedo *= 1.04;
 	}
 
+	// Game: a deck the rain has wetted is darker, and mirrors the sky when it is looked along.
+	if (uWet > 0. && N.y > .5 && building < .5) {
+		albedo *= 1. - .2 * uWet;
+		gloss = max(gloss, .5 * uWet);
+	}
+
 	float lit = sunlit(vWorld, N);
 	float sun = max(dot(N, uSunDir), 0.) * lit;
 	// Game: under cloud less comes down than the sky's own colour says: a deck is not left brighter than the lid over it.

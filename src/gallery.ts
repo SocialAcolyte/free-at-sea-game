@@ -748,6 +748,8 @@ const rough = num("calm", 0.3) * (kind === "Storm" ? 2 : kind === "Windy" ? 1.35
 const weather = query.has("weather") ? createWeather(scene) : null;
 // Weather that has been on a while, not one coming on.
 if (weather) for (let n = 0; n < 80; n++) weather.update(n * 0.25 - 20, 0.25, { kind, eye: { x: 0, y: 2, z: 0 }, night: light.night, under: false, calm: rough });
+// And its rain has wetted the decks; `wet` sets how far (to see them dry).
+if (weather) scene.weather({ wet: num("wet", kind === "Storm" ? 1 : 0) });
 let struck: number | null = null;
 scene.lights(
 	(query.get("lights") ?? "")

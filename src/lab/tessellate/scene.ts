@@ -115,6 +115,8 @@ export interface Weathered {
 	wind?: number;
 	/** How hard it rains, 0 to 1: rings on the water, and a veil over the distance. */
 	rain?: number;
+	/** How wet the decks are, 0 to 1. The scene works it out from the rain as time passes: give it only to set it outright (rain that has been on a while). */
+	wet?: number;
 	/** How far the cloud has been carried, in its own units: add to it faster when it blows. */
 	drift?: readonly [number, number];
 	/** Lightning this frame, 0 to 1, and the way it lies from the eye (x, z). */
@@ -322,6 +324,8 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 		uOvercast: { value: 0 },
 		uWind: { value: 0 },
 		uRain: { value: 0 },
+		// Game: how wet the rain has left what faces the sky, 0 to 1: it comes on over some twenty seconds of hard rain and dries in a minute or two.
+		uWet: { value: 0 },
 		uCloud: { value: new THREE.Vector2() },
 		uSunDir: { value: new THREE.Vector3() },
 		uSunCol: { value: new THREE.Vector3() },
@@ -468,6 +472,10 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		look?: Look,
 	) => {
 		const p = clamp(progress);
+		// Game: rain wets the decks, and they dry after it.
+		const passed = clamp(time - uniforms.uTime.value, 0, 0.25);
+		const raining = uniforms.uRain.value;
+		uniforms.uWet.value = clamp(uniforms.uWet.value + (raining > 0.02 ? (passed * (0.3 + 0.7 * raining)) / 20 : -passed / 90));
 		uniforms.uTime.value = time;
 		uniforms.uProgress.value = p;
 		uniforms.uCalm.value = look?.calm ?? lerp(1, 0.55, smoothstep(0.45, 0.85, p));
@@ -653,6 +661,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			if (now.overcast !== undefined) uniforms.uOvercast.value = clamp(now.overcast);
 			if (now.wind !== undefined) uniforms.uWind.value = clamp(now.wind);
 			if (now.rain !== undefined) uniforms.uRain.value = clamp(now.rain);
+			if (now.wet !== undefined) uniforms.uWet.value = clamp(now.wet);
 			if (now.drift) uniforms.uCloud.value.set(now.drift[0], now.drift[1]);
 			if (now.flash !== undefined) uniforms.uFlash.value = clamp(now.flash);
 			if (now.flashFrom) uniforms.uFlashDir.value.set(now.flashFrom[0], now.flashFrom[1]).normalize();

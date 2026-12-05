@@ -34,7 +34,12 @@ void main() {
 	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5) * (1. - .35 * uOvercast);
 	float lamp = step(1.2, vTint.r);
 	float pane = step(1.2, vTint.b) * (1. - lamp);
+	// How far under the sea's surface it is; below zero in the air. The surface is the swell's own, wherever it has been
+	// lifted or dropped to: a deck in a trough is not under water.
+	float sunk = (vWorld.y < uCalm * .82 ? swell(vWorld.xz, 1.).x : -1e3) - vWorld.y;
 	vec3 paint = mix(min(vTint, 1.), vec3(.1, .16, .22), pane);
+	// What faces the sky is darker for being rained on, as the decks are.
+	paint *= 1. - .2 * uWet * max(N.y, 0.) * (1. - pane) * (1. - lamp) * step(sunk, 0.);
 	vec3 col = paint * (uSunCol * sun * .66 + ambient * .7);
 	// Night is dark: what the moon and the sky give is cut down, so that a lamp or a flame is what shows a thing.
 	col *= 1. - NIGHT_DARK * uNight;
@@ -50,8 +55,6 @@ void main() {
 	// Below the surface the light is the water's: it goes blue and dim with depth (red first), the sun comes down in
 	// moving bars across whatever faces up, and to an eye that is under too, things are lost in the water sooner than
 	// in air. Seen from above the fall-off is gentler, so the bottom can still be read.
-	// The surface is the swell's own, wherever it has been lifted or dropped to: a deck in a trough is not under water.
-	float sunk = (vWorld.y < uCalm * .82 ? swell(vWorld.xz, 1.).x : -1e3) - vWorld.y;
 	if (sunk > 0.) {
 		float deep = sunk * mix(.42, 1., uUnder);
 		// A diver's eye is helped to see as the light fails with depth; in the first few metres it needs no help, and sand

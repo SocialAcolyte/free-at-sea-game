@@ -28,5 +28,6 @@ float sunlit(vec3 world, vec3 n) {
 	}
 	// Game: the map ends where the view does; shadow thins to nothing at its edge and does not stop at a line.
 	vec2 rim = abs(c.xy - .5) * 2.;
-	return mix(lit / 4., 1., smoothstep(.9, 1., max(rim.x, rim.y)));
+	// And under a storm's lid the light comes from the whole of the cloud: cast shadows go faint.
+	return mix(lit / 4., 1., max(smoothstep(.9, 1., max(rim.x, rim.y)), .7 * smoothstep(.45, 1., uOvercast)));
 }
