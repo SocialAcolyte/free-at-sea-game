@@ -57,16 +57,18 @@ void main() {
 	// in air. Seen from above the fall-off is gentler, so the bottom can still be read.
 	if (sunk > 0.) {
 		float deep = sunk * mix(.42, 1., uUnder);
-		// A diver's eye is helped to see as the light fails with depth; in the first few metres it needs no help, and sand
-		// there given the help would burn white.
-		col *= mix(vec3(1.), vec3(.4, .8, .96), 1. - exp(-deep * .22)) * exp(-deep * .035) * (1. + .75 * uUnder * smoothstep(.3, 2.5, deep));
+		// A diver's eye is helped to see as the light fails with depth; in the first few metres it needs no help, and pale
+		// paint (sand, a white hull) needs none at any depth: given it, with the sun's bars on top, it burns white.
+		float pale = smoothstep(.4, .8, dot(paint, vec3(.3, .5, .2)));
+		col *= mix(vec3(1.), vec3(.4, .8, .96), 1. - exp(-deep * .22)) * exp(-deep * .035) * (1. + .75 * uUnder * smoothstep(.3, 2.5, deep) * (1. - pale));
 		vec2 q = (vWorld.xz + vWorld.y * .25) * 4.2;
 		q += vec2(sin(q.y * 1.3 + uTime * .9), cos(q.x * 1.1 - uTime * .8)) * .6;
 		float bars = sin(q.x * 2.1 + uTime * 1.3) * sin(q.y * 2.3 - uTime * 1.1);
 		q += vec2(cos(q.y * .7 - uTime * .5), sin(q.x * .9 + uTime * .6));
 		bars += sin(q.x * 3.7 - uTime * 1.7) * sin(q.y * 3.1 + uTime * 1.4) * .6;
 		float sunbars = pow(clamp(.5 + .32 * bars, 0., 1.), 3.) * 1.6 - .22;
-		col *= 1. + sunbars * max(N.y, 0.) * exp(vWorld.y * .07) * (1. - uNight) * (1. - .85 * uOvercast) * mix(.35, 1., uUnder);
+		// (The bars too are held back on pale paint: a screen has no white whiter than sunlit sand.)
+		col *= 1. + sunbars * (1. - .55 * pale) * max(N.y, 0.) * exp(vWorld.y * .07) * (1. - uNight) * (1. - .85 * uOvercast) * mix(.35, 1., uUnder);
 		if (uUnder > .5) {
 			float far = length(vWorld - cameraPosition);
 			col = mix(murk() * (.55 + .45 * exp(vWorld.y * .12)), col, exp(-far * .028));
