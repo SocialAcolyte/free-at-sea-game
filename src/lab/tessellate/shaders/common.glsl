@@ -61,6 +61,11 @@ vec2 cloud(vec3 d) {
 	return vec2(smoothstep(edge, edge + mix(.06, .24, uOvercast), n + .1), n);
 }
 
+/* Game: what distance fades to: the horizon's colour, greyer and darker under weather. */
+vec3 veil() {
+	return mix(uHorizon, vec3(dot(uHorizon, vec3(.3, .42, .28))) * .8, .55 * uOvercast) * (1. - .28 * uOvercast);
+}
+
 vec3 sky(vec3 d) {
 	float t = pow(clamp(d.y, 0., 1.), .5);
 	vec3 c = mix(uHorizon, uZenith, t);
@@ -74,6 +79,8 @@ vec3 sky(vec3 d) {
 	float belly = smoothstep(.3, .75, k.y);
 	vec3 lid = mix(grey, uHorizon, .3) * mix(1.3, .62, uOvercast) * mix(1.12, mix(.9, .5, uOvercast), belly) + uSunCol * .03 * (1. - uOvercast);
 	// Lightning behind it: a sheet low along one side of the sky, and the whole lid a little.
+	// Game: at the horizon the lid is seen through the same weather as the sea under it, so the two meet without a line.
+	lid = mix(veil(), lid, smoothstep(0., .1 + .1 * uOvercast, d.y));
 	lid += vec3(.6, .72, 1.) * uFlash * (pow(max(dot(normalize(d.xz + 1e-4), uFlashDir), 0.), 3.) * exp(-max(d.y, 0.) * 3.) * 1.3 + .07) * (.35 + 1.3 * k.y);
 	return mix(c + sun, lid, k.x);
 }
@@ -83,8 +90,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	vec3 v = world - eye;
 	float d = length(v);
 	float level = pow(1. - abs(v.y / d), mix(6., 2.6, uOvercast));
-	vec3 veil = mix(uHorizon, vec3(dot(uHorizon, vec3(.3, .42, .28))) * .8, .55 * uOvercast) * (1. - .28 * uOvercast);
-	return mix(col, veil, 1. - exp(-d * .0036 * (1. + 3. * uOvercast * uOvercast + 2. * uRain) * level));
+	return mix(col, veil(), 1. - exp(-d * .0036 * (1. + 3. * uOvercast * uOvercast + 2. * uRain) * level));
 }
 
 vec3 grade(vec3 c) {

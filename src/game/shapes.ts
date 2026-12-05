@@ -17,7 +17,8 @@ void main() {
 	vec3 N = normalize(vNormal);
 	float lit = sunlit(vWorld, N);
 	float sun = max(dot(N, uSunDir), 0.) * lit;
-	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5);
+	// Under cloud less comes down than the sky's own colour says: a deck is not left brighter than the lid over it.
+	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5) * (1. - .35 * uOvercast);
 	float lamp = step(1.2, vTint.r);
 	float pane = step(1.2, vTint.b) * (1. - lamp);
 	vec3 paint = mix(min(vTint, 1.), vec3(.1, .16, .22), pane);

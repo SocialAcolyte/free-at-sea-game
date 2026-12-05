@@ -155,9 +155,14 @@ void main() {
 	vec3 R = reflect(-V, N);
 	R.y = abs(R.y);
 
-	vec3 body = uDeep * (1. + .9 * max(w.x, 0.) + .35 * max(dot(N, uSunDir), 0.));
+	// Game: the sea takes its colour from the sky over it: under a storm's lid it goes grey-green and dull with the rest.
+	vec3 deep = mix(uDeep, vec3(dot(uDeep, vec3(.3, .5, .2))) * vec3(.8, .97, 1.), .5 * uOvercast) * (1. - .4 * uOvercast);
+	vec3 body = deep * (1. + .9 * max(w.x, 0.) + .35 * max(dot(N, uSunDir), 0.));
 	float lit = mix(sunlit(vWorld, vec3(0., 1., 0.)), 1., uNight);
-	vec3 col = mix(body * (.62 + .38 * lit), sky(R), fres * (.75 + .25 * lit));
+	// Game: and a rough sea under that lid mirrors it as a whole, from low down, not each cloud in it as a blotch.
+	vec3 seen = R;
+	seen.y = mix(R.y, min(R.y, .05), smoothstep(.45, 1., uOvercast));
+	vec3 col = mix(body * (.62 + .38 * lit), sky(normalize(seen)), fres * (.75 + .25 * lit));
 	// Roughened sun: a glitter path, not a mirror.
 	float s = max(dot(R, uSunDir), 0.);
 	col += uSunCol * (pow(s, 380.) * 2.2 + pow(s, 40.) * .06) * fres * 6. * lit;
@@ -165,9 +170,9 @@ void main() {
 	// Game: the faces of its own waves that lean to the sun are lighter and the ones that lean away darker, from wherever they are seen.
 	col *= 1. - clamp(dot(push, normalize(uSunDir.xz + 1e-4)), -.7, .7) * .3 * lit;
 	// Game: churned water is full of air, paler and greener than the sea round it.
-	col = mix(col, (uDeep * 2.6 + vec3(.02, .1, .09) + uHorizon * .12) * (.45 + .55 * lit), min(churn, 1.) * .5);
+	col = mix(col, (deep * 2.6 + vec3(.02, .1, .09) * (1. - .5 * uOvercast) + uHorizon * .12) * (.45 + .55 * lit), min(churn, 1.) * .5);
 	// Game: under cloud the sky is as pale as foam, so foam is painted paler than the sky there.
-	col = mix(col, (uHorizon * .85 + uSunCol * .16) * (.55 + .45 * lit) * (1. + 1.1 * uOvercast), foam * .85);
+	col = mix(col, (uHorizon * .85 + uSunCol * .16) * (.55 + .45 * lit) * (1. + .5 * uOvercast), foam * .85);
 
 	// Game: a flame near the water: a pool of its colour round it, and its glint broken on the waves toward the eye.
 	if (uLightCount > 0) {

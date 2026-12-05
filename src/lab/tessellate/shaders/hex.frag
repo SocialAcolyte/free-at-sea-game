@@ -203,7 +203,8 @@ void main() {
 
 	float lit = sunlit(vWorld, N);
 	float sun = max(dot(N, uSunDir), 0.) * lit;
-	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5);
+	// Game: under cloud less comes down than the sky's own colour says: a deck is not left brighter than the lid over it.
+	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5) * (1. - .35 * uOvercast);
 	vec3 col = albedo * (uSunCol * sun * .66 + ambient * .7) * ao;
 	// Game: night is dark, so that lamps and flames are what light a deck.
 	col *= 1. - .45 * uNight;
