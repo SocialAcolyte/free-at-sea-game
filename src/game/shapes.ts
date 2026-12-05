@@ -13,6 +13,19 @@ varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vTint;
 
+/* Glass: how much of what is round it a face of it mirrors. Hardly any looked through square on, nearly all looked
+   along (Schlick's curve for a pane in air); with water against it (\`sunk\` above 0, or the eye under) a third of that. */
+float glassy(vec3 N, float sunk) {
+	float facing = abs(dot(N, normalize(cameraPosition - vWorld)));
+	return (.04 + .96 * pow(1. - facing, 5.)) * mix(1., .33, max(step(0., sunk), uUnder));
+}
+/* And what it mirrors: the sky the way the glance comes off it, or in the water, the water. */
+vec3 mirrored(vec3 N, float sunk) {
+	vec3 V = normalize(cameraPosition - vWorld);
+	vec3 R = reflect(-V, dot(N, V) < 0. ? -N : N);
+	return mix(sky(vec3(R.x, abs(R.y), R.z)), murk(), max(step(0., sunk), uUnder));
+}
+
 void main() {
 	vec3 N = normalize(vNormal);
 	float lit = sunlit(vWorld, N);
@@ -56,8 +69,20 @@ void main() {
 			col = mix(murk() * (.55 + .45 * exp(vWorld.y * .12)), col, exp(-far * .028));
 		}
 	}
+	// A window pane is glass.
+	if (pane > .5) col = mix(col, mirrored(N, sunk), glassy(N, sunk));
 	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);
 }`;
+
+/**
+ * The shared shader for what is seen through (acrylic, a block of glass, a sub's sphere): drawn at `alpha` looked
+ * through square on, and mirroring the sky, and so hiding what is behind it, the more it is looked along.
+ */
+export const glassFragment = (alpha: number) => {
+	const end = "gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);";
+	if (!FRAGMENT.includes(end)) throw new Error("shapes.ts: glassFragment found no last line to change");
+	return FRAGMENT.replace(end, `float glass = glassy(N, sunk);\n\tgl_FragColor = vec4(grade(haze(mix(col, mirrored(N, sunk), glass), cameraPosition, vWorld)), mix(${alpha.toFixed(2)}, .9, glass));`);
+};
 
 /** A number for a shader, or an expression of its own (such as `DECK_CHOP`). */
 const glsl = (value: number | string, digits: number) => (typeof value === "number" ? value.toFixed(digits) : value);

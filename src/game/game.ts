@@ -13,7 +13,7 @@ import { createLurkers, lightOf, type Light } from "./lurkers";
 import { type Around, createPelagic, type Kind as LifeKind } from "./pelagic";
 import { LURKER_NAME, prop } from "./props";
 import { ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
-import { DECK_CHOP, FRAGMENT, LAMP, painted, STILL, vertex, vertexDraped } from "./shapes";
+import { DECK_CHOP, FRAGMENT, glassFragment, LAMP, painted, STILL, vertex, vertexDraped } from "./shapes";
 import { backOf, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { KIT } from "./kit";
 import { GUIDE, grownAt, growthStage } from "./fieldguide";
@@ -4535,7 +4535,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const B = BLOCK;
 	const piece = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
 	/** What is seen through: drawn after the rest, and thinly. */
-	const glassShader = scene.shader(blockShader.vertexShader.slice(blockShader.vertexShader.indexOf("attribute vec3 aTint;")), FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .34);"));
+	const glassShader = scene.shader(blockShader.vertexShader.slice(blockShader.vertexShader.indexOf("attribute vec3 aTint;")), glassFragment(0.34));
 	glassShader.transparent = true;
 	glassShader.depthWrite = false;
 	/** What is walked through, drawn so while building: there to see, plainly not there to stop anybody. */

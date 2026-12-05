@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { beam, blob, box, cone, cut, DECK_CHOP, DECK_LEAN, dome, FRAGMENT, gable, hip, keptUnder, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW, type Xyz } from "./shapes";
+import { beam, blob, box, cone, cut, DECK_CHOP, DECK_LEAN, dome, FRAGMENT, gable, glassFragment, hip, keptUnder, LAMP, painted, patch, post, type Rgb, ring, shade, taper, vertex, vertexMany, wheel, WINDOW, type Xyz } from "./shapes";
 import { couplingHalf } from "./gear";
 import { prop } from "./props";
 import { type BuildId, SEA_ROOM } from "./world";
@@ -3483,7 +3483,7 @@ export const createModels = (scene: TessellateScene) => {
 	const material = scene.shader(RIDE, FRAGMENT);
 	/** What is seen through: the sea rooms' acrylic, drawn thinly and after the rest, and casting no shadow. */
 	const seeThrough = (ride: string) => {
-		const made = scene.shader(ride, FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .22);"));
+		const made = scene.shader(ride, glassFragment(0.22));
 		made.transparent = true;
 		made.depthWrite = false;
 		delete made.userData.depth;
