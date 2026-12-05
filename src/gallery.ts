@@ -452,7 +452,8 @@ const sunOf = (p: number) => {
 const stage = (w: number, d: number, tint: [number, number, number] = [0.74, 0.75, 0.74], x = 0, z = 0) => scene.adopt(new THREE.Mesh(painted(new THREE.BoxGeometry(w, 1, d).translate(x, GROUND - 0.5, z), tint), scene.shader(STILL, FRAGMENT)));
 const standBody = (x: number, z: number, gait: Gait, at = 1, tint?: [number, number, number], y = GROUND) => {
 	// `mat` dresses the bodies in the scene's own material instead of theirs.
-	const body = createBody(tint, query.has("mat") ? scene.shader(STILL, FRAGMENT) : undefined);
+	const body = createBody(tint, query.has("mat") ? scene.shader(STILL, FRAGMENT) : query.has("own") ? undefined : (vertex, fragment, own) => scene.shader(vertex, fragment, own));
+	body.group.userData.casts = true;
 	body.group.position.set(x, y, z);
 	body.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));
 	scene.adopt(body.group);
@@ -498,7 +499,7 @@ if (query.has("rig")) {
 if (zoo && query.has("man")) standBody(num("man", 0), 0.25, "swim", 1, undefined, 1.2);
 // `hand` looks through the colonist's eyes on a deck, with the right hand in view: `hand=swing&t=0.2` holds an action
 // `t` seconds in (`hand=idle` just rests), `hold` puts a tool in it, `moving`, `turning`, `under` and `wet` are its sway.
-const hand = query.has("hand") ? createHand() : null;
+const hand = query.has("hand") ? createHand(undefined, (vertex, fragment, own) => scene.shader(vertex, fragment, own)) : null;
 if (hand) {
 	scene.adopt(hand.group);
 	hand.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));

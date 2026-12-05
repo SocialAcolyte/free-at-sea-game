@@ -442,6 +442,8 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	let splashes = 0;
 	/** Game: meshes of its own, drawn with the lab's light but kept out of the hexes' shadow pass. */
 	const extras: THREE.Object3D[] = [];
+	/** Game: the meshes of what casts as a group (`userData.casts`), as they were before the sun's view was drawn: mesh, material, shown. */
+	const parts: (THREE.Mesh | THREE.Material | boolean)[] = [];
 
 	const target = new THREE.Vector3();
 	const up = new THREE.Vector3();
@@ -558,7 +560,17 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			for (const extra of extras) {
 				const twin = ((extra as THREE.Mesh).material as THREE.Material | undefined)?.userData.depth as THREE.Material | undefined;
 				if (twin && extra.visible) (extra as THREE.Mesh).material = twin;
-				else extra.visible = false;
+				else if (extra.userData.casts && extra.visible) {
+					// A jointed thing of many meshes (a person): each mesh that has a twin wears it, the rest sit out.
+					extra.traverse((part) => {
+						const mesh = part as THREE.Mesh;
+						if (!mesh.isMesh) return;
+						const own = (mesh.material as THREE.Material | undefined)?.userData.depth as THREE.Material | undefined;
+						parts.push(mesh, mesh.material as THREE.Material, mesh.visible);
+						if (own) mesh.material = own;
+						else mesh.visible = false;
+					});
+				} else extra.visible = false;
 			}
 			sky.visible = sea.visible = false;
 			const cityLit = city.material;
@@ -576,6 +588,12 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 				extra.visible = was[0];
 				if (was[1]) (extra as THREE.Mesh).material = was[1];
 			});
+			for (let n = 0; n < parts.length; n += 3) {
+				const mesh = parts[n] as THREE.Mesh;
+				mesh.material = parts[n + 1] as THREE.Material;
+				mesh.visible = parts[n + 2] as boolean;
+			}
+			parts.length = 0;
 		} else deep.visible = under;
 
 		renderer.render(scene, camera);
@@ -644,8 +662,9 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		/** A material lit by the lab's sun and sky, with the depth twin that lets what wears it cast shadows. */
 		/** The clock the last frame was drawn by, in seconds. */
 		drawnAt: () => uniforms.uTime.value as number,
-		shader(vertex: string, fragment: string) {
-			const made = material(vertex, fragment, { side: THREE.DoubleSide });
+		/** Game: `own` are uniforms of this one material's besides the scene's (a body's wetness, say); the names must not be the scene's. */
+		shader(vertex: string, fragment: string, own?: Record<string, THREE.IUniform>) {
+			const made = material(vertex, fragment, { side: THREE.DoubleSide, ...(own ? { uniforms: { ...uniforms, ...own } } : {}) });
 			made.userData.depth = new THREE.ShaderMaterial({
 				uniforms,
 				vertexShader: `${common}\n${vertex}`,

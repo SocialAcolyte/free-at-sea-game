@@ -13,13 +13,20 @@ float sunlit(vec3 world, vec3 n) {
 	// A texel of the map spans more depth the more the surface leans away from the sun.
 	float ndl = clamp(dot(n, uSunDir), .06, 1.);
 	float bias = uShadowBias * (1. + 2.5 * sqrt(1. - ndl * ndl) / ndl);
+	// Game: nine texels, the outer ones counted by how far the point lies over them, so the edge of a shadow slides
+	// smoothly across the map's texels and is not drawn in their squares: seen from a hand's breadth, a texel is large.
+	vec2 st = c.xy / uShadowTexel;
+	vec2 f = fract(st);
+	vec2 corner = (floor(st) - .5) * uShadowTexel;
 	float lit = 0.;
-	for (int x = -1; x <= 1; x++) {
-		for (int y = -1; y <= 1; y++) {
-			lit += step(c.z - bias, texture2D(uShadowMap, c.xy + vec2(float(x), float(y)) * uShadowTexel).r);
+	for (int x = 0; x <= 2; x++) {
+		float wx = x == 0 ? 1. - f.x : x == 1 ? 1. : f.x;
+		for (int y = 0; y <= 2; y++) {
+			float wy = y == 0 ? 1. - f.y : y == 1 ? 1. : f.y;
+			lit += wx * wy * step(c.z - bias, texture2D(uShadowMap, corner + vec2(float(x), float(y)) * uShadowTexel).r);
 		}
 	}
 	// Game: the map ends where the view does; shadow thins to nothing at its edge and does not stop at a line.
 	vec2 rim = abs(c.xy - .5) * 2.;
-	return mix(lit / 9., 1., smoothstep(.9, 1., max(rim.x, rim.y)));
+	return mix(lit / 4., 1., smoothstep(.9, 1., max(rim.x, rim.y)));
 }

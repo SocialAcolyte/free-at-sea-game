@@ -98,14 +98,25 @@ void main() {
 	gl_Position = projectionMatrix * viewMatrix * w;
 	${front ? "gl_Position.z = (gl_Position.z / gl_Position.w * .02 - .98) * gl_Position.w;" : ""}
 }`;
-const FRAGMENT = `
-${LAMPLIGHT}
+/**
+ * Its fragment shader. On its own (`scene` false) a body is lit by what `light` tells it and nothing shades it. Made
+ * by the scene (`SkinMaker`), it is lit as everything else there is: by the scene's sun and sky, in the shadow of
+ * whatever stands between it and the sun, under the weather's cloud, lost in the haze with distance, and in the water
+ * blue and dim with depth. The hand before the eyes (`front`) is far smaller than a texel of the sun's map, so it
+ * takes one answer for the whole of it: whether the eye, a body's breadth toward the sun, is in shadow.
+ */
+const fragmentOf = (scene: boolean, front: boolean) => `
+${
+	scene
+		? ""
+		: `${LAMPLIGHT}
 uniform vec3 uSun;
 uniform vec3 uSunCol;
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
-uniform float uNight;
-uniform float uUnder;
+uniform float uNight;`
+}
+uniform float uDip;
 uniform float uSoak;
 uniform vec4 uGlow;
 uniform float uForm;
@@ -117,10 +128,13 @@ void main() {
 	if (!gl_FrontFacing) N = -N;
 	float lamp = step(1.2, vTint.r);
 	vec3 paint = min(vTint, 1.) * (1. - .22 * uSoak);
-	vec3 ambient = mix(uHorizon * .3, mix(uHorizon, uZenith, .55), N.y * .5 + .5);
-	// Light comes back up off the deck and the sand: what faces down and away is not left blue.
-	ambient += vec3(.11, .085, .06) * (1. - .85 * uNight) * (1. - .5 * (N.y * .5 + .5));
-	vec3 col = paint * (uSunCol * max(dot(N, uSun), 0.) * .66 + ambient * .7);
+	${scene ? (front ? "float lit = sunlit(cameraPosition + uSunDir * .1, uSunDir);" : "float lit = sunlit(vWorld, N);") : "float lit = 1.;"}
+	float cloud = ${scene ? "uOvercast" : "0."};
+	vec3 ambient = mix(uHorizon * .3, mix(uHorizon, uZenith, .55), N.y * .5 + .5) * (1. - .35 * cloud);
+	// Light comes back up off the deck and the sand: what faces down and away is not left blue. Less of it comes back
+	// off a deck in shadow or under cloud.
+	ambient += vec3(.11, .085, .06) * (1. - .85 * uNight) * (1. - .5 * (N.y * .5 + .5)) * (.55 + .45 * lit) * (1. - .6 * cloud);
+	vec3 col = paint * (uSunCol * max(dot(N, ${scene ? "uSunDir" : "uSun"}), 0.) * lit * .66 + ambient * .7);
 	// Night is dark, as it is for everything else: a flame is what shows a body. A body nobody has told the hour
 	// (\`light\` never called) takes it from the scene, and goes as dim and blue as the land round it.
 	col *= 1. - .55 * uNight;
@@ -134,12 +148,31 @@ void main() {
 	col += paint * vec3(1.5, .9, .42) * reach * (.3 + .7 * max(dot(N, normalize(to)), 0.));
 	col += lamplit(paint, vWorld, N);
 	// Under water the colour goes out of things.
-	col = mix(col, col * vec3(.86, .94, 1.) + paint * vec3(.14, .1, .07) * (1. - .7 * uNight), uUnder);
-	if (uFlash > 0.) col = flashed(col);
-	col = pow(1. - exp(-col * 1.25), vec3(1. / 2.2));
+	col = mix(col, col * vec3(.86, .94, 1.) + paint * vec3(.14, .1, .07) * (1. - .7 * uNight), uDip);
+	${
+		scene
+			? `// And the light there is the water's, as it is for the reef and the hulls: blue and dim with depth, red first,
+	// and to an eye that is under too, lost in the water with distance.
+	float sunk = (vWorld.y < uCalm * .82 ? swell(vWorld.xz, 1.).x : -1e3) - vWorld.y;
+	if (sunk > 0.) {
+		float deep = sunk * mix(.42, 1., uUnder);
+		col *= mix(vec3(1.), vec3(.4, .8, .96), 1. - exp(-deep * .22)) * exp(-deep * .035) * (1. + .75 * uUnder * smoothstep(.3, 2.5, deep));
+		if (uUnder > .5) col = mix(murk() * (.55 + .45 * exp(vWorld.y * .12)), col, exp(-length(vWorld - cameraPosition) * .028));
+	}
+	col = grade(haze(col, cameraPosition, vWorld));`
+			: `if (uFlash > 0.) col = flashed(col);
+	// The scene's tone curve, and its half step of dither against banding.
+	col = pow(1. - exp(-col * 1.25), vec3(1. / 2.2)) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;`
+	}
 	// A lamp or a flame shows as itself, whatever the hour.
-	gl_FragColor = vec4(mix(col, mix(min(vTint, 1.), vec3(1., .8, .45), .3) * (1. - .7 * uUnder), lamp), 1.);
+	gl_FragColor = vec4(mix(col, mix(min(vTint, 1.), vec3(1., .8, .45), .3) * (1. - .7 * uDip), lamp), 1.);
 }`;
+
+/**
+ * How a scene makes a body's material, so that the body is lit and shaded as the scene's own things are and casts a
+ * shadow (`scene.shader`): the shaders, and the uniforms that are this one body's. Passed in place of a material.
+ */
+export type SkinMaker = (vertex: string, fragment: string, own: Record<string, THREE.IUniform>) => THREE.ShaderMaterial;
 
 /** The scene's light at a moment, as `lightAt` gives it: only these three are read. */
 export interface RigSky {
@@ -150,38 +183,51 @@ export interface RigSky {
 const DAY: RigSky = { sun: [2.5, 2.4, 2.2], zenith: [0.07, 0.22, 0.52], horizon: [0.56, 0.72, 0.88] };
 const DARK_SKY: RigSky = { sun: [0.3, 0.37, 0.55], zenith: [0.03, 0.05, 0.12], horizon: [0.08, 0.11, 0.2] };
 
-const makeSkin = (front: boolean) => {
-	const material = new THREE.ShaderMaterial({
-		uniforms: {
-			uSun: { value: new THREE.Vector3(0.45, 0.7, 0.4).normalize() },
-			uSunCol: { value: new THREE.Vector3(...DAY.sun) },
-			uZenith: { value: new THREE.Vector3(...DAY.zenith) },
-			uHorizon: { value: new THREE.Vector3(...DAY.horizon) },
-			uNight: { value: 0 },
-			uUnder: { value: 0 },
-			uSoak: { value: 0 },
-			uGlow: { value: new THREE.Vector4(0, 0, 0, 0) },
-			uForm: { value: front ? 1 : 0 },
-			// The scene's flames, lamps and lightning: the same uniforms, shared.
-			...lightUniforms,
-		},
-		vertexShader: VERTEX(front),
-		fragmentShader: FRAGMENT,
-		side: THREE.DoubleSide,
-	});
+const makeSkin = (front: boolean, lit?: SkinMaker) => {
+	const own = {
+		uDip: { value: 0 },
+		uSoak: { value: 0 },
+		uGlow: { value: new THREE.Vector4(0, 0, 0, 0) },
+		uForm: { value: front ? 1 : 0 },
+	};
+	const material = lit
+		? lit(VERTEX(front), fragmentOf(true, front), own)
+		: new THREE.ShaderMaterial({
+				uniforms: {
+					uSun: { value: new THREE.Vector3(0.45, 0.7, 0.4).normalize() },
+					uSunCol: { value: new THREE.Vector3(...DAY.sun) },
+					uZenith: { value: new THREE.Vector3(...DAY.zenith) },
+					uHorizon: { value: new THREE.Vector3(...DAY.horizon) },
+					uNight: { value: 0 },
+					...own,
+					// The scene's flames, lamps and lightning: the same uniforms, shared.
+					...lightUniforms,
+				},
+				vertexShader: VERTEX(front),
+				fragmentShader: fragmentOf(false, front),
+				side: THREE.DoubleSide,
+			});
+	// The hand before the eyes goes with them, and is drawn in front of everything: it casts nothing.
+	if (front) delete material.userData.depth;
 	const set = (name: string, [r, g, b]: Tint) => (material.uniforms[name] as THREE.IUniform<THREE.Vector3>).value.set(r, g, b);
 	return {
 		material,
 		light(night: number, sun?: THREE.Vector3, sky?: RigSky) {
+			// The scene lights its own.
+			if (lit) return;
 			(material.uniforms.uNight as THREE.IUniform<number>).value = night;
 			if (sun) (material.uniforms.uSun as THREE.IUniform<THREE.Vector3>).value.copy(sun).normalize();
 			set("uSunCol", sky?.sun ?? mix(DAY.sun, DARK_SKY.sun, night));
 			set("uZenith", sky?.zenith ?? mix(DAY.zenith, DARK_SKY.zenith, night));
 			set("uHorizon", sky?.horizon ?? mix(DAY.horizon, DARK_SKY.horizon, night));
 		},
-		under: (amount: number) => ((material.uniforms.uUnder as THREE.IUniform<number>).value = amount),
-		soak: (amount: number) => ((material.uniforms.uSoak as THREE.IUniform<number>).value = amount),
-		glow: (at: THREE.Vector3, strength: number) => (material.uniforms.uGlow as THREE.IUniform<THREE.Vector4>).value.set(at.x, at.y, at.z, strength),
+		under: (amount: number) => (own.uDip.value = amount),
+		soak: (amount: number) => (own.uSoak.value = amount),
+		glow: (at: THREE.Vector3, strength: number) => own.uGlow.value.set(at.x, at.y, at.z, strength),
+		dispose() {
+			(material.userData.depth as THREE.Material | undefined)?.dispose();
+			material.dispose();
+		},
 	};
 };
 
@@ -782,9 +828,9 @@ const CARRIES: Partial<Record<Gait, number>> = { idle: 1, walk: 1, run: 0.75, si
  * their colour makes them. With one (`skins.ts`), the look decides everything, `tint` included: the build, the skin,
  * the hair and a beard, the jacket (and the cap and a wetsuit's panels in its colour) and the trousers.
  */
-export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material, look?: Look) {
-	const own = material ? null : makeSkin(false);
-	const skin = material ?? (own as ReturnType<typeof makeSkin>).material;
+export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material | SkinMaker, look?: Look) {
+	const own = material && typeof material !== "function" ? null : makeSkin(false, material);
+	const skin = own ? own.material : (material as THREE.Material);
 	const mesh = (parts: Part[]) => meshOf(parts, skin);
 	const own_ = !look && tint[0] === 0.95 && tint[1] === 0.72 && tint[2] === 0.1;
 	const complexion = look ? look.skin : own_ ? (SKINS[0] as Rgb) : (SKINS[Math.floor(lot(tint, 1) * SKINS.length)] as Rgb);
@@ -992,7 +1038,7 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 				// Tools and the flame are shared with everyone who holds them.
 				if (made.isMesh && made !== fire && ![...tools.values()].includes(made)) made.geometry.dispose();
 			});
-			own?.material.dispose();
+			own?.dispose();
 		},
 	};
 }
@@ -1149,9 +1195,9 @@ const gripPose = (at: THREE.Vector3, along: THREE.Vector3, position: THREE.Vecto
 	position.subVectors(at, position);
 };
 
-export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material, left = false) {
-	const own = material ? null : makeSkin(true);
-	const skin = material ?? (own as ReturnType<typeof makeSkin>).material;
+export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material | SkinMaker, left = false) {
+	const own = material && typeof material !== "function" ? null : makeSkin(true, material);
+	const skin = own ? own.material : (material as THREE.Material);
 	const mesh = (parts: Part[]) => meshOf(parts, skin);
 	const NAIL: Rgb = [0.95, 0.82, 0.72];
 	// Deeper than the body's, which is never seen this close; the sides of the fingers and the palm a shade deeper again.
@@ -1417,7 +1463,7 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 				const made = node as THREE.Mesh;
 				if (made.isMesh && made !== fire && ![...tools.values()].includes(made)) made.geometry.dispose();
 			});
-			own?.material.dispose();
+			own?.dispose();
 		},
 	};
 }
