@@ -13,6 +13,10 @@ const SAVE_KEY = `free-at-sea:save:12${QUERY.get("slot") ?? ""}`;
 const LAST_SAVE_KEY = `free-at-sea:save:11${QUERY.get("slot") ?? ""}`;
 /** The save before bases: one town. Read once if there is no newer, and carried over as a world with one base. */
 const OLD_SAVE_KEY = `free-at-sea:save:10${QUERY.get("slot") ?? ""}`;
+/** The save as it stood before this visit's first write: what is offered if the save itself cannot be read. Not under the saves' own prefix, so it is not listed as a world. */
+const BACKUP_KEY = `free-at-sea:bak:12${QUERY.get("slot") ?? ""}`;
+/** A save that could not be read, put by as it was found rather than thrown away. */
+const BROKEN_KEY = `free-at-sea:broken:12${QUERY.get("slot") ?? ""}`;
 
 /** What every base has in common: the purse, the calendar, the story and how the game is played. */
 export interface Shared {
@@ -109,16 +113,53 @@ export const goodFor = (site: Site) => {
 
 const sound = (world: WorldSave | null): world is WorldSave => !!world && Array.isArray(world.bases) && world.bases.length > 0 && world.bases.some((base) => base.save && Array.isArray(base.save.berths) && base.save.berths.length > 0);
 
+/** A world made fit to play: its version, a base in play that exists, and its lanes. */
+const whole = (world: WorldSave): WorldSave => {
+	world.v = 12;
+	world.active = Math.min(world.bases.length - 1, Math.max(0, world.active ?? 0));
+	world.lanes ??= [];
+	return world;
+};
+
+/** Whether the save was there and could not be read, this visit. */
+let unreadable = false;
+/**
+ * What is kept under a key, read. Something there that is not a save (cut short, not JSON, a world with no town in
+ * it) is copied aside as it was found, so that nothing later written over it is the end of it, and null is given.
+ */
+const read = (key: string): WorldSave | null => {
+	const raw = localStorage.getItem(key);
+	if (raw === null) return null;
+	let world: WorldSave | null = null;
+	try {
+		world = JSON.parse(raw) as WorldSave | null;
+	} catch {}
+	if (sound(world)) return world;
+	unreadable = true;
+	try {
+		localStorage.setItem(BROKEN_KEY, raw);
+	} catch {}
+	return null;
+};
+/** True when the save was found and could not be read: a copy of it has been put by, and the one from before may be offered. */
+export const saveBroken = () => unreadable;
+
+/** The save as it stood before the last visit's first write, when the save itself could not be read; otherwise null. */
+export const loadBackup = (): WorldSave | null => {
+	if (!unreadable) return null;
+	try {
+		const world = JSON.parse(localStorage.getItem(BACKUP_KEY) ?? "null") as WorldSave | null;
+		return sound(world) ? whole(world) : null;
+	} catch {
+		return null;
+	}
+};
+
 /** The saved world; or the one town saved before there were bases, as a world of one. */
 export const loadWorld = (): WorldSave | null => {
 	try {
-		const world = (JSON.parse(localStorage.getItem(SAVE_KEY) ?? "null") ?? JSON.parse(localStorage.getItem(LAST_SAVE_KEY) ?? "null")) as WorldSave | null;
-		if (sound(world)) {
-			world.v = 12;
-			world.active = Math.min(world.bases.length - 1, Math.max(0, world.active ?? 0));
-			world.lanes ??= [];
-			return world;
-		}
+		const world = (read(SAVE_KEY) ?? JSON.parse(localStorage.getItem(LAST_SAVE_KEY) ?? "null")) as WorldSave | null;
+		if (sound(world)) return whole(world);
 		const town = JSON.parse(localStorage.getItem(OLD_SAVE_KEY) ?? "null") as Save | null;
 		if (!town || !Array.isArray(town.berths) || town.berths.length === 0 || !Array.isArray(town.homes)) return null;
 		return {
@@ -159,17 +200,124 @@ export const newWorld = (map: string, place: string, mode: string, compact: bool
 	lanes: [],
 });
 
-export const storeWorld = (world: WorldSave) => {
+/** Set when another tab has this world open: only one of them may write it. */
+let elsewhere = false;
+/** Whether this visit has put the save by yet. */
+let backedUp = false;
+
+/**
+ * Takes this world for this tab, for as long as the tab lives. Resolves false if another tab already has it: this one
+ * then never writes the save, so the two cannot overwrite each other. A browser without locks is taken at its word.
+ */
+export const claimSave = async (locks: Pick<LockManager, "request"> | undefined = typeof navigator === "undefined" ? undefined : navigator.locks): Promise<boolean> => {
+	if (!locks) return true;
 	try {
-		localStorage.setItem(SAVE_KEY, JSON.stringify(world));
+		return await new Promise<boolean>((resolve) => {
+			void locks
+				.request(SAVE_KEY, { ifAvailable: true }, (lock) => {
+					if (!lock) {
+						elsewhere = true;
+						return resolve(false);
+					}
+					resolve(true);
+					// Held until the tab goes.
+					return new Promise<void>(() => {});
+				})
+				.catch(() => resolve(true));
+		});
+	} catch {
+		return true;
+	}
+};
+/** True when another tab has this world: nothing is saved from this one. */
+export const saveElsewhere = () => elsewhere;
+
+/** The save as it stands is put by, once a visit, before anything is written over it. */
+const backUp = () => {
+	if (backedUp) return;
+	backedUp = true;
+	const raw = localStorage.getItem(SAVE_KEY);
+	if (raw === null) return;
+	let world: WorldSave | null = null;
+	try {
+		world = JSON.parse(raw) as WorldSave | null;
 	} catch {}
+	// A save that cannot be read is no backup: the one from before it stays.
+	if (sound(world)) localStorage.setItem(BACKUP_KEY, raw);
 };
 
+/** Saves the world. False if it could not be: the store is full or shut, or another tab has this world. */
+export const storeWorld = (world: WorldSave): boolean => {
+	if (elsewhere) return false;
+	try {
+		const text = JSON.stringify(world);
+		try {
+			backUp();
+		} catch {
+			// No room for a second copy: the save itself still goes.
+		}
+		localStorage.setItem(SAVE_KEY, text);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+/** The save as text, for a file: the save itself, or failing that the one that could not be read, as it was found. Null if there is neither. */
+export const exportWorld = (): string | null => {
+	try {
+		const raw = localStorage.getItem(SAVE_KEY);
+		let world: WorldSave | null = null;
+		try {
+			world = JSON.parse(raw ?? "null") as WorldSave | null;
+		} catch {}
+		return raw !== null && sound(world) ? raw : localStorage.getItem(BROKEN_KEY);
+	} catch {
+		return null;
+	}
+};
+
+/** Whether a file's text is a save that could be played. */
+export const isSave = (text: string): boolean => {
+	try {
+		return sound(JSON.parse(text) as WorldSave | null);
+	} catch {
+		return false;
+	}
+};
+
+/** A save from a file takes the place of this one, which is put by first. False if the text is not a save, or it could not be written. */
+export const importWorld = (text: string): boolean => {
+	if (elsewhere) return false;
+	try {
+		const world = JSON.parse(text) as WorldSave | null;
+		if (!sound(world)) return false;
+		backedUp = false;
+		try {
+			backUp();
+		} catch {}
+		localStorage.setItem(SAVE_KEY, JSON.stringify(whole(world)));
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+/** A new world is to be made: the old save goes. One that could not be read has already been put by, and stays so. */
 export const clearWorld = () => {
 	try {
 		localStorage.removeItem(SAVE_KEY);
 		localStorage.removeItem(LAST_SAVE_KEY);
 		localStorage.removeItem(OLD_SAVE_KEY);
+	} catch {}
+};
+
+/** The player has asked for everything to go: the save, the copy from before it, and any that could not be read. */
+export const eraseWorld = () => {
+	clearWorld();
+	try {
+		localStorage.removeItem(BACKUP_KEY);
+		localStorage.removeItem(BROKEN_KEY);
 	} catch {}
 };
 

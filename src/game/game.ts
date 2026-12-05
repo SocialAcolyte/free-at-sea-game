@@ -83,7 +83,7 @@ import { CHEST_REACH, CHEST_WOOD, chestGeometry, type ChestSave, type ChestSpot,
 import { lookFor as lookForSeed, lookOf } from "./skins";
 import { type Glide, glideTo, type Mods, MODS_MOST } from "./net";
 import { floorAt, SEABED } from "./seabed";
-import { type BaseRecord, clearWorld, goodFor, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
+import { type BaseRecord, clearWorld, goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
 import { seaway } from "./lanes";
 import { createTodo } from "./todo";
@@ -3817,8 +3817,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		world.shared = { credits, day, cycle, won, rank, shipped: data.shipped, story: { seen: [...story.seen], choices: { ...story.choices } }, play: data.play, government, founder: retired ? body.name : shared?.founder };
 		world.active = index;
-		storeWorld(world);
+		// A save that does not go is said once, not every few seconds; and again if it fails after going.
+		const kept = storeWorld(world);
+		if (!kept && !unsaved) ui.news(saveElsewhere() ? "Open in another tab: not saved here" : "Could not save", "bad");
+		unsaved = !kept;
 	};
+	let unsaved = false;
 
 	// ── The colonist's own body: lives, breath, hunger, the bag and the store, and in Survival what they have learned ──
 	const kept = world.body;
@@ -8231,6 +8235,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			play: survival ? "survival" : colonist ? "colonist" : "mayor",
 			/** The game's clock, and seconds until what it is counting down to. */
 			clock: time,
+			unsaved,
 			due: { shift: lastShift + SHIFT - time, incident: nextIncident - time, disaster: nextDisaster - time, wave: timers.left("wave", time), waiting: timers.size(), paid: shiftsPaid },
 			/** The colonist off the decks: in the water or ashore, how deep, what they could climb, vault or take, and what the readout points at. */
 			swimmer: { wet: me.wet, depth: me.depth, ashore: me.ashore, towed: me.towed, rising: me.rising, moving: me.move !== null, eye: { ...eyeAt }, ground: ground(me.x, me.z), floor: floorAt(me.x + adrift.x, me.z + adrift.z), exit: colonist ? wayOut() : null, rail: colonist ? vaultSpot() : null, reach: colonist ? withinReach() : null, hint: colonist && (me.wet || me.ashore) ? pointer() : "", underHull: hullAt(me.x, me.z), warn: colonist ? warning() : "" },

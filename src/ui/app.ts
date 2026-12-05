@@ -71,6 +71,8 @@ export const app = {
 	bagToggle: null as (() => void) | null,
 	/** The game stands still while a sheet is over it. */
 	paused: false,
+	/** The report a player can copy and send (build, browser, errors, the game's account of itself): set once the page is up. */
+	report: null as (() => string) | null,
 	/** Draws a frame now: for when nothing else would. */
 	redraw: (() => {}) as () => void,
 };

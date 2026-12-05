@@ -19,7 +19,7 @@ import { createNet, type Presence } from "./game/net";
 import { createRace } from "./game/race";
 import { createRaceLine, racersNear } from "./ui/racing";
 import { createLobby } from "./ui/lobby";
-import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./game/bases";
+import { claimSave, clearWorld, exportWorld, loadBackup, loadWorld, newWorld, saveBroken, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
 import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites } from "./game/world";
@@ -31,13 +31,16 @@ import { createTouch } from "./ui/touch";
 import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
 import { panel, panelOpen } from "./ui/panels";
-import { quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
+import { importSave, quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
 import { chooser, savedLine, siteAbout, siteTable } from "./ui/start";
 import { putAway, shop, shopOpen, stock } from "./ui/supplier";
 import { techKey, toggleTech } from "./ui/tech";
 import { tour } from "./ui/tour";
+import { reportOf, watchErrors } from "./ui/report";
 
 const SLOW_FRAME = 1 / 38;
+/** Frames in a row that must throw before the player is told the game is stuck: about half a second. */
+const CRASH_RUN = 30;
 
 watchLayout();
 
@@ -64,7 +67,9 @@ const start = async () => {
 	const scene = createScene(canvas, { compact: compact || lite, lite });
 	thinOut(scene);
 	quality(() => scene.coarsen());
-	const saved = loadWorld();
+	// A save that cannot be read is put by, not lost, and the copy made before the last visit's first write is offered in its place.
+	const kept = loadWorld();
+	const saved = kept ?? loadBackup();
 	/** The world in play: its bases, and the survey they were founded from. */
 	let host: WorldHost | null = null;
 
@@ -230,6 +235,8 @@ const start = async () => {
 	);
 
 	let look = lookFor(theMap(), theMap().opens);
+	/** False once another tab is found to have this world. */
+	let saveHere = true;
 	let slow = 0;
 	let clock = 0;
 	/** Seconds the clock has stood still under a sheet: the game's time leaves them out. */
@@ -432,6 +439,23 @@ const start = async () => {
 		prompts: currentPrompts,
 	});
 	let shownView = "";
+	// What goes wrong is kept, for a report; and a game that goes on throwing says so, once, and saves what it has.
+	const faults = watchErrors();
+	app.report = () => reportOf({ userAgent: navigator.userAgent, mode: game ? `${game.survival ? "survival" : game.colonist ? "colonist" : "mayor"} ${host?.world.mode ?? ""} ${host?.world.map ?? ""}`.trim() : "start screen", errors: faults.list(), game: game ? game.debug() : null });
+	let crashed = false;
+	const onError = (error: unknown, run: number) => {
+		// The first of a run is logged and told to the console; a frame that throws sixty times a second is not logged sixty times.
+		if (run === 1) {
+			faults.add(error);
+			console.error("Free at Sea: a frame failed", error);
+		}
+		if (run !== CRASH_RUN || crashed) return;
+		crashed = true;
+		try {
+			game?.save();
+		} catch {}
+		ui.news("The game hit an error and may be stuck: it is saved. Settings has a report to copy", "bad");
+	};
 	const loop = onFrame(canvas, (time, dt) => {
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
@@ -475,7 +499,7 @@ const start = async () => {
 			slow = 0;
 			scene.coarsen();
 		}
-	});
+	}, { onError });
 	app.redraw = () => loop.redraw();
 
 	/** The survey before founding: fly between candidate sites, then establish on one. */
@@ -690,7 +714,20 @@ const start = async () => {
 	$("[data-start]").addEventListener("click", () => void play(false).catch(failed));
 	const resume = $<HTMLButtonElement>("[data-continue]");
 	resume.hidden = !saved;
-	$("[data-saved]").textContent = savedLine(saved);
+	const savedNote = () => {
+		const line = savedLine(saved);
+		const broken = saveBroken() ? (saved ? "The save could not be read: this is the copy from before it" : "The save could not be read: it is kept, and can be exported from Settings") : "";
+		const other = saveHere ? "" : "Open in another tab: nothing is saved here";
+		$("[data-saved]").textContent = [line, broken, other].filter(Boolean).join(" · ");
+	};
+	savedNote();
+	// One tab to a world: a second one plays without saving, and says so.
+	void claimSave().then((mine) => {
+		if (mine) return;
+		saveHere = false;
+		savedNote();
+		ui.news("Open in another tab: nothing is saved here", "bad");
+	});
 	resume.addEventListener("click", () => void play(true).catch(failed));
 	$("[data-over-again]").addEventListener("click", () => location.reload());
 	// After Survival: carry this world on as its Mayor, or found a new community from the start screen.
@@ -915,6 +952,10 @@ const start = async () => {
 	});
 
 	addEventListener("pagehide", () => game?.save());
+	// A tab put in the background may never be seen again (a phone drops it without a word): it saves as it goes.
+	document.addEventListener("visibilitychange", () => {
+		if (document.hidden) game?.save();
+	});
 	// On a phone the first tap takes the page full screen and holds it sideways, where the browser allows either.
 	if (lite) {
 		const sideways = () => {
@@ -940,7 +981,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __net: net, __saves: { export: exportWorld, import: importSave } });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));
