@@ -1,111 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { barSeconds, createMusic, FADE, inScale, melodyFor, MOODS, PIECES, shift } from "@/game/music";
-
-/** A Web Audio context that makes no sound: it keeps every node it hands out and every time it is asked to schedule. */
-interface Automation {
-	kind: "set" | "linear" | "exponential" | "target";
-	value: number;
-	time: number;
-	asked: number;
-}
-
-class FakeParam {
-	events: Automation[] = [];
-	constructor(
-		private readonly ctx: FakeContext,
-		public value = 0,
-	) {}
-	private add(kind: Automation["kind"], value: number, time: number) {
-		this.events.push({ kind, value, time, asked: this.ctx.currentTime });
-		return this;
-	}
-	setValueAtTime(value: number, time: number) {
-		return this.add("set", value, time);
-	}
-	linearRampToValueAtTime(value: number, time: number) {
-		return this.add("linear", value, time);
-	}
-	exponentialRampToValueAtTime(value: number, time: number) {
-		if (value <= 0) throw new RangeError("an exponential ramp cannot reach 0");
-		return this.add("exponential", value, time);
-	}
-	setTargetAtTime(value: number, time: number) {
-		return this.add("target", value, time);
-	}
-	cancelScheduledValues(time: number) {
-		this.events = this.events.filter((e) => e.time < time);
-		return this;
-	}
-}
-
-class FakeNode {
-	outputs: unknown[] = [];
-	constructor(protected readonly ctx: FakeContext) {}
-	connect<T>(to: T): T {
-		this.outputs.push(to);
-		return to;
-	}
-	disconnect() {
-		this.outputs = [];
-	}
-}
-
-class FakeGain extends FakeNode {
-	gain = new FakeParam(this.ctx, 1);
-}
-
-class FakeSource extends FakeNode {
-	type = "sine";
-	buffer: unknown = null;
-	frequency = new FakeParam(this.ctx, 440);
-	detune = new FakeParam(this.ctx, 0);
-	startAt: number | undefined;
-	startAsked = 0;
-	stopAt: number | undefined;
-	start(at = 0) {
-		this.startAt = at;
-		this.startAsked = this.ctx.currentTime;
-	}
-	stop(at = 0) {
-		if (this.startAt === undefined) throw new Error("stopped before it was started");
-		this.stopAt = at;
-	}
-}
-
-class FakeContext {
-	currentTime = 0;
-	sampleRate = 8000;
-	gains: FakeGain[] = [];
-	sources: FakeSource[] = [];
-	params: FakeParam[] = [];
-	createGain() {
-		const g = new FakeGain(this);
-		this.gains.push(g);
-		this.params.push(g.gain);
-		return g;
-	}
-	createOscillator() {
-		const s = new FakeSource(this);
-		this.sources.push(s);
-		this.params.push(s.frequency, s.detune);
-		return s;
-	}
-	createBufferSource() {
-		return this.createOscillator();
-	}
-	createBiquadFilter() {
-		const f = Object.assign(new FakeNode(this), { type: "lowpass", frequency: new FakeParam(this, 350), Q: new FakeParam(this, 1), gain: new FakeParam(this, 0) });
-		this.params.push(f.frequency, f.Q);
-		return f;
-	}
-	createStereoPanner() {
-		return Object.assign(new FakeNode(this), { pan: new FakeParam(this, 0) });
-	}
-	createBuffer(_channels: number, length: number) {
-		const data = new Float32Array(length);
-		return { length, getChannelData: () => data };
-	}
-}
+import { barSeconds, createMusic, FADE, inScale, melodyFor, MOODS, PIECES, shift, STINGERS, stingerGrid } from "@/game/music";
+import { FakeContext, type FakeGain, FakeNode } from "./fakeAudio";
 
 const setup = () => {
 	const ctx = new FakeContext();
@@ -385,5 +280,90 @@ describe("the player", () => {
 		music.dispose();
 		// Some instruments are two oscillators to a note (an overtone, a vibrato), so twelve voices are at most about twenty-four sources.
 		for (const [mood, peak] of Object.entries(most)) expect(peak, mood).toBeLessThanOrEqual(24);
+	});
+});
+
+describe("danger", () => {
+	/** The notes of the heartbeat and its drone: whatever plays into the one gain the danger is turned up and down on. */
+	const menace = (ctx: FakeContext) => {
+		const gain = ctx.gains.find((g) => g.gain.events.some((e) => e.kind === "target"));
+		const reaches = (node: unknown, target: unknown): boolean => node === target || (node instanceof FakeNode && node.outputs.some((next) => reaches(next, target)));
+		return { gain, notes: () => ctx.sources.filter((s) => gain !== undefined && reaches(s, gain)) };
+	};
+
+	it("is silent until asked for, and then beats low on the piece's own beat", () => {
+		const { ctx, music, run, piece } = setup();
+		music.start();
+		run(2);
+		const before = ctx.gains.length;
+		music.setDanger(0);
+		expect(ctx.gains.length).toBe(before);
+		expect(menace(ctx).gain).toBeUndefined();
+		music.setDanger(0.5);
+		expect(music.debug().danger).toBe(0.5);
+		expect(menace(ctx).gain!.gain.events.at(-1)).toMatchObject({ kind: "target", value: 0.5 });
+		run(4);
+		const beat = 60 / piece().bpm;
+		const thumps = menace(ctx)
+			.notes()
+			.filter((s) => s.type === "sine");
+		expect(thumps.length).toBeGreaterThanOrEqual(6);
+		for (const thump of thumps) expect(thump.frequency.events.at(-1)!.value).toBeLessThan(110);
+		// A heartbeat is two thumps, and the first of each falls on a beat of the piece (which began at 0.1).
+		const onBeat = thumps.filter((s) => Math.abs(((s.startAt ?? 0) - 0.1) / beat - Math.round(((s.startAt ?? 0) - 0.1) / beat)) < 1e-6);
+		expect(onBeat.length).toBe(thumps.length / 2);
+		// And a low drone is held under it from the next bar line.
+		expect(
+			menace(ctx)
+				.notes()
+				.some((s) => s.type === "triangle"),
+		).toBe(true);
+	});
+
+	it("goes when the danger does", () => {
+		const { ctx, music, run } = setup();
+		music.start();
+		music.setDanger(1);
+		run(2);
+		expect(menace(ctx).notes().length).toBeGreaterThan(0);
+		music.setDanger(0);
+		expect(menace(ctx).gain!.gain.events.at(-1)).toMatchObject({ kind: "target", value: 0 });
+		run(0.5);
+		const had = menace(ctx).notes().length;
+		run(4);
+		expect(menace(ctx).notes().length).toBe(had);
+	});
+});
+
+describe("stingers", () => {
+	it("wait for the beat and keep to the playing piece's scale", () => {
+		for (const mood of MOODS) {
+			const { ctx, music, run, piece } = setup();
+			music.setMood(mood);
+			music.start();
+			run(1.37);
+			for (const kind of Object.keys(STINGERS) as (keyof typeof STINGERS)[]) {
+				const at = music.stinger(kind);
+				expect(at, `${mood} ${kind}`).not.toBeNull();
+				const grid = stingerGrid(piece());
+				const origin = 0.1;
+				expect(at! - ctx.currentTime, `${mood} ${kind}`).toBeGreaterThan(0);
+				expect(at! - ctx.currentTime, `${mood} ${kind}`).toBeLessThanOrEqual(grid + 0.031);
+				const beats = (at! - origin) / grid;
+				expect(Math.abs(beats - Math.round(beats)), `${mood} ${kind} on the beat`).toBeLessThan(1e-6);
+				for (const pitch of music.debug().stinger!.pitches) expect(inScale(piece(), pitch), `${mood} ${kind}: ${pitch}`).toBe(true);
+			}
+			expect(music.debug().stingers).toBe(Object.keys(STINGERS).length);
+			music.dispose();
+		}
+	});
+
+	it("are not played when no music is running", () => {
+		const { music } = setup();
+		expect(music.stinger("levelUp")).toBeNull();
+	});
+
+	it("never wait more than half a second", () => {
+		for (const piece of PIECES) expect(stingerGrid(piece), piece.name).toBeLessThanOrEqual(0.5);
 	});
 });

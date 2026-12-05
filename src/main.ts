@@ -88,9 +88,10 @@ const start = async () => {
 	// Whales, dolphins, sharks and the rest: on the start screen they keep to the middle of the water, in a game to the town.
 	const creatures = createCreatures(scene, {
 		climate: () => game?.town().climate ?? theMap().id,
-		whale: () => audio.whale(),
-		dolphin: () => audio.dolphin(),
-		splash: (size) => audio.splash(size),
+		// In a game they are heard from where they are; on the start screen, where nobody is listening from anywhere, as they are.
+		whale: (x, z) => audio.whale(game ? { x, y: 0, z } : null),
+		dolphin: (x, z) => audio.dolphin(game ? { x, y: 0, z } : null),
+		splash: (size, x, z) => audio.splash(size, game ? { x, y: 0, z } : null),
 		swimmer: () => game?.swimmer() ?? null,
 		shark: (stage, driven) => game?.sharkStage(stage, driven),
 		bite: () => game?.bitten(),
@@ -434,6 +435,7 @@ const start = async () => {
 	});
 	let shownView = "";
 	const loop = onFrame(canvas, (time, dt) => {
+		audio.setPaused(Boolean(app.paused && game));
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
 			skew = time - clock;

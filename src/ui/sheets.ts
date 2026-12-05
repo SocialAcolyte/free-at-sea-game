@@ -7,7 +7,6 @@ import { $, $$, app, applyMotion, audio, body, prefs, remember, touch } from "./
 import { FAKE } from "./fake";
 import { closePanel, panel, type PanelName } from "./panels";
 import { tour } from "./tour";
-import { setVolume } from "./volume";
 
 const SHEETS = ["pause", "help", "chart", "tech", "journal"] as const;
 export type SheetName = (typeof SHEETS)[number];
@@ -69,7 +68,9 @@ const settings = () => {
 	const kept = document.activeElement instanceof HTMLElement && into.contains(document.activeElement) ? document.activeElement.dataset : null;
 	into.innerHTML = [
 		row("Sound", `<button type="button" data-sound data-set="sound" aria-pressed="${!audio.muted}">${audio.muted ? "Off" : "On"}</button>`),
-		row("Volume", stepper("volume", "volume", prefs.volume ?? 1)),
+		row("Music", stepper("music", "music", audio.levels().music)),
+		row("Effects", stepper("effects", "effects", audio.levels().effects)),
+		row("Ambience", stepper("ambience", "ambience", audio.levels().ambience)),
 		row("Look speed", stepper("look", "look speed", prefs.look ?? 1)),
 		row("Invert look", word("invert", prefs.invert ? "On" : "Off", prefs.invert ?? false)),
 		row("Picture", word("quality", prefs.quality === "soft" ? "Soft" : "Sharp")),
@@ -99,10 +100,14 @@ $("[data-settings]").addEventListener("click", (event) => {
 			audio.setMuted(!audio.muted);
 			prefs.muted = audio.muted;
 			break;
-		case "volume":
-			prefs.volume = steps(prefs.volume ?? 1, 0.1, 0, 1, by);
-			setVolume(prefs.volume);
+		case "music":
+		case "effects":
+		case "ambience": {
+			const which = button.dataset.set;
+			audio.setLevel(which, steps(audio.levels()[which], 0.1, 0, 1, by));
+			prefs.levels = audio.levels();
 			break;
+		}
 		case "look":
 			prefs.look = steps(prefs.look ?? 1, 0.2, 0.4, 2, by);
 			break;
