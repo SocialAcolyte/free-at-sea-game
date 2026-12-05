@@ -326,7 +326,11 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 	};
 	// Game: seen from under the surface, distance is not haze toward the horizon but water: everything fades to the
 	// sea's own blue, red first. The lab's `haze` is kept under another name and chosen between by `uUnder`.
-	const submerged = `${common.replace("vec3 haze(", "vec3 hazeAir(")}
+	// The tone curve is the lab's, kept under another name too: a fragment's colour is then nudged by half a step of
+	// the screen's 256, by where it is on the screen, so a sky or a fog that changes slowly does not show in bands.
+	// It is the same nudge every frame, far too small to see, and only here: a vertex shader has no place on the screen.
+	const submerged = `${common.replace("vec3 haze(", "vec3 hazeAir(").replace("vec3 grade(vec3 c)", "vec3 gradeBare(vec3 c)")}
+vec3 grade(vec3 c) { return gradeBare(c) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.; }
 uniform float uUnder;
 vec3 murk() { return (uDeep * 4.2 + uHorizon * .06) * (1. - .5 * uOvercast); }
 vec3 haze(vec3 col, vec3 eye, vec3 world) {
