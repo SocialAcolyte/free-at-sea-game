@@ -69,6 +69,9 @@ vec3 veil() {
 vec3 sky(vec3 d) {
 	float t = pow(clamp(d.y, 0., 1.), .5);
 	vec3 c = mix(uHorizon, uZenith, t);
+	// Game: a low sun warms its own side of the horizon, so dusk has a west and an east.
+	float low = (1. - smoothstep(.12, .5, uSunDir.y)) * (1. - uNight);
+	if (low > 0.) c += uSunCol * .11 * low * pow(max(dot(normalize(d.xz + 1e-4), normalize(uSunDir.xz + 1e-4)), 0.), 3.) * exp(-max(d.y, 0.) * 4.5);
 	float s = max(dot(d, uSunDir), 0.);
 	vec3 sun = uSunCol * (smoothstep(.99988, .99996, s) * 6. + pow(s, 1500.) * .8 + pow(s, 90.) * .1 + pow(s, 8.) * .035);
 	if (uOvercast < .004) return c + sun;

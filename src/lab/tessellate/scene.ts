@@ -59,16 +59,27 @@ const DAY: readonly Light[] = [
 		horizon: [0.78, 0.6, 0.46],
 		sun: [2.7, 2.05, 1.4],
 		deep: [0.011, 0.046, 0.09],
-		elevation: 24,
+		elevation: 20,
 		night: 0.04,
+	},
+	// Game: the sun sets. Low and deep orange on the horizon, then under it and out, before the same light comes
+	// back up as the moon: the disc used to stop nine degrees up, dim, and climb again.
+	{
+		at: 0.9,
+		zenith: [0.065, 0.12, 0.3],
+		horizon: [0.74, 0.45, 0.31],
+		sun: [2.3, 1.05, 0.4],
+		deep: [0.009, 0.034, 0.072],
+		elevation: 3,
+		night: 0.3,
 	},
 	{
 		at: 0.93,
 		zenith: [0.035, 0.06, 0.16],
 		horizon: [0.42, 0.24, 0.2],
-		sun: [0.8, 0.42, 0.26],
+		sun: [0, 0, 0],
 		deep: [0.005, 0.02, 0.05],
-		elevation: 9,
+		elevation: -4,
 		night: 0.8,
 	},
 	{

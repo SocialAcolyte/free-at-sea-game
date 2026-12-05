@@ -342,9 +342,9 @@ const skyAt = (c: number): Sky => {
 	if (c < 0.68) return lightAt((c / 0.68) * 0.93);
 	if (c < 0.74) return lightAt(0.93 + ((c - 0.68) / 0.06) * 0.07);
 	if (c < 0.9) return lightAt(1);
-	const warm = lightAt(0.89);
-	if (c < 0.95) return mixSky(lightAt(1), warm, smoothstep(0.9, 0.95, c));
-	return mixSky(warm, lightAt(0), smoothstep(0.95, 1, c));
+	// Dawn is dusk run backwards: the moon goes down and out, and the sun comes up over the horizon low and orange.
+	if (c < 0.95) return lightAt(1 - ((c - 0.9) / 0.05) * 0.1);
+	return mixSky(lightAt(0.9), lightAt(0), smoothstep(0.95, 1, c));
 };
 
 export const lookFor = (map: MapSpec, cycle: number): Look => {
