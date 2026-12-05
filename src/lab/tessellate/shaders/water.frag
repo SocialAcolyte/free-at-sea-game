@@ -39,17 +39,18 @@ void main() {
 		if (r.w <= 0. || age < 0. || age > 7.) continue;
 		vec2 d = p - r.xy;
 		float len = length(d) + 1e-4;
-		float radius = age * 1.9;
-		if (len > radius + 1.8) continue;
-		float fade = r.w * exp(-age * .5) / (1. + radius * .4);
+		// The rings of something a person's size going in: they reach a boat's length or two, not a street's.
+		float radius = age * .95;
+		if (len > radius + 1.5) continue;
+		float fade = r.w * exp(-age * .5) / (1. + radius * .8);
 		// A packet of a few waves riding out, and a train of smaller ones following inside it.
 		float x = len - radius;
 		float y = len - radius * .55;
-		float packet = exp(-x * x / (.2 + age * .14));
-		float train = .4 * exp(-y * y / (.12 + age * .06));
+		float packet = exp(-x * x / (.14 + age * .07));
+		float train = .4 * exp(-y * y / (.09 + age * .03));
 		push += d / len * (packet * cos(x * 7.5) + train * cos(y * 12.)) * fade * 1.5;
 		// Where it went in: a patch of foam that spreads, thins and is gone in a second or two.
-		float spot = (1. - smoothstep(0., .3 + age * .55, len)) * exp(-age * 1.5) * min(r.w, 1.6);
+		float spot = (1. - smoothstep(0., .22 + age * .3, len)) * exp(-age * 1.5) * min(r.w, 1.6);
 		cover += spot * 1.15 + packet * exp(-age * 2.4) * r.w * .35;
 		churn += spot * .7;
 	}
@@ -132,7 +133,21 @@ void main() {
 	}
 	rip *= 1. + 1.2 * uRain;
 
-	vec3 N = normalize(vec3(-w.y - rip.x - push.x, 1., -w.z - rip.y - push.y));
+	// Game: the swell is three long trains, and three alone make a sea of clean parallel ridges. Under them run four
+	// short ones, fanned either side of the wind: too small to move a boat (the mesh and the game know nothing of them),
+	// they only tip the surface. Each is let go as it gets too fine for the screen to draw, so none of them shimmers.
+	vec2 chop = vec2(0.);
+	{
+		vec2 px = abs(dFdx(p)) + abs(dFdy(p));
+		float lively = (.5 + .5 * min(uCalm, 2.)) * (1. + uWind);
+		vec2 d; float k;
+		d = normalize(vec2(1., .9)); k = 6.2831853 / 7.3; chop += d * cos(k * dot(d, p) - 1.45 * uTime) * .034 * (1. - smoothstep(.5, 1.5, k * dot(abs(d), px)));
+		d = normalize(vec2(1., -.25)); k = 6.2831853 / 4.9; chop += d * cos(k * dot(d, p) - 1.77 * uTime + 1.3) * .03 * (1. - smoothstep(.5, 1.5, k * dot(abs(d), px)));
+		d = normalize(vec2(.55, 1.)); k = 6.2831853 / 3.1; chop += d * cos(k * dot(d, p) - 2.23 * uTime + 4.1) * .026 * (1. - smoothstep(.5, 1.5, k * dot(abs(d), px)));
+		d = normalize(vec2(.3, -1.)); k = 6.2831853 / 9.7; chop += d * cos(k * dot(d, p) - 1.26 * uTime + 2.2) * .03 * (1. - smoothstep(.5, 1.5, k * dot(abs(d), px)));
+		chop *= lively;
+	}
+	vec3 N = normalize(vec3(-w.y - rip.x - push.x - chop.x, 1., -w.z - rip.y - push.y - chop.y));
 	// Game: from underneath. Straight up, and for about 48 degrees round it, the sky shows through the surface, broken by
 	// the ripples; outside that window the surface is a mirror of the deep. Foam and wakes are pale overhead.
 	if (uUnder > .5) {
