@@ -321,6 +321,8 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 		uShadowMatrix: { value: new THREE.Matrix4() },
 		uShadowTexel: { value: 1 / shadowSize },
 		uShadowBias: { value: 0 },
+		// Game: how much of the world one texel of the map covers.
+		uShadowWorld: { value: 0.11 },
 	};
 	// Game: seen from under the surface, distance is not haze toward the horizon but water: everything fades to the
 	// sea's own blue, red first. The lab's `haze` is kept under another name and chosen between by `uUnder`.
@@ -439,6 +441,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 
 	const target = new THREE.Vector3();
 	const up = new THREE.Vector3();
+	const [gaze, focus, across, upward] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 
 	/** `view`, from the game, may move the camera after the lab places it. */
 	const frame = (
@@ -499,24 +502,52 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		deep.visible = under;
 
 		gatherLive();
-		// Sun's view of the cells, fitted to however far they are still spread.
-		const reach = plan.radius * lerp(SPREAD, 1, smoothstep(0.5, 0.88, p)) * 1.06 + 3;
-		sunCamera.position.copy(uniforms.uSunDir.value).multiplyScalar(SUN_DISTANCE);
-		sunCamera.lookAt(0, 0, 0);
-		sunCamera.left = sunCamera.bottom = -reach;
-		sunCamera.right = sunCamera.top = reach;
-		sunCamera.near = SUN_DISTANCE - reach - 5;
-		sunCamera.far = SUN_DISTANCE + reach + 5;
-		uniforms.uShadowBias.value = (2 * reach) / shadowSize / (2 * reach + 10);
-		sunCamera.updateProjectionMatrix();
-		sunCamera.updateMatrixWorld();
-		uniforms.uShadowMatrix.value.multiplyMatrices(
-			sunCamera.projectionMatrix,
-			sunCamera.matrixWorldInverse,
-		);
 		// Game: on a phone the sun's view is drawn every third frame; it moves slowly, and the frame is what it costs.
+		// Its fit is taken only when it is drawn, so the map and the matrix it is read by always agree.
 		shadowTick = (shadowTick + 1) % (lite ? 3 : 1);
 		if (shadowTick === 0) {
+			// Sun's view of the cells, fitted to however far they are still spread.
+			const whole = plan.radius * lerp(SPREAD, 1, smoothstep(0.5, 0.88, p)) * 1.06 + 3;
+			let reach = whole;
+			focus.set(0, 0, 0);
+			if (view) {
+				// Game: the one map is spent on what the eye is looking at, not on the whole plan: centred where the gaze meets
+				// the sea (no farther ahead than a low eye can make anything out, and close in under water), and as wide as the
+				// view is there. So a lamp post, a rail and a person cast shadows, and a building's has an edge.
+				camera.getWorldDirection(gaze);
+				const high = Math.max(camera.position.y, 0);
+				const ahead = under ? 5 : Math.min(gaze.y < -0.02 ? high / -gaze.y : 60, Math.max(8, high * 12), 60);
+				focus.copy(camera.position).addScaledVector(gaze, ahead);
+				const wide = ahead * Math.tan((camera.fov * Math.PI) / 360) * Math.max(camera.aspect, 1) * 1.35 + 1.5;
+				// Its width goes in steps, so drawing the eye back does not make every shadow's edge swim.
+				reach = Math.min(4 * 1.25 ** Math.ceil(Math.log(Math.max(wide, 4) / 4) / Math.log(1.25) - 1e-6), whole);
+			}
+			const texel = (2 * reach) / shadowSize;
+			sunCamera.position.copy(uniforms.uSunDir.value).multiplyScalar(SUN_DISTANCE).add(focus);
+			sunCamera.lookAt(focus);
+			if (view) {
+				// And its middle goes a whole texel of the map at a time, so shadows do not crawl as the eye moves.
+				sunCamera.updateMatrixWorld();
+				across.setFromMatrixColumn(sunCamera.matrixWorld, 0);
+				upward.setFromMatrixColumn(sunCamera.matrixWorld, 1);
+				const [dx, dy] = [focus.dot(across), focus.dot(upward)];
+				focus.addScaledVector(across, Math.round(dx / texel) * texel - dx).addScaledVector(upward, Math.round(dy / texel) * texel - dy);
+				sunCamera.position.copy(uniforms.uSunDir.value).multiplyScalar(SUN_DISTANCE).add(focus);
+			}
+			sunCamera.left = sunCamera.bottom = -reach;
+			sunCamera.right = sunCamera.top = reach;
+			// Toward the sun it reaches well back whatever its width: what stands outside the view still shades what is in it.
+			const back = view ? Math.max(reach, 40) : reach;
+			sunCamera.near = SUN_DISTANCE - back - 5;
+			sunCamera.far = SUN_DISTANCE + back + 5;
+			uniforms.uShadowBias.value = texel / (2 * back + 10);
+			uniforms.uShadowWorld.value = texel;
+			sunCamera.updateProjectionMatrix();
+			sunCamera.updateMatrixWorld();
+			uniforms.uShadowMatrix.value.multiplyMatrices(
+				sunCamera.projectionMatrix,
+				sunCamera.matrixWorldInverse,
+			);
 			sky.visible = sea.visible = deep.visible = false;
 			// Game: its own meshes cast shadows too, through a depth twin of their material; anything without one sits out.
 			const lit = extras.map((extra) => [extra.visible, (extra as THREE.Mesh).material] as const);
