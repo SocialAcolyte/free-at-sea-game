@@ -6,7 +6,7 @@
  */
 import "@fontsource/anton";
 import { Vector3 } from "three";
-import { onFrame, reducedMotion } from "@/lab/lib/motion";
+import { onFrame } from "@/lab/lib/motion";
 import type { Mood } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
 import { createScenery, PLACES } from "./game/scenery";
@@ -23,7 +23,7 @@ import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./g
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
 import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites } from "./game/world";
-import { $, $$, app, audio, body, canvas, prefs, remember } from "./ui/app";
+import { $, $$, app, audio, body, calm, canvas, prefs, remember } from "./ui/app";
 import { chartKey, toggleChart } from "./ui/chart";
 import { FAKE } from "./ui/fake";
 import { answerCard, cueUp, currentPrompts, ui } from "./ui/hud";
@@ -64,7 +64,6 @@ const start = async () => {
 	const scene = createScene(canvas, { compact: compact || lite, lite });
 	thinOut(scene);
 	quality(() => scene.coarsen());
-	const still = reducedMotion();
 	const saved = loadWorld();
 	/** The world in play: its bases, and the survey they were founded from. */
 	let host: WorldHost | null = null;
@@ -440,7 +439,9 @@ const start = async () => {
 			scene.frame(game.clockNow(), 0, lastView, look);
 			return;
 		}
-		const t = still ? 12 : time - skew;
+		// The clock runs whatever the system says about motion: what keeps still for that is the view (the game is asked
+		// `calm`), never the game itself.
+		const t = time - skew;
 		clock = t;
 		const box = canvas.getBoundingClientRect();
 		steer(dt);
@@ -585,7 +586,7 @@ const start = async () => {
 		scene.frame(clock, 0, undefined, look);
 		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
 		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
-		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
+		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin, calm }));
 		// The Supplier lists only what this climate allows.
 		stock(map.id);
 		scouting = null;
