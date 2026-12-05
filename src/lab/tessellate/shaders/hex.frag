@@ -97,7 +97,7 @@ void main() {
 		float inner = smoothstep(.78, .78 - px * 1.5, hd);
 		float score = smoothstep(px * 1.5, 0., abs(hd - .8));
 		albedo *= 1. - .16 * score;
-		albedo *= .96 + .06 * vnoise(vWorld.xz * 2.3);
+		albedo *= .99;
 
 		if (vKind > .5 && vKind < 1.5) {
 			vec2 g = vLocal * 3.2;
