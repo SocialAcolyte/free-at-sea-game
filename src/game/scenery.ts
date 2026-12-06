@@ -33,11 +33,9 @@ const TRUNK: Rgb = [0.34, 0.24, 0.16];
 const STONE: Rgb = [0.66, 0.66, 0.63];
 const WALL: Rgb = [0.9, 0.86, 0.78];
 const TILE: Rgb = [0.7, 0.3, 0.2];
-const CONCRETE: Rgb = [0.6, 0.62, 0.64];
 const DARK: Rgb = [0.14, 0.15, 0.17];
 const RED: Rgb = [0.78, 0.18, 0.14];
 const WHITE: Rgb = [0.94, 0.94, 0.92];
-const YELLOW: Rgb = [0.92, 0.7, 0.12];
 const PLANK: Rgb = [0.46, 0.38, 0.28];
 const PLANK_OLD: Rgb = [0.38, 0.35, 0.31];
 /** What the land fades to under deep water: the seabed's own silt. */
@@ -273,7 +271,6 @@ const CLIMATES: Record<string, Climate> = {
 		clear: 0.36,
 	},
 };
-const DEFAULT_CLIMATE = "lagoon";
 
 /**
  * What of a place can be walked on, and what stands in the way: filled in as the land is made, in the place's own
@@ -1374,7 +1371,7 @@ const PALETTES: Record<string, Climate> = {
 
 /** Something a sea is known by or worth going to: where it is in the biome's own metres, and what it is. */
 export interface Mark {
-	kind: "landmark" | "vent" | "cache" | "target" | "gate";
+	kind: "landmark" | "vent" | "cache" | "target" | "gate" | "village";
 	label: string;
 	x: number;
 	z: number;
@@ -1405,6 +1402,18 @@ const offIsles =
 	(isles: readonly Isle[], room = 2) =>
 	(x: number, z: number) =>
 		isles.some((isle) => Math.hypot(x - isle.x, z - isle.z) < isle.r * (isle.stack ? 1.05 : 1.15) + room || (isle.stacks ?? []).some((stack) => Math.hypot(x - stackAt(isle, stack).x, z - stackAt(isle, stack).z) < stack[2] + room));
+/**
+ * Water in the lee of each isle big enough to shelter a village: off the shore that faces the middle of the sea, clear
+ * of the land. For whatever builds villages to stand them on.
+ */
+const lees = (isles: readonly Isle[]): Mark[] =>
+	isles
+		.filter((isle) => !isle.stack && isle.r >= 10 && isle.r < 60)
+		.map((isle) => {
+			const toward = Math.atan2(-isle.z, -isle.x);
+			const d = isle.r * (isle.reach ?? 1.15) + 7;
+			return { kind: "village" as const, label: "Sheltered water", x: isle.x + d * Math.cos(toward + 0.5), z: isle.z + d * Math.sin(toward + 0.5), r: 6 };
+		});
 /** Builds isles, each in a batch of its own with its stacks, so one out of sight is not drawn. */
 const raise = (isles: readonly Isle[], clim: Climate, each?: (isle: Isle, batch: Batch, pad: { x: number; y: number; z: number } | null) => void) =>
 	isles.map((isle) => {
@@ -1530,7 +1539,7 @@ const fire: Plan = {
 				marks.push({ kind: "vent", label: "Steam vent", x, z, r: 0.9 });
 			}
 		});
-		return { chunks, marks };
+		return { chunks, marks: [...marks, ...lees(FIRE)] };
 	},
 };
 
@@ -1589,7 +1598,7 @@ const coast: Plan = {
 				SOLID.push([px, pz, 0.1 * s]);
 			}
 		}
-		return { chunks: [...chunks, ...stands], marks: [{ kind: "landmark", label: "The creek mouth", x: 12, z: 92, r: 14 }] };
+		return { chunks: [...chunks, ...stands], marks: [{ kind: "landmark", label: "The creek mouth", x: 12, z: 92, r: 14 }, ...lees(COAST)] };
 	},
 };
 
@@ -1731,6 +1740,7 @@ const kelp: Plan = {
 			marks: [
 				{ kind: "landmark", label: "The arch", x: 108, z: 71.5, r: 8 },
 				{ kind: "landmark", label: "The tall stack", x: -18, z: -128, r: 8 },
+				...lees(HEADLANDS),
 			],
 		};
 	},
@@ -1761,8 +1771,8 @@ const ice: Plan = {
 		const chunks = gathered(BERGS, clim, 8);
 		// Pack ice between the bergs: floes in fields with leads of open water through them, none close in round the middle.
 		const random = mulberry(557);
-		for (let n = 0; n < 1500; n++) {
-			const [a, d] = [random() * TAU, 96 + random() * 92];
+		for (let n = 0; n < 2600; n++) {
+			const [a, d] = [random() * TAU, 44 + random() * 146];
 			const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
 			if (noise(x / 26, z / 26, 5) < 0.48 || LAND.at(x, z) !== null) continue;
 			FLOES.push([x, z, 1.2 + 4.2 * random() ** 2, random() * TAU]);
@@ -1808,7 +1818,7 @@ const karst: Plan = {
 	reach: 195,
 	blocked: offIsles([...TOWERS, ...COVES], 1.5),
 	build(clim) {
-		return { chunks: [...gathered(TOWERS, clim, 8), ...raise(COVES, clim)], marks: [{ kind: "landmark", label: "The tallest tower", x: -64, z: -70, r: 10 }] };
+		return { chunks: [...gathered(TOWERS, clim, 8), ...raise(COVES, clim)], marks: [{ kind: "landmark", label: "The tallest tower", x: -64, z: -70, r: 10 }, ...lees([...TOWERS.slice(1, 3).map((tower) => ({ ...tower, stack: undefined })), ...COVES])] };
 	},
 };
 
@@ -2103,7 +2113,7 @@ const graveyard: Plan = {
 			const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
 			const near = WRECKS.reduce((least, [wx, wz, , long]) => Math.min(least, Math.hypot(x - wx, z - wz) / long), 9);
 			if (near > 1.1 && noise(x / 60, z / 9, 7) < 0.56) continue;
-			(mats[Math.floor(((a + Math.PI) / TAU) * 6) % 6] as Batch).put(flora("weedMat", n), x, 0.012, z, n * 0.7, 1.6 + 3.4 * hash2(x, z), 1, shade([0.9, 0.82, 0.5], 0.7 + 0.4 * hash2(z, x)));
+			(mats[Math.floor(((a + Math.PI) / TAU) * 6) % 6] as Batch).put(flora("weedMat", n), x, 0.012, z, n * 0.7, 1.6 + 3.4 * hash2(x, z), 1, shade([0.74, 0.7, 0.42], 0.6 + 0.4 * hash2(z, x)));
 		}
 		return { chunks: [...chunks, ...mats], marks };
 	},
@@ -2410,7 +2420,7 @@ const isles: Plan = {
 			batch.parts(lighthouse(pad.x, pad.y - 0.05, pad.z));
 			marks.push({ kind: "landmark", label: "The lighthouse", x: pad.x, z: pad.z, r: 8 });
 		});
-		return { chunks, marks };
+		return { chunks, marks: [...marks, ...lees(ISLES)] };
 	},
 };
 /** The bearing of the lake's village from its middle (the far side from where the opening shot looks in), and of the channel that runs out of it to the sea. */

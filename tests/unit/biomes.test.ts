@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { BIOMES, biomeAt, biomeForSave, biomeLines, biomeOf, BORDER, climateAt, entered, eyeCalm, fullMoon, GYM, heldWeather, HOME, MOON_EVERY, seaDistance, seasAt, seasFrom } from "@/game/biomes";
+import { BIOMES, biomeAt, biomeForSave, biomeLines, biomeOf, BORDER, climateAt, currentAt, entered, eyeCalm, fullMoon, GYM, heldWeather, HOARDS, HOME, MOON_EVERY, seaDistance, seasAt, seasFrom, weedAt } from "@/game/biomes";
+import { ITEMS } from "@/game/saga";
+import { clearOrigin, landAt, landReach } from "@/game/scenery";
 import { MAPS } from "@/game/world";
 
 describe("the seas", () => {
@@ -141,5 +143,77 @@ describe("a world saved before there were seas", () => {
 	it("a world saved since names its sea", () => {
 		for (const biome of BIOMES) expect(biomeForSave(biome.id, biome.family)).toBe(biome);
 		expect(biomeForSave(undefined, undefined).id).toBe("blue");
+	});
+});
+
+describe("what a far sea does to whoever is in it", () => {
+	it("the maelstrom turns: fastest out in its ring, still in its eye and beyond it, and drawing inward", () => {
+		const whirl = biomeOf("maelstrom");
+		const at = (d: number) => currentAt(whirl.x + d, whirl.z);
+		expect(Math.hypot(at(10).vx, at(10).vz)).toBeLessThan(0.05);
+		expect(Math.hypot(at(150).vx, at(150).vz)).toBeGreaterThan(1);
+		expect(Math.hypot(at(320).vx, at(320).vz)).toBe(0);
+		// East of the middle the set is across (round the eye) and a little westward (in toward it).
+		expect(Math.abs(at(150).vz)).toBeGreaterThan(Math.abs(at(150).vx));
+		expect(at(150).vx).toBeLessThan(0);
+		expect(currentAt(biomeOf(HOME).x + 50, biomeOf(HOME).z)).toEqual({ vx: 0, vz: 0 });
+	});
+	it("weed takes a hull's way off in the ship graveyard and nowhere else", () => {
+		const yard = biomeOf("graveyard");
+		expect(weedAt(yard.x, yard.z)).toBeLessThan(0.6);
+		expect(weedAt(yard.x + 280, yard.z)).toBe(1);
+		expect(weedAt(biomeOf(HOME).x, biomeOf(HOME).z)).toBe(1);
+	});
+	it("every mythical sea keeps a store of things the game has a use for", () => {
+		for (const biome of BIOMES.filter((one) => one.kind === "mythical")) {
+			const hoard = HOARDS[biome.id];
+			expect(hoard, biome.id).toBeDefined();
+			expect(hoard?.renown ?? 0, biome.id).toBeGreaterThan(0);
+			for (const [item, n] of hoard?.items ?? []) {
+				expect(ITEMS[item as keyof typeof ITEMS], `${biome.id}: ${item}`).toBeDefined();
+				expect(n).toBeGreaterThan(0);
+			}
+		}
+	});
+});
+
+describe("every sea's land, before any of it is built", () => {
+	it("open seas have none, and a world can be begun in the middle of any sea", () => {
+		expect(landReach("blue")).toBe(0);
+		expect(landReach("seas")).toBe(0);
+		for (const biome of BIOMES.filter((one) => one.start)) {
+			// Room for a first quay, and for the survey's sites round it.
+			let clear = 0;
+			for (let n = 0; n < 60; n++) {
+				const [a, d] = [n * 2.4, 18 + (n % 7) * 9];
+				if (!landAt(biome.x + d * Math.cos(a), biome.z + d * Math.sin(a))) clear++;
+			}
+			expect(clear, biome.id).toBeGreaterThan(30);
+		}
+	});
+	it("the Coral Isles are where the islands always were: a world saved there lies as it did", () => {
+		const isles = biomeOf(HOME);
+		expect(landAt(isles.x - 62, isles.z - 70)).toBe(true);
+		expect(landAt(isles.x, isles.z)).toBe(false);
+		expect(clearOrigin(isles, [[0, 0, 30]])).toEqual([isles.x, isles.z]);
+	});
+	it("the lake is water ringed by land, with a channel out to the sea on its east shore", () => {
+		const lake = biomeOf(GYM);
+		expect(landAt(lake.x, lake.z)).toBe(false);
+		expect(landAt(lake.x, lake.z + 150)).toBe(true);
+		expect(landAt(lake.x - 150, lake.z)).toBe(true);
+		for (let d = 0; d < 330; d += 10) expect(landAt(lake.x + d, lake.z), `${d} east of the middle`).toBe(false);
+	});
+	it("a world from before there were seas is set down where its towns are clear of the land", () => {
+		const coast = biomeOf("mangrove");
+		// A town that would have stood on the mainland where it lies.
+		const towns = [[-20, 150, 26]] as const;
+		expect(landAt(coast.x - 20, coast.z + 150)).toBe(true);
+		const [ox, oz] = clearOrigin(coast, towns);
+		expect(landAt(ox - 20, oz + 150)).toBe(false);
+		for (let k = 0; k < 8; k++) expect(landAt(ox - 20 + 26 * Math.cos(k * 0.785), oz + 150 + 26 * Math.sin(k * 0.785))).toBe(false);
+		// And no further off than it must be.
+		expect(Math.hypot(ox - coast.x, oz - coast.z)).toBeLessThan(400);
+		expect(biomeAt(ox, oz)).toBe(coast);
 	});
 });

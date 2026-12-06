@@ -627,7 +627,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const key = `${sx},${sz}`;
 				if ((sx === 0 && sz === 0) || villageViews.has(key)) continue;
 				const [ox, oz] = [sx * SEA_SQUARE, sz * SEA_SQUARE];
-				const planned = planVillages(villageSeed + sx * 7919 + sz * 104729, { reach: 95, count: 4, isLand: (x, z) => scenery.ground(x + ox, z + oz) !== null, keepClear: [], lift: villageLift });
+				// Another sea's land may not be standing yet: where it will be is asked of every sea's plan.
+				const planned = planVillages(villageSeed + sx * 7919 + sz * 104729, { reach: 95, count: 4, isLand: (x, z) => scenery.ground(x + ox, z + oz) !== null || scenery.blocked(x + ox, z + oz), keepClear: [], lift: villageLift });
 				const near = allVillages();
 				addVillages(
 					key,
@@ -10085,6 +10086,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** Whether the player is looking below: taps then land on the seabed. */
 		setBelow(on: boolean) {
 			below = on;
+			// Whoever looks below, or stops, has set how much of the surface shows: the sea's own clearness is laid on again at the next look.
+			glassNow = 1;
 			if (!on) Object.assign(belowAt, { x: 0, z: 0 });
 			follow.dive(on, (x, z) => floorAt(x + adrift.x, z + adrift.z));
 			if (on) me.ix = me.iy = 0;
@@ -10625,6 +10628,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			persist();
 			gone = true;
 			timers.clear();
+			// The sea's own mist and clearness are this world's: the next one begins with none.
+			scene.weather({ mist: 0, murk: 1 });
+			if (glassNow < 1) scene.seeBelow(1);
+			scenery.below(true);
 			scene.glass(null);
 			hand.show?.(null);
 			glass.target?.dispose();

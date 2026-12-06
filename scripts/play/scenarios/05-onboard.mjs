@@ -492,7 +492,7 @@ const SCENARIOS = [
 			await game.load();
 			const first = async () =>
 				game.dom(`[...document.querySelectorAll('[data-step-of="start"] *')].filter((el) => el.children.length === 0 && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden" && el.textContent.trim()).map((el) => el.textContent.trim())`);
-			equal(await first(), ["New World"], "what the first screen offers with nothing saved");
+			equal(await first(), ["New World", "Lake"], "what the first screen offers with nothing saved: a world, or practice on the lake");
 			await game.click("[data-new]");
 			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "who"`, { what: "the who-you-are step" });
 			const names = await game.dom(`[...document.querySelectorAll('[data-step-of="who"] [data-looks] button')].map((b) => b.textContent)`);
@@ -514,9 +514,9 @@ const SCENARIOS = [
 			await game.started();
 			await game.reload();
 			const again = await first();
-			equal(again.slice(0, 2), ["New World", "Continue"], "the first screen with a save");
-			matches(again[2], /^Colonist/, "the saved line");
-			equal(again.slice(3, 4), ["Other worlds"], "the worlds, once there is one");
+			equal(again.slice(0, 3), ["New World", "Continue", "Lake"], "the first screen with a save");
+			matches(again[3], /^Colonist/, "the saved line");
+			equal(again.slice(4, 5), ["Other worlds"], "the worlds, once there is one");
 			equal(again.filter((text) => /^new world$/i.test(text)).length, 1, "things called New World");
 			equal(again.filter((text) => /character|deckhand/i.test(text)).length, 0, "the character on the first screen");
 		},

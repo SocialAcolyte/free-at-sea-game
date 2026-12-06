@@ -86,6 +86,8 @@ const start = async () => {
 	// Whales, dolphins, sharks and the rest: on the start screen they keep to the middle of the water, in a game to the town.
 	const creatures = createCreatures(scene, {
 		climate: () => game?.waters() ?? theMap().id,
+		// A lake has none of the sea's animals: not in a game there, and not behind the start screen while it is the sea shown.
+		none: () => (game ? game.seas().here.life === null && game.seas().share > 0.6 : theSea().life === null),
 		// In a game they are heard from where they are; on the start screen, where nobody is listening from anywhere, as they are.
 		whale: (x, z) => audio.whale(game ? { x, y: 0, z } : null),
 		dolphin: (x, z) => audio.dolphin(game ? { x, y: 0, z } : null),
@@ -782,7 +784,7 @@ const start = async () => {
 		if (from && !from.origin) from.origin = clearOrigin(sea, from.bases.map((base) => [base.summary?.x ?? base.at.x + (base.save?.drift?.[0] ?? 0), base.summary?.z ?? base.at.z + (base.save?.drift?.[1] ?? 0), (base.summary?.radius ?? 12) + 14] as const));
 		scenery.frame(from?.origin ?? [sea.x, sea.z]);
 		for (let n = 0; n < 4 && scenery.near(0, 0); n++);
-		const blocked = scenery.blocked;
+		const blocked = (x: number, z: number) => scenery.blocked(x, z);
 		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
 		clearWater(scene, blocked, true);
 		// A world keeps the survey it was founded from: its bases know their sites by number. (`?survey=1` founds a new
