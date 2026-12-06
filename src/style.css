@@ -25,6 +25,12 @@
 	--bad: oklch(0.8 0.15 30);
 	--gold: oklch(0.9 0.14 95);
 	--edge: 1.25rem;
+	/* A phone's notch and its home bar: the edges step in as far as either, where there is one. */
+	--edge-l: max(var(--edge), env(safe-area-inset-left, 0px));
+	--edge-r: max(var(--edge), env(safe-area-inset-right, 0px));
+	--safe-b: env(safe-area-inset-bottom, 0px);
+	/* How far up the lowest words sit. */
+	--low: max(0.75rem, var(--safe-b));
 	--hud-end: 6rem;
 	--corner-w: 0px;
 	--shop-top: 6rem;
@@ -33,7 +39,7 @@
 	--talk-w: 21rem;
 	--panel-w: 27rem;
 	/* How far up from the bottom the left column starts: above the Supplier's word, or above his open list. */
-	--floor: calc(var(--word-h) + 1.5rem);
+	--floor: calc(var(--word-h) + var(--low) + 0.75rem);
 }
 
 body[data-shop] {
@@ -192,7 +198,7 @@ canvas[data-live] {
 .settings-open {
 	position: absolute;
 	top: 0.6rem;
-	right: var(--edge);
+	right: var(--edge-r);
 	padding-block: 0.5rem;
 	font-size: 0.75rem;
 	font-weight: 600;
@@ -450,12 +456,12 @@ p.about {
 .survey {
 	position: fixed;
 	z-index: 3;
-	left: var(--edge);
-	bottom: 1.25rem;
+	left: var(--edge-l);
+	bottom: max(1.25rem, var(--safe-b));
 	display: none;
 	gap: 0.9rem;
 	justify-items: start;
-	max-width: calc(100vw - 2 * var(--edge));
+	max-width: calc(100vw - (var(--edge-l) + var(--edge-r)));
 	text-transform: uppercase;
 	text-shadow: var(--glow);
 }
@@ -596,8 +602,8 @@ p.site-about {
 .status {
 	position: fixed;
 	z-index: 5;
-	left: var(--edge);
-	right: var(--edge);
+	left: var(--edge-l);
+	right: var(--edge-r);
 	top: 0.55rem;
 	display: grid;
 	gap: 0.1rem;
@@ -849,6 +855,11 @@ p.site-about {
 	visibility: hidden;
 }
 
+/* The last on its line: it asks for no room after itself. */
+.vitals > [data-self-breath] {
+	margin-right: 0;
+}
+
 .vitals [data-self-seconds] {
 	width: 2.4em;
 }
@@ -923,7 +934,7 @@ body[data-play="colonist"][data-panel="town"] .town {
 	position: fixed;
 	z-index: 4;
 	top: 8.2rem;
-	right: var(--edge);
+	right: var(--edge-r);
 	display: grid;
 	gap: 0.4rem;
 	justify-items: end;
@@ -956,7 +967,7 @@ body[data-play="colonist"][data-panel="town"] .town b {
 	position: fixed;
 	z-index: 5;
 	top: 0.35rem;
-	right: var(--edge);
+	right: var(--edge-r);
 	display: flex;
 	gap: 1.15rem;
 	white-space: nowrap;
@@ -999,7 +1010,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 	right: 0;
 	bottom: 0;
 	width: min(var(--panel-w), 100%);
-	padding: 2.9rem var(--edge) 2rem 2.5rem;
+	padding: 2.9rem var(--edge-r) 2rem 2.5rem;
 	display: grid;
 	align-content: start;
 	justify-items: end;
@@ -1223,7 +1234,8 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 .middle {
 	position: fixed;
 	z-index: 4;
-	inset-inline: 1rem;
+	left: max(1rem, env(safe-area-inset-left, 0px));
+	right: max(1rem, env(safe-area-inset-right, 0px));
 	top: calc(var(--hud-end) + 0.5rem);
 	display: grid;
 	gap: 0.3rem;
@@ -1307,7 +1319,7 @@ body[data-sheet] .middle {
 .talk {
 	position: fixed;
 	z-index: 3;
-	left: var(--edge);
+	left: var(--edge-l);
 	bottom: var(--floor);
 	display: flex;
 	align-items: center;
@@ -1336,7 +1348,7 @@ body[data-sheet] .middle {
 /* On foot the lower left is the prompts': whoever talks does it from the upper right, under the corner's words. */
 body[data-play="colonist"] .talk:not(.incident) {
 	left: auto;
-	right: var(--edge);
+	right: var(--edge-r);
 	bottom: auto;
 	top: 3.2rem;
 	rotate: 1deg;
@@ -1344,7 +1356,7 @@ body[data-play="colonist"] .talk:not(.incident) {
 
 /* The news line keeps clear of them: it is as much narrower each side as the card is wide, and stays in the middle. */
 body[data-play="colonist"]:has(.talk[data-on]:not(.incident)) .news {
-	max-width: calc(100vw - 2 * (var(--talk-w) + var(--edge) + 1rem));
+	max-width: calc(100vw - 2 * (var(--talk-w) + var(--edge-r) + 1rem));
 }
 
 /* While an item is written out beside the Supplier, or a list is open under the corner, the card steps back. */
@@ -1521,8 +1533,8 @@ body[data-sheet] .talk:not(.incident) {
 .supplier {
 	position: fixed;
 	z-index: 4;
-	left: var(--edge);
-	bottom: 0.75rem;
+	left: var(--edge-l);
+	bottom: var(--low);
 	display: inline-flex;
 	align-items: center;
 	gap: 0.5rem;
@@ -1551,8 +1563,8 @@ body[data-sheet] .talk:not(.incident) {
 	position: fixed;
 	z-index: 3;
 	left: 10.5rem;
-	right: var(--edge);
-	bottom: 0.65rem;
+	right: var(--edge-r);
+	bottom: max(0.65rem, var(--safe-b));
 	display: grid;
 	gap: 0.1rem;
 	text-transform: uppercase;
@@ -1669,9 +1681,9 @@ body[data-sheet] .talk:not(.incident) {
 .hand {
 	position: fixed;
 	z-index: 3;
-	left: var(--edge);
+	left: var(--edge-l);
 	bottom: calc(var(--shop-top) + 0.7rem);
-	width: min(46rem, calc(100vw - 2 * var(--edge)));
+	width: min(46rem, calc(100vw - (var(--edge-l) + var(--edge-r))));
 	columns: 2 17rem;
 	column-gap: 2rem;
 	line-height: 1.5;
@@ -1718,7 +1730,7 @@ body[data-shop] .hand[data-on] {
 .prompt {
 	position: fixed;
 	z-index: 3;
-	left: var(--edge);
+	left: var(--edge-l);
 	bottom: var(--floor);
 	display: flex;
 	flex-direction: column;
@@ -1791,7 +1803,7 @@ body[data-shop] .prompt {
 	flex-direction: row;
 	flex-wrap: wrap;
 	gap: 0 1.4rem;
-	right: var(--edge);
+	right: var(--edge-r);
 }
 
 body[data-shop] .prompt > * {
@@ -1812,7 +1824,7 @@ body[data-shop][data-play="colonist"] .hand {
 .stick {
 	position: fixed;
 	z-index: 3;
-	left: var(--edge);
+	left: var(--edge-l);
 	bottom: var(--floor);
 	width: 7.5rem;
 	height: 7.5rem;
@@ -1863,7 +1875,7 @@ body[data-shop][data-play="colonist"] .hand {
 	position: fixed;
 	z-index: 3;
 	left: 50%;
-	bottom: 0.8rem;
+	bottom: max(0.8rem, var(--safe-b));
 	translate: -50% 0;
 	display: flex;
 	flex-wrap: wrap;
@@ -2137,7 +2149,7 @@ body[data-sheet] .work {
 	align-content: start;
 	justify-items: start;
 	gap: 1rem;
-	padding: 1.1rem var(--edge) 1.5rem;
+	padding: 1.1rem var(--edge-r) max(1.5rem, var(--safe-b)) var(--edge-l);
 	overflow-y: auto;
 	scrollbar-width: none;
 	background: oklch(0.12 0.035 250 / 0.84);
@@ -2228,7 +2240,7 @@ body[data-sheet] :is(.status, .corner, .supplier, .build, .hand, .panel, .incide
 .sheet .rows {
 	justify-items: stretch;
 	gap: 0.1rem;
-	min-width: min(22rem, calc(100vw - 2 * var(--edge)));
+	min-width: min(22rem, calc(100vw - (var(--edge-l) + var(--edge-r))));
 }
 
 .sheet .line {
@@ -2335,7 +2347,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 }
 
 .chart header {
-	left: var(--edge);
+	left: var(--edge-l);
 	top: 1.1rem;
 }
 
@@ -2353,7 +2365,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 }
 
 .chart-acts {
-	right: var(--edge);
+	right: var(--edge-r);
 	bottom: 1rem;
 	display: flex;
 	gap: 1.4rem;
@@ -2409,11 +2421,11 @@ body:not([data-screen="play"]) [data-pause-game] {
 }
 
 .tech header {
-	left: var(--edge);
+	left: var(--edge-l);
 	top: 1.1rem;
 	flex-wrap: wrap;
 	row-gap: 0;
-	max-width: calc(100% - var(--edge) * 2);
+	max-width: calc(100% - (var(--edge-l) + var(--edge-r)));
 }
 
 /* The header lies over the tree's top edge: a drag that starts on it, off its words, is the tree's. */
@@ -2660,7 +2672,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 /* The thing picked, written out. */
 .node {
-	right: var(--edge);
+	right: var(--edge-r);
 	top: 4.9rem;
 	bottom: 10.5rem;
 	width: min(19rem, 34vw);
@@ -2817,7 +2829,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 /* The overview: the whole tree as points, and the corners of what is in view. */
 .tree-over {
-	right: var(--edge);
+	right: var(--edge-r);
 	bottom: 1.2rem;
 	width: 11rem;
 	height: auto;
@@ -2879,8 +2891,8 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	.node {
-		left: var(--edge);
-		right: var(--edge);
+		left: var(--edge-l);
+		right: var(--edge-r);
 		top: auto;
 		bottom: 0.6rem;
 		width: auto;
@@ -3237,7 +3249,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 /* ───────────── A list open on a wide window: the readouts and the middle keep clear of it. ───────────── */
 @media (min-width: 64rem) {
 	body[data-panel] .status {
-		right: calc(max(var(--panel-w), var(--corner-w) + var(--edge)) + 1rem);
+		right: calc(max(var(--panel-w), var(--corner-w) + var(--edge-r)) + 1rem);
 	}
 
 	body[data-panel] :is(.lead, .vitals)::before {
@@ -3303,7 +3315,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 	/* Whoever talks does it from the top, under the readouts, smaller. */
 	.talk:not(.incident),
 	body[data-play="colonist"] .talk:not(.incident) {
-		left: var(--edge);
+		left: var(--edge-l);
 		right: auto;
 		bottom: auto;
 		top: calc(var(--hud-end) + 3.7rem);
@@ -3323,7 +3335,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	body[data-play="colonist"] .talk:not(.incident) .said {
-		width: min(15rem, calc(100vw - var(--edge) * 2 - 5.4rem));
+		width: min(15rem, calc(100vw - (var(--edge-l) + var(--edge-r)) - 5.4rem));
 	}
 
 	/* The first steps: the count and Skip share a line, so the instruction is two lines and no more. */
@@ -3368,7 +3380,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 	/* The Supplier's list stands on his word instead of beside it. */
 	.build {
-		left: var(--edge);
+		left: var(--edge-l);
 		bottom: calc(var(--word-h) + 1.1rem);
 	}
 
@@ -3509,7 +3521,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 		grid-template-columns: auto minmax(0, 1fr);
 		column-gap: 2rem;
 		align-items: end;
-		bottom: 0.7rem;
+		bottom: max(0.7rem, var(--safe-b));
 	}
 
 	.sites {
@@ -3550,7 +3562,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 	/* On foot the left is the stick's and the prompts': whoever talks does it from the right. */
 	body[data-play="colonist"] .talk:not(.incident) {
 		left: auto;
-		right: var(--edge);
+		right: var(--edge-r);
 	}
 
 	body[data-play="colonist"] .talk:not(.incident) .said {
@@ -3635,7 +3647,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 @media (any-pointer: coarse) and (max-height: 30rem) {
 	.prompt {
-		left: calc(var(--edge) + 9rem);
+		left: calc(var(--edge-l) + 9rem);
 		bottom: var(--floor);
 		flex-flow: column wrap;
 		align-content: flex-start;
@@ -4104,7 +4116,7 @@ body:has(canvas[data-tessellate]:not([data-live])) .choices {
 	position: fixed;
 	z-index: 3;
 	left: 50%;
-	bottom: 0.7rem;
+	bottom: max(0.7rem, var(--safe-b));
 	translate: -50% 0;
 	display: grid;
 	gap: 0.05rem;
@@ -4163,4 +4175,9 @@ body:has(canvas[data-tessellate]:not([data-live])) .choices {
 /* The rows have the room the prompts' long line of modules took. */
 body[data-building] .prompt {
 	bottom: 6.2rem;
+}
+
+/* The floor already stands clear of a phone's home bar (--low): the sticks are not lifted for it a second time. */
+body .touch {
+	--touch-bottom: 0px;
 }

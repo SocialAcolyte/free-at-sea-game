@@ -226,4 +226,38 @@ export default [
 			});
 		}),
 	},
+	{
+		name: "safe-area",
+		about: "On a phone with a notch and a home bar the readouts, the corner, the Supplier and his list, a list, the prompts and the sticks all keep inside the safe area",
+		run: lenient(async (ctx) => {
+			const inset = { top: 0, left: 47, right: 47, bottom: 21 };
+			const game = await ctx.open();
+			await game.page.phone(844, 390);
+			await game.page.send("Emulation.setSafeAreaInsetsOverride", { insets: inset });
+			await game.reload();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await sleep(500);
+			equal(await game.dom(`getComputedStyle(document.documentElement).getPropertyValue("--safe-b") && (() => { const probe = document.createElement("div"); probe.style.cssText = "position:fixed;left:env(safe-area-inset-left,0px);top:0;width:1px;height:1px"; document.body.append(probe); const x = probe.getBoundingClientRect().left; probe.remove(); return x; })()`), inset.left, "the notch the page is told of");
+			/** How far each thing's words reach outside the safe area, if they do. */
+			const outside = (selectors, scrolls = false) =>
+				game.dom(
+					`(() => { const out = {}; for (const sel of ${JSON.stringify(selectors)}) { for (const el of document.querySelectorAll(sel)) { const s = getComputedStyle(el); if (s.display === "none" || s.visibility === "hidden") continue; const r = document.createRange(); r.selectNodeContents(el); const b = el.children.length || el.textContent.trim() ? r.getBoundingClientRect() : el.getBoundingClientRect(); if (b.width < 1 || b.height < 1) continue; if (b.left < ${inset.left} - 0.5 || b.right > innerWidth - ${inset.right} + 0.5 || (!${scrolls} && b.bottom > innerHeight - ${inset.bottom} + 0.5)) out[sel] = [Math.round(b.left), Math.round(innerWidth - b.right), Math.round(innerHeight - b.bottom)]; } } return out; })()`,
+				);
+			await shot(game, "04-safe-area-phone-play");
+			await check(ctx, "in play", async () => equal(await outside(["[data-status] p > span", "[data-corner] button", "[data-supplier]", "[data-prompt] > *", ".touch-ring", ".touch-act", "[data-news]", "[data-tour]"]), {}, "words outside the safe area [left, right, bottom]"));
+			await game.click("[data-supplier]");
+			await sleep(400);
+			await shot(game, "04-safe-area-phone-supplier");
+			await check(ctx, "the Supplier's list", async () => equal(await outside(["[data-supplier]", "[data-build] button", "[data-hand] > *"]), {}, "words outside the safe area [left, right, bottom]"));
+			await game.click("[data-supplier]");
+			await game.click("[data-menu-open]");
+			await game.click(`[data-pause] [data-list="bag"]`);
+			await game.waitVisible("[data-bag]");
+			await sleep(400);
+			await shot(game, "04-safe-area-phone-list");
+			await check(ctx, "a list", async () => equal(await outside(["[data-bag] h2", "[data-bag] [data-panel-close]", "[data-bag] .body > *"], true), {}, "words outside the safe area [left, right]: the list scrolls"));
+		}),
+	},
 ];
