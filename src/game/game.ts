@@ -12,9 +12,11 @@ import { type createCreatures, SHARK, type Swimmer } from "./creatures";
 import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, type Light } from "./lurkers";
 import { type Around, createPelagic, type Kind as LifeKind } from "./pelagic";
+import { bedStorey, createFleet, type Dock, DRONE_COST, DRONES, drowned, type Env as DroneEnv, type FleetSave, middleOf, SQUID } from "./drones";
+import { createDroneView, type DroneScene } from "./droneView";
 import { LURKER_NAME, prop } from "./props";
 import { actGoals, ENDING, endingCounts, endingInSight, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
-import { DECK_CHOP, FRAGMENT, glassFragment, LAMP, painted, STILL, tinted, vertex, vertexDraped } from "./shapes";
+import { DECK_CHOP, drapedShare, FRAGMENT, glassFragment, LAMP, painted, STILL, tinted, vertex, vertexDraped } from "./shapes";
 import { backOf, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { KIT } from "./kit";
 import { GUIDE, grownAt, growthStage, guideGroups } from "./fieldguide";
@@ -324,6 +326,8 @@ export interface Save {
 	domes?: [number, number, number, string][];
 	/** Modules built freely on the grid (blocks.ts): each one's cell and what it is. */
 	kit?: BlockSave;
+	/** The builder drones (drones.ts): how many, what is marked for them, and what lies wrecked. */
+	rovs?: FleetSave;
 	/** What has been entered in the field guide (fieldguide.ts). */
 	guide?: string[];
 	/** Renown so far (renown.ts). */
@@ -3695,6 +3699,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				list.push({ x: own.x + Math.cos(own.heading) * ahead, y: lamp ? 0.3 : 0.55, z: own.z + Math.sin(own.heading) * ahead, r: 1.2 * dim, g: 1.05 * dim, b: 0.8 * dim, reach: lamp ? 1.2 * wet : 0.6 });
 			}
 		}
+		// The builder drones' floodlights, nearest first: what they work on is lit by them.
+		if (colonist) list.push(...droneView.lamps(rovFleet, droneScene(0), 3));
 		// The renderer takes eight: the nearest to the eye.
 		const eye = scene.camera.position;
 		list.sort((p, q) => Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) - Math.hypot(q.x - eye.x, q.y - eye.y, q.z - eye.z));
@@ -3887,6 +3893,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			sea: [...lowers].filter(([j]) => stateOf(j) === "moored").map(([j, fits]) => [j, [...fits]] as [number, string[]]),
 			domes: [...domes.values()].map((d) => [d.q, d.r, d.level, d.fit] as [number, number, number, string]),
 			kit: blocks.save(),
+			rovs: rovFleet.save(),
 			guide: [...guide],
 			renown: renown.total(),
 			since: [...since].map(([key, at]) => [key, Math.round(at)] as [string, number]),
@@ -4728,7 +4735,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return { x: c.x, z: c.z };
 	})();
 	/** How far the swell lifts what is built on the grid at a point: the water just under it, as the decks ride it. */
-	const blockLift = (x = gridAt.x, z = gridAt.z) => raft.heightAt(x, z, raft.deckChop());
+	const blockLift = (x = gridAt.x, z = gridAt.z, y = 0) => raft.heightAt(x, z, raft.deckChop()) * drapedShare(y);
 	/**
 	 * How far the swell lifts what the colonist stands on, where they stand: a deck on the water rides its own middle
 	 * and tilts across; a deck built out in the air rides the middle of its own cell, not the nearest deck's on the
@@ -4743,7 +4750,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 		} else if (!me.cellar && blocks.size && (me.y > 0.01 || me.y < -0.01 || raft.nearestDeck(x, z).d >= 1.02)) {
 			const under = blocks.underfoot(x, z, FREEBOARD + me.y, GRID);
-			if (under.top !== null && Math.abs(under.top - (FREEBOARD + me.y)) < 0.05) return blockLift(x, z);
+			if (under.top !== null && Math.abs(under.top - (FREEBOARD + me.y)) < 0.05) return blockLift(x, z, under.top);
 		}
 		return raft.deckLift(x, z);
 	};
@@ -4763,6 +4770,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const ghostShader = scene.shader(blockShader.vertexShader.slice(blockShader.vertexShader.indexOf("attribute vec3 aTint;")), FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .42);"));
 	ghostShader.transparent = true;
 	ghostShader.depthWrite = false;
+	/**
+	 * What is marked for the drones and not built yet: the part itself, seen through and lit of its own in blueprint
+	 * blue so that it shows at any depth; what is marked to come away shows red (a paint redder than any paint is).
+	 */
+	const planShader = scene.shader(
+		blockShader.vertexShader.slice(blockShader.vertexShader.indexOf("attribute vec3 aTint;")),
+		FRAGMENT.replace("gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);", "vec3 plan = mix(vec3(.3, 1., 1.), vec3(1., .22, .16), step(1.5, vTint.r));\n\tgl_FragColor = vec4(grade(mix(haze(col, cameraPosition, vWorld), plan * (.7 + .3 * abs(N.y)), .86)), .5 + .12 * sin(uTime * 3.));"),
+	);
+	planShader.transparent = true;
+	planShader.depthWrite = false;
 	/** One instanced mesh for each piece of each shape, grown as it fills. */
 	type PieceSet = Map<string, { mesh: THREE.InstancedMesh; room: number; make: () => THREE.BufferGeometry }>;
 	const pieces: PieceSet = new Map();
@@ -4773,7 +4790,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const room = Math.max(128, need * 2);
 			const g = make();
 			g.setAttribute("aTint", new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3));
-			const see = name.endsWith(":glass") ? glassShader : name.endsWith(":ghost") ? ghostShader : null;
+			const see = name.endsWith(":plan") ? planShader : name.endsWith(":glass") ? glassShader : name.endsWith(":ghost") ? ghostShader : null;
 			const mesh = scene.adopt(new THREE.InstancedMesh(g, see ?? blockShader, room));
 			mesh.name = `block:${name}`;
 			if (see) mesh.renderOrder = 2;
@@ -5205,7 +5222,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	buildTopAt = (x, z) => {
 		const top = buildTop(x, z, peerFoot.y);
 		const mine = [...peerBuilds.values()][0];
-		return top === null || !mine ? null : top + raft.heightAt(x, z, raft.deckChop());
+		return top === null || !mine ? null : top + raft.heightAt(x, z, raft.deckChop()) * drapedShare(top);
 	};
 	/** Whether anything built stands across the way from one point to another (each x, y, z): looked at every hand's breadth, so a long stride does not carry through a wall. */
 	const barredIn = (store: ReturnType<typeof createBlocks>, origin: { x: number; z: number }, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot: boolean) => {
@@ -5248,7 +5265,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		regap();
 		// Drawn again when something is built or taken away, and every half day as what is under the water grows over.
 		const ghosts = building !== null && colonist;
-		const stamp = `${blocks.stamp()}:${Math.floor(worldClock() / (DAY_SECONDS / 2))}:${ghosts}`;
+		const stamp = `${blocks.stamp()}:${Math.floor(worldClock() / (DAY_SECONDS / 2))}:${ghosts}:${rovFleet.stamp()}`;
 		if (blocksDrawn === stamp) return;
 		blocksDrawn = stamp;
 		const { lists, add } = piecesOf(blocks.all(), blocks, ghosts);
@@ -5261,7 +5278,41 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			for (const growth of GROWTHS) if (stage >= growth.stage) add(`grow:${growth.name}`, flat(growth.make), { x: (at[0] + 0.5) * B, y: GRID_Y + at[1] * RISE + top, z: (at[2] + 0.5) * B, turn: (at[0] * 7 + at[2] * 3) & 3, tint: growth.tint });
 			for (const id of grownAt(stage, WARM)) enter(id);
 		}
+		footings(blocks.all(), (name, make, row) => add(`${name}:fixed`, make, row));
 		layPieces(pieces, lists, -gridAt.x, -gridAt.z);
+		// What is marked for the drones: each part as a blueprint where it will stand, and a red mark on each part to come away.
+		const planned = piecesOf(plans.all(), plans);
+		footings(plans.all(), (name, make, row) => planned.add(`${name}:fixed`, make, row));
+		const marked: PieceLists = new Map([...planned.lists].map(([name, list]) => [`${name}:plan`, list]));
+		for (const job of rovFleet.jobs()) {
+			if (job.kind !== "take") continue;
+			const shape = job.slot === "f" ? "floor" : job.slot === "c" ? "cell" : "edge";
+			const list = marked.get(`mark:${shape}:plan`) ?? { make: flat([() => (shape === "floor" ? piece(B * 1.02, 0.03, B * 1.02, 0, -0.022, 0) : shape === "cell" ? piece(B * 1.02, RISE * 1.02, B * 1.02, 0, -0.002, 0) : piece(B * 1.02, RISE, 0.03, 0, 0, B / 2 - 0.008))]), rows: [] };
+			list.rows.push({ x: (job.at[0] + 0.5) * B, y: GRID_Y + job.at[1] * RISE, z: (job.at[2] + 0.5) * B, turn: job.slot === "f" || job.slot === "c" ? 0 : Number(job.slot[1]), tint: [2, 0, 0] });
+			marked.set(`mark:${shape}:plan`, list);
+		}
+		layPieces(planPieces, marked, -gridAt.x, -gridAt.z);
+	};
+	const planPieces: PieceSet = new Map();
+	/**
+	 * What stands on the seabed stands on piles: a floor or anything filling a cell in the lowest storey there is over
+	 * the sand, with nothing under it, has four steel legs driven down from its corners, braced across. They are drawn
+	 * longer than the gap can be, and the sand hides the rest.
+	 */
+	const PILE = 0.42;
+	const pileMake = flat([
+		...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => () => painted(piece(0.014, PILE, 0.014, sx * (B / 2 - 0.012), -PILE - 0.02, sz * (B / 2 - 0.012)), [0.4, 0.44, 0.48]))),
+		...[-1, 1].map((s) => () => painted(piece(B - 0.02, 0.008, 0.008, 0, -0.07, s * (B / 2 - 0.012)), [0.34, 0.37, 0.4])),
+		...[-1, 1].map((s) => () => painted(piece(0.008, 0.008, B - 0.02, s * (B / 2 - 0.012), -0.07, 0), [0.34, 0.37, 0.4])),
+	]);
+	const footings = (all: readonly Placed[], add: (name: string, make: () => THREE.BufferGeometry, row: Row) => void) => {
+		const stood = new Set<string>();
+		for (const one of all) {
+			if ((one.slot !== "f" && one.slot !== "c") || one.at[1] > -3 || one.at[1] !== bedLevel(one.at[0], one.at[2]) || stood.has(`${one.at[0]},${one.at[2]}`)) continue;
+			if (one.slot === "c" && partOf(one.id)?.walk === "none") continue;
+			stood.add(`${one.at[0]},${one.at[2]}`);
+			add("pile", pileMake, { x: (one.at[0] + 0.5) * B, y: GRID_Y + one.at[1] * RISE, z: (one.at[2] + 0.5) * B, turn: 0, tint: [1, 1, 1] });
+		}
 	};
 	/** Lays lists of pieces out as instanced meshes: each module at its cell, `ox`, `oz` from where the meshes stand. */
 	const layPieces = (pieces: PieceSet, lists: PieceLists, ox: number, oz: number) => {
@@ -5304,7 +5355,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const ghost = (() => {
 		const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0).toNonIndexed();
 		g.deleteAttribute("uv");
-		const mesh = scene.adopt(new THREE.Mesh(painted(g, [1, 0.95, 0.6]), scene.shader(STILL, FRAGMENT)));
+		// It is lit of its own and seen through, so that it shows as plainly on the seabed in the murk as it does on deck:
+		// the water's haze would leave a plain one the colour of the water. (One material wherever it is: none to be
+		// made ready the moment the hand first points under the water.)
+		const lit = scene.shader(STILL, FRAGMENT.replace("gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);", "gl_FragColor = vec4(grade(mix(haze(col, cameraPosition, vWorld), vTint * (.72 + .28 * abs(N.y)), .82)), .7);"));
+		lit.transparent = true;
+		lit.depthWrite = false;
+		const mesh = scene.adopt(new THREE.Mesh(painted(g, [1, 0.95, 0.6]), lit));
+		mesh.renderOrder = 3;
 		mesh.visible = false;
 		return mesh;
 	})();
@@ -5316,36 +5374,228 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const facing = () => Math.round(Math.atan2(-Math.cos(follow.yaw()), -Math.sin(follow.yaw())) / (Math.PI / 2));
 	/** How the part in hand would be turned where it is set down now: a wall on the far side of its cell, a roof rising away, a stair climbing away. */
 	const turnNow = () => (((facing() + making.turn + (building === "roof" ? 2 : 0)) % 4) + 4) % 4;
-	/** Where the hand is pointing while building: the module looked at (to take away) and the empty cell before it (to build in). */
+	// ── Builder drones (drones.ts): what is marked under the water is theirs to build ───────────────────────────────────
+	/** What is marked to be built and is not built yet, kept as a build of its own: drawn as blueprints, aimed at and built against like the real thing. */
+	const plans = createBlocks();
+	const rovFleet = createFleet(save?.rovs);
+	for (const job of rovFleet.jobs()) if (job.kind === "put" && job.part) plans.put(job.at[0], job.at[1], job.at[2], job.part.id, job.part.turn, job.part.colour, 0, job.part.style, job.part.pass);
+	const droneView = createDroneView(scene);
+	/** Where the drones take parts on, and where the first of them live: slung under the home quay, below its hull. */
+	const supplyAt = () => {
+		const c = raft.spot(quay);
+		return { x: c.x, y: -0.8, z: c.z };
+	};
+	/** Where the drones live: the cradle under the home quay, and under every Drone dock built at the water's edge. */
+	let docksAt = -1;
+	let docksNow: Dock[] = [];
+	const docks = () => {
+		if (docksAt === blocks.stamp() && docksNow.length) return docksNow;
+		docksAt = blocks.stamp();
+		const built = blocks.all().filter((one) => one.id === "dock" && one.at[1] >= -2 && one.at[1] <= 0);
+		docksNow = [{ key: "quay", ...supplyAt() }, ...built.map((one) => ({ key: one.at.join(), x: (one.at[0] + 0.5) * B, y: Math.min(-0.12, GRID_Y + one.at[1] * RISE - 0.44), z: (one.at[2] + 0.5) * B }))];
+		return docksNow;
+	};
+	/** How much of the power the kit asks for it has: a dock short of power charges its drones that much slower. */
+	let poweredAt = -1;
+	let poweredNow = 1;
+	const powerShare = () => {
+		if (poweredAt !== blocks.stamp()) {
+			const s = blocks.systems();
+			[poweredAt, poweredNow] = [blocks.stamp(), s.used > 0 ? Math.min(1, s.made / s.used) : 1];
+		}
+		return poweredNow;
+	};
+	/** How dark it is, 0 by day to 1 at night, as the scene was last lit; and (for tests) whether squid are kept away. */
+	let nightShare = 0;
+	let noSquid = false;
+	const droneEnv = (): DroneEnv => ({
+		docks: docks(),
+		supply: supplyAt(),
+		floor: (x, z) => floorAt(x + adrift.x, z + adrift.z),
+		power: powerShare(),
+		night: nightShare,
+		knacks: { thrust: living.owned("rovThrust"), rack: living.owned("rovRack"), lamps: living.owned("rovLamps"), shock: living.owned("rovShock") },
+		rand: Math.random,
+		calm: noSquid,
+		// In Creative nothing is waited for long.
+		pace: mode.creative ? 3 : 1,
+	});
+	const droneScene = (dt: number): DroneScene => ({ time, dt, lift: (x, y, z) => blockLift(x, z, y), sea: (x, z) => raft.heightAt(x, z, 1), night: nightShare, eye: scene.camera.position, under: scene.camera.position.y < 0 });
+	/** Whether a part set in a cell goes down by hand now, or is marked for the drones to build: under the water it is theirs. */
+	const placedBy = (at: Cell): "hand" | "drones" => (drowned(at) ? "drones" : "hand");
+	/** The lowest storey a cell can be at in its column: standing on the seabed there. */
+	const bedLevel = (x: number, z: number) => bedStorey(Math.max(...BED_AT.map(([dx, dz]) => floorAt((x + dx) * B + adrift.x, (z + dz) * B + adrift.z))));
+	/** Where across a cell the seabed is asked after: its middle and its corners, so that on a slope no corner of what stands there is in the sand. */
+	const BED_AT = [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]] as const;
+	const overBed = (cell: Cell): Cell => (cell[1] < bedLevel(cell[0], cell[2]) ? [cell[0], bedLevel(cell[0], cell[2]), cell[2]] : cell);
+	/** Why the drones cannot build in a cell, said; "" where they can. */
+	const markRefused = (at: Cell) => (at[1] < bedLevel(at[0], at[2]) ? "Under the seabed" : !rovFleet.reached(middleOf(at), docks()) ? "Out of the drones' reach: build a Drone dock nearer" : "");
+	const fleetLine = () => {
+		const c = rovFleet.counts(docks().length);
+		return `Drones ${c.drones} · ${c.working} working · ${c.queued} ${c.queued === 1 ? "part" : "parts"} queued`;
+	};
+	const droneCost = (): PartCost => (mode.creative ? FREE : pricedAt(DRONE_COST, mode.prices));
+	/** Another drone, for what one costs: it is launched from a dock with a berth free. */
+	const buyDrone = () => {
+		const c = rovFleet.counts(docks().length);
+		if (c.drones >= c.berths || c.drones >= DRONES.most) {
+			ui.news(c.drones >= DRONES.most ? `${DRONES.most} drones is the most a base runs` : `No berth free: a Drone dock houses ${DRONES.berths} more`, "bad");
+			return audio.deny();
+		}
+		const lacking = lackOf(droneCost());
+		if (lacking) {
+			ui.news(`Drone: short ${lacking}`, "bad");
+			return audio.deny();
+		}
+		payPart(droneCost());
+		rovFleet.add();
+		ui.news(`Drone ${rovFleet.owned} launched · they build what is marked under the water`, "good");
+		audio.plant();
+		dirty = true;
+	};
+	/** Marks the part in hand to be built in a cell by the drones: its cost is held from now, and given back if the mark is taken away. */
+	const markBlock = (at: Cell, cost: PartCost) => {
+		const why = markRefused(at);
+		const slot = building ? slotOf(building, turnNow()) : null;
+		if (why || !building || !slot || blocks.at(at[0], at[1], at[2], slot) || !plans.put(at[0], at[1], at[2], building, turnNow(), making.colour, 0, making.style, making.pass)) {
+			if (why) ui.news(why, "bad");
+			return audio.deny();
+		}
+		const one = plans.at(at[0], at[1], at[2], slot);
+		if (!one) return;
+		payPart(cost);
+		rovFleet.mark("put", at, slot, { id: one.id, turn: one.turn, colour: one.colour, style: one.style, pass: one.pass }, cost);
+		lastPut = one;
+		hand.play("reach", 0.25);
+		audio.plant();
+		if (!markSaid) ui.news("Marked: the drones build what is under the water", "good");
+		markSaid = true;
+		dirty = true;
+	};
+	let markSaid = false;
+	/** The drone the view below goes along with, if it is following one. */
+	let followed: number | null = null;
+	const followNext = () => {
+		const out = rovFleet.drones();
+		if (!out.length) return audio.deny();
+		const at = out.findIndex((drone) => drone.id === followed);
+		// Past the last of them, the view is let go again.
+		const next = at + 1 < out.length ? out[at + 1] : at < 0 ? (out.find((drone) => drone.state !== "docked") ?? out[0]) : undefined;
+		followed = next?.id ?? null;
+		ui.news(next ? `Following drone ${out.indexOf(next) + 1} of ${out.length}` : "The view is yours again", "good");
+	};
+	/** How deep the view below goes while it follows a drone: beside it. */
+	const chaseY = () => {
+		const drone = followed === null ? undefined : rovFleet.drones().find((one) => one.id === followed);
+		return drone ? Math.min(-0.2, drone.y + blockLift(drone.x, drone.z, drone.y) + 0.1) : null;
+	};
+	let droneBuilt = 0;
+	/** One frame of the drones: they go on with what is marked, and what they did is done to the build; the squid and the wrecks. */
+	const runDrones = (dt: number) => {
+		if (!colonist) return;
+		for (const e of rovFleet.step(dt, droneEnv())) {
+			if (e.type === "built") {
+				const [job, part] = [e.job, e.job.part];
+				plans.take(job.at[0], job.at[1], job.at[2], job.slot);
+				// Somebody has built there in the meantime: what was held for it is given back.
+				if (!part || !blocks.put(job.at[0], job.at[1], job.at[2], part.id, part.turn, part.colour, worldClock(), part.style, part.pass)) refundPart(job.cost);
+				else {
+					audio.plant({ x: job.x, y: job.y, z: job.z });
+					if (++droneBuilt === 1) renown.gain(2, "Built under the water");
+				}
+				dirty = true;
+			} else if (e.type === "took") {
+				const had = blocks.at(e.job.at[0], e.job.at[1], e.job.at[2], e.job.slot);
+				if (had && blocks.take(had.at[0], had.at[1], had.at[2], had.slot)) {
+					refundPart(backOf(partPrice(had.id, had.style)));
+					audio.castOff();
+				}
+				dirty = true;
+			} else if (e.type === "salvaged") {
+				body.store.set("scrap", (body.store.get("scrap") ?? 0) + e.scrap);
+				ui.news(`A drone brought the wreck up: +${e.scrap} scrap`, "good");
+				dirty = true;
+			} else if (e.stage === "near") ui.news("A squid is closing on a drone: drive it off, or the drone is lost", "bad");
+			else if (e.stage === "ink") droneView.ink(e.x, e.y, e.z);
+			else if (e.stage === "grab") ui.news("The squid has the drone", "bad");
+			else if (e.stage === "shock") {
+				droneView.burst(e.x, e.y, e.z);
+				ui.news("Shock plates: the squid let go", "good");
+			} else if (e.stage === "wreck") {
+				droneView.burst(e.x, e.y, e.z);
+				ui.news(`A squid wrecked a drone: ${rovFleet.owned} left · its scrap lies on the seabed`, "bad");
+				if (followed === e.drone) followed = null;
+				dirty = true;
+			} else if (e.stage === "off") ui.news("The squid is driven off", "good");
+		}
+		// The sub, or a boat right over it, sends a squid off; a swimmer or the sub among the wrecks takes the scrap.
+		const tug = tugs[me.aboard];
+		const at = tug ? { x: tug.x, y: -(tug.depth ?? 0), z: tug.z } : me.wet ? { x: me.x, y: -me.depth, z: me.z } : null;
+		if (at && !lost) {
+			if (tug && rovFleet.squid()) rovFleet.scare(at.x, at.y, at.z, SQUID.scare);
+			const scrap = rovFleet.pickUp(at.x, at.y, at.z, tug ? 0.6 : 0.35);
+			if (scrap) {
+				body.store.set("scrap", (body.store.get("scrap") ?? 0) + scrap);
+				ui.news(`Salvage: +${scrap} scrap from the wrecked drone`, "good");
+				dirty = true;
+			}
+		}
+		if (below && followed !== null) {
+			// The view goes along beside the drone it follows, a little behind it the way the view looks.
+			const drone = rovFleet.drones().find((one) => one.id === followed);
+			if (!drone || belowSlide.x || belowSlide.y) followed = null;
+			else {
+				const yaw = follow.yaw();
+				Object.assign(belowAt, { x: drone.x + Math.cos(yaw) * 0.42 - me.x, z: drone.z + Math.sin(yaw) * 0.42 - me.z });
+			}
+		} else if (!below) followed = null;
+		droneView.draw(rovFleet, droneScene(dt));
+	};
+	/** A ray's nearest strike on what is built or what is marked to be, and which of the two it was. */
+	const castBoth = (eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number) => {
+		const [real, plan] = [blocks.cast(eye, dir, reach, GRID), plans.size ? plans.cast(eye, dir, reach, GRID) : null];
+		if (plan && (!real || plan.far < real.far)) return { ...plan, plan: true };
+		return real ? { ...real, plan: false } : null;
+	};
+	/** How far along a ray the seabed is, within `reach`; Infinity if it is not. */
+	const bedAlong = (eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number) => {
+		for (let t = 0.1; t <= reach; t += 0.04) if (eye.y + dir.y * t <= floorAt(eye.x + dir.x * t + adrift.x, eye.z + dir.z * t + adrift.z)) return t;
+		return Infinity;
+	};
+	/** The cell that stands on the seabed under a point; and the part in hand's place there, if one is built or marked in it already. */
+	const bedCell = (x: number, z: number): { hit: Placed | null; put: Cell; plan?: boolean } => {
+		const cell = cellAt(x, 0, z, GRID);
+		const put: Cell = [cell[0], bedLevel(cell[0], cell[2]), cell[2]];
+		const slot = building ? slotOf(building, turnNow()) : null;
+		const [real, plan] = slot ? [blocks.at(put[0], put[1], put[2], slot), plans.at(put[0], put[1], put[2], slot)] : [null, null];
+		return { hit: real ?? plan, put, plan: !real && !!plan };
+	};
+	/**
+	 * Where the hand is pointing while building: the module looked at (to take away) and the empty cell before it (to
+	 * build in); `plan` when what is looked at is only marked. Above the water that is within an arm's reach. Under it
+	 * the drones do the building, so the mark goes as far as can be seen: against what is built or marked there, onto
+	 * the seabed, and never into it.
+	 */
 	/** For tests: a cell the hand is made to point at. */
 	let aimedAt: Cell | null = null;
-	const aimBlock = (): { hit: Placed | null; put: Cell | null } => {
+	let aimedHit: { hit: Placed; plan: boolean } | null = null;
+	const aimBlock = (): { hit: Placed | null; put: Cell | null; plan?: boolean } => {
+		if (aimedHit) return { ...aimedHit, put: null };
 		if (aimedAt) return { hit: null, put: aimedAt };
 		if (below) {
 			// Looking below, it is the view that builds: where its middle points, far further than an arm reaches. A
 			// module looked at is built against; failing that the seabed is built on; failing that, open water a little ahead.
 			const cam = scene.camera;
 			const d = cam.getWorldDirection(new THREE.Vector3());
-			const lift = blockLift(cam.position.x, cam.position.z);
+			const lift = blockLift(cam.position.x, cam.position.z, cam.position.y);
 			const eye = { x: cam.position.x, y: cam.position.y - lift, z: cam.position.z };
-			const REACH = 5;
-			const seen = blocks.cast(eye, d, REACH, GRID);
-			let bed = Infinity;
-			for (let t = 0.15; t <= REACH; t += 0.05) {
-				const [x, y, z] = [eye.x + d.x * t, eye.y + d.y * t, eye.z + d.z * t];
-				if (y <= floorAt(x + adrift.x, z + adrift.z)) {
-					bed = t;
-					break;
-				}
-			}
-			if (seen && seen.far <= bed) return { hit: seen.hit, put: seen.before };
-			if (Number.isFinite(bed)) {
-				// On the seabed: the cell that stands on it there, sunk in by no more than a third of itself.
-				const [x, z] = [eye.x + d.x * bed, eye.z + d.z * bed];
-				const cell = cellAt(x, 0, z, GRID);
-				return { hit: null, put: [cell[0], Math.ceil((floorAt(x + adrift.x, z + adrift.z) - FREEBOARD) / RISE - 0.15), cell[2]] };
-			}
-			return { hit: null, put: cellAt(eye.x + d.x * 1.2, Math.min(eye.y + d.y * 1.2, -0.02), eye.z + d.z * 1.2, GRID) };
+			const REACH = 8;
+			const seen = castBoth(eye, d, REACH);
+			const bed = bedAlong(eye, d, REACH);
+			if (seen && seen.far <= bed) return { hit: seen.hit, put: overBed(seen.before), plan: seen.plan };
+			// On the seabed: the cell that stands on it there.
+			if (Number.isFinite(bed)) return bedCell(eye.x + d.x * bed, eye.z + d.z * bed);
+			return { hit: null, put: overBed(cellAt(eye.x + d.x * 1.2, Math.min(eye.y + d.y * 1.2, -0.02), eye.z + d.z * 1.2, GRID)) };
 		}
 		const [yaw, pitch] = [follow.yaw(), follow.pitch()];
 		const dir = { x: -Math.cos(pitch) * Math.cos(yaw), y: -Math.sin(pitch), z: -Math.cos(pitch) * Math.sin(yaw) };
@@ -5354,16 +5604,24 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		// come out a hair apart, and name different cells where the ray grazes a deck.
 		const eye = { x: eyeAt.x, y: eyeAt.y - eyeLift, z: eyeAt.z };
 		const REACH = 1.7;
-		const seen = blocks.cast(eye, dir, REACH, GRID);
+		const seen = castBoth(eye, dir, REACH);
 		// The level of the decks is somewhere to start from, over a deck or over open water.
 		const t = dir.y < -0.02 && eye.y > FREEBOARD ? (FREEBOARD - eye.y) / dir.y : Infinity;
 		const level = t > 0 && t <= REACH ? cellAt(eye.x + dir.x * t, FREEBOARD + 0.01, eye.z + dir.z * t, GRID) : null;
-		if (seen && seen.far <= t) return { hit: seen.hit, put: seen.before };
+		if (seen && seen.far <= t) return { hit: seen.hit, put: seen.before, plan: seen.plan };
 		// A deck laid at the level of the decks lies in that plane: struck a hair past it, it is still what is looked at.
-		if (seen && level && seen.far <= t + 0.03) return { hit: seen.hit, put: level };
+		if (seen && level && seen.far <= t + 0.03) return { hit: seen.hit, put: level, plan: seen.plan };
 		if (level) return { hit: null, put: level };
+		// Past an arm's reach, down through the water: what is built or marked under it, or the seabed. It is the drones
+		// that go there, so the mark reaches as far as the eye picks a cell out.
+		if (me.wet || dir.y < -0.02) {
+			const DEEP = 6;
+			const [far, bed] = [castBoth(eye, dir, DEEP), bedAlong(eye, dir, DEEP)];
+			if (far && far.far <= bed && (drowned(far.hit.at) || drowned(far.before))) return { hit: drowned(far.hit.at) ? far.hit : null, put: drowned(far.before) ? overBed(far.before) : null, plan: far.plan };
+			if (Number.isFinite(bed) && !(far && far.far <= bed)) return bedCell(eye.x + dir.x * bed, eye.z + dir.z * bed);
+		}
 		// In the water a module is set down in the open sea, an arm's length ahead: a seastead is begun from nothing.
-		if (me.wet) return { hit: null, put: cellAt(eye.x + dir.x * 0.5, eye.y + dir.y * 0.5, eye.z + dir.z * 0.5, GRID) };
+		if (me.wet) return { hit: null, put: overBed(cellAt(eye.x + dir.x * 0.5, eye.y + dir.y * 0.5, eye.z + dir.z * 0.5, GRID)) };
 		return { hit: null, put: null };
 	};
 	/** Whether a cell has the colonist standing in it: nothing is built round their own legs. */
@@ -5415,7 +5673,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (!below && occupied(at)) return "standing";
 		if (blocks.size >= 20000) return "full";
 		const slot = slotOf(building, turnNow());
-		if (!slot || blocks.at(at[0], at[1], at[2], slot)) return "taken";
+		if (!slot || blocks.at(at[0], at[1], at[2], slot) || plans.at(at[0], at[1], at[2], slot)) return "taken";
+		if (placedBy(at) === "drones" && markRefused(at)) return at[1] < bedLevel(at[0], at[2]) ? "buried" : "far";
 		return lackOf(partPrice(building, making.style)) ? "short" : "";
 	};
 	/**
@@ -5431,9 +5690,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		// Held still, nothing more is built: the hand has to come to the next cell.
 		const moved = Math.abs(follow.yaw() - laying.yaw) + Math.abs(follow.pitch() - laying.pitch) > 0.012 || Math.hypot(me.x - laying.x, me.z - laying.z) > 0.04;
 		if ((laying.cells.size > 0 && !moved) || putRefused(put)) return;
-		const had = blocks.size;
+		const had = blocks.size + plans.size;
 		placeBlock();
-		if (blocks.size === had) return;
+		if (blocks.size + plans.size === had) return;
 		laying.cells.add(key);
 		Object.assign(laying, { last: time, level: laying.level ?? put[1], yaw: follow.yaw(), pitch: follow.pitch(), x: me.x, z: me.z });
 	};
@@ -5446,6 +5705,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			ui.news(`${partOf(building)?.label ?? ""}: short ${lacking}`, "bad");
 			return audio.deny();
 		}
+		if (placedBy(at) === "drones") return markBlock(at, cost);
 		if (!blocks.put(at[0], at[1], at[2], building, turnNow(), making.colour, worldClock(), making.style, making.pass)) return audio.deny();
 		payPart(cost);
 		const slot = slotOf(building, turnNow());
@@ -5456,7 +5716,30 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		dirty = true;
 	};
 	const digBlock = () => {
-		const hit = building ? aimBlock().hit : null;
+		const aim = building ? aimBlock() : null;
+		const hit = aim?.hit ?? null;
+		if (hit && aim?.plan) {
+			// Only marked: the mark is taken away, and what was held for it comes back whole.
+			const job = rovFleet.jobAt(hit.at, hit.slot, "put");
+			if (!job || !plans.take(hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
+			rovFleet.cancel(job.id);
+			refundPart(job.cost);
+			hand.play("pull", 0.25);
+			audio.castOff();
+			dirty = true;
+			return;
+		}
+		if (hit && placedBy(hit.at) === "drones") {
+			// Under the water it is a drone that takes it out: marked to come away, or the mark taken off again.
+			const job = rovFleet.jobAt(hit.at, hit.slot, "take");
+			if (job) rovFleet.cancel(job.id);
+			else rovFleet.mark("take", hit.at, hit.slot, { id: hit.id, turn: hit.turn, colour: hit.colour, style: hit.style, pass: hit.pass }, FREE);
+			ui.news(job ? "It stays" : "Marked to come away: a drone takes it out", "good");
+			hand.play("pull", 0.25);
+			audio.castOff();
+			dirty = true;
+			return;
+		}
 		if (!hit || !blocks.take(hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
 		refundPart(backOf(partPrice(hit.id, hit.style)));
 		remember({ put: [], took: [hit] });
@@ -5479,30 +5762,40 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (edge && !run) return audio.deny();
 		if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 600) return audio.deny();
 		const put: Placed[] = [];
+		/** Those of them under the water: marked for the drones, not built. */
+		const marks: Placed[] = [];
 		for (let x = x0; x <= x1; x++)
 			for (let y = y0; y <= y1; y++)
 				for (let z = z0; z <= z1; z++) {
-					if (blocks.size >= 20000) break;
+					if (blocks.size + plans.size >= 20000) break;
+					if (placedBy([x, y, z]) === "drones") {
+						if (markRefused([x, y, z]) || blocks.at(x, y, z, from.slot) || !plans.put(x, y, z, building, from.turn, from.colour, 0, from.style, from.pass)) continue;
+						const one = plans.at(x, y, z, from.slot);
+						if (one) marks.push(one);
+						continue;
+					}
 					if (!blocks.put(x, y, z, building, from.turn, from.colour, worldClock(), from.style, from.pass)) continue;
 					const one = blocks.at(x, y, z, from.slot);
 					if (one) put.push(one);
 				}
-		if (!put.length) return audio.deny();
+		if (!put.length && !marks.length) return audio.deny();
 		// The whole fill is paid for, or none of it is built: short, it is all taken up again, and how many could be is said.
 		const each = partPrice(building, from.style);
-		const lacking = lackOf(sumCosts([each], put.length));
+		const lacking = lackOf(sumCosts([each], put.length + marks.length));
 		if (lacking) {
 			for (const one of put) blocks.take(one.at[0], one.at[1], one.at[2], one.slot);
+			for (const one of marks) plans.take(one.at[0], one.at[1], one.at[2], one.slot);
 			const can = howMany(each, have, credits);
-			ui.news(`Fill of ${put.length}: short ${lacking} · enough for ${can}`, "bad");
+			ui.news(`Fill of ${put.length + marks.length}: short ${lacking} · enough for ${can}`, "bad");
 			return audio.deny();
 		}
-		payPart(sumCosts([each], put.length));
+		payPart(sumCosts([each], put.length + marks.length));
+		for (const one of marks) rovFleet.mark("put", one.at, one.slot, { id: one.id, turn: one.turn, colour: one.colour, style: one.style, pass: one.pass }, each);
 		remember({ put, took: [] });
-		lastPut = put[put.length - 1] ?? lastPut;
+		lastPut = put[put.length - 1] ?? marks[marks.length - 1] ?? lastPut;
 		hand.play("reach", 0.25);
 		audio.plant();
-		ui.news(`${put.length} ${partOf(building)?.label.toLowerCase() ?? "parts"}`, "good");
+		ui.news(`${put.length + marks.length} ${partOf(building)?.label.toLowerCase() ?? "parts"}${marks.length ? ` · ${marks.length} marked for the drones` : ""}`, "good");
 		dirty = true;
 	};
 	/** Takes back the last thing done: what was set down comes away, what was taken away goes back. */
@@ -6677,6 +6970,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (colonist && !lost && !fade && me.move && me.asleep < 0) asked = { what, at: time };
 		if (!colonist || lost || fade || me.move || me.asleep >= 0) return;
 		// Building is done on foot, in the water and under it alike.
+		// With a part in hand, or looking below: another drone; and below with nothing in hand, the view goes with one.
+		if (what === "make" && me.aboard < 0 && (building || below)) return buyDrone();
+		if (what === "fish" && below && me.aboard < 0 && !building) return followNext();
+		// A blow at a squid within reach sends it off whatever it has hold of.
+		if (me.wet && me.aboard < 0 && (what === "counter" || what === "hook" || what === "fish") && rovFleet.scare(me.x, -me.depth, me.z)) {
+			hand.play(living.held() === "spear" ? "thrust" : "swing", 0.28);
+			return ui.news("The squid lets go and jets away", "good");
+		}
 		if (what === "place") return me.aboard < 0 ? placeBlock() : audio.deny();
 		if (what === "dig") return me.aboard < 0 ? digBlock() : audio.deny();
 		if (what === "counter" || (me.wet && fight.cue && (what === "hook" || what === "fish"))) return strike();
@@ -7394,6 +7695,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		cleanUp();
 		drawBlocks();
 		placeBuilds();
+		runDrones(dt);
 		if (below && (belowSlide.x || belowSlide.y)) {
 			// The view below swims where the keys send it, the way it is looking: no further than a long swim from whoever is looking.
 			const yaw = follow.yaw();
@@ -7441,7 +7743,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (cell && building) {
 				const c = cornerOf(cell, GRID);
 				const slot = aim?.put ? slotOf(building, turnNow()) : (aim?.hit?.slot ?? "c");
-				const lift = blockLift(c.x + B / 2, c.z + B / 2);
+				const lift = blockLift(c.x + B / 2, c.z + B / 2, c.y);
 				if (slot === "f") {
 					ghost.position.set(c.x + B / 2, c.y + lift - 0.02, c.z + B / 2);
 					ghost.scale.set(B, 0.026, B);
@@ -7921,7 +8223,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (!tug) {
 			const near = own ? Math.hypot(own.x - me.x, own.z - me.z) <= BOARD_REACH : false;
 			const casting = !me.level && !me.stair && fishingSpot() !== null;
-			if (below && me.aboard < 0 && !building) return ui.prompt([...(freeBuild ? [{ key: "1-9", label: "Build under the water: pick a part" }] : []), { key: "W A S D", label: "Swim the view" }, { key: "Drag", label: "Look" }, { key: "Scroll", label: "Depth" }, { label: "Supplier: seabed builds" }]);
+			if (below && me.aboard < 0 && !building)
+				return ui.prompt([
+					...(freeBuild ? [{ key: "1-9", label: "Build under the water: pick a part" }] : []),
+					{ key: "F", label: followed === null ? "Follow a drone" : "Follow the next drone", act: "fish" as const },
+					{ key: "K", label: `Build a drone${costText(droneCost()) ? ` · ${costText(droneCost())}` : ""}`, act: "make" as const },
+					{ label: fleetLine() },
+					{ key: "W A S D", label: "Swim the view" },
+					{ key: "Drag", label: "Look" },
+					{ key: "Scroll", label: "Depth" },
+					{ label: "Supplier: seabed builds" },
+				]);
 			if (me.stair) return ui.prompt([{ key: "W", label: me.stair.dir > 0 ? "Up the stair" : "Down the stair" }, { key: "S", label: "Back" }]);
 			if (building) {
 				const b = blocks.buoyancy();
@@ -7940,6 +8252,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					{ key: `${MAC ? "Cmd" : "Ctrl"} · Alt click`, label: "Fill from the last · copy a part" },
 					{ key: `${MAC ? "Cmd" : "Ctrl"} Z`, label: "Undo" },
 					{ key: "0", label: "Put away" },
+					{ key: "K", label: `Build a drone${costText(droneCost()) ? ` · ${costText(droneCost())}` : ""}`, act: "make" as const },
+					{ label: `${fleetLine()} · under the water a click marks, and they build` },
 					...(b.count ? [{ label: `${b.count} parts${b.rooms ? ` · ${Math.round(b.rooms * 6.75)} m³ of room` : ""} · weigh ${tonnes(b.mass)} · sea lifts ${tonnes(b.lift)} · ${b.spare >= 0 ? "floats, spare" : "sinks, short"} ${tonnes(b.spare)}${b.lift > 0 ? (b.steady ? " · steady" : " · top-heavy") : ""}` }] : []),
 					...(s.beds ? [{ label: `Bunks for ${s.beds}` }] : []),
 					...(s.made || s.used || s.water || s.food || s.idle.length
@@ -8462,6 +8776,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// For a picture the light is whatever hour has been asked for; the day itself goes on as it was.
 			const look = under(lookFor(map, pictureAt ?? cycle), dt);
 			pelagic.tick(dt, lifeAround(look.light.night));
+			nightShare = look.light.night;
 			const night = look.light.night > 0.5;
 			if (night && !wasNight && pictureAt === null) {
 				audio.dusk();
@@ -8642,7 +8957,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					}
 				}
 				Object.assign(eyeAt, eye);
-				eyeLift = blockLift(eye.x, eye.z);
+				eyeLift = blockLift(eye.x, eye.z, eye.y);
 				// A dive: straight down from where they are, as deep as the wheel has set, and never into the seabed.
 				const under = off ? 0 : follow.sunk();
 				if (under > 0) {
@@ -8652,7 +8967,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 						eye.x += belowAt.x * under;
 						eye.z += belowAt.z * under;
 					}
-					eye.y += (Math.max(-Math.max(follow.plunge(), 9), floorAt(eye.x + adrift.x, eye.z + adrift.z) + 1.3) - eye.y) * under * under * (3 - 2 * under);
+					eye.y += ((chaseY() ?? Math.max(-Math.max(follow.plunge(), 9), floorAt(eye.x + adrift.x, eye.z + adrift.z) + 1.3)) - eye.y) * under * under * (3 - 2 * under);
 				}
 				// From above the view rides over wherever they are, close in.
 				// Over a boat under way it keeps up with her and looks where she is going.
@@ -9329,7 +9644,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		testDry: (x: number, y: number, z: number) => blocks.dry(x, y, z),
 		testCellAt: (cell: [number, number, number]) => {
 			const corner = cornerOf(cell, GRID);
-			return { ...corner, lift: blockLift(corner.x + B / 2, corner.z + B / 2) };
+			return { ...corner, lift: blockLift(corner.x + B / 2, corner.z + B / 2, corner.y) };
 		},
 		testBorn: (x: number, y: number, z: number, id: string, daysAgo: number) => blocks.put(x, y, z, id, 0, 0, worldClock() - daysAgo * DAY_SECONDS),
 		/** Enters everything in the guide at once, unsaid: for a test that is listening for other news. */
@@ -9337,6 +9652,48 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** Enters these in the guide, unsaid. */
 		testSee: (ids: string[]) => ids.forEach((id) => guide.add(id)),
 		testFreeBuild: () => void (freeBuild = true),
+		/** For tests: the builder drones: the rovFleet's line and counts, each drone, what is marked, the squid and the wrecks; and what of them is drawn. */
+		testDrones: () => ({
+			line: fleetLine(),
+			...rovFleet.counts(docks().length),
+			docks: docks(),
+			drones: rovFleet.drones().map((drone) => ({ id: drone.id, x: drone.x, y: drone.y, z: drone.z, state: drone.state, charge: drone.charge, load: drone.load.length, dock: drone.dock })),
+			jobs: rovFleet.jobs().map((job) => ({ kind: job.kind, at: job.at, slot: job.slot, by: job.by })),
+			plans: plans.size,
+			squid: rovFleet.squid(),
+			wrecks: rovFleet.wrecks().map((wreck) => ({ ...wreck })),
+			followed,
+			drawn: droneView.debug(),
+		}),
+		/** For tests: another drone, paid for or (`free`) not; squid kept away, or let come; one brought on now from `far` off. */
+		testDroneAdd: (free = true) => (free ? rovFleet.add() : (buyDrone(), rovFleet.owned)),
+		testSquidOff: (on = true) => void (noSquid = on),
+		/** For tests: a part set in a cell as a click there would set it (by hand above the water, marked for the drones under it), turned as asked; and one taken away so. */
+		testMark(x: number, y: number, z: number, id: PartId, turn = 0, style = 0) {
+			const was = { building, aimedAt, turn: making.turn, style: making.style };
+			[building, aimedAt, making.style] = [id, [x, y, z], style];
+			making.turn = (((turn - facing() - (id === "roof" ? 2 : 0)) % 4) + 4) % 4;
+			const had = blocks.size + plans.size;
+			placeBlock();
+			[building, aimedAt, making.turn, making.style] = [was.building, was.aimedAt, was.turn, was.style];
+			return blocks.size + plans.size > had;
+		},
+		/** For tests: the part in a cell's slot taken away as a Shift-click on it would: by hand, by a mark for the drones, or (only marked) its mark taken off. */
+		testDig(x: number, y: number, z: number, slot: Placed["slot"]) {
+			const [real, plan] = [blocks.at(x, y, z, slot), plans.at(x, y, z, slot)];
+			const hit = real ?? plan;
+			if (!hit) return false;
+			const was = building;
+			[building, aimedHit] = [building ?? "floor", { hit, plan: !real }];
+			digBlock();
+			[building, aimedHit] = [was, null];
+			return true;
+		},
+		/** For tests: the lowest storey a cell can be at in a column of the grid: standing on the seabed there. */
+		testBed: (x: number, z: number) => bedLevel(x, z),
+		/** For tests: what somebody with their feet at a point of the grid would stand on there (a height over the still sea), or null. */
+		testFloorUnder: (x: number, y: number, z: number) => blocks.underfoot((x + 0.5) * B, (z + 0.5) * B, GRID_Y + y * RISE + 0.03, GRID).top,
+		testSquid: (far?: number) => rovFleet.bring(droneEnv(), far),
 		/** For tests: the last part set down, to fill on from; the hand made to point at a cell; and a fill to it. */
 		testLastPut: (x: number, y: number, z: number, slot: "f" | "c" | "e0" | "e1" | "e2" | "e3") => void (lastPut = blocks.at(x, y, z, slot)),
 		testAimAt: (x: number | null, y = 0, z = 0) => void (aimedAt = x === null ? null : [x, y, z]),
@@ -10514,6 +10871,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			finds.dispose();
 			lurkers.dispose();
 			pelagic.dispose();
+			droneView.dispose();
 			weatherFx?.dispose();
 			weatherFx = null;
 			(scene as unknown as { lights?: (list: never[]) => void }).lights?.([]);

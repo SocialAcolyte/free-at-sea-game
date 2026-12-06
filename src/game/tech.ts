@@ -4,6 +4,7 @@
  * the tug, and the plans for each thing the Supplier builds. The mayor's is paid in credits and takes time.
  * Nothing here draws or keeps time: the game reads these tables.
  */
+import { DRONES, KNACKS, SQUID } from "./drones";
 import { GLASS } from "./glass";
 import { UNLOCK_AT } from "./saga";
 import type { Bill, ItemId } from "./survive";
@@ -122,6 +123,11 @@ export const TREE: readonly TechNode[] = [
 	plans("mine", "Seabed mining", "Building", 4, ["upper"], [["ore", 4], ["scrap", 3]], "Digs ore into a heap"),
 	plans("drones", "Drone pad", "Building", 4, ["solar"], [["scrap", 4], ["pearl", 1]], "Collects from farms, pens and mines"),
 	plans("wind", "Wind turbine", "Building", 4, ["solar"], [["scrap", 4], ["wood", 2]], "Power, more in wind and storm", { only: "high-seas" }),
+	// The builder drones (drones.ts): what a fleet learns.
+	node("rovRack", "Drone racks", "Building", 2, [], 3, [["scrap", 3], ["wood", 2]], "knack", [`Each builder drone carries ${KNACKS.rack} parts a trip, not ${DRONES.carry}`]),
+	node("rovLamps", "Drone floodlights", "Building", 3, ["rovRack"], 5, [["scrap", 3], ["shell", 2]], "knack", ["Brighter lamps on every builder drone", "Squid come half as often"]),
+	node("rovThrust", "Tuned drone thrusters", "Building", 4, ["rovRack"], 8, [["scrap", 5], ["ore", 1]], "knack", [`Builder drones swim ${Math.round((KNACKS.thrust - 1) * 100)}% faster`]),
+	node("rovShock", "Shock plates", "Building", 5, ["rovLamps"], 11, [["scrap", 5], ["pearl", 1]], "knack", [`A drone a squid takes hold of throws it off ${Math.round(SQUID.shock * 100)} times in 100`]),
 	plans("foundation", "Foundations", "Building", 5, ["mine"], [["stone", 5], ["ore", 2]], "Piles to the seabed hold more decks than an anchor"),
 	plans("factory", "Factory", "Building", 5, ["mine"], [["ore", 5], ["scrap", 4]], "Turns ore into goods"),
 	plans("lighthouse", "Lighthouse", "Building", 6, ["factory"], [["stone", 5], ["shell", 3]], "Ports are paid more; waves take less", { only: "high-seas" }),

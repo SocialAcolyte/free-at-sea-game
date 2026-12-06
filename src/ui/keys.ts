@@ -55,7 +55,7 @@ export const KEYS: readonly KeyDef[] = [
 	{ id: "light", code: "KeyL", says: { foot: "Light the torch" } },
 	{ id: "fire", code: "KeyV", says: { foot: "Ashore: lay or feed a fire" } },
 	{ id: "sleep", code: "KeyZ", says: { foot: "Sleep at the bunk, from late afternoon" } },
-	{ id: "make", code: "KeyK", says: { foot: "At the workbench: make what you can" } },
+	{ id: "make", code: "KeyK", says: { foot: "At the workbench: make what you can", build: "Another builder drone" } },
 	{ id: "chest", code: "Enter", says: { foot: "Put down a chest where you stand; beside one, fill it from the bag or empty it back" } },
 	{ id: "eat", code: "KeyR", says: { foot: "Eat" } },
 	{ id: "stow", code: "KeyT", says: { foot: "Stow the bag at the harbour" } },

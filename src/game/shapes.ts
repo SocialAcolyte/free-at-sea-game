@@ -273,6 +273,10 @@ void main() {
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
+/** The depths between which what is draped over the swell stops riding it: all of it above the second, none below the first. */
+const DRAPED = [-4, -1] as const;
+/** How much of the swell's lift a point of a draped build takes at height `y` over the still sea: 1 near the top, 0 down deep. */
+export const drapedShare = (y: number) => smooth(DRAPED[0], DRAPED[1], y);
 /**
  * Many copies laid over the swell like a sheet: every point of them lifted by the sea just under it (riding `chop` of
  * the chop), so a build that runs out over the water goes with the water everywhere along it, and nothing of it parts
@@ -287,7 +291,8 @@ varying vec3 vTint;
 void main() {
 	mat4 m = modelMatrix * instanceMatrix;
 	vec4 w = m * vec4(position, 1.);
-	vec3 s = swell(w.xz, ${glsl(chop, 1)});
+	// Less of the swell the deeper it is, and none on the seabed (\`drapedShare\`): what stands down there stands still.
+	vec3 s = swell(w.xz, ${glsl(chop, 1)}) * smoothstep(${DRAPED[0].toFixed(1)}, ${DRAPED[1].toFixed(1)}, w.y);
 	w.y += s.x;
 	vWorld = w.xyz;
 	vNormal = normalize(mat3(m) * normal + vec3(-s.y, 0., -s.z));

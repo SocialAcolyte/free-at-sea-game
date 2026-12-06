@@ -80,6 +80,8 @@ export const PARTS = [
 	{ id: "bed", label: "Hydroponic bed", slot: "fill", kg: 180, m3: 0.3, seals: false, walk: "stop", group: "live", about: "Lettuce under cover, 32 kg per m² a year: 0.2 kg a day, for 0.6 kWh of pumps and light", power: -0.6, food: 0.2 },
 	{ id: "mussel", label: "Mussel line", slot: "fill", kg: 60, m3: 0.05, seals: false, walk: "none", group: "live", about: "Rope under the water, 11 kg of mussels a metre a year: 0.25 kg a day, and they clean the water they feed from", food: 0.25, needs: "under" },
 	{ id: "kelp", label: "Kelp line", slot: "fill", kg: 40, m3: 0.05, seals: false, walk: "none", group: "live", about: "Sugar kelp, 6 to 9 kg a metre of line a year: 0.18 kg a day, under the water", food: 0.18, needs: "under" },
+	// ── What builds where no hand can. ──
+	{ id: "dock", label: "Drone dock", slot: "fill", kg: 650, m3: 0.4, seals: false, walk: "stop", group: "live", about: "A gantry and cradle at the water's edge: houses four builder drones and charges them, 2 kWh a day; they build what is marked under the water", power: -2 },
 ] as const;
 /**
  * What one person needs in a day, to live out there: water, power, and food. Water is 100 litres: twice the basic
@@ -148,6 +150,8 @@ export const COSTS: Record<PartId, readonly Price[]> = {
 	// Rope laid from kelp, held down by a stone.
 	mussel: [{ kelp: 3, stone: 1 }],
 	kelp: [{ kelp: 2, stone: 1 }],
+	// A welded gantry, with its winch and chargers bought in.
+	dock: [{ scrap: 8, credits: 40 }],
 };
 /** A part's cost: the items it takes, in the order they are listed, and credits. */
 export interface PartCost {

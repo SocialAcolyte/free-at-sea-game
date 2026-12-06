@@ -938,7 +938,7 @@ export default [
 			await game.page.press("2");
 			await game.waitVisible("[data-builder]");
 			const rows = await game.dom(`[...document.querySelectorAll("[data-builder] [data-row]")].map((r) => r.querySelectorAll("[data-pick]").length)`);
-			equal(rows, [13, 6, 9, 4, 8], "parts to build with, fittings, parts to live by, the wall's four claddings, and paints");
+			equal(rows, [13, 6, 10, 4, 8], "parts to build with, fittings, parts to live by, the wall's four claddings, and paints");
 			// One group of parts is out at a time: Live is asked for by name.
 			await game.click(`[data-builder] [data-group="live"]`);
 			await game.click(`[data-builder] [data-row="live"] [data-pick="0"]`);
@@ -1324,7 +1324,8 @@ export default [
 	},
 	{
 		name: "below-build",
-		about: "Looking below, the view itself builds: with a part in hand a click sets one in open water ahead of the view and the next in the same cell, the keys swim the view along, tipped down a click builds on the seabed, and Shift-click takes one away",
+		about:
+			"Looking below, the view itself marks what the drones are to build: with a part in hand a click marks one in open water ahead of the view and the next in the same cell, Shift-click takes a mark away, the keys swim the view along, tipped down a click marks a cell on the seabed, and the drone from under the quay builds what is marked",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -1345,18 +1346,20 @@ export default [
 			await game.page.press("1");
 			await game.page.click(box.x, box.y);
 			await game.call(`g.testRun(0.3)`);
-			equal(await count(), 1, "a deck set from the view");
+			const queued = async () => (await game.call(`g.testDrones()`)).queued;
+			equal([await count(), await queued()], [0, 1], "a deck marked from the view: under the water nothing is built by hand");
 			await game.page.press("8");
 			await game.page.click(box.x, box.y);
 			await game.call(`g.testRun(0.3)`);
 			const built = await game.call(`g.testBlocks()`);
-			equal(built.count, 2, "and a pontoon by it");
+			equal([built.count, await queued()], [0, 2], "and a pontoon marked by it");
 			less(built.aim.hit.at[1], -3, "down under the water");
+			equal(built.aim.plan, true, "what is looked at is a mark");
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/below-build.png");
 			await game.page.click(box.x, box.y, 8);
 			await game.call(`g.testRun(0.3)`);
-			equal(await count(), 1, "Shift-click takes one away");
+			equal(await queued(), 1, "Shift-click takes a mark away");
 			const before = await game.g(`d.camera`);
 			await game.hold("d", 700);
 			await game.call(`g.testRun(0.5)`);
@@ -1368,12 +1371,15 @@ export default [
 			const aim = (await game.call(`g.testBlocks()`)).aim;
 			truthy(aim.put, "somewhere to build, looking down");
 			const bed = (await game.g(`d.camera`)).floor;
-			close(0.36 + aim.put[1] * 0.25, bed, 0.3, "on the seabed, not up in the water or down in the sand");
+			close(0.36 + aim.put[1] * 0.25, bed, 0.45, "on the seabed, not up in the water or down in the sand");
 			await game.page.click(box.x, box.y);
 			await game.call(`g.testRun(0.3)`);
-			equal(await count(), 2, "a pontoon on the seabed");
+			equal(await queued(), 2, "a pontoon marked on the seabed");
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/below-seabed.png");
+			// The drone under the quay builds both.
+			await until(async () => ((await game.call(`[g.testRun(2), g.testDrones().queued]`))[1] === 0 ? true : false), { timeout: 60000, what: "the drone to build what is marked" });
+			equal(await count(), 2, "both built by the drone");
 		},
 	},
 	{

@@ -19,7 +19,7 @@ export const METRE = 1 / 12;
 const ramp = (x: number, from: number, to: number, a: number, b: number) => a + (b - a) * smooth(from, to, x);
 
 /** A body turned from a profile: `stations` are [x along the body, radius], tail first; pressed to a height and width. */
-const turned = (stations: readonly (readonly [number, number])[], height: number, width: number, around = 16, detail = 5): Geo => {
+export const turned = (stations: readonly (readonly [number, number])[], height: number, width: number, around = 16, detail = 5): Geo => {
 	const first = stations[0] ?? [0, 0];
 	const last = stations[stations.length - 1] ?? [0, 0];
 	const points = [[first[0] - 0.004, 0] as const, ...stations, [last[0] + 0.004, 0] as const].map(([x, r]) => new THREE.Vector2(r, x));
@@ -48,20 +48,20 @@ const blade = (outline: readonly (readonly [number, number])[], thick: number, s
 	return cut;
 };
 /** The same fin laid flat in the water plane (x–z), for flukes, wings and paddles. */
-const flat = (outline: readonly (readonly [number, number])[], thick: number): Geo => blade(outline, thick).rotateX(Math.PI / 2);
-const orb = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, around = 8, up = 6): Geo => new THREE.SphereGeometry(r, around, up).scale(sx, sy, sz).translate(x, y, z);
+export const flat = (outline: readonly (readonly [number, number])[], thick: number): Geo => blade(outline, thick).rotateX(Math.PI / 2);
+export const orb = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, around = 8, up = 6): Geo => new THREE.SphereGeometry(r, around, up).scale(sx, sy, sz).translate(x, y, z);
 const pair = <T>(make: (side: 1 | -1) => T): T[] => [make(1), make(-1)];
 /** Both sides of an outline in the water plane: its z mirrored. */
-const side = (outline: readonly (readonly [number, number])[], s: number) => outline.map(([x, z]) => [x, z * s] as const);
+export const side = (outline: readonly (readonly [number, number])[], s: number) => outline.map(([x, z]) => [x, z * s] as const);
 /** Dark above shading to pale below: `line` is where they meet (-1 belly to 1 back), `soft` how gradual. */
-const countershade =
+export const countershade =
 	(back: Rgb, belly: Rgb, height: number, line: number, soft: number, extra?: (x: number, y: number, z: number, base: Rgb) => Rgb) =>
 	(x: number, y: number, z: number): Rgb => {
 		const base = mix(belly, back, smooth(line - soft, line + soft, y / height));
 		return extra ? extra(x, y, z, base) : base;
 	};
 /** A thin tube from one point to another, `sides` round, tapering from `r0` to `r1`: a tentacle, an arm, a tusk. */
-const tube = (from: readonly [number, number, number], to: readonly [number, number, number], r0: number, r1: number, sides = 3, rings = 6, curl = 0): Geo => {
+export const tube = (from: readonly [number, number, number], to: readonly [number, number, number], r0: number, r1: number, sides = 3, rings = 6, curl = 0): Geo => {
 	const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
 	const path = new THREE.CatmullRomCurve3(
 		Array.from({ length: 5 }, (_, n) => {
@@ -113,7 +113,7 @@ export interface Rig {
 	swing: readonly [number, number, number, number];
 }
 /** One part: its shape, painted, and how it moves (none for the body itself). */
-interface Part {
+export interface Part {
 	geometry: Geo;
 	rig?: Rig;
 	/** How much of it glows (0 to 1), where it does. */
@@ -142,10 +142,10 @@ export interface Species {
 	reachDown: number;
 }
 
-const part = (geometry: Geo, paint: Paint, more: Omit<Part, "geometry"> = {}): Part => ({ geometry: tinted(geometry, paint), ...more });
+export const part = (geometry: Geo, paint: Paint, more: Omit<Part, "geometry"> = {}): Part => ({ geometry: tinted(geometry, paint), ...more });
 
 /** Gathers an animal's parts into one geometry, each point told which part it is (and how far along a trail), whether it glows, and how glassy it is. */
-const build = (parts: Part[], spec: Omit<Species, "geometry" | "rigs" | "reachUp" | "reachDown">): Species => {
+export const build = (parts: Part[], spec: Omit<Species, "geometry" | "rigs" | "reachUp" | "reachDown">): Species => {
 	const rigs: Rig[] = [];
 	const made = parts.map((one) => {
 		const g = one.geometry;
@@ -179,7 +179,7 @@ const WHITE: Rgb = [0.94, 0.94, 0.93];
 const SKIN = { whaleShark: [-1, 0, 0], harpSeal: [-2, 0, 0], narwhal: [-3, 0, 0] } as const satisfies Record<string, Rgb>;
 
 /** An eye: a dark ball with a pale ring round it, on both sides. */
-const eyes = (r: number, x: number, y: number, z: number, ring: Rgb = [0.75, 0.72, 0.6]): Part[] => [...pair((s) => part(orb(r * 0.72, x, y, z * s), EYE)), ...pair((s) => part(orb(r, x - r * 0.12, y, z * s * 0.99, 1, 1, 0.55), mix(ring, EYE, 0.45)))];
+export const eyes = (r: number, x: number, y: number, z: number, ring: Rgb = [0.75, 0.72, 0.6]): Part[] => [...pair((s) => part(orb(r * 0.72, x, y, z * s), EYE)), ...pair((s) => part(orb(r, x - r * 0.12, y, z * s * 0.99, 1, 1, 0.55), mix(ring, EYE, 0.45)))];
 
 // ── Shoaling fish ───────────────────────────────────────────────────────────────────────────────────────────────
 

@@ -508,6 +508,35 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean) 
 			p(box(U * 0.8, 0.005, 0.005, 0, STOREY - 0.05, 0), ROPE),
 			...[-0.38, -0.2, 0, 0.2, 0.38].flatMap((k, n) => [0, 1].map((m) => p(new THREE.BoxGeometry(0.02, STOREY * (0.62 + 0.1 * ((n + m) % 3)), 0.003).translate(0, -STOREY * (0.31 + 0.05 * ((n + m) % 3)), 0).rotateZ(0.1 * (n % 2 ? 1 : -1)).rotateY(n * 1.3 + m * 1.6).translate(k * U, STOREY - 0.05, 0), (n + m) % 2 ? [0.44, 0.4, 0.13] : [0.36, 0.34, 0.1]))),
 		]),
+	/**
+	 * A drone dock: a gantry of galvanised tube over the water's edge, a winch at its head, and a cradle let down under
+	 * it where the builder drones hang to charge; a cabinet with a lamp that says it is live.
+	 */
+	dock: () => {
+		const [R, TOP, FOOT] = [U * 0.4, STOREY * 0.8, -0.46];
+		return machine(
+			[
+				// Four legs from the cradle to the head, braced each side.
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([sx * R, FOOT, sz * R], [sx * R, TOP, sz * R], 0.008), STEEL))),
+				...[-1, 1].flatMap((sx) => [p(beam([sx * R, 0.0, -R], [sx * R, TOP, R], 0.005), STEEL), p(beam([sx * R, FOOT, R], [sx * R, 0, -R], 0.005), STEEL)]),
+				// The cradle: a frame the drones lie against, and the charging bars across it.
+				...[-1, 1].flatMap((s) => [p(beam([s * R, FOOT, -R], [s * R, FOOT, R], 0.01), DARK), p(beam([-R, FOOT, s * R], [R, FOOT, s * R], 0.01), DARK)]),
+				p(beam([-R, FOOT + 0.05, 0], [R, FOOT + 0.05, 0], 0.006), BRASS),
+				p(beam([0, FOOT + 0.05, -R], [0, FOOT + 0.05, R], 0.006), BRASS),
+				// The winch and its wire down to the cradle.
+				p(wheel(0.02, U * 0.3, 0, TOP - 0.012, 0, 8).rotateY(Math.PI / 2), DARK),
+				p(beam([0, TOP - 0.02, 0], [0, FOOT + 0.05, 0], 0.003), ROPE),
+				// The cabinet on the deck, and its lamp.
+				p(box(U * 0.34, 0.07, U * 0.22, -U * 0.2, 0.035, -U * 0.24), PLATE),
+				p(box(U * 0.3, 0.004, 0.003, -U * 0.2, 0.05, -U * 0.24 + U * 0.112), DARK),
+				p(blob(0.007, -U * 0.2, 0.078, -U * 0.24), LAMP),
+				p(box(U * 0.9, 0.006, U * 0.9, 0, 0.003, 0), [0.3, 0.33, 0.36]),
+			],
+			[0.96, 0.78, 0.16],
+			// The head frame, in whatever it is painted: safety yellow unless the builder says otherwise.
+			[...[-1, 1].flatMap((s) => [p(beam([s * R, TOP, -R], [s * R, TOP, R], 0.012), W), p(beam([-R, TOP, s * R], [R, TOP, s * R], 0.012), W)]), p(beam([-R, TOP, 0], [R, TOP, 0], 0.012), W)],
+		);
+	},
 };
 /** The post where a run of wall ends or turns, at the cell's +x end of its +z edge. */
 export const kitPost = (): Part[] => [p(box(T + 0.008, STOREY, T + 0.008, U / 2 - T / 2, STOREY / 2, EDGE), TRIM)];
