@@ -293,7 +293,8 @@ export interface Around {
 }
 
 interface Hooks {
-	climate: string;
+	/** The climate whose life is kept about: fixed, or asked for each time groups are brought on, so that it can change as the sea does. `none` keeps nothing. */
+	climate: string | (() => string);
 	splash?: (size: number, x: number, z: number) => void;
 	/** False: no groups are kept about the town; only those brought on (the gallery). */
 	keep?: boolean;
@@ -303,7 +304,11 @@ const SPRAY = 90;
 
 export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 	const { herd, herds } = stock(scene, true);
-	const climate = LIFE[hooks.climate] ? hooks.climate : "lagoon";
+	const climateNow = () => {
+		const asked = typeof hooks.climate === "function" ? hooks.climate() : hooks.climate;
+		return LIFE[asked] || asked === "none" ? asked : "lagoon";
+	};
+	let climate = climateNow();
 	const groups: Group[] = [];
 	const fliers: Body[] = [];
 	let time = 0;
@@ -965,6 +970,7 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 			const daylight = g.kind === "squid" && ctx.night < 0.2 && g.bodies.every((b) => b.y < -3);
 			if ((far || daylight) && !g.bodies.some((b) => seen(b.x, b.y, b.z, ctx))) groups.splice(k, 1);
 		}
+		climate = climateNow();
 		for (const { kind, count } of LIFE[climate] ?? []) {
 			if (kind === "squid" && ctx.night < 0.4) continue;
 			let have = groups.filter((g) => g.kind === kind).length;

@@ -546,13 +546,13 @@ const SCENARIOS = [
 			matches(await game.text("[data-site-about]"), /ISLAND \d+ M OFF \| WRECK \d+ M DOWN · \d+ M OFF \| WAVES/i, "the chosen site, as a Colonist reads it");
 			await game.close();
 
-			for (const place of ["Islands", "Open Ocean"]) {
-				const mayor = await ctx.open({ slot: `survey-${place}` });
+			for (const place of ["Coral Isles", "Blue Water"]) {
+				const mayor = await ctx.open({ slot: `survey-${place.replace(" ", "-")}` });
 				await mayor.load();
 				await mayor.click("[data-new]");
 				await mayor.choose("plays", "Mayor");
 				await mayor.click("[data-next]");
-				await mayor.choose("places", place);
+				await mayor.choose("seas", place);
 				for (let n = 0; n < 2; n++) await mayor.click("[data-next]");
 				await mayor.click("[data-start]");
 				await mayor.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });
@@ -582,7 +582,7 @@ const SCENARIOS = [
 			await game.click("[data-new]");
 			await game.choose("plays", "Mayor");
 			await game.click("[data-next]");
-			equal(await game.dom(`document.querySelector('[data-places] [aria-checked="true"]').textContent`), "Islands", "the place a Mayor's world is in unless another is picked");
+			equal(await game.dom(`document.querySelector('[data-seas] [aria-checked="true"]').textContent`), "Coral Isles", "the sea a Mayor's world is in unless another is picked");
 			for (let n = 0; n < 2; n++) await game.click("[data-next]");
 			await game.click("[data-start]");
 			await game.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });

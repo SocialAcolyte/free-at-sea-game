@@ -12,7 +12,8 @@ const SHOTS = "test-results/shots";
 /** A Creative Colonist on the quay at midday in clear weather, the opening put away. */
 const colonist = async (ctx, map) => {
 	const game = await ctx.open();
-	if (map) await game.choose("maps", map);
+	// A Colonist's world is always the Coral Isles: the tropics.
+	void map;
 	await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
 	await game.call(`g.testOpening(true)`);
 	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });

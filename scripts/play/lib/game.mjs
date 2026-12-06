@@ -99,7 +99,7 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			);
 			if (!at.direct) await page.click(at.x, at.y);
 		},
-		/** Picks an option, by its label, in one of the start screen's rows (`[data-places]`, `[data-modes]`…). */
+		/** Picks an option, by its label, in one of the start screen's rows (`[data-seas]`, `[data-modes]`…). */
 		async choose(group, label) {
 			const done = await dom(
 				`(() => { const row = document.querySelector('[data-${group}]'); const b = [...(row?.querySelectorAll("button") ?? [])].find((b) => b.firstChild?.textContent?.trim().toLowerCase() === ${js(label)}.toLowerCase() || b.textContent.trim().toLowerCase() === ${js(label)}.toLowerCase()); if (!b) return [...(row?.querySelectorAll("button") ?? [])].map((b) => b.textContent.trim()); b.click(); return true; })()`,
@@ -119,10 +119,14 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 		/**
 		 * A new world through the menus, as a player makes one: New → who you are → (for a Mayor: the world, the
 		 * government) → difficulty → Start → a site on the survey → Establish. `play` is "Mayor" or "Colonist". A Mayor's
-		 * world is on the open ocean unless a `place` is asked for: the start screen's own choice is the Islands, and the
-		 * scenarios that say nothing of land were written for none.
+		 * world is on open water unless a `sea` (or, as the scenarios were first written, a `place` of "Islands") is asked
+		 * for: the start screen's own choice is the Coral Isles, and the scenarios that say nothing of land were written
+		 * for none. `map` is the climate the scenario wants ("Tropics", "High Seas", "Arctic"): the sea is the open one of
+		 * that climate, or with "Islands" the one with land in it.
 		 */
-		async begin({ play = "Mayor", mode = "Medium", map, place, government, weather, site = 0, name } = {}) {
+		async begin({ play = "Mayor", mode = "Medium", map, place, sea, government, weather, site = 0, name } = {}) {
+			const seaFor = { "Open Ocean": { Tropics: "Blue Water", "High Seas": "High Seas", Arctic: "Ice Field" }, Islands: { Tropics: "Coral Isles", "High Seas": "Kelp Coast", Arctic: "Ice Field" } };
+			const wanted = sea ?? seaFor[place ?? "Open Ocean"]?.[map ?? "Tropics"] ?? "Blue Water";
 			await game.click("[data-new]");
 			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "who"`, { what: "the who-you-are step" });
 			await game.choose("plays", play);
@@ -132,8 +136,7 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 				await game.click("[data-next]");
 				await game.waitDom(`document.querySelector("[data-menu]").dataset.step === ${js(step)}`, { what: `the ${step} step` });
 				if (step === "world") {
-					await game.choose("places", place ?? "Open Ocean");
-					if (map) await game.choose("maps", map);
+					await game.choose("seas", wanted);
 					if (weather) await game.choose("weathers", weather);
 				}
 				if (step === "rule" && government) await game.choose("rules", government);

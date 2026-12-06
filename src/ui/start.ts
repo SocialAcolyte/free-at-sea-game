@@ -5,7 +5,8 @@
 import type { WorldSave } from "../game/bases";
 import { siteLines } from "../game/economy";
 import { levelOf } from "../game/saga";
-import { type MapSpec, MAPS, RANKS, SITE_COLUMNS, type Site } from "../game/world";
+import { biomeForSave } from "../game/biomes";
+import { type MapSpec, RANKS, SITE_COLUMNS, type Site } from "../game/world";
 import { audio, esc } from "./app";
 
 const listed = (into: HTMLElement, title: string, lines: string[]) => {
@@ -96,13 +97,13 @@ export const savedLine = (world: WorldSave | null) => {
 	const body = world.body as { name?: string; xp?: number } | undefined;
 	const day = world.shared?.day ?? base?.save?.day ?? 1;
 	const rank = RANKS[world.shared?.rank ?? base?.save?.rank ?? 0]?.label ?? "";
-	const climate = MAPS.find((map) => map.id === world.map)?.label ?? "";
+	const sea = biomeForSave(world.place, world.map).label;
 	return [
 		play === "survival" ? `Colonist${body?.name ? ` ${body.name}` : ""}` : play === "colonist" ? "Mayor, on foot" : "Mayor",
 		`Day ${day}`,
 		play === "survival" ? `Level ${levelOf(body?.xp ?? 0)}` : rank,
 		world.bases.length > 1 ? `${world.bases.length} bases` : (base?.name ?? ""),
-		climate,
+		sea,
 	]
 		.filter(Boolean)
 		.join(" · ");

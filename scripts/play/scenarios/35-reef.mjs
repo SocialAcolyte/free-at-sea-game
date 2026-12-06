@@ -68,7 +68,6 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.choose("maps", "Tropics");
 			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.testOpening(true), g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const counts = await toTheBottom(game);
@@ -111,7 +110,6 @@ export default [
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.choose("maps", "Tropics");
 			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.testOpening(true), g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const deck = await game.call(`g.testLower()`);
