@@ -332,9 +332,10 @@ const draw = () => {
 			ctx.beginPath();
 			ctx.arc(x, y, r, 0, Math.PI * 2);
 			ctx.fill();
-			ctx.imageSmoothingEnabled = true;
-			ctx.drawImage(landOf(chart, sea), x - r, y - r, r * 2, r * 2);
 		}
+		// Every sea's water first, then every sea's land: one sea's water is not laid over its neighbour's shore.
+		ctx.imageSmoothingEnabled = true;
+		for (const sea of known) ctx.drawImage(landOf(chart, sea), sx(sea.x - SEA_REACH), sy(sea.z - SEA_REACH), SEA_REACH * 2 * view.scale, SEA_REACH * 2 * view.scale);
 		ctx.globalAlpha = 1;
 	}
 	const [left, top, side] = [sx(-chart.half * REACH), sy(-chart.half * REACH), chart.half * REACH * 2 * view.scale];
@@ -369,15 +370,17 @@ const draw = () => {
 	// Signs first, then names: a name is left out where it would lie over one already written. Bases come first, then what is nearest the player.
 	const shown = things(chart)
 		.filter((thing) => thing.show)
-		.map((thing) => ({ thing, x: sx(thing.x), y: sy(thing.z), rank: thing.kind === "base" ? -2 : thing === picked || (picked && thing.x === picked.x && thing.z === picked.z) ? -1 : Math.hypot(thing.x - chart.me.x, thing.z - chart.me.z) }))
+		.map((thing) => ({ thing, x: sx(thing.x), y: sy(thing.z), rank: thing.kind === "sea" ? -3 : thing.kind === "base" ? -2 : thing === picked || (picked && thing.x === picked.x && thing.z === picked.z) ? -1 : Math.hypot(thing.x - chart.me.x, thing.z - chart.me.z) }))
 		.filter((each) => each.x > -40 && each.y > -40 && each.x < w + 40 && each.y < h + 40)
 		.sort((a, b) => a.rank - b.rank);
 	for (const each of shown) if (each.thing.kind !== "sea") glyph(ctx, each.thing.kind, each.x, each.y);
 	const written: { x: number; y: number; w: number }[] = [];
 	for (const each of shown) {
 		const wide = each.thing.label.length * 8.6 + 16;
-		if (written.some((other) => Math.abs(other.y - each.y) < 13 && each.x < other.x + other.w && other.x < each.x + wide)) continue;
-		written.push({ x: each.x, y: each.y, w: wide });
+		// A sea's name is centred on its point; the rest are written from theirs.
+		const from = each.thing.kind === "sea" ? each.x - wide / 2 : each.x;
+		if (written.some((other) => Math.abs(other.y - each.y) < 13 && from < other.x + other.w && other.x < from + wide)) continue;
+		written.push({ x: from, y: each.y, w: wide });
 		// A sea's name is written over its middle; everything else beside its sign.
 		if (each.thing.kind === "sea") words(ctx, each.thing.label, each.x, each.y, "center", true);
 		else words(ctx, each.thing.label, each.x + 12, each.y, "left", each.thing.kind === "base");

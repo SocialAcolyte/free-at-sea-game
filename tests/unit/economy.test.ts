@@ -22,7 +22,6 @@ import {
 	M3_PER_WATER,
 	modeLines,
 	needLine,
-	placeLines,
 	platformLines,
 	playLines,
 	policyLines,
@@ -447,7 +446,7 @@ describe("the labels", () => {
 		expect(taxLines("tax", 2)[1]).toBe("Each point above 10%: mood −3");
 	});
 
-	it("put each climate, mode, place, platform, seabed build and site into words", () => {
+	it("put each climate, mode, platform, seabed build and site into words", () => {
 		for (const map of MAPS) {
 			clean(climateLines(map, SEABED));
 			clean(
@@ -479,9 +478,7 @@ describe("the labels", () => {
 			expect(lines.length, s.id).toBeGreaterThan(0);
 			clean(lines);
 		}
-		for (const place of ["ocean", "islands", "canal", "coast", "lake"]) expect(placeLines(place).length).toBeGreaterThan(0);
 		for (const play of ["survival", "mayor", "colonist"]) expect(playLines(play).length).toBeGreaterThan(0);
-		expect(placeLines("nowhere")).toEqual([]);
 	});
 
 	it("round for a label: whole above ten, one decimal under", () => {

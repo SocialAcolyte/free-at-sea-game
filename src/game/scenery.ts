@@ -1384,6 +1384,8 @@ export interface Mark {
 interface Made {
 	chunks: Batch[];
 	marks: Mark[];
+	/** Those of the chunks that lie wholly under the water: not drawn for an eye that is above a sea it cannot see into. */
+	under?: Batch[];
 }
 interface Plan {
 	palette: string;
@@ -1433,8 +1435,8 @@ const plume = (batch: Batch, x: number, y: number, z: number, tall: number, wide
 	}
 };
 /** Kelp standing from the floor to the surface in a belt round an isle. */
-const kelpBelt = (batch: Batch, isle: Isle, floor: (x: number, z: number) => number, thick = 1) => {
-	const count = Math.round(isle.r * 5 * thick);
+const kelpBelt = (batch: Batch, canopy: Batch, isle: Isle, floor: (x: number, z: number) => number, thick = 1) => {
+	const count = Math.round(isle.r * 9 * thick);
 	for (let n = 0; n < count; n++) {
 		const a = hash2(n, isle.seed + 1) * TAU;
 		const d = isle.r * 1.14 + 2.5 + hash2(isle.seed + 2, n) ** 1.5 * 13;
@@ -1442,9 +1444,9 @@ const kelpBelt = (batch: Batch, isle: Isle, floor: (x: number, z: number) => num
 		// In beds, with lanes of clear water between them.
 		if (noise(x / 6, z / 6, isle.seed) < 0.42 || LAND.at(x, z) !== null) continue;
 		const deep = Math.min(-3.5, Math.max(floor(x, z), -7.5 - 4 * hash2(x, z)));
-		batch.put(flora("giantKelp", n), x, deep, z, a * 7, 1.6 + hash2(z, x), -deep + 0.1, 0.8 + 0.4 * hash2(x + 1, z));
+		batch.put(flora("giantKelp", n), x, deep, z, a * 7, 2.6 + 2 * hash2(z, x), -deep + 0.1, 0.8 + 0.4 * hash2(x + 1, z));
 		// Its canopy lies on the surface: what a boat sees of the forest.
-		if (n % 2) batch.put(flora("weedMat", n), x, 0.015, z, a * 3, 2.2 + 2.6 * hash2(x, z + 1), 1, [0.62, 0.5, 0.3]);
+		if (n % 3 === 0) canopy.put(flora("weedMat", n), x, 0.015, z, a * 3, 2.2 + 2.6 * hash2(x, z + 1), 1, [0.62, 0.5, 0.3]);
 	}
 };
 
@@ -1535,21 +1537,21 @@ const fire: Plan = {
 // ── Mangrove Coast ────────────────────────────────────────────────────────────────────────────
 const COAST: readonly Isle[] = [
 	{
-		x: -30,
-		z: 268,
-		r: 178,
+		x: -20,
+		z: 192,
+		r: 112,
 		seed: 307,
 		base: 0.95,
 		reach: 1.06,
 		rough: 1.3,
 		treeTop: 30,
 		coast: [
-			[-0.42, 0.035, -0.26],
-			[0.22, 0.03, -0.3],
-			[0.62, 0.04, -0.22],
-			[-0.1, 0.16, 0.04],
-			[0.42, 0.1, 0.05],
-			[-0.7, 0.2, 0.04],
+			[-0.62, 0.055, -0.3],
+			[0.3, 0.05, -0.34],
+			[0.95, 0.06, -0.26],
+			[-0.16, 0.22, 0.05],
+			[0.62, 0.14, 0.06],
+			[-1.05, 0.26, 0.05],
 		],
 		hills: [
 			[3.14, 0.35, 9, 0.5],
@@ -1570,24 +1572,24 @@ const COAST: readonly Isle[] = [
 ];
 const coast: Plan = {
 	palette: "mangrove",
-	reach: 300,
+	reach: 250,
 	blocked: offIsles(COAST),
 	build(clim) {
 		const chunks = raise(COAST, clim);
 		// Mangroves stand in the shallows on their roots, thick along the mainland and round every bank, thinning as the water deepens.
 		const stands = Array.from({ length: 6 }, () => new Batch());
 		let stood = 0;
-		for (let x = -205; x < 150; x += 1.25) {
-			for (let z = 10; z < 150; z += 1.25) {
+		for (let x = -150; x < 140; x += 1.25) {
+			for (let z = 10; z < 190; z += 1.25) {
 				const [px, pz] = [x + (hash2(x, z) - 0.5) * 1.1, z + (hash2(z, x + 3) - 0.5) * 1.1];
 				const y = LAND.at(px, pz);
 				if (y === null || y > 0.2 || y < -1.1 || noise(px / 5, pz / 5, 41) < 0.4 || hash2(px + 5, pz) > 0.34 + 0.3 * smoothstep(-1.1, 0, y)) continue;
 				const s = 1.5 + 1.7 * hash2(pz, px);
-				(stands[Math.min(5, Math.floor((x + 205) / 60))] as Batch).put(flora("mangrove", stood++), px, y + 0.02, pz, hash2(px, pz) * TAU, s, s * (0.9 + 0.4 * hash2(px + 2, pz)), 0.85 + 0.3 * hash2(pz + 1, px));
+				(stands[Math.min(5, Math.floor((x + 150) / 49))] as Batch).put(flora("mangrove", stood++), px, y + 0.02, pz, hash2(px, pz) * TAU, s, s * (0.9 + 0.4 * hash2(px + 2, pz)), 0.85 + 0.3 * hash2(pz + 1, px));
 				SOLID.push([px, pz, 0.1 * s]);
 			}
 		}
-		return { chunks: [...chunks, ...stands], marks: [{ kind: "landmark", label: "The creek mouth", x: 9, z: 100, r: 14 }] };
+		return { chunks: [...chunks, ...stands], marks: [{ kind: "landmark", label: "The creek mouth", x: 12, z: 92, r: 14 }] };
 	},
 };
 
@@ -1714,16 +1716,18 @@ const kelp: Plan = {
 			p(blob(2.2, 110.8, 8, 72.4, [1.1, 0.4, 0.8], 6, 4), mix(rock, WHITE, 0.35)),
 		]);
 		// The forest: kelp from the floor to the surface round every headland and through the stacks.
+		const canopy = new Batch();
 		const forest = HEADLANDS.map((isle) => {
 			const batch = new Batch();
-			kelpBelt(batch, isle, floor);
+			kelpBelt(batch, canopy, isle, floor);
 			return batch;
 		});
 		const among = new Batch();
-		kelpBelt(among, { x: -16, z: -128, r: 16, seed: 471 }, floor, 1.4);
-		kelpBelt(among, { x: 108, z: 71, r: 9, seed: 473 }, floor, 1.4);
+		kelpBelt(among, canopy, { x: -16, z: -128, r: 16, seed: 471 }, floor, 1.4);
+		kelpBelt(among, canopy, { x: 108, z: 71, r: 9, seed: 473 }, floor, 1.4);
 		return {
-			chunks: [...chunks, stacks, ...forest, among],
+			chunks: [...chunks, stacks, canopy, ...forest, among],
+			under: [...forest, among],
 			marks: [
 				{ kind: "landmark", label: "The arch", x: 108, z: 71.5, r: 8 },
 				{ kind: "landmark", label: "The tall stack", x: -18, z: -128, r: 8 },
@@ -1959,7 +1963,7 @@ const raft = (batch: Batch, under: Batch, clim: Climate, cx: number, cz: number,
 		const a = hash2(n + 17, seed) * TAU;
 		const d = edge(a) * (1.02 + 0.3 * hash2(seed + 6, n) ** 2);
 		const [x, z] = [cx + d * Math.cos(a), cz + d * Math.sin(a)];
-		if (n % 3) under.put(flora("weedMat", n), x, 0.015, z, a * 3, 1.6 + 2.4 * hash2(x, z), 1, [0.6, 0.52, 0.3]);
+		if (n % 3) batch.put(flora("weedMat", n), x, 0.015, z, a * 3, 1.6 + 2.4 * hash2(x, z), 1, [0.6, 0.52, 0.3]);
 		else batch.put(flora("boulder", n), x, -0.05, z, a * 9, 1 + 2.2 * hash2(x, z), 0.8 + hash2(z, x), clim.boulder);
 	}
 };
@@ -1969,10 +1973,12 @@ const drift: Plan = {
 	blocked: (x, z) => RAFTS.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + 3),
 	build(clim, floor) {
 		const chunks: Batch[] = [];
+		const unders: Batch[] = [];
 		for (const [cx, cz, r, seed] of RAFTS) {
 			const [batch, under] = [new Batch(), new Batch()];
 			raft(batch, under, clim, cx, cz, r, seed, floor);
 			chunks.push(batch, under);
+			unders.push(under);
 		}
 		// Loose pumice afloat between them, in windrows.
 		const loose = new Batch();
@@ -1983,7 +1989,7 @@ const drift: Plan = {
 			loose.put(flora("boulder", n), x, -0.04, z, n, 0.5 + 1.4 * hash2(x, z), 0.35, clim.boulder);
 		}
 		const great = RAFTS[0] as readonly [number, number, number, number];
-		return { chunks: [...chunks, loose], marks: [{ kind: "landmark", label: "The great raft", x: great[0], z: great[1], r: 20 }, { kind: "cache", label: "The great raft's grove", x: great[0], z: great[1], r: 4 }] };
+		return { chunks: [...chunks, loose], under: unders, marks: [{ kind: "landmark", label: "The great raft", x: great[0], z: great[1], r: 20 }, { kind: "cache", label: "The great raft's grove", x: great[0], z: great[1], r: 4 }] };
 	},
 };
 
@@ -2148,8 +2154,18 @@ const maelstrom: Plan = {
 				foam.tri(at(d, -1), at(d + 1.1, 1), at(d + 1.1, -1), tone, true);
 			}
 		}
+		// The wall of cloud that stands round the eye: seen from inside it as a ring, and from a long way off as a tower.
+		const wall = new Batch();
+		for (let n = 0; n < 34; n++) {
+			const a = (n / 34) * TAU;
+			for (let row = 0; row < 3; row++) {
+				const d = 96 + 16 * row + 10 * hash2(n, row + 91);
+				const s = 30 + 14 * hash2(n + 5, row);
+				wall.put(flora("puff", n + row), d * Math.cos(a + row * 0.09), 26 + row * 17 + 6 * hash2(row, n), d * Math.sin(a + row * 0.09), n * 1.3, s, s * 0.55, shade([0.36, 0.38, 0.43], 0.8 + 0.25 * row));
+			}
+		}
 		heap.parts([p(tube([0, y, 0], [0.5, y + 6, 0.2], 0.16, 0.09, 6), TIMBER), p(tube([-1.2, y + 4.4, 0], [1.6, y + 4.9, 0.3], 0.07, 0.06, 5), TIMBER), p(box(0.9, 0.6, 0.02, 0.9, y + 5.4, 0.2), [0.7, 0.16, 0.12])]);
-		return { chunks: [...chunks, heap, foam], marks: [{ kind: "landmark", label: "The eye", x: 0, z: 0, r: 40 }, { kind: "cache", label: "The eye's flotsam", x: 0, z: 0, r: 4 }, { kind: "gate", label: "The gap in the teeth", x: 62 * Math.cos((11 / 13) * TAU), z: 62 * Math.sin((11 / 13) * TAU), r: 10 }] };
+		return { chunks: [...chunks, heap, foam, wall], marks: [{ kind: "landmark", label: "The eye", x: 0, z: 0, r: 40 }, { kind: "cache", label: "The eye's flotsam", x: 0, z: 0, r: 4 }, { kind: "gate", label: "The gap in the teeth", x: 62 * Math.cos((11 / 13) * TAU), z: 62 * Math.sin((11 / 13) * TAU), r: 10 }] };
 	},
 };
 
@@ -2686,8 +2702,8 @@ void main() {
 const [GRASS_ROOM, SCHOOL_ROOM, GRASS_NEAR] = [6000, 36, 11];
 
 /** How far beyond a sea's land its land is built as it is neared, and how far behind it is let go. */
-const BUILD_AT = 290;
-const DROP_AT = 420;
+const BUILD_AT = 230;
+const DROP_AT = 380;
 
 /** Whether land (or water too near it for a pontoon) lies at a point of the atlas: every sea's, worked out without building any. */
 export const landAt = (x: number, z: number) => {
@@ -2723,6 +2739,8 @@ interface Region {
 	plan: Plan;
 	clim: Climate;
 	meshes: THREE.Mesh[];
+	/** Those of its meshes that lie wholly under the water. */
+	under: THREE.Mesh[];
 	floes: THREE.InstancedMesh | null;
 	land: Faces;
 	filed: Map<number, [number, number, number][]>;
@@ -2744,6 +2762,8 @@ export const createScenery = (scene: TessellateScene) => {
 	let origin: readonly [number, number] = [0, 0];
 	let slid: readonly [number, number] = [0, 0];
 	let focus: Region | null = null;
+	/** Whether what lies wholly under the water is drawn: not for an eye above a sea it cannot see into. */
+	let seen = true;
 	// The middle of the square of heights, in the world as it lies before any drift.
 	let boxAt: readonly [number, number] = [0, 0];
 	/** A point of the world in a sea's own metres, and back. */
@@ -2911,6 +2931,7 @@ export const createScenery = (scene: TessellateScene) => {
 			plan,
 			clim,
 			meshes: [],
+			under: [],
 			floes: null,
 			land: LAND,
 			filed,
@@ -2928,6 +2949,10 @@ export const createScenery = (scene: TessellateScene) => {
 			mesh.frustumCulled = true;
 			mesh.name = `land:${biome.id}`;
 			region.meshes.push(mesh);
+			if (made.under?.includes(batch)) {
+				region.under.push(mesh);
+				mesh.visible = seen;
+			}
 			region.tally.chunks.push(batch.triangles);
 			region.tally.triangles += batch.triangles;
 		}
@@ -3026,6 +3051,12 @@ export const createScenery = (scene: TessellateScene) => {
 			for (const region of regions.values()) place(region);
 			look.uLandBox.value.x = boxAt[0] - dx;
 			look.uLandBox.value.y = boxAt[1] - dz;
+		},
+		/** Whether the eye can see under the water (it is in it, or the sea here is clear enough to see into): what lies wholly under is drawn only then. */
+		below(can: boolean) {
+			if (can === seen) return;
+			seen = can;
+			for (const region of regions.values()) for (const mesh of region.under) mesh.visible = can;
 		},
 		/** Sets where the world's own middle lies on the atlas. Whatever land stood for another world is taken down. */
 		frame(at: readonly [number, number]) {

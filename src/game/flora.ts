@@ -411,13 +411,15 @@ const mangrove = (seed: number): Part[] => {
 /** Giant kelp: a stalk a unit tall with blades and floats up its length, hanging from the surface or rising from the floor. */
 const giantKelp = (seed: number): Part[] => {
 	const parts: Part[] = [];
-	const lean = (y: number) => [0.06 * Math.sin(y * 5 + seed), y, 0.05 * Math.cos(y * 4 + seed * 2)] as Xyz;
-	parts.push(p(stem([lean(0), lean(0.25), lean(0.5), lean(0.75), lean(1)], 0.012, 0.008, 4), [0.3, 0.3, 0.12]));
-	for (let n = 0; n < 9; n++) {
-		const y = 0.1 + n * 0.1;
-		const from = lean(y);
-		parts.push(p(leaf(n * 2.4 + hash(seed + n), 0.2 + 0.08 * hash(seed + n * 5), 0.03, 0.07, 0.07, from), n % 2 ? [0.36, 0.4, 0.12] : [0.26, 0.34, 0.12]));
-		if (n % 3 === 0) parts.push(p(lump(0.018, seed + n, 1, 0.1, true).translate(from[0], from[1], from[2]), [0.5, 0.48, 0.18]));
+	// Three stalks from one holdfast, each leaning its own way, with broad blades all up it.
+	for (let k = 0; k < 3; k++) {
+		const [ox, oz] = [0.22 * Math.cos(k * 2.1 + seed), 0.22 * Math.sin(k * 2.1 + seed)];
+		const lean = (y: number) => [ox * y + 0.07 * Math.sin(y * 5 + seed + k), y, oz * y + 0.06 * Math.cos(y * 4 + seed * 2 + k)] as Xyz;
+		parts.push(p(stem([lean(0), lean(0.33), lean(0.66), lean(1)], 0.014, 0.009, 3), [0.3, 0.3, 0.12]));
+		for (let n = 0; n < 10; n++) {
+			const from = lean(0.08 + n * 0.092);
+			parts.push(p(leaf(n * 2.4 + k + hash(seed + n), 0.3 + 0.12 * hash(seed + n * 5), 0.012, 0.03, 0.16, from), (n + k) % 2 ? [0.4, 0.42, 0.12] : [0.28, 0.36, 0.12]));
+		}
 	}
 	return parts;
 };

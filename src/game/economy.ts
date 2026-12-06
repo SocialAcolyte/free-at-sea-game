@@ -613,18 +613,9 @@ export const modeLines = (mode: ModeSpec, colonist = false): string[] =>
 		? ["Everything is free", "Nobody leaves", "No income"]
 		: [`Start with ${mode.credits} credits`, `Prices ${times(mode.prices)} · Income ${times(mode.wages)}`, lines([mode.mood !== 0 && `Mood ${mood(mode.mood)}`, `A sad household leaves after ${mode.patience} s`]).join(" · "), `Crops ripen in ${mode.grow} s`];
 
-const PLACE_LINES: Record<string, string[]> = {
-	ocean: ["No land in sight", "No sheltered sites"],
-	islands: ["Scattered islands", "Sites near land: waves ×0.6, more ore and soil"],
-	canal: ["A channel between two shores", "Sites near land: waves ×0.6, more ore and soil"],
-	coast: ["A city shoreline", "Sites near land: waves ×0.6, more ore and soil"],
-	lake: ["Water ringed by land", "Sites near land: waves ×0.6, more ore and soil"],
-};
-export const placeLines = (id: string): string[] => PLACE_LINES[id] ?? [];
-
 const PLAY_LINES: Record<string, string[]> = {
 	survival: ["Alone on a quay off a tropical island, with three lives", "Swim, dive and gather: the Supplier is paid in materials", "Eat or starve, and be off the land by dark", "Seen through your own eyes, or from above"],
-	mayor: ["What came after: found a town on the map you choose", "Pick its government, climate and weather", "Run it from above, or walk its decks"],
+	mayor: ["What came after: found a town in the sea you choose", "Pick its government, sea and weather", "Run it from above, or walk its decks"],
 	colonist: ["Walk the decks as one resident", "Drive the tug and tow platforms yourself, swim and gather", "Residents come only when a friend visits and likes the town"],
 };
 export const playLines = (id: string): string[] => PLAY_LINES[id] ?? [];

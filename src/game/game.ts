@@ -88,7 +88,7 @@ import { CHEST_REACH, CHEST_WOOD, chestGeometry, type ChestSave, type ChestSpot,
 import { lookFor as lookForSeed, lookOf } from "./skins";
 import { type Glide, glideTo, type Mods, MODS_MOST, modsKey } from "./net";
 import { floorAt, SEABED } from "./seabed";
-import { type BiomeSpec, BIOMES, climateAt, entered, eyeCalm, fullMoon, heldWeather, seasAt } from "./biomes";
+import { type BiomeSpec, BIOMES, biomeOf, climateAt, currentAt, entered, eyeCalm, fullMoon, GYM, heldWeather, HOARDS, seasAt, weedAt } from "./biomes";
 import { type BaseRecord, clearWorld, goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
 import { seaway } from "./lanes";
@@ -3630,6 +3630,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			scene.seeBelow(glass);
 		}
 		if (seaNow.first !== was && seaNow.share > 0.6) ui.banner(seaNow.first.label);
+		// On the lake, what has been practised: a buoy passed under way, a jetty walked, the float reached.
+		if (seaNow.first.id === GYM) {
+			const afoot = colonist && me.aboard < 0;
+			for (const mark of scenery.marks()) {
+				if (mark.biome !== GYM || mark.kind !== "target" || Math.hypot(mark.x - spot.x, mark.z - spot.z) > mark.r) continue;
+				if (mark.label.startsWith("Buoy") ? !afoot : afoot) practised.add(mark.label);
+			}
+		}
 		const found = entered(ax, az, seasKnown, { night, day });
 		if (!found) return;
 		seasKnown.add(found.id);
@@ -3637,6 +3645,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		dirty = true;
 		renown.gain(found.renown, `${found.kind === "mythical" ? "Found" : "A new sea"}: ${found.label}`);
 	};
+	/** The lake's practice targets reached so far, by name. */
+	const practised = new Set<string>();
 	/** Every sea as the chart shows it: where it is in the world, whether it has been found, and how far off its middle is. */
 	const seasCharted = () => {
 		const spot = weatherSpot();
@@ -3744,6 +3754,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// The post on the home quay: home is a light to make for.
 				list.push({ x: at.x + POST[0], y: FREEBOARD + 0.42, z: at.z + POST[1], r: 1.4 * power, g: 0.8 * power, b: 0.4 * power, reach: 1.4 });
 			}
+			// Under a full moon the Ice Cathedral's spires and its altar are lit from within.
+			if (fullMoon(day)) for (const mark of scenery.marks()) if (mark.biome === "cathedral" && mark.kind !== "gate") list.push({ x: mark.x - adrift.x, y: mark.kind === "landmark" ? 16 : 3, z: mark.z - adrift.z, r: 0.5 * dim, g: 1.3 * dim, b: 1.9 * dim, reach: mark.kind === "landmark" ? 46 : 14 });
 			// The tug shows a light at night whether or not the bow lamp is fitted, so it can be found; the bow lamp throws one ahead of the stem.
 			const own = tugs[0];
 			if (colonist && own?.placed) {
@@ -4042,7 +4054,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		taught: kept?.taught ?? (kept ? (kept.escaped > 0 || kept.firsts.includes("hurt")) : false),
 		firsts: new Set<string>(kept?.firsts ?? []),
 		name: kept?.name || called || nameOf(8001 + Math.floor(Math.random() * 400)),
-		opened: kept?.opened ?? 0,
+		// Practice has no story to open: it begins at once.
+		opened: kept?.opened ?? (world.gym ? SURVIVAL_OPENING.length : 0),
 		ending: kept?.ending ?? 0,
 		done: kept?.done ?? false,
 	};
@@ -6602,6 +6615,27 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const cache = me.aboard < 0 ? (near.loot.find((c) => !villageLog.taken.has(c.id) && Math.hypot(c.x - wx, c.z - wz) < CACHE_REACH) ?? null) : null;
 		return { village: near.village, cache };
 	};
+	/** A far sea's own store within reach of the colonist, on foot or in the water, that has not been taken: the temple, the altar, a ship's hold. */
+	const hoardsTaken = new Set<string>(world.hoards ?? []);
+	const hoardHere = () => {
+		if (!colonist || me.aboard >= 0) return null;
+		const [wx, wz] = [me.x + adrift.x, me.z + adrift.z];
+		const mark = scenery.marks().find((one) => one.kind === "cache" && HOARDS[one.biome] && !hoardsTaken.has(`${one.biome}/${one.label}`) && Math.hypot(one.x - wx, one.z - wz) < one.r + 1.5);
+		return mark ? { mark, hoard: HOARDS[mark.biome] as (typeof HOARDS)[string] } : null;
+	};
+	const takeHoard = () => {
+		const here = hoardHere();
+		if (!here) return false;
+		for (const [item, n] of here.hoard.items) put(item as ItemId, n);
+		hoardsTaken.add(`${here.mark.biome}/${here.mark.label}`);
+		world.hoards = [...hoardsTaken];
+		hand.play("grab", 0.4);
+		audio.seat();
+		ui.news(`${here.mark.label}: ${here.hoard.items.map(([item, n]) => `${n} ${itemName(item as ItemId, n).toLowerCase()}`).join(", ")}`, "good");
+		renown.gain(here.hoard.renown, here.mark.label);
+		dirty = true;
+		return true;
+	};
 	/** Finding a village for the first time: its name and its story, on a card, and something for the finding. */
 	const visitVillages = () => {
 		const here = villageHere();
@@ -6742,6 +6776,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const talkTo = what === "use" && me.aboard < 0 && !me.wet ? villages.person(me.x + adrift.x, me.z + adrift.z) : null;
 		if (talkTo) return ui.news(`${talkTo.name}: ${talkTo.says}`);
 		if ((what === "fish" || what === "use") && me.aboard < 0 && !me.wet && villageHere()?.cache && takeCache()) return;
+		if ((what === "fish" || what === "use") && hoardHere() && takeHoard()) return;
 		if (what === "boat") {
 			changeBoat();
 			return;
@@ -7113,9 +7148,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const beat = Math.max(0, Math.sin(me.stroke * Math.PI * 2));
 		const pulse = thrust > 0 ? 0.6 + 1.6 * beat * beat : 1;
 		const ease = 1 - Math.exp(-dt / (me.towed ? 0.15 : thrust > 0 ? 0.3 : 0.8));
-		me.vx += (wantX * pulse - me.vx) * ease;
+		// A sea's own current carries a swimmer with it.
+		const carried = currentAt(me.x + adrift.x + origin[0], me.z + adrift.z + origin[1]);
+		me.vx += (wantX * pulse + carried.vx * 0.6 - me.vx) * ease;
 		me.vy += (wantY * pulse - me.vy) * ease;
-		me.vz += (wantZ * pulse - me.vz) * ease;
+		me.vz += (wantZ * pulse + carried.vz * 0.6 - me.vz) * ease;
 		const [vx, vy, vz] = [me.vx, me.vy, me.vz];
 		const fast = Math.hypot(vx, vy, vz);
 		me.bob = (under ? 0.008 : 0.016) * Math.sin(me.stroke * Math.PI * 2) * Math.min(1, fast / 0.6);
@@ -7628,6 +7665,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				tug.boat.spin(dt * (6 + 40 * Math.min(1, share + 0.1 * Math.abs(iy))));
 			} else tug.alt = 0;
 			const aloftNow = (tug.alt ?? 0) > 0;
+			if (!aloftNow) {
+				// A sea's own current sets a hull down it, and weed takes her way off.
+				const [ax, az] = [tug.x + adrift.x + origin[0], tug.z + adrift.z + origin[1]];
+				const set = currentAt(ax, az);
+				if ((set.vx || set.vz) && (ground(tug.x + set.vx * dt, tug.z + set.vz * dt) ?? -9) < -0.3) Object.assign(tug, { x: tug.x + set.vx * dt, z: tug.z + set.vz * dt });
+				const weed = weedAt(ax, az);
+				if (weed < 1) tug.speed *= Math.exp(-dt * (1 - weed) * 1.6);
+			}
 			// Land stops a hull: it can be put bow-on to a beach, and no further.
 			if (!aloftNow && [0.6, 0, -0.6].some((d) => (ground(tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d) ?? -9) > -0.3) && ![0.6, 0, -0.6].some((d) => (ground(wasX + Math.cos(before) * d, wasZ + Math.sin(before) * d) ?? -9) > -0.3)) Object.assign(tug, { x: wasX, z: wasZ, heading: before, speed: 0, kx: 0, kz: 0 });
 			const decks = raft.decks();
@@ -7962,6 +8007,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				...(by ? [{ label: `Fire: ${Math.round(by.until - clock())} s` }] : []),
 				...(atCache() && carried() > 0 ? [{ key: "T", label: "Stow at the cache", act: "stow" as const }] : []),
 				...chestKey(),
+				...(hoardHere() ? [{ key: "F", label: `Take from ${hoardHere()?.mark.label.replace(/^The /, "the ").replace(/^A /, "a ") ?? ""}`, act: "fish" as const }] : []),
 				...(villageHere()?.cache ? [{ key: "F", label: `Open the ${villageHere()?.village.name ?? ""} cache`, act: "fish" as const }] : villageHere() ? [{ label: villageHere()?.village.name ?? "" }] : []),
 				...(villages.person(me.x + adrift.x, me.z + adrift.z) ? [{ key: "E", label: `Talk to ${villages.person(me.x + adrift.x, me.z + adrift.z)?.name ?? ""}`, act: "use" as const }] : []),
 				...(living.owned("lamp") && (body.bag.get("fish") ?? 0) > 0 ? [{ key: "G", label: "Fill the lamp", act: "feed" as const }] : []),
@@ -8523,6 +8569,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const look = under(lookFor(seaMap(nightWas), pictureAt ?? cycle), dt);
 			nightWas = look.light.night;
 			seaTick(nightWas);
+			// What lies wholly under the water is not drawn for an eye above a sea it cannot see into.
+			scenery.below(scene.camera.position.y < 0.5 || below || glassNow < 1);
 			pelagic.tick(dt, lifeAround(look.light.night));
 			const night = look.light.night > 0.5;
 			if (night && !wasNight && pictureAt === null) {
@@ -9039,7 +9087,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			/** What shows where the finds are (gulls, glints), a new world's first driftwood, and how the first minutes stand: the shark's lesson, what the first rank has seen done, the sea's next doing and the wave on its way. */
 			marks: { ...finds.marks(), flotsam: (world.flotsam ?? []).map(([x, z]) => ({ x: x - adrift.x, z: z - adrift.z, there: finds.around(x, z, 0.05, ["float"]).length > 0 })) },
 			renown: { total: renown.total(), recent: renown.recent() },
-			biome: { id: seaNow.first.id, label: seaNow.first.label, share: seaNow.share, next: seaNow.second.id, safe: safeNow(), known: [...seasKnown], origin: [...origin], calm: ambient.calm, mist: ambient.mist, murk: ambient.murk, glass: glassNow, moon: fullMoon(day), land: scenery.info().regions, marks: scenery.marks() },
+			biome: { clear: !scenery.blocked(raft.bounds().x + adrift.x, raft.bounds().z + adrift.z), hoards: [...hoardsTaken], id: seaNow.first.id, label: seaNow.first.label, share: seaNow.share, next: seaNow.second.id, safe: safeNow(), known: [...seasKnown], origin: [...origin], calm: ambient.calm, mist: ambient.mist, murk: ambient.murk, glass: glassNow, moon: fullMoon(day), land: scenery.info().regions, marks: scenery.marks() },
 			onboard: { taught: body.taught, learnt: { ...learnt }, fair: fairStart(), nextDisaster, wave: omen ? { since: time - omen.since, off: Math.hypot(ridge.position.x - raft.bounds().x, ridge.position.z - raft.bounds().z), shown: ridge.visible } : null, surge: Math.max(0, surge - time), zoom: follow.zoom(), opening, guide: [...guide] },
 			life: pelagic.debug(),
 			shark: creatures.hunt(),
@@ -10259,6 +10307,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** The town's settings, for the town hall. */
 		town: () => ({ climate: climate.id, tax, fishTax, mineTax, government, laws: [...laws], lawless: rule().lawless ?? false }),
+		/** The practice lake: whether this world is practice, the targets reached, and how much has been built and hung under the decks. */
+		/** A far sea's own store in reach, for tests and for whatever shows it: its name, or null. */
+		hoard: () => hoardHere()?.mark.label ?? null,
+		gym: () => ({ on: world.gym === true, lake: seaNow.first.id === GYM, reached: [...practised], buoys: [...practised].filter((label) => label.startsWith("Buoy")).length, parts: blocks.size, rooms: [...lowers.values()].reduce((sum, fits) => sum + fits.length, 0) }),
+		/** For tests: the colonist put in the water of a sea, `dx`, `dz` from its middle, with its land built round them. Returns where that is in the world. */
+		testBiome(id: string, dx = 0, dz = 0) {
+			const sea = biomeOf(id);
+			const [x, z] = [sea.x - origin[0] + dx, sea.z - origin[1] + dz];
+			Object.assign(me, { x: x - adrift.x, z: z - adrift.z, wet: true, ashore: false, aboard: -1, depth: 0.02, level: 0, y: 0, stair: null, move: null, cellar: false, rising: false, vx: 0, vy: 0, vz: 0 });
+			for (let n = 0; n < 6 && scenery.near(x, z); n++);
+			seaChecked = -10;
+			weatherUntil = 0;
+			return { x, z };
+		},
 		/** The climate the water round the traveller goes by, for what swims in it: the sea's own family. */
 		waters: () => seaNow.first.family as string,
 		/** The seas (biomes.ts): the one the traveller is in, every sea and how far off, those found, and what each in view is known by. For anything that keys off a sea. */

@@ -93,6 +93,8 @@ export interface WorldSave {
 	origin?: [number, number];
 	/** The seas found so far, by id: what the chart shows from under its fog. */
 	seas?: string[];
+	/** What has been taken from the far seas' own stores (the temple, the altar, a ship's hold), each by its sea and name. */
+	hoards?: string[];
 	/** The practice lake: everything free, nothing saved. */
 	gym?: boolean;
 	/** Which survey its sites are numbered by (`surveySites`): left out for a world from before sites were chosen to differ. */

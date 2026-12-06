@@ -423,6 +423,24 @@ export const eyeCalm = (x: number, z: number) => {
 	return first.holds?.weather === "Storm" ? lerp(0.12, 1, smoothstep(first.holds.from * 0.6, first.holds.from * 1.15, far)) : 1;
 };
 
+/**
+ * The current a sea runs over a point of the atlas, in metres a second: the maelstrom's turn, fastest half way out and
+ * drawing inward, and nothing in its eye. Everywhere else the sea's own current is the town's to feel, not a boat's.
+ */
+export const currentAt = (x: number, z: number): { vx: number; vz: number } => {
+	const { first, far } = seasAt(x, z);
+	if (first.holds?.weather !== "Storm" || far < 1) return { vx: 0, vz: 0 };
+	const [ux, uz] = [(x - first.x) / far, (z - first.z) / far];
+	const ring = smoothstep(first.holds.from * 0.8, first.holds.from * 1.6, far) * (1 - smoothstep(first.holds.to * 0.7, first.holds.to, far));
+	const [turn, draw] = [1.5 * ring, 0.4 * ring];
+	return { vx: -uz * turn - ux * draw, vz: ux * turn - uz * draw };
+};
+/** The share of its way a hull keeps over a point of the atlas: weed takes most of it in the ship graveyard, thickest at its middle. */
+export const weedAt = (x: number, z: number) => {
+	const { first, far } = seasAt(x, z);
+	return first.id === "graveyard" ? lerp(0.45, 1, smoothstep(120, 260, far)) : 1;
+};
+
 /** Every fourth night the moon is full. */
 export const MOON_EVERY = 4;
 export const fullMoon = (day: number) => Math.floor(day) % MOON_EVERY === 0;
@@ -461,6 +479,19 @@ export const biomeForSave = (place: string | undefined, climate: string | undefi
 	if (named) return named;
 	const row = LEGACY[place ?? "ocean"] ?? (LEGACY.ocean as Record<string, string>);
 	return biomeOf(row[climate ?? "lagoon"] ?? row.lagoon);
+};
+
+/**
+ * What each far sea keeps for whoever gets there: taken once from each of its stores (the temple, the altar, a ship's
+ * hold), in things the rest of the game already has a use for, with Renown for the taking.
+ */
+export const HOARDS: Record<string, { items: readonly (readonly [string, number])[]; renown: number }> = {
+	glow: { items: [["pearl", 6], ["shell", 8]], renown: 15 },
+	drift: { items: [["fruit", 10], ["stone", 8], ["wood", 6]], renown: 15 },
+	graveyard: { items: [["scrap", 12], ["wood", 8]], renown: 10 },
+	maelstrom: { items: [["ore", 10], ["scrap", 8], ["pearl", 4]], renown: 20 },
+	drowned: { items: [["stone", 12], ["pearl", 8], ["ore", 6]], renown: 20 },
+	cathedral: { items: [["ore", 12], ["pearl", 6], ["scrap", 6]], renown: 20 },
 };
 
 /** The lines the start screen writes under a sea. */
