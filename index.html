@@ -128,10 +128,12 @@
 		<section class="panel" data-bag aria-label="Bag" hidden><header><h2>Bag</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body></div></section>
 		<section class="panel" data-town aria-label="Town" hidden><header><h2>Town</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body><p class="acts"><button type="button" data-list="hall">Town Hall</button><button type="button" data-list="bases">Bases</button><button type="button" data-list="fleet">Fleet</button><button type="button" data-list="sea">Sea</button></p></div></section>
 
-		<!-- Under the readouts, in the middle: the news line, the tour's one instruction, a visitor's card. -->
-		<p class="news" data-news role="status"></p>
-		<p class="race" data-race hidden aria-live="polite"></p>
-		<p class="tour" data-tour hidden><i data-tour-count></i><span data-tour-text aria-live="polite"></span><button type="button" data-tour-skip>Skip</button></p>
+		<!-- Under the readouts, in the middle: one column of the news line, the tour's one instruction and the race, in that order; then a visitor's card. -->
+		<div class="middle" data-middle>
+			<p class="news" data-news role="status"></p>
+			<p class="tour" data-tour hidden><i data-tour-count></i><span data-tour-text aria-live="polite"></span><button type="button" data-tour-skip>Skip</button></p>
+			<p class="race" data-race hidden aria-live="polite"></p>
+		</div>
 		<aside class="talk incident" data-incident aria-live="assertive" hidden></aside>
 
 		<!-- Bottom left: whoever is talking, the Supplier and his list, and for a Colonist what the keys do here. -->

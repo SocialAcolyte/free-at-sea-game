@@ -26,7 +26,7 @@ import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites }
 import { $, $$, app, audio, body, canvas, prefs, remember } from "./ui/app";
 import { chartKey, toggleChart } from "./ui/chart";
 import { FAKE } from "./ui/fake";
-import { answerCard, cueUp, currentPrompts, ui } from "./ui/hud";
+import { answerCard, cueUp, currentPrompts, tipUnder, ui } from "./ui/hud";
 import { createTouch } from "./ui/touch";
 import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
@@ -729,6 +729,8 @@ const start = async () => {
 		const told = hint(target);
 		hinted = target;
 		if (!told) return ui.tip(null);
+		// A word in the corner says its piece under the corner, clear of the readouts beside it.
+		if (target.closest("[data-corner]")) return tipUnder(target, told.title, told.lines);
 		const box = canvas.getBoundingClientRect();
 		ui.tip(told.title, event.clientX - box.left, event.clientY - box.top, false, told.lines);
 	};
@@ -784,7 +786,9 @@ const start = async () => {
 	canvas.addEventListener("pointermove", (event) => {
 		const last = pointers.get(event.pointerId);
 		if (!last) {
-			if (event.pointerType === "mouse" && game) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
+			// With a part of the kit in hand the decks say nothing: the pointer is the hand, and the prompts say what it does.
+			if (game?.building()) ui.tip(null);
+			else if (event.pointerType === "mouse" && game) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
 			return;
 		}
 		const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];

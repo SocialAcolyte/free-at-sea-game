@@ -1182,11 +1182,22 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 }
 
 /* ───────────── Upper middle: the news line, the tour's one instruction, a visitor's card. ───────────── */
-.news {
+/* One column, in order: the news, the tour's line, the race. Each takes the room it needs, so none is written over another. */
+.middle {
 	position: fixed;
 	z-index: 4;
 	inset-inline: 1rem;
 	top: calc(var(--hud-end) + 0.5rem);
+	display: grid;
+	gap: 0.3rem;
+	justify-items: center;
+	pointer-events: none;
+}
+
+.news {
+	margin: 0;
+	max-width: 100%;
+	min-height: 1.2em;
 	text-align: center;
 	font-family: var(--hero);
 	font-size: clamp(1.05rem, 2.6vw, 1.35rem);
@@ -1203,6 +1214,12 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 	animation: show 4.5s both;
 }
 
+/* Said and gone, it keeps one line's room and no more: what is under it stays where it was. */
+.news:not([data-on]) {
+	height: 1.2em;
+	overflow: hidden;
+}
+
 .news[data-tone="good"] {
 	color: var(--good);
 }
@@ -1212,12 +1229,8 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 }
 
 .tour {
-	position: fixed;
-	z-index: 4;
-	left: 50%;
-	top: calc(var(--hud-end) + 2.7rem);
-	translate: -50% 0;
-	width: min(34rem, calc(100vw - 2rem));
+	margin: 0;
+	width: min(34rem, 100%);
 	display: grid;
 	gap: 0.15rem;
 	justify-items: center;
@@ -1249,7 +1262,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 }
 
 body[data-card] .tour,
-body[data-sheet] :is(.tour, .news) {
+body[data-sheet] .middle {
 	display: none;
 }
 
@@ -1294,7 +1307,7 @@ body[data-play="colonist"] .talk:not(.incident) {
 
 /* The news line keeps clear of them: it is as much narrower each side as the card is wide, and stays in the middle. */
 body[data-play="colonist"]:has(.talk[data-on]:not(.incident)) .news {
-	inset-inline: calc(var(--talk-w) + var(--edge) + 1rem);
+	max-width: calc(100vw - 2 * (var(--talk-w) + var(--edge) + 1rem));
 }
 
 /* While an item is written out beside the Supplier, or a list is open under the corner, the card steps back. */
@@ -3194,7 +3207,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 		display: none;
 	}
 
-	body[data-panel] .news {
+	body[data-panel] .middle {
 		right: var(--panel-w);
 	}
 }
@@ -3211,7 +3224,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	/* A list takes the whole of a small screen: the news line, the prompts and the stick wait for it to shut. */
-	body[data-panel] :is(.news, .prompt, .tour, .supplier, .build, .hand),
+	body[data-panel] :is(.middle, .prompt, .supplier, .build, .hand),
 	[data-screen="play"][data-play="colonist"][data-panel] .stick {
 		display: none;
 	}
@@ -3259,7 +3272,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 	/* The news line has the whole width here, and the card hangs under two lines of it. */
 	body[data-play="colonist"]:has(.talk[data-on]:not(.incident)) .news {
-		inset-inline: 1rem;
+		max-width: 100%;
 	}
 
 	/* On foot the card is in the way of the prompts: it keeps to a name and what was said. */
@@ -3272,10 +3285,6 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	/* The first steps: the count and Skip share a line, so the instruction is two lines and no more. */
-	.tour {
-		top: min(calc(var(--hud-end) + 1.3rem), calc(var(--prompt-top) - 4.8rem));
-	}
-
 	.tour button {
 		margin-block: -0.9rem;
 	}
@@ -3329,17 +3338,22 @@ body:not([data-screen="play"]) [data-pause-game] {
 		display: none;
 	}
 
+	/* The instruments come up under the news line, wherever it ends, and the tour and the race wait under them. */
 	.helm {
 		max-width: calc(100vw - 2rem);
 		bottom: auto;
-		top: calc(var(--hud-end) + 2.4rem);
+		top: calc(var(--news-end, calc(var(--hud-end) + 2.1rem)) + 0.3rem);
+	}
+
+	body[data-helm-on] .news {
+		margin-bottom: calc(var(--helm-h, 2.2rem) + 0.4rem);
 	}
 
 	body[data-shop] .helm {
 		bottom: auto;
 	}
 
-	body[data-helm-on] :is(.tour, .incident) {
+	body[data-helm-on] .incident {
 		top: calc(var(--hud-end) + 5rem);
 	}
 
@@ -3982,10 +3996,6 @@ body:has(.touch[data-on]) [data-prompt] {
 
 /* Under the news: a race with another player, what it is doing and the words that act on it. The count is big. */
 .race {
-	position: fixed;
-	z-index: 4;
-	inset-inline: 1rem;
-	top: calc(var(--hud-end) + 2.4rem);
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
@@ -4014,7 +4024,7 @@ body:has(.touch[data-on]) [data-prompt] {
 }
 
 .race[data-big] {
-	top: 22svh;
+	margin-top: 6svh;
 	font-size: clamp(4rem, 14vw, 7rem);
 }
 

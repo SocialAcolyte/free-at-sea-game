@@ -82,6 +82,7 @@ let mooded = "";
 let goaled = "?";
 let tipped = "";
 let quiet = 0;
+let newsGone = 0;
 let answer: ((n: number) => void) | null = null;
 let answers = 0;
 
@@ -190,6 +191,43 @@ let lastPrompts: readonly { key?: string; label: string; act?: string }[] = [];
 export const currentPrompts = () => lastPrompts.map((p) => ({ ...p }));
 /** Whether the counter's ring is on screen: a press then answers it. */
 export const cueUp = () => cue.up;
+
+/** The tip's words: built again only when they change, since its place follows the pointer. */
+const tipWords = (text: string, lines: string[]) => {
+	const key = `${text}|${lines.join("|")}`;
+	if (key === tipped) return;
+	tipped = key;
+	const title = document.createElement("b");
+	title.textContent = text;
+	el.tip.replaceChildren(
+		title,
+		...lines.filter(Boolean).map((line) => {
+			const span = document.createElement("span");
+			span.textContent = line;
+			return span;
+		}),
+	);
+};
+
+/**
+ * What a word in the corner says of itself is written under the corner, from the word's own left edge and never off
+ * the right of the page. It does not follow the pointer, and it drops below any readout that reaches that far across.
+ */
+export const tipUnder = (word: Element, text: string, lines: string[]) => {
+	el.tip.setAttribute("data-on", "");
+	el.tip.toggleAttribute("data-dim", false);
+	tipWords(text, lines);
+	const corner = $("[data-corner]").getBoundingClientRect();
+	const [w, h] = [el.tip.offsetWidth, el.tip.offsetHeight];
+	const left = Math.max(8, Math.min(word.getBoundingClientRect().left, corner.right - w));
+	let top = corner.bottom + 4;
+	const crossed = $$("[data-status] p > *, [data-status] [data-todo] > *").some((part) => {
+		const box = part.getBoundingClientRect();
+		return box.width > 0 && box.right > left && box.left < left + w && box.bottom > top && box.top < top + h;
+	});
+	if (crossed) top = $("[data-status]").getBoundingClientRect().bottom + 4;
+	el.tip.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
+};
 
 export const ui: Ui & Extras = {
 	todo,
@@ -353,31 +391,29 @@ export const ui: Ui & Extras = {
 			row.append(span);
 		}
 	},
-	tip(text, x = 0, y = 0, dim = false, lines = []) {
+	tip(text, x = 0, y = 0, dim = false, lines = [], clear = null) {
 		el.tip.toggleAttribute("data-on", text !== null);
 		if (text === null) return;
-		// The words are only rebuilt when they change; the place follows the pointer.
-		const key = `${text}|${lines.join("|")}`;
-		if (key !== tipped) {
-			tipped = key;
-			const title = document.createElement("b");
-			title.textContent = text;
-			el.tip.replaceChildren(
-				title,
-				...lines.filter(Boolean).map((line) => {
-					const span = document.createElement("span");
-					span.textContent = line;
-					return span;
-				}),
-			);
-		}
+		tipWords(text, lines);
 		el.tip.toggleAttribute("data-dim", dim);
 		// Beside the pointer, kept on screen: it flips above or left when it would run off the edge.
 		const box = canvas.getBoundingClientRect();
 		const [w, h] = [el.tip.offsetWidth, el.tip.offsetHeight];
 		const [px, py] = [box.left + x, box.top + y];
-		const left = px + 16 + w > innerWidth - 8 ? Math.max(8, px - 12 - w) : px + 16;
-		const top = py + 18 + h > innerHeight - 8 ? Math.max(8, py - 10 - h) : py + 18;
+		let left = px + 16 + w > innerWidth - 8 ? Math.max(8, px - 12 - w) : px + 16;
+		let top = py + 18 + h > innerHeight - 8 ? Math.max(8, py - 10 - h) : py + 18;
+		if (clear) {
+			// About a deck, with something in hand: written beside the deck, level with the pointer, and not on it. To
+			// its right, else its left, else over it.
+			const [l, t, r, b] = [box.left + clear.left, box.top + clear.top, box.left + clear.right, box.top + clear.bottom];
+			left = r + 12;
+			top = Math.min(Math.max(8, py - h / 2), innerHeight - 8 - h);
+			if (left + w > innerWidth - 8) left = l - 12 - w;
+			if (left < 8) {
+				left = Math.min(Math.max(8, px - w / 2), innerWidth - 8 - w);
+				top = t - 10 - h < 8 ? b + 10 : t - 10 - h;
+			}
+		}
 		el.tip.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
 	},
 	banner(text) {
@@ -550,6 +586,9 @@ export const ui: Ui & Extras = {
 		el.news.textContent = text;
 		el.news.dataset.tone = tone ?? "";
 		again(el.news);
+		// Said and gone: the line gives back the room it took, and the tour's line and the race come back up under it.
+		clearTimeout(newsGone);
+		newsGone = window.setTimeout(() => el.news.removeAttribute("data-on"), 4700);
 	},
 	say(text, x, y) {
 		ui.tip(text, x, y);

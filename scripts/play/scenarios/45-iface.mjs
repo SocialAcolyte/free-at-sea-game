@@ -1,0 +1,171 @@
+/**
+ * The words around the scene: that no line is written over another, that the readouts keep their places, that a
+ * finger and a keyboard can reach them, and that what they offer does what it says.
+ *
+ * Each scenario also saves pictures of what it checked (IFACE_SHOTS, a folder; IFACE_TAG, "after" unless set). With
+ * IFACE_TAG=before the checks are noted and not failed, so the same run against an older build gives the pictures to
+ * compare with.
+ */
+import { join } from "node:path";
+import { atLeast, equal, falsy, includes, matches, more, truthy } from "../lib/expect.mjs";
+import { sleep } from "../lib/game.mjs";
+
+const SHOTS = process.env.IFACE_SHOTS ?? "test-results/shots/iface";
+const TAG = process.env.IFACE_TAG ?? "after";
+const BEFORE = TAG === "before";
+
+const shot = (game, name) => game.page.screenshot(join(SHOTS, `${name}-${TAG}.png`));
+/** Runs a check; against an older build it is written down instead of failing the run. */
+const check = async (ctx, what, test) => {
+	try {
+		await test();
+	} catch (error) {
+		if (!BEFORE) throw error;
+		ctx.note(`before: ${what}: ${String(error.message).split("\n")[0].slice(0, 160)}`);
+	}
+};
+/** The whole of a scenario, which an older build may not be able to finish. */
+const lenient = (run) => async (ctx) => {
+	try {
+		await run(ctx);
+	} catch (error) {
+		if (!BEFORE) throw error;
+		ctx.note(`before: stopped: ${String(error.message).split("\n")[0].slice(0, 160)}`);
+	}
+};
+
+const box = (selector) =>
+	`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; const b = el.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), shown: b.width > 0 && b.height > 0 && s.visibility !== "hidden" && s.display !== "none" }; })()`;
+const apart = (a, b) => !a || !b || !a.shown || !b.shown || a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+/** The box of an element's words, not of the element: a line of text as wide as it is written. */
+const inked = (selector) =>
+	`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el || !el.textContent.trim()) return null; const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), shown: b.width > 0 && b.height > 0 && s.visibility !== "hidden" && s.display !== "none" }; })()`;
+
+const colonist = async (ctx, { phone = false, mode = "Creative" } = {}) => {
+	const game = await ctx.open();
+	if (phone) {
+		await game.page.phone(844, 390);
+		await game.reload();
+	}
+	await game.begin({ play: "Colonist", mode, name: "Mara Voe" });
+	await game.call(`g.testOpening(true)`);
+	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.call(`[g.setWeather("Clear"), g.testNight(0.3)]`);
+	return game;
+};
+
+const mayor = async (ctx, { phone = false } = {}) => {
+	const game = await ctx.open();
+	if (phone) {
+		await game.page.phone(844, 390);
+		await game.reload();
+	}
+	await game.begin({ play: "Mayor", mode: "Creative", place: "Open Ocean" });
+	await game.answer();
+	return game;
+};
+
+export default [
+	{
+		name: "middle",
+		about: "The news line, the tour's line and the race are one column: on a phone held sideways and on a desk, with the news two lines long, neither is written over the other",
+		run: lenient(async (ctx) => {
+			for (const phone of [true, false]) {
+				const game = await colonist(ctx, { phone });
+				const size = phone ? "phone" : "desk";
+				// The tour again, from the Menu, and a long piece of news while its line is up.
+				await game.dom(`document.querySelector("[data-tour-open]").click()`);
+				await game.waitVisible("[data-tour]");
+				for (const said of ["Field guide: sergeant major", "Field guide: sergeant major, seen off the quay in the morning with the tide coming in over the reef and the gulls working"]) {
+					await game.dom(`window.__ui.news(${JSON.stringify(said)}, "good")`);
+					await sleep(700);
+					const [news, tour] = [await game.dom(inked("[data-news]")), await game.dom(box("[data-tour]"))];
+					await shot(game, `01-middle-${size}-${said.length > 40 ? "long" : "short"}`);
+					await check(ctx, `news clear of the tour (${size})`, () => truthy(apart(news, tour), `the news ${JSON.stringify(news)} and the tour ${JSON.stringify(tour)} apart`));
+					await check(ctx, `news under the readouts (${size})`, async () => atLeast(news.y, (await game.dom(box("[data-status]"))).h, "the news below the readouts"));
+				}
+				// With the news gone the tour's line is where it was with one line of news over it.
+				await game.dom(`window.__ui.news("Short", "good")`);
+				await sleep(400);
+				const during = await game.dom(box("[data-tour]"));
+				await game.dom(`document.querySelector("[data-news]").removeAttribute("data-on")`);
+				await sleep(100);
+				await check(ctx, `the tour stays put (${size})`, async () => equal((await game.dom(box("[data-tour]"))).y, during.y, "the tour's line where it was"));
+				await game.close();
+			}
+		}),
+	},
+	{
+		name: "tips",
+		about:
+			"A corner word reached by keyboard writes its lines under the corner, clear of the readouts; with a build in hand the pointer says only what that deck does to it, beside the deck, and nothing the Supplier has already written out; with a kit part in hand a deck says nothing",
+		run: lenient(async (ctx) => {
+			const game = await mayor(ctx);
+			await game.order(1);
+			// Tab walks the corner's words from the first.
+			await game.dom(`document.querySelector("[data-hall-open]").focus()`);
+			for (let n = 0; n < 4; n++) {
+				await game.page.press("Tab");
+				await sleep(150);
+				const at = await game.dom(`document.activeElement?.closest("[data-corner]") ? document.activeElement.textContent : ""`);
+				if (!at) break;
+				const told = await game.dom(
+					`(() => { const tip = document.querySelector("[data-tip]"); const t = tip.getBoundingClientRect(); const parts = [...document.querySelectorAll("[data-status] p > *")].map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0); const corner = document.querySelector("[data-corner]").getBoundingClientRect(); return { on: tip.hasAttribute("data-on"), words: tip.innerText, top: t.top, right: t.right, cornerEnd: corner.bottom, over: parts.filter((b) => b.right > t.left && b.left < t.right && b.bottom > t.top && b.top < t.bottom).length, wide: innerWidth }; })()`,
+				);
+				if (n === 3) await shot(game, "01-corner-tip-desk");
+				await check(ctx, `the tip of ${at}`, () => {
+					truthy(told.on, `${at} says what it is`);
+					equal(told.over, 0, `${at}: readouts under its tip`);
+					atLeast(told.top, told.cornerEnd, `${at}: its tip under the corner`);
+					atLeast(told.wide, told.right, `${at}: its tip on the page`);
+				});
+			}
+			await game.dom(`document.activeElement.blur()`);
+			// A House in hand, over the bare deck.
+			await game.click("[data-supplier]");
+			await game.click(`[data-tab="homes"]`);
+			await game.click(`[data-build] button[data-id="house"]`);
+			const bare = await game.g(`d.areas.filter((a) => a.use === "bare").map((a) => a.i)[0]`);
+			const at = await game.deckAt(bare);
+			await game.page.move(at.x + 4, at.y + 2);
+			await game.page.move(at.x, at.y);
+			await sleep(300);
+			await shot(game, "02-aim-desk");
+			const aim = await game.dom(
+				`(() => { const tip = document.querySelector("[data-tip]"); const lines = (sel) => [...document.querySelectorAll(sel)].map((el) => el.textContent.trim().toLowerCase()).filter(Boolean); const t = tip.getBoundingClientRect(); const h = document.querySelector("[data-hand]").getBoundingClientRect(); return { on: tip.hasAttribute("data-on"), title: tip.querySelector("b")?.textContent ?? "", tip: lines("[data-tip] span"), hand: lines("[data-hand] span"), box: { l: t.left, t: t.top, r: t.right, b: t.bottom }, hand_: { l: h.left, t: h.top, r: h.right, b: h.bottom } }; })()`,
+			);
+			await check(ctx, "the pointer's lines with a House in hand", () => {
+				truthy(aim.on, "the pointer says something of the deck");
+				matches(aim.title, /house/i, "it names what is in hand");
+				more(aim.hand.length, 2, "the Supplier has it written out");
+				equal(
+					aim.tip.filter((line) => aim.hand.includes(line)),
+					[],
+					"lines said twice",
+				);
+				falsy(
+					aim.tip.some((line) => /in general|on this deck/.test(line)),
+					"headings over the two lots of lines",
+				);
+				truthy(aim.box.l > at.x + 20 || aim.box.r < at.x - 20 || aim.box.b < at.y - 10 || aim.box.t > at.y + 10, `the tip ${JSON.stringify(aim.box)} off the deck at ${JSON.stringify(at)}`);
+				truthy(aim.box.l >= aim.hand_.r || aim.box.b <= aim.hand_.t || aim.box.r <= aim.hand_.l || aim.box.t >= aim.hand_.b, "the tip off the Supplier's lines");
+			});
+			await game.close();
+
+			// A Colonist with a part of the kit in hand: the deck under the pointer keeps quiet.
+			const afoot = await colonist(ctx);
+			await afoot.page.move(700, 520);
+			await afoot.page.move(720, 500);
+			await sleep(300);
+			const plain = await afoot.dom(`document.querySelector("[data-tip]").hasAttribute("data-on") ? document.querySelector("[data-tip]").innerText : ""`);
+			ctx.note(`a deck, empty-handed: ${JSON.stringify(plain.replace(/\n/g, " | "))}`);
+			await afoot.page.press("1");
+			await afoot.waitFor(`g.building()`, { what: "a part in hand" });
+			await afoot.page.move(700, 520);
+			await afoot.page.move(720, 500);
+			await sleep(300);
+			await shot(afoot, "01-kit-tip-desk");
+			await check(ctx, "no deck tip while building", async () => falsy(await afoot.dom(`document.querySelector("[data-tip]").hasAttribute("data-on")`), "a tip over the deck with a part in hand"));
+		}),
+	},
+];

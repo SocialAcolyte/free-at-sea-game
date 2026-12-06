@@ -377,7 +377,7 @@ export interface Ui {
 	/** A face that floats up from a point on the canvas and fades. */
 	floatFace(id: number, mood: Mood, x: number, y: number): void;
 	/** A label by the pointer, with its numbers on the lines under it; null hides it. */
-	tip(text: string | null, x?: number, y?: number, dim?: boolean, lines?: string[]): void;
+	tip(text: string | null, x?: number, y?: number, dim?: boolean, lines?: string[], clear?: { left: number; top: number; right: number; bottom: number } | null): void;
 	/** A big word across the sky for a moment. */
 	banner(text: string): void;
 	/** Nudges a readout when it changes. */
@@ -2240,6 +2240,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		spotOn.set(x, 0.2, z).project(scene.camera);
 		return { x: ((spotOn.x + 1) / 2) * size.width, y: ((1 - spotOn.y) / 2) * size.height };
 	};
+	/** The box a deck, or a berth, centred on `c` takes on the canvas: what is said about it is written clear of it. */
+	const boxOf = (c: { x: number; z: number }) => {
+		const corners = [0, 1, 2, 3, 4, 5].map((n) => screenOf(c.x + Math.cos(Math.PI / 6 + (n * Math.PI) / 3), c.z + Math.sin(Math.PI / 6 + (n * Math.PI) / 3)));
+		return { left: Math.min(...corners.map((p) => p.x)), top: Math.min(...corners.map((p) => p.y)), right: Math.max(...corners.map((p) => p.x)), bottom: Math.max(...corners.map((p) => p.y)) };
+	};
 	type Rig = (typeof sunk)[number];
 	const oilPay = (rig: Rig) => (mode.creative ? 0 : Math.floor(rig.held * lift() * mineTax));
 	/** Empties a rig's tank: paid for at the mining tax. */
@@ -3632,7 +3637,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		if (tool === "upper") {
 			const why = upperRefused(i);
-			return { label: mode.creative ? "Upper Deck" : `Upper Deck · ${tag("upper", upperCost())}`, dim: why !== "" || !afford("upper", upperCost()), lines: [why, ...upperLines()].filter(Boolean) };
+			return { label: mode.creative ? "Upper Deck" : `Upper Deck · ${tag("upper", upperCost())}`, dim: why !== "" || !afford("upper", upperCost()), lines: [why].filter(Boolean) };
 		}
 		if (tool === "clear") {
 			if (isUpper(i) && use === "bare") return { label: "Remove Upper Deck", lines: ["Takes the upper deck and its stair down", "Nothing is refunded"] };
@@ -3658,7 +3663,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// What this very spot would do to it, and it to the decks beside.
 			const view = previewOf(b.id, i, nodeList, serving, areas());
 			const here = [...view.self.map((note) => note.text), ...view.others.map((other) => other.text)];
-			return { label: mode.creative ? b.label : `${b.label} · ${tag(b.id, price(b))}`, dim: !afford(b.id, price(b)), lines: [...(here.length ? ["On this deck:", ...here, "In general:"] : []), ...statLines(b.id, 1, books())] };
+			return { label: mode.creative ? b.label : `${b.label} · ${tag(b.id, price(b))}`, dim: !afford(b.id, price(b)), lines: here };
 		}
 		const lines = [...statLines(use, level(i), books(), live, next), ...storey];
 		// What it gets from where it stands, and from what: its neighbours first, its power line last.
@@ -9109,7 +9114,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					const deck = pickAt(x, y, true);
 					const held = deck >= 0 && (sunk.some((b) => b.deck === deck) || lowers.has(deck));
 					const h = holding();
-					ui.tip(deck < 0 ? name : cost ? `${name} · ${tag(tool, cost)}` : name, x, y, deck < 0 || held || !afford(tool, cost), [deck < 0 ? "Tap a deck: it goes underneath" : held ? (lowers.has(deck) ? "Rooms hang under this deck" : "This deck is held already") : "", ...seabedLines(tool, 0.5, 0.5, books(), "here"), `Hold now: ${h.hold} for ${h.need} platforms`]);
+					ui.tip(deck < 0 ? name : cost ? `${name} · ${tag(tool, cost)}` : name, x, y, deck < 0 || held || !afford(tool, cost), [deck < 0 ? "Tap a deck: it goes underneath" : held ? (lowers.has(deck) ? "Rooms hang under this deck" : "This deck is held already") : "", `Hold now: ${h.hold} for ${h.need} platforms`].filter(Boolean), deck >= 0 ? boxOf(spotOf(lower(deck))) : null);
 					return deck >= 0;
 				}
 				const point = seabed.pick(scene.camera, (x / size.width) * 2 - 1, 1 - (y / size.height) * 2);
@@ -9143,7 +9148,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const tapped = pickAt(x, y, true);
 				const deck = tapped >= 0 ? up(lower(tapped), storeys(lower(tapped))) : -1;
 				const o = deck >= 0 ? offer(deck) : null;
-				ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines);
+				ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines, tapped >= 0 ? boxOf(spotOf(lower(tapped))) : null);
 				return o !== null && !o.dim;
 			}
 			if (isPlatform(tool)) {
@@ -9154,7 +9159,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const where = slot ? raft.openBerths().find((berth) => berth.q === slot.q && berth.r === slot.r) : undefined;
 				const shut = tool === "dock" && where !== undefined && openSides(where) < 1;
 				const jam = harbour().jam;
-				ui.tip(open ? (cost ? `${name} · ${tag(tool, cost)}` : name) : null, x, y, shut || !afford(tool, cost), [...(shut ? ["No open water on any side: a dock cannot go here"] : []), ...platformLines(tool, buildTime()), ...(jam > 1.005 ? [`Harbour congested: the yard is ×${fmt(jam)} slower`] : [])]);
+				ui.tip(open ? (cost ? `${name} · ${tag(tool, cost)}` : name) : null, x, y, shut || !afford(tool, cost), [...(shut ? ["No open water on any side: a dock cannot go here"] : []), ...(jam > 1.005 ? [`Harbour congested: the yard is ×${fmt(jam)} slower`] : [])], slot ? boxOf(bare.slot(slot.q, slot.r)) : null);
 				return open;
 			}
 			const i = pickAt(x, y, under);
@@ -9211,7 +9216,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				}
 			}
 			const o = i >= 0 ? offer(i) : null;
-			ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines);
+			// With something in hand the Supplier has it written out: the pointer says only what this deck does to it, beside the deck.
+			ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines, i >= 0 && tool !== null ? boxOf(spotOf(lower(i))) : null);
 			return o !== null;
 		},
 		/** A readout, explained: where its number comes from. */
