@@ -41,6 +41,9 @@ const apart = (a, b) => !a || !b || !a.shown || !b.shown || a.x + a.w <= b.x || 
 const inked = (selector) =>
 	`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el || !el.textContent.trim()) return null; const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), shown: b.width > 0 && b.height > 0 && s.visibility !== "hidden" && s.display !== "none" }; })()`;
 
+/** Every piece of text on the page that can be seen and is set smaller than 12 px: its words and its size. */
+const SMALL = `(() => { const out = []; const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let node = walk.nextNode(); node; node = walk.nextNode()) { const text = node.textContent.trim(); const el = node.parentElement; if (!text || !el || el.closest("script, style, svg")) continue; const r = document.createRange(); r.selectNodeContents(node); const b = r.getBoundingClientRect(); if (b.width < 1 || b.height < 1 || b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) continue; let seen = true; for (let up = el; up; up = up.parentElement) { const s = getComputedStyle(up); if (s.visibility === "hidden" || s.display === "none" || Number(s.opacity) < 0.05) { seen = false; break; } } if (!seen) continue; const px = parseFloat(getComputedStyle(el).fontSize); if (px < 11.99) out.push(text.slice(0, 24) + " " + px); } return [...new Set(out)]; })()`;
+
 const colonist = async (ctx, { phone = false, mode = "Creative" } = {}) => {
 	const game = await ctx.open();
 	if (phone) {
@@ -166,6 +169,61 @@ export default [
 			await sleep(300);
 			await shot(afoot, "01-kit-tip-desk");
 			await check(ctx, "no deck tip while building", async () => falsy(await afoot.dom(`document.querySelector("[data-tip]").hasAttribute("data-on")`), "a tip over the deck with a part in hand"));
+		}),
+	},
+	{
+		name: "readouts",
+		about: "Breath has a place kept for it, so Level and the day are where they were above and under water; nothing written is under 12 px; a readout that is short says so in a word as well as in red",
+		run: lenient(async (ctx) => {
+			for (const phone of [false, true]) {
+				const size = phone ? "phone" : "desk";
+				const game = await colonist(ctx, { phone, mode: "Medium" });
+				await sleep(400);
+				const dry = { level: await game.dom(box("[data-self-levels]")), end: await game.dom(box("[data-status]")), breath: await game.visible("[data-self-breath]") };
+				await shot(game, `03-readouts-${size}-dry`);
+				await check(ctx, `small text on foot (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+				await game.call(`g.testSwim(true)`);
+				await game.waitFor(`d.swimmer.wet`);
+				await game.page.press("c");
+				await game.call(`g.swim(-1)`);
+				await game.waitFor(`d.swimmer.depth > 0.3`, { what: "to be under the water" });
+				await game.waitVisible("[data-self-breath]");
+				await sleep(300);
+				const wet = { level: await game.dom(box("[data-self-levels]")), end: await game.dom(box("[data-status]")) };
+				await shot(game, `03-readouts-${size}-under`);
+				await check(ctx, `Level keeps its place (${size})`, () => {
+					falsy(dry.breath, "Breath shown on a dry deck");
+					truthy(dry.level?.shown, "Level shown");
+					equal(wet.level, dry.level, "the box of Level, under water against above it");
+				});
+				// Other lines come and go in the water (what is near, the air meter that Breath stands in for): Breath itself moves nothing.
+				await check(ctx, `Breath moves nothing (${size})`, async () => {
+					const tall = await game.dom(
+						`(() => { const air = document.querySelector("[data-self-breath]"); const status = document.querySelector(".vitals"); const was = air.hidden; air.hidden = true; const without = status.getBoundingClientRect().height; air.hidden = false; const withIt = status.getBoundingClientRect().height; air.hidden = was; return [without, withIt]; })()`,
+					);
+					equal(tall[0], tall[1], "the height of the line Breath is on, without it and with it");
+				});
+				await check(ctx, `small text in the water (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+				// The sheets and the lists are held to the same.
+				for (const open of ["[data-menu-open]", "[data-help-open]"]) {
+					await game.click(open, { dom: true });
+					await sleep(300);
+					await check(ctx, `small text behind ${open} (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+				}
+				await game.close();
+			}
+			const game = await mayor(ctx);
+			await game.waitDom(`!!document.querySelector('[data-explain="jobs"][data-short]')`, { what: "more jobs than residents" }).catch(() => {});
+			await game.click("[data-supplier]");
+			await game.click(`[data-build] button[data-id]:not([hidden])`);
+			await game.click("[data-hall-open]");
+			await sleep(400);
+			await shot(game, "03-readouts-mayor-desk");
+			await check(ctx, "small text from above", async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+			await check(ctx, "short, in a word", async () => {
+				const said = await game.dom(`(() => { const el = document.querySelector('[data-explain="jobs"][data-short]'); return el ? getComputedStyle(el, "::after").content : null; })()`);
+				matches(String(said), /Unfilled|Short/, "what a short readout says beside its red");
+			});
 		}),
 	},
 ];

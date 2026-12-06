@@ -108,9 +108,9 @@ input:focus-visible {
 .boats,
 .hand span,
 .meters {
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
-	letter-spacing: 0.16em;
+	letter-spacing: 0.13em;
 	text-transform: uppercase;
 }
 
@@ -194,7 +194,7 @@ canvas[data-live] {
 	top: 0.6rem;
 	right: var(--edge);
 	padding-block: 0.5rem;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
 	text-transform: uppercase;
@@ -317,7 +317,7 @@ p.about {
 	align-items: baseline;
 	justify-self: center;
 	width: min(44rem, calc(100vw - 2rem));
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
 	text-transform: uppercase;
@@ -403,7 +403,7 @@ p.about {
 	justify-content: center;
 	align-items: baseline;
 	gap: 0.8em;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
 	text-transform: uppercase;
@@ -481,7 +481,7 @@ p.about {
 
 .sites .head {
 	padding-bottom: 0.3rem;
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.14em;
 	opacity: 0.75;
@@ -556,7 +556,7 @@ p.site-about {
 
 .survey .below {
 	padding-block: 0.5rem;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
 	opacity: 0.85;
@@ -656,8 +656,8 @@ p.site-about {
 
 .quiet {
 	gap: 0 1.3rem;
-	font-size: 0.625rem;
-	letter-spacing: 0.14em;
+	font-size: 0.75rem;
+	letter-spacing: 0.1em;
 }
 
 :is(.hud, .self) span {
@@ -710,6 +710,17 @@ p.site-about {
 	color: var(--bad);
 }
 
+/* Short of a thing: said in a word as well as in red, for whoever cannot tell the red. */
+.town [data-short]:not([data-hud-harbour])::after {
+	content: "Short";
+	color: var(--bad);
+}
+
+/* More jobs than people to do them. */
+.town [data-explain="jobs"][data-short]::after {
+	content: "Unfilled";
+}
+
 .hud .bump b {
 	animation: bump 0.4s;
 }
@@ -733,7 +744,7 @@ p.site-about {
 .goals {
 	gap: 0 1.2rem;
 	margin-top: 0.15rem;
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 	letter-spacing: 0.14em;
 	line-height: 1.7;
 }
@@ -766,7 +777,7 @@ p.site-about {
 	flex-wrap: wrap;
 	gap: 0 1.6rem;
 	margin-top: 0.1rem;
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.14em;
 	line-height: 1.7;
@@ -821,6 +832,32 @@ p.site-about {
 	color: var(--bad);
 }
 
+.vitals > [data-short]:has([data-self-lives])::after {
+	content: "Last";
+}
+
+.vitals > [data-self-breath][data-short]::after {
+	content: "Low";
+}
+
+/*
+ * Breath keeps its place while it is not wanted, at the end of the first line: nothing beside it or under it moves
+ * when it comes. Level and the day have the second line to themselves.
+ */
+.vitals > [data-self-breath][hidden] {
+	display: inline-flex !important;
+	visibility: hidden;
+}
+
+.vitals [data-self-seconds] {
+	width: 2.4em;
+}
+
+/* Before the first dive there are no seconds to show: the place is as tall as it will be. */
+.vitals [data-self-seconds]:empty::before {
+	content: "0";
+}
+
 .self [data-short] .bar i,
 .meters [data-tone="bad"] .bar i {
 	background: var(--bad);
@@ -832,7 +869,7 @@ p.site-about {
 
 .meters {
 	gap: 0 1.3rem;
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 	line-height: 1.9;
 }
 
@@ -899,7 +936,7 @@ body[data-play="colonist"][data-panel="town"] .town :is(.lead, .quiet) {
 	display: grid;
 	gap: 0.1rem;
 	justify-items: end;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 }
 
 body[data-play="colonist"][data-panel="town"] .town .lead::before {
@@ -997,7 +1034,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 .tour button {
 	padding-block: 0.4rem;
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
 	text-transform: uppercase;
@@ -1027,7 +1064,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 .sheet h3 {
 	margin-top: 0.9rem;
 	font-family: var(--sans);
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.2em;
 	opacity: 0.7;
@@ -1052,7 +1089,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 .panel small,
 .sheet small {
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.14em;
 	text-transform: uppercase;
@@ -1072,7 +1109,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 	gap: 0.15rem;
 	justify-items: end;
 	margin-bottom: 0.35rem;
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 	line-height: 1.45;
 	opacity: 0.88;
 }
@@ -1122,7 +1159,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 
 .stepper > span {
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.14em;
 }
@@ -1174,7 +1211,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 
 .set small {
 	color: var(--paper);
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 }
 
 .panel .bar {
@@ -1241,7 +1278,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 }
 
 .tour i {
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 	font-style: normal;
 	font-weight: 600;
 	letter-spacing: 0.2em;
@@ -1365,7 +1402,7 @@ body[data-sheet] .talk:not(.incident) {
 	display: flex;
 	justify-content: space-between;
 	gap: 0.6rem;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.14em;
 	text-transform: uppercase;
@@ -1443,7 +1480,7 @@ body[data-sheet] .talk:not(.incident) {
 
 .answers i {
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-style: normal;
 	font-weight: 600;
 	color: oklch(0.45 0.03 250);
@@ -1451,7 +1488,7 @@ body[data-sheet] .talk:not(.incident) {
 
 .answers small {
 	font-family: var(--sans);
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.12em;
 	color: oklch(0.45 0.03 250);
@@ -1533,7 +1570,7 @@ body[data-sheet] .talk:not(.incident) {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0 1.3rem;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
 }
@@ -1559,7 +1596,7 @@ body[data-sheet] .talk:not(.incident) {
 
 .tabs small {
 	margin-left: 0.6em;
-	font-size: 0.5625rem;
+	font-size: 0.75rem;
 }
 
 .tabs small:empty {
@@ -1600,7 +1637,7 @@ body[data-sheet] .talk:not(.incident) {
 
 .build b {
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.1em;
 	font-variant-numeric: tabular-nums;
@@ -1661,7 +1698,7 @@ body[data-shop] .hand[data-on] {
 .hand b i {
 	margin-left: 1em;
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-style: normal;
 	font-weight: 600;
 	letter-spacing: 0.16em;
@@ -1704,7 +1741,7 @@ body[data-shop] .hand[data-on] {
 
 .prompt i {
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-style: normal;
 	font-weight: 600;
 	letter-spacing: 0.16em;
@@ -1724,7 +1761,7 @@ body[data-shop] .hand[data-on] {
 .prompt [data-kind="move"],
 .prompt [data-kind="note"] {
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
 	line-height: 1.9;
@@ -1921,7 +1958,7 @@ body[data-cue-on] .dot {
 	display: grid;
 	justify-items: center;
 	gap: 0.35rem;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
 	text-transform: uppercase;
@@ -2154,7 +2191,7 @@ body[data-sheet] :is(.status, .corner, .supplier, .build, .hand, .panel, .incide
 
 .sheet .group small {
 	max-width: 16rem;
-	font-size: 0.625rem;
+	font-size: 0.75rem;
 	line-height: 1.5;
 	opacity: 0.75;
 }
@@ -2173,7 +2210,7 @@ body[data-sheet] :is(.status, .corner, .supplier, .build, .hand, .panel, .incide
 	align-items: baseline;
 	gap: 0 1.2rem;
 	margin-top: 0.8rem;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.14em;
 }
@@ -2230,7 +2267,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 /* The controls. */
 .help .view {
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.2em;
 	opacity: 0.7;
@@ -2261,7 +2298,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 .help dd,
 .help .notes {
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.14em;
 	line-height: 1.5;
@@ -2320,7 +2357,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 	bottom: 1rem;
 	display: flex;
 	gap: 1.4rem;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
 }
@@ -2410,7 +2447,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 .tree .sub {
 	font-family: var(--sans);
-	font-size: 10.5px;
+	font-size: 12px;
 	font-weight: 600;
 	letter-spacing: 0.08em;
 	opacity: 0.95;
@@ -2642,7 +2679,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 .node :is(.where, .gives, dt, .why, dd i, .under i) {
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	font-style: normal;
 	letter-spacing: 0.14em;
@@ -2875,7 +2912,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	.node :is(.where, .gives, dt, .why, dd i, .under i) {
-		font-size: 0.625rem;
+		font-size: 0.75rem;
 		letter-spacing: 0.12em;
 	}
 
@@ -2930,7 +2967,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	.node :is(.where, .gives, dt, .why, dd i, .under i) {
-		font-size: 0.5938rem;
+		font-size: 0.75rem;
 		letter-spacing: 0.1em;
 		line-height: 1.4;
 	}
@@ -2994,7 +3031,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 }
 
 .journal header i {
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-style: normal;
 	font-weight: 600;
 	letter-spacing: 0.16em;
@@ -3107,7 +3144,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 .fade-when {
 	font-family: var(--sans);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.2em;
 	opacity: 0.75;
@@ -3242,6 +3279,11 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 	body[data-play="colonist"][data-panel="town"] .town {
 		top: calc(var(--hud-end) + 5.8rem);
+	}
+
+	/* Breath is its seconds here: with its line as well it would not fit beside the bag, and would take a row of its own. */
+	.vitals [data-self-breath] .bar {
+		display: none;
 	}
 
 	/* The met goals fold into a count. */
@@ -4017,7 +4059,7 @@ body:has(.touch[data-on]) [data-prompt] {
 
 .race button i {
 	font-family: var(--sans);
-	font-size: 0.6em;
+	font-size: max(0.6em, 0.75rem);
 	font-style: normal;
 	letter-spacing: 0.16em;
 	opacity: 0.8;
@@ -4038,7 +4080,7 @@ body:not([data-screen="play"]) .race {
 	inset-inline: 0;
 	top: 52svh;
 	margin: 0;
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.3em;
 	text-transform: uppercase;
@@ -4069,7 +4111,7 @@ body:has(canvas[data-tessellate]:not([data-live])) .choices {
 	justify-items: center;
 	width: max-content;
 	max-width: calc(100vw - 2rem);
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.14em;
 	text-transform: uppercase;
@@ -4108,6 +4150,10 @@ body:has(canvas[data-tessellate]:not([data-live])) .choices {
 
 .builder [data-cost] {
 	padding-block: 0.3rem;
+}
+
+.builder [data-cost] [data-short]::after {
+	content: " short";
 }
 
 .builder [data-cost] [data-short] {
