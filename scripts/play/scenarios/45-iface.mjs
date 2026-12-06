@@ -80,27 +80,33 @@ export default [
 		about: "The news line, the tour's line and the race are one column: on a phone held sideways and on a desk, with the news two lines long, neither is written over the other",
 		run: lenient(async (ctx) => {
 			for (const phone of [true, false]) {
-				const game = await colonist(ctx, { phone });
-				const size = phone ? "phone" : "desk";
-				// The tour again, from the Menu, and a long piece of news while its line is up.
-				await game.dom(`document.querySelector("[data-tour-open]").click()`);
-				await game.waitVisible("[data-tour]");
-				for (const said of ["Field guide: sergeant major", "Field guide: sergeant major, seen off the quay in the morning with the tide coming in over the reef and the gulls working"]) {
-					await game.dom(`window.__ui.news(${JSON.stringify(said)}, "good")`);
-					await sleep(700);
-					const [news, tour] = [await game.dom(inked("[data-news]")), await game.dom(box("[data-tour]"))];
-					await shot(game, `01-middle-${size}-${said.length > 40 ? "long" : "short"}`);
-					await check(ctx, `news clear of the tour (${size})`, () => truthy(apart(news, tour), `the news ${JSON.stringify(news)} and the tour ${JSON.stringify(tour)} apart`));
-					await check(ctx, `news under the readouts (${size})`, async () => atLeast(news.y, (await game.dom(box("[data-status]"))).h, "the news below the readouts"));
+				try {
+					const game = await colonist(ctx, { phone });
+					const size = phone ? "phone" : "desk";
+					// The tour again, from the Menu, and a long piece of news while its line is up.
+					await game.dom(`document.querySelector("[data-tour-open]").click()`);
+					await game.waitVisible("[data-tour]");
+					for (const said of ["Field guide: sergeant major", "Field guide: sergeant major, seen off the quay in the morning with the tide coming in over the reef and the gulls working"]) {
+						await game.dom(`window.__ui.news(${JSON.stringify(said)}, "good")`);
+						await sleep(700);
+						const [news, tour] = [await game.dom(inked("[data-news]")), await game.dom(box("[data-tour]"))];
+						await shot(game, `01-middle-${size}-${said.length > 40 ? "long" : "short"}`);
+						await check(ctx, `news clear of the tour (${size})`, () => truthy(apart(news, tour), `the news ${JSON.stringify(news)} and the tour ${JSON.stringify(tour)} apart`));
+						await check(ctx, `news under the readouts (${size})`, async () => atLeast(news.y, (await game.dom(box("[data-status]"))).h, "the news below the readouts"));
+					}
+					// With the news gone the tour's line is where it was with one line of news over it.
+					await game.dom(`window.__ui.news("Short", "good")`);
+					await sleep(400);
+					const during = await game.dom(box("[data-tour]"));
+					await game.dom(`document.querySelector("[data-news]").removeAttribute("data-on")`);
+					await sleep(100);
+					await check(ctx, `the tour stays put (${size})`, async () => equal((await game.dom(box("[data-tour]"))).y, during.y, "the tour's line where it was"));
+					await game.close();
+				} catch (error) {
+					// Against an older build one size stopping short does not stop the other being pictured.
+					if (!BEFORE) throw error;
+					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
 				}
-				// With the news gone the tour's line is where it was with one line of news over it.
-				await game.dom(`window.__ui.news("Short", "good")`);
-				await sleep(400);
-				const during = await game.dom(box("[data-tour]"));
-				await game.dom(`document.querySelector("[data-news]").removeAttribute("data-on")`);
-				await sleep(100);
-				await check(ctx, `the tour stays put (${size})`, async () => equal((await game.dom(box("[data-tour]"))).y, during.y, "the tour's line where it was"));
-				await game.close();
 			}
 		}),
 	},
@@ -182,41 +188,47 @@ export default [
 		about: "Breath has a place kept for it, so Level and the day are where they were above and under water; nothing written is under 12 px; a readout that is short says so in a word as well as in red",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
-				const size = phone ? "phone" : "desk";
-				const game = await colonist(ctx, { phone, mode: "Medium" });
-				await sleep(400);
-				const dry = { level: await game.dom(box("[data-self-levels]")), end: await game.dom(box("[data-status]")), breath: await game.visible("[data-self-breath]") };
-				await shot(game, `03-readouts-${size}-dry`);
-				await check(ctx, `small text on foot (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
-				await game.call(`g.testSwim(true)`);
-				await game.waitFor(`d.swimmer.wet`);
-				await game.page.press("c");
-				await game.call(`g.swim(-1)`);
-				await game.waitFor(`d.swimmer.depth > 0.3`, { what: "to be under the water" });
-				await game.waitVisible("[data-self-breath]");
-				await sleep(300);
-				const wet = { level: await game.dom(box("[data-self-levels]")), end: await game.dom(box("[data-status]")) };
-				await shot(game, `03-readouts-${size}-under`);
-				await check(ctx, `Level keeps its place (${size})`, () => {
-					falsy(dry.breath, "Breath shown on a dry deck");
-					truthy(dry.level?.shown, "Level shown");
-					equal(wet.level, dry.level, "the box of Level, under water against above it");
-				});
-				// Other lines come and go in the water (what is near, the air meter that Breath stands in for): Breath itself moves nothing.
-				await check(ctx, `Breath moves nothing (${size})`, async () => {
-					const tall = await game.dom(
-						`(() => { const air = document.querySelector("[data-self-breath]"); const status = document.querySelector(".vitals"); const was = air.hidden; air.hidden = true; const without = status.getBoundingClientRect().height; air.hidden = false; const withIt = status.getBoundingClientRect().height; air.hidden = was; return [without, withIt]; })()`,
-					);
-					equal(tall[0], tall[1], "the height of the line Breath is on, without it and with it");
-				});
-				await check(ctx, `small text in the water (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
-				// The sheets and the lists are held to the same.
-				for (const open of ["[data-menu-open]", "[data-help-open]"]) {
-					await game.click(open, { dom: true });
+				try {
+					const size = phone ? "phone" : "desk";
+					const game = await colonist(ctx, { phone, mode: "Medium" });
+					await sleep(400);
+					const dry = { level: await game.dom(box("[data-self-levels]")), end: await game.dom(box("[data-status]")), breath: await game.visible("[data-self-breath]") };
+					await shot(game, `03-readouts-${size}-dry`);
+					await check(ctx, `small text on foot (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+					await game.call(`g.testSwim(true)`);
+					await game.waitFor(`d.swimmer.wet`);
+					await game.page.press("c");
+					await game.call(`g.swim(-1)`);
+					await game.waitFor(`d.swimmer.depth > 0.3`, { what: "to be under the water" });
+					await game.waitVisible("[data-self-breath]");
 					await sleep(300);
-					await check(ctx, `small text behind ${open} (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+					const wet = { level: await game.dom(box("[data-self-levels]")), end: await game.dom(box("[data-status]")) };
+					await shot(game, `03-readouts-${size}-under`);
+					await check(ctx, `Level keeps its place (${size})`, () => {
+						falsy(dry.breath, "Breath shown on a dry deck");
+						truthy(dry.level?.shown, "Level shown");
+						equal(wet.level, dry.level, "the box of Level, under water against above it");
+					});
+					// Other lines come and go in the water (what is near, the air meter that Breath stands in for): Breath itself moves nothing.
+					await check(ctx, `Breath moves nothing (${size})`, async () => {
+						const tall = await game.dom(
+							`(() => { const air = document.querySelector("[data-self-breath]"); const status = document.querySelector(".vitals"); const was = air.hidden; air.hidden = true; const without = status.getBoundingClientRect().height; air.hidden = false; const withIt = status.getBoundingClientRect().height; air.hidden = was; return [without, withIt]; })()`,
+						);
+						equal(tall[0], tall[1], "the height of the line Breath is on, without it and with it");
+					});
+					await check(ctx, `small text in the water (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+					// The sheets and the lists are held to the same.
+					for (const open of ["[data-menu-open]", "[data-help-open]"]) {
+						await game.click(open, { dom: true });
+						await sleep(300);
+						await check(ctx, `small text behind ${open} (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+					}
+					await game.close();
+				} catch (error) {
+					// Against an older build one size stopping short does not stop the other being pictured.
+					if (!BEFORE) throw error;
+					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
 				}
-				await game.close();
 			}
 			const game = await mayor(ctx);
 			await game.waitDom(`!!document.querySelector('[data-explain="jobs"][data-short]')`, { what: "more jobs than residents" }).catch(() => {});
@@ -245,12 +257,14 @@ export default [
 			await game.call(`g.testOpening(true)`);
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 			await sleep(500);
-			equal(
-				await game.dom(
-					`getComputedStyle(document.documentElement).getPropertyValue("--safe-b") && (() => { const probe = document.createElement("div"); probe.style.cssText = "position:fixed;left:env(safe-area-inset-left,0px);top:0;width:1px;height:1px"; document.body.append(probe); const x = probe.getBoundingClientRect().left; probe.remove(); return x; })()`,
+			await check(ctx, "the notch", async () =>
+				equal(
+					await game.dom(
+						`getComputedStyle(document.documentElement).getPropertyValue("--safe-b") && (() => { const probe = document.createElement("div"); probe.style.cssText = "position:fixed;left:env(safe-area-inset-left,0px);top:0;width:1px;height:1px"; document.body.append(probe); const x = probe.getBoundingClientRect().left; probe.remove(); return x; })()`,
+					),
+					inset.left,
+					"the notch the page is told of",
 				),
-				inset.left,
-				"the notch the page is told of",
 			);
 			/** How far each thing's words reach outside the safe area, if they do. */
 			const outside = (selectors, scrolls = false) =>
@@ -331,87 +345,93 @@ export default [
 			"Controls lists the keys for where the player is, a group at a time; a key is a word that can be pressed and typed again: Fish moved to another key changes the prompt and what the key does, is remembered, and Reset puts it back; walking goes by where a key is, not what is printed on it",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
-				const game = await colonist(ctx, { phone });
-				const size = phone ? "phone" : "desk";
-				await game.click("[data-menu-open]");
-				await game.click("[data-help-open]");
-				await game.waitVisible("[data-help]");
-				await sleep(300);
-				await shot(game, `06-controls-${size}`);
-				if (phone) {
-					await check(ctx, "a finger's controls", async () => falsy(await game.exists("[data-rebind]"), "keys to change, on a phone"));
+				try {
+					const game = await colonist(ctx, { phone });
+					const size = phone ? "phone" : "desk";
+					await game.click("[data-menu-open]");
+					await game.click("[data-help-open]");
+					await game.waitVisible("[data-help]");
+					await sleep(300);
+					await shot(game, `06-controls-${size}`);
+					if (phone) {
+						await check(ctx, "a finger's controls", async () => falsy(await game.exists("[data-rebind]"), "keys to change, on a phone"));
+						await game.close();
+						continue;
+					}
+					const rows = () =>
+						game.dom(
+							`({ group: document.querySelector('[data-help-group][aria-selected="true"]')?.textContent ?? "", groups: [...document.querySelectorAll("[data-help-group]")].map((b) => b.textContent), rows: document.querySelectorAll("[data-help-keys] > div").length, fish: document.querySelector('[data-rebind="fish"]')?.textContent ?? "", feed: document.querySelector('[data-rebind="feed"]')?.textContent ?? "" })`,
+						);
+					const first = await rows();
+					await check(ctx, "the keys for on foot", () => {
+						equal(first.group, "On foot", "the group that is out, on the quay");
+						equal(first.groups, ["On foot", "In the water", "At the helm", "Building", "Lists"], "the groups");
+						truthy(first.rows > 8 && first.rows < 24, `a group's lines, not the whole list (${first.rows})`);
+						equal(first.fish, "F", "Fish, as the table has it");
+					});
+					// Fish goes to G: the word is pressed, then the key.
+					await game.click(`[data-rebind="fish"]`);
+					await check(ctx, "waiting for a key", async () => matches(await game.text(`[data-rebind="fish"]`), /PRESS A KEY/i, "the key says it is waiting"));
+					await shot(game, "06-controls-waiting-desk");
+					await game.page.press("g");
+					await sleep(200);
+					const moved = await rows();
+					await check(ctx, "Fish on G", () => {
+						equal(moved.fish, "G", "Fish");
+						equal(moved.feed, "F", "Feed, which had G, has F");
+					});
+					await check(ctx, "remembered", async () => equal(JSON.parse((await game.dom(`localStorage.getItem("free-at-sea:keys:1")`)) ?? "{}"), { fish: "KeyG", feed: "KeyF" }, "what is saved"));
+					await game.page.press("Escape");
+					await game.waitHidden("[data-help]");
+					// The prompt names the new key, and the new key fishes.
+					await game.waitDom(`!!document.querySelector('[data-prompt] [data-act="fish"]')`, { what: "Fish among the prompts" });
+					await shot(game, "06-prompt-rebound-desk");
+					await check(ctx, "the prompt", async () => equal(await game.dom(`document.querySelector('[data-prompt] [data-act="fish"] i').textContent`), "G", "the key beside Fish"));
+					await game.dom(`(() => { const g = window.__game(); window.__asked = []; const act = g.act; g.act = (what) => { window.__asked.push(what); return act(what); }; })()`);
+					await game.page.press("g");
+					await game.page.press("f");
+					await sleep(100);
+					await check(ctx, "the act", async () => equal(await game.dom(`window.__asked`), ["fish", "feed"], "what G and then F asked of the game"));
+					// Walking goes by the key's place: on an AZERTY board the key where W is prints Z, and the one that prints W is elsewhere.
+					const spot = () => game.g(`({ x: d.me.x, z: d.me.z })`);
+					const key = (type, name, code) => game.page.send("Input.dispatchKeyEvent", { type, key: name, code, text: type === "keyDown" ? name : undefined, windowsVirtualKeyCode: name.toUpperCase().charCodeAt(0) });
+					const walk = async (name, code) => {
+						// Standing still first: a walker takes a moment to stop.
+						await sleep(600);
+						const from = await spot();
+						await key("keyDown", name, code);
+						await sleep(500);
+						await key("keyUp", name, code);
+						const to = await spot();
+						return Math.hypot(to.x - from.x, to.z - from.z);
+					};
+					const byPlace = await walk("z", "KeyW");
+					const byLetter = await walk("w", "KeyZ");
+					await check(ctx, "walking by place", () => {
+						more(byPlace, 0.05, "metres walked on the key where W is, printed Z");
+						equal(Math.round(byLetter * 100), 0, "metres walked on a key printed W that is somewhere else");
+					});
+					await check(ctx, "the walking keys named", async () => matches(await game.text("[data-prompt]"), /Z A S D/, "the prompt, once the key has been pressed"));
+					// In the water Controls opens on the water's keys; Reset puts Fish back.
+					await game.call(`g.testSwim(true)`);
+					await game.waitFor(`d.swimmer.wet`);
+					await game.page.press("?");
+					await game.waitVisible("[data-help]");
+					await sleep(200);
+					await shot(game, "06-controls-water-desk");
+					await check(ctx, "the keys for the water", async () => equal((await rows()).group, "In the water", "the group that is out, swimming"));
+					await game.click(`[data-help-group="foot"]`);
+					await game.click("[data-keys-reset]");
+					await check(ctx, "Reset", async () => {
+						equal((await rows()).fish, "F", "Fish, after Reset");
+						equal(await game.dom(`localStorage.getItem("free-at-sea:keys:1")`), null, "what is saved");
+					});
 					await game.close();
-					continue;
+				} catch (error) {
+					// Against an older build one size stopping short does not stop the other being pictured.
+					if (!BEFORE) throw error;
+					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
 				}
-				const rows = () =>
-					game.dom(
-						`({ group: document.querySelector('[data-help-group][aria-selected="true"]')?.textContent ?? "", groups: [...document.querySelectorAll("[data-help-group]")].map((b) => b.textContent), rows: document.querySelectorAll("[data-help-keys] > div").length, fish: document.querySelector('[data-rebind="fish"]')?.textContent ?? "", feed: document.querySelector('[data-rebind="feed"]')?.textContent ?? "" })`,
-					);
-				const first = await rows();
-				await check(ctx, "the keys for on foot", () => {
-					equal(first.group, "On foot", "the group that is out, on the quay");
-					equal(first.groups, ["On foot", "In the water", "At the helm", "Building", "Lists"], "the groups");
-					truthy(first.rows > 8 && first.rows < 24, `a group's lines, not the whole list (${first.rows})`);
-					equal(first.fish, "F", "Fish, as the table has it");
-				});
-				// Fish goes to G: the word is pressed, then the key.
-				await game.click(`[data-rebind="fish"]`);
-				await check(ctx, "waiting for a key", async () => matches(await game.text(`[data-rebind="fish"]`), /PRESS A KEY/i, "the key says it is waiting"));
-				await shot(game, "06-controls-waiting-desk");
-				await game.page.press("g");
-				await sleep(200);
-				const moved = await rows();
-				await check(ctx, "Fish on G", () => {
-					equal(moved.fish, "G", "Fish");
-					equal(moved.feed, "F", "Feed, which had G, has F");
-				});
-				await check(ctx, "remembered", async () => equal(JSON.parse((await game.dom(`localStorage.getItem("free-at-sea:keys:1")`)) ?? "{}"), { fish: "KeyG", feed: "KeyF" }, "what is saved"));
-				await game.page.press("Escape");
-				await game.waitHidden("[data-help]");
-				// The prompt names the new key, and the new key fishes.
-				await game.waitDom(`!!document.querySelector('[data-prompt] [data-act="fish"]')`, { what: "Fish among the prompts" });
-				await shot(game, "06-prompt-rebound-desk");
-				await check(ctx, "the prompt", async () => equal(await game.dom(`document.querySelector('[data-prompt] [data-act="fish"] i').textContent`), "G", "the key beside Fish"));
-				await game.dom(`(() => { const g = window.__game(); window.__asked = []; const act = g.act; g.act = (what) => { window.__asked.push(what); return act(what); }; })()`);
-				await game.page.press("g");
-				await game.page.press("f");
-				await sleep(100);
-				await check(ctx, "the act", async () => equal(await game.dom(`window.__asked`), ["fish", "feed"], "what G and then F asked of the game"));
-				// Walking goes by the key's place: on an AZERTY board the key where W is prints Z, and the one that prints W is elsewhere.
-				const spot = () => game.g(`({ x: d.me.x, z: d.me.z })`);
-				const key = (type, name, code) => game.page.send("Input.dispatchKeyEvent", { type, key: name, code, text: type === "keyDown" ? name : undefined, windowsVirtualKeyCode: name.toUpperCase().charCodeAt(0) });
-				const walk = async (name, code) => {
-					// Standing still first: a walker takes a moment to stop.
-					await sleep(600);
-					const from = await spot();
-					await key("keyDown", name, code);
-					await sleep(500);
-					await key("keyUp", name, code);
-					const to = await spot();
-					return Math.hypot(to.x - from.x, to.z - from.z);
-				};
-				const byPlace = await walk("z", "KeyW");
-				const byLetter = await walk("w", "KeyZ");
-				await check(ctx, "walking by place", () => {
-					more(byPlace, 0.05, "metres walked on the key where W is, printed Z");
-					equal(Math.round(byLetter * 100), 0, "metres walked on a key printed W that is somewhere else");
-				});
-				await check(ctx, "the walking keys named", async () => matches(await game.text("[data-prompt]"), /Z A S D/, "the prompt, once the key has been pressed"));
-				// In the water Controls opens on the water's keys; Reset puts Fish back.
-				await game.call(`g.testSwim(true)`);
-				await game.waitFor(`d.swimmer.wet`);
-				await game.page.press("?");
-				await game.waitVisible("[data-help]");
-				await sleep(200);
-				await shot(game, "06-controls-water-desk");
-				await check(ctx, "the keys for the water", async () => equal((await rows()).group, "In the water", "the group that is out, swimming"));
-				await game.click(`[data-help-group="foot"]`);
-				await game.click("[data-keys-reset]");
-				await check(ctx, "Reset", async () => {
-					equal((await rows()).fish, "F", "Fish, after Reset");
-					equal(await game.dom(`localStorage.getItem("free-at-sea:keys:1")`), null, "what is saved");
-				});
-				await game.close();
 			}
 		}),
 	},
@@ -420,41 +440,47 @@ export default [
 		about: "The journal lists what has been found by place and by habitat, each with its own count, and says of the rest only where to look, never its name; a Mayor's tree is Research on its word, in what the word says of itself and over the sheet",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
-				const size = phone ? "phone" : "desk";
-				const game = await colonist(ctx, { phone });
-				// Two of the reef and one of the open water are seen; the rest are not.
-				await game.call(`g.testSee?.(["tang", "sergeant", "dolphin"])`).catch(() => {});
-				await game.click("[data-menu-open]");
-				await game.click(`[data-pause] [data-list="journal"]`, { dom: true });
-				await game.waitVisible("[data-journal]");
-				await sleep(300);
-				await shot(game, `07-journal-${size}`);
-				const page = await game.dom(
-					`({ count: document.querySelector("[data-journal-count]").textContent, heads: [...document.querySelectorAll("[data-journal-list] h3")].map((h) => h.textContent.trim().replace(/\\s+/g, " ")), more: [...document.querySelectorAll("[data-journal-more]")].map((m) => m.textContent), text: document.querySelector("[data-journal-list]").textContent, found: [...document.querySelectorAll("[data-journal-list] [data-entry] b")].map((b) => b.textContent) })`,
-				);
-				await check(ctx, `the journal's heads (${size})`, () => {
-					matches(page.count, /^\d+ of \d+ found$/, "the count of everything");
-					const reef = Number(/^Reef (\d+) of 19$/.exec(page.heads.find((head) => head.startsWith("Reef")) ?? "")?.[1] ?? NaN);
-					atLeast(reef, 2, `the reef's own count, among ${JSON.stringify(page.heads)}`);
-					truthy(
-						page.heads.some((head) => /^Open water \d+ of 15$/.test(head)),
-						"the open water's own count",
+				try {
+					const size = phone ? "phone" : "desk";
+					const game = await colonist(ctx, { phone });
+					// Two of the reef and one of the open water are seen; the rest are not.
+					await game.call(`g.testSee?.(["tang", "sergeant", "dolphin"])`).catch(() => {});
+					await game.click("[data-menu-open]");
+					await game.click(`[data-pause] [data-list="journal"]`, { dom: true });
+					await game.waitVisible("[data-journal]");
+					await sleep(300);
+					await shot(game, `07-journal-${size}`);
+					const page = await game.dom(
+						`({ count: document.querySelector("[data-journal-count]").textContent, heads: [...document.querySelectorAll("[data-journal-list] h3")].map((h) => h.textContent.trim().replace(/\\s+/g, " ")), more: [...document.querySelectorAll("[data-journal-more]")].map((m) => m.textContent), text: document.querySelector("[data-journal-list]").textContent, found: [...document.querySelectorAll("[data-journal-list] [data-entry] b")].map((b) => b.textContent) })`,
 					);
-					truthy(page.heads.includes("The wreck 0 of 7"), "a place's own count");
-					truthy(page.more.includes(`${19 - reef} more · On the seabed in warm water, swum close to`), `where to look for the rest of the reef, among ${JSON.stringify(page.more)}`);
-				});
-				// Everything there is to find, by name: none of what is still out there is named in the list as it stood.
-				await game.call(`g.testKnown()`);
-				const all = await game.g(`g.journal().found.map((each) => each.title)`);
-				await check(ctx, `nothing unfound is named (${size})`, () => {
-					more(all.length, 50, "entries there are");
-					equal(
-						all.filter((title) => !page.found.includes(title) && page.text.includes(title)),
-						[],
-						"names of things not yet found, in the list",
-					);
-				});
-				await game.close();
+					await check(ctx, `the journal's heads (${size})`, () => {
+						matches(page.count, /^\d+ of \d+ found$/, "the count of everything");
+						const reef = Number(/^Reef (\d+) of 19$/.exec(page.heads.find((head) => head.startsWith("Reef")) ?? "")?.[1] ?? NaN);
+						atLeast(reef, 2, `the reef's own count, among ${JSON.stringify(page.heads)}`);
+						truthy(
+							page.heads.some((head) => /^Open water \d+ of 15$/.test(head)),
+							"the open water's own count",
+						);
+						truthy(page.heads.includes("The wreck 0 of 7"), "a place's own count");
+						truthy(page.more.includes(`${19 - reef} more · On the seabed in warm water, swum close to`), `where to look for the rest of the reef, among ${JSON.stringify(page.more)}`);
+					});
+					// Everything there is to find, by name: none of what is still out there is named in the list as it stood.
+					await game.call(`g.testKnown()`);
+					const all = await game.g(`g.journal().found.map((each) => each.title)`);
+					await check(ctx, `nothing unfound is named (${size})`, () => {
+						more(all.length, 50, "entries there are");
+						equal(
+							all.filter((title) => !page.found.includes(title) && page.text.includes(title)),
+							[],
+							"names of things not yet found, in the list",
+						);
+					});
+					await game.close();
+				} catch (error) {
+					// Against an older build one size stopping short does not stop the other being pictured.
+					if (!BEFORE) throw error;
+					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
+				}
 			}
 			const town = await mayor(ctx);
 			await town.page.move(960, 22);
@@ -471,37 +497,43 @@ export default [
 		about: "The kit's picker shows one group of parts at a time, Build, Fit or Live, with the groups' names as its first row; the group a part in hand is in comes out by itself",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
-				const size = phone ? "phone" : "desk";
-				const game = await colonist(ctx, { phone });
-				await game.call(`g.pickBlock(2)`);
-				await game.waitVisible("[data-builder]");
-				await sleep(300);
-				await shot(game, `08-kit-${size}`);
-				const picker = () =>
-					game.dom(
-						`(() => { const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; }; const bar = document.querySelector("[data-builder]"); return { first: [...(bar.firstElementChild?.querySelectorAll("[data-group]") ?? [])].map((b) => b.textContent), out: bar.querySelector('[data-group][aria-pressed="true"]')?.textContent ?? "", parts: [...bar.querySelectorAll('[data-row="build"] [data-pick], [data-row="fit"] [data-pick], [data-row="live"] [data-pick]')].filter(seen).length, all: bar.querySelectorAll('[data-row="build"] [data-pick], [data-row="fit"] [data-pick], [data-row="live"] [data-pick]').length, shown: [...bar.querySelectorAll("[data-row]")].filter(seen).map((row) => row.dataset.row), box: (() => { const b = bar.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, tall: innerHeight, wide: innerWidth }; })() }; })()`,
-					);
-				const first = await picker();
-				await check(ctx, `one group out (${size})`, () => {
-					equal(first.first, ["Build", "Fit", "Live"], "the first row");
-					equal(first.out, "Build", "the group a wall is in");
-					equal(first.shown.slice(0, 1), ["build"], "the parts shown");
-					truthy(first.parts <= 13 && first.parts < first.all, `parts on show (${first.parts} of ${first.all})`);
-					truthy(first.box.left >= 0 && first.box.right <= first.box.wide && first.box.bottom <= first.box.tall, "the picker on the page");
-				});
-				await game.click(`[data-builder] [data-group="live"]`);
-				await sleep(200);
-				await shot(game, `08-kit-live-${size}`);
-				const live = await picker();
-				await check(ctx, `another group asked for (${size})`, () => {
-					equal(live.out, "Live", "the group out");
-					equal(live.shown.slice(0, 1), ["live"], "the parts shown");
-				});
-				// A part of another group taken in hand brings its own group out.
-				await game.call(`g.builderPick("fit", 0)`);
-				await sleep(200);
-				await check(ctx, `the group of the part in hand (${size})`, async () => equal((await picker()).out, "Fit", "the group out"));
-				await game.close();
+				try {
+					const size = phone ? "phone" : "desk";
+					const game = await colonist(ctx, { phone });
+					await game.call(`g.pickBlock(2)`);
+					await game.waitVisible("[data-builder]");
+					await sleep(300);
+					await shot(game, `08-kit-${size}`);
+					const picker = () =>
+						game.dom(
+							`(() => { const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; }; const bar = document.querySelector("[data-builder]"); return { first: [...(bar.firstElementChild?.querySelectorAll("[data-group]") ?? [])].map((b) => b.textContent), out: bar.querySelector('[data-group][aria-pressed="true"]')?.textContent ?? "", parts: [...bar.querySelectorAll('[data-row="build"] [data-pick], [data-row="fit"] [data-pick], [data-row="live"] [data-pick]')].filter(seen).length, all: bar.querySelectorAll('[data-row="build"] [data-pick], [data-row="fit"] [data-pick], [data-row="live"] [data-pick]').length, shown: [...bar.querySelectorAll("[data-row]")].filter(seen).map((row) => row.dataset.row), box: (() => { const b = bar.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, tall: innerHeight, wide: innerWidth }; })() }; })()`,
+						);
+					const first = await picker();
+					await check(ctx, `one group out (${size})`, () => {
+						equal(first.first, ["Build", "Fit", "Live"], "the first row");
+						equal(first.out, "Build", "the group a wall is in");
+						equal(first.shown.slice(0, 1), ["build"], "the parts shown");
+						truthy(first.parts <= 13 && first.parts < first.all, `parts on show (${first.parts} of ${first.all})`);
+						truthy(first.box.left >= 0 && first.box.right <= first.box.wide && first.box.bottom <= first.box.tall, "the picker on the page");
+					});
+					await game.click(`[data-builder] [data-group="live"]`);
+					await sleep(200);
+					await shot(game, `08-kit-live-${size}`);
+					const live = await picker();
+					await check(ctx, `another group asked for (${size})`, () => {
+						equal(live.out, "Live", "the group out");
+						equal(live.shown.slice(0, 1), ["live"], "the parts shown");
+					});
+					// A part of another group taken in hand brings its own group out.
+					await game.call(`g.builderPick("fit", 0)`);
+					await sleep(200);
+					await check(ctx, `the group of the part in hand (${size})`, async () => equal((await picker()).out, "Fit", "the group out"));
+					await game.close();
+				} catch (error) {
+					// Against an older build one size stopping short does not stop the other being pictured.
+					if (!BEFORE) throw error;
+					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
+				}
 			}
 		}),
 	},
@@ -511,37 +543,43 @@ export default [
 		timeout: 120000,
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
-				const size = phone ? "phone" : "desk";
-				const game = await colonist(ctx, { phone });
-				// Off, as it is until asked for: a sound says nothing.
-				await game.dom(`window.__ui.news("")`);
-				await game.dom(`window.__ui.heard?.("thunder", "left")`);
-				await check(ctx, `off (${size})`, async () => equal(await game.words("[data-news]"), "", "the news line after thunder, with the setting off"));
-				await game.click("[data-menu-open]");
-				await game.waitVisible("[data-pause]");
-				await check(ctx, `the setting (${size})`, async () => {
-					matches(await game.text(`[data-set="captions"]`), /^OFF$/i, "Sounds as words, to begin with");
-					await game.click(`[data-set="captions"]`, { dom: true });
-					matches(await game.text(`[data-set="captions"]`), /^ON$/i, "Sounds as words, pressed");
-				});
-				await sleep(200);
-				await shot(game, `09-setting-${size}`);
-				await game.page.press("Escape");
-				await game.waitHidden("[data-pause]");
-				// A storm: the thunder is said, with the way it came from.
-				await game.call(`g.setWeather("Storm")`);
-				await check(ctx, `thunder (${size})`, async () => {
-					const said = await game.waitText("[data-news]", /^THUNDER · (AHEAD|BEHIND|LEFT|RIGHT)$/i, { timeout: 60000 });
-					await shot(game, `09-thunder-${size}`);
-					ctx.note(`${size}: ${said}`);
-					equal(await game.dom(`document.querySelector("[data-news]").dataset.sound`), "thunder", "the line is marked as a sound");
-				});
-				// Night falling.
-				await game.call(`[g.setWeather("Clear"), g.testNight(0.3)]`);
-				await sleep(7000);
-				await game.call(`g.testNight(0.74)`);
-				await check(ctx, `dusk (${size})`, async () => matches(await game.waitText("[data-news]", /DUSK/i, { timeout: 20000 }), /^DUSK$/i, "the dusk cue, said"));
-				await game.close();
+				try {
+					const size = phone ? "phone" : "desk";
+					const game = await colonist(ctx, { phone });
+					// Off, as it is until asked for: a sound says nothing.
+					await game.dom(`window.__ui.news("")`);
+					await game.dom(`window.__ui.heard?.("thunder", "left")`);
+					await check(ctx, `off (${size})`, async () => equal(await game.words("[data-news]"), "", "the news line after thunder, with the setting off"));
+					await game.click("[data-menu-open]");
+					await game.waitVisible("[data-pause]");
+					await check(ctx, `the setting (${size})`, async () => {
+						matches(await game.text(`[data-set="captions"]`), /^OFF$/i, "Sounds as words, to begin with");
+						await game.click(`[data-set="captions"]`, { dom: true });
+						matches(await game.text(`[data-set="captions"]`), /^ON$/i, "Sounds as words, pressed");
+					});
+					await sleep(200);
+					await shot(game, `09-setting-${size}`);
+					await game.page.press("Escape");
+					await game.waitHidden("[data-pause]");
+					// A storm: the thunder is said, with the way it came from.
+					await game.call(`g.setWeather("Storm")`);
+					await check(ctx, `thunder (${size})`, async () => {
+						const said = await game.waitText("[data-news]", /^THUNDER · (AHEAD|BEHIND|LEFT|RIGHT)$/i, { timeout: 60000 });
+						await shot(game, `09-thunder-${size}`);
+						ctx.note(`${size}: ${said}`);
+						equal(await game.dom(`document.querySelector("[data-news]").dataset.sound`), "thunder", "the line is marked as a sound");
+					});
+					// Night falling.
+					await game.call(`[g.setWeather("Clear"), g.testNight(0.3)]`);
+					await sleep(7000);
+					await game.call(`g.testNight(0.74)`);
+					await check(ctx, `dusk (${size})`, async () => matches(await game.waitText("[data-news]", /DUSK/i, { timeout: 20000 }), /^DUSK$/i, "the dusk cue, said"));
+					await game.close();
+				} catch (error) {
+					// Against an older build one size stopping short does not stop the other being pictured.
+					if (!BEFORE) throw error;
+					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
+				}
 			}
 		}),
 	},
@@ -553,50 +591,56 @@ export default [
 			/** Everything on the page that takes up room and can be seen, but the scene itself. */
 			const BOXES = `[...document.body.querySelectorAll("*")].filter((el) => { if (el.matches("canvas[data-tessellate], script, style")) return false; const b = el.getBoundingClientRect(); const s = getComputedStyle(el); return b.width > 0 && b.height > 0 && s.display !== "none" && s.visibility !== "hidden"; }).map((el) => el.tagName + "." + el.className).slice(0, 12)`;
 			for (const phone of [false, true]) {
-				const size = phone ? "phone" : "desk";
-				const game = await colonist(ctx, { phone });
-				// A picture is not let out of the browser's own folder by a test.
-				await game.page.send("Page.setDownloadBehavior", { behavior: "deny" }).catch(() => {});
-				const key = (code, name) => game.page.send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code }).then(() => game.page.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code }));
-				const before = await game.g(`({ above: g.above, cycle: d.cycle ?? null })`);
-				await shot(game, `10-before-picture-${size}`);
-				if (phone) {
-					await game.click("[data-menu-open]");
-					await game.click("[data-picture-open]");
-				} else await key("Backslash", "\\");
-				await game.waitDom(`document.body.hasAttribute("data-picture")`, { what: "Picture" });
-				await sleep(600);
-				await shot(game, `10-picture-${size}`);
-				await check(ctx, `nothing but the scene (${size})`, async () => equal(await game.dom(BOXES), [], "what else has a box on the page"));
-				await check(ctx, `the view off the body (${size})`, async () => equal(await game.g(`g.above`), true, "the view, lifted"));
-				// The hour steps; the day does not.
-				const hour = await game.call(`g.pictureHour(0)`);
-				if (!phone) for (let n = 0; n < 7; n++) await key("BracketRight", "]");
-				else await game.call(`g.pictureHour(7)`);
-				await sleep(600);
-				await shot(game, `10-picture-later-${size}`);
-				await check(ctx, `the hour (${size})`, async () => {
-					equal(await game.call(`g.pictureHour(0)`), (hour + 7) % 24, "the hour the scene is lit for, seven on");
-					if (before.cycle !== null) truthy(Math.abs((await game.g(`d.cycle`)) - before.cycle) < 0.05, "the day itself, where it was");
-				});
-				// The key again: a PNG of what is drawn. (A finger taps the scene, which saves it and leaves.)
-				if (phone) await game.dom(`window.__pictureSnap?.()`);
-				else await key("Backslash", "\\");
-				await check(ctx, `a PNG (${size})`, async () => {
-					const made = await game.waitDom(`window.__picture ?? null`, { what: "a picture to be made" });
-					equal(made.type, "image/png", "its type");
-					equal(made.head, [137, 80, 78, 71, 13, 10, 26, 10], "its first bytes: a PNG's");
-					more(made.size, 20000, "its size, in bytes: a drawn scene, not a blank one");
-					matches(made.name, /^free-at-sea-[\d-]+\.png$/, "its name");
-					ctx.note(`${size}: ${made.name}, ${Math.round(made.size / 1024)} kB`);
-				});
-				await game.page.press("Escape");
-				await game.waitDom(`!document.body.hasAttribute("data-picture")`, { what: "Picture to be left" });
-				await check(ctx, `put back (${size})`, async () => {
-					equal(await game.g(`g.above`), before.above, "the view, as it was");
-					truthy(await game.visible("[data-status]"), "the readouts back");
-				});
-				await game.close();
+				try {
+					const size = phone ? "phone" : "desk";
+					const game = await colonist(ctx, { phone });
+					// A picture is not let out of the browser's own folder by a test.
+					await game.page.send("Page.setDownloadBehavior", { behavior: "deny" }).catch(() => {});
+					const key = (code, name) => game.page.send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code }).then(() => game.page.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code }));
+					const before = await game.g(`({ above: g.above, cycle: d.cycle ?? null })`);
+					await shot(game, `10-before-picture-${size}`);
+					if (phone) {
+						await game.click("[data-menu-open]");
+						await game.click("[data-picture-open]");
+					} else await key("Backslash", "\\");
+					await game.waitDom(`document.body.hasAttribute("data-picture")`, { what: "Picture" });
+					await sleep(600);
+					await shot(game, `10-picture-${size}`);
+					await check(ctx, `nothing but the scene (${size})`, async () => equal(await game.dom(BOXES), [], "what else has a box on the page"));
+					await check(ctx, `the view off the body (${size})`, async () => equal(await game.g(`g.above`), true, "the view, lifted"));
+					// The hour steps; the day does not.
+					const hour = await game.call(`g.pictureHour(0)`);
+					if (!phone) for (let n = 0; n < 7; n++) await key("BracketRight", "]");
+					else await game.call(`g.pictureHour(7)`);
+					await sleep(600);
+					await shot(game, `10-picture-later-${size}`);
+					await check(ctx, `the hour (${size})`, async () => {
+						equal(await game.call(`g.pictureHour(0)`), (hour + 7) % 24, "the hour the scene is lit for, seven on");
+						if (before.cycle !== null) truthy(Math.abs((await game.g(`d.cycle`)) - before.cycle) < 0.05, "the day itself, where it was");
+					});
+					// The key again: a PNG of what is drawn. (A finger taps the scene, which saves it and leaves.)
+					if (phone) await game.dom(`window.__pictureSnap?.()`);
+					else await key("Backslash", "\\");
+					await check(ctx, `a PNG (${size})`, async () => {
+						const made = await game.waitDom(`window.__picture ?? null`, { what: "a picture to be made" });
+						equal(made.type, "image/png", "its type");
+						equal(made.head, [137, 80, 78, 71, 13, 10, 26, 10], "its first bytes: a PNG's");
+						more(made.size, 20000, "its size, in bytes: a drawn scene, not a blank one");
+						matches(made.name, /^free-at-sea-[\d-]+\.png$/, "its name");
+						ctx.note(`${size}: ${made.name}, ${Math.round(made.size / 1024)} kB`);
+					});
+					await game.page.press("Escape");
+					await game.waitDom(`!document.body.hasAttribute("data-picture")`, { what: "Picture to be left" });
+					await check(ctx, `put back (${size})`, async () => {
+						equal(await game.g(`g.above`), before.above, "the view, as it was");
+						truthy(await game.visible("[data-status]"), "the readouts back");
+					});
+					await game.close();
+				} catch (error) {
+					// Against an older build one size stopping short does not stop the other being pictured.
+					if (!BEFORE) throw error;
+					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
+				}
 			}
 		}),
 	},
@@ -605,68 +649,74 @@ export default [
 		about: "A mark tapped on the chart can be steered for: it is kept when the chart is shut, the hint line says its name, how far and which way, the helm gains the bearing, the word again lets it go, and arriving lets it go",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
-				const size = phone ? "phone" : "desk";
-				const game = await colonist(ctx, { phone });
-				const openChart = async () => {
-					await game.click("[data-menu-open]");
-					await game.click(`[data-pause] [data-list="chart"]`, { dom: true });
-					await game.waitVisible("[data-chart]");
-					await sleep(500);
-				};
-				await openChart();
-				// The nearest survey site that is on the chart as it opens.
-				const site = await game.dom(
-					`(() => { const chart = window.__game().chart(); const box = document.querySelector("[data-chart-canvas]").getBoundingClientRect(); return chart.sites.filter((s) => !s.taken).map((s) => ({ ...s, at: window.__chartPoint(s.x, s.z), far: Math.hypot(s.x - chart.me.x, s.z - chart.me.z) })).filter((s) => s.at.x > box.left + 60 && s.at.x < box.right - 60 && s.at.y > box.top + 90 && s.at.y < box.bottom - 90).sort((a, b) => a.far - b.far)[0] ?? null; })()`,
-				);
-				truthy(site, "a survey site on the chart");
-				await game.page.click(site.at.x, site.at.y);
-				await sleep(200);
-				await check(ctx, `a mark tapped (${size})`, async () => {
-					matches(await game.text("[data-chart-note]"), new RegExp(`^SITE · SITE ${site.n + 1} `, "i"), "what the chart says of it");
-					matches(await game.text("[data-chart-steer]"), /^STEER FOR$/i, "the word that steers for it");
-				});
-				await shot(game, `11-chart-picked-${size}`);
-				await game.click("[data-chart-steer]");
-				await sleep(200);
-				await shot(game, `11-chart-steered-${size}`);
-				await check(ctx, `steered for (${size})`, async () => {
-					matches(await game.text("[data-chart-steer]"), /STEERED FOR$/i, "the word, once it is");
-					matches(await game.text("[data-chart-note]"), /^STEERED FOR · SITE · SITE/i, "the chart's line");
-					equal((await game.call(`g.steeredFor()`)).label, `Site ${site.n + 1}`, "what the game is steering for");
-				});
-				await game.page.press("Escape");
-				await game.waitHidden("[data-chart]");
-				// Shut, it is kept: the hint line under the readouts says it.
-				await check(ctx, `the hint line (${size})`, async () => {
-					const line = await game.waitText("[data-self-hint]", /SITE/i);
-					matches(line, new RegExp(`^SITE ${site.n + 1} · \\d+ M · (AHEAD|BEHIND|LEFT|RIGHT)$`, "i"), "the hint line");
-					ctx.note(`${size}: ${line}`);
-				});
-				await sleep(700);
-				await shot(game, `11-hint-${size}`);
-				// At the helm the instruments gain the bearing to it.
-				await game.call(`[g.testVessel("tug"), g.setAbove(false), g.testRun(0.5)]`);
-				await game.waitVisible("[data-helm]");
-				// (On a small window the instruments are up under the news with no room to spare: there the hint line alone says it.)
-				if (!phone) await check(ctx, `the helm (${size})`, async () => matches(await game.waitText("[data-helm-steer]", /SITE/i), new RegExp(`^SITE ${site.n + 1} \\|? ?\\d{3}° ?\\|? ?(N|NE|E|SE|S|SW|W|NW)$`, "i"), "the helm's line for the mark"));
-				await sleep(300);
-				await shot(game, `11-helm-${size}`);
-				// The chart again: the mark is still the one picked, and the same word lets it go; picked again, it is steered for again.
-				await openChart();
-				await check(ctx, `kept (${size})`, async () => matches(await game.text("[data-chart-note]"), /^STEERED FOR · SITE · SITE/i, "the chart's line on opening again"));
-				await game.click("[data-chart-steer]");
-				await check(ctx, `let go (${size})`, async () => equal(await game.call(`g.steeredFor()`), null, "what the game is steering for, after the word again"));
-				await game.click("[data-chart-steer]");
-				await game.page.press("Escape");
-				await game.waitHidden("[data-chart]");
-				// Arriving lets it go.
-				await game.call(`g.testSail(${site.x} + 0.6, ${site.z})`);
-				await check(ctx, `arrival (${size})`, async () => {
-					await game.waitFor(`g.steeredFor() === null`, { what: "the mark to be let go on arrival" });
-					falsy(await game.visible("[data-helm-steer]"), "the bearing still at the helm");
-					matches(await game.text("[data-self-hint]"), /^(?!SITE)/i, "the hint line, after");
-				});
-				await game.close();
+				try {
+					const size = phone ? "phone" : "desk";
+					const game = await colonist(ctx, { phone });
+					const openChart = async () => {
+						await game.click("[data-menu-open]");
+						await game.click(`[data-pause] [data-list="chart"]`, { dom: true });
+						await game.waitVisible("[data-chart]");
+						await sleep(500);
+					};
+					await openChart();
+					// The nearest survey site that is on the chart as it opens.
+					const site = await game.dom(
+						`(() => { const chart = window.__game().chart(); const box = document.querySelector("[data-chart-canvas]").getBoundingClientRect(); return chart.sites.filter((s) => !s.taken).map((s) => ({ ...s, at: window.__chartPoint(s.x, s.z), far: Math.hypot(s.x - chart.me.x, s.z - chart.me.z) })).filter((s) => s.at.x > box.left + 60 && s.at.x < box.right - 60 && s.at.y > box.top + 90 && s.at.y < box.bottom - 90).sort((a, b) => a.far - b.far)[0] ?? null; })()`,
+					);
+					truthy(site, "a survey site on the chart");
+					await game.page.click(site.at.x, site.at.y);
+					await sleep(200);
+					await check(ctx, `a mark tapped (${size})`, async () => {
+						matches(await game.text("[data-chart-note]"), new RegExp(`^SITE · SITE ${site.n + 1} `, "i"), "what the chart says of it");
+						matches(await game.text("[data-chart-steer]"), /^STEER FOR$/i, "the word that steers for it");
+					});
+					await shot(game, `11-chart-picked-${size}`);
+					await game.click("[data-chart-steer]");
+					await sleep(200);
+					await shot(game, `11-chart-steered-${size}`);
+					await check(ctx, `steered for (${size})`, async () => {
+						matches(await game.text("[data-chart-steer]"), /STEERED FOR$/i, "the word, once it is");
+						matches(await game.text("[data-chart-note]"), /^STEERED FOR · SITE · SITE/i, "the chart's line");
+						equal((await game.call(`g.steeredFor()`)).label, `Site ${site.n + 1}`, "what the game is steering for");
+					});
+					await game.page.press("Escape");
+					await game.waitHidden("[data-chart]");
+					// Shut, it is kept: the hint line under the readouts says it.
+					await check(ctx, `the hint line (${size})`, async () => {
+						const line = await game.waitText("[data-self-hint]", /SITE/i);
+						matches(line, new RegExp(`^SITE ${site.n + 1} · \\d+ M · (AHEAD|BEHIND|LEFT|RIGHT)$`, "i"), "the hint line");
+						ctx.note(`${size}: ${line}`);
+					});
+					await sleep(700);
+					await shot(game, `11-hint-${size}`);
+					// At the helm the instruments gain the bearing to it.
+					await game.call(`[g.testVessel("tug"), g.setAbove(false), g.testRun(0.5)]`);
+					await game.waitVisible("[data-helm]");
+					// (On a small window the instruments are up under the news with no room to spare: there the hint line alone says it.)
+					if (!phone) await check(ctx, `the helm (${size})`, async () => matches(await game.waitText("[data-helm-steer]", /SITE/i), new RegExp(`^SITE ${site.n + 1} \\|? ?\\d{3}° ?\\|? ?(N|NE|E|SE|S|SW|W|NW)$`, "i"), "the helm's line for the mark"));
+					await sleep(300);
+					await shot(game, `11-helm-${size}`);
+					// The chart again: the mark is still the one picked, and the same word lets it go; picked again, it is steered for again.
+					await openChart();
+					await check(ctx, `kept (${size})`, async () => matches(await game.text("[data-chart-note]"), /^STEERED FOR · SITE · SITE/i, "the chart's line on opening again"));
+					await game.click("[data-chart-steer]");
+					await check(ctx, `let go (${size})`, async () => equal(await game.call(`g.steeredFor()`), null, "what the game is steering for, after the word again"));
+					await game.click("[data-chart-steer]");
+					await game.page.press("Escape");
+					await game.waitHidden("[data-chart]");
+					// Arriving lets it go.
+					await game.call(`g.testSail(${site.x} + 0.6, ${site.z})`);
+					await check(ctx, `arrival (${size})`, async () => {
+						await game.waitFor(`g.steeredFor() === null`, { what: "the mark to be let go on arrival" });
+						falsy(await game.visible("[data-helm-steer]"), "the bearing still at the helm");
+						matches(await game.text("[data-self-hint]"), /^(?!SITE)/i, "the hint line, after");
+					});
+					await game.close();
+				} catch (error) {
+					// Against an older build one size stopping short does not stop the other being pictured.
+					if (!BEFORE) throw error;
+					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
+				}
 			}
 		}),
 	},

@@ -142,7 +142,31 @@ export const launch = async ({ headed = false, gpu = process.env.PLAY_GPU ?? (pr
 		};
 		const mouse = (type, x, y, more = {}) => send("Input.dispatchMouseEvent", { type, x, y, pointerType: "mouse", ...more });
 		// The place on the keyboard each key has, as a browser reports it: the game reads its keys by place (src/ui/keys.ts).
-		const CODES = { " ": "Space", Escape: "Escape", Enter: "Enter", Shift: "ShiftLeft", Home: "Home", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", Tab: "Tab", "[": "BracketLeft", "]": "BracketRight", ";": "Semicolon", ":": "Semicolon", "'": "Quote", ",": "Comma", ".": "Period", "/": "Slash", "?": "Slash", "\\": "Backslash", "`": "Backquote", "-": "Minus", "=": "Equal" };
+		const CODES = {
+			" ": "Space",
+			Escape: "Escape",
+			Enter: "Enter",
+			Shift: "ShiftLeft",
+			Home: "Home",
+			ArrowUp: "ArrowUp",
+			ArrowDown: "ArrowDown",
+			ArrowLeft: "ArrowLeft",
+			ArrowRight: "ArrowRight",
+			Tab: "Tab",
+			"[": "BracketLeft",
+			"]": "BracketRight",
+			";": "Semicolon",
+			":": "Semicolon",
+			"'": "Quote",
+			",": "Comma",
+			".": "Period",
+			"/": "Slash",
+			"?": "Slash",
+			"\\": "Backslash",
+			"`": "Backquote",
+			"-": "Minus",
+			"=": "Equal",
+		};
 		const codeOf = (key) => CODES[key] ?? (/^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : key);
 		const key = (type, name) => send("Input.dispatchKeyEvent", { type, key: name, code: codeOf(name), text: type === "keyDown" && name.length === 1 ? name : undefined, windowsVirtualKeyCode: name.length === 1 ? name.toUpperCase().charCodeAt(0) : undefined });
 
