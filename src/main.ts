@@ -24,7 +24,7 @@ import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
 import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites } from "./game/world";
 import { $, $$, app, audio, body, canvas, keys, prefs, remember } from "./ui/app";
-import { chartKey, toggleChart } from "./ui/chart";
+import { chartKey, chartPoint, toggleChart } from "./ui/chart";
 import "./ui/controls";
 import { FAKE } from "./ui/fake";
 import { answerCard, cueUp, currentPrompts, tipUnder, ui } from "./ui/hud";
@@ -1041,7 +1041,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __pictureSnap: () => snap(), __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

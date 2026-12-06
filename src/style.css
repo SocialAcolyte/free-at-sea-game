@@ -2466,6 +2466,16 @@ body:not([data-screen="play"]) [data-pause-game] {
 	opacity: 0.9;
 }
 
+/* The mark that is steered for: chosen, so behind a chevron and in the colour of a thing chosen, and not underlined. */
+.chart-acts [aria-pressed="true"] {
+	color: var(--good);
+	text-decoration: none;
+}
+
+.chart-acts [aria-pressed="true"]::before {
+	content: "› ";
+}
+
 .chart-acts button:hover {
 	color: var(--good);
 	opacity: 1;
@@ -3497,6 +3507,11 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 	body[data-helm-on] .news {
 		margin-bottom: calc(var(--helm-h, 2.2rem) + 0.4rem);
+	}
+
+	/* The mark steered for is on the hint line under the readouts: up here there is no room to say it twice. */
+	.helm [data-helm-steer] {
+		display: none;
 	}
 
 	body[data-shop] .helm {

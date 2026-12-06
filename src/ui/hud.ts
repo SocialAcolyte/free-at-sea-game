@@ -620,6 +620,11 @@ export const ui: Ui & Extras = {
 		$("[data-helm-towing]").hidden = state.tow === null;
 		put("[data-helm-tow]", state.tow ?? "");
 		put("[data-helm-berth]", state.berth ? `Berth ${state.berth}` : "");
+		// The mark steered for, and the bearing to it.
+		$("[data-helm-steer]").hidden = !state.steer;
+		put("[data-helm-mark]", state.steer?.label ?? "");
+		put("[data-helm-bearing]", state.steer ? `${String(state.steer.degrees).padStart(3, "0")}°` : "");
+		put("[data-helm-toward]", state.steer?.point ?? "");
 	},
 	// A sound said in a word, for whoever has asked for that (Settings): on the news line, as news is. It waits for news
 	// that has only just come up to have been read, and the same sound is not said again within a few seconds.

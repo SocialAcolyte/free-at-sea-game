@@ -600,4 +600,74 @@ export default [
 			}
 		}),
 	},
+	{
+		name: "steer",
+		about: "A mark tapped on the chart can be steered for: it is kept when the chart is shut, the hint line says its name, how far and which way, the helm gains the bearing, the word again lets it go, and arriving lets it go",
+		run: lenient(async (ctx) => {
+			for (const phone of [false, true]) {
+				const size = phone ? "phone" : "desk";
+				const game = await colonist(ctx, { phone });
+				const openChart = async () => {
+					await game.click("[data-menu-open]");
+					await game.click(`[data-pause] [data-list="chart"]`, { dom: true });
+					await game.waitVisible("[data-chart]");
+					await sleep(500);
+				};
+				await openChart();
+				// The nearest survey site that is on the chart as it opens.
+				const site = await game.dom(
+					`(() => { const chart = window.__game().chart(); const box = document.querySelector("[data-chart-canvas]").getBoundingClientRect(); return chart.sites.filter((s) => !s.taken).map((s) => ({ ...s, at: window.__chartPoint(s.x, s.z), far: Math.hypot(s.x - chart.me.x, s.z - chart.me.z) })).filter((s) => s.at.x > box.left + 60 && s.at.x < box.right - 60 && s.at.y > box.top + 90 && s.at.y < box.bottom - 90).sort((a, b) => a.far - b.far)[0] ?? null; })()`,
+				);
+				truthy(site, "a survey site on the chart");
+				await game.page.click(site.at.x, site.at.y);
+				await sleep(200);
+				await check(ctx, `a mark tapped (${size})`, async () => {
+					matches(await game.text("[data-chart-note]"), new RegExp(`^SITE · SITE ${site.n + 1} `, "i"), "what the chart says of it");
+					matches(await game.text("[data-chart-steer]"), /^STEER FOR$/i, "the word that steers for it");
+				});
+				await shot(game, `11-chart-picked-${size}`);
+				await game.click("[data-chart-steer]");
+				await sleep(200);
+				await shot(game, `11-chart-steered-${size}`);
+				await check(ctx, `steered for (${size})`, async () => {
+					matches(await game.text("[data-chart-steer]"), /STEERED FOR$/i, "the word, once it is");
+					matches(await game.text("[data-chart-note]"), /^STEERED FOR · SITE · SITE/i, "the chart's line");
+					equal((await game.call(`g.steeredFor()`)).label, `Site ${site.n + 1}`, "what the game is steering for");
+				});
+				await game.page.press("Escape");
+				await game.waitHidden("[data-chart]");
+				// Shut, it is kept: the hint line under the readouts says it.
+				await check(ctx, `the hint line (${size})`, async () => {
+					const line = await game.waitText("[data-self-hint]", /SITE/i);
+					matches(line, new RegExp(`^SITE ${site.n + 1} · \\d+ M · (AHEAD|BEHIND|LEFT|RIGHT)$`, "i"), "the hint line");
+					ctx.note(`${size}: ${line}`);
+				});
+				await sleep(700);
+				await shot(game, `11-hint-${size}`);
+				// At the helm the instruments gain the bearing to it.
+				await game.call(`[g.testVessel("tug"), g.setAbove(false), g.testRun(0.5)]`);
+				await game.waitVisible("[data-helm]");
+				// (On a small window the instruments are up under the news with no room to spare: there the hint line alone says it.)
+				if (!phone) await check(ctx, `the helm (${size})`, async () => matches(await game.waitText("[data-helm-steer]", /SITE/i), new RegExp(`^SITE ${site.n + 1} \\|? ?\\d{3}° ?\\|? ?(N|NE|E|SE|S|SW|W|NW)$`, "i"), "the helm's line for the mark"));
+				await sleep(300);
+				await shot(game, `11-helm-${size}`);
+				// The chart again: the mark is still the one picked, and the same word lets it go; picked again, it is steered for again.
+				await openChart();
+				await check(ctx, `kept (${size})`, async () => matches(await game.text("[data-chart-note]"), /^STEERED FOR · SITE · SITE/i, "the chart's line on opening again"));
+				await game.click("[data-chart-steer]");
+				await check(ctx, `let go (${size})`, async () => equal(await game.call(`g.steeredFor()`), null, "what the game is steering for, after the word again"));
+				await game.click("[data-chart-steer]");
+				await game.page.press("Escape");
+				await game.waitHidden("[data-chart]");
+				// Arriving lets it go.
+				await game.call(`g.testSail(${site.x} + 0.6, ${site.z})`);
+				await check(ctx, `arrival (${size})`, async () => {
+					await game.waitFor(`g.steeredFor() === null`, { what: "the mark to be let go on arrival" });
+					falsy(await game.visible("[data-helm-steer]"), "the bearing still at the helm");
+					matches(await game.text("[data-self-hint]"), /^(?!SITE)/i, "the hint line, after");
+				});
+				await game.close();
+			}
+		}),
+	},
 ];

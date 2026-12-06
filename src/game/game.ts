@@ -402,7 +402,7 @@ export interface Ui {
 	/** The tug's instruments while the colonist is aboard: knots, compass heading, what the engine is doing, and the tow; null ashore. */
 	/** The builder's rows while a module is in hand: what there is to build of, as, and in what paint, the one chosen marked. */
 	builder?(state: { rows: { name: string; list: { label: string; on: boolean }[] }[]; pass: boolean; cost?: { need: string; have: { text: string; short: boolean }[] } | null } | null): void;
-	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null } | null): void;
+	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null; steer?: { label: string; degrees: number; point: string } | null } | null): void;
 	/** A line of news across the top for a few seconds. */
 	news(text: string, tone?: "good" | "bad"): void;
 	/** A sound with nothing to show for itself, for whoever plays without the sound: which, and the way it came from if it has one. */
@@ -6774,6 +6774,29 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const right = Math.sin(yaw) * ax - Math.cos(yaw) * az;
 		return Math.hypot(ax, az) < 0.3 ? "" : Math.abs(ahead) >= Math.abs(right) ? (ahead > 0 ? "ahead" : "behind") : right > 0 ? "right" : "left";
 	};
+	/** The mark being steered for, picked on the chart: what to call it and where it is in the world. One at a time. */
+	let steered: { label: string; x: number; z: number } | null = null;
+	/** Within this of the mark it has been reached, and is let go. */
+	const ARRIVED = 1.5;
+	/** How the mark steered for lies from the player now: how far, which way as the eye looks, and its compass bearing. Reaching it lets it go. */
+	const steering = () => {
+		if (!steered || !colonist) return null;
+		const at = tugs[me.aboard] ?? me;
+		const [dx, dz] = [steered.x - (at.x + adrift.x), steered.z - (at.z + adrift.z)];
+		const d = Math.hypot(dx, dz);
+		if (d < ARRIVED) {
+			ui.news(`${steered.label} · Here`, "good");
+			audio.choose();
+			steered = null;
+			return null;
+		}
+		return { label: steered.label, d, way: wayOf(dx, dz), ...bearing(dx, dz) };
+	};
+	/** The hint line while a mark is steered for: "Site 5 · 520 m · left". */
+	const steerLine = () => {
+		const to = steering();
+		return to ? [to.label, `${Math.max(1, shown(to.d))} m`, to.way].filter(Boolean).join(" · ") : "";
+	};
 	/** The nearest thing worth swimming or walking to, as a few words: what, how far, and which way from where they look. */
 	const pointer = () => {
 		const [wx, wy, wz] = [me.x + adrift.x, me.wet ? -me.depth : (ground(me.x, me.z) ?? 0), me.z + adrift.z];
@@ -7480,6 +7503,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			berth: hauled ? (target ? `${shown(target.d)} m` : "Out of reach") : null,
 			// The boats there are to change to, the one in use first marked: at the quay, or anywhere in Creative.
 			fleet: next && canChange(tug) ? VESSEL_ORDER.filter((id) => id === "tug" || living.owned(id) || mode.creative).map((id) => ({ id, name: VESSELS[id].name, on: id === me.vessel })) : null,
+			// The bearing to the mark steered for, beside the boat's own heading.
+			steer: ((to) => (to ? { label: to.label, degrees: to.degrees, point: to.point } : null))(steering()),
 		});
 	};
 
@@ -7806,7 +7831,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 							bag: { count: carried(), limit: kit().carry, stored: stored() },
 							level: survival ? progressOf(body.xp) : null,
 							warn: warning(),
-							hint: (me.wet || me.ashore) && me.aboard < 0 ? pointer() : "",
+							// A mark steered for has the line to itself; without one it is the nearest thing worth going to, in the water or ashore.
+							hint: steerLine() || ((me.wet || me.ashore) && me.aboard < 0 ? pointer() : ""),
 						}
 					: null,
 			);
@@ -8433,6 +8459,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			above = on;
 			liftedForSpeed = false;
 		},
+		/** Steers for a mark picked on the chart, by what to call it and where it is in the world; null lets it go. One at a time, and reaching it lets it go. */
+		steerFor(mark: { label: string; x: number; z: number } | null) {
+			steered = mark && colonist ? { label: mark.label, x: mark.x, z: mark.z } : null;
+		},
+		steeredFor: () => (steered ? { ...steered } : null),
 		/** Picture: the scene is lit for an hour of its own choosing while it is on, and the day goes on underneath as it was. */
 		picture(on: boolean) {
 			pictureAt = on ? cycle : null;
