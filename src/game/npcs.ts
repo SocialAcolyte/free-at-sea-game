@@ -1,21 +1,24 @@
 /**
- * The people of the stilt villages and their boats. A villager goes about the decks at a walk: from their own door
- * to a neighbour's, out along the plank walks, to the jetty to sit with their legs over the water, home again,
- * standing a while between. A village's dinghies and skiffs lie at its jetty, go out to a spot and lie there as if
- * fishing, or cross to another village and lie off its jetty, and come back and back in alongside.
+ * The people of the villages and their boats. Everybody in a village has a name, a face, a trade and a day: by day
+ * they are at their work (the net-mender by the nets, the trader at the store's door, the keeper at the tower) or on
+ * an errand about the decks; at dusk they come to the hearth on the common; at night, and when it storms, they go
+ * home and indoors. Somebody standing turns to look at whoever comes near. A village's dinghies and skiffs lie at its
+ * jetty, go out to a spot and lie there as if fishing, or cross to another village and lie off its jetty, and come
+ * back and back in alongside.
  *
- * Where everyone is at a moment follows from the world's seed and the clock alone (`villagerAt`, `boatAt`), so
- * nothing is saved, and two players with the same world and much the same clock see much the same thing. The
- * planning is plain arithmetic and is exported for the tests: `placesOf` (the doors, deck spots and jetty seats a
- * village has), `deckRoute` (the way on foot between two of them), `planVillagers`, `planBoats` and `tripOf`.
- * `createNpcs` draws only what is near the player: a figure for each villager and each boat's skipper, and the boat.
+ * Where a boat is at a moment follows from the world's seed and the clock alone (`boatAt`), and so does where a
+ * villager is once it is said what part of the day each turn of theirs fell in (`villagerAt`, `boundIn`), so nothing
+ * is saved. The planning is plain arithmetic and is exported for the tests: `placesOf` (the doors, work spots, hearth
+ * spots, deck spots and jetty seats a village has), `deckRoute` (the way on foot between two of them),
+ * `planVillagers`, `planBoats` and `tripOf`. `createNpcs` draws only what is near the player: a figure for each
+ * villager out of doors and each boat's skipper, and the boat.
  */
 import * as THREE from "three";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import type { Body, Gait } from "./body";
 import { createBoat } from "./boat";
 import { pointOfSail } from "./helm";
-import { type FeatureKind, type Hut, type Platform, type Village, type VillageKind, villageGround } from "./villages";
+import { FEATURE_ROOM, type FeatureKind, type Hut, type Platform, type Village, villageGround, WORKED } from "./villages";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Chance, kept to a seed
@@ -39,7 +42,6 @@ const hashOf = (text: string) => {
 };
 const pick = <T>(r: Rand, list: readonly T[]): T => list[Math.floor(r() * list.length)] as T;
 const between = (r: Rand, lo: number, hi: number) => lo + (hi - lo) * r();
-const whole = (r: Rand, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
 
 // ---------------------------------------------------------------------------------------------------------------
 // The water and the decks
@@ -55,6 +57,8 @@ export const WIND_FROM = 0.8;
 /** Figures and boats are drawn within this of the player, and kept until they are this far. */
 const SHOW = 40;
 const HIDE = 45;
+/** How near somebody on foot must come for a villager standing about to turn and look at them. */
+const LOOKS = 0.9;
 /** At most this many figures (villagers and skippers together) and boats drawn at once. */
 export const MOST_PEOPLE = 12;
 export const MOST_BOATS = 6;
@@ -86,10 +90,10 @@ const toSegment = (x: number, z: number, ax: number, az: number, bx: number, bz:
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const far = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.z - a.z);
 
-/** Room taken on a deck by what stands on it, as a circle; huts are walked round by their walls. */
-const BULK: Partial<Record<FeatureKind, number>> = { tower: 0.22, rack: 0.13, pots: 0.07, derrick: 0.12, heap: 0.1, tank: 0.1, planter: 0.14, turbine: 0.07, flag: 0.035, lamp: 0.035 };
+/** Room taken on a deck by what stands on it, as a circle; buildings are walked round by their walls. */
+const BULK = FEATURE_ROOM;
 /** Room taken on the water by what is moored there. */
-const MOORED: Partial<Record<FeatureKind, number>> = { trap: 0.75, canoe: 0.3, buoy: 0.2 };
+const MOORED: Partial<Record<FeatureKind, number>> = { trap: 0.75, canoe: 0.3, buoy: 0.2, longline: 0.6 };
 
 const inHut = (h: Hut, x: number, z: number, margin: number) => {
 	const [fx, fz] = [Math.sin(h.turn), Math.cos(h.turn)];
@@ -219,8 +223,8 @@ export const glide = (length: number, top: number, rate: number) => {
 // Where people go on a village
 // ---------------------------------------------------------------------------------------------------------------
 
-export type PlaceKind = "door" | "deck" | "seat";
-/** Somewhere a villager goes and stays a while: in front of a hut's door, a spot on a deck looking out, or sat on the jetty. */
+export type PlaceKind = "door" | "deck" | "seat" | "work" | "hearth";
+/** Somewhere a villager goes and stays a while: in front of a building's door, beside something worked at, by the hearth, a spot on a deck looking out, or sat on the jetty. */
 export interface Place {
 	kind: PlaceKind;
 	x: number;
@@ -233,6 +237,8 @@ export interface Place {
 	look: number;
 	/** For a door, which hut's. */
 	hut?: number;
+	/** What is there: for a door `hut:<use>`, for a work spot the kind of thing worked at. */
+	what?: string;
 }
 
 /** The jetty's foot (on its platform, just in from the edge) and the way out along it. */
@@ -250,8 +256,30 @@ export const placesOf = (v: Village): Place[] => {
 	v.huts.forEach((h, n) => {
 		const [fx, fz] = [Math.sin(h.turn), Math.cos(h.turn)];
 		const [x, z] = [h.x + fx * (h.d / 2 + 0.07), h.z + fz * (h.d / 2 + 0.07)];
-		if (standing(v, x, z)) out.push({ kind: "door", x, z, on: h.on, jetty: false, look: h.turn, hut: n });
+		if (standing(v, x, z)) out.push({ kind: "door", x, z, on: h.on, jetty: false, look: h.turn, hut: n, what: `hut:${h.use}` });
 	});
+	// Beside each thing that is worked at, on the side toward the middle of its deck, facing it; and round the hearth, facing the fire.
+	for (const f of v.features) {
+		const p = f.on === null ? undefined : v.platforms[f.on];
+		if (!p || f.on === null) continue;
+		if (f.kind === "hearth") {
+			for (let k = 0; k < 10; k++) {
+				const a = (k * TAU) / 10 + 0.3;
+				const [x, z] = [f.x + Math.cos(a) * 0.34, f.z + Math.sin(a) * 0.34];
+				if (standing(v, x, z) && !out.some((q) => Math.hypot(q.x - x, q.z - z) < 0.09)) out.push({ kind: "hearth", x, z, on: f.on, jetty: false, look: Math.atan2(-Math.cos(a), -Math.sin(a)), what: "hearth" });
+			}
+			continue;
+		}
+		if (!WORKED.has(f.kind)) continue;
+		const room = (BULK[f.kind] ?? 0.05) + ROOM + 0.03;
+		const inward = Math.atan2(p.z - f.z, p.x - f.x);
+		for (const off of [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2, Math.PI]) {
+			const [x, z] = [f.x + Math.cos(inward + off) * room, f.z + Math.sin(inward + off) * room];
+			if (!standing(v, x, z) || out.some((q) => Math.hypot(q.x - x, q.z - z) < 0.08)) continue;
+			out.push({ kind: "work", x, z, on: f.on, jetty: false, look: Math.atan2(f.x - x, f.z - z), what: f.kind });
+			break;
+		}
+	}
 	v.platforms.forEach((p, n) => {
 		let spots = 0;
 		for (let k = 0; k < 9 && spots < 2; k++) {
@@ -443,43 +471,8 @@ export const deckRoute = (v: Village, from: Place, to: Place): Pt[] | null => {
 // Who lives there
 // ---------------------------------------------------------------------------------------------------------------
 
-const GIVEN = ["Hale", "Odile", "Rafe", "Tilda", "Wim", "Esme", "Cato", "Lina", "Moss", "Petra", "Abel", "Fen", "Ines", "Roo", "Sander", "Vida", "Corin", "Mab"];
+const GIVEN = ["Hale", "Odile", "Rafe", "Tilda", "Wim", "Esme", "Cato", "Lina", "Moss", "Petra", "Abel", "Fen", "Ines", "Roo", "Sander", "Vida", "Corin", "Mab", "Ama", "Ruel", "Dessa", "Pim", "Ottie", "Sabe", "Juno", "Teo", "Mirren", "Lalo", "Ysa", "Bram", "Noor", "Edda", "Kit", "Solly"];
 const FAMILIES = ["Kerrow", "Tamsel", "Orrin", "Vellan", "Pellow", "Brinnet", "Merrin", "Haskel", "Ostry", "Callo", "Dresset", "Wenning"];
-/** What villagers say when spoken to, by the kind of village, and anywhere. */
-export const LINES: Record<VillageKind | "any", readonly string[]> = {
-	any: [
-		"Most who come out this far are looking for something. Most of them find us instead.",
-		"We do not lock anything. There is nobody to lock it against, and the sea gets in anyway.",
-		"The tide turned at the same time as yesterday, near enough. That is the kind of news we get.",
-		"If you are going on, go before dark. The water is different after.",
-		"Somebody comes by about once a season. You are early.",
-		"Sit if you like. The boards are warm until the sun goes.",
-	],
-	fishers: [
-		"We set the trap on the ebb and lift it on the flood. In between we mend things.",
-		"The boats go out at first light and come back when they are full or when they are tired.",
-		"There is a bank off the reef where the water goes green. That is where the fish are, mostly.",
-		"Salt the fish, hang the fish, turn the fish. Then you can sleep.",
-		"My grandmother could tell the weather by the gulls. I tell it by the boats coming in early.",
-	],
-	salvage: [
-		"Every tide brings something up off the shoal. Most of it is not worth the lifting.",
-		"The derrick takes two to work and one to argue with.",
-		"We sell what we lift to whoever has a boat and a reason.",
-		"Some things come up already opened. We do not talk about those.",
-	],
-	garden: [
-		"The beans climb the rail if you let them. We let them.",
-		"Fresh water is worth more out here than anything we grow with it.",
-		"The gulls take a share. We plant for the gulls as well now.",
-		"Greens go out to the boats on the reef route. Fish come back. It works.",
-	],
-	lighthouse: [
-		"The lamp wants winding at dusk and again at midnight. I do not mind the stairs.",
-		"I keep a log. Nobody reads it. I keep it anyway.",
-		"On a clear night you can see your town from the gallery. It is bigger than it was.",
-	],
-};
 
 /** A village as the people on it need it: its places, and the ways between them once worked out. */
 export interface Ground {
@@ -490,14 +483,20 @@ export interface Ground {
 }
 export const groundOf = (village: Village, index: number): Ground => ({ village, index, places: placesOf(village), routes: new Map() });
 
+/** The part of the day a villager's turn falls in: at their work, gathered at the hearth, or at home and indoors (the night, and a storm). */
+export type Routine = "work" | "gather" | "home";
 export interface Villager {
 	id: string;
 	name: string;
-	says: string[];
+	/** What they do here, as the village's roster has it, and a number their face is drawn from (faces.ts). */
+	trade: string;
+	face: number;
 	ground: Ground;
-	/** Their own door (or, with no hut to stand at, a spot on a deck), and the jetty seat they take (-1 for none): places by index. */
+	/** Their own door (or, with no door to stand at, a spot on a deck), the jetty seat they take (-1 for none), where their work is and where they stand at the hearth: places by index. */
 	home: number;
 	seat: number;
+	work: number[];
+	hearth: number;
 	/** Every place they can walk to from home, by index: worked out the first time it is wanted (see `reachable`). */
 	reach: number[] | null;
 	/** Units a second at a stroll. */
@@ -508,43 +507,38 @@ export interface Villager {
 	seed: number;
 }
 
-/** Who lives on each village: two or three on a fishers' village, one or two on others, one at a lighthouse. Whoever `villages.ts` says stayed is one of them. */
+/** Who lives on each village: everybody its roster names, each with a home door, and two or three families between them. */
 export const planVillagers = (grounds: readonly Ground[], seed: number): Villager[] => {
 	const out: Villager[] = [];
 	for (const g of grounds) {
 		const v = g.village;
 		const r = randOf(hashOf(`${seed}:people:${v.id}`));
+		// Homes first: nobody lives in the smokehouse while there is a house.
 		const doors = g.places.flatMap((p, n) => (p.kind === "door" ? [n] : []));
+		const homes = doors.filter((n) => ["hut:home", "hut:keeper", "hut:loft", "hut:lab", "hut:store"].includes(g.places[n]!.what ?? ""));
+		const lived = homes.filter((n) => g.places[n]!.what === "hut:home" || g.places[n]!.what === "hut:keeper");
+		const beds = lived.length ? lived : homes.length ? homes : doors;
 		const decks = g.places.flatMap((p, n) => (p.kind === "deck" ? [n] : []));
-		if (!doors.length && !decks.length) continue;
-		const count = v.kind === "fishers" ? whole(r, 2, 3) : v.kind === "lighthouse" ? 1 : whole(r, 1, 2);
-		const family = v.resident?.name.split(" ").pop() ?? pick(r, FAMILIES);
+		const hearths = g.places.flatMap((p, n) => (p.kind === "hearth" ? [n] : []));
+		if (!beds.length && !decks.length) continue;
+		const families = [pick(r, FAMILIES), pick(r, FAMILIES), pick(r, FAMILIES)];
 		const named = new Set<string>();
-		for (let n = 0; n < count; n++) {
-			let name: string;
-			let says: string[];
-			let home: number;
-			if (n === 0 && v.resident) {
-				const who = v.resident;
-				name = who.name;
-				says = who.says.slice(0, 3);
-				home = [...doors, ...decks].reduce((best, k) => (far(g.places[k]!, who) < far(g.places[best]!, who) ? k : best), doors[0] ?? decks[0]!);
-			} else {
-				name = `${pick(r, GIVEN)} ${n > 0 && r() < 0.3 ? pick(r, FAMILIES) : family}`;
-				for (let k = 0; named.has(name) && k < 20; k++) name = `${pick(r, GIVEN)} ${family}`;
-				const said = [...LINES[v.kind], ...LINES.any];
-				says = [];
-				const want = whole(r, 2, 3);
-				while (says.length < want) {
-					const line = pick(r, said);
-					if (!says.includes(line)) says.push(line);
-				}
-				home = doors.length ? doors[(n + (v.resident ? 1 : 0)) % doors.length]! : decks[n % decks.length]!;
-			}
+		v.roles.forEach((role, n) => {
+			let name = `${pick(r, GIVEN)} ${families[n % 3 === 2 ? 2 : n % 2]!}`;
+			for (let k = 0; named.has(name) && k < 30; k++) name = `${pick(r, GIVEN)} ${pick(r, families)}`;
 			named.add(name);
+			const home = beds.length ? beds[n % beds.length]! : decks[n % decks.length]!;
+			// Their work, nearest the top of their list first: a door of the right building, a spot by the right thing, the jetty's seats, the hearth.
+			const work: number[] = [];
+			for (const at of role.at) {
+				g.places.forEach((p, k) => {
+					if (work.includes(k)) return;
+					if (p.what === at || (at === "jetty" && p.kind === "seat") || (at === "hearth" && p.kind === "hearth")) work.push(k);
+				});
+			}
 			const turn = between(r, 40, 70);
-			out.push({ id: `${v.id}:${n}`, name, says, ground: g, home, seat: -1, reach: null, speed: between(r, 0.08, 0.12), turn, phase: r() * turn * 50, seed: hashOf(`${seed}:${v.id}:${n}`) });
-		}
+			out.push({ id: `${v.id}:${n}`, name, trade: role.trade, face: 20000 + (hashOf(`${v.id}:${n}:${name}`) % 60000), ground: g, home, seat: -1, work, hearth: hearths.length ? hearths[n % hearths.length]! : -1, reach: null, speed: between(r, 0.08, 0.12), turn, phase: r() * turn * 50, seed: hashOf(`${seed}:${v.id}:${n}`) });
+		});
 	}
 	return out;
 };
@@ -557,10 +551,13 @@ export const reachable = (who: Villager) => {
 		const seats = who.reach.filter((k) => g.places[k]!.kind === "seat");
 		const n = Number(who.id.split(":").pop()) || 0;
 		who.seat = seats.length ? seats[n % seats.length]! : -1;
+		// Work and the hearth are only where they can be walked to.
+		who.work = who.work.filter((k) => who.reach!.includes(k));
+		if (who.hearth >= 0 && !who.reach.includes(who.hearth)) who.hearth = who.reach.find((k) => g.places[k]!.kind === "hearth") ?? -1;
 	}
 	return who.reach;
 };
-/** Where a villager is bound in their `k`th turn, by place index. */
+/** Where a villager is bound in their `k`th turn when left to wander, by place index. */
 const boundRaw = (who: Villager, k: number) => {
 	const r = randOf(hashOf(`${who.seed}:${k}`));
 	const { places } = who.ground;
@@ -570,13 +567,26 @@ const boundRaw = (who: Villager, k: number) => {
 	if (roll < 0.5 && who.seat >= 0) return who.seat;
 	const doors = reach.filter((n) => places[n]!.kind === "door" && n !== who.home);
 	if (roll < 0.65 && doors.length) return pick(r, doors);
-	const decks = reach.filter((n) => places[n]!.kind === "deck");
+	const decks = reach.filter((n) => places[n]!.kind === "deck" || places[n]!.kind === "work");
 	return decks.length ? pick(r, decks) : who.home;
 };
 export const boundFor = (who: Villager, k: number) => {
 	const here = boundRaw(who, k);
 	if (here !== boundRaw(who, k - 1)) return here;
 	return here === who.home ? (who.seat >= 0 ? who.seat : here) : who.home;
+};
+/**
+ * Where a villager is bound in their `k`th turn, given the part of the day it falls in: at work they are mostly at
+ * their own work (two turns in three, going between its spots) and otherwise on an errand; gathered, they are at
+ * their place by the hearth; at home, at their own door (and, once there, indoors).
+ */
+export const boundIn = (who: Villager, k: number, routine: Routine) => {
+	reachable(who);
+	if (routine === "home") return who.home;
+	if (routine === "gather") return who.hearth >= 0 ? who.hearth : who.home;
+	if (!who.work.length) return boundFor(who, k);
+	const roll = randOf(hashOf(`${who.seed}:work:${k}`))();
+	return roll < 0.68 ? who.work[Math.floor((roll / 0.68) * who.work.length) % who.work.length]! : boundFor(who, k);
 };
 /** The way between two places by index, worked out once; null if there is none. */
 const routeOf = (g: Ground, a: number, b: number) => {
@@ -597,18 +607,20 @@ export interface Pose {
 	speed: number;
 	/** Which turn of going and staying this is, counting from the clock's 0. */
 	k: number;
+	/** The place they are standing at, by index; left out while they are on their way. */
+	at?: number;
 }
 const gaitFor = (speed: number): Gait => (speed > 0.95 ? "run" : speed > 0.02 ? "walk" : "idle");
 
 /** Where a villager is at time `t` and what they are doing: on their way along the decks, or standing (sitting, at a seat) where they went. */
-export const villagerAt = (who: Villager, t: number): Pose => {
+export const villagerAt = (who: Villager, t: number, bound: (k: number) => number = (k) => boundFor(who, k)): Pose => {
 	const T = t + who.phase;
 	const k = Math.floor(T / who.turn);
 	const u = T - k * who.turn;
-	const [a, b] = [boundFor(who, k - 1), boundFor(who, k)];
+	const [a, b] = [bound(k - 1), bound(k)];
 	const stay = (n: number): Pose => {
 		const p = who.ground.places[n]!;
-		return { x: p.x, z: p.z, yaw: p.look, gait: p.kind === "seat" ? "sit" : "idle", speed: 0, k };
+		return { x: p.x, z: p.z, yaw: p.look, gait: p.kind === "seat" ? "sit" : "idle", speed: 0, k, at: n };
 	};
 	const line = routeOf(who.ground, a, b);
 	const leave = who.turn * (0.05 + 0.3 * randOf(hashOf(`${who.seed}:leave:${k}`))());
@@ -674,12 +686,12 @@ export const seaRoute = (w: Waters, a: Pt, b: Pt): Pt[] | null => {
 	return null;
 };
 
-/** The boats of each village: one or two at a fishers' village, now and then one at a salvage or garden village or a lighthouse. Each lies at the jetty's tie, a second off the jetty's end. */
+/** The boats of each village: one or two at a fishing village, one at a trading post, now and then one elsewhere. Each lies at the jetty's tie, a second off the jetty's end. */
 export const planBoats = (w: Waters, seed: number): NpcBoat[] => {
 	const out: NpcBoat[] = [];
 	w.villages.forEach((v, index) => {
 		const r = randOf(hashOf(`${seed}:boats:${v.id}`));
-		const count = v.kind === "fishers" ? (r() < 0.5 ? 2 : 1) : r() < (v.kind === "lighthouse" ? 0.25 : 0.45) ? 1 : 0;
+		const count = v.kind === "fishing" ? (r() < 0.5 ? 2 : 1) : v.kind === "post" ? 1 : r() < (v.kind === "light" || v.kind === "station" ? 0.25 : 0.45) ? 1 : 0;
 		const { a, ux, uz } = jettyOf(v);
 		const berths = [v.jetty.tie, { x: v.jetty.x + ux * 0.85, z: v.jetty.z + uz * 0.85 }];
 		for (let n = 0; n < count; n++) {
@@ -699,7 +711,7 @@ export const planBoats = (w: Waters, seed: number): NpcBoat[] => {
 			}
 			if (heading === null) continue;
 			const [hx, hz] = [Math.cos(heading), Math.sin(heading)];
-			const kind: BoatKind = v.kind === "fishers" ? (n === 0 && r() < 0.6 ? "dinghy" : r() < 0.5 ? "dinghy" : "skiff") : v.kind === "garden" && r() < 0.5 ? "dinghy" : "skiff";
+			const kind: BoatKind = v.kind === "fishing" ? (n === 0 && r() < 0.6 ? "dinghy" : r() < 0.5 ? "dinghy" : "skiff") : v.kind === "pearl" && r() < 0.5 ? "dinghy" : "skiff";
 			const period = between(r, 300, 480);
 			out.push({
 				id: `${v.id}:boat${n}`,
@@ -876,6 +888,8 @@ export interface NpcOptions {
 	seed: number;
 	/** Takes a figure out of the scene: `bodies.drop`. Without it the figure's group is dropped from the scene. */
 	drop?: (body: Body) => void;
+	/** Who is not at home, as `kind:trade` of the villages the missions run through: moved away, or aboard somebody's boat. */
+	away?: () => readonly string[];
 	/** Water the boats keep out of, in the world's frame: the town, the other bases. The world's middle if not given. */
 	keepClear?: readonly (Pt & { r: number })[];
 }
@@ -907,6 +921,33 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 	let [dx, dz] = [0, 0];
 	let clock = 0;
 	let gone = false;
+	let routine: Routine = "work";
+	let eye: Pt | null = null;
+	let held: string | null = null;
+	// What each villager has made up their mind to: where each turn of theirs is bound (decided as the turn comes, by
+	// the part of the day it came in), and how long they have been kept talking, which their own clock runs behind by.
+	const minds = new Map<string, { bounds: Map<number, number>; lag: number }>();
+	const mindOf = (who: Villager) => {
+		let mind = minds.get(who.id);
+		if (!mind) minds.set(who.id, (mind = { bounds: new Map(), lag: 0 }));
+		return mind;
+	};
+	const poseOf = (who: Villager) => {
+		const mind = mindOf(who);
+		return villagerAt(who, clock - mind.lag, (k) => {
+			let to = mind.bounds.get(k);
+			if (to === undefined) {
+				to = boundIn(who, k, routine);
+				mind.bounds.set(k, to);
+				for (const old of mind.bounds.keys()) if (old < k - 2) mind.bounds.delete(old);
+			}
+			return to;
+		});
+	};
+	const awayNow = () => new Set(options.away?.() ?? []);
+	const isAway = (who: Villager, away: ReadonlySet<string>) => who.ground.village.story && away.has(`${who.ground.village.kind}:${who.trade}`);
+	/** At home with the door shut: at their own door, in a turn that sent them home. */
+	const indoors = (who: Villager, pose: Pose) => pose.at === who.home && mindOf(who).bounds.get(pose.k) === who.home && routine === "home" && who.ground.places[who.home]!.kind === "door";
 
 	const place = () => {
 		for (const p of people.values()) p.body.group.position.set(p.x - dx, p.y, p.z - dz);
@@ -919,9 +960,14 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 
 	return {
 		/** Moves everyone on to time `time` (the clock that decides where they are), and draws those within about 40 units of `near`. */
-		tick(time: number, dt: number, near: Pt) {
+		tick(time: number, dt: number, near: Pt, day: { routine?: Routine; eye?: Pt | null } = {}) {
 			if (gone) return;
 			clock = time;
+			routine = day.routine ?? routine;
+			eye = day.eye ?? null;
+			// Somebody being talked to stays where they are: their own clock stops while the rest of the village's runs on.
+			const kept = held ? villagers.find((who) => who.id === held) : undefined;
+			if (kept) mindOf(kept).lag += dt;
 			const keep = (d: number, drawn: boolean) => d < SHOW || (drawn && d < HIDE);
 
 			// Boats first: each one under way has its skipper, who counts among the figures.
@@ -966,7 +1012,9 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 
 			// A villager's ways about the decks are found the first time they come near, one villager a frame.
 			let finding = 1;
+			const away = awayNow();
 			const wantPeople = villagers
+				.filter((who) => !isAway(who, away))
 				.filter((who) => Math.hypot(who.ground.village.x - near.x, who.ground.village.z - near.z) < HIDE + who.ground.village.extent)
 				.filter((who) => {
 					if (who.reach) return true;
@@ -975,7 +1023,8 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 					reachable(who);
 					return true;
 				})
-				.map((who) => ({ who, at: villagerAt(who, time) }))
+				.map((who) => ({ who, at: poseOf(who) }))
+				.filter((o) => !indoors(o.who, o.at))
 				.map((o) => ({ ...o, d: Math.hypot(o.at.x - near.x, o.at.z - near.z) }))
 				.filter((o) => keep(o.d, people.has(o.who.id)))
 				.sort((a, b) => a.d - b.d)
@@ -993,10 +1042,15 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 					drawn = { body: options.person(hashOf(who.id)), x: at.x, y, z: at.z, yaw: at.yaw, gait: at.gait };
 					people.set(who.id, drawn);
 				}
-				drawn.yaw += turnTo(drawn.yaw, at.yaw) * ease(dt, at.gait === "walk" || at.gait === "run" ? 7 : 3);
-				[drawn.x, drawn.y, drawn.z, drawn.gait] = [at.x, y, at.z, at.gait];
+				// Standing, they turn to look at whoever comes near; the one being talked to faces who is talking.
+				// Stopped on their way to be talked to, they stand, and turn round to whoever stopped them.
+				const stopped = who.id === held && at.gait !== "sit";
+				const gait = stopped ? "idle" : at.gait;
+				const seen = eye && gait === "idle" && Math.hypot(eye.x - at.x, eye.z - at.z) < (stopped ? 2 : LOOKS) ? Math.atan2(eye.x - at.x, eye.z - at.z) : null;
+				drawn.yaw += turnTo(drawn.yaw, seen ?? at.yaw) * ease(dt, gait === "walk" || gait === "run" ? 7 : seen === null ? 3 : stopped ? 9 : 5);
+				[drawn.x, drawn.y, drawn.z, drawn.gait] = [at.x, y, at.z, gait];
 				drawn.body.group.rotation.y = drawn.yaw;
-				drawn.body.pose(time, at.gait, at.speed);
+				drawn.body.pose(time, gait, stopped ? 0 : at.speed);
 			}
 			place();
 		},
@@ -1005,32 +1059,50 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 			[dx, dz] = [x, z];
 			place();
 		},
-		/** The villager nearest a point within `reach`, to talk to, and the line they have for this while. Null if nobody is. */
+		/** The villager nearest a point within `reach` who is out of doors, to talk to. Null if nobody is. */
 		nearest(x: number, z: number, reach: number) {
-			let best: { id: string; name: string; says: string; x: number; z: number } | null = null;
+			let best: { id: string; name: string; trade: string; face: number; village: string; x: number; z: number; turn: number } | null = null;
 			let nearest = reach;
+			const away = awayNow();
 			for (const who of villagers) {
 				const v = who.ground.village;
 				if (Math.hypot(v.x - x, v.z - z) > reach + v.extent + 0.5) continue;
-				const at = villagerAt(who, clock);
+				if (!who.reach || isAway(who, away)) continue;
+				const at = poseOf(who);
+				if (indoors(who, at)) continue;
 				const d = Math.hypot(at.x - x, at.z - z);
 				if (d > nearest) continue;
 				nearest = d;
-				best = { id: who.id, name: who.name, says: who.says[((at.k % who.says.length) + who.says.length) % who.says.length] ?? "", x: at.x, z: at.z };
+				best = { id: who.id, name: who.name, trade: who.trade, face: who.face, village: v.id, x: at.x, z: at.z, turn: at.k };
 			}
 			return best;
 		},
+		/** Keeps a villager where they are, facing whoever is near, while they are talked to; null lets them go on. */
+		hold(id: string | null) {
+			held = id;
+		},
+		/** Who lives on a village, by trade: their name and face, where they are now and whether they are indoors. Null if it is not one of these villages. */
+		roster(villageId: string) {
+			const here = villagers.filter((who) => who.ground.village.id === villageId);
+			if (!here.length) return null;
+			return here.map((who) => {
+				if (!who.reach) reachable(who);
+				const at = poseOf(who);
+				return { id: who.id, name: who.name, trade: who.trade, face: who.face, x: at.x, z: at.z, indoors: indoors(who, at), away: isAway(who, awayNow()), doing: at.at === undefined ? "walking" : who.ground.places[at.at]!.kind };
+			});
+		},
 		/** The villages' boats that are drawn now, each where it is on the world's water. */
-		boats: () => [...afloat.values()].map((b) => ({ kind: b.kind, x: b.x, z: b.z })),
+		boats: () => [...afloat].map(([id, b]) => ({ id, kind: b.kind, x: b.x, z: b.z })),
 		/** For tests: who and what there is, and what is drawn. */
 		debug() {
 			return {
 				villagers: villagers.length,
 				boats: boats.length,
-				people: [...people].map(([id, p]) => ({ id, x: p.x, z: p.z, gait: p.gait })),
+				routine,
+				people: [...people].map(([id, p]) => ({ id, x: p.x, z: p.z, yaw: p.yaw, gait: p.gait, name: villagers.find((who) => who.id === id)?.name ?? "" })),
 				afloat: [...afloat].map(([id, b]) => ({ id, kind: b.kind, x: b.x, z: b.z, doing: b.doing, crew: b.crew !== null })),
 				planned: {
-					villagers: villagers.map((who) => ({ id: who.id, name: who.name, village: who.ground.village.id })),
+					villagers: villagers.map((who) => ({ id: who.id, name: who.name, trade: who.trade, village: who.ground.village.id })),
 					boats: boats.map((b) => ({ id: b.id, kind: b.kind, village: options.villages[b.village]!.id })),
 				},
 			};

@@ -207,6 +207,26 @@ const glyph = (pen: CanvasRenderingContext2D, kind: string, x: number, y: number
 		case "base":
 			for (let n = 0; n <= 6; n++) pen[n ? "lineTo" : "moveTo"](x + Math.cos((n * Math.PI) / 3) * (s + 1), y + Math.sin((n * Math.PI) / 3) * (s + 1));
 			break;
+		case "village":
+			// A house on piles.
+			pen.moveTo(x - s, y);
+			pen.lineTo(x, y - s);
+			pen.lineTo(x + s, y);
+			pen.moveTo(x - 4, y);
+			pen.lineTo(x - 4, y + 3);
+			pen.lineTo(x + 4, y + 3);
+			pen.lineTo(x + 4, y);
+			pen.moveTo(x - 3, y + 3);
+			pen.lineTo(x - 3, y + s + 1);
+			pen.moveTo(x + 3, y + 3);
+			pen.lineTo(x + 3, y + s + 1);
+			break;
+		case "mission":
+			// A ring with a point in it: where the mission in hand sends you.
+			pen.arc(x, y, s, 0, Math.PI * 2);
+			pen.moveTo(x + 1.5, y);
+			pen.arc(x, y, 1.5, 0, Math.PI * 2);
+			break;
 		case "site":
 			pen.moveTo(x - s, y);
 			pen.lineTo(x + s, y);
@@ -245,7 +265,7 @@ const words = (pen: CanvasRenderingContext2D, text: string, x: number, y: number
 const things = (chart: Chart) => [
 	...chart.bases.map((b) => ({ kind: "base", label: b.name, x: b.x, z: b.z, show: true })),
 	...chart.sites.filter((s) => !s.taken).map((s) => ({ kind: "site", label: `Site ${s.n + 1} · ${s.good}`, x: s.x, z: s.z, show: true })),
-	...chart.marks.filter((m) => m.kind !== "lane").map((m) => ({ kind: m.kind, label: m.label, x: m.x, z: m.z, show: chart.seen(m.x, m.z) })),
+	...chart.marks.filter((m) => m.kind !== "lane").map((m) => ({ kind: m.kind, label: m.label, x: m.x, z: m.z, show: !!m.told || chart.seen(m.x, m.z) })),
 ];
 
 const far = (chart: Chart, x: number, z: number) => {
