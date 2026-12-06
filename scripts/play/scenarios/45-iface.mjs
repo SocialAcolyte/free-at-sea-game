@@ -466,4 +466,43 @@ export default [
 			await check(ctx, "one word for the tree", () => equal([word.title, word.sheet, word.menu], [word.word, word.word, word.word], "the tip's title, the sheet's and the Menu's, against the corner's word"));
 		}),
 	},
+	{
+		name: "kit-groups",
+		about: "The kit's picker shows one group of parts at a time, Build, Fit or Live, with the groups' names as its first row; the group a part in hand is in comes out by itself",
+		run: lenient(async (ctx) => {
+			for (const phone of [false, true]) {
+				const size = phone ? "phone" : "desk";
+				const game = await colonist(ctx, { phone });
+				await game.call(`g.pickBlock(2)`);
+				await game.waitVisible("[data-builder]");
+				await sleep(300);
+				await shot(game, `08-kit-${size}`);
+				const picker = () =>
+					game.dom(
+						`(() => { const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; }; const bar = document.querySelector("[data-builder]"); return { first: [...(bar.firstElementChild?.querySelectorAll("[data-group]") ?? [])].map((b) => b.textContent), out: bar.querySelector('[data-group][aria-pressed="true"]')?.textContent ?? "", parts: [...bar.querySelectorAll('[data-row="build"] [data-pick], [data-row="fit"] [data-pick], [data-row="live"] [data-pick]')].filter(seen).length, all: bar.querySelectorAll('[data-row="build"] [data-pick], [data-row="fit"] [data-pick], [data-row="live"] [data-pick]').length, shown: [...bar.querySelectorAll("[data-row]")].filter(seen).map((row) => row.dataset.row), box: (() => { const b = bar.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, tall: innerHeight, wide: innerWidth }; })() }; })()`,
+					);
+				const first = await picker();
+				await check(ctx, `one group out (${size})`, () => {
+					equal(first.first, ["Build", "Fit", "Live"], "the first row");
+					equal(first.out, "Build", "the group a wall is in");
+					equal(first.shown.slice(0, 1), ["build"], "the parts shown");
+					truthy(first.parts <= 13 && first.parts < first.all, `parts on show (${first.parts} of ${first.all})`);
+					truthy(first.box.left >= 0 && first.box.right <= first.box.wide && first.box.bottom <= first.box.tall, "the picker on the page");
+				});
+				await game.click(`[data-builder] [data-group="live"]`);
+				await sleep(200);
+				await shot(game, `08-kit-live-${size}`);
+				const live = await picker();
+				await check(ctx, `another group asked for (${size})`, () => {
+					equal(live.out, "Live", "the group out");
+					equal(live.shown.slice(0, 1), ["live"], "the parts shown");
+				});
+				// A part of another group taken in hand brings its own group out.
+				await game.call(`g.builderPick("fit", 0)`);
+				await sleep(200);
+				await check(ctx, `the group of the part in hand (${size})`, async () => equal((await picker()).out, "Fit", "the group out"));
+				await game.close();
+			}
+		}),
+	},
 ];

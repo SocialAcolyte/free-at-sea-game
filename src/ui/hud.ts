@@ -102,6 +102,18 @@ interface Todo {
 	reward: string;
 }
 
+/** The kit's groups of parts by the name the game gives each row, and which is out: the picker shows one at a time. */
+const KIT_GROUPS: Record<string, string> = { build: "Build", fit: "Fit", live: "Live" };
+let builderGroup = "";
+let builderHeld = "";
+let builderState: Parameters<NonNullable<Ui["builder"]>>[0] = null;
+$("[data-builder]").addEventListener("click", (event) => {
+	const to = (event.target as Element).closest<HTMLElement>("[data-group]")?.dataset.group;
+	if (!to || to === builderGroup) return;
+	builderGroup = to;
+	ui.builder?.(builderState);
+});
+
 /** What the tech tree asks of the Colonist's readouts: their level, and whether the workbench is in reach just now. */
 export const selfNow = { level: null as number | null, bench: false };
 
@@ -502,12 +514,20 @@ export const ui: Ui & Extras = {
 		const bar = $("[data-builder]");
 		bar.hidden = state === null;
 		body.toggleAttribute("data-building", state !== null);
-		const said = state ? JSON.stringify(state) : "";
+		builderState = state;
+		// The kit is three groups of parts, and one of them is out at a time: the one the part in hand is in, until
+		// another is asked for by name. Their names are the first row.
+		const groups = state ? state.rows.filter((one) => KIT_GROUPS[one.name] !== undefined) : [];
+		const holds = groups.find((one) => one.list.some((part) => part.on))?.name ?? "";
+		if (holds !== builderHeld || !groups.some((one) => one.name === builderGroup)) builderGroup = holds || (groups[0]?.name ?? "");
+		builderHeld = holds;
+		const said = state ? `${builderGroup}${JSON.stringify(state)}` : "";
 		if (bar.dataset.key === said) return;
 		bar.dataset.key = said;
 		const row = (name: string, list: { label: string; on: boolean }[]) => {
 			const line = document.createElement("p");
 			line.dataset.row = name;
+			line.hidden = KIT_GROUPS[name] !== undefined && name !== builderGroup;
 			line.append(
 				...list.map((one, n) => {
 					const button = document.createElement("button");
@@ -528,7 +548,19 @@ export const ui: Ui & Extras = {
 			button.textContent = label;
 			return button;
 		};
-		bar.replaceChildren(...(state ? state.rows.map((one) => row(one.name, one.list)) : []));
+		const names = document.createElement("p");
+		names.dataset.groups = "";
+		names.append(
+			...groups.map((one) => {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.dataset.group = one.name;
+				button.setAttribute("aria-pressed", String(one.name === builderGroup));
+				button.textContent = KIT_GROUPS[one.name] ?? one.name;
+				return button;
+			}),
+		);
+		bar.replaceChildren(...(state ? [...(groups.length > 1 ? [names] : []), ...state.rows.map((one) => row(one.name, one.list))] : []));
 		if (state) bar.lastElementChild?.append(toggle("turn", "Turn", false), toggle("pass", state.pass ? "Walk-through" : "Solid", state.pass));
 		// Outside Creative: what the part in hand costs, and what is held of each thing it takes, short ones marked.
 		if (state?.cost) {

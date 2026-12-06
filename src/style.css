@@ -4261,6 +4261,11 @@ body:has(canvas[data-tessellate]:not([data-live])) .choices {
 	visibility: visible;
 }
 
+/* The groups' names, over the one that is out. */
+.builder [data-groups] {
+	letter-spacing: 0.2em;
+}
+
 .builder [data-turn] {
 	color: var(--good);
 	opacity: 1;
