@@ -89,7 +89,8 @@ export default [
 			await game.waitFor(`d.body.bag.fish === ${before.bag.fish - 1}`, { what: "a fish to be eaten" });
 			const after = await game.g(BODY);
 			close(after.hunger - before.hunger, 25, 0.5, "what a fish feeds");
-			equal(after.xp - before.xp, 1, "experience for a meal");
+			// One for the meal; and six more if the first hour's "Eat a fish" was paid in the same moment.
+			truthy([1, 7].includes(after.xp - before.xp), `experience for a meal (${after.xp - before.xp})`);
 			// Hungry is slower, and it shows.
 			await game.call(`g.testBody({ hunger: 4 })`);
 			await game.waitText("[data-self]", /HUNGRY|STARV/i);
