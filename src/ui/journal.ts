@@ -18,7 +18,7 @@ const paint = () => {
 	const kept = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement.dataset.entry : null;
 	list.innerHTML = `<h3>Found</h3>${
 		journal.found.length ? journal.found.map((each) => `<button type="button" data-entry="${esc(each.id)}" aria-pressed="${each.id === chosen}"><b>${esc(each.title)}</b><small>${esc(each.where)}</small></button>`).join("") : "<small>Nothing found yet</small>"
-	}${journal.remembered.length ? `<h3>Remembered</h3>${journal.remembered.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}`;
+	}${journal.ending?.length ? `<h3>To be found</h3>${journal.ending.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}${journal.remembered.length ? `<h3>Remembered</h3>${journal.remembered.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}`;
 	if (kept) list.querySelector<HTMLElement>(`[data-entry="${CSS.escape(kept)}"]`)?.focus();
 	const entry = journal.found.find((each) => each.id === chosen);
 	page.innerHTML = entry ? `<h3>${esc(entry.title)}</h3><small>${esc(entry.where)}</small><p>${esc(entry.text)}</p>` : "";

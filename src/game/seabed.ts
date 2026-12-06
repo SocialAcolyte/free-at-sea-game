@@ -959,6 +959,10 @@ export const createSeabed = (scene: TessellateScene) => {
 		sighted(x: number, y: number, z: number, reach: number) {
 			return reef.sighted({ x: x + slid.x, y, z: z + slid.z }, { x, y, z }, reach);
 		},
+		/** The same, with where each is in the scene. */
+		seen(x: number, y: number, z: number, reach: number) {
+			return reef.seen({ x: x + slid.x, y, z: z + slid.z }, { x, y, z }, reach, slid);
+		},
 		/** For tests: how many of each fish and animal are laid round the eye. */
 		reefCounts: () => reef.counts(),
 		/** For the gallery: one of every kind of reef animal in a row, held there (the eye's own laying is stopped). */

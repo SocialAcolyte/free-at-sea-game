@@ -49,6 +49,8 @@ export interface Journal {
 	found: { id: string; title: string; text: string; where: string }[];
 	total: number;
 	remembered: string[];
+	/** What a Colonist's ending waits for, each against what it takes. */
+	ending?: string[];
 }
 
 type Extra = Partial<{

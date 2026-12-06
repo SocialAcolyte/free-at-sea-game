@@ -39,6 +39,10 @@ import {
 	stepsOf,
 	STORM,
 	surveySites,
+	bestSite,
+	dominates,
+	siteRatings,
+	SITE_COLUMNS,
 	TAX_MAX,
 	TAX_STEP,
 	UPPER_BUILDS,
@@ -127,7 +131,7 @@ describe("ranks", () => {
 	});
 
 	it("ask only for builds that exist, and the last for recognition", () => {
-		const known = ["fed", "powered", "watered", "content", "wired", "harbour", "recognised"];
+		const known = ["fed", "powered", "watered", "content", "wired", "harbour", "recognised", "collected", "taxed"];
 		const ids: string[] = BUILDS.map((b) => b.id);
 		for (const rank of RANKS) for (const need of rank.needs) expect(known.includes(need) || ids.includes(need), need).toBe(true);
 		expect(RANKS.at(-1)?.needs).toContain("recognised");
@@ -282,6 +286,37 @@ describe("sites", () => {
 		expect(surveySites(open)).toEqual(sites);
 		for (const a of sites) for (const b of sites) if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(30);
 		for (const site of sites) expect(Math.hypot(site.x, site.z)).toBeLessThanOrEqual(80);
+	});
+
+	it("survey sites that are each a choice: none as good as another in everything and better in something", () => {
+		// Open water, an island in the middle with a coast to the east, and a scatter of small islands.
+		const seas = [open, (x: number, z: number) => Math.hypot(x, z) < 25 || x > 55, (x: number, z: number) => Math.hypot(((x + 200) % 40) - 20, ((z + 200) % 40) - 20) < 5];
+		for (const sea of seas) {
+			const sites = surveySites(sea);
+			expect(sites.length).toBeGreaterThan(2);
+			for (const a of sites) for (const b of sites) expect(a !== b && dominates(a, b), `${siteRatings(a).join()} over ${siteRatings(b).join()}`).toBe(false);
+			// A column for each of the first sites to lead.
+			const led = SITE_COLUMNS.filter((column) => sites.some((site) => column.of(site) === Math.max(...sites.map((s) => column.of(s)))));
+			expect(led).toHaveLength(SITE_COLUMNS.length);
+			for (const site of sites.slice(0, 2)) expect(SITE_COLUMNS.some((column) => column.of(site) === Math.max(...sites.map((s) => column.of(s))))).toBe(true);
+			expect(bestSite(sites)).toBeGreaterThanOrEqual(0);
+			expect(bestSite(sites)).toBeLessThan(sites.length);
+		}
+	});
+
+	it("keep the survey a world saved before was founded from", () => {
+		const old = surveySites(open, 1);
+		expect(old).toHaveLength(6);
+		expect(old).not.toEqual(surveySites(open));
+		for (const a of old) for (const b of old) if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(30);
+	});
+
+	it("open the survey on the best site all round", () => {
+		const site = (fish: number, ore: number, soil: number, calm: number) => ({ x: 0, z: 0, fish, ore, soil, calm });
+		// Ratings 5,1,1,1 · 3,3,2,1 · 2,2,2,3: the last two come to more, and of two that come to the same the one with no weak side.
+		expect(bestSite([site(1.8, 0.45, 0.65, 1.3), site(1.15, 1.275, 0.9, 1.3), site(0.83, 0.86, 0.9, 0.95)])).toBe(2);
+		expect(dominates(site(1.8, 2.1, 1.65, 0.6), site(1.8, 2.1, 1.65, 1.3))).toBe(true);
+		expect(dominates(site(1.8, 0.45, 0.65, 1.3), site(0.5, 2.1, 0.65, 1.3))).toBe(false);
 	});
 
 	it("never survey a site on land or hard against it", () => {

@@ -98,13 +98,17 @@ export interface ModeSpec {
 	mood: number;
 	patience: number;
 	creative: boolean;
+	/** A Colonist's: multiplies how fast hunger comes on and how fast a shark takes an interest, and whether a lost life comes back at dawn. */
+	hunger: number;
+	shark: number;
+	mends: boolean;
 }
 
 export const MODES: readonly ModeSpec[] = [
-	{ id: "easy", label: "Easy", credits: 450, prices: 0.8, wages: 1.2, grow: 20, goal: 40, mood: 0.1, patience: 120, creative: false },
-	{ id: "medium", label: "Medium", credits: 320, prices: 1, wages: 1, grow: 28, goal: 70, mood: 0, patience: 80, creative: false },
-	{ id: "hard", label: "Hard", credits: 300, prices: 1.25, wages: 0.9, grow: 38, goal: 100, mood: -0.05, patience: 55, creative: false },
-	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true },
+	{ id: "easy", label: "Easy", credits: 450, prices: 0.8, wages: 1.2, grow: 20, goal: 40, mood: 0.1, patience: 120, creative: false, hunger: 0.6, shark: 0.6, mends: true },
+	{ id: "medium", label: "Medium", credits: 320, prices: 1, wages: 1, grow: 28, goal: 70, mood: 0, patience: 80, creative: false, hunger: 1, shark: 1, mends: false },
+	{ id: "hard", label: "Hard", credits: 300, prices: 1.25, wages: 0.9, grow: 38, goal: 100, mood: -0.05, patience: 55, creative: false, hunger: 1.3, shark: 1.3, mends: false },
+	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true, hunger: 1, shark: 1, mends: true },
 ];
 
 export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic" | "solar" | "factory" | "street" | "dock" | "aquarium" | "wind" | "lighthouse" | "station" | "market" | "greenhouse" | "tidal";
@@ -428,8 +432,8 @@ export const MAX_LEVEL = 5;
 export const RENT = 1;
 
 /** Something a rank asks for beyond its residents. */
-/** `wired`: every consumer has a power line. `harbour`: docks and ports enough for the traffic. `recognised`: the story's last step. */
-export type Need = "fed" | "powered" | "watered" | "school" | "clinic" | "hall" | "comms" | "content" | "wired" | "harbour" | "recognised";
+/** `wired`: every consumer has a power line. `harbour`: docks and ports enough for the traffic. `recognised`: the story's last step. `collected` and `taxed`: a catch taken in by hand and a tax rate set, once each, which is how a Mayor learns the town's two incomes. */
+export type Need = "fed" | "powered" | "watered" | "school" | "clinic" | "hall" | "comms" | "content" | "wired" | "harbour" | "recognised" | "collected" | "taxed";
 
 /**
  * What a town is called as it grows. Each rank takes its residents, everything in `needs`, and `goods` shipped
@@ -437,7 +441,7 @@ export type Need = "fed" | "powered" | "watered" | "school" | "clinic" | "hall" 
  */
 export const RANKS: readonly { at: number; label: string; needs: readonly Need[]; goods: number; opens: string }[] = [
 	{ at: 0, label: "Base", needs: [], goods: 0, opens: "" },
-	{ at: 20, label: "Colony", needs: ["fed", "powered", "watered"], goods: 0, opens: "Tidal waves and visitors from the mainland can now arrive" },
+	{ at: 20, label: "Colony", needs: ["fed", "powered", "watered", "collected", "taxed"], goods: 0, opens: "Tidal waves and visitors from the mainland can now arrive" },
 	{ at: 60, label: "Settlement", needs: ["fed", "powered", "watered", "school", "wired"], goods: 0, opens: "Envoys now demand tribute: Lawyers and Diplomats can refuse them" },
 	{ at: 150, label: "Town", needs: ["fed", "powered", "watered", "clinic", "harbour"], goods: 40, opens: "The mainland now contests your independence" },
 	{ at: 400, label: "City", needs: ["fed", "powered", "watered", "hall", "comms", "harbour"], goods: 600, opens: "One rank left: Country, and independence" },
@@ -508,17 +512,73 @@ export const siteAt = (x: number, z: number, blocked: (x: number, z: number) => 
 	};
 };
 
-/** Six candidate sites clear of any land, spread over the water. */
-export const surveySites = (blocked: (x: number, z: number) => boolean): Site[] => {
-	const sites: Site[] = [];
-	for (let n = 0; n < 400 && sites.length < 6; n++) {
+/** What a site is rated for, each 1 to 5: the survey's columns. */
+export const SITE_COLUMNS: readonly { label: string; of: (site: Site) => number; raw: (site: Site) => number }[] = [
+	{ label: "Fish", of: (site) => pips(site.fish, 0.5, 1.8), raw: (site) => site.fish },
+	{ label: "Ore", of: (site) => pips(site.ore, 0.45, 2.1), raw: (site) => site.ore },
+	{ label: "Soil", of: (site) => pips(site.soil, 0.65, 1.65), raw: (site) => site.soil },
+	{ label: "Shelter", of: (site) => pips(-site.calm, -1.3, -0.6), raw: (site) => -site.calm },
+];
+/** A site's ratings, column by column. */
+export const siteRatings = (site: Site) => SITE_COLUMNS.map((column) => column.of(site));
+/** Whether one site is at least as good as another in every column and better in one: the other would never be picked. */
+export const dominates = (a: Site, b: Site) => {
+	const [p, q] = [siteRatings(a), siteRatings(b)];
+	return p.every((v, c) => v >= (q[c] ?? 0)) && p.some((v, c) => v > (q[c] ?? 0));
+};
+/** The best site all round: the highest ratings in sum, of those the one whose worst is best, the earliest of equals. */
+export const bestSite = (sites: readonly Site[]) => {
+	const score = (site: Site) => siteRatings(site).reduce((sum, v) => sum + v, 0) * 10 + Math.min(...siteRatings(site));
+	return sites.reduce((best, site, n) => (score(site) > score(sites[best] as Site) ? n : best), 0);
+};
+
+/** How far apart surveyed sites are kept, and how far from land. */
+const SITE_APART = 30;
+/** Every place a site could be: clear of any land, in the order the survey tries them. */
+const siteCandidates = (blocked: (x: number, z: number) => boolean): Site[] => {
+	const found: Site[] = [];
+	for (let n = 0; n < 400; n++) {
 		const a = grain(n, 3, 5) * Math.PI * 2;
 		const d = 18 + grain(n, 9, 2) * 62;
 		const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
 		const near = (r: number) => [0, 1, 2, 3, 4, 5, 6, 7].some((k) => blocked(x + r * Math.cos(k * 0.785), z + r * Math.sin(k * 0.785)));
-		if (blocked(x, z) || near(12) || sites.some((s) => Math.hypot(s.x - x, s.z - z) < 30)) continue;
-		sites.push(siteAt(x, z, blocked));
+		if (blocked(x, z) || near(12)) continue;
+		found.push(siteAt(x, z, blocked));
 	}
+	return found;
+};
+/**
+ * Six candidate sites clear of any land, spread over the water, each a choice. They are drawn from the places whose
+ * ratings come to the same in sum, the highest sum that six can be found for: so no site is as good as another in
+ * everything and better in something. The first are the best of those for fish, ore, soil and shelter, and the rest
+ * are rated differently again where they can be. `version` 1 is the survey as worlds saved before this one had it: the
+ * first six that fit, whatever they were good for.
+ */
+export const surveySites = (blocked: (x: number, z: number) => boolean, version = 2): Site[] => {
+	const all = siteCandidates(blocked);
+	const apart = (sites: readonly Site[], site: Site) => sites.every((s) => Math.hypot(s.x - site.x, s.z - site.z) >= SITE_APART);
+	if (version < 2) {
+		const sites: Site[] = [];
+		for (const site of all) if (sites.length < 6 && apart(sites, site)) sites.push(site);
+		return sites;
+	}
+	const sum = (site: Site) => siteRatings(site).reduce((total, v) => total + v, 0);
+	const said = (site: Site) => siteRatings(site).join();
+	/** The six for one sum: a leader for each column, then every other way of being rated, then more of the same. */
+	const drawn = (level: number) => {
+		const pool = all.filter((site) => sum(site) === level);
+		const sites: Site[] = [];
+		for (const column of SITE_COLUMNS) {
+			const best = pool.filter((site) => !sites.includes(site) && apart(sites, site)).sort((p, q) => column.of(q) - column.of(p) || column.raw(q) - column.raw(p))[0];
+			if (best && !sites.some((s) => said(s) === said(best))) sites.push(best);
+		}
+		for (const fresh of [true, false]) for (const site of pool) if (sites.length < 6 && !sites.includes(site) && apart(sites, site) && !(fresh && sites.some((s) => said(s) === said(site)))) sites.push(site);
+		return sites;
+	};
+	const levels = [...new Set(all.map(sum))].sort((p, q) => q - p).map(drawn);
+	const sites = levels.find((found) => found.length >= 6) ?? levels.sort((p, q) => q.length - p.length)[0] ?? [];
+	// Where the water is too small for six of one sum, whatever else is still a choice against all of them.
+	for (const site of all) if (sites.length < 6 && apart(sites, site) && sites.every((s) => !dominates(s, site) && !dominates(site, s))) sites.push(site);
 	return sites;
 };
 

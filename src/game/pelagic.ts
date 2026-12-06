@@ -1082,6 +1082,17 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 			}
 			return [...found];
 		},
+		/** Each animal in sight within `reach` of a point of the scene, and where it is in the scene: the nearest of each species. */
+		seen(x: number, y: number, z: number, reach: number, drift: { x: number; z: number }) {
+			const under = y < 0;
+			const found = new Map<SpeciesId, { id: string; x: number; y: number; z: number; d: number }>();
+			for (const b of [...groups.flatMap((g) => g.bodies), ...fliers]) {
+				if (!under && b.y < -0.12 && !b.out) continue;
+				const d = Math.hypot(b.x - drift.x - x, b.y - y, b.z - drift.z - z);
+				if (d <= reach && d < (found.get(b.species)?.d ?? Infinity)) found.set(b.species, { id: b.species, x: b.x - drift.x, y: b.y, z: b.z - drift.z, d });
+			}
+			return [...found.values()];
+		},
 		/** For tests: a group of a kind brought on now at a point of the world; its number (`id` in `debug()`). */
 		bring(kind: Kind, x: number, z: number, ctx: Around) {
 			const g = make(kind, x, z, ctx);

@@ -26,7 +26,7 @@ const WHERE = `({ wet: d.swimmer.wet, depth: d.swimmer.depth, ashore: d.swimmer.
 export default [
 	{
 		name: "opening",
-		about: "New → Colonist → difficulty → survey → Establish: the Tropics, three lives, ten credits, a name, and four opening cards in order",
+		about: "New → Colonist → difficulty → survey → Establish: the Tropics, three lives, ten credits, a name, and four opening cards in order, which give no experience",
 		async run(ctx) {
 			const game = await colonist(ctx, { opening: true });
 			const start = await game.g(`({ play: d.play, credits: d.credits, climate: g.town().climate, uses: d.areas.map((a) => a.use).sort(), name: d.body.name, land: d.shore.land, body: ${BODY} })`);
@@ -38,7 +38,7 @@ export default [
 			equal([start.body.lives, start.body.kit], [3, { life: 3, carry: 12, breath: 20, pace: 1 }], "lives and kit at level 1");
 			equal([start.body.level, start.body.xp, start.body.hunger], [1, 0, 100], "level, experience and hunger at the start");
 			equal(start.uses, ["bare", "port"], "the quay and one deck");
-			// Four cards, each answered on the card itself; each is worth a little experience.
+			// Four cards, each answered on the card itself. They are told, not earned: none is worth experience.
 			const told = [];
 			for (let n = 0; n < 4; n++) {
 				await game.waitFor(`d.saga.telling && d.saga.kind === "opening"`, { timeout: 20000, what: `opening card ${n + 1}` });
@@ -50,12 +50,12 @@ export default [
 			equal(new Set(told).size, 4, `four different cards (${told})`);
 			await game.waitFor(`d.body.opened === 4`, { what: "the opening to be counted as told" });
 			const after = await game.g(`({ xp: d.body.xp, choices: d.story.choices, seen: d.story.seen })`);
-			equal(after.xp, 16, "experience for four cards answered");
+			equal(after.xp, 0, "experience for the opening's four cards");
 			atLeast(Object.keys(after.choices).length, 1, "the opening's last card asks something that is remembered");
 			// The readouts are a colonist's.
 			await game.waitText("[data-hud]", /COLONIST · MARA VOE/i);
-			// Sixteen experience is level 2 already.
-			matches(await game.waitText("[data-self]", /LEVEL \| 2/i), /LIVES \| 3 .*BAG \| 0 \/ 12/i, "the body's readouts");
+			// The first level is still to be earned.
+			matches(await game.waitText("[data-self]", /LEVEL \| 1/i), /LIVES \| 3 .*BAG \| 0 \/ 12/i, "the body's readouts");
 			matches(await game.text("[data-prompt]"), /FISH/i, "what can be done on the quay");
 		},
 	},

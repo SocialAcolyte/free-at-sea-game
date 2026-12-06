@@ -1,7 +1,8 @@
 /**
- * The start screen's two lists. Single player: the worlds saved in this browser, each its own sea, with one in use;
- * a new one is named and made. Multiplayer: who else is on this network now (when the game is served by the relay,
- * scripts/net/serve.mjs), what each is doing, and the name the others will see over you.
+ * The start screen's lists. Other worlds: once a world is saved in this browser, the worlds saved here, each its own
+ * sea, with the one in use marked; another is named and made. Multiplayer: who else is on this network now (when the
+ * game is served by the relay, scripts/net/serve.mjs), what each is doing, and the name the others will see over you.
+ * And, on the step that asks who you are, the characters by name: the one chosen stands on the quay behind.
  */
 import type { Net } from "../game/net";
 import { LOOKS, lookOf } from "../game/skins";
@@ -36,22 +37,27 @@ export const slotFrom = (typed: string) =>
 		.replace(/^-|-$/g, "")
 		.slice(0, 24);
 
-export const createLobby = (net: Net, into: HTMLElement) => {
+export const createLobby = (net: Net, into: HTMLElement, who: HTMLElement, onLook: (id: string) => void = () => {}) => {
 	const current = new URLSearchParams(location.search).get("slot") ?? "";
 	const root = document.createElement("div");
 	root.className = "lobby";
 	root.innerHTML = `
-		<p class="lobby-row"><span class="lobby-head">Single player</span><span data-worlds></span><button type="button" data-world-new>New world</button></p>
+		<p class="lobby-row" data-other-worlds hidden><span class="lobby-head">Other worlds</span><span data-worlds></span><button type="button" data-world-new>Another world</button></p>
 		<p class="lobby-row" data-world-naming hidden><input type="text" data-world-name maxlength="24" placeholder="Name it" aria-label="The new world's name" /><button type="button" data-world-make>Make</button></p>
-		<p class="lobby-row"><span class="lobby-head">Character</span><span data-looks></span></p>
 		<p class="lobby-row" data-lobby-net hidden><span class="lobby-head">Multiplayer</span><span data-lobby-people></span></p>
 		<p class="lobby-row" data-lobby-me hidden><span class="lobby-head">Your name</span><input type="text" data-player maxlength="20" aria-label="The name others see over you" /></p>`;
 	into.append(root);
-	const q = <T extends Element>(sel: string) => root.querySelector(sel) as T;
+	const cast = document.createElement("div");
+	cast.className = "lobby";
+	cast.innerHTML = `<p class="lobby-row"><span class="lobby-head">Character</span><span data-looks></span></p>`;
+	who.append(cast);
+	const q = <T extends Element>(sel: string) => (root.querySelector(sel) ?? cast.querySelector(sel)) as T;
 
 	const worlds = q<HTMLElement>("[data-worlds]");
 	const drawWorlds = () => {
 		const list = savedWorlds();
+		// Until something is saved there is one world, this one, and nothing to choose between.
+		q<HTMLElement>("[data-other-worlds]").hidden = list.length === 0;
 		if (!list.includes(current)) list.push(current);
 		worlds.replaceChildren(
 			...list.map((slot) => {
@@ -95,6 +101,7 @@ export const createLobby = (net: Net, into: HTMLElement) => {
 					prefs.skin = look.id;
 					remember();
 					drawLooks();
+					onLook(look.id);
 				});
 				return button;
 			}),
@@ -132,6 +139,7 @@ export const createLobby = (net: Net, into: HTMLElement) => {
 		dispose() {
 			clearInterval(timer);
 			root.remove();
+			cast.remove();
 		},
 	};
 };

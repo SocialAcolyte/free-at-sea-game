@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+	actGoals,
+	ENDING_FROM,
+	endingCounts,
 	CLOSING_LINE,
 	CREDITS_PER_ITEM,
 	due,
@@ -563,5 +566,50 @@ describe("the ending", () => {
 		const view = { rank: 0, houses: 0, residents: 0, fouled: false, blockaded: false, choices: {} };
 		expect(mayorOpening().when(view)).toBe(true);
 		expect(mayorOpening().when({ ...view, houses: 1 })).toBe(false);
+	});
+});
+
+describe("an act's line", () => {
+	const run = { level: 1, night: 0, residents: 0, platforms: 2, bases: 1 };
+	const knife = {
+		name: "Shell knife",
+		made: false,
+		bill: [
+			{ label: "Shells", have: 0, need: 2 },
+			{ label: "Driftwood", have: 1, need: 1 },
+		],
+	};
+
+	it("asks first for what the first tool takes, and the tool", () => {
+		expect(actGoals(1, { ...run, tool: knife })).toEqual([
+			{ label: "Shells 0 / 2", done: false },
+			{ label: "Driftwood 1 / 1", done: true },
+			{ label: "Shell knife", done: false },
+		]);
+	});
+
+	it("then for a night afloat and somebody to share the quay, which is where the second act begins", () => {
+		expect(actGoals(1, { ...run, tool: { ...knife, made: true } }).map((thing) => thing.label)).toEqual(["Nights 0 / 1", "People 0 / 1"]);
+		expect(SAGA_ACTS[1]?.from).toBe("wren");
+		expect(SURVIVAL_BEATS.find((b) => b.beat.id === "wren")?.at).toEqual({ first: "resident" });
+	});
+
+	it("asks in the second act for what opens the third", () => {
+		expect(actGoals(2, { ...run, residents: 1, night: 2, tool: null }).map((thing) => thing.label)).toEqual(["People 1 / 3", "Platforms 2 / 5", "Nights 2 / 10"]);
+		expect(SURVIVAL_BEATS.find((b) => b.beat.id === SAGA_ACTS[2]?.from)?.at).toEqual({ night: 10, residents: 3 });
+	});
+
+	it("shows what the ending waits for only from the act it can be reached in", () => {
+		for (const act of [1, 2]) for (const thing of actGoals(act, { ...run, tool: knife })) expect(thing.label).not.toMatch(/\/ (100|60|40|30)$/);
+		expect(actGoals(1, { ...run, tool: knife }).length).toBeLessThanOrEqual(3);
+		expect(ENDING_FROM).toBe(3);
+		for (const act of [3, 4]) expect(actGoals(act, { ...run, tool: null })).toEqual(endingCounts(run));
+		expect(endingCounts(run).map((thing) => thing.label)).toEqual(["Level 1 / 100", "People 0 / 60", "Platforms 2 / 40", "Bases 1 / 2", "Nights 0 / 30"]);
+		expect(endingCounts({ level: MAX_LEVEL, night: LARGE_BASE.nights, residents: LARGE_BASE.residents, platforms: LARGE_BASE.platforms, bases: LARGE_BASE.bases }).every((thing) => thing.done)).toBe(true);
+	});
+
+	it("gives nothing for the opening's cards, and something for a first thing made", () => {
+		expect(XP.made ?? 0).toBeGreaterThanOrEqual(xpFor(2));
+		expect((XP.beat ?? 0) * SURVIVAL_OPENING.length).toBeGreaterThanOrEqual(xpFor(2));
 	});
 });

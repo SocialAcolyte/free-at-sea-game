@@ -116,7 +116,9 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 		},
 		/**
 		 * A new world through the menus, as a player makes one: New → who you are → (for a Mayor: the world, the
-		 * government) → difficulty → Start → a site on the survey → Establish. `play` is "Mayor" or "Colonist".
+		 * government) → difficulty → Start → a site on the survey → Establish. `play` is "Mayor" or "Colonist". A Mayor's
+		 * world is on the open ocean unless a `place` is asked for: the start screen's own choice is the Islands, and the
+		 * scenarios that say nothing of land were written for none.
 		 */
 		async begin({ play = "Mayor", mode = "Medium", map, place, government, weather, site = 0, name } = {}) {
 			await game.click("[data-new]");
@@ -128,7 +130,7 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 				await game.click("[data-next]");
 				await game.waitDom(`document.querySelector("[data-menu]").dataset.step === ${js(step)}`, { what: `the ${step} step` });
 				if (step === "world") {
-					if (place) await game.choose("places", place);
+					await game.choose("places", place ?? "Open Ocean");
 					if (map) await game.choose("maps", map);
 					if (weather) await game.choose("weathers", weather);
 				}

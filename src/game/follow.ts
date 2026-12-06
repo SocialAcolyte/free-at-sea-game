@@ -54,6 +54,13 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 			if (eyes && diving) plunge = clamp(plunge * factor, 0.9, 14);
 			else goal.zoom = clamp(goal.zoom * factor, 0.3, 4);
 		},
+		/** The distance the view is easing to, against its own: 1 is the framing it starts from. */
+		zoom: () => goal.zoom,
+		/** Sets that distance outright; `now` puts the view there without easing. */
+		zoomTo(zoom: number, at = false) {
+			goal.zoom = clamp(zoom, 0.3, 4);
+			if (at) now.zoom = goal.zoom;
+		},
 		/**
 		 * Takes the view under the water or brings it back. Below, the camera is where it would be above, mirrored in the
 		 * surface: the same heading and the same angle to it, from underneath. `ground` gives the seabed's height at a
