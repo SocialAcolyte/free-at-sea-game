@@ -1331,7 +1331,7 @@ export default [
 			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
 			await game.call(`g.testOpening(true)`);
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
-			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await game.call(`[g.setWeather("Clear"), g.setWaves(0), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
 			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
@@ -1354,8 +1354,13 @@ export default [
 			less(built.aim.hit.at[1], -3, "down under the water");
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/below-build.png");
+			// A frame drawn after the picture is taken, before the next click is aimed.
+			await game.call(`g.testRun(0.1)`);
+			await sleep(250);
 			await game.page.click(box.x, box.y, 8);
 			await game.call(`g.testRun(0.3)`);
+			// The click is acted on in the frame after it: waited for, not raced.
+			await game.waitFor(`g.testBlocks().count === 1`, { timeout: 3000, what: "the part to be taken away" }).catch(() => null);
 			equal(await count(), 1, "Shift-click takes one away");
 			const before = await game.g(`d.camera`);
 			await game.hold("d", 700);
