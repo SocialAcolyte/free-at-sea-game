@@ -6,7 +6,6 @@ import { equal, falsy, includes, matches, more, truthy } from "../lib/expect.mjs
 import { sleep } from "../lib/game.mjs";
 
 const SAVE = (slot) => `free-at-sea:save:12${slot}`;
-const started = (game) => game.waitDom(`document.body.dataset.screen === "play" && !!window.__game?.()`, { timeout: 20000, what: "the game to start" });
 
 export default [
 	{

@@ -81,7 +81,7 @@ import { createNpcs } from "./npcs";
 import { createTrash, RUBBISH } from "./trash";
 import { CHEST_REACH, CHEST_WOOD, chestGeometry, type ChestSave, type ChestSpot, CHESTS_PER_BOAT, chestsFrom, putIn, takeOut } from "./chests";
 import { lookFor as lookForSeed, lookOf } from "./skins";
-import { type Glide, glideTo, type Mods, MODS_MOST } from "./net";
+import { type Glide, glideTo, type Mods, MODS_MOST, modsKey } from "./net";
 import { floorAt, SEABED } from "./seabed";
 import { type BaseRecord, clearWorld, goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
@@ -6181,9 +6181,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const beaconShape = painted(new THREE.OctahedronGeometry(0.06, 0).scale(0.7, 1.3, 0.7), [1, 0.86, 0.5]);
 	const beaconPaint = scene.shader(STILL, FRAGMENT);
 	/** The town as the others were last told of it, and when. */
-	let townSaid: { at: number; dx: number; dz: number; base: { x: number; z: number; decks: [number, number][]; town: { berths: [number, number, number][]; uses: [number, string][]; levels: [number, number][]; uppers: [number, number][] }; mk?: number; mods?: Mods } } | null = null;
+	let townSaid: { at: number; dx: number; dz: number; text: string; base: { x: number; z: number; decks: [number, number][]; town: { berths: [number, number, number][]; uses: [number, string][]; levels: [number, number][]; uppers: [number, number][] }; mk?: number; mods?: Mods } } | null = null;
 	/** What has been built freely, as the others were last sent it, and when. */
-	let modsSaid: { at: number; mods: Mods } | null = null;
+	let modsSaid: { at: number; stamp: number; mods: Mods } | null = null;
 	/** Other players' towns, drawn by the same means as this world's other bases; each player has a slot of their own. */
 	const peerTowns = (() => {
 		const drawn = createOutposts(scene, true);
@@ -6201,11 +6201,22 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** What goes with a town's message of what is built on the grid: which build it is, every time; the build itself when it is another, and every few seconds for whoever has just come. */
 	const saidMods = (): { mk?: number; mods?: Mods } => {
 		if (!blocks.size) return {};
-		const k = blocks.stamp();
-		if (modsSaid && modsSaid.mods.k === k && time - modsSaid.at < 4) return { mk: k };
-		const mods = modsSaid?.mods.k === k ? modsSaid.mods : { k, o: [-(world.bases[index]?.at.x ?? 0), -(world.bases[index]?.at.z ?? 0)] as [number, number], d: blocks.all().slice(0, MODS_MOST).flatMap((one) => [one.at[0], one.at[1], one.at[2], packPart(one)]) };
-		modsSaid = { at: time, mods };
-		return { mk: k, mods };
+		// The build is packed again only when it has been changed. Its key is made from what it is (`modsKey`), not from
+		// the count of changes, which starts from nought whenever a base is opened: a friend who has one base's build
+		// is not left looking at it after the view has gone to another.
+		const stamp = blocks.stamp();
+		if (modsSaid && modsSaid.stamp === stamp && time - modsSaid.at < 4) return { mk: modsSaid.mods.k };
+		let mods = modsSaid?.stamp === stamp ? modsSaid.mods : null;
+		if (!mods) {
+			const o: [number, number] = [-(world.bases[index]?.at.x ?? 0), -(world.bases[index]?.at.z ?? 0)];
+			const d = blocks
+				.all()
+				.slice(0, MODS_MOST)
+				.flatMap((one) => [one.at[0], one.at[1], one.at[2], packPart(one)]);
+			mods = { k: modsKey(o, d), o, d };
+		}
+		modsSaid = { at: time, stamp, mods };
+		return { mk: mods.k, mods };
 	};
 	const planted: PeerSeen[] = [];
 	const slots = new Map<string, number>();
@@ -9415,8 +9426,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const visiting = colonist && !tug && me.ashore && peerGround(me.x, me.z) !== null;
 			const y = tug ? ((tug.depth ?? 0) > 0.02 ? -(tug.depth ?? 0) : flying) : colonist ? (me.wet ? -me.depth : visiting ? FREEBOARD + 0.03 : me.ashore ? (ground(me.x, me.z) ?? 0) : FREEBOARD + me.y + (onDock ? DOCK_DECK : 0)) : 0;
 			// The town is the same object from one frame to the next until a second has gone by: the net sends it only when it is another.
-			if (!townSaid || time - townSaid.at > 1 || townSaid.dx !== adrift.x || townSaid.dz !== adrift.z)
-				townSaid = {
+			if (!townSaid || time - townSaid.at > 1 || townSaid.dx !== adrift.x || townSaid.dz !== adrift.z) {
+				const made = {
 					at: time,
 					dx: adrift.x,
 					dz: adrift.z,
@@ -9428,6 +9439,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 						...saidMods(),
 					},
 				};
+				// Looked at once a second, and the same object while nothing in it is other than it was: that is how the
+				// net knows the town has not changed, and need not be sent again.
+				const text = JSON.stringify(made.base);
+				townSaid = townSaid && townSaid.text === text ? { ...townSaid, at: time } : { ...made, text };
+			}
 			const lying = colonist && !tug && tugs[0]?.placed && tugs[0].upset === undefined ? tugs[0] : null;
 			return {
 				craft: lying ? { x: lying.x + adrift.x, z: lying.z + adrift.z, heading: lying.heading, vessel: me.vessel as string } : undefined,

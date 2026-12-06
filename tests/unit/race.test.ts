@@ -128,7 +128,8 @@ const stand = () => {
 const network = () => {
 	const clock = { t: 1_700_000_000_000 };
 	const players = new Map<string, { at: Racer; hear: ((m: RaceMessage) => void)[]; leave: ((p: Presence) => void)[]; sent: Record<string, unknown>[] }>();
-	const join = (id: string, x = 0, z = 0) => {
+	/** `ahead` is how far this player's own clock is ahead of the others', in milliseconds: no two machines agree. */
+	const join = (id: string, x = 0, z = 0, ahead = 0) => {
 		const player = { at: { id, name: id.toUpperCase(), x, z, heading: 0 } as Racer, hear: [] as ((m: RaceMessage) => void)[], leave: [] as ((p: Presence) => void)[], sent: [] as Record<string, unknown>[] };
 		players.set(id, player);
 		const net = {
@@ -150,7 +151,7 @@ const network = () => {
 			peers: () => [...players.entries()].filter(([other]) => other !== id).map(([, p]) => ({ id: p.at.id!, name: p.at.name, x: p.at.x, z: p.at.z })),
 		} as unknown as RaceNet;
 		const { scene, meshes } = stand();
-		const race = createRace(scene, net, () => player.at, { now: () => clock.t });
+		const race = createRace(scene, net, () => player.at, { now: () => clock.t + ahead });
 		return { race, meshes, player, net };
 	};
 	/** Somebody leaves the network: everybody else hears it. */
@@ -450,6 +451,79 @@ describe("who can be challenged, and when", () => {
 	});
 });
 
+describe("two machines whose clocks disagree", () => {
+	for (const ahead of [5000, -5000, 3_600_000]) {
+		it(`count down together and agree on both times with one clock ${ahead / 1000} s ahead of the other`, () => {
+			const { clock, join } = network();
+			const a = join("a", 0, 0);
+			const b = join("b", 3, 2, ahead);
+			const both = [a, b];
+			expect(a.race.challenge("b")).toBe(true);
+			expect(b.race.answer(true)).toBe(true);
+			// The same count on both, to the millisecond, whatever each clock says the time is.
+			expect(a.race.state()).toMatchObject({ phase: "countdown", countdown: LEAD / 1000 });
+			expect(b.race.state()).toMatchObject({ phase: "countdown", countdown: LEAD / 1000 });
+			expect(b.race.debug().start! - a.race.debug().start!).toBe(ahead);
+			tickAll(both, LEAD - 100, clock);
+			expect([a.race.state().phase, b.race.state().phase]).toEqual(["countdown", "countdown"]);
+			tickAll(both, 100, clock);
+			expect([a.race.state().phase, b.race.state().phase]).toEqual(["racing", "racing"]);
+
+			const course = a.race.debug().course!;
+			for (const m of marksOf(course)) through(a, m, both, clock);
+			const aTime = a.race.state().mine!;
+			expect(aTime).toBeGreaterThan(5);
+			// B is told how long A took, not when A finished: the same number in both games.
+			expect(b.race.state()).toMatchObject({ theirs: aTime, theirBuoy: 5 });
+			for (const m of marksOf(course)) through(b, m, both, clock);
+			const bTime = b.race.state().mine!;
+			expect(bTime).toBeGreaterThan(aTime);
+			expect(a.race.state()).toMatchObject({ winner: "me", mine: aTime, theirs: bTime });
+			expect(b.race.state()).toMatchObject({ winner: "them", mine: bTime, theirs: aTime });
+			// Nothing that was said is a time of day.
+			for (const m of [...a.player.sent, ...b.player.sent]) for (const v of Object.values(m)) if (typeof v === "number") expect(Math.abs(v)).toBeLessThan(1e11);
+		});
+	}
+
+	it("start at the same moment across a slow network: half of there-and-back is taken off the lead", () => {
+		const { clock, join } = network();
+		const a = join("a", 0, 0);
+		const b = join("b", 3, 2, 5000);
+		expect(a.race.challenge("b")).toBe(true);
+		// Each word takes 200 ms to cross: it is held, the clocks move on, and then it is delivered.
+		const later = (p: Player, ms: number, act: () => void) => {
+			const post = p.net.post.bind(p.net);
+			const held: [string, object][] = [];
+			(p.net as { post: unknown }).post = (type: string, body: object) => (held.push([type, body]), true);
+			act();
+			(p.net as { post: unknown }).post = post;
+			clock.t += ms;
+			return () => held.forEach(([type, body]) => p.net.post(type as "race:answer", body as never));
+		};
+		const answer = later(b, 200, () => b.race.answer(true));
+		const start = later(a, 200, answer);
+		start();
+		// A's start is three seconds from when A heard yes; B's is the same moment, said on B's own clock.
+		expect(a.race.debug().start).toBe(clock.t - 200 + LEAD);
+		expect(b.race.debug().start! - 5000).toBe(a.race.debug().start);
+		expect(b.race.state().countdown).toBeCloseTo(a.race.state().countdown!, 6);
+	});
+
+	it("will not have a time that could not be: a finish claimed far quicker or slower than the race has run", () => {
+		const { a, b, both, clock } = agreed();
+		// Twenty seconds into the race.
+		tickAll(both, LEAD + 20_000, clock);
+		const course = a.race.debug().course!;
+		for (const [n] of course.buoys.entries()) b.net.post("race:gate", { to: "a", n, took: 100 + n });
+		expect(a.race.state().theirBuoy).toBe(course.buoys.length);
+		b.net.post("race:finish", { to: "a", took: 1 });
+		b.net.post("race:finish", { to: "a", took: 3_600_000 });
+		expect(a.race.state()).toMatchObject({ theirs: null, winner: null });
+		b.net.post("race:finish", { to: "a", took: 19_850 });
+		expect(a.race.state().theirs).toBe(19.85);
+	});
+});
+
 describe("what a race will not take", () => {
 	it("anything for somebody else, from somebody it is not racing, or out of turn", () => {
 		const { a, b, both, clock, join } = agreed();
@@ -459,10 +533,10 @@ describe("what a race will not take", () => {
 		// Things C says to B, or to A as though they were B's.
 		c.net.post("race:quit", { to: "b" });
 		c.net.post("race:quit", { to: "a" });
-		c.net.post("race:finish", { to: "a", at: start + 1000 });
+		c.net.post("race:finish", { to: "a", took: 1000 });
 		// Things B says out of turn: a buoy skipped, a finish before the buoys.
-		b.net.post("race:gate", { to: "a", n: 2, at: start + 1000 });
-		b.net.post("race:finish", { to: "a", at: start + 2000 });
+		b.net.post("race:gate", { to: "a", n: 2, took: 1000 });
+		b.net.post("race:finish", { to: "a", took: 2000 });
 		// Things B says to somebody else.
 		b.net.post("race:quit", { to: "c" });
 		expect(a.race.state()).toMatchObject({ phase: "racing", theirBuoy: 0, theirs: null, winner: null });

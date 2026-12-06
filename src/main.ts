@@ -324,6 +324,11 @@ const start = async () => {
 	names.setAttribute("data-peers", "");
 	document.body.append(names);
 	const nameAt = new Map<string, HTMLElement>();
+	/** Who is away just now (the Menu up, the tab hidden, the connection dropped): their name says so. */
+	const awayNow = new Set<string>();
+	// A hidden tab draws no frames, and so says nothing: once a second it says again where it was, so that it is not
+	// taken to have left. `beat` does nothing while frames are running.
+	window.setInterval(() => net.beat(), 1000);
 	const projected = new Vector3();
 	createLobby(net, $("[data-step-of=start]"));
 	// Racing another player: a course of buoys laid ahead of whoever challenges, a count, and the first round wins.
@@ -402,11 +407,14 @@ const start = async () => {
 	const raceLine = createRaceLine($("[data-race]"), raceAct);
 	/** On the start screen, still: the others see this one as choosing. */
 	const waiting = () => net.send({ name: prefs.player || "A player", play: "survival", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
-	const together = (playing: Game, box: DOMRect) => {
+	const together = (playing: Game, box: DOMRect, away = false) => {
 		setAside(playing);
 		const me = playing.presence();
-		net.send({ ...me, x: me.x + aside.x, z: me.z + aside.z, craft: me.craft && { ...me.craft, x: me.craft.x + aside.x, z: me.craft.z + aside.z }, base: movedTown(me.base, 1), name: prefs.player || me.name, look: prefs.skin });
-		const anchors = playing.showPeers(peersHere().filter((peer) => peer.playing !== false));
+		net.send({ ...me, ...(away ? { away } : {}), x: me.x + aside.x, z: me.z + aside.z, craft: me.craft && { ...me.craft, x: me.craft.x + aside.x, z: me.craft.z + aside.z }, base: movedTown(me.base, 1), name: prefs.player || me.name, look: prefs.skin });
+		const about = peersHere().filter((peer) => peer.playing !== false);
+		awayNow.clear();
+		for (const peer of about) if (peer.away) awayNow.add(peer.id);
+		const anchors = playing.showPeers(about);
 		const here = new Set(anchors.map((a) => a.id));
 		for (const [id, label] of nameAt) {
 			if (here.has(id)) continue;
@@ -420,7 +428,7 @@ const start = async () => {
 				names.append(label);
 				nameAt.set(anchor.id, label);
 			}
-			label.textContent = anchor.name;
+			label.textContent = awayNow.has(anchor.id) ? `${anchor.name} · away` : anchor.name;
 			projected.set(anchor.x, anchor.y, anchor.z).project(scene.camera);
 			const shown = projected.z < 1 && Math.abs(projected.x) < 1.1 && Math.abs(projected.y) < 1.1;
 			label.hidden = !shown;
@@ -461,6 +469,10 @@ const start = async () => {
 		if (app.paused && game) {
 			skew = time - clock;
 			scene.frame(game.clockNow(), 0, lastView, look);
+			// Still on the water for the others, where they stopped: a friend with the Menu up has not left, and a race
+			// is not forfeited by looking at the settings.
+			together(game, canvas.getBoundingClientRect(), true);
+			race.tick(clock, 0);
 			return;
 		}
 		// The clock runs whatever the system says about motion: what keeps still for that is the view (the game is asked

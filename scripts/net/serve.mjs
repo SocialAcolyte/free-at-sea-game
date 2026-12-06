@@ -8,10 +8,16 @@
  * Options:
  *   --port <n>     the port to listen on (default 5196), on every address of this machine
  *   --dir <path>   the built game to serve (default dist/); a relative path is taken from the repository, not the cwd
+ *   --grace <ms>   how long a player whose connection dropped is waited for before the others are told they have gone (default 8000)
+ *   --tick <ms>    how often every page is sent a word to show the relay is there (default 5000)
  *
- * `/net` is a WebSocket. Whatever a player's page sends there goes unchanged to every other player's page: the server
- * reads nothing of it and keeps nothing. A player joining is told `{"t":"hello","id":"…"}`, their id for the game;
- * when one leaves the rest are told `{"t":"gone","id":"…"}`. The index page is served with a
+ * `/net` is a WebSocket. What a player's page sends there goes to every other player's page, with two things seen
+ * to on the way (scripts/net/policy.mjs): it is marked as from the page that sent it, whoever it claims to be from,
+ * and the relay's own words are not passed on. A player joining is told `{"t":"hello","id":"…"}`, their id for the
+ * game: the one they ask for (`/net?id=…&key=…`) if it is free or was theirs, so that a page whose connection
+ * dropped comes back as the same player. When a connection drops the rest are told `{"t":"away","id":"…"}`, and
+ * `{"t":"gone","id":"…"}` only if it has not come back within the grace. Every few seconds each page is sent
+ * `{"t":"tick"}`. The index page is served with a
  * `<meta name="free-at-sea-net">` added to its head, which is how the game knows there is somebody to sail with: a
  * game served any other way (the dev server, the browser suite) never tries to connect.
  */
@@ -23,6 +29,7 @@ import { networkInterfaces } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { isUtf8 } from "node:buffer";
 import { fileURLToPath } from "node:url";
+import { asked, seat, stamp } from "./policy.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -30,6 +37,10 @@ const args = process.argv.slice(2);
 const option = (name) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : undefined);
 const PORT = Number(option("port") ?? 5196);
 const DIR = resolve(REPO, option("dir") ?? "dist");
+/** A player whose connection has dropped is waited for this long before the others are told they have gone. */
+const GRACE = Number(option("grace") ?? 8000);
+/** Every page hears from the relay this often, so that one whose connection has died without closing can tell. */
+const TICK_EVERY = Number(option("tick") ?? 5000);
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
 	console.error(`Not a port: ${option("port")}`);
 	process.exit(1);
@@ -115,11 +126,13 @@ const files = async (request, response) => {
 
 /** Everyone connected, by id. */
 const players = new Map();
+/** Those whose connection has dropped and who may yet come back: the key that is their claim to the id, and the timer that says they have gone. */
+const waited = new Map();
 
 const newId = () => {
 	let id;
-	do id = randomBytes(3).toString("hex");
-	while (players.has(id));
+	do id = randomBytes(4).toString("hex");
+	while (players.has(id) || waited.has(id));
 	return id;
 };
 
@@ -144,15 +157,33 @@ const closing = (code) => {
 	return frame(0x8, payload);
 };
 
-const welcome = (socket) => {
-	const player = { id: newId(), socket, heard: Date.now(), buffer: Buffer.alloc(0), parts: [], partsLength: 0, partsOpcode: 0, closing: false, gone: false };
+const say = (word) => frame(0x1, Buffer.from(JSON.stringify(word)));
+
+const welcome = (socket, url) => {
+	const want = asked(url);
+	// Whoever has the id asked for, or had it until a moment ago: their key is their claim to it.
+	const held = want.id === null ? undefined : (players.get(want.id) ?? waited.get(want.id));
+	const { id, back } = seat(want, held ? held.key : undefined, newId);
+	if (back) {
+		// The same tab, back: the connection it had (if that has not been found dead yet) is let go without a word to
+		// the others, and they are not told it went.
+		const old = players.get(id);
+		if (old) {
+			old.replaced = true;
+			cut(old, 1001);
+		}
+		const waiting = waited.get(id);
+		if (waiting) clearTimeout(waiting.timer);
+		waited.delete(id);
+	}
+	const player = { id, key: want.id === id ? want.key : null, socket, heard: Date.now(), buffer: Buffer.alloc(0), parts: [], partsLength: 0, partsOpcode: 0, closing: false, gone: false, replaced: false };
 	players.set(player.id, player);
 	socket.setNoDelay(true);
 	socket.on("data", (chunk) => read(player, chunk));
 	socket.on("error", () => leave(player));
 	socket.on("close", () => leave(player));
 	socket.on("end", () => leave(player));
-	write(player, frame(0x1, Buffer.from(JSON.stringify({ t: "hello", id: player.id }))));
+	write(player, say({ t: "hello", id: player.id }));
 };
 
 const write = (player, data) => {
@@ -178,19 +209,31 @@ const cut = (player, code) => {
 const leave = (player) => {
 	if (player.gone) return;
 	player.gone = true;
-	players.delete(player.id);
+	if (players.get(player.id) === player) players.delete(player.id);
 	if (!player.socket.destroyed && !player.closing) player.socket.destroy();
-	const word = frame(0x1, Buffer.from(JSON.stringify({ t: "gone", id: player.id })));
+	// Its own tab has already taken its place: nobody has gone anywhere.
+	if (player.replaced) return;
+	const gone = () => {
+		waited.delete(player.id);
+		const word = say({ t: "gone", id: player.id });
+		for (const other of players.values()) write(other, word);
+	};
+	// A page with no key cannot come back as itself, and one that closed on purpose is not coming back: they have gone.
+	if (player.key === null || player.left || GRACE <= 0) return gone();
+	const word = say({ t: "away", id: player.id });
 	for (const other of players.values()) write(other, word);
+	waited.set(player.id, { key: player.key, timer: setTimeout(gone, GRACE).unref() });
 };
 
-/** A whole message from one player, passed on to everyone else exactly as it came. */
+/** A whole message from one player, passed on to everyone else: marked as theirs, and never one of the relay's own words. */
 const relay = (player, payload) => {
 	if (!isUtf8(payload)) {
 		cut(player, 1007);
 		return;
 	}
-	const data = frame(0x1, payload);
+	const text = stamp(player.id, payload.toString("utf8"));
+	if (text === null) return;
+	const data = frame(0x1, Buffer.from(text));
 	for (const other of players.values()) if (other !== player) write(other, data);
 };
 
@@ -229,6 +272,8 @@ const read = (player, chunk) => {
 		if (opcode >= 0x8) {
 			if (!fin || length > 125) return cut(player, 1002);
 			if (opcode === 0x8) {
+				// The page closed the connection itself (the tab shut, the game left): it is not waited for.
+				player.left = true;
 				const code = payload.length >= 2 ? payload.readUInt16BE(0) : 1000;
 				return cut(player, code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000);
 			}
@@ -278,7 +323,7 @@ const upgrade = (request, socket) => {
 		.update(key + GUID)
 		.digest("base64");
 	socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-	welcome(socket);
+	welcome(socket, request.url);
 };
 
 const server = createServer((request, response) => {
@@ -303,6 +348,13 @@ setInterval(() => {
 	}
 }, PING_EVERY).unref();
 
+// And every page hears that the relay is there: one that hears nothing for a while makes its connection again.
+if (TICK_EVERY > 0)
+	setInterval(() => {
+		const tick = say({ t: "tick" });
+		for (const player of players.values()) write(player, tick);
+	}, TICK_EVERY).unref();
+
 server.listen(PORT, "0.0.0.0", () => {
 	if (!existsSync(join(DIR, "index.html"))) console.warn(`There is no game in ${DIR}: run \`npm run build\` first, or pass --dir.`);
 	const lan = Object.values(networkInterfaces())
@@ -313,6 +365,7 @@ server.listen(PORT, "0.0.0.0", () => {
 });
 
 const stop = () => {
+	for (const waiting of waited.values()) clearTimeout(waiting.timer);
 	for (const player of [...players.values()]) cut(player, 1001);
 	server.close();
 	process.exit(0);
