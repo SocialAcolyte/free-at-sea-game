@@ -88,10 +88,14 @@ export interface WorldSave {
 	active: number;
 	bases: BaseRecord[];
 	lanes: [number, number][];
+	/** Which survey its sites are numbered by (`surveySites`): left out for a world from before sites were chosen to differ. */
+	survey?: number;
 	/** The colonist's own body and bag: lives, breath, hunger, what they carry and what they have done. */
 	body?: BodySave;
 	/** What has been gathered from the world and is not back yet: each find and the clock time it returns. */
 	harvest?: [number, number][];
+	/** Where a new world's first driftwood was laid, by the home quay's ladder: empty for a world begun before there was any. */
+	flotsam?: [number, number][];
 	/** The stilt villages out on the water (villages.ts): those found, and the caches taken from them. */
 	villages?: { seen: string[]; taken: string[] };
 	/** Rubbish taken out of the sea (trash.ts): the pieces gone for good, and what they weighed in all, in kilograms. */
@@ -188,7 +192,7 @@ export const loadWorld = (): WorldSave | null => {
 	}
 };
 
-export const newWorld = (map: string, place: string, mode: string, compact: boolean, site: Site, index: number): WorldSave => ({
+export const newWorld = (map: string, place: string, mode: string, compact: boolean, site: Site, index: number, survey = 2): WorldSave => ({
 	v: 12,
 	map,
 	place,
@@ -198,6 +202,7 @@ export const newWorld = (map: string, place: string, mode: string, compact: bool
 	active: 0,
 	bases: [{ site: index, name: "Home", at: site, save: null, summary: null }],
 	lanes: [],
+	survey,
 });
 
 /** Set when another tab has this world open: only one of them may write it. */

@@ -163,10 +163,11 @@ export const materialsFor = (build: string, credits: number): Partial<Record<Ite
  *   build     each platform or building put up            upgrade   each level a building is raised
  *   resident  each person who joins                       night     each night ended alive and afloat
  *   dolphin   each time a dolphin helps                   shark     each shark got away from
- *   base      each base founded after the first           beat      each story card answered
+ *   base      each base founded after the first           beat      each story card answered, after the opening's four
  *   lane      each lane opened between two bases          ashore    each trip ashore ended back on the water by dark
+ *   made      each thing made at the workbench for the first time
  */
-export const XP: Record<string, number> = { harvest: 2, eat: 1, build: 25, upgrade: 30, resident: 40, night: 60, dolphin: 15, shark: 20, base: 400, beat: 4, lane: 150, ashore: 10 };
+export const XP: Record<string, number> = { harvest: 2, eat: 1, build: 25, upgrade: 30, resident: 40, night: 60, dolphin: 15, shark: 20, base: 400, beat: 4, lane: 150, ashore: 10, made: 12 };
 
 /**
  * The level at which the Supplier will sell each thing to a colonist: what a lone pair of hands can raise first, then
@@ -193,8 +194,8 @@ export const LARGE_BASE = { residents: 60, platforms: 40, bases: 2, nights: 30 }
  *   level   2    5    10    20    30    40    50    60    70    80    90    100
  *   XP     11   84   285   874  1649  2571  3621  4785  6051  7413  8865  10400
  *
- * A worked run (counts are running totals; `bases` counts those founded after the first; the cards of the first
- * night are the four opening ones and three firsts):
+ * A worked run (counts are running totals; `bases` counts those founded after the first; the opening's four cards
+ * are in the count of cards but give nothing, and the first of each thing made, 12 XP, is not in the table):
  *
  *   milestone        night  items  meals  built  raised  people  dolphin  shark  bases  cards  lanes  trips     XP  level
  *   first night          1     25      2      1       0       0        0      1      0      7      0      1    377     11
@@ -381,6 +382,40 @@ export const SAGA_ACTS: readonly { title: string; from: string }[] = [
 ];
 /** The act a run has reached, 1 to 4, from the beats told so far. */
 export const sagaAct = (seen: ReadonlySet<string>): number => SAGA_ACTS.reduce((act, a, n) => (seen.has(a.from) ? n + 1 : act), 1);
+
+/** One thing an act's line asks for, said as "label have / need", or as a name alone for a thing to be made. */
+export interface ActThing {
+	label: string;
+	done: boolean;
+}
+/** What an act's line is drawn from: the run as the game sees it, and the first thing the workbench makes with what it takes. */
+export interface ActView extends Pick<SagaView, "level" | "night" | "residents" | "platforms" | "bases"> {
+	tool: { name: string; made: boolean; bill: readonly { label: string; have: number; need: number }[] } | null;
+}
+const counted = (label: string, have: number, need: number): ActThing => ({ label: `${label} ${have} / ${need}`, done: have >= need });
+/** The act from which the ending's own counts are the line: before it they are in the Journal. */
+export const ENDING_FROM = 3;
+/** Whether the ending's counts are the line to show: from that act, or sooner for anybody who has the last level already. */
+export const endingInSight = (act: number, view: Pick<SagaView, "level">) => act >= ENDING_FROM || view.level >= MAX_LEVEL;
+/** What the ending waits for, each against what it takes. */
+export const endingCounts = (view: Pick<SagaView, "level" | "night" | "residents" | "platforms" | "bases">): ActThing[] => [
+	counted("Level", view.level, MAX_LEVEL),
+	counted("People", view.residents, LARGE_BASE.residents),
+	counted("Platforms", view.platforms, LARGE_BASE.platforms),
+	counted("Bases", view.bases, LARGE_BASE.bases),
+	counted("Nights", view.night, LARGE_BASE.nights),
+];
+/**
+ * The next few things an act asks for. The Wreck: what the first tool takes and the tool, then a night afloat and
+ * somebody to share the quay (which opens The Water). The Water: three people, five platforms, ten nights (which
+ * open The Low Tide). From there, what the ending waits for.
+ */
+export const actGoals = (act: number, view: ActView): ActThing[] => {
+	if (endingInSight(act, view)) return endingCounts(view);
+	if (act === 2) return [counted("People", view.residents, 3), counted("Platforms", view.platforms, 5), counted("Nights", view.night, 10)];
+	if (view.tool && !view.tool.made) return [...view.tool.bill.map((part) => counted(part.label, part.have, part.need)), { label: view.tool.name, done: false }];
+	return [counted("Nights", view.night, 1), counted("People", view.residents, 1)];
+};
 
 /** How it starts: four cards in order, before the player is given the quay. The last one asks where the camp goes. */
 export const SURVIVAL_OPENING: readonly Beat[] = [

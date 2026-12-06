@@ -16,6 +16,8 @@
  */
 import { DOCK_BERTHS, JAM_MOOD, OFF_GRID, PORT_BERTHS, POWER_REACH, TRAFFIC_PER_CARGO, TRAFFIC_PER_RESIDENT } from "./areas";
 import { NEEDS, RAIN_ROOF } from "./blocks";
+import { ITEMS, START } from "./saga";
+import { FED, LOSS, SHARK_IDLE } from "./survive";
 import {
 	AQUARIUM_MOOD,
 	AQUARIUM_MOST,
@@ -35,6 +37,7 @@ import {
 	CAST_FOOD,
 	CAST_PAY,
 	CAST_REACH,
+	DAY_SECONDS,
 	DRONE_REACH,
 	FISH_HOLD,
 	FIXED,
@@ -593,8 +596,20 @@ export const climateLines = (map: MapSpec, seabed: readonly { label: string; onl
 	]);
 };
 
-export const modeLines = (mode: ModeSpec): string[] =>
+/** A difficulty, as a Colonist meets it: lives, how long a meal lasts, when the shark comes, and what a lost life costs. */
+export const colonistModeLines = (mode: ModeSpec): string[] =>
 	mode.creative
+		? ["Everything is learned and free", "Nothing can kill", "Never hungry"]
+		: [
+				`${START.life} lives${mode.mends ? " · one back each dawn" : ""}`,
+				`A fish lasts ${Math.round(((ITEMS.fish.eat ?? 0) / FED) * (DAY_SECONDS / mode.hunger))} s · Fed lasts ${Math.round(DAY_SECONDS / mode.hunger)} s`,
+				`A shark comes after ${Math.round(1 / (SHARK_IDLE * mode.shark))} s in open water · the first only circles`,
+				`A lost life takes ${Math.round(LOSS * 100)}% of the bag`,
+			];
+export const modeLines = (mode: ModeSpec, colonist = false): string[] =>
+	colonist
+		? colonistModeLines(mode)
+		: mode.creative
 		? ["Everything is free", "Nobody leaves", "No income"]
 		: [`Start with ${mode.credits} credits`, `Prices ${times(mode.prices)} · Income ${times(mode.wages)}`, lines([mode.mood !== 0 && `Mood ${mood(mode.mood)}`, `A sad household leaves after ${mode.patience} s`]).join(" · "), `Crops ripen in ${mode.grow} s`];
 
@@ -634,6 +649,8 @@ export const needLine = (need: Need, flow: Flow, has: (use: BuildId) => boolean,
 	if (need === "fed") return { label: `Food ${fmt(flow.foodMade)} / ${fmt(flow.foodEaten)}`, done: flow.foodMade >= flow.foodEaten };
 	if (need === "powered") return { label: `Power ${fmt(flow.powerMade)} / ${fmt(flow.powerUsed)}`, done: flow.powerMade >= flow.powerUsed };
 	if (need === "watered") return { label: `Water ${fmt(flow.waterMade)} / ${fmt(flow.waterDrunk)}`, done: flow.waterMade >= flow.waterDrunk };
+	if (need === "collected") return { label: "A catch collected", done: has(need as BuildId) };
+	if (need === "taxed") return { label: "A tax set", done: has(need as BuildId) };
 	if (need === "content") return { label: sad ? `No sad households (${sad} now)` : "No sad households", done: sad === 0 };
 	return { label: specOf(need as BuildId)?.label ?? need, done: has(need as BuildId) };
 };

@@ -36,8 +36,10 @@ const COLONIST: readonly Step[] = [
 	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
 	{ wait: "swim", text: "Into the sea: run at the rail, or press J.", touch: "Tap Vault the rail." },
 	{ wait: "take", text: "Look at driftwood or scrap in the water. F takes it.", touch: "Look at driftwood or scrap in the water and tap Take." },
-	{ wait: "learn", text: "Swim to the ladder and E climbs it. At the workbench K makes the first thing you can.", touch: "Climb the ladder. At the workbench, Menu, Tech: learn the first thing." },
-	{ wait: "board", text: "E calls your tug, and E again boards it. W drives, A D steer, Shift is full speed.", touch: "Tap Call the tug, then Board. Push the stick to drive." },
+	{ wait: "climb", text: "Swim to the ladder. E climbs it.", touch: "Swim to the ladder and tap Climb." },
+	{ wait: "learn", text: "At the workbench, K makes the first thing you can.", touch: "At the workbench, Menu, Tech: learn the first thing." },
+	{ wait: "board", text: "E calls your tug. E again boards it.", touch: "Tap Call the tug, then Board." },
+	{ wait: "drive", text: "W drives. A D steer. Shift is full speed.", touch: "Push the stick to drive.", after: 10 },
 	{ wait: "end", text: "The line under your readouts is what to do next. ? lists every key.", touch: "The line under your readouts is what to do next. Menu, Help lists the rest.", after: 10 },
 ];
 
@@ -54,72 +56,105 @@ const text = $("[data-tour-text]");
 const count = $("[data-tour-count]");
 let steps: readonly Step[] = MAYOR;
 let at = -1;
-let timer = 0;
+/** Asked for, and waiting for the cards to be put away: nothing is said under one. */
+let pending = false;
+/** What has been done since the steps were asked for: a thing done before its step is reached is not asked for again. */
+const done = new Set<string>();
+let asked = 0;
+/** Seconds the step that is up has been read: its `after` is counted only while it can be seen. */
+let read = 0;
+
+/** A card is up, or the Colonist's opening is still being told: the tour's line is hidden under it. */
+const covered = () => "card" in document.body.dataset || app.game?.opened() === false;
 
 const show = () => {
+	// What was done on the way here is not asked for.
+	while (steps[at] && done.has(steps[at]?.wait ?? "")) at++;
+	if (at >= steps.length) return stop();
 	const step = steps[at];
 	el.hidden = !step;
-	clearTimeout(timer);
+	read = 0;
 	if (!step) return;
 	text.textContent = (touch() && step.touch) || step.text;
 	count.textContent = `${at + 1} of ${steps.length}`;
 	el.style.animation = "none";
 	void el.offsetWidth;
 	el.style.animation = "";
-	if (step.after)
-		timer = window.setTimeout(() => {
-			at++;
-			if (at >= steps.length) stop();
-			else show();
-		}, step.after * 1000);
 };
 
 const stop = () => {
 	if (steps === MAYOR) prefs.toured = true;
 	else prefs.walked = true;
 	at = -1;
+	pending = false;
 	remember();
 	show();
 };
 
 $("[data-tour-skip]").addEventListener("click", stop);
 
-/** Things the game does not announce are watched for while their step is up: being in the water, and a first thing learned. */
+/** Things the game does not announce are watched for: being in the water, back on a deck, a first thing learned, aboard the tug. */
 const learned = () => techOf(app.game)?.nodes.filter((node) => node.state === "owned").length ?? 0;
 let owned = 0;
+const TICK = 0.3;
 setInterval(() => {
-	const wait = steps[at]?.wait;
-	if (wait === "swim" && app.game?.swimming()) tour.did("swim");
-	if (wait === "learn" && learned() > owned) tour.did("learn");
-	if (wait === "board" && app.game?.aboard()) tour.did("board");
-}, 600);
+	if (!pending && at < 0) return;
+	const game = app.game;
+	if (game?.swimming()) tour.did("swim");
+	else if (done.has("swim") && game && !game.ashore() && !game.aboard()) tour.did("climb");
+	if (learned() > owned) tour.did("learn");
+	if (game?.aboard()) tour.did("board");
+	if (covered() || app.paused) return;
+	if (pending) {
+		// A new town's first card comes a moment in: the first line waits for it.
+		if (performance.now() - asked < 3000) return;
+		pending = false;
+		at = 0;
+		return show();
+	}
+	const step = steps[at];
+	if (!step?.after) return;
+	read += TICK;
+	if (read < step.after) return;
+	at++;
+	show();
+}, TICK * 1000);
 
 export const tour = {
-	/** Starts the steps for whoever is playing; `fresh` only if they have not been through them. */
+	/** Starts the steps for whoever is playing; `fresh` only if they have not been through them. The first is said once no card is up. */
 	start(fresh = false) {
 		const colonist = app.game?.colonist ?? false;
 		if (fresh && (colonist ? prefs.walked : prefs.toured)) return;
 		steps = !colonist ? MAYOR : app.game?.survival ? COLONIST : AFOOT;
-		at = 0;
+		at = -1;
+		done.clear();
 		owned = learned();
+		pending = true;
+		asked = fresh ? performance.now() : 0;
 		show();
 	},
 	stop() {
-		if (at >= 0) stop();
+		if (at >= 0 || pending) stop();
 	},
 	/** The view changed hands: the other one's steps do not apply. */
 	leave() {
 		at = -1;
+		pending = false;
 		show();
 	},
 	did(what: string) {
-		if (steps[at]?.wait !== what) return;
+		if (at < 0 && !pending) return;
+		if (steps[at]?.wait !== what) {
+			// Done before its step: counted, and that step is passed over when it is reached.
+			if (steps.findIndex((step) => step.wait === what) > at) done.add(what);
+			return;
+		}
+		done.add(what);
 		at++;
 		audio.choose();
-		if (at >= steps.length) stop();
-		else show();
+		show();
 	},
 	get running() {
-		return at >= 0;
+		return at >= 0 || pending;
 	},
 };

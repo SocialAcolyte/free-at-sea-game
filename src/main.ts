@@ -10,9 +10,10 @@ import { onFrame } from "@/lab/lib/motion";
 import type { Mood } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
 import { createScenery, PLACES } from "./game/scenery";
-import { createSeabed, SEABED } from "./game/seabed";
+import { createSeabed, floorAt, SEABED } from "./game/seabed";
 import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
+import { createStage } from "./game/stage";
 import { CRUISE } from "./game/helm";
 import { type Act, createGame, type Game } from "./game/game";
 import { createNet, type Presence } from "./game/net";
@@ -22,7 +23,8 @@ import { createLobby } from "./ui/lobby";
 import { claimSave, clearWorld, exportWorld, loadBackup, loadWorld, newWorld, saveBroken, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
-import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites } from "./game/world";
+import { bestSite, type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, shown, surveySites } from "./game/world";
+import { wreckNear } from "./game/survive";
 import { $, $$, app, audio, body, calm, canvas, keys, prefs, remember, touch as touchOnly } from "./ui/app";
 import { chartKey, chartPoint, toggleChart } from "./ui/chart";
 import "./ui/controls";
@@ -34,7 +36,7 @@ import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
 import { panel, panelOpen } from "./ui/panels";
 import { importSave, quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
-import { chooser, savedLine, siteAbout, siteTable } from "./ui/start";
+import { bestAfoot, chooser, savedLine, siteAbout, siteAboutAfoot, siteTable, siteTableAfoot } from "./ui/start";
 import { putAway, shop, shopOpen, stock } from "./ui/supplier";
 import { techKey, toggleTech } from "./ui/tech";
 import { tour } from "./ui/tour";
@@ -134,7 +136,8 @@ const start = async () => {
 	const places = chooser(
 		$("[data-places]"),
 		PLACES,
-		prefs.place,
+		// Land in sight unless open ocean is asked for: a first town is easier to read against an island.
+		prefs.place ?? "islands",
 		(place) => {
 			prefs.place = place.id;
 			remember();
@@ -176,6 +179,7 @@ const start = async () => {
 			remember();
 			naming.hidden = play.id !== "survival";
 			settle();
+			modes.retell();
 		},
 		(play) => playLines(play.id),
 	);
@@ -223,6 +227,7 @@ const start = async () => {
 		menu.toggleAttribute("data-last", to === steps[steps.length - 1]);
 		$("[data-step-name]").textContent = NAMES[to] ?? "";
 		$("[data-step-count]").textContent = n ? `${n} of ${steps.length - 1}` : "";
+		stage.show(to === "who", prefs.skin);
 		audio.start().then(() => audio.ui());
 	};
 	$("[data-new]").addEventListener("click", () => step(1));
@@ -236,7 +241,7 @@ const start = async () => {
 			prefs.mode = mode.id;
 			remember();
 		},
-		modeLines,
+		(mode) => modeLines(mode, lone()),
 	);
 
 	let look = lookFor(theMap(), theMap().opens);
@@ -390,7 +395,9 @@ const start = async () => {
 	// taken to have left. `beat` does nothing while frames are running.
 	window.setInterval(() => net.beat(), 1000);
 	const projected = new Vector3();
-	createLobby(net, $("[data-step-of=start]"));
+	// Who you are, shown: the chosen character on a quay in the scene behind the step that asks.
+	const stage = createStage(scene);
+	createLobby(net, $("[data-step-of=start]"), $("[data-step-of=who]"), (look) => stage.show(menu.dataset.step === "who", look));
 	// Racing another player: a course of buoys laid ahead of whoever challenges, a count, and the first round wins.
 	/**
 	 * Each player's world is their own, so their towns may be founded on the same spot, or far out of sight of each
@@ -585,7 +592,8 @@ const start = async () => {
 		seabed.tick(dt);
 		creatures.tick(dt * (game?.pace() ?? 1), game?.focus() ?? { x: 0, z: 0, radius: 8 });
 		if (game) seabed.thin(game.fishLeft());
-		const step = game?.tick(t, dt, box.width, box.height) ?? scouting?.step(dt);
+		const posed = game || scouting ? undefined : stage.step(dt);
+		const step = game?.tick(t, dt, box.width, box.height) ?? scouting?.step(dt) ?? (posed ? { view: posed, look: undefined } : undefined);
 		// On the start screen the sea wears whichever climate is chosen.
 		const target = step?.look ?? lookFor(theMap(), theMap().opens);
 		look = mixLook(look, target, 1 - Math.exp(-(game ? 3 : 2.2) * dt));
@@ -761,13 +769,18 @@ const start = async () => {
 
 	const play = async (resume: boolean) => {
 		if (game || scouting) return;
+		stage.strike();
 		await audio.start();
 		const from = resume ? saved : null;
 		const place = from?.place ?? thePlace();
 		const blocked = scenery.show(place, from?.map ?? theMap().id);
 		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
 		clearWater(scene, blocked, true);
-		const sites = surveySites(blocked);
+		// A world keeps the survey it was founded from: its bases know their sites by number. (`?survey=1` founds a new
+		// one on the survey as it was before sites were chosen to differ: the browser suite's older scenarios were written
+		// on its first site.)
+		const surveyed = from ? (from.survey ?? 1) : Number(new URLSearchParams(location.search).get("survey")) || 2;
+		const sites = surveySites(blocked, surveyed);
 		if (from) {
 			host = { world: from, sites, blocked };
 			return enter(false);
@@ -779,8 +792,20 @@ const start = async () => {
 		scene.frame(clock, 0, undefined, look);
 		const camera = createFollow(scene.camera, { x: 0, z: 0, radius: 30 });
 		camera.turnBy(0, 70);
-		let chosen = 0;
 		const map = theMap();
+		// A Colonist reads a site by what is in reach on foot: the island to swim to, the wreck to dive on, the shelter. A
+		// Mayor reads it by what the town will make there. Either opens on the best all round.
+		const walked = lone()
+			? sites.map((site) => {
+					const wreck = wreckNear(site, scenery.ground);
+					let island = 0;
+					for (let r = 2; r <= 120 && !island; r += 1) if (Array.from({ length: 16 }, (_, k) => (k * Math.PI) / 8).some((a) => scenery.ground(site.x + r * Math.cos(a), site.z + r * Math.sin(a)) !== null)) island = r;
+					return { island: shown(island || 120), depth: shown(-floorAt(wreck.x, wreck.z)), wreck: shown(Math.hypot(wreck.x - site.x, wreck.z - site.z)) };
+				})
+			: null;
+		const table = (n: number) => (walked ? siteTableAfoot(sites, walked, n) : siteTable(sites, n));
+		const told = (n: number) => (walked ? siteAboutAfoot(sites[n], walked[n], n, map) : siteAbout(sites[n], n, map));
+		let chosen = walked ? bestAfoot(sites, walked) : bestSite(sites);
 		scouting = {
 			camera,
 			step: (dt) => {
@@ -790,13 +815,14 @@ const start = async () => {
 		};
 		const list = $("[data-sites]");
 		const about = $("[data-site-about]");
-		list.innerHTML = siteTable(sites, 0);
-		about.innerHTML = siteAbout(sites[0], 0, map);
-		survey.select(0);
+		list.toggleAttribute("data-afoot", walked !== null);
+		list.innerHTML = table(chosen);
+		about.innerHTML = told(chosen);
+		survey.select(chosen);
 		const choose = (button: HTMLButtonElement) => {
 			chosen = Number(button.dataset.site);
 			for (const other of list.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
-			about.innerHTML = siteAbout(sites[chosen], chosen, map);
+			about.innerHTML = told(chosen);
 			survey.select(chosen);
 			camera.home();
 			camera.turnBy(0, 70);
@@ -821,7 +847,7 @@ const start = async () => {
 			survey.remove();
 			if (below) lookBelow(false);
 			// The first base, on the chosen site: the other five stay surveyed, to found later.
-			host = { world: newWorld(map.id, place, modes.get().id, compact, site, chosen), sites, blocked };
+			host = { world: newWorld(map.id, place, modes.get().id, compact, site, chosen, surveyed), sites, blocked };
 			enter(true);
 		};
 		body.dataset.screen = "survey";
@@ -1203,7 +1229,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __net: net, __saves: { export: exportWorld, import: importSave } });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __stage: stage, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __net: net, __saves: { export: exportWorld, import: importSave } });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

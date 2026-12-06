@@ -1501,6 +1501,16 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 			}
 			return [...found];
 		},
+		/** The same, with where each is, in the town's frame: `slid` is how far the world has slid under the town. */
+		seen(world: { x: number; y: number; z: number }, town: { x: number; y: number; z: number }, reach: number, slid: { x: number; z: number }) {
+			const found = new Map<string, { id: string; x: number; y: number; z: number; d: number }>();
+			for (const one of sights) {
+				const p = one.frame === "world" ? world : town;
+				const d = Math.hypot(one.x - p.x, one.y - p.y, one.z - p.z);
+				if (d <= reach && d < (found.get(one.guide)?.d ?? Infinity)) found.set(one.guide, { id: one.guide, x: one.frame === "world" ? one.x - slid.x : one.x, y: one.y, z: one.frame === "world" ? one.z - slid.z : one.z, d });
+			}
+			return [...found.values()];
+		},
 		/** For the gallery: one of every fish hanging still in a row, and every animal of the bottom in a row in front, from `x`, `z`. */
 		parade(x: number, z: number) {
 			for (const school of Object.values(bottomFish)) school.list.length = 0;

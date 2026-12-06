@@ -185,7 +185,18 @@ describe("slots", () => {
 describe("a new world", () => {
 	it("is one base on the chosen site, not yet played", async () => {
 		const { newWorld } = await load();
-		expect(newWorld("lagoon", "islands", "hard", true, SITE, 4)).toEqual({ v: 12, map: "lagoon", place: "islands", mode: "hard", compact: true, shared: null, active: 0, bases: [{ site: 4, name: "Home", at: SITE, save: null, summary: null }], lanes: [] });
+		expect(newWorld("lagoon", "islands", "hard", true, SITE, 4)).toEqual({
+			v: 12,
+			map: "lagoon",
+			place: "islands",
+			mode: "hard",
+			compact: true,
+			shared: null,
+			active: 0,
+			bases: [{ site: 4, name: "Home", at: SITE, save: null, summary: null }],
+			lanes: [],
+			survey: 2,
+		});
 	});
 
 	it("is not offered to continue until it has been played", async () => {

@@ -24,7 +24,7 @@ const paint = () => {
 			(head) =>
 				`<h3 data-journal-group="${esc(head.id)}">${esc(head.label)} <i>${esc(head.count)}</i></h3>${head.entries.map((each) => `<button type="button" data-entry="${esc(each.id)}" aria-pressed="${each.id === chosen}"><b>${esc(each.title)}</b><small>${esc(each.where)}</small></button>`).join("")}${head.more ? `<small data-journal-more>${esc(head.more)}</small>` : ""}`,
 		)
-		.join("")}${journal.remembered.length ? `<h3>Remembered</h3>${journal.remembered.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}`;
+		.join("")}${journal.ending?.length ? `<h3>To be found</h3>${journal.ending.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}${journal.remembered.length ? `<h3>Remembered</h3>${journal.remembered.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}`;
 	if (kept) list.querySelector<HTMLElement>(`[data-entry="${CSS.escape(kept)}"]`)?.focus();
 	const entry = journal.found.find((each) => each.id === chosen);
 	page.innerHTML = entry ? `<h3>${esc(entry.title)}</h3><small>${esc(entry.where)}</small><p>${esc(entry.text)}</p>` : "";

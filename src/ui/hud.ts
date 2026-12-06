@@ -397,7 +397,7 @@ export const ui: Ui & Extras = {
 		row.replaceChildren();
 		if (!next) return;
 		const head = document.createElement("i");
-		head.textContent = next.chapter ? `${next.chapter} · To ${next.label}` : `To ${next.label}`;
+		head.textContent = [next.chapter, next.label ? `To ${next.label}` : ""].filter(Boolean).join(" · ");
 		row.append(head);
 		const met = next.items.filter((item) => item.done).length;
 		// On a small screen the met ones fold into a count.

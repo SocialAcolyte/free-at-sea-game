@@ -5,7 +5,7 @@
 import type { WorldSave } from "../game/bases";
 import { siteLines } from "../game/economy";
 import { levelOf } from "../game/saga";
-import { type MapSpec, MAPS, pips, RANKS, type Site } from "../game/world";
+import { type MapSpec, MAPS, RANKS, SITE_COLUMNS, type Site } from "../game/world";
 import { audio, esc } from "./app";
 
 const listed = (into: HTMLElement, title: string, lines: string[]) => {
@@ -78,7 +78,14 @@ export const chooser = <T extends { id: string; label: string }>(row: HTMLElemen
 		show(chosen);
 	};
 	paint();
-	return { get: () => chosen, tell: () => tell(chosen) };
+	return {
+		get: () => chosen,
+		tell: () => tell(chosen),
+		/** Writes every option's lines again: what they say depends on something chosen elsewhere. */
+		retell() {
+			if (about && !shared) items.forEach((item, i) => blocks[i] && listed(blocks[i], "", about(item)));
+		},
+	};
 };
 
 /** What Continue would open: who, the day, the level or rank, and how many bases. */
@@ -101,12 +108,7 @@ export const savedLine = (world: WorldSave | null) => {
 		.join(" · ");
 };
 
-const COLUMNS = [
-	{ label: "Fish", of: (site: Site) => pips(site.fish, 0.5, 1.8) },
-	{ label: "Ore", of: (site: Site) => pips(site.ore, 0.45, 2.1) },
-	{ label: "Soil", of: (site: Site) => pips(site.soil, 0.65, 1.65) },
-	{ label: "Shelter", of: (site: Site) => pips(-site.calm, -1.3, -0.6) },
-] as const;
+const COLUMNS = SITE_COLUMNS;
 
 /** The survey as a table: a line for each site, a column for each thing its water and ground are good for, 1 to 5. The best in a column is marked. */
 export const siteTable = (sites: readonly Site[], chosen: number) => {
@@ -121,6 +123,45 @@ export const siteTable = (sites: readonly Site[], chosen: number) => {
 		)
 		.join("")}`;
 };
+
+/** A site as someone on foot meets it: metres to the nearest land, and how deep the wreck lies and how far off. */
+export interface Afoot {
+	island: number;
+	depth: number;
+	wreck: number;
+}
+const SHELTER = SITE_COLUMNS[SITE_COLUMNS.length - 1] as (typeof SITE_COLUMNS)[number];
+/** How good each of a Colonist's three is, 0 to 1, against the other sites: a near island, a shallow wreck, shelter. */
+const afootShares = (sites: readonly Site[], afoot: readonly Afoot[]) => {
+	const span = (values: number[]) => [Math.min(...values), Math.max(...values)] as const;
+	const [island, depth] = [span(afoot.map((a) => a.island)), span(afoot.map((a) => a.depth))];
+	const share = (v: number, [least, most]: readonly [number, number]) => (most > least ? 1 - (v - least) / (most - least) : 1);
+	return sites.map((site, n) => [share(afoot[n]?.island ?? 0, island), share(afoot[n]?.depth ?? 0, depth), SHELTER.of(site) / 5] as const);
+};
+/** The site a Colonist would do best on: the highest of the three taken together, the earliest of equals. */
+export const bestAfoot = (sites: readonly Site[], afoot: readonly Afoot[]) => {
+	const sums = afootShares(sites, afoot).map((shares) => shares.reduce((sum, v) => sum + v, 0));
+	return Math.max(0, sums.indexOf(Math.max(...sums)));
+};
+/** The survey as a Colonist reads it: for each site the swim to the island, the dive to the wreck, and the shelter. The best in a column is marked. */
+export const siteTableAfoot = (sites: readonly Site[], afoot: readonly Afoot[], chosen: number) => {
+	const shares = afootShares(sites, afoot);
+	const best = [0, 1, 2].map((c) => Math.max(...shares.map((row) => row[c] ?? 0)));
+	const said = (n: number) => [`${afoot[n]?.island ?? 0} m`, `${afoot[n]?.depth ?? 0} m`, String(SHELTER.of(sites[n] as Site))];
+	return `<p class="head" aria-hidden="true"><span></span><span>Island</span><span>Wreck</span><span>Shelter</span></p>${sites
+		.map(
+			(_, n) =>
+				`<button type="button" data-site="${n}" aria-pressed="${n === chosen}" aria-label="Site ${n + 1}: island ${afoot[n]?.island ?? 0} metres off, wreck ${afoot[n]?.depth ?? 0} metres down, shelter ${SHELTER.of(sites[n] as Site)} of 5"><span class="name">Site ${n + 1}</span>${said(n)
+					.map((text, c) => `<span class="cell" ${(shares[n]?.[c] ?? 0) >= (best[c] ?? 0) ? "data-best" : ""}><b>${text}</b><span class="bar"><i style="width:${Math.round(20 + 80 * (shares[n]?.[c] ?? 0))}%"></i></span></span>`)
+					.join("")}</button>`,
+		)
+		.join("")}`;
+};
+/** The chosen site's own numbers for a Colonist, under the table. */
+export const siteAboutAfoot = (site: Site | undefined, afoot: Afoot | undefined, n: number, map: MapSpec) =>
+	site && afoot
+		? `<b>Site ${n + 1}</b>${[`Island ${afoot.island} m off`, `Wreck ${afoot.depth} m down · ${afoot.wreck} m off`, `Waves ×${Math.round(site.calm * map.calm * 100) / 100}${site.calm < 0.7 ? " · sheltered by land" : ""}`].map((line) => `<span>${esc(line)}</span>`).join("")}`
+		: "";
 
 /** The chosen site's own numbers, under the table. */
 export const siteAbout = (site: Site | undefined, n: number, map: MapSpec) => (site ? `<b>Site ${n + 1}</b>${siteLines(site, map).map((line) => `<span>${esc(line)}</span>`).join("")}` : "");

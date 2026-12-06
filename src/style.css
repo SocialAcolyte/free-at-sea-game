@@ -483,6 +483,11 @@ p.about {
 	align-items: end;
 }
 
+/* A Colonist's survey has three columns, and metres in two of them. */
+.sites[data-afoot] {
+	grid-template-columns: auto repeat(3, 4.4rem);
+}
+
 .sites .head,
 .sites button {
 	display: grid;
