@@ -225,10 +225,15 @@ export default [
 				equal([where.wet, where.ashore], [lies !== "land", lies === "land"], `where the swimmer is for a ${item} lying ${lies}`);
 				const before = await game.g(BODY);
 				await game.page.press("f");
-				await game.waitFor(`(d.body.bag[${JSON.stringify(item)}] ?? 0) === ${(before.bag[item] ?? 0) + find.gives}`, { what: `${find.gives} ${item} (${lies}) in the bag` });
+				// A shoal that is bunched as the net goes out gives one more: which it is turns on the moment of the throw.
+				const bonus = lies === "shoal" ? 1 : 0;
+				await game.waitFor(`(d.body.bag[${JSON.stringify(item)}] ?? 0) >= ${(before.bag[item] ?? 0) + find.gives} && (d.body.bag[${JSON.stringify(item)}] ?? 0) <= ${(before.bag[item] ?? 0) + find.gives + bonus}`, {
+					what: `${find.gives} ${item} (${lies}) in the bag`,
+				});
 				taken++;
 				const after = await game.g(BODY);
-				equal(after.harvested - before.harvested, find.gives, `gathered count for ${item} (${lies})`);
+				atLeast(after.harvested - before.harvested, find.gives, `gathered count for ${item} (${lies})`);
+				atLeast(find.gives + bonus, after.harvested - before.harvested, `and no more than that for ${item} (${lies})`);
 				// At least: a shark that came by and went away while this was going on is worth experience too.
 				atLeast(after.xp - before.xp, 2 * find.gives, `experience for ${item} (${lies})`);
 				if (lies === "shoal") {
@@ -1412,7 +1417,8 @@ export default [
 			await game.call(`g.testRun(0.2)`);
 			// The parts go when the build is another one and every few seconds; between times only which build it is.
 			let base = null;
-			await until(async () => (base = (await game.call(`[g.testRun(0.5), g.presence()][1]`)).base).mods, { what: "the build to be sent" });
+			// The town is looked at once a second: the one said just now may be from before the last parts went on.
+			await until(async () => (base = (await game.call(`[g.testRun(0.5), g.presence()][1]`)).base).mods?.d.length === n * 4, { what: "the whole build to be sent" });
 			equal([base.mk, base.mods.k, base.mods.d.length], [base.mk, base.mk, n * 4], "the build goes with the town, four numbers a part");
 			// The same town, heard from a friend 14 off to one side.
 			const moved = { ...base, x: base.x + 14, decks: base.decks.map(([x, z]) => [x + 14, z]) };

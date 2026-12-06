@@ -39,12 +39,12 @@ export const createTimers = (): Timers => {
 };
 
 /**
- * The game's clock, from what the page's frames say the time is. It starts at nought on the game's first frame,
+ * The game's clock, from what the page's frames say the time is. It starts at `origin` on the game's first frame,
  * however long the page has been open; it moves only by the step each frame is given, so a stall or a tab back from
  * the background is left out; and `skip` runs it on by hand.
  */
-export const createClock = () => {
-	let skew = 0;
+export const createClock = (origin = 0) => {
+	let skew = origin;
 	let raw = 0;
 	let last = -Infinity;
 	return {

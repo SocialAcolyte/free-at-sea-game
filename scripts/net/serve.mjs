@@ -176,7 +176,8 @@ const welcome = (socket, url) => {
 		if (waiting) clearTimeout(waiting.timer);
 		waited.delete(id);
 	}
-	const player = { id, key: want.id === id ? want.key : null, socket, heard: Date.now(), buffer: Buffer.alloc(0), parts: [], partsLength: 0, partsOpcode: 0, closing: false, gone: false, replaced: false };
+	// The key is the page's own whichever id it is given: it is what lets it come back as this player.
+	const player = { id, key: want.key, socket, heard: Date.now(), buffer: Buffer.alloc(0), parts: [], partsLength: 0, partsOpcode: 0, closing: false, gone: false, replaced: false };
 	players.set(player.id, player);
 	socket.setNoDelay(true);
 	socket.on("data", (chunk) => read(player, chunk));

@@ -182,6 +182,13 @@ const DRONE_EVERY = 2;
 /** Seconds for a mood to come most of the way to what the town deserves. */
 const MOOD_LAG = 12;
 const TUG_SPEED = 3.6 * HURRY;
+/**
+ * What the game's clock reads on its first frame. Not nought: much in this file is written as a time something last
+ * happened, begun at nought (a thing last said, a net last thrown), meaning long enough ago not to matter, and the
+ * clock used to open at however long the page had been up. It opens a fixed ten seconds on instead, the same for every
+ * game: nothing waits on the page's age, and those are in the past as they were written to be.
+ */
+const OPENS = 10;
 /** Seconds from the horn to the tidal wave reaching the decks. */
 const WAVE_COMES = 16 / HURRY;
 /** How near two tugs' middles come, and a tug's to a platform that is not its own. */
@@ -770,17 +777,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return !only || only === climate.id;
 	};
 	const sunkCost = (kind: SeabedId) => (mode.creative ? 0 : Math.round((SEABED.find((k) => k.id === kind)?.cost ?? 0) * mode.prices));
-	let time = 0;
+	let time = OPENS;
 	let dirty = true;
-	// The game's clock starts at nought on its first frame (`ticking`), so what is counted from here is counted from
-	// the game's opening, not the page's: a world carried on takes up its shift, its visitor and its next disaster
-	// where the save left them.
-	const due = dueFrom(save?.due, { shift: SHIFT, incident: QUERY.get("events") ? 6 : 90, disaster: QUERY.get("events") ? 25 : 200 });
+	// The game's clock starts at OPENS on its first frame (`ticking`), however long the page has been open, so what is
+	// counted from here is counted from the game's opening, not the page's: a world carried on takes up its shift, its
+	// visitor and its next disaster where the save left them.
+	const due = dueFrom(save?.due, { shift: SHIFT, incident: 90, disaster: 200 });
 	/** What is to happen later, on the game's clock. */
 	const timers = createTimers();
-	let lastSave = 0;
+	let lastSave = OPENS;
 	let lastRipe = -10;
-	let lastShift = due.shift - SHIFT;
+	let lastShift = OPENS + due.shift - SHIFT;
 	let shiftsPaid = 0;
 	let size = { width: 1, height: 1 };
 	/** Platforms on order: each pontoon the yard is building or has ready, and when it was ordered. */
@@ -797,9 +804,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const hanging: (Effect & { until: number })[] = [];
 	let asking: Incident | null = null;
 	// `?events=1` brings the first visitor and the first disaster on at once, for testing.
-	let nextIncident = QUERY.get("events") ? 6 : due.incident;
-	let nextDisaster = QUERY.get("events") ? 25 : due.disaster;
-	let surge = due.wave ?? 0;
+	let nextIncident = QUERY.get("events") ? 6 : OPENS + due.incident;
+	let nextDisaster = QUERY.get("events") ? 25 : OPENS + due.disaster;
+	let surge = due.wave === undefined ? 0 : OPENS + due.wave;
 	let below = false;
 	const boats: { boat: ReturnType<typeof createBoat>; x: number; z: number; ux: number; uz: number; start: number }[] = [];
 	/** The fleet: each tug, the pontoon it is working (-1 when idle) and its tow line. */
@@ -1115,7 +1122,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let seamsStale = true;
 	let yawWas = 0;
 	/** A clock the tests can run ahead of the frame's. */
-	const ticking = createClock();
+	const ticking = createClock(OPENS);
 	let nextCall = 35;
 	/** A friend's call is on the card: nothing else may take it. */
 	let calling = false;
@@ -3454,7 +3461,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			ui.news(`${lost} lost to the wave`, "bad");
 		} else ui.news("The wave passed", "good");
 	};
-	if (due.wave !== undefined) timers.after(0, due.wave, waveLands, "wave");
+	if (due.wave !== undefined) timers.after(OPENS, due.wave, waveLands, "wave");
 
 	/** Where the weather is read: wherever the colonist is (aboard, swimming, ashore), or the town's middle. In the world's frame. */
 	const weatherSpot = () => {
@@ -8245,7 +8252,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		debug: () => ({
 			play: survival ? "survival" : colonist ? "colonist" : "mayor",
 			/** The game's clock, and seconds until what it is counting down to. */
-			clock: time,
+			clock: time - OPENS,
 			unsaved,
 			due: { shift: lastShift + SHIFT - time, incident: nextIncident - time, disaster: nextDisaster - time, wave: timers.left("wave", time), waiting: timers.size(), paid: shiftsPaid },
 			/** The colonist off the decks: in the water or ashore, how deep, what they could climb, vault or take, and what the readout points at. */

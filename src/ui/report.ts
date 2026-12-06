@@ -22,7 +22,17 @@ export interface Fault {
 
 type Store = Pick<Storage, "getItem" | "setItem">;
 
-const text = (value: unknown, most: number) => String(value ?? "").slice(0, most);
+/** Whatever it is, as words: a thing that is not words or a number is given as JSON. */
+const text = (value: unknown, most: number) => {
+	if (value === undefined || value === null) return "";
+	if (typeof value === "string") return value.slice(0, most);
+	if (value instanceof Error) return `${value.name}: ${value.message}`.slice(0, most);
+	try {
+		return JSON.stringify(value).slice(0, most);
+	} catch {
+		return "something that cannot be written down";
+	}
+};
 /** An error, or whatever was thrown or rejected with, as a line and where it came from. */
 export const faultOf = (thrown: unknown, build: string, now: () => Date = () => new Date()): Fault => {
 	const error = thrown as { message?: unknown; stack?: unknown } | null;
@@ -36,7 +46,8 @@ export const createErrorLog = (store: Store | null, build = BUILD, now: () => Da
 	const read = (): Fault[] => {
 		try {
 			const kept = JSON.parse(store?.getItem(ERRORS_KEY) ?? "[]") as unknown;
-			return Array.isArray(kept) ? (kept as Fault[]).filter((f) => f && typeof f.message === "string").slice(-ERRORS_KEPT) : [];
+			const fault = (f: unknown): f is Fault => !!f && typeof f === "object" && typeof (f as Fault).message === "string";
+			return Array.isArray(kept) ? (kept as unknown[]).filter(fault).slice(-ERRORS_KEPT) : [];
 		} catch {
 			return [];
 		}

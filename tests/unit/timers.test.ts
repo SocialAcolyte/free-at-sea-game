@@ -8,6 +8,12 @@ describe("the game's clock", () => {
 		expect(clock.at(600, 1 / 60)).toBe(0);
 		expect(clock.at(600 + 1 / 60, 1 / 60)).toBeCloseTo(1 / 60, 6);
 	});
+	it("can open at a time of its own choosing, the same for every game", () => {
+		expect(createClock(10).at(600, 1 / 60)).toBe(10);
+		expect(createClock(10).at(3, 1 / 60)).toBe(10);
+		const run = createClock(10);
+		expect(run.at(run.skip(2), 2)).toBe(12);
+	});
 	it("leaves out a stall, and a tab that was away", () => {
 		const clock = createClock();
 		clock.at(5, 0.016);
