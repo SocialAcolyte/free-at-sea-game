@@ -4,7 +4,6 @@
  */
 import { createAudio } from "../game/audio";
 import type { Game } from "../game/game";
-import { setVolume } from "./volume";
 
 const PREFS_KEY = "free-at-sea:prefs:1";
 
@@ -29,8 +28,10 @@ export interface Prefs {
 	/** The Mayor's tour has been seen; the Colonist's first steps have. */
 	toured?: boolean;
 	walked?: boolean;
-	/** Loudness, 0 to 1. */
+	/** Loudness, 0 to 1: once the one level for everything, now only what the three below start from. */
 	volume?: number;
+	/** How loud the music, the effects and the ambience each are, 0 to 1. */
+	levels?: { music?: number; effects?: number; ambience?: number };
 	/** How far the view turns for a drag on foot, against the game's own: 1 is as built. */
 	look?: number;
 	invert?: boolean;
@@ -60,7 +61,7 @@ export const forget = () => {
 
 export const audio = createAudio();
 audio.setMuted(prefs.muted ?? false);
-setVolume(prefs.volume ?? 1);
+for (const which of ["music", "effects", "ambience"] as const) audio.setLevel(which, prefs.levels?.[which] ?? prefs.volume ?? 1);
 
 /** The game in play and the few things the page's parts ask of each other. */
 export const app = {

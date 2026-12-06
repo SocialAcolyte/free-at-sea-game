@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
 import { type Area, areasOf, DARK_HOUSE, FOULED_MOOD, FOULED_MOST, foulAt, harbourOf, JAM_MOOD, type Node, previewOf, spoiled } from "./areas";
-import type { GameAudio } from "./audio";
+import type { BoatHeard, GameAudio, Space, Surface } from "./audio";
 import { type createCreatures, SHARK, type Swimmer } from "./creatures";
 import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, type Light } from "./lurkers";
@@ -636,7 +636,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const finds = createHarvest(scene, { climate: climate.id, ground: scenery.ground, solid: scenery.solid, shoals: seabed.shoals(), taken: world.harvest, wreck: wreckAt, meadows: scenery.meadows() });
 	const lurkers = createLurkers(scene, { ground: scenery.ground, solid: scenery.solid, treeLine: scenery.treeLine });
 	// The open water's own life, out in the world about the town (pelagic.ts).
-	const pelagic = createPelagic(scene, { climate: climate.id, splash: (size) => audio.splash(size) });
+	const pelagic = createPelagic(scene, { climate: climate.id, splash: (size, x, z) => audio.splash(size, { x: x - adrift.x, y: 0, z: z - adrift.z }) });
 	/** What that life goes by this frame: the clock, the drift, the eye, the town, any swimmer and boats, the night and the sea. */
 	const lifeAround = (night: number): Around => {
 		const home = raft.bounds();
@@ -1626,11 +1626,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		restore: save?.berths,
 		onDock: (i) => {
 			// It seats against its neighbours: a knock, the couplings going home, and the water thrown out of the seam.
-			audio.seat();
 			const seat = spotOf(i);
+			audio.seat({ x: seat.x, y: FREEBOARD, z: seat.z });
 			scene.ripple(seat.x, seat.z, 1.5);
 			seamsStale = true;
-			if (raft.hasBuilding(i)) setTimeout(() => audio.rise(), 380);
+			if (raft.hasBuilding(i)) setTimeout(() => audio.rise({ x: seat.x, y: FREEBOARD, z: seat.z }), 380);
 		},
 		onMoored: (i) => {
 			for (const tug of tugs) if (tug.job === i) tug.job = -1;
@@ -2771,7 +2771,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		boat.moveTo(start.x, start.z);
 		boat.face(Math.atan2(-dz, dx));
 		boats.push({ boat, ...start, ux: dx / d, uz: dz / d, start: time });
-		audio.castOff();
+		audio.castOff({ x: start.x, y: 0, z: start.z });
 		census();
 		ui.bump("residents");
 		dirty = true;
@@ -2866,7 +2866,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			tug.job = order[0];
 			tug.sent = false;
 			tug.way = null;
-			audio.horn();
+			audio.horn({ x: tug.x, y: 0.3, z: tug.z });
 		}
 	};
 	/** The next point for a tug to make for on its way to `goal`: between the decks, never over one. The way is kept until the goal moves or the raft changes. */
@@ -3323,11 +3323,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		// The engine: up and over and away on the pass, then again as it comes down the run.
 		if (finale.heard === 0 && t < ARRIVAL.over) {
 			finale.heard = 1;
-			audio.engine(ARRIVAL.over * 2, 1);
+			audio.engine(ARRIVAL.over * 2, 1, finale.plane.position);
 		}
 		if (finale.heard === 1 && t > ARRIVAL.lined - 2.5) {
 			finale.heard = 2;
-			audio.engine(ARRIVAL.lasts - ARRIVAL.lined + 3.5, 0.7);
+			audio.engine(ARRIVAL.lasts - ARRIVAL.lined + 3.5, 0.7, finale.plane.position);
 		}
 		if (t < ARRIVAL.lasts && here.y < 0.12 && moving && Math.floor(time * 5) !== Math.floor((time - 0.02) * 5)) scene.ripple(here.x, here.z, t < ARRIVAL.down + 1 ? 1 : 0.5);
 		if (body.ending >= 3 && !finale.boat) {
@@ -3448,7 +3448,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		weather = forced ?? weatherAt(spot.x, spot.z, clock(), map.storms);
 		weatherUntil = time + 4;
 		if (weather === was) return;
-		audio.setRain(weather === "Storm" ? 1 : weather === "Windy" ? 0.12 : 0);
+		// Rain is a storm's; a windy day is heard as wind (the ambience has it from `soundscape`).
+		audio.setRain(weather === "Storm" ? 1 : 0);
 		if (weather === "Storm") first("storm");
 		if (weather === "Storm" && colonist && !lost) ui.news(`Into a storm: a heavy sea to swim and to steer in. Every light reaches ${Math.round((1 - STORM.light) * 100)}% less`, "bad");
 		else if (was === "Storm" && colonist && !lost) ui.news("Out of the storm", "good");
@@ -3487,7 +3488,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			nextThunder = time + 7 + Math.random() * 9;
 			thunder = true;
 		}
-		if (thunder) audio.thunder(under ? 0.25 : 0.4 + Math.random() * 0.6);
+		if (thunder) audio.thunder(under ? 0.25 : 0.4 + Math.random() * 0.6, Math.random() * Math.PI * 2);
 	};
 	/** Every flame and lamp that is lit just now, for the renderer: where, what colour, how far it throws. */
 	const flameAt = new THREE.Vector3();
@@ -4765,6 +4766,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const what = unpackPart(mods.d[n + 3] ?? 0);
 			store.put(mods.d[n] ?? 0, mods.d[n + 1] ?? 0, mods.d[n + 2] ?? 0, what.id, what.turn, what.colour, 0, what.style, what.pass);
 		}
+		// A friend building where it can be heard: their part goes down over there.
+		if (had) audio.plant({ x: base.x + mods.o[0] - adrift.x, y: FREEBOARD, z: base.z + mods.o[1] - adrift.z });
 		const build = { key: mods.k, store, pieces: new Map() as PieceSet, o: mods.o, base: { x: base.x, z: base.z } };
 		layPieces(build.pieces, piecesOf(store.all(), store).lists, mods.o[0], mods.o[1]);
 		for (const made of build.pieces.values()) made.mesh.visible = made.mesh.count > 0;
@@ -5527,7 +5530,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		fight.hits += clean || tool === "spear" ? 1 : 0.5;
 		fight.cue = null;
 		ui.counter?.(null);
-		audio.strike(clean);
+		audio.strike(clean, h);
 		scene.ripple(h.x, h.z, 0.9);
 		if (fight.hits >= need) {
 			creatures.parry(true, tool === "spear" ? SHARK.rest * 3 : SHARK.rest);
@@ -6055,7 +6058,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const moodNow = (night: number): ["festival" | "storm" | "below" | "sailing" | "night" | "town" | "harbour", number] => {
 		const tug = colonist ? tugs[me.aboard] : undefined;
 		if (finale) return ["festival", 1];
-		if (weather === "Storm") return ["storm", 0.7];
+		// Well under the water a storm is somebody else's: the music goes below with the diver.
+		const deep = Math.max(colonist && me.wet ? me.depth : 0, tug?.depth ?? 0);
+		if (weather === "Storm" && deep <= 1) return ["storm", 0.7];
 		if (below || (colonist && me.wet && me.depth > 0.3) || (tug?.depth ?? 0) > 0.3) return ["below", 0.5];
 		if (tug && Math.abs(tug.speed) > 0.6) return ["sailing", Math.min(1, Math.abs(tug.speed) / 3)];
 		if (night > 0.6) return ["night", 0.4];
@@ -6079,7 +6084,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		villageLog.seen.add(here.village.id);
 		dirty = true;
 		gain("harvest", 6);
-		audio.levelUp();
+		audio.village();
 		const who = here.village.resident;
 		ui.incident({ who: { id: 9000 + villageLog.seen.size, name: who?.name ?? here.village.name, job: who ? here.village.name : "Found", mood: who ? "happy" : "fine" }, says: [here.village.lore, ...(who?.says.slice(0, 1) ?? [])].join(" "), choices: [{ label: "Look round", note: `${here.village.loot.filter((c) => !villageLog.taken.has(c.id)).length} caches left`, dim: false }] }, () => ui.incident(null));
 	};
@@ -6425,7 +6430,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			me.tow = { x: at.x, z: at.z, vx: 0, vz: 0 };
 			for (const other of tugs) if (other.job === i) other.job = -1;
 			mark();
-			audio.tow();
+			audio.tow({ x: at.x, y: 0, z: at.z });
 		} else if (raft.drop(me.towing, towReach())) {
 			me.towing = -1;
 			mark();
@@ -7653,6 +7658,122 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (burning && burning.seconds < 20) return `${burning.id === "torch" ? "Torch" : "Lamp"}: ${Math.ceil(burning.seconds)} s`;
 		return "";
 	};
+	/**
+	 * What is heard, said to the audio once a frame: the place the ear is in and where it is, the air there, the
+	 * colonist's own footfalls and strokes, the other boats under way, and how near a danger is.
+	 */
+	const hearing = { strode: 0, stroke: 0, rung: -1, vault: false, bubbles: 3, forward: new THREE.Vector3(), up: new THREE.Vector3(), peers: new Map<string, { x: number; z: number }>(), at: 0 };
+	/** How far a walker goes between one footfall and the next: two or so to the second at a walk, nearer four at a run. */
+	const STRIDE = 0.28;
+	const spaceNow = (): Space => {
+		const eye = scene.camera.position;
+		if (colonist) {
+			const tug = tugs[me.aboard];
+			if (!tug && me.wet && me.depth > 0.05) return { kind: "under", depth: me.depth };
+			// A sub under the water is a small steel room.
+			if (tug && (tug.depth ?? 0) > 0.3) return { kind: "room" };
+			if (!tug && me.cellar) return { kind: me.on >= DOME_IDS ? "dome" : "room" };
+			// A room built under the waterline that the sea is shut out of.
+			if (!tug && !me.wet && !me.ashore && !me.level && FREEBOARD + me.y < -0.05 && blocks.size > 0 && blocks.dry(...cellAt(me.x, FREEBOARD + me.y + 0.06, me.z, GRID))) return { kind: "room" };
+		}
+		if (below) return { kind: "under", depth: Math.max(0, -eye.y) };
+		return { kind: "open" };
+	};
+	const soundscape = (dt: number, night: number) => {
+		const camera = scene.camera;
+		const tug = colonist ? tugs[me.aboard] : undefined;
+		const onFoot = colonist && !tug && !lost;
+		// The ear is the eye; seen from above it is where the eye is looking, so that a town is not heard from the sky.
+		camera.getWorldDirection(hearing.forward);
+		hearing.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+		const ear = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
+		if (colonist && above) Object.assign(ear, { x: tug?.x ?? me.x, y: eyeAt.y, z: tug?.z ?? me.z });
+		else if (!colonist && hearing.forward.y < -0.05 && camera.position.y > 0) {
+			const far = Math.min(40, camera.position.y / -hearing.forward.y);
+			Object.assign(ear, { x: ear.x + hearing.forward.x * far * 0.85, y: ear.y + hearing.forward.y * far * 0.85, z: ear.z + hearing.forward.z * far * 0.85 });
+		}
+		audio.setListener(ear, hearing.forward, hearing.up);
+
+		const space = spaceNow();
+		const flame = colonist && !lost && me.asleep < 0 && living.burning() ? 0.55 : 0;
+		const now = clock();
+		const fire = fires.reduce((most, one) => (one.until > now ? Math.max(most, 1 - Math.hypot(one.wx - adrift.x - ear.x, one.wz - adrift.z - ear.z) / 3) : most), flame);
+		const home = raft.bounds();
+		const going = tug ? Math.abs(tug.speed) : 0;
+		audio.setAmbience({
+			wind: (weather === "Storm" ? 0.9 : weather === "Windy" ? 0.55 : 0.1) + (climate.id === "north-swell" ? 0.1 : 0) + Math.min(0.4, going / 6),
+			under: space.kind === "under" ? (space.depth ?? 0) / 4 : 0,
+			night,
+			ashore: colonist && me.ashore && !tug,
+			cold: climate.id === "north-swell",
+			tropics: climate.id === "lagoon",
+			storm: weather === "Storm",
+			residents: Math.hypot(ear.x - home.x, ear.z - home.z) < home.radius + 6 ? residents : 0,
+			fire,
+			wash: tug && (tug.depth ?? 0) < 0.3 ? Math.min(1, going / 2.6) : 0,
+		});
+		audio.setSpace(space);
+
+		// The colonist's own body: a footfall every stride, a swish on every stroke,
+		// the rungs of a ladder, both feet after a vault, and the air they let go under the water.
+		if (onFoot && !me.wet && !me.move && me.asleep < 0) {
+			if (Math.floor(me.strode / STRIDE) !== Math.floor(hearing.strode / STRIDE)) {
+				const surface: Surface = me.ashore ? "sand" : me.cellar || space.kind === "room" ? "steel" : weather === "Storm" ? "wet" : "plank";
+				audio.step(surface, Math.hypot(me.wx, me.wz) / 1.2);
+			}
+		}
+		hearing.strode = me.strode;
+		if (onFoot && me.wet && Math.floor(me.stroke + 0.85) !== Math.floor(hearing.stroke + 0.85)) audio.stroke(me.depth > 0.05);
+		hearing.stroke = me.stroke;
+		if (onFoot && me.move) {
+			const rung = me.move.arc < 0 ? Math.floor(Math.min(0.999, (time - me.move.since) / me.move.lasts) * 4) : -1;
+			if (rung !== hearing.rung && rung >= 0) audio.rung();
+			hearing.rung = rung;
+			hearing.vault = me.move.arc >= 0;
+		} else {
+			if (hearing.vault && onFoot && !me.wet) audio.land(0.5);
+			hearing.vault = false;
+			hearing.rung = -1;
+		}
+		if (onFoot && me.wet && me.depth > 0.05) {
+			hearing.bubbles -= dt;
+			if (hearing.bubbles <= 0) {
+				hearing.bubbles = 2.5 + Math.random() * 3.5;
+				audio.bubbles(3 + Math.floor(Math.random() * 3));
+			}
+		} else hearing.bubbles = 1.2;
+
+		// Every other boat under way: the supply tugs, and friends in theirs.
+		const boats: BoatHeard[] = [];
+		tugs.forEach((other, n) => {
+			if (other === tug || other.placed === false || Math.abs(other.speed) < 0.08) return;
+			// A Mayor hears a whole fleet at once, all day: theirs are kept further down.
+			boats.push({ id: `tug${n}`, x: other.x, y: -(other.depth ?? 0), z: other.z, level: Math.min(1, Math.abs(other.speed) / 2.4 + 0.1) * (colonist ? 1 : 0.6), kind: "tug" });
+		});
+		const since = Math.max(0.001, time - hearing.at);
+		for (const [id, drawn] of peers) {
+			if (!drawn.boat || !drawn.kind) {
+				hearing.peers.delete(id);
+				continue;
+			}
+			const [x, z] = [drawn.glide.x - adrift.x, drawn.glide.z - adrift.z];
+			const was = hearing.peers.get(id);
+			const speed = was ? Math.hypot(x - was.x, z - was.z) / since : 0;
+			hearing.peers.set(id, { x, z });
+			const vessel = VESSELS[drawn.kind];
+			if (speed > 0.08 && speed < 30 && !vessel.sails) boats.push({ id: `peer${id}`, x, y: 0, z, level: Math.min(1, speed / 2.4 + 0.1), kind: drawn.kind === "tug" || drawn.kind === "sub" ? drawn.kind : "skiff" });
+		}
+		hearing.at = time;
+		audio.boats(boats);
+		if (finale && finale.heard > 0) audio.planeAt(finale.plane.position);
+
+		// A shark's interest, and the last of the breath, are in the music.
+		const hunt = creatures.hunt();
+		const inWater = onFoot && me.wet && !me.move;
+		const shark = !inWater ? 0 : hunt.mode === "charge" || hunt.mode === "reel" ? 1 : hunt.mode === "warn" ? 0.75 : hunt.mode === "circle" || hunted ? 0.45 : 0;
+		const air = inWater && me.depth > 0.05 && !mode.creative ? Math.max(0, 1 - body.breath / Math.max(1, BREATH_LOW)) * 0.8 : 0;
+		audio.setDanger(Math.max(shark, air));
+	};
 	let wasNight = lookFor(map, cycle).light.night > 0.5;
 	const costs = () => Object.fromEntries(BUILDS.map((b) => [b.id, price(b)])) as Record<BuildId, number>;
 
@@ -7742,6 +7863,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			audio.setNight(look.light.night);
 			audio.setMood(...moodNow(look.light.night));
 			audio.setSea(calm);
+			soundscape(dt, look.light.night);
 			storm(dt, look.light.night);
 
 			if (!lost) {
@@ -8554,11 +8676,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (stage === "circling") {
 				hunted = true;
 				fight.hits = 0;
-				audio.fin();
+				audio.fin(false, creatures.hunt());
 				ui.news("Shark circling", "bad");
 				first("shark");
 			} else if (stage === "closing") {
-				audio.fin(true);
+				audio.fin(true, creatures.hunt());
 				ui.news(living.held() === "spear" ? "Shark closing: Space to thrust when the ring meets the mark" : "Shark closing: Space to strike when the ring meets the mark", "bad");
 			} else if (hunted) {
 				hunted = false;
@@ -8580,7 +8702,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (mode.creative) return ui.news("The shark bumped you and turned away");
 			const took = living.absorb("shark");
 			if (took) {
-				audio.bite();
+				audio.bite(creatures.hunt());
 				syncKit();
 				return ui.news(took.spent ? `The ${took.name.toLowerCase()} took the bite, and is done for` : `The ${took.name.toLowerCase()} took the bite`, "bad");
 			}
@@ -9088,7 +9210,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (tug.job >= 0 && tug.job !== i && raft.state(tug.job) === "towed" && !raft.waiting(tug.job)) return false;
 			for (const other of tugs) if (other.job === i) Object.assign(other, { job: -1, sent: false, way: null });
 			Object.assign(tug, { job: i, sent: true, way: null });
-			audio.horn();
+			audio.horn({ x: tug.x, y: 0.3, z: tug.z });
 			return true;
 		},
 		/** The three tax rates as the Town Hall shows them: what each brings in a shift now, and what a step either way would bring and do. */

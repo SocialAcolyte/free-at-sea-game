@@ -1197,9 +1197,10 @@ interface Focus {
 interface Hooks {
 	/** The climate now: "lagoon", "high-seas" or "north-swell". */
 	climate: () => string;
-	whale?: () => void;
-	dolphin?: () => void;
-	splash?: (size: number) => void;
+	/** What they are heard to do, and where (in the scene's frame): a whale sings, a pod chatters, something comes down on the water. */
+	whale?: (x: number, z: number) => void;
+	dolphin?: (x: number, z: number) => void;
+	splash?: (size: number, x: number, z: number) => void;
 	/** Whoever is in the water, if anyone is: sharks hunt them and the pod keeps them company. Null on a deck, a boat or the land. */
 	swimmer?: () => Swimmer | null;
 	/** A shark's hunt moves on: it has begun to circle, it is closing in, or it has given up (`driven` when dolphins saw it off). */
@@ -1676,7 +1677,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				else {
 					whaleVisit = { x, z, heading: a + Math.PI / 2 + (Math.random() - 0.5), start: time, breach: breachNext ?? Math.random() < 0.4, blown: -1, landed: false, y: WHALE.deep, pitch: 0, roll: 0 };
 					breachNext = null;
-					hooks.whale?.();
+					hooks.whale?.(x, z);
 				}
 			}
 			if (whaleVisit) {
@@ -1720,7 +1721,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						throwUp(x, 0.1, z, 70, 3.2, 1.4, 1.3);
 						scene.ripple(x, z, 1.3);
 						scene.ripple(x + fx * 0.45, z + fz * 0.45, 0.9);
-						hooks.splash?.(1.4);
+						hooks.splash?.(1.4, x, z);
 					}
 				}
 			}
@@ -1737,7 +1738,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				if (seen(x, -0.1, z)) nextPod = time + 1;
 				else {
 					podVisit = { x, z, heading, start: time, mates, fast: cold ? 1.5 : 2.1, air: mates.map(() => false), at: mates.map(() => ({ x, y: -0.3, z, heading, under: false, joining: false, gone: false })) };
-					hooks.dolphin?.();
+					hooks.dolphin?.(x, z);
 				}
 			}
 			// With someone in the water the pod turns aside to them, and stays a while: each from where it is.
@@ -1842,7 +1843,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						if (!cold) throwUp(x, 0.02, z, 8, 1.1, 0.3, 0.55);
 						// An orca blows as its back comes up: a bushy puff a couple of metres high, from the blowhole ahead of the fin.
 						else if (inAir) throwUp(x + fx * 0.17, 0.04, z + fz * 0.17, 12, 1.5, 0.1, 0.55);
-						if (!inAir && n === 0) hooks.splash?.(0.35);
+						if (!inAir && n === 0) hooks.splash?.(0.35, x, z);
 					}
 				});
 				if (v.at.every((p) => p.gone) || t > 26 / v.fast + 2 + 60) {
