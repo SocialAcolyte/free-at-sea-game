@@ -648,7 +648,7 @@ const start = async () => {
 		const map = theMap();
 		// A Colonist reads a site by what is in reach on foot: the island to swim to, the wreck to dive on, the shelter. A
 		// Mayor reads it by what the town will make there. Either opens on the best all round.
-		const afoot = lone()
+		const walked = lone()
 			? sites.map((site) => {
 					const wreck = wreckNear(site, scenery.ground);
 					let island = 0;
@@ -656,9 +656,9 @@ const start = async () => {
 					return { island: shown(island || 120), depth: shown(-floorAt(wreck.x, wreck.z)), wreck: shown(Math.hypot(wreck.x - site.x, wreck.z - site.z)) };
 				})
 			: null;
-		const table = (n: number) => (afoot ? siteTableAfoot(sites, afoot, n) : siteTable(sites, n));
-		const told = (n: number) => (afoot ? siteAboutAfoot(sites[n], afoot[n], n, map) : siteAbout(sites[n], n, map));
-		let chosen = afoot ? bestAfoot(sites, afoot) : bestSite(sites);
+		const table = (n: number) => (walked ? siteTableAfoot(sites, walked, n) : siteTable(sites, n));
+		const told = (n: number) => (walked ? siteAboutAfoot(sites[n], walked[n], n, map) : siteAbout(sites[n], n, map));
+		let chosen = walked ? bestAfoot(sites, walked) : bestSite(sites);
 		scouting = {
 			camera,
 			step: (dt) => {
@@ -668,7 +668,7 @@ const start = async () => {
 		};
 		const list = $("[data-sites]");
 		const about = $("[data-site-about]");
-		list.toggleAttribute("data-afoot", afoot !== null);
+		list.toggleAttribute("data-afoot", walked !== null);
 		list.innerHTML = table(chosen);
 		about.innerHTML = told(chosen);
 		survey.select(chosen);
