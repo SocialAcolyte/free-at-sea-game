@@ -484,7 +484,7 @@ const start = async () => {
 		lastView = step?.view;
 		// A game just opened has run its first frame by now, and put the last of its things in the scene (the villages
 		// near, what lies round the eye). Its programs are asked for here, all of them at once and off the main thread
-		// where the browser can, and until they are ready the game goes on but the picture on the screen stays.
+		// where the browser can, and until they are ready the game goes on (and the eye with it) but the picture on the screen stays.
 		if (warming === "due") {
 			warming = "on";
 			const mine = ++warmings;
@@ -498,7 +498,7 @@ const start = async () => {
 		}
 		// The sea and the decks are drawn by the game's clock, not the frames': whoever stands on a deck is placed by
 		// the game's, and the two part company at the first stall.
-		if (!warming) scene.frame(game ? game.clockNow() : t, 0, step?.view, look);
+		scene.frame(game ? game.clockNow() : t, 0, step?.view, look, !warming);
 		// The canvas is marked as drawn to once, and again if the context was lost: not in every frame.
 		if (!live) {
 			live = true;

@@ -657,6 +657,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		progress: number,
 		view?: (camera: THREE.PerspectiveCamera) => void,
 		look?: Look,
+		draw = true,
 	) => {
 		const p = clamp(progress);
 		// Game: rain wets the decks, and they dry after it.
@@ -713,8 +714,11 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		uniforms.uUnder.value = under ? 1 : 0;
 		deep.visible = under;
 
-		timed();
 		regard(under);
+		// Game: asked only to place the eye (a game whose programs are still being made ready goes on, and whatever
+		// asks where a point of the world is on the screen must be told by where the eye is now): nothing is drawn.
+		if (!draw) return;
+		timed();
 		gatherLive();
 		sift();
 		// Game: on a phone the sun's view is drawn every third frame; it moves slowly, and the frame is what it costs.
