@@ -23,9 +23,41 @@ const LEVEL = 0.07;
 const DOWN = -0.75;
 /** How far the view may slide from the raft's middle, in raft reaches. */
 const ROAM = 14;
+/** Riding a boat the view keeps up with it at this rate, and looks this far ahead of it: half a second of its way, three units at most. */
+const CHASE = 7;
+const LEAD = { seconds: 0.5, most: 3 };
+/** At speed the lens opens: this many degrees at `WIDE_AT` units a second and beyond. */
+const WIDEN = 10;
+const WIDE_AT = 6.4;
+/** Seconds the view takes to go between someone's eyes and the view above them. */
+const BLEND = 0.4;
+/** Behind someone's eyes: the lens, and how near and how far it draws. */
+const EYES = { fov: 68, near: 0.025, far: 1500 };
+/** A knock to the view: how fast it dies away (a second), and the most it turns, tips and rolls the eye (radians). */
+const SHAKE = { decay: 1.5, yaw: 0.03, pitch: 0.025, roll: 0.04 };
+
+/** A boat ridden: the way its bow points (radians, +x toward +z) and its way through the water, astern below 0. */
+export interface Ride {
+	heading: number;
+	speed: number;
+}
+
+/** How far ahead of a boat the view above it looks, along its heading: behind it when it goes astern. */
+export const leadOf = (speed: number) => Math.sign(speed) * Math.min(LEAD.most, LEAD.seconds * Math.abs(speed));
+/** Degrees the lens opens by at a speed. */
+export const widenOf = (speed: number) => WIDEN * clamp(Math.abs(speed) / WIDE_AT);
+/** What is left of a knock after `dt` seconds. */
+export const traumaAfter = (trauma: number, dt: number) => Math.max(0, trauma - SHAKE.decay * dt);
+/** The turn, tip and roll a knock gives the eye at a moment: its square, so a light one barely shows and a heavy one does. */
+export const shakeOf = (trauma: number, t: number) => {
+	if (!(trauma > 0)) return { yaw: 0, pitch: 0, roll: 0 };
+	const s = trauma * trauma;
+	const wave = (k: number) => 0.6 * Math.sin(t * 31 + k * 1.7) + 0.4 * Math.sin(t * 53.3 + k * 4.1);
+	return { yaw: s * SHAKE.yaw * wave(0), pitch: s * SHAKE.pitch * wave(1), roll: s * SHAKE.roll * wave(2) };
+};
 
 /** Call after one `scene.frame()`, while the camera is still on the lab's opening shot of `start`. */
-export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => {
+export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, still: () => boolean = () => false) => {
 	const centre = new THREE.Vector3(start.x, 0, start.z);
 	const slide = new THREE.Vector3();
 	const target = new THREE.Vector3();
@@ -34,9 +66,55 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 	let scale = 1;
 	let reach = start.radius;
 	let eyes = false;
-	/** The lens the orbit view uses, kept while the camera is behind someone's eyes. */
-	let lens: { fov: number; near: number } | null = null;
+	/** The lens the orbit view uses, as the lab's scene makes it (a camera handed on from a game that ended behind someone's eyes still has theirs). */
+	const lens = { fov: 40, near: 0.5, far: 4000 };
 	const ahead = new THREE.Vector3();
+	/** A knock taken, 0 to 1, and what it does to the eye this frame. */
+	let trauma = 0;
+	let shakeT = 0;
+	let shake = { yaw: 0, pitch: 0, roll: 0 };
+	/** Degrees the lens is open by for speed. */
+	let widen = 0;
+	/** Going between the eyes and the view above: where the camera last was, where it was when the view changed, and how far through the change it is. */
+	const last = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: camera.fov, drawn: false };
+	const from = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: camera.fov };
+	const to = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+	let mix = 1;
+	const cut = () => {
+		if (!last.drawn || still()) return;
+		from.position.copy(last.position);
+		from.quaternion.copy(last.quaternion);
+		from.fov = last.fov;
+		mix = 0;
+	};
+	/** The camera has been put where this view has it: on the way from the other view it is brought only part of the way, and the lens with it. */
+	const settle = (cam: THREE.PerspectiveCamera, fov: number, near: number, far: number) => {
+		if (mix < 1) {
+			const k = mix * mix * (3 - 2 * mix);
+			to.position.copy(cam.position);
+			to.quaternion.copy(cam.quaternion);
+			cam.position.lerpVectors(from.position, to.position, k);
+			cam.quaternion.slerpQuaternions(from.quaternion, to.quaternion, k);
+			fov = from.fov + (fov - from.fov) * k;
+			near = Math.min(near, EYES.near);
+		}
+		if (cam.fov !== fov || cam.near !== near || cam.far !== far) {
+			cam.fov = fov;
+			cam.near = near;
+			cam.far = far;
+			cam.updateProjectionMatrix();
+		}
+		last.position.copy(cam.position);
+		last.quaternion.copy(cam.quaternion);
+		last.fov = fov;
+		last.drawn = true;
+	};
+	const knocked = (dt: number) => {
+		trauma = traumaAfter(trauma, dt);
+		shakeT += dt;
+		shake = shakeOf(still() ? 0 : trauma, shakeT);
+		if (mix < 1) mix = Math.min(1, mix + dt / BLEND);
+	};
 	/** Looking below: the view is the one above, mirrored in the sea's surface. `sunk` eases from 0 above to 1 below. */
 	let diving = false;
 	let sunk = 0;
@@ -76,13 +154,31 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 		tipTo(pitch: number) {
 			goal.pitch = pitch;
 		},
-		/** A drag of `dx`, `dy` pixels turns and tilts the view. */
-		turnBy(dx: number, dy: number) {
+		/**
+		 * A drag of `dx`, `dy` pixels turns and tilts the view. It eases there, as a key held or a stick does; `direct`,
+		 * behind someone's eyes, it is there at once: a mouse or a finger is followed, not chased.
+		 */
+		turnBy(dx: number, dy: number, direct = false) {
+			const tipped = goal.pitch;
 			goal.yaw += dx * 0.006;
 			// Through someone's eyes the view can tip up at the sky as well as down.
 			// Under the water the orbit can also be tipped past level, to look down at the seabed.
 			goal.pitch = clamp(goal.pitch + dy * 0.005, eyes ? -0.9 : diving ? DOWN : LEVEL, eyes ? 1.2 : 1.5);
+			if (direct && eyes) {
+				now.yaw += dx * 0.006;
+				now.pitch = clamp(now.pitch + goal.pitch - tipped, -0.9, 1.2);
+			}
 		},
+		/** A knock to the view, 0 to 1: a blow landed, a bite, a hull's bump. It dies away in under a second; with motion reduced there is none. */
+		kick(amount: number) {
+			if (!still()) trauma = clamp(trauma + amount);
+		},
+		/** How far the view has come from the other one (behind the eyes, or above): 0 as it sets off, 1 once it is there. */
+		blend: () => mix,
+		/** What is left of the knocks taken, 0 to 1. */
+		trauma: () => trauma,
+		/** For tests: what the knock does to the eye this frame, how far the lens is open for speed, and how far the view is between the eyes and above. */
+		feel: () => ({ shake: { ...shake }, widen, mix, far: eyes ? EYES.far : lens.far, centre: { x: centre.x, z: centre.z } }),
 		/** Slides the view over the water by screen pixels: right and down are positive. */
 		slideBy(dx: number, dy: number) {
 			const metres = (DISTANCE * scale * now.zoom) / 600;
@@ -110,27 +206,28 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 			goal.zoom = 1;
 		},
 		/** Eases toward the raft's `bounds` over `dt` seconds; pass the result to `scene.frame()` as its view. */
-		update(bounds: Bounds, dt: number, eye?: { x: number; y: number; z: number }) {
+		update(bounds: Bounds, dt: number, eye?: { x: number; y: number; z: number }, ride?: Ride) {
+			knocked(dt);
 			if (eye) {
 				// First person: the camera is where the eyes are, looking where the drag has turned it.
 				if (!eyes) {
 					eyes = true;
 					goal.pitch = 0.05;
+					cut();
 				}
 				now.yaw = damp(now.yaw, goal.yaw, 18, dt);
 				now.pitch = damp(now.pitch, goal.pitch, 18, dt);
 				sunk = damp(sunk, diving ? 1 : 0, 5, dt);
+				widen = 0;
 				return (cam: THREE.PerspectiveCamera) => {
-					if (cam.fov !== 68) {
-						lens ??= { fov: cam.fov, near: cam.near };
-						cam.fov = 68;
-						cam.near = 0.025;
-						cam.updateProjectionMatrix();
-					}
 					cam.position.set(eye.x, eye.y, eye.z);
 					cam.up.set(0, 1, 0);
-					ahead.set(-Math.cos(now.pitch) * Math.cos(now.yaw), -Math.sin(now.pitch), -Math.cos(now.pitch) * Math.sin(now.yaw));
+					// A knock turns the picture, never the heading: what is aimed at stays aimed at.
+					const [yaw, pitch] = [now.yaw + shake.yaw, now.pitch + shake.pitch];
+					ahead.set(-Math.cos(pitch) * Math.cos(yaw), -Math.sin(pitch), -Math.cos(pitch) * Math.sin(yaw));
 					cam.lookAt(ahead.add(cam.position));
+					if (shake.roll) cam.rotateZ(shake.roll);
+					settle(cam, EYES.fov, EYES.near, EYES.far);
 				};
 			}
 			if (eyes) {
@@ -141,23 +238,23 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 				goal.zoom = 1;
 				slide.set(0, 0, 0);
 				centre.set(bounds.x, 0, bounds.z);
+				cut();
 			}
 			reach = bounds.radius;
 			scale = damp(scale, clamp(bounds.radius / FRAMED, 1, MAX_SCALE), SETTLE, dt);
-			centre.x = damp(centre.x, bounds.x, SETTLE, dt);
-			centre.z = damp(centre.z, bounds.z, SETTLE, dt);
+			// Over a boat under way the view keeps up with it and looks ahead of it, where it is going; over a town it settles.
+			const lead = ride ? leadOf(ride.speed) : 0;
+			const rate = ride ? CHASE : SETTLE;
+			centre.x = damp(centre.x, bounds.x + (ride ? Math.cos(ride.heading) * lead : 0), rate, dt);
+			centre.z = damp(centre.z, bounds.z + (ride ? Math.sin(ride.heading) * lead : 0), rate, dt);
+			const open = ride && !still() ? widenOf(ride.speed) : 0;
+			widen = Math.abs(open - widen) < 0.01 ? open : damp(widen, open, 3, dt);
 			now.yaw = damp(now.yaw, goal.yaw, 12, dt);
 			now.pitch = damp(now.pitch, goal.pitch, 12, dt);
 			now.zoom = damp(now.zoom, goal.zoom, 8, dt);
 			sunk = damp(sunk, diving ? 1 : 0, 3.2, dt);
 			if (Math.abs(sunk - (diving ? 1 : 0)) < 0.002) sunk = diving ? 1 : 0;
 			return (cam: THREE.PerspectiveCamera) => {
-				if (lens) {
-					cam.fov = lens.fov;
-					cam.near = lens.near;
-					cam.updateProjectionMatrix();
-					lens = null;
-				}
 				const distance = DISTANCE * scale * now.zoom;
 				target.copy(centre).add(slide);
 				// Mirrored in the surface: what was this high above the water is as far below it.
@@ -174,6 +271,7 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds) => 
 				if (floor && cam.position.y < 0) cam.position.y = Math.min(-0.25, Math.max(cam.position.y, floor(cam.position.x, cam.position.z) + 0.8));
 				cam.up.set(0, 1, 0);
 				cam.lookAt(target);
+				settle(cam, lens.fov + widen, lens.near, lens.far);
 			};
 		},
 	};

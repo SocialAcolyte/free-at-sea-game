@@ -6,6 +6,7 @@ import { fmt } from "../game/economy";
 import { face, scribble } from "../game/faces";
 import { type Act, SUPPLIER, type Ui } from "../game/game";
 import { $, $$, again, app, body, calm, canvas, esc } from "./app";
+import { feel, type FeelKind, hurt } from "./feel";
 import { tour } from "./tour";
 
 const el = {
@@ -91,6 +92,8 @@ export interface Extras {
 	meters(list: { id: string; label: string; value: number; tone: "good" | "warn" | "bad" }[]): void;
 	took(got: { item: string; label: string; n: number; carried: number; limit: number; stowed: boolean }): void;
 	work(doing: { label: string; done: number } | null): void;
+	feel(kind: FeelKind): void;
+	hurt(): void;
 	todo(list: Todo[]): void;
 }
 interface Todo {
@@ -220,6 +223,8 @@ export const ui: Ui & Extras = {
 		$("[data-work-done]").style.width = `${Math.round(Math.min(1, Math.max(0, doing.done)) * 100)}%`;
 	},
 	counter: (next) => cue.set(next),
+	feel,
+	hurt,
 	meters(list) {
 		const into = $("[data-meters]");
 		const key = list.map((each) => `${each.id}|${each.label}|${each.tone}`).join();

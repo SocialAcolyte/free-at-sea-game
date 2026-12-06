@@ -1,35 +1,27 @@
 /**
- * The Colonist's controls for a finger, two sticks as in any game held sideways: one under the left thumb that holds the
- * walking keys, one under the right that turns the view (a drag anywhere on the right half does too), and above the
- * right stick the few things the prompt line offers just now as large words.
- * It speaks to the page only through the keys it holds and the acts it asks for, the same ones the keyboard gives.
+ * The Colonist's controls for a finger, two sticks as in any game held sideways: one under the left thumb that walks
+ * (as far and as fast as it is pushed), one under the right that turns the view (a drag anywhere on the right half
+ * does too), and above the right stick the few things the prompt line offers just now as large words.
+ * It speaks to the page only through the push it gives, the keys it holds and the acts it asks for.
  */
 import "./touch.css";
+import { strideOf } from "./pad";
 
-/** A push on the pad under this does nothing (a resting thumb); from the rim on, it is a run. */
+/** A push on the pad under this does nothing (a resting thumb); from `EDGE` on, the outer fifth of it, it is a run. */
 export const DEAD = 0.18;
-export const EDGE = 0.92;
+export const EDGE = 0.8;
 /** The most action words under the right thumb at once. */
 export const MOST = 4;
 /** How fast the right stick turns the view held all the way over, in drag pixels a second. */
 export const LOOK_RATE = 520;
 
 /** The right stick's push as a turn of the view for `dt` seconds: gentle near the middle for aiming, quick at the rim. */
-export const lookRate = (x: number, y: number, dt: number) => {
-	const far = Math.min(1, Math.hypot(x, y));
-	if (far < DEAD) return { dx: 0, dy: 0 };
-	const k = (((far - DEAD) / (1 - DEAD)) ** 2 * LOOK_RATE * dt) / far;
+export const lookRate = (x: number, y: number, dt: number, dead = DEAD, outer = 1) => {
+	const far = Math.hypot(x, y);
+	if (far < dead) return { dx: 0, dy: 0 };
+	const k = (Math.min(1, (far - dead) / (outer - dead)) ** 2 * LOOK_RATE * dt) / far;
 	return { dx: x * k, dy: -y * k * 0.6 };
 };
-
-/** The walking keys as the pad holds them: how much of the time each is down, and Shift for a run. */
-export interface Drive {
-	w: number;
-	a: number;
-	s: number;
-	d: number;
-	shift: boolean;
-}
 
 /** One line of the game's prompts: the key, the word, and what pressing it asks for. */
 export interface Prompt {
@@ -54,12 +46,14 @@ export interface Hold {
 }
 
 export interface TouchHooks {
-	/** The key names the page keeps while held: "w", "a", "s", "d", "shift", " ", "c". Said again each frame while down. */
+	/** The key names the page keeps while held: " " and "c". Said again each frame while down. */
 	hold(key: string, down: boolean): void;
+	/** The left stick's push, right and ahead, each −1 to 1: said each frame, and (0, 0) once as it is let go. */
+	stick(x: number, y: number): void;
 	/** The names the page's keys map to: use, fish, jump, dive, eat, stow, tool, light, arm, boat, trawl and the rest. */
 	act(name: string): void;
-	/** Turns the view by pixels, as a drag does. */
-	look(dx: number, dy: number): void;
+	/** Turns the view by pixels, as a drag does. `direct` is a finger on the view itself, followed at once; without it the turn eases, as the stick's does. */
+	look(dx: number, dy: number, direct?: boolean): void;
 	/** What the prompt line says now. */
 	prompts(): Prompt[];
 }
@@ -70,7 +64,6 @@ export const HOLDS: readonly Hold[] = [
 	{ key: "c", label: "Dive", act: "dive" },
 ];
 
-const PAD_KEYS = ["w", "a", "s", "d"] as const;
 /** Keys that walk, steer and look: the pad and the drag already are them. */
 const WALKING = new Set(["w a s d", "w s", "a d", "w", "a", "s", "d", "drag", "scroll", "shift"]);
 const WATERWAY = /\b(surfac\w*|dive|diving)\b/i;
@@ -90,45 +83,10 @@ export const padVector = (dx: number, dy: number, radius: number) => {
 };
 
 /**
- * A push as the walking keys. The longer axis is held for the push's strength, the shorter for its share of that, so
- * that over a few frames the keys come to the thumb's direction and how far it leans; a thumb nearly straight ahead
- * is taken as straight ahead.
+ * The thumb's push as the legs take it: nothing for a resting thumb, then the walk from a creep to a brisk pace,
+ * measured from the edge of the play in the middle, and a run from `EDGE` out. The way pushed is the way walked, to the degree.
  */
-export const padDrive = (x: number, y: number): Drive => {
-	const drive: Drive = { w: 0, a: 0, s: 0, d: 0, shift: false };
-	const far = Math.min(1, Math.hypot(x, y));
-	if (far < DEAD) return drive;
-	const strength = Math.min(1, (far - DEAD) / (EDGE - DEAD));
-	const long = Math.max(Math.abs(x), Math.abs(y));
-	const share = (v: number) => (Math.abs(v) < 0.2 * long ? 0 : (strength * Math.abs(v)) / long);
-	if (x > 0) drive.d = share(x);
-	else if (x < 0) drive.a = share(x);
-	if (y > 0) drive.w = share(y);
-	else if (y < 0) drive.s = share(y);
-	drive.shift = far >= EDGE;
-	return drive;
-};
-
-/**
- * The keys down for this frame. A key wanted half the time is down every other frame: what is left over each frame is
- * carried to the next in `carry`, so the time held comes out right over a few frames.
- */
-export const pulse = (drive: Drive, carry: Record<string, number>) => {
-	const down = new Set<string>();
-	for (const key of PAD_KEYS) {
-		const want = drive[key];
-		if (want <= 0 || want >= 0.999) {
-			carry[key] = 0;
-			if (want > 0) down.add(key);
-			continue;
-		}
-		const sum = (carry[key] ?? 0) + want;
-		if (sum >= 0.5) down.add(key);
-		carry[key] = sum >= 0.5 ? sum - 1 : sum;
-	}
-	if (drive.shift) down.add("shift");
-	return down;
-};
+export const padPush = (x: number, y: number) => strideOf(x, y, DEAD, EDGE);
 
 const keyOf = (prompt: Prompt) => (prompt.key ?? "").trim().toLowerCase();
 const upOrDown = (prompt: Prompt) => UP_OR_DOWN.has(keyOf(prompt)) && WATERWAY.test(prompt.label);
@@ -257,8 +215,7 @@ export const createTouch = (hooks: TouchHooks) => {
 
 	let shown = false;
 	let then = 0;
-	const carry: Record<string, number> = {};
-	const padDown = new Set<string>();
+	let pushed = false;
 	const padRest = () => {
 		pad.rest();
 		turn.rest();
@@ -278,7 +235,7 @@ export const createTouch = (hooks: TouchHooks) => {
 		if (event.pointerId !== lookFinger) return;
 		const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
 		last = { x: event.clientX, y: event.clientY };
-		if (dx || dy) hooks.look(dx, dy);
+		if (dx || dy) hooks.look(dx, dy, true);
 	});
 	for (const end of ["pointerup", "pointercancel", "lostpointercapture"] as const)
 		look.addEventListener(end, (event) => {
@@ -339,9 +296,8 @@ export const createTouch = (hooks: TouchHooks) => {
 	const letGo = () => {
 		padRest();
 		lookFinger = -1;
-		for (const key of PAD_KEYS) carry[key] = 0;
-		for (const key of padDown) hooks.hold(key, false);
-		padDown.clear();
+		if (pushed) hooks.stick(0, 0);
+		pushed = false;
 		for (const { press } of holds) press.release();
 		for (const tap of taps) tap.release();
 	};
@@ -365,21 +321,17 @@ export const createTouch = (hooks: TouchHooks) => {
 				then = 0;
 			}
 		},
-		/** Each frame: the pad's keys for this frame, and the words for what the prompts say now. */
+		/** Each frame: the pad's push, the turn stick's turn, and the words for what the prompts say now. */
 		update() {
 			if (!shown) return;
 			const now = performance.now();
 			const dt = then ? Math.min(0.1, (now - then) / 1000) : 0;
 			then = now;
-			const down = pulse(padDrive(pad.state.push.x, pad.state.push.y), carry);
+			const push = padPush(pad.state.push.x, pad.state.push.y);
+			if (push.x || push.y || pushed) hooks.stick(push.x, push.y);
+			pushed = Boolean(push.x || push.y);
 			const { dx, dy } = lookRate(turn.state.push.x, turn.state.push.y, dt);
 			if (dx || dy) hooks.look(dx, dy);
-			for (const key of [...PAD_KEYS, "shift"]) {
-				if (down.has(key)) {
-					padDown.add(key);
-					hooks.hold(key, true);
-				} else if (padDown.delete(key)) hooks.hold(key, false);
-			}
 			for (const { hold, press } of holds) if (press.held()) hooks.hold(hold.key, true);
 			const { taps: list, holds: water } = buttonsFor(hooks.prompts());
 			offer(list, water.length > 0);

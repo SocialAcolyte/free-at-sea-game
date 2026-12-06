@@ -23,11 +23,12 @@ import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./g
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
 import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites } from "./game/world";
-import { $, $$, app, audio, body, canvas, prefs, remember } from "./ui/app";
+import { $, $$, app, audio, body, calm, canvas, prefs, remember, touch as touchOnly } from "./ui/app";
 import { chartKey, toggleChart } from "./ui/chart";
 import { FAKE } from "./ui/fake";
 import { answerCard, cueUp, currentPrompts, ui } from "./ui/hud";
-import { createTouch } from "./ui/touch";
+import { buttonsFor, createTouch, lookRate, wantsTouch } from "./ui/touch";
+import { BUTTON, FACES, justPressed, PAD_DEAD, PAD_OUTER, readPad } from "./ui/pad";
 import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
 import { panel, panelOpen } from "./ui/panels";
@@ -38,6 +39,8 @@ import { techKey, toggleTech } from "./ui/tech";
 import { tour } from "./ui/tour";
 
 const SLOW_FRAME = 1 / 38;
+/** A mouse held by the view turns it by this much of what a drag of the same length does: a hand moves a mouse much further than it drags one. */
+const MOUSE_HELD = 0.45;
 
 watchLayout();
 
@@ -287,7 +290,60 @@ const start = async () => {
 	})();
 	/** On foot the view turns as fast as the player has set it, and the other way up if they like. */
 	const afoot = () => (game?.colonist && !(game.survival && game.above)) ?? false;
+	/** The left thumb's stick on a phone: a push like the corner stick's, as far as it is leaned. */
+	const thumb = { x: 0, y: 0 };
+	/** What the prompts' words ask for, from a finger or a pad's button: the bag and the tree are the page's own. */
+	const promptAct = (name: string) => {
+		if (name === "bag") return app.bagToggle?.();
+		if (name === "tech") return toggleSheet("tech");
+		act(name);
+	};
+	/**
+	 * A game pad, read each frame: the left stick walks or works the wheel, the right turns the view, the triggers
+	 * are ahead and astern at a helm, the bumpers are Space and C, the face buttons do what the prompt line offers
+	 * (the four a phone would show as words), and Start is the Menu.
+	 */
+	const pad = { x: 0, y: 0, throttle: 0, driven: false, up: false, down: false, was: [] as boolean[] };
+	const padRest = () => Object.assign(pad, { x: 0, y: 0, throttle: 0, driven: false, up: false, down: false });
+	const pollPad = (dt: number) => {
+		const all = typeof navigator.getGamepads === "function" ? [...navigator.getGamepads()] : [];
+		const found = all.find((one) => one?.connected && one.mapping === "standard") ?? all.find((one) => one?.connected);
+		if (!found) {
+			pad.was = [];
+			return padRest();
+		}
+		const read = readPad(found);
+		const fresh = justPressed(read.pressed, pad.was);
+		pad.was = read.pressed;
+		if (body.dataset.screen !== "play" || !game) return padRest();
+		if (fresh.includes(BUTTON.start)) toggleSheet("pause");
+		if (sheetOpen() || shopOpen() || !game.colonist) return padRest();
+		Object.assign(pad, { x: read.move.x, y: read.move.y, throttle: read.throttle, driven: read.driven, up: read.up, down: read.down });
+		const turn = lookRate(read.look.x, read.look.y, dt, PAD_DEAD, PAD_OUTER);
+		if (turn.dx || turn.dy) {
+			game.camera.turnBy(turn.dx * (prefs.look ?? 1), turn.dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1));
+			tour.did("look");
+		}
+		// The bumpers are Space and C: pressed, what those keys do; held, up and down in the water.
+		if (fresh.includes(BUTTON.rightBumper)) act(cueUp() ? "counter" : "hook");
+		if (fresh.includes(BUTTON.leftBumper)) act("dive");
+		// The face buttons are the words a phone shows for these prompts: the same four, in the same order.
+		const acts = buttonsFor(currentPrompts()).taps.map((tap) => tap.act);
+		FACES.forEach((button, n) => {
+			if (!fresh.includes(button)) return;
+			// While the counter's ring is up, any of the four is the counter.
+			if (cueUp()) return act("counter");
+			const what = acts[n];
+			if (what) promptAct(what);
+		});
+	};
+	// Under the Menu the frames stand still, and the pad with them: Start is still looked for, to put the Menu away.
+	setInterval(() => {
+		if (app.paused) pollPad(0);
+	}, 60);
+	const unit = (v: number) => Math.max(-1, Math.min(1, v));
 	const steer = (dt: number) => {
+		pollPad(dt);
 		if (!eye() || sheetOpen()) return;
 		const x = Number(held.has("d") || held.has("arrowright")) - Number(held.has("a") || held.has("arrowleft"));
 		const y = Number(held.has("s") || held.has("arrowdown")) - Number(held.has("w") || held.has("arrowup"));
@@ -299,9 +355,11 @@ const start = async () => {
 			const ahead = held.has("w") || held.has("arrowup") ? (held.has("shift") ? 1 : CRUISE) : 0;
 			const [sx, sy] = [Number(held.has("d")) - Number(held.has("a")), ahead - Number(held.has("s") || held.has("arrowdown"))];
 			// In the water Space is up and C is down, for as long as each is held.
-			game.swim(Number(held.has(" ")) - Number(held.has("c")));
-			if (sx || sy || push.x || push.y) tour.did("walk");
-			return game.walk(sx || push.x, sy || push.y);
+			game.swim(Number(held.has(" ") || pad.up) - Number(held.has("c") || pad.down));
+			// The keys come first; failing them, a stick's push goes to the legs or the wheel whole, as far as it is leaned.
+			const [ax, ay] = [sx || unit(push.x + thumb.x + pad.x), sy || (pad.driven && game.atHelm() ? pad.throttle : unit(push.y + thumb.y + pad.y))];
+			if (ax || ay) tour.did("walk");
+			return game.walk(ax, ay);
 		}
 		if (x || y) {
 			eye()?.slideBy(-x * 520 * dt, -y * 520 * dt);
@@ -424,12 +482,10 @@ const start = async () => {
 	// On a phone or a tablet: a pad to move, a side to look with, and the prompt line's actions as buttons.
 	const touch = createTouch({
 		hold: (key, down) => (down ? held.add(key) : held.delete(key)),
-		act: (name) => {
-			if (name === "bag") return app.bagToggle?.();
-			if (name === "tech") return toggleSheet("tech");
-			act(name);
-		},
-		look: (dx, dy) => game?.camera.turnBy(dx * (prefs.look ?? 1), dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1)),
+		stick: (x, y) => Object.assign(thumb, { x, y }),
+		act: promptAct,
+		// A finger dragged over the view is followed at once; the stick, a rate, eases as a held key does.
+		look: (dx, dy, direct) => game?.camera.turnBy(dx * (prefs.look ?? 1), dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1), direct),
 		prompts: currentPrompts,
 	});
 	let shownView = "";
@@ -463,6 +519,8 @@ const start = async () => {
 		raceLine.show(game?.colonist ? { state: race.state(), near: raceNear() } : null);
 		touch.show(Boolean(game?.colonist) && !sheetOpen() && !shopOpen());
 		touch.update();
+		// Anything over the scene, or a view that is not from the eyes, has the mouse back.
+		if (mouseHeld() && !eyesNow()) dropMouse();
 		// The game may change the view by itself (full speed, into the water): the marks follow.
 		if (game?.survival && `${game.above}${below}` !== shownView) {
 			shownView = `${game.above}${below}`;
@@ -585,7 +643,7 @@ const start = async () => {
 		scene.frame(clock, 0, undefined, look);
 		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
 		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
-		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
+		play_(createGame({ calm, scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
 		// The Supplier lists only what this climate allows.
 		stock(map.id);
 		scouting = null;
@@ -753,8 +811,37 @@ const start = async () => {
 		if (event.detail > 0 && at instanceof HTMLButtonElement && !sheetOpen()) at.blur();
 	});
 
+	/**
+	 * Behind someone's eyes a mouse is held by the view: a click on the scene takes it, and from then on the mouse
+	 * turns the head with no button down, as in any game played from the eyes. Escape gives it back, and so does
+	 * anything that opens over the scene. A drag with the button held still turns the view wherever the mouse is not held.
+	 */
+	const mouseHeld = () => document.pointerLockElement === canvas;
+	const eyesNow = () => afoot() && !below && !sheetOpen() && !shopOpen() && !panelOpen() && !app.paused && body.dataset.screen === "play";
+	const holdMouse = () => {
+		// `?mouse=drag` in the address leaves the mouse free whatever is set, for whoever would rather drag.
+		if (mouseHeld() || prefs.capture === false || new URLSearchParams(location.search).get("mouse") === "drag" || !eyesNow() || !canvas.requestPointerLock) return;
+		try {
+			// Raw counts where the browser has them: the system's pointer acceleration is no help to an aim.
+			const asked = canvas.requestPointerLock({ unadjustedMovement: true }) as Promise<void> | undefined;
+			asked?.catch?.(() => Promise.resolve(canvas.requestPointerLock()).catch(() => {}));
+		} catch {}
+	};
+	const dropMouse = () => {
+		if (mouseHeld()) document.exitPointerLock();
+	};
+	app.dropMouse = dropMouse;
+	document.addEventListener("pointerlockchange", () => {
+		body.toggleAttribute("data-mouse-held", mouseHeld());
+		held.clear();
+		pointers.clear();
+		game?.builderHold(false);
+		ui.tip(null);
+	});
 	const local = (event: MouseEvent) => {
 		const box = canvas.getBoundingClientRect();
+		// Held, the mouse points where the eyes do: at the middle of the view.
+		if (mouseHeld()) return [box.width / 2, box.height / 2] as const;
 		return [event.clientX - box.left, event.clientY - box.top] as const;
 	};
 	// A press that travels is a camera move, not a tap.
@@ -762,6 +849,7 @@ const start = async () => {
 	let travelled = 0;
 	let spread = 0;
 	let countered = false;
+	let laid = false;
 	const gap = () => {
 		const [a, b] = [...pointers.values()];
 		return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
@@ -775,6 +863,9 @@ const start = async () => {
 		// While the counter's ring is up, a press is the counter.
 		countered = cueUp() && event.button === 0;
 		if (countered) act("counter");
+		// With the mouse held by the view and a part in hand, the button held lays parts along a row as the view is swept.
+		laid = false;
+		if (mouseHeld() && game?.building() && event.button === 0 && !countered && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) game.builderHold(true);
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		spread = gap();
 		try {
@@ -782,6 +873,16 @@ const start = async () => {
 		} catch {}
 	});
 	canvas.addEventListener("pointermove", (event) => {
+		if (mouseHeld()) {
+			// The mouse's own travel turns the head at once, with no easing after it. (A browser now and then reports one wild count: it is let go by.)
+			const [mx, my] = [event.movementX, event.movementY];
+			if (!game || Math.abs(mx) > 400 || Math.abs(my) > 400 || !(mx || my)) return;
+			const k = MOUSE_HELD * (prefs.look ?? 1);
+			game.camera.turnBy(mx * k, my * k * (prefs.invert ? -1 : 1), true);
+			tour.did("look");
+			loop.redraw();
+			return;
+		}
 		const last = pointers.get(event.pointerId);
 		if (!last) {
 			if (event.pointerType === "mouse" && game) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
@@ -803,7 +904,8 @@ const start = async () => {
 			cam.slideBy(dx, dy);
 		} else {
 			const k = afoot() ? (prefs.look ?? 1) : 1;
-			cam.turnBy(dx * k, dy * k * (afoot() && prefs.invert ? -1 : 1));
+			// On foot the view is where the drag has it at once; above, it eases round.
+			cam.turnBy(dx * k, dy * k * (afoot() && prefs.invert ? -1 : 1), afoot());
 		}
 		tour.did("look");
 		loop.redraw();
@@ -812,10 +914,14 @@ const start = async () => {
 		canvas.addEventListener(end, (event) => {
 			pointers.delete(event.pointerId);
 			spread = 0;
+			if (event.button === 0) laid = (game?.builderHold(false) ?? 0) > 0;
 		});
 	}
 	canvas.addEventListener("click", (event) => {
-		if (travelled >= 6 || countered) return;
+		// A press that laid a row has done its building.
+		if (travelled >= 6 || countered || laid) return;
+		// A mouse's click on the scene, behind the eyes, is also what gives the view the mouse.
+		if ((event as PointerEvent).pointerType !== "touch" && (event as PointerEvent).pointerType !== "pen" && !wantsTouch(location.search, touchOnly())) holdMouse();
 		// With a module in hand a click builds, and with Shift takes away.
 		if (game?.building()) {
 			// Alt takes the look of the part looked at; Cmd (Ctrl off a Mac) fills from the last part to here.
