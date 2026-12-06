@@ -3448,7 +3448,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		weather = forced ?? weatherAt(spot.x, spot.z, clock(), map.storms);
 		weatherUntil = time + 4;
 		if (weather === was) return;
-		audio.setRain(weather === "Storm" ? 1 : weather === "Windy" ? 0.12 : 0);
+		// Rain is a storm's; a windy day is heard as wind (the ambience has it from `soundscape`).
+		audio.setRain(weather === "Storm" ? 1 : 0);
 		if (weather === "Storm") first("storm");
 		if (weather === "Storm" && colonist && !lost) ui.news(`Into a storm: a heavy sea to swim and to steer in. Every light reaches ${Math.round((1 - STORM.light) * 100)}% less`, "bad");
 		else if (was === "Storm" && colonist && !lost) ui.news("Out of the storm", "good");
@@ -7662,6 +7663,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	 * colonist's own footfalls and strokes, the other boats under way, and how near a danger is.
 	 */
 	const hearing = { strode: 0, stroke: 0, rung: -1, vault: false, bubbles: 3, forward: new THREE.Vector3(), up: new THREE.Vector3(), peers: new Map<string, { x: number; z: number }>(), at: 0 };
+	/** How far a walker goes between one footfall and the next: two or so to the second at a walk, nearer four at a run. */
+	const STRIDE = 0.28;
 	const spaceNow = (): Space => {
 		const eye = scene.camera.position;
 		if (colonist) {
@@ -7711,10 +7714,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		});
 		audio.setSpace(space);
 
-		// The colonist's own body: a footfall every time the head comes down in its step, a swish on every stroke,
+		// The colonist's own body: a footfall every stride, a swish on every stroke,
 		// the rungs of a ladder, both feet after a vault, and the air they let go under the water.
 		if (onFoot && !me.wet && !me.move && me.asleep < 0) {
-			if (Math.floor(me.strode / 0.36) !== Math.floor(hearing.strode / 0.36)) {
+			if (Math.floor(me.strode / STRIDE) !== Math.floor(hearing.strode / STRIDE)) {
 				const surface: Surface = me.ashore ? "sand" : me.cellar || space.kind === "room" ? "steel" : weather === "Storm" ? "wet" : "plank";
 				audio.step(surface, Math.hypot(me.wx, me.wz) / 1.2);
 			}
@@ -7744,7 +7747,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const boats: BoatHeard[] = [];
 		tugs.forEach((other, n) => {
 			if (other === tug || other.placed === false || Math.abs(other.speed) < 0.08) return;
-			boats.push({ id: `tug${n}`, x: other.x, y: -(other.depth ?? 0), z: other.z, level: Math.min(1, Math.abs(other.speed) / 2.4 + 0.1), kind: "tug" });
+			// A Mayor hears a whole fleet at once, all day: theirs are kept further down.
+			boats.push({ id: `tug${n}`, x: other.x, y: -(other.depth ?? 0), z: other.z, level: Math.min(1, Math.abs(other.speed) / 2.4 + 0.1) * (colonist ? 1 : 0.6), kind: "tug" });
 		});
 		const since = Math.max(0.001, time - hearing.at);
 		for (const [id, drawn] of peers) {

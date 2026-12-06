@@ -10,7 +10,7 @@
  * and the plane push the music and the ambience down for a moment (`duck`).
  */
 import { createAmbience, STILL, type AmbienceState, type AmbientShot, type GameAmbience } from "./ambience";
-import { createMusic, type GameMusic, type Mood, type Stinger } from "./music";
+import { createMusic, type GameMusic, type Mood } from "./music";
 
 const BPM = 84;
 const STEP = 60 / BPM / 4;
@@ -844,7 +844,7 @@ export const createAudio = (options: AudioOptions = {}) => {
 				motor.oscs[0]?.frequency.setTargetAtTime(base * (1 + 0.8 * on), t, 0.2);
 				motor.oscs[1]?.frequency.setTargetAtTime(base * 0.5 * (1 + 0.8 * on) * 1.01, t, 0.2);
 				motor.tone.frequency.setTargetAtTime(boat.kind === "sub" ? 260 + 260 * on : 420 + 900 * on, t, 0.2);
-				motor.amp.gain.setTargetAtTime(on * (boat.kind === "skiff" ? 0.05 : 0.07), t, 0.3);
+				motor.amp.gain.setTargetAtTime(on * (boat.kind === "skiff" ? 0.035 : 0.045), t, 0.3);
 				if (dt > 0.001 && dt < 0.5) {
 					// How fast it is closing or drawing off, as a bend in its pitch: never more than a semitone.
 					const away = clamp((far - motor.far) / dt, -SOUND_SPEED * 0.5, SOUND_SPEED * 0.5);
@@ -1331,13 +1331,13 @@ export const createAudio = (options: AudioOptions = {}) => {
 		 */
 		step: (surface: Surface = "plank", speed = 0.4) => {
 			foot = 1 - foot;
-			const push = 0.7 + 0.5 * clamp(speed);
+			const push = 0.45 + 0.35 * clamp(speed);
 			const side = foot ? 1 : 0.93;
 			return play("step", (d, t) => {
 				if (surface === "sand") {
-					puff(d, t, 1250 * side, { gain: 0.04 * push, decay: 0.11, q: 0.6 });
-					puff(d, t + 0.03, 2500, { gain: 0.012 * push, decay: 0.07, type: "highpass" });
-					puff(d, t, 250, { gain: 0.035 * push, decay: 0.06, type: "lowpass" });
+					puff(d, t, 1250 * side, { gain: 0.14 * push, decay: 0.11, q: 0.6 });
+					puff(d, t + 0.03, 2500, { gain: 0.03 * push, decay: 0.07, type: "highpass" });
+					puff(d, t, 250, { gain: 0.09 * push, decay: 0.06, type: "lowpass" });
 					return;
 				}
 				if (surface === "steel") {
@@ -1360,11 +1360,11 @@ export const createAudio = (options: AudioOptions = {}) => {
 		stroke: (under = false) =>
 			play("stroke", (d, t) => {
 				if (under) {
-					puff(d, t, 260, { gain: 0.08, decay: 0.4, type: "lowpass" });
+					puff(d, t, 260, { gain: 0.26, decay: 0.4, type: "lowpass" });
 					return;
 				}
-				puff(d, t, 650, { gain: 0.05, decay: 0.3, q: 0.7 });
-				puff(d, t + 0.08, 2200, { gain: 0.016, decay: 0.22, type: "highpass" });
+				puff(d, t, 650, { gain: 0.075, decay: 0.3, q: 0.7 });
+				puff(d, t + 0.08, 2200, { gain: 0.022, decay: 0.22, type: "highpass" });
 				note(d, t + 0.02, 300, { gain: 0.02, decay: 0.1, slide: 180 });
 			}),
 		/** Air let go under the water: a few bubbles going up. */

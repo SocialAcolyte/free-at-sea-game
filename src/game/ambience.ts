@@ -62,7 +62,7 @@ export const mayCall = (s: AmbienceState, space: Shelter): Record<"gull" | "crea
 });
 
 /** The loudest each layer gets, as a gain: quiet enough to live with for hours. */
-const PEAK: Record<Layer, number> = { wind: 0.085, whistle: 0.014, rumble: 0.2, chirps: 0.006, murmur: 0.05, fire: 0.035, wash: 0.05 };
+const PEAK: Record<Layer, number> = { wind: 0.06, whistle: 0.014, rumble: 0.15, chirps: 0.006, murmur: 0.05, fire: 0.035, wash: 0.05 };
 
 interface Bed {
 	readonly level: GainNode;
