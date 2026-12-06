@@ -390,6 +390,31 @@ export const melodyFor = (piece: Piece, bar: number): readonly Note[] => {
 	return motif;
 };
 
+/** A short flourish over the music for something won: it waits for the beat and is played on the playing piece's own scale. */
+export type Stinger = "levelUp" | "village" | "pearl" | "win";
+interface Flourish {
+	/** Its notes, as steps of the scale up from the tonic. */
+	readonly degrees: readonly number[];
+	readonly instrument: Instrument;
+	readonly level: number;
+	/** Seconds between its notes, about: they are fitted evenly into the beat. */
+	readonly gap: number;
+	/** Scale steps held under it as it ends. */
+	readonly under?: readonly number[];
+}
+export const STINGERS: Record<Stinger, Flourish> = {
+	levelUp: { degrees: [2, 4, 7, 9], instrument: "kalimba", level: 1, gap: 0.085 },
+	village: { degrees: [0, 4, 2, 7], instrument: "steel", level: 0.9, gap: 0.17 },
+	pearl: { degrees: [7, 9, 11, 14], instrument: "musicbox", level: 1, gap: 0.11 },
+	win: { degrees: [0, 2, 4, 7, 9, 11, 14], instrument: "kalimba", level: 1.4, gap: 0.11, under: [0, 4, 9] },
+};
+/** The beat a flourish waits for: the piece's own, halved until it is no more than half a second off. */
+export const stingerGrid = (piece: Piece) => {
+	let grid = stepSeconds(piece) * piece.stepsPerBeat;
+	while (grid > 0.5) grid /= 2;
+	return grid;
+};
+
 /** Seconds a crossfade from one piece to the next takes. */
 export const FADE = 4;
 const FADE_IN = 1.5;
@@ -488,6 +513,23 @@ export const createMusic = (ctx: AudioContext, out: AudioNode, echo?: AudioNode)
 	let live: Sounding[] = [];
 	let noise: AudioBuffer | null = null;
 	let grain = 0;
+	/** Something is after the player, 0 to 1: a heartbeat and a low drone come in under whatever is playing. */
+	let danger = 0;
+	let menace: GainNode | null = null;
+	let flourishes: GainNode | null = null;
+	let stung: { kind: Stinger; at: number; pitches: number[] } | null = null;
+	let stings = 0;
+
+	/** What the heartbeat and the flourishes play into: one gain of their own on the way out, made when first needed. */
+	let aside: GainNode | null = null;
+	const piecesOut = () => {
+		if (!aside) {
+			aside = ctx.createGain();
+			aside.gain.value = 1;
+			aside.connect(out);
+		}
+		return aside;
+	};
 
 	const busy = (at: number) => {
 		let n = 0;
@@ -702,6 +744,28 @@ export const createMusic = (ctx: AudioContext, out: AudioNode, echo?: AudioNode)
 		players.push(createPlayer(piece, entry, current ? FADE : FADE_IN));
 	};
 
+	/**
+	 * The danger under the music, in its key and on its beat: a heart on every beat (twice as fast once it is close),
+	 * and a low fifth held through the bar. How loud is the `menace` gain's to say.
+	 */
+	const menaceAt = (piece: Piece, s: number, at: number, chord: Chord) => {
+		if (!menace) return;
+		const sec = stepSeconds(piece);
+		let low = piece.tonic;
+		while (low >= 110) low /= 2;
+		const every = danger > 0.6 && piece.stepsPerBeat % 2 === 0 ? piece.stepsPerBeat / 2 : piece.stepsPerBeat;
+		if (s % every === 0) {
+			const strong = s % piece.stepsPerBeat === 0;
+			ping(menace, at, low, strong ? 0.2 : 0.12, 0.16, false, { from: low * 1.5, glide: 0.05 });
+			ping(menace, at + Math.min(0.2, sec * every * 0.3), low * 0.94, strong ? 0.13 : 0.08, 0.2, false, { from: low * 1.35, glide: 0.05 });
+		}
+		if (s === 0 && danger > 0.3) {
+			const root = low * 2 ** ((chord.root % 12) / 12);
+			sounds.pad(menace, at, root, 1.6, barSeconds(piece), 0);
+			sounds.pad(menace, at, root * 1.5, 1, barSeconds(piece), 1);
+		}
+	};
+
 	const stepAt = (p: Player, step: number, time: number) => {
 		const { piece } = p;
 		const sec = stepSeconds(piece);
@@ -715,6 +779,7 @@ export const createMusic = (ctx: AudioContext, out: AudioNode, echo?: AudioNode)
 		}
 		// A mood with more than one piece moves on to the next after a few passes, so that it never wears thin.
 		if (s === 0 && bar > 0 && p.until === Infinity && piece.mood === mood && bar % (piece.form.length * PASSES) === 0 && PIECES.filter((x) => x.mood === mood).length > 1) cross(pick(mood), time);
+		if (danger > 0.02 && menace && p === players.at(-1)) menaceAt(piece, s, time, chord);
 		for (const track of p.tracks) {
 			if (!track.on) continue;
 			const { layer } = track;
@@ -820,6 +885,45 @@ export const createMusic = (ctx: AudioContext, out: AudioNode, echo?: AudioNode)
 				}
 			}
 		},
+		/** 0 to 1: how near a danger is. Its heartbeat keeps the playing piece's time. */
+		setDanger(value: number) {
+			const next = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
+			if (disposed || Math.abs(next - danger) < 0.005) return;
+			danger = next;
+			if (!menace) {
+				if (danger === 0) return;
+				menace = ctx.createGain();
+				menace.gain.value = 0;
+				menace.connect(piecesOut());
+			}
+			menace.gain.setTargetAtTime(danger, ctx.currentTime, danger > 0 ? 0.35 : 0.8);
+		},
+		/**
+		 * Plays a flourish on the playing piece's next beat, in its scale. Says when it will start, or null when no
+		 * music is playing to keep time with (the caller plays its own).
+		 */
+		stinger(kind: Stinger): number | null {
+			const p = players.at(-1);
+			if (disposed || !running || !p) return null;
+			const { piece } = p;
+			const grid = stingerGrid(piece);
+			const soonest = ctx.currentTime + LEAD;
+			const at = p.origin + Math.max(0, Math.ceil((soonest - p.origin) / grid - 1e-9)) * grid;
+			const made = STINGERS[kind];
+			const gap = grid / Math.max(1, Math.round(grid / made.gap));
+			if (!flourishes) {
+				flourishes = ctx.createGain();
+				flourishes.gain.value = 1;
+				flourishes.connect(piecesOut());
+			}
+			const base = piece.tonic * (piece.tonic < 392 ? 2 : 1);
+			const pitches = made.degrees.map((degree) => pitchOf(piece, degree));
+			pitches.forEach((pitch, n) => sounds[made.instrument](flourishes!, at + n * gap, base * 2 ** (pitch / 12), made.level, gap * 2, n));
+			(made.under ?? []).forEach((degree, n) => sounds.pad(flourishes!, at + pitches.length * gap * 0.6, (base / 2) * 2 ** (pitchOf(piece, degree) / 12), 2.2, 2.2, n));
+			stung = { kind, at, pitches };
+			stings++;
+			return at;
+		},
 		start() {
 			if (disposed || running) return;
 			running = true;
@@ -844,6 +948,9 @@ export const createMusic = (ctx: AudioContext, out: AudioNode, echo?: AudioNode)
 				piece: piece?.name ?? "",
 				bar: p ? Math.max(0, Math.floor((ctx.currentTime - p.origin) / barSeconds(p.piece))) : 0,
 				layers: p ? p.tracks.filter((t) => t.on).map((t) => t.layer.name) : (piece?.layers.filter((l) => intensity >= l.from).map((l) => l.name) ?? []),
+				danger,
+				stingers: stings,
+				stinger: stung,
 			};
 		},
 	};

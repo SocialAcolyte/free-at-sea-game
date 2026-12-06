@@ -87,9 +87,10 @@
 				<div class="self" data-self hidden>
 					<p class="vitals">
 						<span>Lives <b data-self-lives></b></span>
-						<span data-self-breath hidden>Breath <b data-self-seconds></b> <span class="bar"><i data-self-air></i></span></span>
 						<span data-self-fed>Fed <span class="bar"><i data-self-food></i></span> <i data-self-fedword></i></span>
 						<span>Bag <b data-self-bag></b> <i data-self-store></i></span>
+						<span data-self-breath hidden>Breath <b data-self-seconds></b> <span class="bar"><i data-self-air></i></span></span>
+						<br />
 						<span data-self-levels hidden>Level <b data-self-level></b> <span class="bar"><i data-self-progress></i></span> <i data-self-xp></i></span>
 						<span class="when">Day <b data-self-day></b> <i data-self-phase></i></span>
 					</p>
@@ -112,7 +113,7 @@
 			<button type="button" data-bag-open aria-expanded="false" data-about-title="Bag" data-about="What you carry and what is stowed at the quay|Eat, and at a Port or a Dock stow and sell|Half of what is carried is lost with a life; the store is safe">Bag</button>
 			<button type="button" data-fleet-open aria-expanded="false" data-about-title="Fleet" data-about="Every tug and what it is doing|The yard's orders: seconds left to build, which tug has each|Cancel an order, move it to the front, or send a tug to it">Fleet</button>
 			<button type="button" data-sea-open aria-expanded="false" data-about-title="Sea" data-about="Anchors and drift|Set the wave height and hold a weather">Sea</button>
-			<button type="button" data-tech-open hidden data-about-title="Tech" data-about="What can be learned, and what each thing needs">Tech</button>
+			<button type="button" data-tech-open hidden data-about="What can be learned, and what each thing needs">Tech</button>
 			<button type="button" data-journal-open hidden data-about-title="Journal" data-about="What has been found and read, and what is remembered">Journal</button>
 			<button type="button" data-chart-open hidden data-about-title="Map" data-about="A chart of the water and the land: the town, the bases, the sites, what has been found">Map</button>
 			<button type="button" data-below aria-pressed="false" data-about-title="Below" data-about="Takes the view under the water, mirrored in the surface|The same heading and angle from underneath: the hulls, the anchors|Drag up to tip the view down at the seabed|The Supplier then lists seabed builds: tap the bottom to place one|As a colonist on a deck it is a look below where you stand: scroll for depth|In the water it dives, and brings you back up">Below</button>
@@ -128,10 +129,12 @@
 		<section class="panel" data-bag aria-label="Bag" hidden><header><h2>Bag</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body></div></section>
 		<section class="panel" data-town aria-label="Town" hidden><header><h2>Town</h2><button type="button" data-panel-close>Close</button></header><div class="body" data-body><p class="acts"><button type="button" data-list="hall">Town Hall</button><button type="button" data-list="bases">Bases</button><button type="button" data-list="fleet">Fleet</button><button type="button" data-list="sea">Sea</button></p></div></section>
 
-		<!-- Under the readouts, in the middle: the news line, the tour's one instruction, a visitor's card. -->
-		<p class="news" data-news role="status"></p>
-		<p class="race" data-race hidden aria-live="polite"></p>
-		<p class="tour" data-tour hidden><i data-tour-count></i><span data-tour-text aria-live="polite"></span><button type="button" data-tour-skip>Skip</button></p>
+		<!-- Under the readouts, in the middle: one column of the news line, the tour's one instruction and the race, in that order; then a visitor's card. -->
+		<div class="middle" data-middle>
+			<p class="news" data-news role="status"></p>
+			<p class="tour" data-tour hidden><i data-tour-count></i><span data-tour-text aria-live="polite"></span><button type="button" data-tour-skip>Skip</button></p>
+			<p class="race" data-race hidden aria-live="polite"></p>
+		</div>
 		<aside class="talk incident" data-incident aria-live="assertive" hidden></aside>
 
 		<!-- Bottom left: whoever is talking, the Supplier and his list, and for a Colonist what the keys do here. -->
@@ -160,6 +163,7 @@
 			<span><b data-helm-heading></b> <i data-helm-point></i></span>
 			<span data-helm-engine></span>
 			<span data-helm-towing hidden>Tow <b data-helm-tow></b> <i data-helm-berth></i></span>
+			<span data-helm-steer hidden><i data-helm-mark></i> <b data-helm-bearing></b> <i data-helm-toward></i></span>
 		</p>
 		<i class="dot" aria-hidden="true"></i>
 		<p class="work" data-work hidden><span class="bar"><i data-work-done></i></span><b data-work-label></b></p>
@@ -169,6 +173,7 @@
 		</div>
 
 		<p class="tip" data-tip aria-hidden="true"></p>
+		<p class="glass" data-glass aria-live="polite" hidden><b></b><span></span></p>
 		<div class="floats" data-floats aria-hidden="true"></div>
 		<p class="banner" data-banner role="status"></p>
 
@@ -177,7 +182,7 @@
 			<canvas data-chart-canvas aria-label="Chart"></canvas>
 			<header><h2>Map</h2><button type="button" data-sheet-close>Close</button></header>
 			<p class="chart-note" data-chart-note aria-live="polite"></p>
-			<p class="chart-acts"><button type="button" data-chart-me>Find me</button><button type="button" data-chart-out>Further</button><button type="button" data-chart-in>Closer</button></p>
+			<p class="chart-acts"><button type="button" data-chart-steer aria-pressed="false" hidden>Steer for</button><button type="button" data-chart-me>Find me</button><button type="button" data-chart-out>Further</button><button type="button" data-chart-in>Closer</button></p>
 		</section>
 		<section class="sheet tech" data-tech role="dialog" aria-label="Tech" hidden>
 			<header><h2>Tech</h2><button type="button" data-sheet-close>Close</button><span class="tree-acts"><button type="button" data-tree-next>Next</button><button type="button" data-tree-out>Further</button><button type="button" data-tree-in>Closer</button></span></header>
@@ -209,6 +214,7 @@
 					<h3>Game</h3>
 					<button type="button" data-help-open>Help</button>
 					<button type="button" data-tour-open>Tour</button>
+					<button type="button" data-picture-open>Picture</button>
 					<button type="button" data-quit>Leave</button>
 					<small>Leave saves, and goes to the start screen</small>
 					<button type="button" data-reset>Reset save</button>
@@ -223,8 +229,9 @@
 		</section>
 		<section class="sheet help" data-help role="dialog" aria-label="Controls" hidden>
 			<header><h2>Controls</h2><button type="button" data-sheet-close>Close</button></header>
-			<p class="view" data-help-view></p>
+			<p class="view" data-help-view role="tablist" aria-label="Where"></p>
 			<dl data-help-keys></dl>
+			<p class="acts" data-help-acts><button type="button" data-keys-reset>Reset</button></p>
 			<p class="notes" data-help-notes></p>
 		</section>
 

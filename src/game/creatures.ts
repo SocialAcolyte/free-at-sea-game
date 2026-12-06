@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { FRAGMENT, type Rgb, STILL } from "./shapes";
+import { SHARK_IDLE } from "./survive";
 
 type Geo = THREE.BufferGeometry;
 /** A colour, or a colour for each point by where it is on the part (and which way the skin faces there). */
@@ -1197,9 +1198,10 @@ interface Focus {
 interface Hooks {
 	/** The climate now: "lagoon", "high-seas" or "north-swell". */
 	climate: () => string;
-	whale?: () => void;
-	dolphin?: () => void;
-	splash?: (size: number) => void;
+	/** What they are heard to do, and where (in the scene's frame): a whale sings, a pod chatters, something comes down on the water. */
+	whale?: (x: number, z: number) => void;
+	dolphin?: (x: number, z: number) => void;
+	splash?: (size: number, x: number, z: number) => void;
 	/** Whoever is in the water, if anyone is: sharks hunt them and the pod keeps them company. Null on a deck, a boat or the land. */
 	swimmer?: () => Swimmer | null;
 	/** A shark's hunt moves on: it has begun to circle, it is closing in, or it has given up (`driven` when dolphins saw it off). */
@@ -1220,6 +1222,8 @@ export interface Swimmer {
 	under: boolean;
 	/** Fish they carry. */
 	bait: number;
+	/** How keen the sharks are, against 1: the difficulty's. */
+	keen?: number;
 	/** Over the shallows by a shore: sharks will not follow. */
 	shallow: boolean;
 	/** Holding a dolphin's fin, and the way it is towing them. */
@@ -1235,7 +1239,7 @@ export interface Swimmer {
  * charges, and how long it leaves them alone after. Its interest builds each second by `IDLE`, and by more for depth,
  * for being under the hull and for each fish carried; at 1 it comes.
  */
-export const SHARK = { range: 8, circle: 5, warn: 3.5, charge: 2.4, rest: 30, idle: 0.012, deep: 0.05, under: 0.03, bait: 0.015, baitMost: 5, reel: 2.4, faster: 0.14 } as const;
+export const SHARK = { range: 8, circle: 5, warn: 3.5, charge: 2.4, rest: 30, idle: SHARK_IDLE, deep: 0.05, under: 0.03, bait: 0.015, baitMost: 5, reel: 2.4, faster: 0.14 } as const;
 /** The pod: seconds it stays with a swimmer, what each fish fed adds and the most it adds, how near it must be to keep sharks off, and how much sooner it comes back for each fish ever fed. */
 export const POD = { stay: 25, fed: 15, fedMost: 60, guard: 3, sooner: 0.25, soonest: 0.4 } as const;
 /** How far an eye under the water can make anything out, world units: further off, an animal is lost in the murk. */
@@ -1316,7 +1320,7 @@ const DESIGNS = { whale, dolphin, orca, shark, turtle, ray };
 type Kind = keyof typeof DESIGNS;
 
 /** The shaders' `swell()` height at a point and a time, with the full chop, before the sea's calm scales it. */
-const seaSwell = (x: number, z: number, t: number) => {
+export const seaSwell = (x: number, z: number, t: number) => {
 	const train = (dx: number, dz: number, length: number, a: number, speed: number) => {
 		const l = Math.hypot(dx, dz);
 		return a * Math.sin(((2 * Math.PI) / length) * ((dx / l) * x + (dz / l) * z) - speed * t);
@@ -1369,7 +1373,15 @@ const stock = (scene: TessellateScene) => {
 					material.uniformsNeedUpdate = true;
 				};
 			}
-			scene.adopt(group);
+			// Its bounds, in its own frame (where it is a unit long): as far as its body or the end of any limb is from its
+			// middle, and half as much again for the swing of them. The scene leaves it out of a view it is wholly outside.
+			let far = 0;
+			for (const child of group.children) {
+				const g = (child as THREE.Mesh).geometry;
+				if (!g.boundingSphere) g.computeBoundingSphere();
+				if (g.boundingSphere) far = Math.max(far, child.position.length() + g.boundingSphere.center.length() + g.boundingSphere.radius);
+			}
+			scene.bound(scene.adopt(group), { ball: new THREE.Sphere(new THREE.Vector3(), far * 1.5), rides: true });
 			all.push(animal);
 			return animal;
 		},
@@ -1578,7 +1590,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 					const near = swimmer ? circling.map((spot, n) => ({ n, d: sharks[n]?.group.visible ? Math.hypot(spot.x - swimmer.x, spot.y - swimmer.y, spot.z - swimmer.z) : Infinity })).sort((p, q) => p.d - q.d)[0] : undefined;
 					const deep = swimmer ? Math.min(1, Math.max(0, -swimmer.y / 4)) : 0;
 					if (swimmer && near && !safe && time > hunt.rest && near.d < SHARK.range + 4 * deep + Math.min(4, swimmer.bait)) {
-						hunt.interest += dt * (SHARK.idle + SHARK.deep * deep + (swimmer.under ? SHARK.under : 0) + SHARK.bait * Math.min(SHARK.baitMost, swimmer.bait));
+						hunt.interest += dt * (swimmer.keen ?? 1) * (SHARK.idle + SHARK.deep * deep + (swimmer.under ? SHARK.under : 0) + SHARK.bait * Math.min(SHARK.baitMost, swimmer.bait));
 						if (hunt.interest >= 1) {
 							const from = circling[near.n];
 							Object.assign(hunt, { mode: "circle", round: 0, n: near.n, since: time, interest: 0, x: from?.x ?? 0, y: from?.y ?? 0, z: from?.z ?? 0, heading: from?.heading ?? 0 });
@@ -1676,7 +1688,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				else {
 					whaleVisit = { x, z, heading: a + Math.PI / 2 + (Math.random() - 0.5), start: time, breach: breachNext ?? Math.random() < 0.4, blown: -1, landed: false, y: WHALE.deep, pitch: 0, roll: 0 };
 					breachNext = null;
-					hooks.whale?.();
+					hooks.whale?.(x, z);
 				}
 			}
 			if (whaleVisit) {
@@ -1720,7 +1732,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						throwUp(x, 0.1, z, 70, 3.2, 1.4, 1.3);
 						scene.ripple(x, z, 1.3);
 						scene.ripple(x + fx * 0.45, z + fz * 0.45, 0.9);
-						hooks.splash?.(1.4);
+						hooks.splash?.(1.4, x, z);
 					}
 				}
 			}
@@ -1737,7 +1749,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				if (seen(x, -0.1, z)) nextPod = time + 1;
 				else {
 					podVisit = { x, z, heading, start: time, mates, fast: cold ? 1.5 : 2.1, air: mates.map(() => false), at: mates.map(() => ({ x, y: -0.3, z, heading, under: false, joining: false, gone: false })) };
-					hooks.dolphin?.();
+					hooks.dolphin?.(x, z);
 				}
 			}
 			// With someone in the water the pod turns aside to them, and stays a while: each from where it is.
@@ -1842,7 +1854,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 						if (!cold) throwUp(x, 0.02, z, 8, 1.1, 0.3, 0.55);
 						// An orca blows as its back comes up: a bushy puff a couple of metres high, from the blowhole ahead of the fin.
 						else if (inAir) throwUp(x + fx * 0.17, 0.04, z + fz * 0.17, 12, 1.5, 0.1, 0.55);
-						if (!inAir && n === 0) hooks.splash?.(0.35);
+						if (!inAir && n === 0) hooks.splash?.(0.35, x, z);
 					}
 				});
 				if (v.at.every((p) => p.gone) || t > 26 / v.fast + 2 + 60) {
@@ -1888,6 +1900,12 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			nextPod = 0;
 		},
 		/** How the pod stands to the swimmer: whether it is with them, how far the nearest of it is, and what it is. */
+		/** Each animal in sight within `reach` of a point: its kind and where it is drawn. */
+		seen: (x: number, y: number, z: number, reach: number) =>
+			all
+				.filter((a) => a.group.visible)
+				.map((a) => ({ id: a.kind as string, x: a.group.position.x, y: a.group.position.y + a.ride * surface(a.group.position.x, a.group.position.z), z: a.group.position.z }))
+				.filter((a) => Math.hypot(a.x - x, a.y - y, a.z - z) <= reach),
 		/** The kinds of animal in sight within `reach` of a point. */
 		sighted: (x: number, y: number, z: number, reach: number) => [...new Set(all.filter((a) => a.group.visible && Math.hypot(a.group.position.x - x, a.group.position.y + a.ride * surface(a.group.position.x, a.group.position.z) - y, a.group.position.z - z) <= reach).map((a) => a.kind))],
 		pod() {

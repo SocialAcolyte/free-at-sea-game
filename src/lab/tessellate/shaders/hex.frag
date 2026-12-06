@@ -97,7 +97,7 @@ void main() {
 		float inner = smoothstep(.78, .78 - px * 1.5, hd);
 		float score = smoothstep(px * 1.5, 0., abs(hd - .8));
 		albedo *= 1. - .16 * score;
-		albedo *= .96 + .06 * vnoise(vWorld.xz * 2.3);
+		albedo *= .99;
 
 		if (vKind > .5 && vKind < 1.5) {
 			vec2 g = vLocal * 3.2;
@@ -201,9 +201,16 @@ void main() {
 		albedo *= 1.04;
 	}
 
+	// Game: a deck the rain has wetted is darker, and mirrors the sky when it is looked along.
+	if (uWet > 0. && N.y > .5 && building < .5) {
+		albedo *= 1. - .2 * uWet;
+		gloss = max(gloss, .5 * uWet);
+	}
+
 	float lit = sunlit(vWorld, N);
 	float sun = max(dot(N, uSunDir), 0.) * lit;
-	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5);
+	// Game: under cloud less comes down than the sky's own colour says: a deck is not left brighter than the lid over it.
+	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5) * (1. - .35 * uOvercast);
 	vec3 col = albedo * (uSunCol * sun * .66 + ambient * .7) * ao;
 	// Game: night is dark, so that lamps and flames are what light a deck.
 	col *= 1. - .45 * uNight;

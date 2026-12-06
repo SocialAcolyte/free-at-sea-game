@@ -1,7 +1,9 @@
 /**
  * The map: a sea chart drawn from the world itself. The land and the seabed are sampled once into a picture (depth in
  * bands, a coastline, the land's relief by hue), what has not been seen lies under fog, and over it go the town, the
- * bases, the survey sites, the marks and the player. It pans, zooms, and says what a tapped mark is and how far.
+ * bases, the survey sites, the marks and the player. It pans, zooms, and says what a tapped mark is and how far. A
+ * Colonist can steer for the mark tapped: the game keeps it when the chart is shut, the hint line under the readouts
+ * then says its name, how far and which way, and the helm gains the bearing. One mark at a time, let go on arrival.
  */
 import { shown as metresOf } from "../game/world";
 import { $, app, audio } from "./app";
@@ -11,6 +13,7 @@ import { onSheet, sheetOpen, toggleSheet } from "./sheets";
 const el = $("[data-chart]");
 const cv = $<HTMLCanvasElement>("[data-chart-canvas]");
 const note = $("[data-chart-note]");
+const steer = $<HTMLButtonElement>("[data-chart-steer]");
 const ctx = cv.getContext("2d");
 
 const N = 576;
@@ -379,8 +382,33 @@ const draw = () => {
 	ctx.stroke();
 	words(ctx, "N", nx, ny - 24, "center", true);
 
-	const line = picked ? `${KIND[picked.kind] ?? ""} · ${picked.label} · ${far(chart, picked.x, picked.z)}` : `${WHERE[chart.me.where] ?? ""}`;
+	// The mark tapped can be steered for by a Colonist; the one that is says so, and the same word lets it go.
+	const to = app.game?.steeredFor() ?? null;
+	const steering = picked !== null && to !== null && same(to, picked);
+	const line = picked ? `${steering ? "Steered for · " : ""}${KIND[picked.kind] ?? ""} · ${picked.label} · ${far(chart, picked.x, picked.z)}` : `${WHERE[chart.me.where] ?? ""}`;
 	if (note.textContent !== line) note.textContent = line;
+	steer.hidden = picked === null || !app.game?.colonist;
+	if (steer.getAttribute("aria-pressed") !== String(steering)) {
+		steer.setAttribute("aria-pressed", String(steering));
+		steer.textContent = steering ? "Steered for" : "Steer for";
+	}
+};
+
+const same = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z) < 0.01;
+/** A mark's name as the hint line and the helm say it: "Site 5", not all the chart says of it. */
+const short = (label: string) => label.split(" · ")[0]?.split(":")[0] ?? label;
+steer.addEventListener("click", () => {
+	const game = app.game;
+	if (!picked || !game) return;
+	const to = game.steeredFor();
+	game.steerFor(to && same(to, picked) ? null : { label: short(picked.label), x: picked.x, z: picked.z });
+	audio.choose();
+});
+
+/** Where a point of the world is on the page while the chart is up: for a test to tap a mark. */
+export const chartPoint = (x: number, z: number) => {
+	const box = cv.getBoundingClientRect();
+	return { x: box.left + box.width / 2 + (x - view.x) * view.scale, y: box.top + box.height / 2 + (z - view.z) * view.scale };
 };
 
 const loop = () => {
@@ -397,6 +425,9 @@ onSheet("chart", (open) => {
 	if (chart) {
 		view.x = chart.me.x;
 		view.z = chart.me.z;
+		// The mark steered for is the one picked when the chart comes up: there to be read, and to be let go.
+		const to = app.game?.steeredFor() ?? null;
+		if (to) picked = things(chart).find((thing) => same(thing, to)) ?? { kind: "note", label: to.label, x: to.x, z: to.z };
 	}
 	loop();
 });

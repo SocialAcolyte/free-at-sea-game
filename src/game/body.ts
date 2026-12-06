@@ -13,7 +13,7 @@ import type { Look } from "./skins";
 import { box, DECK_CHOP, DECK_LEAN, FRAGMENT, painted, type Rgb, STILL, vertex, vertexMany } from "./shapes";
 
 export type Gait = "idle" | "walk" | "run" | "swim" | "tread" | "dive" | "vault" | "climb" | "fall" | "sleep" | "sit" | "hurt";
-export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer";
+export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer" | "glass";
 export type GearId = "mask" | "fins" | "tank" | "wetsuit" | "vest" | "helmet" | "greaves" | "boots";
 export type HandAction = "idle" | "reach" | "grab" | "swing" | "thrust" | "throw" | "pull" | "raise" | "stroke" | "climb" | "eat";
 export type GearPiece = ToolId | GearId | "bunk" | "workbench" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
@@ -28,6 +28,8 @@ export interface Body {
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 	/** At a boat's helm: sitting or standing, the hands on the control (points in the group's frame); null lets go. The artist's figure has it. */
 	steer?(helm: { seated: boolean; feet: number; left: THREE.Vector3 | null; right: THREE.Vector3 | null } | null): void;
+	/** A magnifying glass in the hand raised to the eye (1) or carried (0). The artist's figure has it. */
+	raise?(to: number, now?: boolean): void;
 }
 export interface Hand {
 	group: THREE.Group;
@@ -36,14 +38,20 @@ export interface Hand {
 	/** Whether an action is still running. */
 	readonly busy?: boolean;
 	/** `helm`, when given, is where the fist holds a boat's control in the view's frame, and the way it runs through it: the hand closes on it there. */
-	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: { at: readonly [number, number, number]; along: readonly [number, number, number] } | null; alight?: boolean }): void;
+	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: { at: readonly [number, number, number]; along: readonly [number, number, number] } | null; alight?: boolean; glass?: number }): void;
+	/** The magnifying glass: how far it is raised to the eye (eased, 0 to 1), the picture its glass shows there, and a camera aimed through it (see `rig.ts`). The artist's hand has them. */
+	readonly atEye?: number;
+	show?(map: THREE.Texture | null): void;
+	look?(camera: THREE.PerspectiveCamera, lens: THREE.PerspectiveCamera, power: number): { way: THREE.Vector3; spread: number; span: number } | null;
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 	/** Where the middle of the fist is in the view's frame. The artist's hand has it. */
 	fist?(out?: THREE.Vector3): THREE.Vector3;
 }
+/** How the artist's figure is given a material of the scene's making: see `SkinMaker` in `rig.ts`. */
+type SkinMaker = (vertex: string, fragment: string, own: Record<string, THREE.IUniform>) => THREE.ShaderMaterial;
 interface RigFile {
-	createBody?: (tint?: [number, number, number], material?: THREE.Material, look?: Look) => Body;
-	createHand?: (tint?: [number, number, number], material?: THREE.Material, left?: boolean) => Hand;
+	createBody?: (tint?: [number, number, number], material?: THREE.Material | SkinMaker, look?: Look) => Body;
+	createHand?: (tint?: [number, number, number], material?: THREE.Material | SkinMaker, left?: boolean) => Hand;
 }
 interface GearFile {
 	gear?: (id: GearPiece) => THREE.BufferGeometry;
@@ -116,6 +124,8 @@ const standIn = (id: GearPiece): THREE.BufferGeometry => {
 			return merge([p(box(0.01, 0.2, 0.01, 0, 0.1, 0), WOOD), p(new THREE.TorusGeometry(0.06, 0.006, 4, 8).translate(0, 0.26, 0), ROPE)]);
 		case "hammer":
 			return merge([p(box(0.012, 0.12, 0.012, 0, 0.06, 0), WOOD), p(box(0.05, 0.025, 0.025, 0, 0.125, 0), STEEL)]);
+		case "glass":
+			return merge([p(box(0.012, 0.1, 0.012, 0, 0.05, 0), WOOD), p(new THREE.TorusGeometry(0.035, 0.006, 4, 10).translate(0, 0.14, 0), [0.83, 0.62, 0.22])]);
 		case "boatArm":
 			return merge([p(box(0.05, 0.3, 0.05, 0, 0.15, 0), STEEL), p(box(0.42, 0.03, 0.03, 0.2, 0.3, 0), [0.9, 0.7, 0.1]), p(box(0.008, 0.16, 0.008, 0.4, 0.22, 0), ROPE)]);
 		case "boatNet":
@@ -245,6 +255,8 @@ const plainHand = (material: THREE.Material): Hand => {
 
 export const createBodies = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
+	/** People are lit as the town is: by the scene's sun, in its shadows and its weather, and they cast shadows of their own. */
+	const lit: SkinMaker = (vertex, fragment, own) => scene.shader(vertex, fragment, own);
 	// What rides on a boat leans with the water as the boat does, all the way, so it stays where it is on her.
 	const afloat = scene.shader(vertex(1, 1), FRAGMENT);
 	const onDeck = scene.shader(vertex(DECK_CHOP, DECK_LEAN), FRAGMENT);
@@ -285,7 +297,7 @@ export const createBodies = (scene: TessellateScene) => {
 		body(tint: Rgb = [0.95, 0.72, 0.1], look?: Look): Body {
 			let body: Body | null = null;
 			try {
-				body = rig?.createBody?.([tint[0], tint[1], tint[2]], undefined, look) ?? null;
+				body = rig?.createBody?.([tint[0], tint[1], tint[2]], lit, look) ?? null;
 			} catch {
 				body = null;
 			}
@@ -293,6 +305,8 @@ export const createBodies = (scene: TessellateScene) => {
 			body.group.traverse((child) => {
 				child.frustumCulled = false;
 			});
+			// Its meshes cast shadows through their materials' depth twins.
+			body.group.userData.casts = true;
 			scene.adopt(body.group);
 			all.add(body.group);
 			return body;
@@ -305,7 +319,7 @@ export const createBodies = (scene: TessellateScene) => {
 		hand(): Hand {
 			if (hand) return hand;
 			try {
-				hand = rig?.createHand?.() ?? null;
+				hand = rig?.createHand?.(undefined, lit) ?? null;
 			} catch {
 				hand = null;
 			}
@@ -325,7 +339,7 @@ export const createBodies = (scene: TessellateScene) => {
 		leftHand(): Hand | null {
 			if (left !== undefined) return left;
 			try {
-				left = rig?.createHand?.(undefined, undefined, true) ?? null;
+				left = rig?.createHand?.(undefined, lit, true) ?? null;
 			} catch {
 				left = null;
 			}

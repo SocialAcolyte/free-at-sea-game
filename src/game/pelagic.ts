@@ -12,7 +12,7 @@
  */
 import * as THREE from "three";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { FRAGMENT, rooted, tinted } from "./shapes";
+import { FRAGMENT, rooted, swaying, tinted } from "./shapes";
 import { SPECIES, type Species, type SpeciesId, SWIMMING, SWIMMING_FRAGMENT } from "./species";
 
 const TAU = Math.PI * 2;
@@ -144,10 +144,16 @@ const stock = (scene: TessellateScene, afloat: boolean) => {
 		mesh.count = 0;
 		mesh.visible = false;
 		let n = 0;
+		// Where this frame's copies are, all told: the scene leaves the mesh out when none of them is in view.
+		const ball = new THREE.Sphere();
+		const [least, most] = [new THREE.Vector3(), new THREE.Vector3()];
+		let long = 0;
+		species.geometry.computeBoundingSphere();
+		const girth = (species.geometry.boundingSphere?.radius ?? 1) + (species.geometry.boundingSphere?.center.length() ?? 0);
 		const matrix = mesh.instanceMatrix.array as Float32Array;
 		const states = state.array as Float32Array;
 		const looks = look.array as Float32Array;
-		/** What was drawn, for the audit: each copy's pose. */
+		/** What was drawn, for the audit: each copy's pose, as far as the mesh's count (it is written over each frame, not emptied, which would let its store go). */
 		const drawn: Pose[] = [];
 		return {
 			id,
@@ -157,13 +163,21 @@ const stock = (scene: TessellateScene, afloat: boolean) => {
 			drawn,
 			begin() {
 				n = 0;
-				drawn.length = 0;
+				least.setScalar(Infinity);
+				most.setScalar(-Infinity);
+				long = 0;
 			},
 			/** Draws one copy: `p` as it is, but at `x`, `z` in the scene. */
 			put(p: Pose, x = p.x, z = p.z) {
 				if (n >= room) return;
 				// The frame: turned to its heading (about y), pitched (about z), rolled (about x), as three.js's "YZX" Euler.
-				const [a, b, c, d, e, f] = [Math.cos(p.roll), Math.sin(p.roll), Math.cos(-p.heading), Math.sin(-p.heading), Math.cos(p.pitch), Math.sin(p.pitch)];
+				// Hundreds of copies a frame: plain numbers, nothing made to be thrown away.
+				const a = Math.cos(p.roll);
+				const b = Math.sin(p.roll);
+				const c = Math.cos(-p.heading);
+				const d = Math.sin(-p.heading);
+				const e = Math.cos(p.pitch);
+				const f = Math.sin(p.pitch);
 				const s = species.length * p.size;
 				const o = n * 16;
 				matrix[o] = c * e * s;
@@ -190,13 +204,21 @@ const stock = (scene: TessellateScene, afloat: boolean) => {
 				looks[k] = p.glow;
 				looks[k + 1] = p.dark;
 				looks[k + 2] = p.grown;
-				drawn.push(p);
+				drawn[n] = p;
 				n++;
+				least.set(Math.min(least.x, x), Math.min(least.y, p.y), Math.min(least.z, z));
+				most.set(Math.max(most.x, x), Math.max(most.y, p.y), Math.max(most.z, z));
+				long = Math.max(long, s);
 			},
 			end() {
 				mesh.count = n;
 				mesh.visible = n > 0;
 				if (!n) return;
+				// As far from the middle of them all as the farthest of them, and then as far again as any part of one reaches
+				// from its own middle (a jelly's arms trail and sway: half as much again); and they ride the swell.
+				ball.center.addVectors(least, most).multiplyScalar(0.5);
+				ball.radius = least.distanceTo(most) / 2 + 1.5 * girth * long + 0.5;
+				scene.bound(mesh, { ball, rides: true });
 				mesh.instanceMatrix.clearUpdateRanges();
 				mesh.instanceMatrix.addUpdateRange(0, n * 16);
 				mesh.instanceMatrix.needsUpdate = true;
@@ -318,7 +340,7 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 
 	// Spray: thrown up by a breath or a leap, falling back. Drops in the scene's own frame.
 	const drop = tinted(new THREE.OctahedronGeometry(0.014, 0).scale(1, 2, 1), [0.86, 0.94, 0.98]);
-	const sprayMesh = scene.adopt(new THREE.InstancedMesh(drop, scene.shader(rooted(0), FRAGMENT), SPRAY));
+	const sprayMesh = scene.adopt(new THREE.InstancedMesh(drop, scene.shader(rooted(), FRAGMENT, swaying(0)), SPRAY));
 	sprayMesh.count = 0;
 	delete (sprayMesh.material as THREE.Material).userData.depth;
 	const drops = Array.from({ length: SPRAY }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, size: 1, on: false }));
@@ -556,11 +578,17 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 		for (const b of fish) {
 			const ring = b.ox * R;
 			const a = b.oz + (time * spin * 0.25) / Math.max(b.ox, 0.3);
-			let [x, y, z] = [g.x + Math.cos(a) * ring, g.y + b.oy * R * 0.75, g.z + Math.sin(a) * ring];
+			// Four hundred fish, every frame: plain numbers, nothing made to be thrown away.
+			let x = g.x + Math.cos(a) * ring;
+			let y = g.y + b.oy * R * 0.75;
+			let z = g.z + Math.sin(a) * ring;
 			// Away from every hunter near it.
-			for (const h of hunters) {
-				const [dx, dy, dz] = [x - h.x, y - h.y, z - h.z];
-				const d = Math.hypot(dx, dy, dz);
+			for (let k = 0; k < hunters.length; k++) {
+				const h = hunters[k] as (typeof hunters)[number];
+				const dx = x - h.x;
+				const dy = y - h.y;
+				const dz = z - h.z;
+				const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
 				const hole = 0.14 * h.size;
 				if (d < hole && d > 1e-4) {
 					const push = (hole - d) * 1.3;
@@ -569,14 +597,18 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 					z += (dz / d) * push;
 				}
 			}
-			const [vx, vz] = [x - b.x, z - b.z];
-			const moved = Math.hypot(vx, y - b.y, vz);
+			const vx = x - b.x;
+			const vy = y - b.y;
+			const vz = z - b.z;
+			const moved = Math.sqrt(vx * vx + vy * vy + vz * vz);
 			if (moved > 1e-5 && dt > 0) {
 				b.heading += wrap(Math.atan2(vz, vx) - b.heading) * Math.min(1, dt * 8);
-				b.pitch += (clamp(Math.atan2(y - b.y, Math.hypot(vx, vz)), -0.6, 0.6) - b.pitch) * Math.min(1, dt * 6);
+				b.pitch += (clamp(Math.atan2(vy, Math.sqrt(vx * vx + vz * vz)), -0.6, 0.6) - b.pitch) * Math.min(1, dt * 6);
 				b.speed = moved / dt;
 			}
-			[b.x, b.y, b.z] = [x, Math.min(y, ceiling(b, ctx.calm)), z];
+			b.x = x;
+			b.y = Math.min(y, ceiling(b, ctx.calm));
+			b.z = z;
 			beat(b, dt);
 		}
 		hunters.forEach((h, n) => {
@@ -996,8 +1028,9 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 		for (const h of herds.values()) h.begin();
 		const under = ctx.eye.y < 0.05;
 		const put = (b: Body) => {
-			const [x, z] = [b.x - ctx.drift.x, b.z - ctx.drift.z];
-			const d = Math.hypot(x - ctx.eye.x, z - ctx.eye.z);
+			const x = b.x - ctx.drift.x;
+			const z = b.z - ctx.drift.z;
+			const d = Math.sqrt((x - ctx.eye.x) ** 2 + (z - ctx.eye.z) ** 2);
 			if (d > SEEN + 6) return;
 			// From above the water nothing well under it can be seen: it is not drawn.
 			if (!under && b.y + spec(b.species).length * b.size < -0.25) return;
@@ -1082,6 +1115,17 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 			}
 			return [...found];
 		},
+		/** Each animal in sight within `reach` of a point of the scene, and where it is in the scene: the nearest of each species. */
+		seen(x: number, y: number, z: number, reach: number, drift: { x: number; z: number }) {
+			const under = y < 0;
+			const found = new Map<SpeciesId, { id: string; x: number; y: number; z: number; d: number }>();
+			for (const b of [...groups.flatMap((g) => g.bodies), ...fliers]) {
+				if (!under && b.y < -0.12 && !b.out) continue;
+				const d = Math.hypot(b.x - drift.x - x, b.y - y, b.z - drift.z - z);
+				if (d <= reach && d < (found.get(b.species)?.d ?? Infinity)) found.set(b.species, { id: b.species, x: b.x - drift.x, y: b.y, z: b.z - drift.z, d });
+			}
+			return [...found.values()];
+		},
 		/** For tests: a group of a kind brought on now at a point of the world; its number (`id` in `debug()`). */
 		bring(kind: Kind, x: number, z: number, ctx: Around) {
 			const g = make(kind, x, z, ctx);
@@ -1115,7 +1159,7 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 					[-0.2, s.reachUp * 0.8, 0],
 				] as const;
 				const array = h.mesh.instanceMatrix.array as Float32Array;
-				h.drawn.forEach((p, n) => {
+				h.drawn.slice(0, h.mesh.count).forEach((p, n) => {
 					if (p.out > 0.5) return;
 					m.fromArray(array, n * 16);
 					let over = -Infinity;

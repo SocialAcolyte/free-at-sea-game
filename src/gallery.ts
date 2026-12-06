@@ -452,7 +452,8 @@ const sunOf = (p: number) => {
 const stage = (w: number, d: number, tint: [number, number, number] = [0.74, 0.75, 0.74], x = 0, z = 0) => scene.adopt(new THREE.Mesh(painted(new THREE.BoxGeometry(w, 1, d).translate(x, GROUND - 0.5, z), tint), scene.shader(STILL, FRAGMENT)));
 const standBody = (x: number, z: number, gait: Gait, at = 1, tint?: [number, number, number], y = GROUND) => {
 	// `mat` dresses the bodies in the scene's own material instead of theirs.
-	const body = createBody(tint, query.has("mat") ? scene.shader(STILL, FRAGMENT) : undefined);
+	const body = createBody(tint, query.has("mat") ? scene.shader(STILL, FRAGMENT) : query.has("own") ? undefined : (vertex, fragment, own) => scene.shader(vertex, fragment, own));
+	body.group.userData.casts = true;
 	body.group.position.set(x, y, z);
 	body.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));
 	scene.adopt(body.group);
@@ -473,6 +474,7 @@ if (query.has("rig")) {
 			body.group.rotation.y = num("face", 0);
 			for (const id of query.get("wear")?.split(",") ?? []) body.wear(id as GearId, true);
 			if (query.get("hold")) body.hold(query.get("hold") as ToolId);
+			if (query.has("raise")) body.raise(num("raise", 1), true);
 			if (gait === "vault") scene.adopt(new THREE.Mesh(painted(new THREE.BoxGeometry(0.16, 0.075, 0.008).translate(-0.02, 0.0375, 0), [0.95, 0.95, 0.93]), scene.shader(STILL, FRAGMENT))).position.set(x, GROUND, z + 0.05 - 0.1 * Math.min(1, (num("t", 0) + k * num("dt", 0.08)) / 0.75));
 			if (gait === "climb") scene.adopt(new THREE.Mesh(prop("ladder"), scene.shader(STILL, FRAGMENT))).position.set(x, GROUND + 0.3, z + 0.02 + 0.024);
 		}
@@ -498,7 +500,7 @@ if (query.has("rig")) {
 if (zoo && query.has("man")) standBody(num("man", 0), 0.25, "swim", 1, undefined, 1.2);
 // `hand` looks through the colonist's eyes on a deck, with the right hand in view: `hand=swing&t=0.2` holds an action
 // `t` seconds in (`hand=idle` just rests), `hold` puts a tool in it, `moving`, `turning`, `under` and `wet` are its sway.
-const hand = query.has("hand") ? createHand() : null;
+const hand = query.has("hand") ? createHand(undefined, (vertex, fragment, own) => scene.shader(vertex, fragment, own)) : null;
 if (hand) {
 	scene.adopt(hand.group);
 	hand.light(lightAt(num("p", 0.3)).night, sunOf(num("p", 0.3)), lightAt(num("p", 0.3)));
@@ -513,7 +515,7 @@ if (hand) {
 	models.put(3, { x: 0.866, z: 1.5 }, "farm", 1, 0, true);
 	models.dress(3, { x: 0.866, z: 1.5 }, "farm", ["water", "water", "water", "deck", "deck", "water"]);
 	const play = query.get("hand") || "idle";
-	const sway = { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0) };
+	const sway = { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0), glass: num("glass", 0) };
 	if (query.has("t")) {
 		// Walked up to the moment: half a second of rest, then the action, a sixtieth at a time.
 		for (let at = 0; at <= 0.5 + num("t", 0) + 1e-6; at += 1 / 60) {
@@ -550,7 +552,7 @@ if (query.has("gear")) {
 		}
 	} else if (what === "all") {
 		stage(3, 1.6, [0.74, 0.75, 0.74]);
-		(["knife", "spear", "torch", "net", "lamp", "hammer"] as ToolId[]).forEach((id, n) => lay(id, (n - 2.5) * 0.13, 0.42));
+		(["knife", "spear", "torch", "net", "lamp", "hammer", "glass"] as ToolId[]).forEach((id, n) => lay(id, (n - 3) * 0.13, 0.42));
 		(["mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots"] as GearId[]).forEach((id, n) => lay(id, (n - 3.5) * 0.13, 0.24));
 		standBody(-0.56, 0.3, "idle");
 		lay("bunk", -0.55, -0.15);
@@ -682,7 +684,7 @@ if (query.has("sheet")) {
 	};
 	(["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"] as PropId[]).forEach((id, n) => lay(prop(id), -6.5 + n * 0.28, 1));
 	standBody(-6.8, 16, "idle");
-	(["knife", "spear", "torch", "net", "lamp", "hammer"] as ToolId[]).forEach((id, n) => lay(gear(id), -3.6 + n * 0.22, 1));
+	(["knife", "spear", "torch", "net", "lamp", "hammer", "glass"] as ToolId[]).forEach((id, n) => lay(gear(id), -3.6 + n * 0.22, 1));
 	(["mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots"] as GearId[]).forEach((id, n) => lay(gear(id), -2 + n * 0.2, 1));
 	const diver = standBody(-0.3, 16, "idle", 1, [0.8, 0.3, 0.3]);
 	for (const id of ["mask", "fins", "tank", "wetsuit"] as GearId[]) diver.wear(id, true);
@@ -747,6 +749,8 @@ const rough = num("calm", 0.3) * (kind === "Storm" ? 2 : kind === "Windy" ? 1.35
 const weather = query.has("weather") ? createWeather(scene) : null;
 // Weather that has been on a while, not one coming on.
 if (weather) for (let n = 0; n < 80; n++) weather.update(n * 0.25 - 20, 0.25, { kind, eye: { x: 0, y: 2, z: 0 }, night: light.night, under: false, calm: rough });
+// And its rain has wetted the decks; `wet` sets how far (to see them dry).
+if (weather) scene.weather({ wet: num("wet", kind === "Storm" ? 1 : 0) });
 let struck: number | null = null;
 scene.lights(
 	(query.get("lights") ?? "")
@@ -809,7 +813,7 @@ const draw = (time: number) => {
 			one.done = true;
 		} else one.body.pose(time + one.at, one.gait, speed, num("pitch", 0));
 	}
-	if (hand && !query.has("t")) hand.update(time, 1 / 60, { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0) });
+	if (hand && !query.has("t")) hand.update(time, 1 / 60, { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0), glass: num("glass", 0) });
 	// Each creature holds its state; the last goes through all of them, a few seconds each.
 	const lurk = (clock: number) =>
 		lurkers.forEach(({ made, state }) => {

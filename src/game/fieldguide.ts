@@ -67,6 +67,21 @@ export const GUIDE = [
 export type GuideId = (typeof GUIDE)[number]["id"];
 
 /**
+ * Where each entry is looked for. The journal lists what has been found habitat by habitat, each with its own count,
+ * and says of the rest only where to look.
+ */
+export const HABITATS: readonly { id: string; label: string; look: string; ids: readonly GuideId[] }[] = [
+	{ id: "open", label: "Open water", look: "Out from the town, at the top of the water and under it", ids: ["whale", "dolphin", "shark", "turtle", "ray", "moonjelly", "stinger", "sardine", "tuna", "sailfish", "flyingfish", "barracuda", "whaleshark", "hammerhead", "squid"] },
+	{ id: "cold", label: "Cold water", look: "Out from a town in cold water", ids: ["orca", "lionsmane", "herring", "beluga", "narwhal", "harpseal"] },
+	{ id: "reef", label: "Reef", look: "On the seabed in warm water, swum close to", ids: ["tang", "parrotfish", "wrasse", "chromis", "sergeant", "clownfish", "butterflyfish", "grouper", "snapper", "anemone", "clam", "reefcrab", "spinylobster", "octopus", "stingray", "moray", "gardeneel", "seahorse", "cucumber"] },
+	{ id: "coldreef", label: "Cold reef", look: "On the seabed in cold water, swum close to", ids: ["cod", "pollock", "cuckoo", "ballan", "lumpsucker", "kingcrab", "lobster", "curledoctopus", "thornback", "wolffish", "orangecucumber", "plumose"] },
+	{ id: "hull", label: "Under the town", look: "On what the town has had under the water for some days", ids: ["barnacle", "mussel", "kelp", "coral"] },
+];
+
+/** The guide's part of the journal's groups: each habitat, which of its entries are in, and of how many. */
+export const guideGroups = (seen: ReadonlySet<string>) => HABITATS.map(({ id, label, look, ids }) => ({ id, label, look, found: ids.filter((one) => seen.has(one)).map((one) => `guide:${one}`), of: ids.length }));
+
+/**
  * What has settled on a module that has been under the water for `days` of the game's days, as a stage: 0 bare,
  * 1 a film of algae, 2 barnacles and mussels, 3 kelp in cold and temperate water or coral in warm. The order is the
  * real one (film in days, shells in weeks, the large growth in seasons), run fast.

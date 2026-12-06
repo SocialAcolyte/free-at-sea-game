@@ -6,7 +6,7 @@
 //   music    the engine's tune by itself, from its first downbeat (the tune is seeded: it is the same every time)
 //   fx, sea  the tune's scheduler stopped (the engine's own `stop()`), then each cue in edit.mjs calls one of the
 //            engine's methods at the second its picture is on screen
-// The stems are taken from inside the engine's own graph (its music, effects and sea gains) by an AudioWorklet
+// The stems are taken from inside the engine's own graph (the nodes its `taps()` names: music, effects, sea, rain) by an AudioWorklet
 // that stamps every block with the context's frame count, so a stem's sample 0 is an exact moment of the
 // context's clock and a cue lands within a few milliseconds of where the cut asks for it. cut.mjs mixes them.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -20,27 +20,29 @@ const RATE = 48000;
 
 /**
  * Before the page's scripts: the engine's `new AudioContext()` is handed a context made here, with the tap's
- * worklet already loaded and every gain it creates noted in order (master, one more, music, effects,
- * echo, feedback, wet, breathe, depth, sea, rain: `build()` in audio.ts).
+ * worklet already loaded. What is listened to is what the engine itself names (`taps()` in audio.ts): its music,
+ * its effects, its sea and its rain.
  */
 const TAP = `(() => {
 	const Real = window.AudioContext;
 	const ctx = new Real({ sampleRate: ${RATE} });
 	ctx.suspend();
-	const gains = [];
 	const gain = ctx.createGain.bind(ctx);
-	ctx.createGain = () => { const g = gain(); gains.push(g); return g; };
 	const code = 'class Tap extends AudioWorkletProcessor { process(inputs) { const i = inputs[0]; if (i && i.length) this.port.postMessage({ frame: currentFrame, data: i.map((c) => c.slice()) }); return true; } } registerProcessor("tap", Tap);';
 	const ready = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "application/javascript" })));
-	const tap = (window.__tap = { ctx, gains, ready, built: -1, blocks: [], t0: 0, late: [] });
+	const tap = (window.__tap = { ctx, ready, built: -1, blocks: [], t0: 0, late: [] });
 	window.AudioContext = function () { tap.built = ctx.currentTime; return ctx; };
-	/** Listens to these of the engine's gains, one channel each ("9L" and "9R" are the two sides of gain 9). */
+	/** Listens to these of the engine's stems, one channel each ("seaL" and "seaR" are the two sides of the sea). Says which it could not find. */
 	tap.listen = (which) => {
+		const taps = window.__audio.taps() ?? {};
+		const missing = which.filter((name) => !taps[name.replace(/[LR]$/, "")]?.length);
+		if (missing.length) return missing;
 		const merger = ctx.createChannelMerger(which.length);
 		which.forEach((name, k) => {
-			const g = gains[parseInt(name)];
-			if (/[LR]$/.test(name)) { const split = ctx.createChannelSplitter(2); g.connect(split); split.connect(merger, name.endsWith("L") ? 0 : 1, k); }
-			else g.connect(merger, 0, k);
+			for (const g of taps[name.replace(/[LR]$/, "")]) {
+				if (/[LR]$/.test(name)) { const split = ctx.createChannelSplitter(2); g.connect(split); split.connect(merger, name.endsWith("L") ? 0 : 1, k); }
+				else g.connect(merger, 0, k);
+			}
 		});
 		const node = new AudioWorkletNode(ctx, "tap", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: which.length, channelCountMode: "explicit", channelInterpretation: "discrete" });
 		node.port.onmessage = (e) => tap.blocks.push(e.data);
@@ -48,6 +50,7 @@ const TAP = `(() => {
 		mute.gain.value = 0;
 		merger.connect(node).connect(mute).connect(ctx.destination);
 		tap.channels = which.length;
+		return [];
 	};
 	/** Plays the cues against the context's own clock, from \`lead\` seconds from now. */
 	tap.play = (cues, lead) => {
@@ -104,7 +107,7 @@ const wav = (file, channels) => {
 	writeFileSync(file, Buffer.concat([head, data]));
 };
 
-/** A page with the engine started as it is for a player, and the tap listening to `which` of its gains. */
+/** A page with the engine started as it is for a player, and the tap listening to `which` of its stems. */
 const engine = async (port, which) => {
 	const page = await open(`${GAME}/?slot=trailer-audio-${port}`, { port, width: 640, height: 360, scale: 1, mute: true, tap: TAP });
 	try {
@@ -112,10 +115,9 @@ const engine = async (port, which) => {
 		await page.send("Page.reload");
 		await sleep(3500);
 		await page.eval(`window.__tap.ready`);
-		await page.eval(`(async () => { const a = window.__audio; a.setMuted(false); await a.start(); window.__tap.listen(${JSON.stringify(which)}); })()`);
-		const levels = await page.eval(`JSON.stringify(window.__tap.gains.slice(0, 11).map((g) => +g.gain.value.toFixed(3)))`);
-		// The graph is known by the order its gains are made in: if the engine changes, this says so.
-		if (levels !== "[0.9,1,0.85,0.9,1,0.32,0.3,0.7,0.3,0.14,0]") throw new Error(`the audio engine's graph is not as expected: ${levels}`);
+		const missing = await page.eval(`(async () => { const a = window.__audio; a.setMuted(false); for (const level of ["music", "effects", "ambience"]) a.setLevel(level, 1); await a.start(); return JSON.stringify(window.__tap.listen(${JSON.stringify(which)})); })()`);
+		// The stems are the engine's own to name: if it stops naming one, this says so.
+		if (missing !== "[]") throw new Error(`the audio engine has no such stems: ${missing}`);
 	} catch (error) {
 		await page.close();
 		throw error;
@@ -132,7 +134,7 @@ const take = async (page, channel, from, seconds) => Buffer.from(await page.eval
 
 /** The tune from its first downbeat: bar 0 begins at sample 0. */
 const music = async (seconds) => {
-	const page = await engine(9770, ["2"]);
+	const page = await engine(9770, ["music"]);
 	try {
 		await still(page);
 		const first = (await page.eval(`window.__tap.built`)) + 0.3;
@@ -147,8 +149,8 @@ const music = async (seconds) => {
 /** The effects and the sea for one cut, played against its cues. */
 const performance = async (name, parts, port) => {
 	const { cues, length } = plan(parts);
-	// Effects; the tune's gain (only the whale's song goes through it once the tune is stopped); the sea, left and right; the rain.
-	const page = await engine(port, ["3", "2", "9L", "9R", "10"]);
+	// Effects; the music's bus (with the tune stopped, only a flourish for something won goes through it); the sea, left and right; the rain.
+	const page = await engine(port, ["effects", "music", "seaL", "seaR", "rain"]);
 	try {
 		await page.eval(`window.__audio.stop()`);
 		// Seven seconds on: what the scheduler had already laid down (a bar of pad and bass) dies away first.

@@ -460,6 +460,19 @@ describe("the labels", () => {
 			if (only.length) expect(climateLines(map, SEABED).at(-1)).toBe(`Only here: ${only.join(", ")}`);
 		}
 		for (const mode of MODES) clean(modeLines(mode));
+		// A Colonist is told their own difficulty: lives, how long a meal lasts, when the shark comes, what a lost life costs.
+		for (const mode of MODES) clean(modeLines(mode, true));
+		const told = (id: string) => modeLines(MODES.find((mode) => mode.id === id) as (typeof MODES)[number], true);
+		expect(told("easy")).toEqual(["3 lives · one back each dawn", "A fish lasts 88 s · Fed lasts 350 s", "A shark comes after 139 s in open water · the first only circles", "A lost life takes 50% of the bag"]);
+		expect(told("medium")).toEqual(["3 lives", "A fish lasts 53 s · Fed lasts 210 s", "A shark comes after 83 s in open water · the first only circles", "A lost life takes 50% of the bag"]);
+		expect(told("hard")[1]).toBe("A fish lasts 40 s · Fed lasts 162 s");
+		for (const mode of MODES.filter((m) => !m.creative)) expect(modeLines(mode, true).join()).not.toMatch(/credits|Prices|household|Crops/);
+		expect(MODES.map((mode) => [mode.hunger, mode.shark])).toEqual([
+			[0.6, 0.6],
+			[1, 1],
+			[1.3, 1.3],
+			[1, 1],
+		]);
 		for (const p of PLATFORMS) clean(platformLines(p.id, 7));
 		for (const s of SEABED) {
 			const lines = seabedLines(s.id, 0.5, 0.5, books(), "here");

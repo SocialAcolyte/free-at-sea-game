@@ -13,14 +13,33 @@ varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vTint;
 
+/* Glass: how much of what is round it a face of it mirrors. Hardly any looked through square on, nearly all looked
+   along (Schlick's curve for a pane in air); with water against it (\`sunk\` above 0, or the eye under) a third of that. */
+float glassy(vec3 N, float sunk) {
+	float facing = abs(dot(N, normalize(cameraPosition - vWorld)));
+	return (.04 + .96 * pow(1. - facing, 5.)) * mix(1., .33, max(step(0., sunk), uUnder));
+}
+/* And what it mirrors: the sky the way the glance comes off it, or in the water, the water. */
+vec3 mirrored(vec3 N, float sunk) {
+	vec3 V = normalize(cameraPosition - vWorld);
+	vec3 R = reflect(-V, dot(N, V) < 0. ? -N : N);
+	return mix(sky(vec3(R.x, abs(R.y), R.z)), murk(), max(step(0., sunk), uUnder));
+}
+
 void main() {
 	vec3 N = normalize(vNormal);
 	float lit = sunlit(vWorld, N);
 	float sun = max(dot(N, uSunDir), 0.) * lit;
-	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5);
+	// Under cloud less comes down than the sky's own colour says: a deck is not left brighter than the lid over it.
+	vec3 ambient = mix(uDeep * 1.5 + uHorizon * .12, mix(uHorizon, uZenith, .55), N.y * .5 + .5) * (1. - .35 * uOvercast);
 	float lamp = step(1.2, vTint.r);
 	float pane = step(1.2, vTint.b) * (1. - lamp);
+	// How far under the sea's surface it is; below zero in the air. The surface is the swell's own, wherever it has been
+	// lifted or dropped to: a deck in a trough is not under water.
+	float sunk = (vWorld.y < uCalm * .82 ? swell(vWorld.xz, 1.).x : -1e3) - vWorld.y;
 	vec3 paint = mix(min(vTint, 1.), vec3(.1, .16, .22), pane);
+	// What faces the sky is darker for being rained on, as the decks are.
+	paint *= 1. - .2 * uWet * max(N.y, 0.) * (1. - pane) * (1. - lamp) * step(sunk, 0.);
 	vec3 col = paint * (uSunCol * sun * .66 + ambient * .7);
 	// Night is dark: what the moon and the sky give is cut down, so that a lamp or a flame is what shows a thing.
 	col *= 1. - NIGHT_DARK * uNight;
@@ -36,27 +55,39 @@ void main() {
 	// Below the surface the light is the water's: it goes blue and dim with depth (red first), the sun comes down in
 	// moving bars across whatever faces up, and to an eye that is under too, things are lost in the water sooner than
 	// in air. Seen from above the fall-off is gentler, so the bottom can still be read.
-	// The surface is the swell's own, wherever it has been lifted or dropped to: a deck in a trough is not under water.
-	float sunk = (vWorld.y < uCalm * .82 ? swell(vWorld.xz, 1.).x : -1e3) - vWorld.y;
 	if (sunk > 0.) {
 		float deep = sunk * mix(.42, 1., uUnder);
-		// A diver's eye is helped to see as the light fails with depth; in the first few metres it needs no help, and sand
-		// there given the help would burn white.
-		col *= mix(vec3(1.), vec3(.4, .8, .96), 1. - exp(-deep * .22)) * exp(-deep * .035) * (1. + .75 * uUnder * smoothstep(.3, 2.5, deep));
+		// A diver's eye is helped to see as the light fails with depth; in the first few metres it needs no help, and pale
+		// paint (sand, a white hull) needs none at any depth: given it, with the sun's bars on top, it burns white.
+		float pale = smoothstep(.4, .8, dot(paint, vec3(.3, .5, .2)));
+		col *= mix(vec3(1.), vec3(.4, .8, .96), 1. - exp(-deep * .22)) * exp(-deep * .035) * (1. + .75 * uUnder * smoothstep(.3, 2.5, deep) * (1. - pale));
 		vec2 q = (vWorld.xz + vWorld.y * .25) * 4.2;
 		q += vec2(sin(q.y * 1.3 + uTime * .9), cos(q.x * 1.1 - uTime * .8)) * .6;
 		float bars = sin(q.x * 2.1 + uTime * 1.3) * sin(q.y * 2.3 - uTime * 1.1);
 		q += vec2(cos(q.y * .7 - uTime * .5), sin(q.x * .9 + uTime * .6));
 		bars += sin(q.x * 3.7 - uTime * 1.7) * sin(q.y * 3.1 + uTime * 1.4) * .6;
 		float sunbars = pow(clamp(.5 + .32 * bars, 0., 1.), 3.) * 1.6 - .22;
-		col *= 1. + sunbars * max(N.y, 0.) * exp(vWorld.y * .07) * (1. - uNight) * (1. - .85 * uOvercast) * mix(.35, 1., uUnder);
+		// (The bars too are held back on pale paint: a screen has no white whiter than sunlit sand.)
+		col *= 1. + sunbars * (1. - .55 * pale) * max(N.y, 0.) * exp(vWorld.y * .07) * (1. - uNight) * (1. - .85 * uOvercast) * mix(.35, 1., uUnder);
 		if (uUnder > .5) {
 			float far = length(vWorld - cameraPosition);
 			col = mix(murk() * (.55 + .45 * exp(vWorld.y * .12)), col, exp(-far * .028));
 		}
 	}
+	// A window pane is glass.
+	if (pane > .5) col = mix(col, mirrored(N, sunk), glassy(N, sunk));
 	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);
 }`;
+
+/**
+ * The shared shader for what is seen through (acrylic, a block of glass, a sub's sphere): drawn at `alpha` looked
+ * through square on, and mirroring the sky, and so hiding what is behind it, the more it is looked along.
+ */
+export const glassFragment = (alpha: number) => {
+	const end = "gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);";
+	if (!FRAGMENT.includes(end)) throw new Error("shapes.ts: glassFragment found no last line to change");
+	return FRAGMENT.replace(end, `float glass = glassy(N, sunk);\n\tgl_FragColor = vec4(grade(haze(mix(col, mirrored(N, sunk), glass), cameraPosition, vWorld)), mix(${alpha.toFixed(2)}, .9, glass));`);
+};
 
 /** A number for a shader, or an expression of its own (such as `DECK_CHOP`). */
 const glsl = (value: number | string, digits: number) => (typeof value === "number" ? value.toFixed(digits) : value);
@@ -264,9 +295,14 @@ void main() {
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
-/** Stands still, many at once; what grows bends to the swell, more the higher up it. `under` keeps it under the surface, however deep the trough over it: tall kelp lies along the top. */
-export const rooted = (sway: number, drift = false, under = false) => `
+/**
+ * Stands still, many at once; what grows bends to the swell, more the higher up it: by `uSway`, a uniform of the
+ * material's own (see `swaying`), so that everything rooted shares one program whatever its sway and none is compiled
+ * for each kind of weed. `under` keeps it under the surface, however deep the trough over it: tall kelp lies along the top.
+ */
+export const rooted = (drift = false, under = false) => `
 attribute vec3 aTint;
+uniform float uSway;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vTint;
@@ -275,7 +311,7 @@ void main() {
 	mat4 m = modelMatrix * instanceMatrix;
 	vec4 w = m * vec4(position, 1.);
 	vec3 foot = m[3].xyz;
-	float up = position.y * position.y * ${sway.toFixed(2)} * length(m[1].xyz);
+	float up = position.y * position.y * uSway * length(m[1].xyz);
 	w.x += up * sin(uTime * 1.1 + foot.x * .7 + foot.z * .4 + position.y * 2.);
 	w.z += up * cos(uTime * .9 + foot.z * .6 + position.y * 1.6) * .7;
 	${drift ? "w.xyz += vec3(sin(uTime * .31 + foot.z * 3.), sin(uTime * .23 + foot.x * 2.) * .5, cos(uTime * .27 + foot.x * 3.)) * .12;\n\t// What drifts in the water stays in it: under the surface where a trough has let it down, not left in the air.\n\tw.y = min(w.y, swell(w.xz, 1.).x - .06);" : ""}
@@ -286,6 +322,9 @@ void main() {
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
+
+/** The uniform a `rooted` material is given: how far what it draws sways. */
+export const swaying = (sway: number) => ({ uSway: { value: sway } });
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sculpting: the same helpers the props are made with, for anything modelled about its own joints.

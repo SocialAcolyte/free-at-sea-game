@@ -4,7 +4,7 @@
  */
 import { createAudio } from "../game/audio";
 import type { Game } from "../game/game";
-import { setVolume } from "./volume";
+import { createKeys } from "./keys";
 
 const PREFS_KEY = "free-at-sea:prefs:1";
 
@@ -29,15 +29,25 @@ export interface Prefs {
 	/** The Mayor's tour has been seen; the Colonist's first steps have. */
 	toured?: boolean;
 	walked?: boolean;
-	/** Loudness, 0 to 1. */
+	/** Loudness, 0 to 1: once the one level for everything, now only what the three below start from. */
 	volume?: number;
+	/** How loud the music, the effects and the ambience each are, 0 to 1. */
+	levels?: { music?: number; effects?: number; ambience?: number };
 	/** How far the view turns for a drag on foot, against the game's own: 1 is as built. */
 	look?: number;
 	invert?: boolean;
+	/** Whether a click on the scene gives the view the mouse, behind the eyes: unset is yes. */
+	capture?: boolean;
+	/** Whether a blow, a bite or a bump is felt in the hand (a phone's buzz, a pad's rumble): unset is yes. */
+	haptics?: boolean;
 	/** Soft draws fewer pixels. */
 	quality?: "sharp" | "soft";
 	/** Unset follows the system's setting. */
 	motion?: "full" | "reduced";
+	/** Sounds that have nothing to show for themselves are said on the news line. */
+	captions?: boolean;
+	/** 30 draws thirty frames a second and no more: cooler, and easier on a battery. Unset draws as many as the screen shows. */
+	frames?: 30;
 }
 
 export const prefs: Prefs = (() => {
@@ -60,7 +70,7 @@ export const forget = () => {
 
 export const audio = createAudio();
 audio.setMuted(prefs.muted ?? false);
-setVolume(prefs.volume ?? 1);
+for (const which of ["music", "effects", "ambience"] as const) audio.setLevel(which, prefs.levels?.[which] ?? prefs.volume ?? 1);
 
 /** The game in play and the few things the page's parts ask of each other. */
 export const app = {
@@ -71,8 +81,12 @@ export const app = {
 	bagToggle: null as (() => void) | null,
 	/** The game stands still while a sheet is over it. */
 	paused: false,
+	/** The report a player can copy and send (build, browser, errors, the game's account of itself): set once the page is up. */
+	report: null as (() => string) | null,
 	/** Draws a frame now: for when nothing else would. */
 	redraw: (() => {}) as () => void,
+	/** Gives the mouse back, if the view has it: set once the scene is up. */
+	dropMouse: (() => {}) as () => void,
 };
 
 /** Whether the things on the page should keep still: the player's own setting, or the system's. */
@@ -95,3 +109,18 @@ export const again = (el: HTMLElement, attr = "data-on") => {
 	void el.offsetWidth;
 	el.setAttribute(attr, "");
 };
+
+/** The keys as this player has them (keys.ts), named as their own keyboard prints them where the browser can say. */
+export const keys = createKeys(
+	(() => {
+		try {
+			return localStorage;
+		} catch {
+			return null;
+		}
+	})(),
+);
+void (navigator as Navigator & { keyboard?: { getLayoutMap(): Promise<Iterable<[string, string]>> } }).keyboard
+	?.getLayoutMap()
+	.then((map) => keys.layout(map))
+	.catch(() => {});

@@ -10,15 +10,24 @@
  *
  * Options: --url, --root, --gpu, --headed and --build as for the browser suite (--build measures the minified
  * production bundle, which is what the baseline in docs/perf.md is taken from); --seconds <n> to measure each scene for
- * longer than the default 5.
+ * longer than the default 5; --no-budgets to report without failing; --strict to hold the timings to budgets too.
  *
- * How it measures. The game exposes no handle on its renderer, so nothing is read from three's `renderer.info`.
- * Instead a script is put into the page before the game loads which wraps the WebGL2 draw calls and
- * `requestAnimationFrame`: every frame it notes how long the game's own callbacks ran (the CPU cost of a frame),
- * how long it was since the last frame, how many draw calls were issued and how many triangles they carried.
- * Chrome presents at the display's rate at most, so frames per second cannot show headroom; the CPU milliseconds
- * can. The numbers are for this machine's GPU through headless Chrome: compare them with each other, run to run,
- * not with a player's laptop.
+ * How it measures. A script is put into the page before the game loads which wraps the WebGL2 calls and
+ * `requestAnimationFrame`: every frame it notes how long the game's own callbacks ran (the CPU cost of a frame), how
+ * long it was since the last frame, how many draw calls were issued and how many triangles they carried (apart for
+ * the sun's view, which is drawn into a framebuffer, and for the picture), how many bytes of vertex data were sent
+ * to the GPU, how many programs were linked, and how much the JS heap grew. Chrome presents at the display's rate at
+ * most, so frames per second cannot show headroom; the CPU milliseconds can. The page is opened with `?probe`, which
+ * has the scene hand over its renderer (for three's own count of programs, geometries and textures), `?ratio=1`, which
+ * holds the pixel ratio still, and `?gpu`, which has the scene time the GPU where the browser allows it. The timings
+ * are for this machine's GPU through headless Chrome: compare them with each other, run to run, not with a player's
+ * laptop.
+ *
+ * Budgets. What is drawn, sent and linked does not vary from run to run or machine to machine, so it is held to a
+ * budget (`BUDGETS`): a scene over its budget fails the run. They are set a quarter or so above what the scenes
+ * measured when they were set, to catch a mesh that has stopped being culled or a buffer that is sent every frame
+ * again, not to pin the numbers. Timings and allocation vary with the machine and what else it is doing: they are
+ * reported, and held to their (loose) budgets only with --strict.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -36,17 +45,25 @@ const wanted = args.filter((arg, n) => !arg.startsWith("--") && !["url", "root",
 const SECONDS = Number(option("seconds") ?? 5);
 const RESULTS = join(REPO, "test-results");
 
-/** Runs in the page before anything of the game's: counts what each frame draws and how long it takes. */
+/** Runs in the page before anything of the game's: counts what each frame draws, sends and links, and how long it takes. */
 const COUNTERS = `(() => {
-	const probe = (window.__probe = { on: false, frames: [], draws: 0, triangles: 0, contexts: 0, last: 0 });
+	const probe = (window.__probe = { on: false, frames: [], draws: 0, triangles: 0, sunDraws: 0, sunTriangles: 0, sent: 0, links: 0, contexts: 0, last: 0 });
+	// The sun's view is drawn into a framebuffer of its own; the picture into the canvas.
+	let sun = false;
 	const trianglesIn = (gl, mode, count) => (mode === gl.TRIANGLES ? count / 3 : mode === gl.TRIANGLE_STRIP || mode === gl.TRIANGLE_FAN ? Math.max(0, count - 2) : 0);
+	const note = (triangles) => { if (sun) { probe.sunDraws++; probe.sunTriangles += triangles; } else { probe.draws++; probe.triangles += triangles; } };
 	const wrap = (proto) => {
 		if (!proto) return;
-		const { drawElements, drawArrays, drawElementsInstanced, drawArraysInstanced } = proto;
-		proto.drawElements = function (mode, count, ...rest) { probe.draws++; probe.triangles += trianglesIn(this, mode, count); return drawElements.call(this, mode, count, ...rest); };
-		proto.drawArrays = function (mode, first, count) { probe.draws++; probe.triangles += trianglesIn(this, mode, count); return drawArrays.call(this, mode, first, count); };
-		if (drawElementsInstanced) proto.drawElementsInstanced = function (mode, count, type, offset, instances) { probe.draws++; probe.triangles += trianglesIn(this, mode, count) * instances; return drawElementsInstanced.call(this, mode, count, type, offset, instances); };
-		if (drawArraysInstanced) proto.drawArraysInstanced = function (mode, first, count, instances) { probe.draws++; probe.triangles += trianglesIn(this, mode, count) * instances; return drawArraysInstanced.call(this, mode, first, count, instances); };
+		const { drawElements, drawArrays, drawElementsInstanced, drawArraysInstanced, bindFramebuffer, bufferData, bufferSubData, linkProgram } = proto;
+		proto.drawElements = function (mode, count, ...rest) { note(trianglesIn(this, mode, count)); return drawElements.call(this, mode, count, ...rest); };
+		proto.drawArrays = function (mode, first, count) { note(trianglesIn(this, mode, count)); return drawArrays.call(this, mode, first, count); };
+		if (drawElementsInstanced) proto.drawElementsInstanced = function (mode, count, type, offset, instances) { note(trianglesIn(this, mode, count) * instances); return drawElementsInstanced.call(this, mode, count, type, offset, instances); };
+		if (drawArraysInstanced) proto.drawArraysInstanced = function (mode, first, count, instances) { note(trianglesIn(this, mode, count) * instances); return drawArraysInstanced.call(this, mode, first, count, instances); };
+		proto.bindFramebuffer = function (target, framebuffer) { sun = !!framebuffer; return bindFramebuffer.call(this, target, framebuffer); };
+		proto.bufferData = function (target, data, ...rest) { probe.sent += data?.byteLength ?? (typeof data === "number" ? data : 0); return bufferData.call(this, target, data, ...rest); };
+		// With a length given, only that many elements of the array are sent.
+		proto.bufferSubData = function (target, offset, data, from, length) { probe.sent += length ? length * (data?.BYTES_PER_ELEMENT ?? 1) : (data?.byteLength ?? 0); return from === undefined ? bufferSubData.call(this, target, offset, data) : bufferSubData.call(this, target, offset, data, from, length); };
+		proto.linkProgram = function (program) { probe.links++; return linkProgram.call(this, program); };
 	};
 	wrap(window.WebGL2RenderingContext?.prototype);
 	wrap(window.WebGLRenderingContext?.prototype);
@@ -61,13 +78,39 @@ const COUNTERS = `(() => {
 		return raf((now) => {
 			const run = queued;
 			queued = [];
-			const [draws, triangles, began] = [probe.draws, probe.triangles, performance.now()];
+			const before = [probe.draws, probe.triangles, probe.sunDraws, probe.sunTriangles, probe.sent, probe.links];
+			const began = performance.now();
 			for (const each of run) each(now);
-			if (probe.on) probe.frames.push({ cpu: performance.now() - began, gap: probe.last ? now - probe.last : 0, draws: probe.draws - draws, triangles: probe.triangles - triangles });
+			if (probe.on) probe.frames.push({ cpu: performance.now() - began, gap: probe.last ? now - probe.last : 0, draws: probe.draws - before[0], triangles: probe.triangles - before[1], sunDraws: probe.sunDraws - before[2], sunTriangles: probe.sunTriangles - before[3], sent: probe.sent - before[4], links: probe.links - before[5], heap: performance.memory ? performance.memory.usedJSHeapSize : 0 });
 			probe.last = now;
 		});
 	};
 })();`;
+
+/**
+ * What each scene may cost. Counts are held to always: triangles and draw calls in the picture and in the sun's view
+ * (the median frame), kilobytes of vertex data sent in the median frame, programs linked while it was measured.
+ * `any` is for every scene; a scene's own line overrides it.
+ */
+const BUDGETS = {
+	any: { sentKB: 100, links: 2, cpuP95: 12, allocMB: 30, over50: 3 },
+	start: { triangles: 500000, sunTriangles: 250000, draws: 80, sunDraws: 60 },
+	survey: { triangles: 300000, sunTriangles: 100000, draws: 80, sunDraws: 60 },
+	town: { triangles: 750000, sunTriangles: 400000, draws: 250, sunDraws: 200 },
+	"town-below": { triangles: 1300000, sunTriangles: 550000, draws: 350, sunDraws: 200 },
+	underwater: { triangles: 1300000, sunTriangles: 400000, draws: 350, sunDraws: 200 },
+	"island-night": { triangles: 1050000, sunTriangles: 650000, draws: 350, sunDraws: 150 },
+	"colonist-deck": { triangles: 600000, sunTriangles: 150000, draws: 250, sunDraws: 130 },
+};
+/** The budgets that are only held to with --strict: they are the machine's as much as the game's. */
+const TIMED = ["cpuP95", "allocMB", "over50"];
+/** What a scene's measurements break of its budget: a line for each. */
+const broken = (result) => {
+	const budget = { ...BUDGETS.any, ...BUDGETS[result.name] };
+	return Object.entries(budget)
+		.filter(([key, most]) => (flag("strict") || !TIMED.includes(key)) && result[key] > most)
+		.map(([key, most]) => `${key} ${result[key].toLocaleString("en")} is over its budget of ${most.toLocaleString("en")}`);
+};
 
 const quantile = (list, q) => {
 	const sorted = [...list].sort((a, b) => a - b);
@@ -77,47 +120,62 @@ const round = (value, places = 1) => Math.round(value * 10 ** places) / 10 ** pl
 
 /** Measures whatever is on the page for `SECONDS`. */
 const measure = async (game) => {
-	await game.page.eval(`(window.__probe.frames = [], window.__probe.on = true)`);
+	await game.page.eval(`(window.gc?.(), window.__probe.frames = [], window.__probe.on = true)`);
 	await sleep(SECONDS * 1000);
 	const frames = JSON.parse(await game.page.eval(`(window.__probe.on = false, JSON.stringify(window.__probe.frames))`));
 	// A frame that drew nothing was a frame the game chose not to redraw.
-	const drew = frames.filter((frame) => frame.draws > 0);
+	const drew = frames.filter((frame) => frame.draws + frame.sunDraws > 0);
 	const gaps = drew.map((frame) => frame.gap).filter((gap) => gap > 0);
-	const heap = await game.page.eval(`performance.memory ? performance.memory.usedJSHeapSize : 0`);
+	const of = (key, q, places = 0) =>
+		round(
+			quantile(
+				drew.map((frame) => frame[key]),
+				q,
+			),
+			places,
+		);
+	// What was allocated: every rise of the heap from one frame to the next, added up; a fall is a collection.
+	let [grown, collections] = [0, 0];
+	for (let n = 1; n < frames.length; n++) {
+		const rise = frames[n].heap - frames[n - 1].heap;
+		if (rise > 0) grown += rise;
+		else if (rise < -200000) collections++;
+	}
+	// three's own count of what is held, and the scene's of the GPU's time, where the page gives them.
+	const held = JSON.parse(
+		await game.page.eval(
+			`JSON.stringify(window.__raw ? { programs: window.__raw.renderer.info.programs.length, geometries: window.__raw.renderer.info.memory.geometries, textures: window.__raw.renderer.info.memory.textures, cost: window.__scene?.cost?.() ?? null } : null)`,
+		),
+	);
 	return {
 		frames: frames.length,
 		drawn: drew.length,
 		fps: round(frames.length / SECONDS),
-		cpuMedian: round(
-			quantile(
-				drew.map((f) => f.cpu),
-				0.5,
-			),
-			2,
-		),
-		cpuP95: round(
-			quantile(
-				drew.map((f) => f.cpu),
-				0.95,
-			),
-			2,
-		),
+		cpuMedian: of("cpu", 0.5, 2),
+		cpuP95: of("cpu", 0.95, 2),
+		cpuP99: of("cpu", 0.99, 2),
 		cpuMax: round(Math.max(0, ...drew.map((f) => f.cpu)), 2),
 		gapMedian: round(quantile(gaps, 0.5), 1),
 		gapP95: round(quantile(gaps, 0.95), 1),
-		draws: Math.round(
-			quantile(
-				drew.map((f) => f.draws),
-				0.5,
-			),
-		),
-		triangles: Math.round(
-			quantile(
-				drew.map((f) => f.triangles),
-				0.5,
-			),
-		),
-		heapMB: round(heap / 2 ** 20),
+		gapP99: round(quantile(gaps, 0.99), 1),
+		gapMax: round(Math.max(0, ...gaps), 1),
+		over33: gaps.filter((gap) => gap > 33.4).length,
+		over50: gaps.filter((gap) => gap > 50).length,
+		draws: of("draws", 0.5),
+		triangles: of("triangles", 0.5),
+		sunDraws: of("sunDraws", 0.5),
+		sunTriangles: of("sunTriangles", 0.5),
+		sentKB: round(of("sent", 0.5) / 1024),
+		sentKBMax: round(Math.max(0, ...drew.map((f) => f.sent)) / 1024),
+		links: frames.reduce((sum, frame) => sum + frame.links, 0),
+		allocMB: round(grown / SECONDS / 2 ** 20),
+		collections,
+		heapMB: round((frames.at(-1)?.heap ?? 0) / 2 ** 20),
+		programs: held?.programs ?? null,
+		geometries: held?.geometries ?? null,
+		textures: held?.textures ?? null,
+		gpuMedian: held?.cost?.gpu ? round(held.cost.gpu, 2) : null,
+		gpuP90: held?.cost?.gpu90 ? round(held.cost.gpu90, 2) : null,
 	};
 };
 
@@ -171,6 +229,25 @@ const SCENES = [
 		},
 	},
 	{
+		name: "quay",
+		about: "A Colonist on the quay by day, looking out over the town, the magnifying glass in hand",
+		async set(game) {
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Probe" });
+			await game.call(`[g.testOpening(true), g.testNight(0.3), g.testStand(0.5, -0.5), g.testHold("glass"), g.testRun(0.5), g.testTip(2.6, 0.1)]`);
+			await game.waitFor(`d.glass.held && d.glass.up === 0`);
+		},
+	},
+	{
+		name: "quay-glass",
+		about: "The same, the glass at the eye: the scene is drawn a second time through its lens",
+		async set(game) {
+			await SCENES.find((scene) => scene.name === "quay").set(game);
+			await game.call(`g.testGlass(true)`);
+			await game.waitFor(`d.glass.atEye > 0.99 && d.glass.drawing`);
+			return `lens ${await game.g(`d.glass.side`)} px a side`;
+		},
+	},
+	{
 		name: "island-night",
 		about: "A Colonist ashore on the island at night, with the Gaunts out",
 		async set(game) {
@@ -179,15 +256,23 @@ const SCENES = [
 			await game.waitFor(`d.shore.light === "night" && d.swimmer.ashore`, { timeout: 20000 });
 		},
 	},
+	{
+		name: "colonist-deck",
+		about: "A Colonist standing on the first deck, by day",
+		async set(game) {
+			await game.begin({ play: "Colonist", mode: "Medium", name: "Probe" });
+			await game.call(`[g.testOpening(true), g.testNight(0.3)]`);
+		},
+	},
 ];
 
 const scenes = async (base, gpu) => {
-	const browser = await launch({ headed: flag("headed"), gpu });
+	const browser = await launch({ headed: flag("headed"), gpu, extra: ["--enable-precise-memory-info", "--js-flags=--expose-gc"] });
 	const version = await browser.version();
 	const out = [];
 	try {
 		for (const scene of wanted.length ? SCENES.filter((s) => wanted.some((want) => s.name.includes(want))) : SCENES) {
-			const game = await openGame(browser, base, { slot: `perf-${scene.name}`, query: { fast: "10" } });
+			const game = await openGame(browser, base, { slot: `perf-${scene.name}`, query: { fast: "10", probe: "1", ratio: "1", gpu: "1" } });
 			try {
 				await game.page.preload(COUNTERS);
 				await game.load();
@@ -195,10 +280,12 @@ const scenes = async (base, gpu) => {
 				// Let the scene settle: shaders compile and tugs come home in the first couple of seconds.
 				await sleep(2500);
 				const result = { name: scene.name, about: scene.about, note, ...(await measure(game)) };
+				result.over = flag("no-budgets") ? [] : broken(result);
 				out.push(result);
 				console.log(
-					`${scene.name.padEnd(14)} ${String(result.cpuMedian).padStart(6)} ms cpu (p95 ${String(result.cpuP95).padStart(6)})  ${String(result.fps).padStart(5)} fps  ${String(result.draws).padStart(5)} draws  ${String(result.triangles).padStart(9)} triangles  ${String(result.heapMB).padStart(6)} MB heap  ${note}`,
+					`${scene.name.padEnd(14)} ${String(result.cpuMedian).padStart(6)} ms cpu (p95 ${String(result.cpuP95).padStart(6)}, worst ${String(result.cpuMax).padStart(6)})  ${String(result.fps).padStart(5)} fps  ${String(result.draws).padStart(4)}+${String(result.sunDraws).padEnd(4)} draws  ${String(result.triangles).padStart(8)}+${String(result.sunTriangles).padEnd(8)} triangles  ${String(result.sentKB).padStart(6)} kB sent  ${String(result.allocMB).padStart(5)} MB/s  ${result.gpuMedian === null ? "" : `GPU ${result.gpuMedian} ms  `}${note}`,
 				);
+				for (const line of result.over) console.log(`${"".padEnd(14)} OVER BUDGET: ${line}`);
 				mkdirSync(RESULTS, { recursive: true });
 				await game.page.screenshot(join(RESULTS, `perf-${scene.name}.png`));
 			} catch (error) {
@@ -237,9 +324,13 @@ const tables = (run) => {
 	const lines = [
 		`Measured ${run.when} on ${run.machine}, ${run.browser}, GPU through ANGLE ${run.gpu}, window 1280 × 800, ${run.server}, ${SECONDS} s a scene.`,
 		"",
-		"| Scene | CPU per frame, median | p95 | worst | Frames a second | Draw calls | Triangles | JS heap |",
-		"| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-		...run.scenes.map((s) => (s.error ? `| ${s.name} | failed: ${s.error.split("\n")[0]} | | | | | | |` : `| ${s.name} | ${s.cpuMedian} ms | ${s.cpuP95} ms | ${s.cpuMax} ms | ${s.fps} | ${s.draws} | ${s.triangles.toLocaleString("en")} | ${s.heapMB} MB |`)),
+		"| Scene | CPU per frame, median | p95 | worst | Frames a second | Draw calls: picture + sun's view | Triangles: picture + sun's view | Sent to the GPU a frame | Allocated | JS heap |",
+		"| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+		...run.scenes.map((s) =>
+			s.error
+				? `| ${s.name} | failed: ${s.error.split("\n")[0]} | | | | | | | | |`
+				: `| ${s.name} | ${s.cpuMedian} ms | ${s.cpuP95} ms | ${s.cpuMax} ms | ${s.fps} | ${s.draws} + ${s.sunDraws} | ${s.triangles.toLocaleString("en")} + ${s.sunTriangles.toLocaleString("en")} | ${s.sentKB} kB | ${s.allocMB} MB/s | ${s.heapMB} MB |`,
+		),
 		"",
 		...run.scenes.map((s) => `- **${s.name}**: ${s.about}${s.note ? ` (${s.note})` : ""}.`),
 	];
@@ -289,7 +380,9 @@ const main = async () => {
 		execFileSync(process.execPath, [join(REPO, "node_modules/prettier/bin/prettier.cjs"), "--write", "--log-level", "warn", file], { cwd: REPO, stdio: "inherit" });
 		console.log("\nWrote the baseline into docs/perf.md");
 	}
-	return run.scenes.some((s) => s.error) ? 1 : 0;
+	const over = run.scenes.filter((s) => s.over?.length);
+	if (over.length) console.log(`\nOver budget: ${over.map((s) => s.name).join(", ")}`);
+	return run.scenes.some((s) => s.error) || over.length ? 1 : 0;
 };
 
 main().then(

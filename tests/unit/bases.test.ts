@@ -185,7 +185,18 @@ describe("slots", () => {
 describe("a new world", () => {
 	it("is one base on the chosen site, not yet played", async () => {
 		const { newWorld } = await load();
-		expect(newWorld("lagoon", "islands", "hard", true, SITE, 4)).toEqual({ v: 12, map: "lagoon", place: "islands", mode: "hard", compact: true, shared: null, active: 0, bases: [{ site: 4, name: "Home", at: SITE, save: null, summary: null }], lanes: [] });
+		expect(newWorld("lagoon", "islands", "hard", true, SITE, 4)).toEqual({
+			v: 12,
+			map: "lagoon",
+			place: "islands",
+			mode: "hard",
+			compact: true,
+			shared: null,
+			active: 0,
+			bases: [{ site: 4, name: "Home", at: SITE, save: null, summary: null }],
+			lanes: [],
+			survey: 2,
+		});
 	});
 
 	it("is not offered to continue until it has been played", async () => {
@@ -208,5 +219,145 @@ describe("what a site is good for", () => {
 		const poor = { ...SITE, fish: 0.5, ore: 0.45, soil: 0.65 };
 		expect(goodFor({ ...poor, calm: 0.6 })).toBe("Shelter");
 		expect(goodFor({ ...poor, calm: 1.3 })).toBe("Open water");
+	});
+});
+
+describe("keeping a save safe", () => {
+	const KEPT = { backup: "free-at-sea:bak:12", broken: "free-at-sea:broken:12" };
+
+	it("says whether the save went", async () => {
+		const { storeWorld } = await load();
+		expect(storeWorld(world())).toBe(true);
+		vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+			throw new DOMException("full", "QuotaExceededError");
+		});
+		expect(storeWorld(world())).toBe(false);
+	});
+
+	it("puts the save by before a visit's first write, and only then", async () => {
+		const first = await load();
+		first.storeWorld(world({ shared: { ...world().shared!, day: 3 } }));
+		expect(localStorage.getItem(KEPT.backup)).toBeNull();
+		// The next visit: what the last one left is put by before it is written over.
+		const next = await load();
+		next.storeWorld(world({ shared: { ...world().shared!, day: 4 } }));
+		next.storeWorld(world({ shared: { ...world().shared!, day: 5 } }));
+		expect((JSON.parse(localStorage.getItem(KEPT.backup)!) as WorldSave).shared?.day).toBe(3);
+		expect(next.loadWorld()?.shared?.day).toBe(5);
+	});
+
+	it("puts a save that cannot be read by as it was found, and offers the one from before", async () => {
+		const first = await load();
+		first.storeWorld(world({ shared: { ...world().shared!, day: 3 } }));
+		const next = await load();
+		next.storeWorld(world({ shared: { ...world().shared!, day: 4 } }));
+		// Cut short as it was written.
+		const cut = localStorage.getItem(KEY.now)!.slice(0, 80);
+		localStorage.setItem(KEY.now, cut);
+		const { loadWorld, loadBackup, saveBroken, clearWorld, exportWorld } = await load();
+		expect(loadWorld()).toBeNull();
+		expect(saveBroken()).toBe(true);
+		expect(localStorage.getItem(KEPT.broken)).toBe(cut);
+		expect(loadBackup()?.shared?.day).toBe(3);
+		// A new game after it does not take the broken one with it.
+		clearWorld();
+		expect(localStorage.getItem(KEPT.broken)).toBe(cut);
+		expect(exportWorld()).toBe(cut);
+	});
+
+	it("puts by a world with no town in it too, and never as the backup", async () => {
+		const first = await load();
+		first.storeWorld(world());
+		const empty = JSON.stringify({ ...world(), bases: [] });
+		localStorage.setItem(KEY.now, empty);
+		const next = await load();
+		expect(next.loadWorld()).toBeNull();
+		expect(localStorage.getItem(KEPT.broken)).toBe(empty);
+		next.storeWorld(world());
+		expect(localStorage.getItem(KEPT.backup)).toBeNull();
+	});
+
+	it("offers no backup while the save itself reads", async () => {
+		const first = await load();
+		first.storeWorld(world());
+		const next = await load();
+		next.storeWorld(world());
+		const { loadWorld, loadBackup, saveBroken } = await load();
+		expect(loadWorld()).not.toBeNull();
+		expect(saveBroken()).toBe(false);
+		expect(loadBackup()).toBeNull();
+	});
+
+	it("still saves when there is no room for the copy", async () => {
+		const first = await load();
+		first.storeWorld(world());
+		const { storeWorld, loadWorld } = await load();
+		const set = localStorage.setItem.bind(localStorage);
+		vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+			if (key === KEPT.backup) throw new DOMException("full", "QuotaExceededError");
+			set(key, value);
+		});
+		expect(storeWorld(world({ shared: { ...world().shared!, day: 9 } }))).toBe(true);
+		expect(loadWorld()?.shared?.day).toBe(9);
+	});
+
+	it("does not write from a second tab on the same world", async () => {
+		const { storeWorld, claimSave, saveElsewhere, importWorld } = await load();
+		storeWorld(world({ shared: { ...world().shared!, day: 3 } }));
+		// Another tab holds it: the lock is not to be had.
+		const asked: unknown[] = [];
+		const taken = { request: (name: string, options: LockOptions, fn: (lock: Lock | null) => unknown) => (asked.push([name, options]), Promise.resolve(fn(null))) };
+		expect(await claimSave(taken as never)).toBe(false);
+		expect(asked).toEqual([[KEY.now, { ifAvailable: true }]]);
+		expect(saveElsewhere()).toBe(true);
+		expect(storeWorld(world({ shared: { ...world().shared!, day: 8 } }))).toBe(false);
+		expect(importWorld(JSON.stringify(world()))).toBe(false);
+		expect((JSON.parse(localStorage.getItem(KEY.now)!) as WorldSave).shared?.day).toBe(3);
+	});
+
+	it("holds the world for the tab that has it, and carries on where there are no locks", async () => {
+		const { claimSave, storeWorld, saveElsewhere } = await load();
+		let held: unknown = null;
+		const free = { request: (_name: string, _options: LockOptions, fn: (lock: Lock | null) => unknown) => Promise.resolve((held = fn({ name: "x", mode: "exclusive" }))) };
+		expect(await claimSave(free as never)).toBe(true);
+		expect(held).toBeInstanceOf(Promise);
+		expect(saveElsewhere()).toBe(false);
+		expect(storeWorld(world())).toBe(true);
+		expect(await (await load()).claimSave(undefined)).toBe(true);
+	});
+
+	it("takes a save in from a file, putting the one here by first", async () => {
+		const { storeWorld, exportWorld } = await load();
+		storeWorld(world({ shared: { ...world().shared!, day: 3 } }));
+		const file = exportWorld()!;
+		const next = await load();
+		next.storeWorld(world({ shared: { ...world().shared!, day: 30 } }));
+		expect(next.isSave("{")).toBe(false);
+		expect(next.isSave(JSON.stringify({ v: 12, bases: [] }))).toBe(false);
+		expect(next.importWorld("not a save")).toBe(false);
+		expect(next.loadWorld()?.shared?.day).toBe(30);
+		expect(next.importWorld(file)).toBe(true);
+		expect(next.loadWorld()?.shared?.day).toBe(3);
+		expect((JSON.parse(localStorage.getItem(KEPT.backup)!) as WorldSave).shared?.day).toBe(30);
+	});
+
+	it("erases everything when the player asks for it", async () => {
+		const first = await load();
+		first.storeWorld(world());
+		const { storeWorld, eraseWorld } = await load();
+		storeWorld(world());
+		localStorage.setItem(KEPT.broken, "x");
+		eraseWorld();
+		expect([KEY.now, KEPT.backup, KEPT.broken].map((key) => localStorage.getItem(key))).toEqual([null, null, null]);
+	});
+
+	it("does not list the copies as worlds", async () => {
+		const first = await load();
+		first.storeWorld(world());
+		const next = await load();
+		next.storeWorld(world());
+		localStorage.setItem(KEPT.broken, "x");
+		const keys = Array.from({ length: localStorage.length }, (_, n) => localStorage.key(n)!);
+		expect(keys.filter((key) => key.startsWith("free-at-sea:save:12"))).toEqual([KEY.now]);
 	});
 });

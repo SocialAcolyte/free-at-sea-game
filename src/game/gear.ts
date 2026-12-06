@@ -268,7 +268,62 @@ const hammer = (): Part[] => [
 	p(box(0.004, 0.002, 0.0036, 0, 0.0325, 0), WOOD),
 ];
 
-const TOOLS: Record<ToolId, () => Part[]> = { knife, spear, torch, net, lamp, hammer };
+/** Where the middle of the magnifying glass's lens is in the grip frame, and how far the glass reaches inside its rim. */
+export const LENS = { at: [0, 0.0355, 0] as Xyz, radius: 0.0121 } as const;
+const BRASS: Rgb = [0.83, 0.62, 0.22];
+const MAHOGANY: Rgb = [0.5, 0.27, 0.15];
+/**
+ * A reading glass without its glass: a brass rim on a brass ferrule and a turned wooden handle. The rim lies in the
+ * x-y plane, so the glass looks along z.
+ */
+const glassRim = (): Part[] => [
+	// The handle as it came off the lathe: a button at its end, a swell for the palm, a waist, a shoulder under the ferrule.
+	tinted(
+		spun(
+			[
+				[0.0009, -0.0172],
+				[0.0024, -0.0166],
+				[0.0029, -0.0152],
+				[0.0021, -0.0136],
+				[0.0025, -0.0105],
+				[0.0032, -0.0035],
+				[0.0031, 0.003],
+				[0.0024, 0.0095],
+				[0.0027, 0.0122],
+				[0.0009, 0.0126],
+			],
+			8,
+		),
+		(_x, y) => (y < -0.0136 || y > 0.0095 ? shade(MAHOGANY, 0.8) : MAHOGANY),
+	),
+	p(taper(0.0021, 0.0029, 0.0048, 0, 0.0146, 0, 8), BRASS),
+	p(post(0.003, 0.0009, 0, 0.0124, 0, 8), shade(BRASS, 0.8)),
+	p(post(0.0015, 0.0045, 0, 0.019, 0, 6), shade(BRASS, 0.86)),
+	// The rim: a flat band of brass, its faces to the eye and away from it, running a shade deeper into the bevel at each edge.
+	tinted(
+		spun(
+			[
+				[LENS.radius, -0.0007],
+				[LENS.radius + 0.0005, -0.0013],
+				[LENS.radius + 0.0019, -0.0013],
+				[LENS.radius + 0.0025, -0.0006],
+				[LENS.radius + 0.0025, 0.0006],
+				[LENS.radius + 0.0019, 0.0013],
+				[LENS.radius + 0.0005, 0.0013],
+				[LENS.radius, 0.0007],
+				[LENS.radius, -0.0007],
+			],
+			24,
+		)
+			.rotateX(Math.PI / 2)
+			.translate(...LENS.at),
+		(_x, _y, z) => (Math.abs(z - LENS.at[2]) > 0.0012 ? BRASS : shade(BRASS, 0.8)),
+	),
+];
+/** The magnifying glass whole, as it is seen in somebody else's hand or lying about: the glass a pale pane. */
+const glass = (): Part[] => [...glassRim(), p(wheel(LENS.radius + 0.0003, 0.0007, ...LENS.at, 12), mix(GLASS, WHITE, 0.35))];
+
+const TOOLS: Record<ToolId, () => Part[]> = { knife, spear, torch, net, lamp, hammer, glass };
 
 /**
  * How each tool sits in a fist. `hangs`: carried by a handle with the thing hanging below (-y) instead of standing
@@ -281,6 +336,7 @@ export const HELD: Record<ToolId, { hangs: boolean; flame?: Xyz; light?: Xyz; le
 	net: { hangs: true, length: 0.048 },
 	lamp: { hangs: true, light: [0, -0.022, 0], length: 0.036 },
 	hammer: { hangs: false, length: 0.046 },
+	glass: { hangs: false, length: 0.067 },
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -442,6 +498,8 @@ const TOOL_DISPLAY: Record<ToolId, () => Part[]> = {
 	],
 	lamp: () => grounded(lamp()),
 	hammer: () => grounded(set(hammer(), 0, 0, 0, 1.9, Math.PI / 2, 0)).map((g) => g.translate(-0.008, 0, 0)),
+	// Laid flat, its handle toward whoever picks it up.
+	glass: () => grounded(set(glass(), 0, 0, 0, 0.7, Math.PI / 2, 0, 0.62)).map((g) => g.translate(0.004, 0, -0.008)),
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1223,6 +1281,16 @@ export function gear(id: ToolId | GearId | FitId): THREE.BufferGeometry {
 export function held(id: ToolId): THREE.BufferGeometry {
 	return merge(`held-${id}`, TOOLS[id]);
 }
+/**
+ * The magnifying glass in the grip frame without its glass, for a hand that looks through it, and the glass alone: a
+ * disc about its own middle facing +z, to be stood at `LENS.at`.
+ */
+export function heldRim(): THREE.BufferGeometry {
+	return merge("held-glass-rim", glassRim);
+}
+export function lensPane(): THREE.BufferGeometry {
+	return new THREE.CircleGeometry(LENS.radius + 0.0003, 40);
+}
 /** A flame about its base, 0.021 tall: stand it at `HELD.torch.flame` or a `FLAME_AT`, and scale it to flicker. */
 export function flame(): THREE.BufferGeometry {
 	return merge("flame", flameParts);
@@ -1239,6 +1307,7 @@ export const GEAR_SIZE: Record<string, { radius: number; height: number }> = {
 	net: { radius: 0.043, height: 0.023 },
 	lamp: { radius: 0.01, height: 0.036 },
 	hammer: { radius: 0.03, height: 0.009 },
+	glass: { radius: 0.026, height: 0.004 },
 	mask: { radius: 0.025, height: 0.02 },
 	fins: { radius: 0.035, height: 0.013 },
 	tank: { radius: 0.042, height: 0.042 },

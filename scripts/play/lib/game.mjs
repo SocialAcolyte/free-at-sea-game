@@ -21,7 +21,9 @@ const js = (value) => JSON.stringify(value);
 
 export const openGame = async (browser, base, { slot = "play", query = {}, quiet = [] } = {}) => {
 	const page = await browser.newPage();
-	const params = new URLSearchParams({ slot, ...query });
+	// A click on the scene would give the view the mouse, and every click after it would land on the scene: the suite
+	// plays with the mouse free unless a scenario asks for it held (`query: { mouse: "held" }`).
+	const params = new URLSearchParams({ slot, mouse: "drag", ...query });
 	const url = `${base}/?${params}`;
 
 	/** Evaluates `expr` with `g` (the game) and `d` (its `debug()`) in scope, and brings the answer back. */
@@ -116,7 +118,9 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 		},
 		/**
 		 * A new world through the menus, as a player makes one: New → who you are → (for a Mayor: the world, the
-		 * government) → difficulty → Start → a site on the survey → Establish. `play` is "Mayor" or "Colonist".
+		 * government) → difficulty → Start → a site on the survey → Establish. `play` is "Mayor" or "Colonist". A Mayor's
+		 * world is on the open ocean unless a `place` is asked for: the start screen's own choice is the Islands, and the
+		 * scenarios that say nothing of land were written for none.
 		 */
 		async begin({ play = "Mayor", mode = "Medium", map, place, government, weather, site = 0, name } = {}) {
 			await game.click("[data-new]");
@@ -128,7 +132,7 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 				await game.click("[data-next]");
 				await game.waitDom(`document.querySelector("[data-menu]").dataset.step === ${js(step)}`, { what: `the ${step} step` });
 				if (step === "world") {
-					if (place) await game.choose("places", place);
+					await game.choose("places", place ?? "Open Ocean");
 					if (map) await game.choose("maps", map);
 					if (weather) await game.choose("weathers", weather);
 				}
@@ -147,12 +151,22 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			await game.click("[data-continue]");
 			await game.started();
 		},
-		/** Waits for a game to be running and drawing, and puts the tour away if it came up. */
-		async started() {
+		/**
+		 * Waits for a game to be running and drawing, and puts the tour away if it came up. A new Mayor's view opens close
+		 * on the quay and eases out over some seconds: it is put where it comes to rest at once, so that a place worked
+		 * out on the canvas is still there when it is clicked. `{ opening: true }` leaves the view to open as it does.
+		 */
+		async started({ opening = false } = {}) {
 			await game.waitDom(`document.body.dataset.screen === "play" && !!window.__game?.()`, { timeout: 20000, what: "the game to start" });
 			await dom(`document.querySelector("[data-tour-skip]")?.click()`);
 			const t0 = await call("g.debug().time");
 			await until(async () => (await call("g.debug().time")) > t0, { what: "the game's clock to run" });
+			if (!opening && !(await call(`g.colonist`))) {
+				const near = await call(`g.debug().camera.y`);
+				await call(`g.camera.zoomTo(1, true)`);
+				// A frame drawn from there, so that what is asked of the canvas next is asked of this view.
+				await until(async () => Math.abs((await call(`g.debug().camera.y`)) - near) > 0.3, { timeout: 3000, what: "the view to be drawn from where it rests" }).catch(() => {});
+			}
 		},
 		/** The card that is up, if one is: a story beat's or a visitor's id. */
 		card: () => g(`d.story.telling ?? d.story.asking ?? d.saga?.telling ?? null`),

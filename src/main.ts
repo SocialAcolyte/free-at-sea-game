@@ -6,38 +6,47 @@
  */
 import "@fontsource/anton";
 import { Vector3 } from "three";
-import { onFrame, reducedMotion } from "@/lab/lib/motion";
+import { onFrame } from "@/lab/lib/motion";
 import type { Mood } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
 import { createScenery, PLACES } from "./game/scenery";
-import { createSeabed, SEABED } from "./game/seabed";
+import { createSeabed, floorAt, SEABED } from "./game/seabed";
 import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
+import { createStage } from "./game/stage";
 import { CRUISE } from "./game/helm";
 import { type Act, createGame, type Game } from "./game/game";
 import { createNet, type Presence } from "./game/net";
 import { createRace } from "./game/race";
 import { createRaceLine, racersNear } from "./ui/racing";
 import { createLobby } from "./ui/lobby";
-import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./game/bases";
+import { claimSave, clearWorld, exportWorld, loadBackup, loadWorld, newWorld, saveBroken, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
-import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites } from "./game/world";
-import { $, $$, app, audio, body, canvas, prefs, remember } from "./ui/app";
-import { chartKey, toggleChart } from "./ui/chart";
+import { bestSite, type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, shown, surveySites } from "./game/world";
+import { wreckNear } from "./game/survive";
+import { $, $$, app, audio, body, calm, canvas, keys, prefs, remember, touch as touchOnly } from "./ui/app";
+import { chartKey, chartPoint, toggleChart } from "./ui/chart";
+import "./ui/controls";
 import { FAKE } from "./ui/fake";
-import { answerCard, cueUp, currentPrompts, ui } from "./ui/hud";
-import { createTouch } from "./ui/touch";
+import { answerCard, cueUp, currentPrompts, tipUnder, ui } from "./ui/hud";
+import { buttonsFor, createTouch, lookRate, wantsTouch } from "./ui/touch";
+import { BUTTON, FACES, justPressed, PAD_DEAD, PAD_OUTER, readPad } from "./ui/pad";
 import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
 import { panel, panelOpen } from "./ui/panels";
-import { quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
-import { chooser, savedLine, siteAbout, siteTable } from "./ui/start";
+import { importSave, quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
+import { bestAfoot, chooser, savedLine, siteAbout, siteAboutAfoot, siteTable, siteTableAfoot } from "./ui/start";
 import { putAway, shop, shopOpen, stock } from "./ui/supplier";
 import { techKey, toggleTech } from "./ui/tech";
 import { tour } from "./ui/tour";
+import { reportOf, watchErrors } from "./ui/report";
 
 const SLOW_FRAME = 1 / 38;
+/** Frames in a row that must throw before the player is told the game is stuck: about half a second. */
+const CRASH_RUN = 30;
+/** A mouse held by the view turns it by this much of what a drag of the same length does: a hand moves a mouse much further than it drags one. */
+const MOUSE_HELD = 0.45;
 
 watchLayout();
 
@@ -64,8 +73,9 @@ const start = async () => {
 	const scene = createScene(canvas, { compact: compact || lite, lite });
 	thinOut(scene);
 	quality(() => scene.coarsen());
-	const still = reducedMotion();
-	const saved = loadWorld();
+	// A save that cannot be read is put by, not lost, and the copy made before the last visit's first write is offered in its place.
+	const kept = loadWorld();
+	const saved = kept ?? loadBackup();
 	/** The world in play: its bases, and the survey they were founded from. */
 	let host: WorldHost | null = null;
 
@@ -88,9 +98,10 @@ const start = async () => {
 	// Whales, dolphins, sharks and the rest: on the start screen they keep to the middle of the water, in a game to the town.
 	const creatures = createCreatures(scene, {
 		climate: () => game?.town().climate ?? theMap().id,
-		whale: () => audio.whale(),
-		dolphin: () => audio.dolphin(),
-		splash: (size) => audio.splash(size),
+		// In a game they are heard from where they are; on the start screen, where nobody is listening from anywhere, as they are.
+		whale: (x, z) => audio.whale(game ? { x, y: 0, z } : null),
+		dolphin: (x, z) => audio.dolphin(game ? { x, y: 0, z } : null),
+		splash: (size, x, z) => audio.splash(size, game ? { x, y: 0, z } : null),
 		swimmer: () => game?.swimmer() ?? null,
 		shark: (stage, driven) => game?.sharkStage(stage, driven),
 		bite: () => game?.bitten(),
@@ -125,7 +136,8 @@ const start = async () => {
 	const places = chooser(
 		$("[data-places]"),
 		PLACES,
-		prefs.place,
+		// Land in sight unless open ocean is asked for: a first town is easier to read against an island.
+		prefs.place ?? "islands",
 		(place) => {
 			prefs.place = place.id;
 			remember();
@@ -167,6 +179,7 @@ const start = async () => {
 			remember();
 			naming.hidden = play.id !== "survival";
 			settle();
+			modes.retell();
 		},
 		(play) => playLines(play.id),
 	);
@@ -214,6 +227,7 @@ const start = async () => {
 		menu.toggleAttribute("data-last", to === steps[steps.length - 1]);
 		$("[data-step-name]").textContent = NAMES[to] ?? "";
 		$("[data-step-count]").textContent = n ? `${n} of ${steps.length - 1}` : "";
+		stage.show(to === "who", prefs.skin);
 		audio.start().then(() => audio.ui());
 	};
 	$("[data-new]").addEventListener("click", () => step(1));
@@ -227,10 +241,12 @@ const start = async () => {
 			prefs.mode = mode.id;
 			remember();
 		},
-		modeLines,
+		(mode) => modeLines(mode, lone()),
 	);
 
 	let look = lookFor(theMap(), theMap().opens);
+	/** False once another tab is found to have this world. */
+	let saveHere = true;
 	let slow = 0;
 	let clock = 0;
 	/** Seconds the clock has stood still under a sheet: the game's time leaves them out. */
@@ -287,7 +303,66 @@ const start = async () => {
 	})();
 	/** On foot the view turns as fast as the player has set it, and the other way up if they like. */
 	const afoot = () => (game?.colonist && !(game.survival && game.above)) ?? false;
+	/** The left thumb's stick on a phone: a push like the corner stick's, as far as it is leaned. */
+	const thumb = { x: 0, y: 0 };
+	/** What the prompts' words ask for, from a finger or a pad's button: the bag and the tree are the page's own. */
+	const promptAct = (name: string) => {
+		if (name === "bag") return app.bagToggle?.();
+		if (name === "tech") return toggleSheet("tech");
+		act(name);
+	};
+	/**
+	 * A game pad, read each frame: the left stick walks or works the wheel, the right turns the view, the triggers
+	 * are ahead and astern at a helm, the bumpers are Space and C, the face buttons do what the prompt line offers
+	 * (the four a phone would show as words), and Start is the Menu.
+	 */
+	const pad = { x: 0, y: 0, throttle: 0, driven: false, up: false, down: false, was: [] as boolean[] };
+	/** The mouse's right button, down on the scene with no part in hand: the magnifying glass is held to the eye by it. */
+	let glassButton = false;
+	const padRest = () => Object.assign(pad, { x: 0, y: 0, throttle: 0, driven: false, up: false, down: false });
+	const pollPad = (dt: number) => {
+		const all = typeof navigator.getGamepads === "function" ? [...navigator.getGamepads()] : [];
+		const found = all.find((one) => one?.connected && one.mapping === "standard") ?? all.find((one) => one?.connected);
+		if (!found) {
+			pad.was = [];
+			return padRest();
+		}
+		const read = readPad(found);
+		const fresh = justPressed(read.pressed, pad.was);
+		pad.was = read.pressed;
+		if (body.dataset.screen !== "play" || !game) return padRest();
+		if (fresh.includes(BUTTON.start)) toggleSheet("pause");
+		if (sheetOpen() || shopOpen() || !game.colonist) return padRest();
+		Object.assign(pad, { x: read.move.x, y: read.move.y, throttle: read.throttle, driven: read.driven, up: read.up, down: read.down });
+		const turn = lookRate(read.look.x, read.look.y, dt, PAD_DEAD, PAD_OUTER);
+		if (turn.dx || turn.dy) {
+			game.camera.turnBy(turn.dx * (prefs.look ?? 1), turn.dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1));
+			tour.did("look");
+		}
+		// The bumpers are Space and C: pressed, what those keys do; held, up and down in the water.
+		if (fresh.includes(BUTTON.rightBumper)) act(cueUp() ? "counter" : "hook");
+		if (fresh.includes(BUTTON.leftBumper)) act("dive");
+		// The right stick pressed puts the magnifying glass up or down; with it up, the pad's up and down make it stronger and weaker.
+		if (fresh.includes(BUTTON.rightStick)) act("glass");
+		if (fresh.includes(BUTTON.padUp)) game.glassPower({ step: 1 });
+		if (fresh.includes(BUTTON.padDown)) game.glassPower({ step: -1 });
+		// The face buttons are the words a phone shows for these prompts: the same four, in the same order.
+		const acts = buttonsFor(currentPrompts()).taps.map((tap) => tap.act);
+		FACES.forEach((button, n) => {
+			if (!fresh.includes(button)) return;
+			// While the counter's ring is up, any of the four is the counter.
+			if (cueUp()) return act("counter");
+			const what = acts[n];
+			if (what) promptAct(what);
+		});
+	};
+	// Under the Menu the frames stand still, and the pad with them: Start is still looked for, to put the Menu away.
+	setInterval(() => {
+		if (app.paused) pollPad(0);
+	}, 60);
+	const unit = (v: number) => Math.max(-1, Math.min(1, v));
 	const steer = (dt: number) => {
+		pollPad(dt);
 		if (!eye() || sheetOpen()) return;
 		const x = Number(held.has("d") || held.has("arrowright")) - Number(held.has("a") || held.has("arrowleft"));
 		const y = Number(held.has("s") || held.has("arrowdown")) - Number(held.has("w") || held.has("arrowup"));
@@ -299,9 +374,13 @@ const start = async () => {
 			const ahead = held.has("w") || held.has("arrowup") ? (held.has("shift") ? 1 : CRUISE) : 0;
 			const [sx, sy] = [Number(held.has("d")) - Number(held.has("a")), ahead - Number(held.has("s") || held.has("arrowdown"))];
 			// In the water Space is up and C is down, for as long as each is held.
-			game.swim(Number(held.has(" ")) - Number(held.has("c")));
-			if (sx || sy || push.x || push.y) tour.did("walk");
-			return game.walk(sx || push.x, sy || push.y);
+			game.swim(Number(held.has(" ") || pad.up) - Number(held.has("c") || pad.down));
+			// The magnifying glass is at the eye for as long as its key, or the mouse's right button, is down.
+			game.glass(held.has("glass") || glassButton);
+			// The keys come first; failing them, a stick's push goes to the legs or the wheel whole, as far as it is leaned.
+			const [ax, ay] = [sx || unit(push.x + thumb.x + pad.x), sy || (pad.driven && game.atHelm() ? pad.throttle : unit(push.y + thumb.y + pad.y))];
+			if (ax || ay) tour.did("walk");
+			return game.walk(ax, ay);
 		}
 		if (x || y) {
 			eye()?.slideBy(-x * 520 * dt, -y * 520 * dt);
@@ -318,8 +397,15 @@ const start = async () => {
 	names.setAttribute("data-peers", "");
 	document.body.append(names);
 	const nameAt = new Map<string, HTMLElement>();
+	/** Who is away just now (the Menu up, the tab hidden, the connection dropped): their name says so. */
+	const awayNow = new Set<string>();
+	// A hidden tab draws no frames, and so says nothing: once a second it says again where it was, so that it is not
+	// taken to have left. `beat` does nothing while frames are running.
+	window.setInterval(() => net.beat(), 1000);
 	const projected = new Vector3();
-	createLobby(net, $("[data-step-of=start]"));
+	// Who you are, shown: the chosen character on a quay in the scene behind the step that asks.
+	const stage = createStage(scene);
+	createLobby(net, $("[data-step-of=start]"), $("[data-step-of=who]"), (look) => stage.show(menu.dataset.step === "who", look));
 	// Racing another player: a course of buoys laid ahead of whoever challenges, a count, and the first round wins.
 	/**
 	 * Each player's world is their own, so their towns may be founded on the same spot, or far out of sight of each
@@ -393,14 +479,17 @@ const start = async () => {
 		if (what === "i" && s.phase === "challenged" && s.offer === "in") return race.answer(false);
 		return false;
 	};
-	const raceLine = createRaceLine($("[data-race]"), raceAct);
+	const raceLine = createRaceLine($("[data-race]"), raceAct, (key) => keys.text(key));
 	/** On the start screen, still: the others see this one as choosing. */
 	const waiting = () => net.send({ name: prefs.player || "A player", play: "survival", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
-	const together = (playing: Game, box: DOMRect) => {
+	const together = (playing: Game, box: DOMRect, away = false) => {
 		setAside(playing);
 		const me = playing.presence();
-		net.send({ ...me, x: me.x + aside.x, z: me.z + aside.z, craft: me.craft && { ...me.craft, x: me.craft.x + aside.x, z: me.craft.z + aside.z }, base: movedTown(me.base, 1), name: prefs.player || me.name, look: prefs.skin });
-		const anchors = playing.showPeers(peersHere().filter((peer) => peer.playing !== false));
+		net.send({ ...me, ...(away ? { away } : {}), x: me.x + aside.x, z: me.z + aside.z, craft: me.craft && { ...me.craft, x: me.craft.x + aside.x, z: me.craft.z + aside.z }, base: movedTown(me.base, 1), name: prefs.player || me.name, look: prefs.skin });
+		const about = peersHere().filter((peer) => peer.playing !== false);
+		awayNow.clear();
+		for (const peer of about) if (peer.away) awayNow.add(peer.id);
+		const anchors = playing.showPeers(about);
 		const here = new Set(anchors.map((a) => a.id));
 		for (const [id, label] of nameAt) {
 			if (here.has(id)) continue;
@@ -414,7 +503,7 @@ const start = async () => {
 				names.append(label);
 				nameAt.set(anchor.id, label);
 			}
-			label.textContent = anchor.name;
+			label.textContent = awayNow.has(anchor.id) ? `${anchor.name} · away` : anchor.name;
 			projected.set(anchor.x, anchor.y, anchor.z).project(scene.camera);
 			const shown = projected.z < 1 && Math.abs(projected.x) < 1.1 && Math.abs(projected.y) < 1.1;
 			label.hidden = !shown;
@@ -424,38 +513,156 @@ const start = async () => {
 	// On a phone or a tablet: a pad to move, a side to look with, and the prompt line's actions as buttons.
 	const touch = createTouch({
 		hold: (key, down) => (down ? held.add(key) : held.delete(key)),
-		act: (name) => {
-			if (name === "bag") return app.bagToggle?.();
-			if (name === "tech") return toggleSheet("tech");
-			act(name);
-		},
-		look: (dx, dy) => game?.camera.turnBy(dx * (prefs.look ?? 1), dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1)),
+		stick: (x, y) => Object.assign(thumb, { x, y }),
+		act: promptAct,
+		// A finger dragged over the view is followed at once; the stick, a rate, eases as a held key does.
+		look: (dx, dy, direct) => game?.camera.turnBy(dx * (prefs.look ?? 1), dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1), direct),
 		prompts: currentPrompts,
 	});
+	/**
+	 * Picture: the readouts, the prompts and every other word go, the view is freed from the body (a Colonist's lifts
+	 * above them, as Above does), the hour the scene is lit for can be stepped, and the same key again saves what is
+	 * drawn as a PNG. Escape leaves. A finger has no keys: a tap saves the picture and leaves.
+	 */
+	let picture = false;
+	let snapping = false;
+	let wasAbove = false;
+	const setPicture = (on: boolean) => {
+		if (on === picture || !game) return;
+		picture = on;
+		body.toggleAttribute("data-picture", on);
+		if (on) {
+			sheet(null);
+			panel(null);
+			putAway();
+			ui.tip(null);
+			wasAbove = game.above;
+		}
+		if (game.colonist) game.setAbove(on ? true : wasAbove);
+		game.picture(on);
+		held.clear();
+		style(game.colonist, game.survival);
+		audio.ui();
+		loop.redraw();
+	};
+	const keep = (blob: Blob) => {
+		const name = `free-at-sea-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`;
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(blob);
+		link.download = name;
+		link.click();
+		window.setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+		audio.choose();
+		// For a test to see that a picture was made, and of what.
+		void blob.slice(0, 8).arrayBuffer().then((head) => Object.assign(window, { __picture: { name, type: blob.type, size: blob.size, head: [...new Uint8Array(head)] } }));
+	};
+	const snap = () => {
+		snapping = true;
+		loop.redraw();
+	};
+	$("[data-picture-open]").addEventListener("click", () => setPicture(true));
 	let shownView = "";
-	const loop = onFrame(canvas, (time, dt) => {
+	// What goes wrong is kept, for a report; and a game that goes on throwing says so, once, and saves what it has.
+	const faults = watchErrors();
+	app.report = () => reportOf({ userAgent: navigator.userAgent, mode: game ? `${game.survival ? "survival" : game.colonist ? "colonist" : "mayor"} ${host?.world.mode ?? ""} ${host?.world.map ?? ""}`.trim() : "start screen", errors: faults.list(), game: game ? game.debug() : null });
+	let crashed = false;
+	const onError = (error: unknown, run: number) => {
+		// The first of a run is logged and told to the console; a frame that throws sixty times a second is not logged sixty times.
+		if (run === 1) {
+			faults.add(error);
+			console.error("Free at Sea: a frame failed", error);
+		}
+		if (run !== CRASH_RUN || crashed) return;
+		crashed = true;
+		try {
+			game?.save();
+		} catch {}
+		ui.news("The game hit an error and may be stuck: it is saved. Settings has a report to copy", "bad");
+	};
+	/** A game just opened: its programs are "due" to be made ready, or being made ready ("on"); and how many times that has been begun. */
+	let warming: "" | "due" | "on" = "";
+	let warmings = 0;
+	let [owed, drawnAt] = [0, -1];
+	// `?gpu` in the address: a line in the corner saying what the drawing costs.
+	const gauge = new URLSearchParams(location.search).has("gpu") ? document.body.appendChild(Object.assign(document.createElement("pre"), { style: "position:fixed;left:.5rem;bottom:.5rem;z-index:99;margin:0;padding:.2rem .4rem;font:11px/1.3 ui-monospace,monospace;color:#fff;background:#0009;pointer-events:none" })) : null;
+	let gaugedAt = 0;
+	/** While the Menu is up: the size of the canvas when the picture under it was last drawn (0 when it has not been), and when that was. */
+	let [parked, parkedAt] = [0, 0];
+	let boxed: DOMRect | null = null;
+	let live = false;
+	for (const kind of ["resize", "scroll", "orientationchange"]) addEventListener(kind, () => (boxed = null), { passive: true });
+	const loop = onFrame(canvas, (time, passed) => {
+		// Thirty frames a second, for whoever has asked for it (a phone that runs hot, a laptop on its battery): a frame
+		// that comes sooner than that after the last one drawn is let go by, and its time is owed to the next.
+		const dt = Math.min(passed + owed, 0.1);
+		if (prefs.frames === 30 && time - drawnAt < 1 / 30 - 0.004 && time >= drawnAt) {
+			owed = dt;
+			return;
+		}
+		owed = 0;
+		drawnAt = time;
+		const began = performance.now();
+		audio.setPaused(Boolean(app.paused && game));
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
 			skew = time - clock;
+			// It is the same picture, so it is not drawn sixty times a second: once, again whenever the canvas is given a
+			// new size under it (which clears it), and twice a second besides.
+			if (parked === canvas.width * 8192 + canvas.height && time - parkedAt < 0.5 && time >= parkedAt) return;
+			parked = canvas.width * 8192 + canvas.height;
+			parkedAt = time;
 			scene.frame(game.clockNow(), 0, lastView, look);
+			// Still on the water for the others, where they stopped: a friend with the Menu up has not left, and a race
+			// is not forfeited by looking at the settings.
+			together(game, canvas.getBoundingClientRect(), true);
+			race.tick(clock, 0);
 			return;
 		}
-		const t = still ? 12 : time - skew;
+		// The clock runs whatever the system says about motion: what keeps still for that is the view (the game is asked
+		// `calm`), never the game itself.
+		parked = 0;
+		const t = time - skew;
 		clock = t;
-		const box = canvas.getBoundingClientRect();
+		// Where the canvas is on the page: measured when it is resized or the page is, not in every frame (which makes
+		// the browser lay the page out again whenever anything on it has changed since the last).
+		const box = (boxed ??= canvas.getBoundingClientRect());
 		steer(dt);
 		seabed.tick(dt);
 		creatures.tick(dt * (game?.pace() ?? 1), game?.focus() ?? { x: 0, z: 0, radius: 8 });
 		if (game) seabed.thin(game.fishLeft());
-		const step = game?.tick(t, dt, box.width, box.height) ?? scouting?.step(dt);
+		const posed = game || scouting ? undefined : stage.step(dt);
+		const step = game?.tick(t, dt, box.width, box.height) ?? scouting?.step(dt) ?? (posed ? { view: posed, look: undefined } : undefined);
 		// On the start screen the sea wears whichever climate is chosen.
 		const target = step?.look ?? lookFor(theMap(), theMap().opens);
 		look = mixLook(look, target, 1 - Math.exp(-(game ? 3 : 2.2) * dt));
 		lastView = step?.view;
+		// A game just opened has run its first frame by now, and put the last of its things in the scene (the villages
+		// near, what lies round the eye). Its programs are asked for here, all of them at once and off the main thread
+		// where the browser can, and until they are ready the game goes on (and the eye with it) but the picture on the screen stays.
+		if (warming === "due") {
+			warming = "on";
+			const mine = ++warmings;
+			const ready = () => {
+				// Unless another game has been opened since, and is waiting for its own.
+				if (mine !== warmings) return;
+				warming = "";
+				loop.redraw();
+			};
+			void scene.warm().then(ready, ready);
+		}
 		// The sea and the decks are drawn by the game's clock, not the frames': whoever stands on a deck is placed by
 		// the game's, and the two part company at the first stall.
-		scene.frame(game ? game.clockNow() : t, 0, step?.view, look);
-		canvas.setAttribute("data-live", "");
+		scene.frame(game ? game.clockNow() : t, 0, step?.view, look, !warming);
+		// A picture is taken in the frame it was drawn in, while what was drawn is still there to read.
+		if (snapping) {
+			snapping = false;
+			canvas.toBlob((blob) => blob && keep(blob), "image/png");
+		}
+		// The canvas is marked as drawn to once, and again if the context was lost: not in every frame.
+		if (!live) {
+			live = true;
+			canvas.setAttribute("data-live", "");
+		}
 		if (game) together(game, box);
 		else waiting();
 		if (game) race.shift(game.drift().x + aside.x, game.drift().z + aside.z);
@@ -463,6 +670,15 @@ const start = async () => {
 		raceLine.show(game?.colonist ? { state: race.state(), near: raceNear() } : null);
 		touch.show(Boolean(game?.colonist) && !sheetOpen() && !shopOpen());
 		touch.update();
+		// Anything over the scene, or a view that is not from the eyes, has the mouse back.
+		if (mouseHeld() && !eyesNow()) dropMouse();
+		// The scene is told what the frame cost here, and keeps its pixel ratio to what the GPU has time for.
+		if (!warming) scene.pace(performance.now() - began, prefs.frames === 30 ? 1000 / 30 : 0);
+		if (gauge && time - gaugedAt > 0.5) {
+			gaugedAt = time;
+			const cost = scene.cost();
+			gauge.textContent = `GPU ${cost.gpu.toFixed(1)} ms (9 in 10 under ${cost.gpu90.toFixed(1)}) · frames ${cost.gap95.toFixed(1)} ms apart at worst · ×${cost.ratio} · ${cost.calls} draws ${Math.round(cost.triangles / 1000)}k triangles · ${cost.programs} programs`;
+		}
 		// The game may change the view by itself (full speed, into the water): the marks follow.
 		if (game?.survival && `${game.above}${below}` !== shownView) {
 			shownView = `${game.above}${below}`;
@@ -474,7 +690,7 @@ const start = async () => {
 			slow = 0;
 			scene.coarsen();
 		}
-	});
+	}, { onError });
 	app.redraw = () => loop.redraw();
 
 	/** The survey before founding: fly between candidate sites, then establish on one. */
@@ -546,7 +762,9 @@ const start = async () => {
 			["journal", FAKE || typeof extra?.journal === "function"],
 		] as const) {
 			$(`[data-${name}-open]`).hidden = !on;
-			if (name === "tech") $("[data-tech-open]").textContent = $('[data-list="tech"]').textContent = colonist ? "Tech" : "Research";
+			// One word for the tree wherever it is named: on its corner word and what that says of itself, in the Menu, and over the sheet.
+			if (name === "tech") $("[data-tech-open]").textContent = $("[data-tech-open]").dataset.aboutTitle = $('[data-list="tech"]').textContent = $("[data-tech] h2").textContent = colonist ? "Tech" : "Research";
+			if (name === "tech") $("[data-tech]").setAttribute("aria-label", colonist ? "Tech" : "Research");
 			$(`[data-list="${name}"]`).hidden = !on;
 		}
 		// The Menu lists only the lists this view has.
@@ -585,7 +803,11 @@ const start = async () => {
 		scene.frame(clock, 0, undefined, look);
 		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
 		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
-		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
+		play_(createGame({ calm, scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
+		// Everything the game has put in the scene is drawn with programs the GPU has not seen: thirty of them, which
+		// used to be compiled inside the first two frames (a third of a second each, the page frozen). They are made
+		// ready first (see the loop): the game runs from its first frame, and the picture waits for them.
+		warming = "due";
 		// The Supplier lists only what this climate allows.
 		stock(map.id);
 		scouting = null;
@@ -614,13 +836,18 @@ const start = async () => {
 
 	const play = async (resume: boolean) => {
 		if (game || scouting) return;
+		stage.strike();
 		await audio.start();
 		const from = resume ? saved : null;
 		const place = from?.place ?? thePlace();
 		const blocked = scenery.show(place, from?.map ?? theMap().id);
 		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
 		clearWater(scene, blocked, true);
-		const sites = surveySites(blocked);
+		// A world keeps the survey it was founded from: its bases know their sites by number. (`?survey=1` founds a new
+		// one on the survey as it was before sites were chosen to differ: the browser suite's older scenarios were written
+		// on its first site.)
+		const surveyed = from ? (from.survey ?? 1) : Number(new URLSearchParams(location.search).get("survey")) || 2;
+		const sites = surveySites(blocked, surveyed);
 		if (from) {
 			host = { world: from, sites, blocked };
 			return enter(false);
@@ -632,8 +859,20 @@ const start = async () => {
 		scene.frame(clock, 0, undefined, look);
 		const camera = createFollow(scene.camera, { x: 0, z: 0, radius: 30 });
 		camera.turnBy(0, 70);
-		let chosen = 0;
 		const map = theMap();
+		// A Colonist reads a site by what is in reach on foot: the island to swim to, the wreck to dive on, the shelter. A
+		// Mayor reads it by what the town will make there. Either opens on the best all round.
+		const walked = lone()
+			? sites.map((site) => {
+					const wreck = wreckNear(site, scenery.ground);
+					let island = 0;
+					for (let r = 2; r <= 120 && !island; r += 1) if (Array.from({ length: 16 }, (_, k) => (k * Math.PI) / 8).some((a) => scenery.ground(site.x + r * Math.cos(a), site.z + r * Math.sin(a)) !== null)) island = r;
+					return { island: shown(island || 120), depth: shown(-floorAt(wreck.x, wreck.z)), wreck: shown(Math.hypot(wreck.x - site.x, wreck.z - site.z)) };
+				})
+			: null;
+		const table = (n: number) => (walked ? siteTableAfoot(sites, walked, n) : siteTable(sites, n));
+		const told = (n: number) => (walked ? siteAboutAfoot(sites[n], walked[n], n, map) : siteAbout(sites[n], n, map));
+		let chosen = walked ? bestAfoot(sites, walked) : bestSite(sites);
 		scouting = {
 			camera,
 			step: (dt) => {
@@ -643,13 +882,14 @@ const start = async () => {
 		};
 		const list = $("[data-sites]");
 		const about = $("[data-site-about]");
-		list.innerHTML = siteTable(sites, 0);
-		about.innerHTML = siteAbout(sites[0], 0, map);
-		survey.select(0);
+		list.toggleAttribute("data-afoot", walked !== null);
+		list.innerHTML = table(chosen);
+		about.innerHTML = told(chosen);
+		survey.select(chosen);
 		const choose = (button: HTMLButtonElement) => {
 			chosen = Number(button.dataset.site);
 			for (const other of list.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
-			about.innerHTML = siteAbout(sites[chosen], chosen, map);
+			about.innerHTML = told(chosen);
 			survey.select(chosen);
 			camera.home();
 			camera.turnBy(0, 70);
@@ -674,7 +914,7 @@ const start = async () => {
 			survey.remove();
 			if (below) lookBelow(false);
 			// The first base, on the chosen site: the other five stay surveyed, to found later.
-			host = { world: newWorld(map.id, place, modes.get().id, compact, site, chosen), sites, blocked };
+			host = { world: newWorld(map.id, place, modes.get().id, compact, site, chosen, surveyed), sites, blocked };
 			enter(true);
 		};
 		body.dataset.screen = "survey";
@@ -689,7 +929,20 @@ const start = async () => {
 	$("[data-start]").addEventListener("click", () => void play(false).catch(failed));
 	const resume = $<HTMLButtonElement>("[data-continue]");
 	resume.hidden = !saved;
-	$("[data-saved]").textContent = savedLine(saved);
+	const savedNote = () => {
+		const line = savedLine(saved);
+		const broken = saveBroken() ? (saved ? "The save could not be read: this is the copy from before it" : "The save could not be read: it is kept, and can be exported from Settings") : "";
+		const other = saveHere ? "" : "Open in another tab: nothing is saved here";
+		$("[data-saved]").textContent = [line, broken, other].filter(Boolean).join(" · ");
+	};
+	savedNote();
+	// One tab to a world: a second one plays without saving, and says so.
+	void claimSave().then((mine) => {
+		if (mine) return;
+		saveHere = false;
+		savedNote();
+		ui.news("Open in another tab: nothing is saved here", "bad");
+	});
 	resume.addEventListener("click", () => void play(true).catch(failed));
 	$("[data-over-again]").addEventListener("click", () => location.reload());
 	// After Survival: carry this world on as its Mayor, or found a new community from the start screen.
@@ -729,6 +982,8 @@ const start = async () => {
 		const told = hint(target);
 		hinted = target;
 		if (!told) return ui.tip(null);
+		// A word in the corner says its piece under the corner, clear of the readouts beside it.
+		if (target.closest("[data-corner]")) return tipUnder(target, told.title, told.lines);
 		const box = canvas.getBoundingClientRect();
 		ui.tip(told.title, event.clientX - box.left, event.clientY - box.top, false, told.lines);
 	};
@@ -753,8 +1008,37 @@ const start = async () => {
 		if (event.detail > 0 && at instanceof HTMLButtonElement && !sheetOpen()) at.blur();
 	});
 
+	/**
+	 * Behind someone's eyes a mouse is held by the view: a click on the scene takes it, and from then on the mouse
+	 * turns the head with no button down, as in any game played from the eyes. Escape gives it back, and so does
+	 * anything that opens over the scene. A drag with the button held still turns the view wherever the mouse is not held.
+	 */
+	const mouseHeld = () => document.pointerLockElement === canvas;
+	const eyesNow = () => afoot() && !below && !sheetOpen() && !shopOpen() && !panelOpen() && !app.paused && body.dataset.screen === "play";
+	const holdMouse = () => {
+		// `?mouse=drag` in the address leaves the mouse free whatever is set, for whoever would rather drag.
+		if (mouseHeld() || prefs.capture === false || new URLSearchParams(location.search).get("mouse") === "drag" || !eyesNow() || !canvas.requestPointerLock) return;
+		try {
+			// Raw counts where the browser has them: the system's pointer acceleration is no help to an aim.
+			const asked = canvas.requestPointerLock({ unadjustedMovement: true }) as Promise<void> | undefined;
+			asked?.catch?.(() => Promise.resolve(canvas.requestPointerLock()).catch(() => {}));
+		} catch {}
+	};
+	const dropMouse = () => {
+		if (mouseHeld()) document.exitPointerLock();
+	};
+	app.dropMouse = dropMouse;
+	document.addEventListener("pointerlockchange", () => {
+		body.toggleAttribute("data-mouse-held", mouseHeld());
+		held.clear();
+		pointers.clear();
+		game?.builderHold(false);
+		ui.tip(null);
+	});
 	const local = (event: MouseEvent) => {
 		const box = canvas.getBoundingClientRect();
+		// Held, the mouse points where the eyes do: at the middle of the view.
+		if (mouseHeld()) return [box.width / 2, box.height / 2] as const;
 		return [event.clientX - box.left, event.clientY - box.top] as const;
 	};
 	// A press that travels is a camera move, not a tap.
@@ -762,6 +1046,7 @@ const start = async () => {
 	let travelled = 0;
 	let spread = 0;
 	let countered = false;
+	let laid = false;
 	const gap = () => {
 		const [a, b] = [...pointers.values()];
 		return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
@@ -775,6 +1060,10 @@ const start = async () => {
 		// While the counter's ring is up, a press is the counter.
 		countered = cueUp() && event.button === 0;
 		if (countered) act("counter");
+		// With the mouse held by the view and a part in hand, the button held lays parts along a row as the view is swept.
+		laid = false;
+		if (event.button === 2 && event.pointerType === "mouse" && game?.glassReady()) glassButton = true;
+		if (mouseHeld() && game?.building() && event.button === 0 && !countered && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) game.builderHold(true);
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		spread = gap();
 		try {
@@ -782,9 +1071,21 @@ const start = async () => {
 		} catch {}
 	});
 	canvas.addEventListener("pointermove", (event) => {
+		if (mouseHeld()) {
+			// The mouse's own travel turns the head at once, with no easing after it. (A browser now and then reports one wild count: it is let go by.)
+			const [mx, my] = [event.movementX, event.movementY];
+			if (!game || Math.abs(mx) > 400 || Math.abs(my) > 400 || !(mx || my)) return;
+			const k = MOUSE_HELD * (prefs.look ?? 1);
+			game.camera.turnBy(mx * k, my * k * (prefs.invert ? -1 : 1), true);
+			tour.did("look");
+			loop.redraw();
+			return;
+		}
 		const last = pointers.get(event.pointerId);
 		if (!last) {
-			if (event.pointerType === "mouse" && game) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
+			// With a part of the kit in hand the decks say nothing: the pointer is the hand, and the prompts say what it does.
+			if (game?.building()) ui.tip(null);
+			else if (event.pointerType === "mouse" && game && !picture) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
 			return;
 		}
 		const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
@@ -796,14 +1097,15 @@ const start = async () => {
 		if (pointers.size >= 2) {
 			// Two fingers: pinch to zoom, move together to slide.
 			const now = gap();
-			if (spread && now) cam.zoomBy(spread / now);
+			if (spread && now && !game?.glassPower({ factor: now / spread })) cam.zoomBy(spread / now);
 			spread = now;
 			cam.slideBy(dx / 2, dy / 2);
-		} else if (event.buttons & 2 || event.buttons & 4 || event.shiftKey) {
+		} else if (!glassButton && (event.buttons & 2 || event.buttons & 4 || event.shiftKey)) {
 			cam.slideBy(dx, dy);
 		} else {
 			const k = afoot() ? (prefs.look ?? 1) : 1;
-			cam.turnBy(dx * k, dy * k * (afoot() && prefs.invert ? -1 : 1));
+			// On foot the view is where the drag has it at once; above, it eases round.
+			cam.turnBy(dx * k, dy * k * (afoot() && prefs.invert ? -1 : 1), afoot());
 		}
 		tour.did("look");
 		loop.redraw();
@@ -812,10 +1114,27 @@ const start = async () => {
 		canvas.addEventListener(end, (event) => {
 			pointers.delete(event.pointerId);
 			spread = 0;
+			if (event.button === 2 || end === "pointercancel") glassButton = false;
+			if (event.button === 0) laid = (game?.builderHold(false) ?? 0) > 0;
 		});
 	}
+	let fingered = false;
+	canvas.addEventListener("pointerup", (event) => {
+		fingered = event.pointerType === "touch";
+	});
 	canvas.addEventListener("click", (event) => {
-		if (travelled >= 6 || countered) return;
+		// A press that laid a row has done its building.
+		if (travelled >= 6 || countered || laid) return;
+		// In Picture nothing is built or asked; a finger's tap saves the picture and leaves.
+		if (picture) {
+			if (fingered) {
+				snap();
+				window.setTimeout(() => setPicture(false), 300);
+			}
+			return;
+		}
+		// A mouse's click on the scene, behind the eyes, is also what gives the view the mouse.
+		if ((event as PointerEvent).pointerType !== "touch" && (event as PointerEvent).pointerType !== "pen" && !wantsTouch(location.search, touchOnly())) holdMouse();
 		// With a module in hand a click builds, and with Shift takes away.
 		if (game?.building()) {
 			// Alt takes the look of the part looked at; Cmd (Ctrl off a Mac) fills from the last part to here.
@@ -832,19 +1151,69 @@ const start = async () => {
 		"wheel",
 		(event) => {
 			event.preventDefault();
+			// With the magnifying glass at the eye the wheel is its strength: away is stronger.
+			if (game?.glassPower({ factor: Math.exp(-event.deltaY * 0.0015) })) return;
 			eye()?.zoomBy(Math.exp(event.deltaY * 0.0015));
 			tour.did("look");
 		},
 		{ passive: false },
 	);
+	/** Keys that are held under their own names whatever the table says: the arrows turn the head, Shift is full ahead. */
+	const HELD = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "shift"]);
+	/** What a key is held down as: the walking keys by their place on the keyboard (keys.ts), so they sit together on any layout. */
+	const heldAs = (event: KeyboardEvent) => keys.at(event.code)?.hold ?? (HELD.has(event.key.toLowerCase()) ? event.key.toLowerCase() : null);
 	addEventListener("keyup", (event) => {
-		held.delete(event.key.toLowerCase());
-		if (event.key === " " && game?.colonist && !(event.target instanceof HTMLButtonElement)) event.preventDefault();
+		const name = heldAs(event);
+		if (name) held.delete(name);
+		if (name === " " && game?.colonist && !(event.target instanceof HTMLButtonElement)) event.preventDefault();
 	});
-	addEventListener("blur", () => held.clear());
+	addEventListener("blur", () => {
+		held.clear();
+		glassButton = false;
+	});
 
+	// What each key in the table (keys.ts) does when it is pressed, for a Colonist: most are a thing asked of the game.
+	const PRESSED: Record<string, () => void> = {
+		use: () => act("use"),
+		fish: () => act("fish"),
+		jump: () => act("jump"),
+		dive: () => act("dive"),
+		hold: () => act("hold"),
+		feed: () => act("feed"),
+		eat: () => act("eat"),
+		stow: () => act("stow"),
+		tool: () => act("tool"),
+		light: () => act("light"),
+		glassMore: () => void game?.glassPower({ step: 1 }),
+		glassLess: () => void game?.glassPower({ step: -1 }),
+		fire: () => act("fire"),
+		sleep: () => act("sleep"),
+		make: () => act("make"),
+		arm: () => act("arm"),
+		boat: () => act("boat"),
+		chest: () => act("chest"),
+		// The horn in the water, the trawl at the helm.
+		horn: () => act(game?.swimming() ? "horn" : "trawl"),
+		bag: () => app.bagToggle?.(),
+		race: () => void raceAct("o"),
+		raceNo: () => void raceAct("i"),
+		// The key that is up in the water is the strike, the tow and the hook when pressed.
+		up: () => act(cueUp() ? "counter" : "hook"),
+	};
+	// The same while building: the part, its style, its paint, a quarter turn, and whether it can be walked through.
+	const BUILDING: Record<string, (shift: boolean) => void> = {
+		shapePrev: () => game?.builderStep("shapes", -1),
+		shapeNext: () => game?.builderStep("shapes", 1),
+		paintPrev: () => game?.builderStep("colours", -1),
+		paintNext: () => game?.builderStep("colours", 1),
+		turn: () => game?.builderPick("turn"),
+		style: (shift) => game?.builderStep("styles", shift ? -1 : 1),
+		pass: () => game?.builderPick("pass"),
+	};
 	addEventListener("keydown", (event) => {
 		const key = event.key.toLowerCase();
+		keys.learn(event.code, event.key);
+		const bound = keys.at(event.code)?.id;
 		// Undo while building, before Z is taken for sleep.
 		if (key === "z" && (event.metaKey || event.ctrlKey) && game?.building()) {
 			event.preventDefault();
@@ -854,11 +1223,9 @@ const start = async () => {
 		const on = event.target instanceof HTMLElement ? event.target : null;
 		const word = on?.closest("button, a, input, select, textarea") ?? null;
 		if (event.key === "Escape") {
-			// Escape shuts the topmost thing; with nothing open it puts the build away.
-			if (!shut()) {
-				if (shopOpen() && !game?.colonist) putAway();
-				else putAway();
-			}
+			// Escape leaves Picture; else it shuts the topmost thing; with nothing open it puts the build away.
+			if (picture) setPicture(false);
+			else if (!shut()) putAway();
 			ui.tip(null);
 			return;
 		}
@@ -873,11 +1240,20 @@ const start = async () => {
 			event.preventDefault();
 			return toggleSheet("help");
 		}
-		if (key === "p" && !event.repeat) return toggleSheet("pause");
-		if (key === "m" && !event.repeat) return toggleChart();
-		if (key === "u" && !event.repeat) return toggleJournal();
-		// Tab is the tech tree while nothing is open and no word has the keyboard; anywhere else it walks the words, as it always does.
-		if (event.key === "Tab" && !sheetOpen() && !panelOpen() && !shopOpen() && (!on || on === body) && $("[data-tech-open]").hidden === false) {
+		// In Picture the keys are the picture's: its own key saves it, the part keys step the hour, and the walking keys still walk.
+		if (picture) {
+			if (bound === "picture" && !event.repeat) snap();
+			else if (bound === "shapePrev" || bound === "shapeNext") game?.pictureHour(bound === "shapeNext" ? 1 : -1);
+			const name = heldAs(event);
+			if (name) held.add(name);
+			return;
+		}
+		if (bound === "picture" && !event.repeat && !sheetOpen()) return setPicture(true);
+		if (bound === "menu" && !event.repeat) return toggleSheet("pause");
+		if (bound === "map" && !event.repeat) return toggleChart();
+		if (bound === "journal" && !event.repeat) return toggleJournal();
+		// The tech tree's key (Tab, until it is changed) opens it while nothing is open and no word has the keyboard; anywhere else Tab walks the words, as it always does.
+		if (bound === "tech" && !sheetOpen() && !panelOpen() && !shopOpen() && (!on || on === body) && $("[data-tech-open]").hidden === false) {
 			event.preventDefault();
 			return toggleTech();
 		}
@@ -890,30 +1266,20 @@ const start = async () => {
 		// The number keys take a building module in hand; 0 puts it away.
 		if (/^[0-9]$/.test(event.key) && !event.repeat && game?.colonist && (event.key !== "0" || game.building()) && game.pickBlock(event.key === "0" ? 99 : Number(event.key))) return;
 		if (event.key === "Home") eye()?.home();
-		if (game?.colonist && !event.repeat) {
-			const KEYS: Record<string, string> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow", q: "tool", l: "light", v: "fire", z: "sleep", k: "make", x: "arm", y: "boat", enter: "chest" };
-			// N is the horn in the water and the trawl at the helm.
-			const what = key === "n" ? (game.swimming() ? "horn" : "trawl") : KEYS[key];
-			if (what) act(what);
-			if (key === "b") app.bagToggle?.();
-			if (key === "o" || key === "i") raceAct(key);
-			// Building: [ and ] the shape, , and . the paint, / a quarter turn.
-			if (game.building()) {
-				if (key === "[" || key === "]") game.builderStep("shapes", key === "]" ? 1 : -1);
-				if (key === "," || key === ".") game.builderStep("colours", key === "." ? 1 : -1);
-				if (key === "/") game.builderPick("turn");
-				if (key === ";" || key === ":") game.builderStep("styles", key === ";" ? 1 : -1);
-				if (key === "'") game.builderPick("pass");
-			}
-			if (event.key === " ") {
-				event.preventDefault();
-				act(cueUp() ? "counter" : "hook");
-			}
+		if (game?.colonist && !event.repeat && bound) {
+			if (bound === "up") event.preventDefault();
+			PRESSED[bound]?.();
+			if (game.building()) BUILDING[bound]?.(event.shiftKey);
 		}
-		held.add(key);
+		const name = heldAs(event);
+		if (name) held.add(name);
 	});
 
 	addEventListener("pagehide", () => game?.save());
+	// A tab put in the background may never be seen again (a phone drops it without a word): it saves as it goes.
+	document.addEventListener("visibilitychange", () => {
+		if (document.hidden) game?.save();
+	});
 	// On a phone the first tap takes the page full screen and holds it sideways, where the browser allows either.
 	if (lite) {
 		const sideways = () => {
@@ -928,6 +1294,7 @@ const start = async () => {
 	}
 
 	new ResizeObserver(() => {
+		boxed = null;
 		scene.resize();
 		loop.redraw();
 	}).observe(canvas);
@@ -935,11 +1302,14 @@ const start = async () => {
 		held.clear();
 		ui.tip(null);
 	});
-	canvas.addEventListener("webglcontextlost", () => canvas.removeAttribute("data-live"));
+	canvas.addEventListener("webglcontextlost", () => {
+		live = false;
+		canvas.removeAttribute("data-live");
+	});
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __stage: stage, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __net: net, __saves: { export: exportWorld, import: importSave } });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

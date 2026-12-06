@@ -5,7 +5,8 @@
 import { fmt } from "../game/economy";
 import { face, scribble } from "../game/faces";
 import { type Act, SUPPLIER, type Ui } from "../game/game";
-import { $, $$, again, app, body, calm, canvas, esc } from "./app";
+import { $, $$, again, app, body, calm, canvas, esc, keys, prefs } from "./app";
+import { feel, type FeelKind, hurt } from "./feel";
 import { tour } from "./tour";
 
 const el = {
@@ -20,6 +21,7 @@ const el = {
 	mood: $("[data-mood]"),
 	sad: $("[data-sad]"),
 	tip: $("[data-tip]"),
+	glass: $("[data-glass]"),
 	floats: $("[data-floats]"),
 	banner: $("[data-banner]"),
 	talk: $("[data-talk]"),
@@ -82,15 +84,25 @@ let mooded = "";
 let goaled = "?";
 let tipped = "";
 let quiet = 0;
+let newsGone = 0;
+let newsAt = -1e9;
+/** The sounds that are said in a word when asked for, and when each was last said. */
+const SOUNDS = { thunder: "Thunder", conch: "Conch", gasp: "Gasp", dusk: "Dusk" } as const;
+const heardAt: Partial<Record<keyof typeof SOUNDS, number>> = {};
+let heardLater = 0;
 let answer: ((n: number) => void) | null = null;
 let answers = 0;
 
 /** The game's `Ui`, and the newer things it may call if it has them: the tell in a shark fight, and the thin meters. */
 export interface Extras {
+	heard(sound: keyof typeof SOUNDS, way?: string): void;
+	glass(state: { line: string; power: number; x: number; y: number; r: number } | null): void;
 	counter(cue: { opens: number; closes: number; now: number } | null): void;
 	meters(list: { id: string; label: string; value: number; tone: "good" | "warn" | "bad" }[]): void;
 	took(got: { item: string; label: string; n: number; carried: number; limit: number; stowed: boolean }): void;
 	work(doing: { label: string; done: number } | null): void;
+	feel(kind: FeelKind): void;
+	hurt(): void;
 	todo(list: Todo[]): void;
 }
 interface Todo {
@@ -100,6 +112,18 @@ interface Todo {
 	of: number;
 	reward: string;
 }
+
+/** The kit's groups of parts by the name the game gives each row, and which is out: the picker shows one at a time. */
+const KIT_GROUPS: Record<string, string> = { build: "Build", fit: "Fit", live: "Live" };
+let builderGroup = "";
+let builderHeld = "";
+let builderState: Parameters<NonNullable<Ui["builder"]>>[0] = null;
+$("[data-builder]").addEventListener("click", (event) => {
+	const to = (event.target as Element).closest<HTMLElement>("[data-group]")?.dataset.group;
+	if (!to || to === builderGroup) return;
+	builderGroup = to;
+	ui.builder?.(builderState);
+});
 
 /** What the tech tree asks of the Colonist's readouts: their level, and whether the workbench is in reach just now. */
 export const selfNow = { level: null as number | null, bench: false };
@@ -191,6 +215,43 @@ export const currentPrompts = () => lastPrompts.map((p) => ({ ...p }));
 /** Whether the counter's ring is on screen: a press then answers it. */
 export const cueUp = () => cue.up;
 
+/** The tip's words: built again only when they change, since its place follows the pointer. */
+const tipWords = (text: string, lines: string[]) => {
+	const key = `${text}|${lines.join("|")}`;
+	if (key === tipped) return;
+	tipped = key;
+	const title = document.createElement("b");
+	title.textContent = text;
+	el.tip.replaceChildren(
+		title,
+		...lines.filter(Boolean).map((line) => {
+			const span = document.createElement("span");
+			span.textContent = line;
+			return span;
+		}),
+	);
+};
+
+/**
+ * What a word in the corner says of itself is written under the corner, from the word's own left edge and never off
+ * the right of the page. It does not follow the pointer, and it drops below any readout that reaches that far across.
+ */
+export const tipUnder = (word: Element, text: string, lines: string[]) => {
+	el.tip.setAttribute("data-on", "");
+	el.tip.toggleAttribute("data-dim", false);
+	tipWords(text, lines);
+	const corner = $("[data-corner]").getBoundingClientRect();
+	const [w, h] = [el.tip.offsetWidth, el.tip.offsetHeight];
+	const left = Math.max(8, Math.min(word.getBoundingClientRect().left, corner.right - w));
+	let top = corner.bottom + 4;
+	const crossed = $$("[data-status] p > *, [data-status] [data-todo] > *").some((part) => {
+		const box = part.getBoundingClientRect();
+		return box.width > 0 && box.right > left && box.left < left + w && box.bottom > top && box.top < top + h;
+	});
+	if (crossed) top = $("[data-status]").getBoundingClientRect().bottom + 4;
+	el.tip.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
+};
+
 export const ui: Ui & Extras = {
 	todo,
 	// What was just taken rises beside the bag's count, which nudges as it ticks.
@@ -220,6 +281,8 @@ export const ui: Ui & Extras = {
 		$("[data-work-done]").style.width = `${Math.round(Math.min(1, Math.max(0, doing.done)) * 100)}%`;
 	},
 	counter: (next) => cue.set(next),
+	feel,
+	hurt,
 	meters(list) {
 		const into = $("[data-meters]");
 		const key = list.map((each) => `${each.id}|${each.label}|${each.tone}`).join();
@@ -336,7 +399,7 @@ export const ui: Ui & Extras = {
 		row.replaceChildren();
 		if (!next) return;
 		const head = document.createElement("i");
-		head.textContent = next.chapter ? `${next.chapter} · To ${next.label}` : `To ${next.label}`;
+		head.textContent = [next.chapter, next.label ? `To ${next.label}` : ""].filter(Boolean).join(" · ");
 		row.append(head);
 		const met = next.items.filter((item) => item.done).length;
 		// On a small screen the met ones fold into a count.
@@ -353,31 +416,29 @@ export const ui: Ui & Extras = {
 			row.append(span);
 		}
 	},
-	tip(text, x = 0, y = 0, dim = false, lines = []) {
+	tip(text, x = 0, y = 0, dim = false, lines = [], clear = null) {
 		el.tip.toggleAttribute("data-on", text !== null);
 		if (text === null) return;
-		// The words are only rebuilt when they change; the place follows the pointer.
-		const key = `${text}|${lines.join("|")}`;
-		if (key !== tipped) {
-			tipped = key;
-			const title = document.createElement("b");
-			title.textContent = text;
-			el.tip.replaceChildren(
-				title,
-				...lines.filter(Boolean).map((line) => {
-					const span = document.createElement("span");
-					span.textContent = line;
-					return span;
-				}),
-			);
-		}
+		tipWords(text, lines);
 		el.tip.toggleAttribute("data-dim", dim);
 		// Beside the pointer, kept on screen: it flips above or left when it would run off the edge.
 		const box = canvas.getBoundingClientRect();
 		const [w, h] = [el.tip.offsetWidth, el.tip.offsetHeight];
 		const [px, py] = [box.left + x, box.top + y];
-		const left = px + 16 + w > innerWidth - 8 ? Math.max(8, px - 12 - w) : px + 16;
-		const top = py + 18 + h > innerHeight - 8 ? Math.max(8, py - 10 - h) : py + 18;
+		let left = px + 16 + w > innerWidth - 8 ? Math.max(8, px - 12 - w) : px + 16;
+		let top = py + 18 + h > innerHeight - 8 ? Math.max(8, py - 10 - h) : py + 18;
+		if (clear) {
+			// About a deck, with something in hand: written beside the deck, level with the pointer, and not on it. To
+			// its right, else its left, else over it.
+			const [l, t, r, b] = [box.left + clear.left, box.top + clear.top, box.left + clear.right, box.top + clear.bottom];
+			left = r + 12;
+			top = Math.min(Math.max(8, py - h / 2), innerHeight - 8 - h);
+			if (left + w > innerWidth - 8) left = l - 12 - w;
+			if (left < 8) {
+				left = Math.min(Math.max(8, px - w / 2), innerWidth - 8 - w);
+				top = t - 10 - h < 8 ? b + 10 : t - 10 - h;
+			}
+		}
 		el.tip.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
 	},
 	banner(text) {
@@ -435,7 +496,8 @@ export const ui: Ui & Extras = {
 	prompt(actions) {
 		lastPrompts = actions ?? [];
 		const into = el.prompt;
-		const key = JSON.stringify(actions ?? []);
+		// Drawn again when what it says changes, or when a key in it has been given a new place.
+		const key = `${keys.version}${JSON.stringify(actions ?? [])}`;
 		selfNow.bench = actions?.some((action) => action.act === "tech" || action.act === "make") ?? false;
 		if (into.dataset.key === key) return;
 		into.dataset.key = key;
@@ -453,7 +515,7 @@ export const ui: Ui & Extras = {
 				item.dataset.kind = kind;
 				item.style.order = String(order);
 				const name = document.createElement("i");
-				name.textContent = on ?? "";
+				name.textContent = keys.text(on ?? "");
 				const word = document.createElement("span");
 				word.textContent = label;
 				item.append(name, word);
@@ -465,12 +527,20 @@ export const ui: Ui & Extras = {
 		const bar = $("[data-builder]");
 		bar.hidden = state === null;
 		body.toggleAttribute("data-building", state !== null);
-		const said = state ? JSON.stringify(state) : "";
+		builderState = state;
+		// The kit is three groups of parts, and one of them is out at a time: the one the part in hand is in, until
+		// another is asked for by name. Their names are the first row.
+		const groups = state ? state.rows.filter((one) => KIT_GROUPS[one.name] !== undefined) : [];
+		const holds = groups.find((one) => one.list.some((part) => part.on))?.name ?? "";
+		if (holds !== builderHeld || !groups.some((one) => one.name === builderGroup)) builderGroup = holds || (groups[0]?.name ?? "");
+		builderHeld = holds;
+		const said = state ? `${builderGroup}${JSON.stringify(state)}` : "";
 		if (bar.dataset.key === said) return;
 		bar.dataset.key = said;
 		const row = (name: string, list: { label: string; on: boolean }[]) => {
 			const line = document.createElement("p");
 			line.dataset.row = name;
+			line.hidden = KIT_GROUPS[name] !== undefined && name !== builderGroup;
 			line.append(
 				...list.map((one, n) => {
 					const button = document.createElement("button");
@@ -491,7 +561,19 @@ export const ui: Ui & Extras = {
 			button.textContent = label;
 			return button;
 		};
-		bar.replaceChildren(...(state ? state.rows.map((one) => row(one.name, one.list)) : []));
+		const names = document.createElement("p");
+		names.dataset.groups = "";
+		names.append(
+			...groups.map((one) => {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.dataset.group = one.name;
+				button.setAttribute("aria-pressed", String(one.name === builderGroup));
+				button.textContent = KIT_GROUPS[one.name] ?? one.name;
+				return button;
+			}),
+		);
+		bar.replaceChildren(...(state ? [...(groups.length > 1 ? [names] : []), ...state.rows.map((one) => row(one.name, one.list))] : []));
 		if (state) bar.lastElementChild?.append(toggle("turn", "Turn", false), toggle("pass", state.pass ? "Walk-through" : "Solid", state.pass));
 		// Outside Creative: what the part in hand costs, and what is held of each thing it takes, short ones marked.
 		if (state?.cost) {
@@ -545,11 +627,56 @@ export const ui: Ui & Extras = {
 		$("[data-helm-towing]").hidden = state.tow === null;
 		put("[data-helm-tow]", state.tow ?? "");
 		put("[data-helm-berth]", state.berth ? `Berth ${state.berth}` : "");
+		// The mark steered for, and the bearing to it.
+		$("[data-helm-steer]").hidden = !state.steer;
+		put("[data-helm-mark]", state.steer?.label ?? "");
+		put("[data-helm-bearing]", state.steer ? `${String(state.steer.degrees).padStart(3, "0")}°` : "");
+		put("[data-helm-toward]", state.steer?.point ?? "");
+	},
+	// A sound said in a word, for whoever has asked for that (Settings): on the news line, as news is. It waits for news
+	// that has only just come up to have been read, and the same sound is not said again within a few seconds.
+	// The magnifying glass at the eye: what is under its lens, named in a line beside it, and how strong the glass is.
+	glass(state) {
+		const into = el.glass;
+		if (!state) {
+			if (!into.hidden) into.hidden = true;
+			return;
+		}
+		const box = canvas.getBoundingClientRect();
+		// Beside the lens; over it where a thumb's words stand beside it, and under it where the view is too narrow for either.
+		const at = document.querySelector(".touch[data-on]") ? "over" : state.x + state.r + 16 * 14 > box.width ? "under" : "beside";
+		into.hidden = false;
+		if (into.dataset.at !== at) into.dataset.at = at;
+		into.style.left = `${Math.round(box.left + (at === "beside" ? state.x + state.r : state.x))}px`;
+		into.style.top = `${Math.round(box.top + (at === "beside" ? state.y : at === "over" ? state.y - state.r : state.y + state.r))}px`;
+		const [name, strength] = [into.children[0] as HTMLElement, into.children[1] as HTMLElement];
+		if (name.textContent !== state.line) name.textContent = state.line;
+		const power = `${state.power}×`;
+		if (strength.textContent !== power) strength.textContent = power;
+	},
+	heard(sound, way) {
+		if (!prefs.captions) return;
+		const now = performance.now();
+		if (now - (heardAt[sound] ?? -1e9) < 6000) return;
+		const fresh = el.news.hasAttribute("data-on") && !el.news.hasAttribute("data-sound") ? 3000 - (now - newsAt) : 0;
+		if (fresh > 0) {
+			clearTimeout(heardLater);
+			heardLater = window.setTimeout(() => ui.heard(sound, way), fresh + 50);
+			return;
+		}
+		heardAt[sound] = now;
+		ui.news([SOUNDS[sound], way].filter(Boolean).join(" · "));
+		el.news.setAttribute("data-sound", sound);
 	},
 	news(text, tone) {
+		newsAt = performance.now();
+		el.news.removeAttribute("data-sound");
 		el.news.textContent = text;
 		el.news.dataset.tone = tone ?? "";
 		again(el.news);
+		// Said and gone: the line gives back the room it took, and the tour's line and the race come back up under it.
+		clearTimeout(newsGone);
+		newsGone = window.setTimeout(() => el.news.removeAttribute("data-on"), 4700);
 	},
 	say(text, x, y) {
 		ui.tip(text, x, y);

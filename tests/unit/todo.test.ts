@@ -81,4 +81,34 @@ describe("the standing goals", () => {
 		expect(new Set(GOALS.map((goal) => goal.id)).size).toBe(GOALS.length);
 		for (const goal of GOALS) expect(goal.xp > 0 && goal.gift.length > 0 && goal.of > 0, goal.id).toBe(true);
 	});
+
+	it("open a Colonist's own story with the first hour, in the order it is lived", () => {
+		const todo = make();
+		const mine = { ...view, ladder: true };
+		expect(GOALS.slice(0, 4).map((goal) => goal.id)).toEqual(["take", "tool", "eat", "sleep"]);
+		todo.settle(mine);
+		expect(todo.list().map((item) => item.label)).toEqual(["Take 3 things", "Make the first tool", "Eat a fish"]);
+		todo.add("gathered", 3);
+		expect(todo.settle(mine).map((goal) => goal.id)).toEqual(["take"]);
+		// The next rung takes its place, and each is asked once.
+		expect(todo.list().map((item) => item.id)).toEqual(["tool", "eat", "sleep"]);
+		todo.add("made");
+		todo.add("eaten");
+		todo.add("nights");
+		expect(todo.settle(mine).map((goal) => goal.id)).toEqual(["tool", "eat", "sleep"]);
+		expect(todo.list().map((item) => item.id)).toEqual(["fish", "pearls", "second"]);
+		for (let n = 0; n < 40; n++) {
+			todo.add("fish", 5);
+			todo.add("pearls", 3);
+			todo.add("gathered", 12);
+			todo.settle(mine);
+			expect(todo.list().some((item) => ["take", "tool", "eat", "sleep"].includes(item.id))).toBe(false);
+		}
+	});
+
+	it("leave the first hour out for a Mayor on foot", () => {
+		const todo = make(undefined, false);
+		todo.settle(view);
+		expect(todo.list().map((item) => item.id)).toEqual(["fish", "pearls", "second"]);
+	});
 });

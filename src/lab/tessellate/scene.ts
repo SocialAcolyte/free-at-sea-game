@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { clamp, lerp, smoothstep } from "@/lab/lib/motion";
 import { buildPlan, joined } from "./layout";
+import { lightAt, type Look } from "./day";
 import { LAMPLIGHT, lightUniforms, MAX_LIGHTS, type PointLight } from "./lights";
 import commonRaw from "./shaders/common.glsl?raw";
 import hexFrag from "./shaders/hex.frag?raw";
@@ -13,74 +14,8 @@ import waterVert from "./shaders/water.vert?raw";
 
 type Rgb = readonly [number, number, number];
 
-interface Light {
-	at: number;
-	zenith: Rgb;
-	horizon: Rgb;
-	sun: Rgb;
-	deep: Rgb;
-	/** Sun elevation, degrees. */
-	elevation: number;
-	night: number;
-}
-
-/** The day across the scroll: cool morning, high noon, dusk, then lamplight. */
-const DAY: readonly Light[] = [
-	{
-		at: 0,
-		zenith: [0.03, 0.11, 0.36],
-		horizon: [0.36, 0.54, 0.8],
-		sun: [2.9, 2.3, 1.6],
-		deep: [0.01, 0.045, 0.09],
-		elevation: 15,
-		night: 0,
-	},
-	{
-		at: 0.45,
-		zenith: [0.07, 0.22, 0.52],
-		horizon: [0.56, 0.72, 0.88],
-		sun: [2.5, 2.4, 2.2],
-		deep: [0.012, 0.062, 0.12],
-		elevation: 44,
-		night: 0,
-	},
-	{
-		at: 0.72,
-		zenith: [0.07, 0.2, 0.48],
-		horizon: [0.6, 0.7, 0.82],
-		sun: [2.6, 2.35, 2],
-		deep: [0.012, 0.058, 0.11],
-		elevation: 34,
-		night: 0,
-	},
-	{
-		at: 0.84,
-		zenith: [0.08, 0.17, 0.4],
-		horizon: [0.78, 0.6, 0.46],
-		sun: [2.7, 2.05, 1.4],
-		deep: [0.011, 0.046, 0.09],
-		elevation: 24,
-		night: 0.04,
-	},
-	{
-		at: 0.93,
-		zenith: [0.035, 0.06, 0.16],
-		horizon: [0.42, 0.24, 0.2],
-		sun: [0.8, 0.42, 0.26],
-		deep: [0.005, 0.02, 0.05],
-		elevation: 9,
-		night: 0.8,
-	},
-	{
-		at: 1,
-		zenith: [0.03, 0.05, 0.12],
-		horizon: [0.08, 0.11, 0.2],
-		sun: [0.3, 0.37, 0.55],
-		deep: [0.004, 0.013, 0.034],
-		elevation: 38,
-		night: 1,
-	},
-];
+// Game: the light's keyframes live in `day.ts`; they are still to be had from here.
+export { lightAt, type Look, type Sky } from "./day";
 
 const SUN_AZIMUTH = 3.55;
 const SPREAD = 1.9;
@@ -104,41 +39,14 @@ export interface Weathered {
 	wind?: number;
 	/** How hard it rains, 0 to 1: rings on the water, and a veil over the distance. */
 	rain?: number;
+	/** How wet the decks are, 0 to 1. The scene works it out from the rain as time passes: give it only to set it outright (rain that has been on a while). */
+	wet?: number;
 	/** How far the cloud has been carried, in its own units: add to it faster when it blows. */
 	drift?: readonly [number, number];
 	/** Lightning this frame, 0 to 1, and the way it lies from the eye (x, z). */
 	flash?: number;
 	flashFrom?: readonly [number, number];
 }
-
-const mix3 = (a: Rgb, b: Rgb, t: number): Rgb => [
-	lerp(a[0], b[0], t),
-	lerp(a[1], b[1], t),
-	lerp(a[2], b[2], t),
-];
-
-/** Game: one moment's light, and the look a frame can be given in place of the scroll's. */
-export type Sky = Omit<Light, "at">;
-export interface Look {
-	light: Sky;
-	calm: number;
-}
-
-export const lightAt = (p: number): Sky => {
-	const next = DAY.findIndex((k) => k.at >= p);
-	const b = DAY[Math.max(next, 0)] ?? DAY[0];
-	const a = DAY[Math.max(next - 1, 0)] ?? b;
-	if (!a || !b) throw new Error("No light keyframes");
-	const t = a === b ? 0 : smoothstep(a.at, b.at, p);
-	return {
-		zenith: mix3(a.zenith, b.zenith, t),
-		horizon: mix3(a.horizon, b.horizon, t),
-		sun: mix3(a.sun, b.sun, t),
-		deep: mix3(a.deep, b.deep, t),
-		elevation: lerp(a.elevation, b.elevation, t),
-		night: lerp(a.night, b.night, t),
-	};
-};
 
 /** Game: the height of the sea at a point, as `swell()` in the shaders has it (all three trains). */
 /** Game: where the sea's disc is centred now: under the eye, so the sea goes on wherever it goes. */
@@ -250,11 +158,75 @@ const seaDisc = (rings: number, spokes: number) => {
 	return geometry;
 };
 
+/** Game: `?probe` in the address hands the renderer to the performance probe. */
+const PROBED = /[?&]probe\b/.test((globalThis as { location?: Location }).location?.search ?? "");
+/** Game: the probe's census asks where each mesh was made. */
+const tagged = (object: THREE.Object3D) => {
+	if ((globalThis as { __tag?: boolean }).__tag) object.userData.made = String(new Error().stack);
+};
+
+/**
+ * Game: what the scene is told of a thing of the game's, so that it can be left out of a frame it cannot be seen in.
+ * None of it changes what is drawn: a thing is only left out where the sea, the edge of the view or the murk would
+ * have hidden every part of it anyway. (Small things are not dropped for being far off: a bottle ninety metres away
+ * is still a bright speck on the water.)
+ */
+export interface Traits {
+	/**
+	 * It lies wholly under the sea: left out (of the picture and of the sun's view) while the eye is above water that
+	 * cannot be seen through, and the lowest trough the sea has now is still over its top. `true` takes its top from
+	 * its bounds; a number is the height of its top, in its own frame.
+	 */
+	sunk?: boolean | number;
+	/** Its vertex shader lifts it with the swell: its bounds are padded by as much as the sea stands now. */
+	rides?: boolean;
+	/** Metres added round its bounds, for what sways or is drawn larger than its geometry. */
+	pad?: number;
+	/** Bounds given rather than measured, in its own frame: for a group, or a mesh whose shader moves it. */
+	ball?: THREE.Sphere;
+}
+/**
+ * Game: where the eye is in the frame being drawn (or the last one drawn), and what it can see of the sea: `under` it,
+ * or `dry`: above water that hides whatever lies wholly under `low`, the bottom of its deepest trough just now.
+ */
+export interface Seen {
+	x: number;
+	y: number;
+	z: number;
+	under: boolean;
+	dry: boolean;
+	low: number;
+}
+interface Kept {
+	sunk?: number;
+	rides?: boolean;
+	pad?: number;
+	ball?: THREE.Sphere;
+	/** Where its bounds are in the world this frame. */
+	seen?: THREE.Sphere;
+	/** Out of the eye's view this frame, though it may still stand in the sun's. */
+	out?: boolean;
+}
+/**
+ * Game: under water nothing shows past this: the murk has taken all of it but a part in two hundred, which is less than
+ * one step of the screen's 256. (At 107, where a twenty-fifth is left, a square of seabed coming into range could be seen to.)
+ */
+const MURK = 170;
+/** The swell's three trains at their highest, and at their steepest, for a sea of calm 1 (see `swell`). */
+const [SWELL_HIGH, SWELL_STEEP] = [0.5 + 0.22 + 0.085, 0.5 * ((Math.PI * 2) / 46) + 0.22 * ((Math.PI * 2) / 24) + 0.085 * ((Math.PI * 2) / 13)];
+
 export interface SceneOptions {
 	/** Phones: fewer cells, coarser sea, lower pixel ratio. */
 	compact: boolean;
 	/** Game: a phone, whichever way it is held: the lightest drawing (no antialiasing, one pixel to a CSS pixel, a small shadow map). */
 	lite?: boolean;
+}
+
+/** Game: a second look at the scene, drawn into `target` before the frame's own. */
+export interface SecondLook {
+	target: THREE.WebGLRenderTarget;
+	hide: readonly THREE.Object3D[];
+	aim(camera: THREE.PerspectiveCamera, look: THREE.PerspectiveCamera): boolean;
 }
 
 export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }: SceneOptions) => {
@@ -264,7 +236,16 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 		powerPreference: "high-performance",
 	});
 	const maxRatio = lite ? 1 : compact ? 1.5 : 1.75;
-	let ratio = Math.min(devicePixelRatio, maxRatio);
+	// Game: `?ratio=1.25` in the address holds the pixel ratio there, for measuring.
+	const pinned = Number(new URLSearchParams((globalThis as { location?: Location }).location?.search ?? "").get("ratio")) || 0;
+	/** Game: the most the pixel ratio may be; "Soft" lowers it for good (see `coarsen`). */
+	let cap = pinned || Math.min(devicePixelRatio, maxRatio);
+	const gl = renderer.getContext() as WebGL2RenderingContext;
+	// Game: a small GPU behind a dense screen (a laptop's built-in graphics at two pixels to the point) starts a step or
+	// two down from the most, and is stepped up if it turns out to have the time (see `pace`).
+	const chip = String(gl.getExtension("WEBGL_debug_renderer_info") ? gl.getParameter(37446) : "");
+	const modest = /Intel|Iris|UHD|HD Graphics|Radeon\(TM\) (Vega|Graphics)|Mali|Adreno|PowerVR|SwiftShader|llvmpipe/i.test(chip) && !/Arc\b/i.test(chip);
+	let ratio = pinned || (modest && devicePixelRatio >= 1.5 ? Math.min(cap, 1.25) : cap);
 	renderer.setPixelRatio(ratio);
 
 	const spare = compact ? SPARE / 2 : SPARE;
@@ -311,6 +292,8 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 		uOvercast: { value: 0 },
 		uWind: { value: 0 },
 		uRain: { value: 0 },
+		// Game: how wet the rain has left what faces the sky, 0 to 1: it comes on over some twenty seconds of hard rain and dries in a minute or two.
+		uWet: { value: 0 },
 		uCloud: { value: new THREE.Vector2() },
 		uSunDir: { value: new THREE.Vector3() },
 		uSunCol: { value: new THREE.Vector3() },
@@ -321,10 +304,16 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 		uShadowMatrix: { value: new THREE.Matrix4() },
 		uShadowTexel: { value: 1 / shadowSize },
 		uShadowBias: { value: 0 },
+		// Game: how much of the world one texel of the map covers.
+		uShadowWorld: { value: 0.11 },
 	};
 	// Game: seen from under the surface, distance is not haze toward the horizon but water: everything fades to the
 	// sea's own blue, red first. The lab's `haze` is kept under another name and chosen between by `uUnder`.
-	const submerged = `${common.replace("vec3 haze(", "vec3 hazeAir(")}
+	// The tone curve is the lab's, kept under another name too: a fragment's colour is then nudged by half a step of
+	// the screen's 256, by where it is on the screen, so a sky or a fog that changes slowly does not show in bands.
+	// It is the same nudge every frame, far too small to see, and only here: a vertex shader has no place on the screen.
+	const submerged = `${common.replace("vec3 haze(", "vec3 hazeAir(").replace("vec3 grade(vec3 c)", "vec3 gradeBare(vec3 c)")}
+vec3 grade(vec3 c) { return gradeBare(c) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.; }
 uniform float uUnder;
 vec3 murk() { return (uDeep * 4.2 + uHorizon * .06) * (1. - .5 * uOvercast); }
 vec3 haze(vec3 col, vec3 eye, vec3 world) {
@@ -342,13 +331,23 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		});
 
 	const scene = new THREE.Scene();
+	// Game: the world's matrices are worked out once a frame, in `sift`, not once for each of the two views.
+	scene.matrixWorldAutoUpdate = false;
+	const boxed = new THREE.Box3();
 	const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 4000);
 
 	const sky = new THREE.Mesh(
 		new THREE.SphereGeometry(1, 24, 12),
 		material(skyVert, skyFrag, { side: THREE.BackSide, depthWrite: false, depthTest: false }),
 	);
-	sky.renderOrder = -1;
+	// Game: the sky is drawn last of what is solid, at the far plane and only where nothing stands in front of it (it
+	// used to be drawn first, over the whole screen, and then drawn over). When something is to be drawn on the sky and
+	// behind all else (a bolt of lightning: anything with a render order under 0), it goes first as it used to.
+	// (The sea is not moved after the rest of what is solid, though its surface costs the most to shade of anything
+	// here: tried, it changed a few hundred pixels along waterlines, where it and what floats lie at one depth.)
+	const SKY_LAST = 3;
+	sky.renderOrder = SKY_LAST;
+	sky.material.depthTest = true;
 	// Game: under the surface there is no sky, only water as far as can be seen.
 	const deep = new THREE.Mesh(
 		new THREE.SphereGeometry(1, 12, 6),
@@ -394,30 +393,48 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		live.setAttribute(name, to);
 	}
 	live.instanceCount = 0;
-	let liveStamp = -1;
+	// Which cells are in use is worked out again only when a shape has changed; and an attribute is copied (and sent to
+	// the GPU, as far as the cells in use go and no farther) only when it is the one that changed. A town with crops
+	// changes `aGrow` every frame: that used to send all eight attributes of all twelve thousand cells each time.
+	const kept = new Int32Array(plan.count + spare);
+	const copied = new Map<string, number>();
+	let [keeping, shaped, whole] = [0, -1, false];
 	const gatherLive = () => {
-		const stamp = PER_CELL.reduce((sum, name) => sum + (hexes.getAttribute(name) as THREE.InstancedBufferAttribute).version, 0);
-		if (stamp === liveStamp) return;
-		liveStamp = stamp;
 		const total = plan.count + spare;
-		const shape = hexes.getAttribute("aShape").array;
-		let n = 0;
-		const kept: number[] = [];
-		for (let i = 0; i < total; i++) if (shape[i * 3] !== 0) kept.push(i);
-		// Most of them in use (the start screen, a great city): the whole set as it is.
-		if (kept.length > total * 0.6) return void (city.geometry = hexes);
+		const shapes = hexes.getAttribute("aShape") as THREE.InstancedBufferAttribute;
+		let again = false;
+		if (shapes.version !== shaped) {
+			shaped = shapes.version;
+			const shape = shapes.array;
+			let n = 0;
+			for (let i = 0; i < total; i++) {
+				if (shape[i * 3] === 0) continue;
+				if (kept[n] !== i) again = true;
+				kept[n++] = i;
+			}
+			if (n !== keeping) again = true;
+			keeping = n;
+			// Most of them in use (the start screen, a great city): the whole set as it is.
+			const all = n > total * 0.6;
+			if (all !== whole) again = true;
+			whole = all;
+		}
+		if (whole) return void (city.geometry = hexes);
 		for (const name of PER_CELL) {
 			const from = hexes.getAttribute(name) as THREE.InstancedBufferAttribute;
+			if (!again && copied.get(name) === from.version) continue;
+			copied.set(name, from.version);
 			const to = live.getAttribute(name) as THREE.InstancedBufferAttribute;
-			const size = from.itemSize;
-			n = 0;
-			for (const i of kept) {
-				for (let k = 0; k < size; k++) (to.array as Float32Array)[n * size + k] = from.array[i * size + k] as number;
-				n++;
+			const [size, source, target] = [from.itemSize, from.array as Float32Array, to.array as Float32Array];
+			for (let n = 0; n < keeping; n++) {
+				const i = (kept[n] as number) * size;
+				for (let k = 0; k < size; k++) target[n * size + k] = source[i + k] as number;
 			}
+			to.clearUpdateRanges();
+			to.addUpdateRange(0, keeping * size);
 			to.needsUpdate = true;
 		}
-		live.instanceCount = kept.length;
+		live.instanceCount = keeping;
 		city.geometry = live;
 	};
 	city.frustumCulled = false;
@@ -436,9 +453,218 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	let splashes = 0;
 	/** Game: meshes of its own, drawn with the lab's light but kept out of the hexes' shadow pass. */
 	const extras: THREE.Object3D[] = [];
+	/** Game: the meshes of what casts as a group (`userData.casts`), as they were before the sun's view was drawn: mesh, material, shown. */
+	const parts: (THREE.Mesh | THREE.Material | boolean)[] = [];
+
+	/**
+	 * Game: a second look, taken before the frame's own from the same eye into a target of the game's: what a glass
+	 * held to the eye shows. `aim` points the look's camera each frame, and says no when there is nothing to take;
+	 * `hide` is left out of it (the hand that holds the glass).
+	 */
+	let second: SecondLook | null = null;
+	const secondCamera = new THREE.PerspectiveCamera(10, 1, 0.5, 4000);
+	const secondShown: boolean[] = [];
+	/** Game: what the sifting has hidden for this frame, to be shown again after it; and the same for the sun's view alone. */
+	const hid: THREE.Object3D[] = [];
+	const shaded: (THREE.Object3D | THREE.Material | undefined)[] = [];
+	const [viewed, sunned, screen] = [new THREE.Frustum(), new THREE.Frustum(), new THREE.Matrix4()];
+	/**
+	 * Game: where the eye was in the last frame drawn, and what it could see of the sea: `dry` is above water that
+	 * hides whatever lies wholly under `low`, the bottom of its deepest trough.
+	 */
+	const sees: Seen = { x: 0, y: 10, z: 0, under: false, dry: false, low: 0 };
+	const watchers: ((sees: Readonly<Seen>) => void)[] = [];
+	/**
+	 * Game: leaves out of this frame what cannot be seen in it (see `Traits`). What is out for the whole frame is hidden
+	 * here; what is only out of the eye's view is marked, and hidden once the sun's view has been drawn.
+	 */
+	let [sunCulled, skyFirst] = [true, false];
+	/** Game: notes where the eye is for the frame about to be drawn, and what it can see of the sea. */
+	const regard = (under: boolean) => {
+		camera.updateMatrixWorld();
+		const eye = camera.position;
+		const high = SWELL_HIGH * uniforms.uCalm.value;
+		// The lowest corner of the near plane must be clear of the water round the eye, or a sliver of what is under shows.
+		const e = camera.matrixWorld.elements as unknown as number[];
+		const tan = Math.tan((camera.fov * Math.PI) / 360);
+		const lowest = eye.y + camera.near * (-(e[9] as number) - tan * Math.abs(e[5] as number) - tan * camera.aspect * Math.abs(e[1] as number));
+		const round = camera.near * Math.sqrt(1 + tan * tan * (1 + camera.aspect * camera.aspect));
+		sees.x = eye.x;
+		sees.y = eye.y;
+		sees.z = eye.z;
+		sees.under = under;
+		sees.dry = !under && uniforms.uSeaAlpha.value >= 1 && lowest > seaAt(eye.x, eye.z, uniforms.uTime.value, uniforms.uCalm.value) + SWELL_STEEP * uniforms.uCalm.value * round + 0.03;
+		// Half a metre under the deepest trough, not a hair: a long way off, the depth buffer cannot tell two things
+		// a few centimetres apart which is in front.
+		sees.low = -high - 0.5;
+		for (const watcher of watchers) watcher(sees);
+	};
+	const sift = () => {
+		// The world's matrices are brought up to date here, once, for both views.
+		scene.updateMatrixWorld();
+		const eye = camera.position;
+		const high = SWELL_HIGH * uniforms.uCalm.value;
+		const { under, dry, low } = sees;
+		viewed.setFromProjectionMatrix(screen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+		// The probe can ask for any part of the sifting to be left off, to see that the picture is the same without it:
+		// K the sky first, as it used to be; S what is sunk, M what the murk hides, V what is out of view, C what is out of the sun's view.
+		const off = PROBED ? ((globalThis as { __nosift?: string }).__nosift ?? "") : "";
+		sunCulled = !off.includes("C");
+		let early = off.includes("K");
+		for (const extra of extras) {
+			const kept = extra.userData as Kept;
+			kept.out = false;
+			if (!extra.visible) continue;
+			if (extra.renderOrder < 0) early = true;
+			if (kept.sunk !== undefined && dry && kept.sunk + extra.position.y < low && !off.includes("S")) {
+				hide(extra);
+				continue;
+			}
+			if (!kept.ball) continue;
+			const ball = (kept.seen ??= new THREE.Sphere()).copy(kept.ball).applyMatrix4(extra.matrixWorld);
+			ball.radius += (kept.pad ?? 0) + (kept.rides ? high * 1.6 + 0.3 : 0);
+			if (under && ball.center.distanceTo(eye) - ball.radius > MURK && !off.includes("M")) hide(extra);
+			else kept.out = !viewed.intersectsSphere(ball) && !off.includes("V");
+		}
+		skyFirst = early;
+		sky.renderOrder = early ? -1 : SKY_LAST;
+		sky.material.depthTest = !early;
+	};
+	const sifted = () => {
+		for (const extra of extras) {
+			if ((extra.userData as Kept).out && extra.visible) hide(extra);
+		}
+	};
+	// These lists are written over each frame and never emptied: an array emptied gives its store back, and takes
+	// another, a little larger each time, as it is filled again.
+	let [hidden, wearing, jointed] = [0, 0, 0];
+	/** A part of a jointed thing, dressed for the sun's view: in its twin if it has one, and out of the view if not. */
+	const twinned = (part: THREE.Object3D) => {
+		const mesh = part as THREE.Mesh;
+		if (!mesh.isMesh) return;
+		const own = (mesh.material as THREE.Material | undefined)?.userData.depth as THREE.Material | undefined;
+		parts[jointed++] = mesh;
+		parts[jointed++] = mesh.material as THREE.Material;
+		parts[jointed++] = mesh.visible;
+		if (own) mesh.material = own;
+		else mesh.visible = false;
+	};
+	const hide = (extra: THREE.Object3D) => {
+		extra.visible = false;
+		hid[hidden++] = extra;
+	};
+	const unsift = () => {
+		for (let n = 0; n < hidden; n++) (hid[n] as THREE.Object3D).visible = true;
+		hidden = 0;
+	};
+
+	// Game: how long the GPU takes over a frame, where the browser will say (Chrome does; Safari and Firefox do not).
+	// One query a frame, read back a few frames later. The probe times frames with a query of its own, and two cannot
+	// be open at once, so under `?probe` this one is left off unless `?gpu` asks for it.
+	const ASKED = (globalThis as { location?: Location }).location?.search ?? "";
+	const timing = !PROBED || /[?&]gpu\b/.test(ASKED) ? (gl.getExtension?.("EXT_disjoint_timer_query_webgl2") as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null) : null;
+	const asked: WebGLQuery[] = [];
+	/** The last few dozen frames: the GPU's milliseconds for each (where known), and the milliseconds from each to the next. */
+	const [gpuMs, gapMs, cpuMs] = [new Float32Array(90), new Float32Array(90), new Float32Array(90)];
+	let [gpuN, gapN] = [0, 0];
+	let open: WebGLQuery | null = null;
+	const timed = () => {
+		if (!timing) return;
+		while (asked.length && gl.getQueryParameter(asked[0] as WebGLQuery, gl.QUERY_RESULT_AVAILABLE)) {
+			const query = asked.shift() as WebGLQuery;
+			if (!gl.getParameter(timing.GPU_DISJOINT_EXT)) gpuMs[gpuN++ % gpuMs.length] = (gl.getQueryParameter(query, gl.QUERY_RESULT) as number) / 1e6;
+			gl.deleteQuery(query);
+		}
+		if (asked.length > 6) return;
+		open = gl.createQuery();
+		gl.beginQuery(timing.TIME_ELAPSED_EXT, open);
+	};
+	const untimed = () => {
+		if (!timing || !open) return;
+		gl.endQuery(timing.TIME_ELAPSED_EXT);
+		asked.push(open);
+		open = null;
+	};
+	const sorted = new Float32Array(90);
+	/** The value `share` of the way up the last `count` of a ring of readings. */
+	const ranked = (ring: Float32Array, count: number, share: number) => {
+		const n = Math.min(count, ring.length);
+		if (!n) return 0;
+		sorted.set(ring);
+		const list = sorted.subarray(0, n).sort();
+		return list[Math.min(n - 1, Math.floor(share * n))] as number;
+	};
+	// Game: the pixel ratio follows what the GPU can keep up with. It used only ever to be stepped down, by hand, and
+	// never below one pixel to the point or back up.
+	const RATIOS = [0.6, 0.7, 0.85, 1, 1.25, 1.5, 1.75, 2];
+	const governor = { last: 0, slow: 0, good: 0, wait: 5, raised: -1e9, failed: Infinity, failedAt: -1e9, from: 0, late: 0, vain: 0, idle: -1e9 };
+	const setRatio = (next: number) => {
+		ratio = next;
+		gapN = gpuN = 0;
+		governor.slow = governor.good = 0;
+		renderer.setPixelRatio(ratio);
+		resize();
+	};
+	/**
+	 * Game: told once a frame, by whoever runs the frames: how long this one's own work took on the main thread, and
+	 * the fewest milliseconds there are meant to be between frames (0: as many as the screen shows). From that and the
+	 * time between frames (and the GPU's own time, where the browser gives it) the pixel ratio is stepped down when
+	 * frames are being missed for want of GPU, and back up when there has been time to spare for a while.
+	 */
+	const pace = (cpu: number, least = 0) => {
+		const now = performance.now();
+		const gap = now - governor.last;
+		governor.last = now;
+		// A stall, a hidden tab, the Menu: not the pace of the drawing.
+		if (pinned || gap <= 0 || gap > 250) return void (gapN = 0);
+		gapMs[gapN % gapMs.length] = gap;
+		cpuMs[gapN++ % cpuMs.length] = cpu;
+		if (gapN < 60 || gapN % 30) return;
+		// What a frame is meant to take: the screen's own interval (the quickest frames show it), or the limit asked for.
+		const due = Math.max(Math.min(Math.max(ranked(gapMs, gapN, 0.1), 1000 / 165), 1000 / 55), least);
+		const [late, spent] = [ranked(gapMs, gapN, 0.95), ranked(cpuMs, gapN, 0.5)];
+		const window = (30 * ranked(gapMs, gapN, 0.5)) / 1000;
+		// Frames held up by the main thread are not helped by drawing fewer pixels.
+		const mine = spent > 0.5 * due;
+		const at = RATIOS.findIndex((each) => each >= ratio - 1e-3);
+		const gpu = timing && gpuN >= 30 ? ranked(gpuMs, gpuN, 0.9) : 0;
+		if (!mine && now > governor.idle && (late > due * 1.45 || gpu > due * 0.95) && ratio > (RATIOS[0] as number)) {
+			governor.slow += window;
+			governor.good = 0;
+			if (governor.slow < 1.5) return;
+			// Frames that come no sooner for two steps fewer pixels are not being held up by the pixels (a browser
+			// keeping to thirty a second to save a battery looks just like this): the pixels are given back, and left alone.
+			if (!governor.from || late < governor.late * 0.9) Object.assign(governor, { from: ratio, late, vain: 0 });
+			else if (++governor.vain >= 2) {
+				governor.idle = now + 300000;
+				const back = governor.from;
+				governor.from = 0;
+				return setRatio(back);
+			}
+			// Stepped down straight after being stepped up: that ratio is too much for now, and is not tried again for a good while.
+			if (now - governor.raised < 8000) {
+				governor.failed = ratio;
+				governor.failedAt = now;
+				governor.wait = Math.min(governor.wait * 2, 60);
+			}
+			setRatio(Math.max(RATIOS[0] as number, RATIOS[Math.max(0, at - 1)] as number));
+		} else if (!mine && late < due * 1.2) {
+			governor.good += window;
+			governor.slow = governor.from = 0;
+			const next = Math.min(cap, RATIOS[at + 1] ?? cap);
+			if (next <= ratio + 1e-3 || governor.good < governor.wait) return;
+			if (next >= governor.failed - 1e-3 && now - governor.failedAt < 300000) return;
+			// Where the GPU's time is known, only if the same frame with that many more pixels would still fit with room to spare.
+			if (gpu && gpu * (next / ratio) ** 2 > due * 0.7) return;
+			governor.raised = now;
+			setRatio(next);
+		} else governor.slow = governor.good = 0;
+	};
 
 	const target = new THREE.Vector3();
 	const up = new THREE.Vector3();
+	const UPWARD = new THREE.Vector3(0, 1, 0);
+	const [gaze, focus, across, upward] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 
 	/** `view`, from the game, may move the camera after the lab places it. */
 	const frame = (
@@ -446,8 +672,13 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		progress: number,
 		view?: (camera: THREE.PerspectiveCamera) => void,
 		look?: Look,
+		draw = true,
 	) => {
 		const p = clamp(progress);
+		// Game: rain wets the decks, and they dry after it.
+		const passed = clamp(time - uniforms.uTime.value, 0, 0.25);
+		const raining = uniforms.uRain.value;
+		uniforms.uWet.value = clamp(uniforms.uWet.value + (raining > 0.02 ? (passed * (0.3 + 0.7 * raining)) / 20 : -passed / 90));
 		uniforms.uTime.value = time;
 		uniforms.uProgress.value = p;
 		uniforms.uCalm.value = look?.calm ?? lerp(1, 0.55, smoothstep(0.45, 0.85, p));
@@ -459,10 +690,10 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			Math.sin(el),
 			Math.cos(el) * Math.sin(SUN_AZIMUTH),
 		);
-		uniforms.uSunCol.value.set(...light.sun);
-		uniforms.uZenith.value.set(...light.zenith);
-		uniforms.uHorizon.value.set(...light.horizon);
-		uniforms.uDeep.value.set(...light.deep);
+		uniforms.uSunCol.value.fromArray(light.sun);
+		uniforms.uZenith.value.fromArray(light.zenith);
+		uniforms.uHorizon.value.fromArray(light.horizon);
+		uniforms.uDeep.value.fromArray(light.deep);
 		uniforms.uNight.value = light.night;
 		uniforms.uDark.value = light.night;
 		// Game: a flame shows by how dark it is: all of it at dusk and after, a little under a storm's cloud, hardly at noon.
@@ -483,7 +714,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		// Aim above the centre at first, so the horizon sits low enough to leave sky for the title.
 		target.set(0, lerp(distance * 0.1, 0, smoothstep(0, 0.3, p)), 0);
 		up.set(-Math.cos(azimuth), 0.35, -Math.sin(azimuth))
-			.lerp(new THREE.Vector3(0, 1, 0), 1 - rise ** 3)
+			.lerp(UPWARD, 1 - rise ** 3)
 			.normalize();
 		camera.up.copy(up);
 		camera.lookAt(target);
@@ -498,34 +729,78 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		uniforms.uUnder.value = under ? 1 : 0;
 		deep.visible = under;
 
+		regard(under);
+		// Game: asked only to place the eye (a game whose programs are still being made ready goes on, and whatever
+		// asks where a point of the world is on the screen must be told by where the eye is now): nothing is drawn.
+		if (!draw) return;
+		timed();
 		gatherLive();
-		// Sun's view of the cells, fitted to however far they are still spread.
-		const reach = plan.radius * lerp(SPREAD, 1, smoothstep(0.5, 0.88, p)) * 1.06 + 3;
-		sunCamera.position.copy(uniforms.uSunDir.value).multiplyScalar(SUN_DISTANCE);
-		sunCamera.lookAt(0, 0, 0);
-		sunCamera.left = sunCamera.bottom = -reach;
-		sunCamera.right = sunCamera.top = reach;
-		sunCamera.near = SUN_DISTANCE - reach - 5;
-		sunCamera.far = SUN_DISTANCE + reach + 5;
-		uniforms.uShadowBias.value = (2 * reach) / shadowSize / (2 * reach + 10);
-		sunCamera.updateProjectionMatrix();
-		sunCamera.updateMatrixWorld();
-		uniforms.uShadowMatrix.value.multiplyMatrices(
-			sunCamera.projectionMatrix,
-			sunCamera.matrixWorldInverse,
-		);
+		sift();
 		// Game: on a phone the sun's view is drawn every third frame; it moves slowly, and the frame is what it costs.
+		// Its fit is taken only when it is drawn, so the map and the matrix it is read by always agree.
 		shadowTick = (shadowTick + 1) % (lite ? 3 : 1);
 		if (shadowTick === 0) {
-			sky.visible = sea.visible = deep.visible = false;
-			// Game: its own meshes cast shadows too, through a depth twin of their material; anything without one sits out.
-			const lit = extras.map((extra) => [extra.visible, (extra as THREE.Mesh).material] as const);
-			for (const extra of extras) {
-				const twin = ((extra as THREE.Mesh).material as THREE.Material | undefined)?.userData.depth as THREE.Material | undefined;
-				if (twin && extra.visible) (extra as THREE.Mesh).material = twin;
-				else extra.visible = false;
+			// Sun's view of the cells, fitted to however far they are still spread.
+			const whole = plan.radius * lerp(SPREAD, 1, smoothstep(0.5, 0.88, p)) * 1.06 + 3;
+			let reach = whole;
+			focus.set(0, 0, 0);
+			if (view) {
+				// Game: the one map is spent on what the eye is looking at, not on the whole plan: centred where the gaze meets
+				// the sea (no farther ahead than a low eye can make anything out, and close in under water), and as wide as the
+				// view is there. So a lamp post, a rail and a person cast shadows, and a building's has an edge.
+				camera.getWorldDirection(gaze);
+				const high = Math.max(camera.position.y, 0);
+				const ahead = under ? 5 : Math.min(gaze.y < -0.02 ? high / -gaze.y : 60, Math.max(8, high * 12), 60);
+				focus.copy(camera.position).addScaledVector(gaze, ahead);
+				const wide = ahead * Math.tan((camera.fov * Math.PI) / 360) * Math.max(camera.aspect, 1) * 1.35 + 1.5;
+				// Its width goes in steps, so drawing the eye back does not make every shadow's edge swim.
+				reach = Math.min(4 * 1.25 ** Math.ceil(Math.log(Math.max(wide, 4) / 4) / Math.log(1.25) - 1e-6), whole);
 			}
-			sky.visible = sea.visible = false;
+			const texel = (2 * reach) / shadowSize;
+			sunCamera.position.copy(uniforms.uSunDir.value).multiplyScalar(SUN_DISTANCE).add(focus);
+			sunCamera.lookAt(focus);
+			if (view) {
+				// And its middle goes a whole texel of the map at a time, so shadows do not crawl as the eye moves.
+				sunCamera.updateMatrixWorld();
+				across.setFromMatrixColumn(sunCamera.matrixWorld, 0);
+				upward.setFromMatrixColumn(sunCamera.matrixWorld, 1);
+				const dx = focus.dot(across);
+				const dy = focus.dot(upward);
+				focus.addScaledVector(across, Math.round(dx / texel) * texel - dx).addScaledVector(upward, Math.round(dy / texel) * texel - dy);
+				sunCamera.position.copy(uniforms.uSunDir.value).multiplyScalar(SUN_DISTANCE).add(focus);
+			}
+			sunCamera.left = sunCamera.bottom = -reach;
+			sunCamera.right = sunCamera.top = reach;
+			// Toward the sun it reaches well back whatever its width: what stands outside the view still shades what is in it.
+			const back = view ? Math.max(reach, 40) : reach;
+			sunCamera.near = SUN_DISTANCE - back - 5;
+			sunCamera.far = SUN_DISTANCE + back + 5;
+			uniforms.uShadowBias.value = texel / (2 * back + 10);
+			uniforms.uShadowWorld.value = texel;
+			sunCamera.updateProjectionMatrix();
+			sunCamera.updateMatrixWorld();
+			uniforms.uShadowMatrix.value.multiplyMatrices(
+				sunCamera.projectionMatrix,
+				sunCamera.matrixWorldInverse,
+			);
+			// Game: its own meshes cast shadows too, through a depth twin of their material; anything without one sits out,
+			// and so does anything that stands wholly outside the sun's view (see `Traits`).
+			sunned.setFromProjectionMatrix(uniforms.uShadowMatrix.value);
+			for (const extra of extras) {
+				if (!extra.visible) continue;
+				const lit = (extra as THREE.Mesh).material as THREE.Material | undefined;
+				shaded[wearing++] = extra;
+				shaded[wearing++] = lit;
+				const seen = (extra.userData as Kept).seen;
+				const twin = lit?.userData.depth as THREE.Material | undefined;
+				if (sunCulled && (extra.userData as Kept).ball && seen && !sunned.intersectsSphere(seen)) extra.visible = false;
+				else if (twin) (extra as THREE.Mesh).material = twin;
+				else if (extra.userData.casts) {
+					// A jointed thing of many meshes (a person): each mesh that has a twin wears it, the rest sit out.
+					extra.traverse(twinned);
+				} else extra.visible = false;
+			}
+			sky.visible = sea.visible = deep.visible = false;
 			const cityLit = city.material;
 			city.material = depth;
 			renderer.setRenderTarget(shadowTarget);
@@ -535,15 +810,37 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			city.material = cityLit;
 			sky.visible = sea.visible = true;
 			deep.visible = under;
-			extras.forEach((extra, n) => {
-				const was = lit[n];
-				if (!was) return;
-				extra.visible = was[0];
-				if (was[1]) (extra as THREE.Mesh).material = was[1];
-			});
+			for (let n = 0; n < wearing; n += 2) {
+				const extra = shaded[n] as THREE.Mesh;
+				extra.visible = true;
+				if (shaded[n + 1]) extra.material = shaded[n + 1] as THREE.Material;
+			}
+			wearing = 0;
+			for (let n = 0; n < jointed; n += 3) {
+				const mesh = parts[n] as THREE.Mesh;
+				mesh.material = parts[n + 1] as THREE.Material;
+				mesh.visible = parts[n + 2] as boolean;
+			}
+			jointed = 0;
 		} else deep.visible = under;
 
+		sifted();
+		// Under the surface the water all round (`deep`) covers the whole of the sky: it is not drawn.
+		sky.visible = !under || skyFirst;
+		if (second?.aim(camera, secondCamera)) {
+			second.hide.forEach((one, n) => {
+				secondShown[n] = one.visible;
+				one.visible = false;
+			});
+			renderer.setRenderTarget(second.target);
+			renderer.render(scene, secondCamera);
+			renderer.setRenderTarget(null);
+			second.hide.forEach((one, n) => (one.visible = secondShown[n] ?? true));
+		}
 		renderer.render(scene, camera);
+		sky.visible = true;
+		unsift();
+		untimed();
 	};
 
 	const resize = () => {
@@ -589,6 +886,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			if (now.overcast !== undefined) uniforms.uOvercast.value = clamp(now.overcast);
 			if (now.wind !== undefined) uniforms.uWind.value = clamp(now.wind);
 			if (now.rain !== undefined) uniforms.uRain.value = clamp(now.rain);
+			if (now.wet !== undefined) uniforms.uWet.value = clamp(now.wet);
 			if (now.drift) uniforms.uCloud.value.set(now.drift[0], now.drift[1]);
 			if (now.flash !== undefined) uniforms.uFlash.value = clamp(now.flash);
 			if (now.flashFrom) uniforms.uFlashDir.value.set(now.flashFrom[0], now.flashFrom[1]).normalize();
@@ -596,6 +894,16 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		/** Game: a material of the game's own making, sharing the scene's uniforms and lit however it likes; it casts no shadow. */
 		plain(vertex: string, fragment: string, extra: THREE.ShaderMaterialParameters = {}) {
 			return material(vertex, fragment, extra);
+		},
+		/** Game, for tests: a target's pixels as they were last drawn, four bytes each, bottom row first. */
+		pixels(target: THREE.WebGLRenderTarget) {
+			const out = new Uint8Array(target.width * target.height * 4);
+			renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, out);
+			return out;
+		},
+		/** Game: the second look to take each frame (see `SecondLook`), or null for none. */
+		glass(look: SecondLook | null) {
+			second = look;
 		},
 		/** Game: thins the sea's surface so what is under it shows; 1 is the lab's opaque water. */
 		seeBelow(alpha: number) {
@@ -609,10 +917,12 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		/** A material lit by the lab's sun and sky, with the depth twin that lets what wears it cast shadows. */
 		/** The clock the last frame was drawn by, in seconds. */
 		drawnAt: () => uniforms.uTime.value as number,
-		shader(vertex: string, fragment: string) {
-			const made = material(vertex, fragment, { side: THREE.DoubleSide });
+		/** Game: `own` are uniforms of this one material's besides the scene's (a body's wetness, say); the names must not be the scene's. */
+		shader(vertex: string, fragment: string, own?: Record<string, THREE.IUniform>) {
+			const made = material(vertex, fragment, { side: THREE.DoubleSide, ...(own ? { uniforms: { ...uniforms, ...own } } : {}) });
+			// Its twin for the sun's view is given the same uniforms: what sways by one of its own casts a shadow that sways.
 			made.userData.depth = new THREE.ShaderMaterial({
-				uniforms,
+				uniforms: made.uniforms,
 				vertexShader: `${common}\n${vertex}`,
 				fragmentShader: "void main(){gl_FragColor=vec4(1.);}",
 				side: THREE.DoubleSide,
@@ -623,6 +933,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		extra(geometry: THREE.BufferGeometry, vertex: string, fragment: string) {
 			const mesh = new THREE.Mesh(geometry, this.shader(vertex, fragment));
 			mesh.frustumCulled = false;
+			tagged(mesh);
 			extras.push(mesh);
 			scene.add(mesh);
 			return mesh;
@@ -630,13 +941,80 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		/** Any other object of the game's: a line, say. */
 		adopt<T extends THREE.Object3D>(object: T) {
 			object.frustumCulled = false;
+			tagged(object);
 			extras.push(object);
 			scene.add(object);
 			return object;
 		},
+		/**
+		 * Game: says what a thing of the game's is (see `Traits`), and measures its bounds as it lies now: call it again
+		 * when its copies have been laid somewhere else. Returns the thing.
+		 */
+		bound<T extends THREE.Object3D>(object: T, traits: Traits = {}) {
+			const kept = object.userData as Kept;
+			const mesh = object as unknown as THREE.InstancedMesh;
+			const box = boxed.makeEmpty();
+			// Measured, unless its bounds are given: every copy of an instanced mesh, as they lie now.
+			if (!traits.ball && mesh.isInstancedMesh) {
+				mesh.computeBoundingBox();
+				if (mesh.boundingBox) box.copy(mesh.boundingBox);
+			} else if (!traits.ball && mesh.isMesh && mesh.geometry.getAttribute("position")) {
+				if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+				if (mesh.geometry.boundingBox) box.copy(mesh.geometry.boundingBox);
+			}
+			kept.rides = traits.rides;
+			kept.pad = traits.pad;
+			if (traits.ball) kept.ball = traits.ball;
+			else if (box.isEmpty()) kept.ball = undefined;
+			else box.getBoundingSphere((kept.ball ??= new THREE.Sphere()));
+			if (traits.sunk === true) kept.sunk = (traits.ball ? traits.ball.center.y + traits.ball.radius : box.isEmpty() ? -Infinity : box.max.y) + (traits.pad ?? 0);
+			else if (typeof traits.sunk === "number") kept.sunk = traits.sunk;
+			else kept.sunk = undefined;
+			return object;
+		},
+		/**
+		 * Game: has `watcher` called in every frame, once the eye is where the frame will be drawn from and before anything
+		 * is drawn or left out: for what is laid round the eye, or shown by where it is. It is given `sees`.
+		 */
+		watch(watcher: (sees: Readonly<Seen>) => void) {
+			watchers.push(watcher);
+			return () => void watchers.splice(watchers.indexOf(watcher), 1);
+		},
+		/** Game: says a thing lies wholly under the sea, its top at `top` in its own frame, without measuring it (see `Traits.sunk`): for what is laid again and again. */
+		sink<T extends THREE.Object3D>(object: T, top: number) {
+			(object.userData as Kept).sunk = top;
+			return object;
+		},
+		/** Game: where the eye was in the last frame drawn, and whether it was under the sea, or `dry`: above a sea that hides whatever lies under `low`. */
+		sees,
+		/** Game: whether something whose top is at `top` is hidden by the sea just now, from where the eye is. */
+		hides: (top: number) => sees.dry && top < sees.low,
 		drop(object: THREE.Object3D) {
 			scene.remove(object);
 			extras.splice(extras.indexOf(object), 1);
+		},
+		/**
+		 * Game: has every program the scene as it stands will be drawn with compiled and linked, for the picture and for
+		 * the sun's view, without a frame being drawn: where the browser can do that off the main thread, it does. The
+		 * promise is kept when they are all ready, or when `patience` milliseconds are up. Whatever is in the scene counts,
+		 * shown or not; so a game that is warmed when it is made does not stall the first time the view goes under water.
+		 */
+		warm(patience = 5000) {
+			const lit = renderer.compileAsync(scene, camera);
+			// The sun's view: each mesh in its depth twin, as `frame` draws it, and whatever has none left out.
+			const worn: (THREE.Mesh | THREE.Material | THREE.Material[])[] = [];
+			scene.traverse((object) => {
+				// Anything drawn, a line as much as a mesh.
+				const mesh = object as THREE.Mesh;
+				if (!mesh.material) return;
+				worn.push(mesh, mesh.material);
+				mesh.material = (mesh === city ? depth : ((mesh.material as THREE.Material).userData?.depth as THREE.Material | undefined)) as THREE.Material;
+			});
+			renderer.setRenderTarget(shadowTarget);
+			const shaded = renderer.compileAsync(scene, sunCamera);
+			renderer.setRenderTarget(null);
+			for (let n = 0; n < worn.length; n += 2) (worn[n] as THREE.Mesh).material = worn[n + 1] as THREE.Material;
+			return Promise.race([Promise.all([lit, shaded]), new Promise((done) => setTimeout(done, patience))]).then(() => undefined);
 		},
 		/** Game: what is drawn, heaviest first: each mesh's triangles (times its instances) and whether it is in view. For finding what a frame costs. */
 		census: () => {
@@ -656,14 +1034,19 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		resize,
 		total: plan.locks.length,
 		joined: (progress: number) => joined(plan, progress),
-		/** Steps the pixel ratio down when frames run long; returns false at the floor. */
+		/**
+		 * "Soft": steps the pixel ratio down toward one pixel to the point, and holds it from going back above that;
+		 * returns false once it is there.
+		 */
 		coarsen: () => {
-			if (ratio <= 1) return false;
-			ratio = Math.max(1, ratio - 0.25);
-			renderer.setPixelRatio(ratio);
-			resize();
+			if (cap <= 1 || pinned) return false;
+			cap = Math.max(1, Math.min(cap, ratio) - 0.25);
+			if (ratio > cap) setRatio(cap);
 			return true;
 		},
+		pace,
+		/** Game: what the drawing costs just now, for a readout: the pixel ratio, the GPU's milliseconds a frame (median and nine in ten; 0 where the browser does not say), and what the last frame drew. */
+		cost: () => ({ ratio, gpu: ranked(gpuMs, gpuN, 0.5), gpu90: ranked(gpuMs, gpuN, 0.9), gap95: ranked(gapMs, gapN, 0.95), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length ?? 0, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }),
 		dispose: () => {
 			for (const mesh of [sky, sea, city]) {
 				mesh.geometry.dispose();
@@ -674,8 +1057,10 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			renderer.dispose();
 		},
 	};
-	// Game: in development the scene can be reached from the console, to try lights and weather by hand.
+	// Game: in development the scene can be reached from the console, to try lights and weather by hand; and with
+	// `?probe` in the address the renderer itself, for the performance probe (`scripts/perf/probe.mjs`).
 	if (import.meta.env.DEV) Object.assign(globalThis, { __scene: api });
+	if (PROBED) Object.assign(globalThis, { __raw: { scene, renderer, extras, camera, sunCamera, uniforms, THREE, shadowTarget } });
 	return api;
 };
 

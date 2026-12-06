@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { Batch, type FloraId, floe, flora, floraUsed, proto } from "./flora";
-import { blob, box, cone, FRAGMENT, gable, LAMP, painted, post, type Rgb, rooted, shade, STILL, taper, tinted, vertexMany, WINDOW, type Xyz } from "./shapes";
+import { blob, box, cone, FRAGMENT, gable, LAMP, painted, post, type Rgb, rooted, shade, STILL, swaying, taper, tinted, vertexMany, WINDOW, type Xyz } from "./shapes";
 
 export interface PlaceSpec {
 	id: string;
@@ -1646,7 +1646,7 @@ export const createScenery = (scene: TessellateScene) => {
 	let floes: THREE.InstancedMesh | null = null;
 	let floeLook: THREE.Material | null = null;
 	// Seagrass and the fish in it: grown round the eye when it is near or under the water, from the meadows `MEADOW` notes.
-	let meadows: { grass: THREE.InstancedMesh; school: THREE.InstancedMesh; watcher: THREE.Mesh; spots: [number, number, number, number][]; laid: [number, number] } | null = null;
+	let meadows: { grass: THREE.InstancedMesh; school: THREE.InstancedMesh; unwatch: () => void; spots: [number, number, number, number][]; laid: [number, number]; top: number } | null = null;
 	let shallows: THREE.Mesh | null = null;
 	let heights: THREE.DataTexture | null = null;
 	let blocked: (x: number, z: number) => boolean = () => false;
@@ -1741,8 +1741,16 @@ export const createScenery = (scene: TessellateScene) => {
 		}
 		grown.grass.count = blades;
 		grown.school.count = fish;
-		grown.grass.instanceMatrix.needsUpdate = true;
-		grown.school.instanceMatrix.needsUpdate = true;
+		// Only the blades and the fish there are go to the GPU, not the room for six thousand.
+		for (const [mesh, count] of [
+			[grown.grass, blades],
+			[grown.school, fish],
+		] as const) {
+			if (!count) continue;
+			mesh.instanceMatrix.clearUpdateRanges();
+			mesh.instanceMatrix.addUpdateRange(0, count * 16);
+			mesh.instanceMatrix.needsUpdate = true;
+		}
 	};
 	const clear = () => {
 		for (const mesh of standing) {
@@ -1758,7 +1766,8 @@ export const createScenery = (scene: TessellateScene) => {
 		}
 		if (shallows) shallows.visible = false;
 		if (meadows) {
-			for (const mesh of [meadows.grass, meadows.school, meadows.watcher]) {
+			meadows.unwatch();
+			for (const mesh of [meadows.grass, meadows.school]) {
 				scene.drop(mesh);
 				mesh.geometry.dispose();
 			}
@@ -1880,25 +1889,32 @@ export const createScenery = (scene: TessellateScene) => {
 					tally.triangles += FLOES.length * 28;
 				}
 				if (MEADOW.length) {
-					const grass = scene.adopt(new THREE.InstancedMesh(grassPatch(clim.seagrass), scene.shader(rooted(0.3), FRAGMENT), GRASS_ROOM));
+					const grass = scene.adopt(new THREE.InstancedMesh(grassPatch(clim.seagrass), scene.shader(rooted(), FRAGMENT, swaying(0.3)), GRASS_ROOM));
 					const school = scene.adopt(new THREE.InstancedMesh(meadowSchool(), scene.shader(SCHOOL, FRAGMENT), SCHOOL_ROOM));
-					// Something always drawn, to learn where the eye is.
-					const watcher = scene.adopt(new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, -400, 0, 0, -400, 0, 0, -400, 0], 3)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })));
-					for (const mesh of [grass, school, watcher]) mesh.frustumCulled = false;
 					for (const mesh of [grass, school]) {
 						mesh.count = 0;
 						mesh.rotation.y = built.turn;
 						mesh.position.set(built.at[0] - slid[0], 0, built.at[1] - slid[1]);
 					}
-					const grown = { grass, school, watcher, spots: MEADOW, laid: [1e9, 1e9] as [number, number] };
-					watcher.onBeforeRender = (_renderer, _scene, camera) => {
-						if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
-						const eye = camera.position;
-						const near = eye.y < 2.5;
-						grass.visible = school.visible = near;
-						if (!near) return;
-						const [lx, lz] = local(eye.x + slid[0], eye.z + slid[1]);
-						if (Math.hypot(lx - grown.laid[0], lz - grown.laid[1]) > 1.8) growMeadow(grown, lx, lz);
+					grass.geometry.computeBoundingBox();
+					// The top of the tallest blade that could be grown anywhere in the meadows, and of the fish over them.
+					const top = Math.max(...MEADOW.map(([, , my]) => my)) + Math.max(0.12 * (grass.geometry.boundingBox?.max.y ?? 1), 0.6);
+					for (const mesh of [grass, school]) scene.sink(mesh, top);
+					const grown = {
+						grass,
+						school,
+						spots: MEADOW,
+						laid: [1e9, 1e9] as [number, number],
+						top,
+						// The meadow is there for an eye near or under the water, and grown round it as it moves.
+						unwatch: scene.watch((eye) => {
+							const near = eye.y < 2.5;
+							grass.visible = school.visible = near;
+							// From above an open sea the meadow under it does not show, and is not grown: not until the eye is at the water.
+							if (!near || scene.hides(top)) return;
+							const [lx, lz] = local(eye.x + slid[0], eye.z + slid[1]);
+							if (Math.hypot(lx - grown.laid[0], lz - grown.laid[1]) > 1.8) growMeadow(grown, lx, lz);
+						}),
 					};
 					meadows = grown;
 					tally.calls += 2;

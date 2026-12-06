@@ -12,7 +12,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { FRAGMENT, mix, type Rgb, shade, smooth, tube, turned, type Xyz } from "./shapes";
+import { FRAGMENT, mix, type Rgb, shade, smooth, swaying, tube, turned, type Xyz } from "./shapes";
 
 type Geo = THREE.BufferGeometry;
 type Paint = Rgb | ((x: number, y: number, z: number) => Rgb);
@@ -817,6 +817,7 @@ type CritterKind = keyof typeof CRITTERS;
 const GROW = `
 attribute vec3 aTint;
 attribute vec2 iMid;
+uniform float uSway;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vTint;
@@ -825,7 +826,7 @@ void main() {
 	mat4 m = modelMatrix * instanceMatrix;
 	vec4 w = m * vec4(position, 1.);
 	vec3 foot = m[3].xyz;
-	float up = position.y * position.y * SWAY * length(m[1].xyz);
+	float up = position.y * position.y * uSway * length(m[1].xyz);
 	w.x += up * sin(uTime * 1.1 + foot.x * 7. + foot.z * 4. + position.y * 2.);
 	w.z += up * cos(uTime * .9 + foot.z * 6. + position.y * 1.6) * .7;
 	vec3 s = swell(iMid, 0.);
@@ -923,7 +924,7 @@ const DOME = { radius: 0.8, knee: 0.035 } as const;
 const ROOM = { radius: 0.82, height: 0.3, apothem: 0.82 * Math.cos(Math.PI / 6), sill: 0.05, head: 0.255 } as const;
 const HULL_BOTTOM = -0.6;
 
-export const createReef = (scene: TessellateScene, floorAt: (x: number, z: number) => number) => {
+export const createReef = (scene: TessellateScene, floorAt: (x: number, z: number) => number, floorTop: number) => {
 	// Small and many: none of it casts a shadow (that would draw every one of them twice), as the sea rooms' glass does not.
 	const unshadowed = (material: THREE.ShaderMaterial) => {
 		delete material.userData.depth;
@@ -961,6 +962,14 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 		}
 		for (const a of [home, path, form, peck, mid]) (a as THREE.InstancedBufferAttribute).needsUpdate = true;
 		g.instanceCount = n;
+		// How high the highest of them ever swims (see `SWIM`): its home, its rise and fall, and its own length over.
+		let top = -Infinity;
+		for (let i = 0; i < n; i++) {
+			const f = school.list[i] as Fish;
+			// One that rides the swell with something afloat is as high as the sea is: never counted as sunk.
+			top = f.peck[3] > 0.5 ? Infinity : Math.max(top, f.home[1] + Math.abs(f.path[2]) + 4 * Math.abs(f.form[0]) + 0.2);
+		}
+		scene.sink(school.mesh, top);
 	};
 
 	// The bottom's animals: an instanced mesh each, walked here frame by frame.
@@ -976,6 +985,8 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 			const mesh = scene.adopt(new THREE.InstancedMesh(geometry, spec.den === "x" ? dens.x : spec.den === "y" ? dens.y : crawl, room));
 			mesh.count = 0;
 			mesh.visible = false;
+			// They keep to the floor, and none stands a metre off it.
+			scene.sink(mesh, floorTop + 1);
 			return [kind, mesh];
 		}),
 	) as unknown as Record<CritterKind, THREE.InstancedMesh>;
@@ -983,7 +994,7 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 	const denRock = (rock: Rgb) => {
 		const g = denGeometry(rock);
 		g.setAttribute("iGait", new THREE.InstancedBufferAttribute(new Float32Array(16 * 4), 4));
-		const mesh = scene.adopt(new THREE.InstancedMesh(g, crawl, 16));
+		const mesh = scene.sink(scene.adopt(new THREE.InstancedMesh(g, crawl, 16)), floorTop + 1);
 		mesh.count = 0;
 		mesh.visible = false;
 		return mesh;
@@ -997,7 +1008,7 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 			const geometry = mergeGeometries(GROWTH[kind].make());
 			const room = 1400;
 			geometry.setAttribute("iMid", new THREE.InstancedBufferAttribute(new Float32Array(room * 2), 2));
-			const mesh = scene.adopt(new THREE.InstancedMesh(geometry, unshadowed(scene.shader(GROW.replace(/SWAY/g, GROWTH[kind].sway.toFixed(2)), FRAGMENT)), room));
+			const mesh = scene.adopt(new THREE.InstancedMesh(geometry, unshadowed(scene.shader(GROW, FRAGMENT, swaying(GROWTH[kind].sway))), room));
 			mesh.count = 0;
 			mesh.visible = false;
 			return [kind, mesh];
@@ -1500,6 +1511,16 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 				if (Math.hypot(one.x - p.x, one.y - p.y, one.z - p.z) <= reach) found.add(one.guide);
 			}
 			return [...found];
+		},
+		/** The same, with where each is, in the town's frame: `slid` is how far the world has slid under the town. */
+		seen(world: { x: number; y: number; z: number }, town: { x: number; y: number; z: number }, reach: number, slid: { x: number; z: number }) {
+			const found = new Map<string, { id: string; x: number; y: number; z: number; d: number }>();
+			for (const one of sights) {
+				const p = one.frame === "world" ? world : town;
+				const d = Math.hypot(one.x - p.x, one.y - p.y, one.z - p.z);
+				if (d <= reach && d < (found.get(one.guide)?.d ?? Infinity)) found.set(one.guide, { id: one.guide, x: one.frame === "world" ? one.x - slid.x : one.x, y: one.y, z: one.frame === "world" ? one.z - slid.z : one.z, d });
+			}
+			return [...found.values()];
 		},
 		/** For the gallery: one of every fish hanging still in a row, and every animal of the bottom in a row in front, from `x`, `z`. */
 		parade(x: number, z: number) {

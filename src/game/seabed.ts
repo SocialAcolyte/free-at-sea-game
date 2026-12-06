@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { beam, blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, rooted, STILL, taper, WINDOW } from "./shapes";
+import { beam, blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, rooted, STILL, swaying, taper, WINDOW } from "./shapes";
 import { createReef, type Home, type Structure } from "./reef";
 import { fishAt, oreAt } from "./world";
 
@@ -44,6 +44,8 @@ const hashed = (n: number) => {
 	const v = Math.sin(n * 91.7 + 13.1) * 43758.5453;
 	return v - Math.floor(v);
 };
+/** The floor is never higher than this. */
+const FLOOR_TOP = DEPTH + 2.2 + 1.2 + 2.4;
 const floor = (x: number, z: number): number => DEPTH + 2.2 * Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05) + 1.2 * Math.sin((x + z) * 0.11) + 2.4 * oreAt(x, z);
 
 /** How deep the seabed lies under a point of the world: its height, below 0. */
@@ -374,10 +376,17 @@ const lattice = (x: number, z: number, seed: number) => {
 };
 /** Smooth noise, 0 to 1. */
 const noise = (x: number, z: number, seed = 0) => {
-	const [ix, iz] = [Math.floor(x), Math.floor(z)];
-	const [fx, fz] = [x - ix, z - iz];
-	const [ux, uz] = [fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)];
-	const [a, b, c, d] = [lattice(ix, iz, seed), lattice(ix + 1, iz, seed), lattice(ix, iz + 1, seed), lattice(ix + 1, iz + 1, seed)];
+	// Asked for thousands of times when the ground is laid, and for every animal on it each frame: nothing is made here to be thrown away.
+	const ix = Math.floor(x);
+	const iz = Math.floor(z);
+	const fx = x - ix;
+	const fz = z - iz;
+	const ux = fx * fx * (3 - 2 * fx);
+	const uz = fz * fz * (3 - 2 * fz);
+	const a = lattice(ix, iz, seed);
+	const b = lattice(ix + 1, iz, seed);
+	const c = lattice(ix, iz + 1, seed);
+	const d = lattice(ix + 1, iz + 1, seed);
 	return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 };
 const ramp = (lo: number, hi: number, v: number) => {
@@ -402,6 +411,14 @@ const groundAt = (x: number, z: number) => {
 	const bend = noise(x * 0.13, z * 0.13, 9) * 5;
 	const ripple = Math.sin((x * 0.8 + z * 0.6) * 7 + bend) * (1 - rock) * (1 - mat) * (0.4 + 0.6 * (1 - silt));
 	return { ore, rock, silt, grit, mat, ripple };
+};
+/** How far the ground's surface stands above the true floor at a point: `surfaceAt`'s `lift`, without its paint, for what is asked every frame. */
+const liftAt = (x: number, z: number) => {
+	const rock = Math.max(ramp(0.55, 0.7, oreAt(x, z)), ramp(0.66, 0.8, noise(x * 0.09, z * 0.09, 3)));
+	const silt = ramp(0.35, 0.7, noise(x * 0.06, z * 0.06, 1));
+	const mat = ramp(0.62, 0.8, noise(x * 0.3, z * 0.3, 7) * 0.7 + 0.3 * fishAt(x, z)) * (1 - rock);
+	const ripple = Math.sin((x * 0.8 + z * 0.6) * 7 + noise(x * 0.13, z * 0.13, 9) * 5) * (1 - rock) * (1 - mat) * (0.4 + 0.6 * (1 - silt));
+	return 0.02 + 0.02 * (ripple + 1) + 0.05 * rock * noise(x * 1.9, z * 1.9, 11) + 0.02 * mat;
 };
 /** The ground's paint at a point, and how far its surface stands above the true floor (never more than 0.09). */
 const surfaceAt = (x: number, z: number): { paint: Rgb; lift: number } => {
@@ -611,63 +628,10 @@ const ROOM: Record<Decor, number> = { rock: 220, ledge: 40, nodule: 160, weed: 4
 const SWAYS: Partial<Record<Decor, number>> = { weed: 0.22, redweed: 0.18, kelp: 0.16, fan: 0.05, mote: 0, anemone: 0.35, plumose: 0.06, plumoseOrange: 0.06, seagrass: 0.3 };
 export const createSeabed = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
+	/** How far the world has slid under the view: everything here is drawn that much back. */
+	const slid = { x: 0, z: 0 };
 	// The whole bed, coarsely: its paint is the same as the fine ground's that is laid over it near the eye, and it lies
 	// a little under the true floor (its long flat facets cut across hollows) so that the fine ground is always on top.
-	const step = 3;
-	const position: number[] = [];
-	const tint: number[] = [];
-	for (let x = -REACH; x < REACH; x += step) {
-		for (let z = -REACH; z < REACH; z += step) {
-			const corners = [
-				[x, z],
-				[x + step, z],
-				[x, z + step],
-				[x + step, z + step],
-			].map(([cx, cz]) => new THREE.Vector3(cx as number, floor(cx as number, cz as number) - 0.3, cz as number));
-			const [a, b, c, d] = corners as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
-			for (const [p, q, r] of [
-				[a, c, b],
-				[b, c, d],
-			] as const) {
-				// The fine ground's own paint, so rich ground reads from above as dark rock stained with ore.
-				for (const v of [p, q, r]) {
-					position.push(v.x, v.y, v.z);
-					tint.push(...surfaceAt(v.x + 0.37, v.z + 0.21).paint);
-				}
-			}
-		}
-	}
-	const ground = new THREE.BufferGeometry();
-	ground.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
-	ground.setAttribute("aTint", new THREE.Float32BufferAttribute(tint, 3));
-	ground.computeVertexNormals();
-
-	// Reefs and kelp where the fishing is good: each a mound of rock with coral on it, or a stand of kelp. They show
-	// from above as they always did, and close to they are made of pieces a diver's size.
-	const growth: THREE.BufferGeometry[] = [ground];
-	const at = (parts: THREE.BufferGeometry[], x: number, y: number, z: number, size: number, tall = size, turn = 0) => parts.map((g) => g.scale(size, tall, size).rotateY(turn).translate(x, y, z));
-	for (let n = 0; n < 900; n++) {
-		const [x, z] = [(hashed(n) - 0.5) * 2 * REACH, (hashed(n + 0.5) - 0.5) * 2 * REACH];
-		const rich = fishAt(x, z);
-		if (hashed(n + 0.25) > rich * rich) continue;
-		const y = floor(x, z);
-		const s = 0.6 + hashed(n + 0.7) * 1.2;
-		if (n % 3 === 0) {
-			for (let k = 0; k < 6; k++) {
-				const [a, r] = [k * 1.05 + n, 0.25 + 0.5 * hashed(n + k * 0.13)];
-				growth.push(...at(DECOR.kelp(), x + r * Math.cos(a), y, z + r * Math.sin(a), 0.9 + 0.4 * hashed(k + n), (1.8 + 2.2 * hashed(n * 3 + k)) * s, a));
-			}
-		} else {
-			growth.push(painted(blob(0.9 * s, x, y + 0.05, z, [1, 0.42, 0.85], 7, 4), ROCK), painted(blob(0.5 * s, x + 0.6 * s, y + 0.02, z + 0.3 * s, [1, 0.5, 1], 6, 3), [0.3, 0.33, 0.35]));
-			for (let k = 0; k < 7; k++) {
-				const [a, r] = [k * 0.9 + n, (0.15 + 0.6 * hashed(n + k * 0.31)) * s];
-				const kind = (["stag", "brain", "fan"] as const)[(n + k) % 3] as "stag" | "brain" | "fan";
-				growth.push(...at(kind === "brain" ? DECOR.brain(false) : DECOR[kind](), x + r * Math.cos(a), y + 0.3 * s * (1 - r / s), z + r * Math.sin(a), (0.25 + 0.3 * hashed(k * 7 + n)) * s, undefined, a * 3));
-			}
-		}
-	}
-	const bed = scene.adopt(new THREE.Mesh(mergeGeometries(growth), material));
-
 	// Near the eye, the ground is laid again finely and what lives on it is stood round: both follow whoever is looking.
 	const [FINE, SPAN] = [0.2, 124];
 	const patch = new THREE.BufferGeometry();
@@ -680,16 +644,119 @@ export const createSeabed = (scene: TessellateScene) => {
 	patch.setAttribute("aTint", new THREE.BufferAttribute(patchTint, 3));
 	patch.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(patchAt.length), 3));
 	const fine = scene.adopt(new THREE.Mesh(patch, material));
+	fine.name = "seabed:fine";
 	fine.visible = false;
+	/** How high each kind of growth stands, a unit tall; and how high the highest of each stands as it is laid now. */
+	const tall = {} as Record<Decor, number>;
+
 	const decor = Object.fromEntries(
 		(Object.keys(DECOR) as Decor[]).map((kind) => {
-			const mesh = scene.adopt(new THREE.InstancedMesh(mergeGeometries(DECOR[kind]().map((g) => (g.index ? g.toNonIndexed() : g))), scene.shader(rooted(SWAYS[kind] ?? 0, kind === "mote", kind === "mote" || kind === "kelp"), FRAGMENT), ROOM[kind]));
+			const mesh = scene.adopt(new THREE.InstancedMesh(mergeGeometries(DECOR[kind]().map((g) => (g.index ? g.toNonIndexed() : g))), scene.shader(rooted(kind === "mote", kind === "mote" || kind === "kelp"), FRAGMENT, swaying(SWAYS[kind] ?? 0)), ROOM[kind]));
 			mesh.name = `seabed:${kind}`;
+			mesh.geometry.computeBoundingBox();
+			tall[kind] = mesh.geometry.boundingBox?.max.y ?? 1;
 			mesh.frustumCulled = false;
 			mesh.count = 0;
 			return [kind, mesh];
 		}),
 	) as unknown as Record<Decor, THREE.InstancedMesh>;
+	// Nothing that grows on the floor round the eye stands higher than this: kelp is kept 1.6 under still water (see
+	// `kelpTall`), and nothing else is laid taller than 1.3 of its own height.
+	const growthTop = Math.max(...(Object.keys(tall) as Decor[]).map((kind) => (kind === "kelp" ? -1.6 + Math.max(0, tall.kelp - 1) * 3.3 : FLOOR_TOP + 1.3 * tall[kind]))) + 0.15;
+	// It is drawn in squares, each with what grows on it, so that only the squares in view are drawn (and none of it
+	// from above an open sea, which hides it all: see the scene's `Traits`).
+	//
+	// Making it is the longest thing the start of the page does (a third of a second and more: nine hundred mounds,
+	// each built piece by piece), and from above an open sea none of it shows. So it is made a few milliseconds a frame
+	// (`raise`), beginning once the first frame is out; and all at once only if the eye comes to where it could be seen
+	// before it is done.
+	const step = 3;
+	const SQUARE = 30;
+	const across = Math.ceil((2 * REACH) / SQUARE);
+	const squareOf = (x: number, z: number) => Math.min(across - 1, Math.max(0, Math.floor((x + REACH) / SQUARE))) * across + Math.min(across - 1, Math.max(0, Math.floor((z + REACH) / SQUARE)));
+	const squares = Array.from({ length: across * across }, () => ({ position: [] as number[], tint: [] as number[], growth: [] as THREE.BufferGeometry[] }));
+	const corner = new THREE.Vector3();
+	const beds: THREE.Mesh[] = [];
+	/** Each mound: where, how big, and how high it can stand (known before it is built, to tell whether the sea hides it). */
+	const mounds: { n: number; x: number; z: number; y: number; s: number }[] = [];
+	let bedTop = FLOOR_TOP;
+	for (let n = 0; n < 900; n++) {
+		const [x, z] = [(hashed(n) - 0.5) * 2 * REACH, (hashed(n + 0.5) - 0.5) * 2 * REACH];
+		const rich = fishAt(x, z);
+		if (hashed(n + 0.25) > rich * rich) continue;
+		const [y, s] = [floor(x, z), 0.6 + hashed(n + 0.7) * 1.2];
+		mounds.push({ n, x, z, y, s });
+		// Kelp six strands to a stand, each as tall as it is made below; coral and rock no higher than their mound and a head on it.
+		bedTop = Math.max(bedTop, n % 3 === 0 ? y + tall.kelp * 4 * s : y + 0.3 * s + 0.55 * s * Math.max(tall.stag, tall.brain, tall.fan, 1));
+	}
+	const raising = (function* (): Generator<undefined, void, undefined> {
+		for (let x = -REACH; x < REACH; x += step) {
+			for (let z = -REACH; z < REACH; z += step) {
+				const { position, tint } = squares[squareOf(x + step / 2, z + step / 2)] as (typeof squares)[number];
+				// Two triangles: (a, c, b) and (b, c, d), of the corners a at (x, z), b a step along x, c a step along z, d both.
+				for (const [dx, dz] of [
+					[0, 0],
+					[0, 1],
+					[1, 0],
+					[1, 0],
+					[0, 1],
+					[1, 1],
+				] as const) {
+					corner.set(x + dx * step, 0, z + dz * step);
+					position.push(corner.x, floor(corner.x, corner.z) - 0.3, corner.z);
+					// The fine ground's own paint, so rich ground reads from above as dark rock stained with ore.
+					tint.push(...surfaceAt(corner.x + 0.37, corner.z + 0.21).paint);
+				}
+			}
+			yield;
+		}
+
+		// Reefs and kelp where the fishing is good: each a mound of rock with coral on it, or a stand of kelp. They show
+		// from above as they always did, and close to they are made of pieces a diver's size.
+		const at = (parts: THREE.BufferGeometry[], x: number, y: number, z: number, size: number, tall = size, turn = 0) => parts.map((g) => g.scale(size, tall, size).rotateY(turn).translate(x, y, z));
+		for (const { n, x, z, y, s } of mounds) {
+			const { growth } = squares[squareOf(x, z)] as (typeof squares)[number];
+			if (n % 3 === 0) {
+				for (let k = 0; k < 6; k++) {
+					const [a, r] = [k * 1.05 + n, 0.25 + 0.5 * hashed(n + k * 0.13)];
+					growth.push(...at(DECOR.kelp(), x + r * Math.cos(a), y, z + r * Math.sin(a), 0.9 + 0.4 * hashed(k + n), (1.8 + 2.2 * hashed(n * 3 + k)) * s, a));
+				}
+			} else {
+				growth.push(painted(blob(0.9 * s, x, y + 0.05, z, [1, 0.42, 0.85], 7, 4), ROCK), painted(blob(0.5 * s, x + 0.6 * s, y + 0.02, z + 0.3 * s, [1, 0.5, 1], 6, 3), [0.3, 0.33, 0.35]));
+				for (let k = 0; k < 7; k++) {
+					const [a, r] = [k * 0.9 + n, (0.15 + 0.6 * hashed(n + k * 0.31)) * s];
+					const kind = (["stag", "brain", "fan"] as const)[(n + k) % 3] as "stag" | "brain" | "fan";
+					growth.push(...at(kind === "brain" ? DECOR.brain(false) : DECOR[kind](), x + r * Math.cos(a), y + 0.3 * s * (1 - r / s), z + r * Math.sin(a), (0.25 + 0.3 * hashed(k * 7 + n)) * s, undefined, a * 3));
+				}
+			}
+			yield;
+		}
+		for (const square of squares) {
+			if (!square.position.length) continue;
+			const ground = new THREE.BufferGeometry();
+			ground.setAttribute("position", new THREE.Float32BufferAttribute(square.position, 3));
+			ground.setAttribute("aTint", new THREE.Float32BufferAttribute(square.tint, 3));
+			ground.computeVertexNormals();
+			const merged = mergeGeometries([ground, ...square.growth]);
+			ground.dispose();
+			for (const g of square.growth) g.dispose();
+			const mesh = scene.bound(scene.adopt(new THREE.Mesh(merged, material)), { sunk: true });
+			mesh.name = `seabed:bed:${beds.length}`;
+			mesh.position.set(-slid.x, 0, -slid.z);
+			beds.push(mesh);
+			yield;
+		}
+	})();
+	let raised = false;
+	/** Goes on with making the bed for `budget` milliseconds. */
+	const raise = (budget: number) => {
+		const until = performance.now() + budget;
+		while (!raised) {
+			raised = raising.next().done === true;
+			if (performance.now() >= until) return;
+		}
+	};
+
 	/** What the water is: null leaves each stretch of bottom to be coral garden or kelp as it falls. */
 	let waters: "warm" | "cold" | null = null;
 	/** How much of a coral garden a stretch of bottom is (warm water, 1), or kelp ground (cold, 0). */
@@ -697,24 +764,38 @@ export const createSeabed = (scene: TessellateScene) => {
 	/** Where the warm sand is grown over with seagrass: 0 bare to 1 a meadow. */
 	const meadowAt = (x: number, z: number) => ramp(0.58, 0.72, noise(x * 0.11, z * 0.11, 23));
 	// The reef's animals stand on the ground as it is drawn near the eye: over the true floor by its ripples and rock.
-	const reef = createReef(scene, (x, z) => floor(x, z) + 0.012 + surfaceAt(x, z).lift);
+	const reef = createReef(scene, (x, z) => floor(x, z) + 0.012 + liftAt(x, z), FLOOR_TOP);
 	/** What is built under the water round the town, as the game last said; and where the eye was when it was last filled. */
 	let structures: Structure[] = [];
 	let structuresKey = "";
 	const gathered = { x: 1e9, z: 1e9, key: "" };
 	const eyeAt = new THREE.Vector3(0, 10, 0);
+	const walker = new THREE.Vector3();
 	let clock = 0;
 	let paraded = false;
 	const laid = { x: 1e9, z: 1e9 };
+	/** How far round the eye the growth is stood. */
+	const NEAR = 13;
 	const placing = new THREE.Matrix4();
 	const turned = new THREE.Quaternion();
 	const UP = new THREE.Vector3(0, 1, 0);
 	const [spot, size] = [new THREE.Vector3(), new THREE.Vector3()];
-	/** Lays the fine ground and stands the growth round a point of the world. */
-	const lay = (cx: number, cz: number) => {
-		laid.x = cx;
-		laid.z = cz;
+	// The ground and the growth are worked out into buffers of their own and only then put in place of what is drawn
+	// (`show`): so the working out can be spread over as many frames as it needs, a few milliseconds of each, where it
+	// used to stop the frame it fell in for thirty or forty every couple of strokes of a swim.
+	const backAt = new Float32Array(patchAt.length);
+	const backTint = new Float32Array(patchAt.length);
+	const backNormal = new Float32Array(patchAt.length);
+	const backs = Object.fromEntries((Object.keys(DECOR) as Decor[]).map((kind) => [kind, { matrix: new Float32Array(ROOM[kind] * 16), count: 0, top: -Infinity }])) as Record<Decor, { matrix: Float32Array; count: number; top: number }>;
+	/** What has been worked out and not yet shown: round where, how high the ground stands in it, and what life gathers round. */
+	let worked: { x: number; z: number; highest: number; homes: Home[] } | null = null;
+	/**
+	 * Works out the fine ground and the growth round a point of the world, into the buffers at the back. It stops to
+	 * let a frame go by (`yield`) every so often; run to its end, it leaves `worked` to be shown.
+	 */
+	const lay = function* (cx: number, cz: number): Generator<undefined, void, undefined> {
 		const [x0, z0] = [Math.round(cx / FINE) * FINE - (SPAN / 2) * FINE, Math.round(cz / FINE) * FINE - (SPAN / 2) * FINE];
+		let highest = -Infinity;
 		for (let i = 0; i <= SPAN; i++) {
 			for (let j = 0; j <= SPAN; j++) {
 				const [x, z] = [x0 + j * FINE, z0 + i * FINE];
@@ -722,28 +803,52 @@ export const createSeabed = (scene: TessellateScene) => {
 				// The edge comes down to the coarse ground, so the join does not show.
 				const edge = Math.min(1, Math.min(i, j, SPAN - i, SPAN - j) / 8);
 				const n = (i * (SPAN + 1) + j) * 3;
-				patchAt[n] = x;
-				patchAt[n + 1] = floor(x, z) + 0.012 + lift * edge;
-				patchAt[n + 2] = z;
-				patchTint.set(paint, n);
+				backAt[n] = x;
+				backAt[n + 1] = floor(x, z) + 0.012 + lift * edge;
+				backAt[n + 2] = z;
+				backTint.set(paint, n);
+				highest = Math.max(highest, backAt[n + 1] as number);
 			}
+			if (i % 4 === 3) yield;
 		}
-		(patch.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
-		(patch.getAttribute("aTint") as THREE.BufferAttribute).needsUpdate = true;
-		patch.computeVertexNormals();
-		for (const mesh of Object.values(decor)) mesh.count = 0;
+		// Its normals, as `computeVertexNormals` has them: each face's, weighted by its area, summed at its corners.
+		backNormal.fill(0);
+		for (let t = 0; t < order.length; t += 3) {
+			const [a, b, c] = [(order[t] as number) * 3, (order[t + 1] as number) * 3, (order[t + 2] as number) * 3];
+			const [ux, uy, uz] = [(backAt[c] as number) - (backAt[b] as number), (backAt[c + 1] as number) - (backAt[b + 1] as number), (backAt[c + 2] as number) - (backAt[b + 2] as number)];
+			const [vx, vy, vz] = [(backAt[a] as number) - (backAt[b] as number), (backAt[a + 1] as number) - (backAt[b + 1] as number), (backAt[a + 2] as number) - (backAt[b + 2] as number)];
+			const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+			for (const at of [a, b, c]) {
+				backNormal[at] = (backNormal[at] as number) + nx;
+				backNormal[at + 1] = (backNormal[at + 1] as number) + ny;
+				backNormal[at + 2] = (backNormal[at + 2] as number) + nz;
+			}
+			if (t % 9000 === 8997) yield;
+		}
+		for (let n = 0; n < backNormal.length; n += 3) {
+			const [x, y, z] = [backNormal[n] as number, backNormal[n + 1] as number, backNormal[n + 2] as number];
+			const k = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+			backNormal[n] = x * k;
+			backNormal[n + 1] = y * k;
+			backNormal[n + 2] = z * k;
+		}
+		yield;
+		for (const back of Object.values(backs)) {
+			back.count = 0;
+			back.top = -Infinity;
+		}
 		/** What life gathers round, for the reef's fish and animals. */
 		const homes: Home[] = [];
 		const HOMES: Partial<Record<Decor, Home["kind"]>> = { stag: "stag", brain: "coral", fan: "coral", bommie: "coral", bommie2: "coral", boulder: "rock", rock: "rock", ledge: "ledge", kelp: "kelp", seagrass: "grass", anemone: "anemone", plumose: "plumose", plumoseOrange: "plumose", clam: "clam", tubes: "sponge" };
 		const put = (kind: Decor, x: number, y: number, z: number, w: number, h: number, turn: number) => {
-			const mesh = decor[kind];
-			if (mesh.count >= ROOM[kind]) return;
-			placing.compose(spot.set(x, y, z), turned.setFromAxisAngle(UP, turn), size.set(w, h, w));
-			mesh.setMatrixAt(mesh.count++, placing);
+			const back = backs[kind];
+			if (back.count >= ROOM[kind]) return;
+			placing.compose(spot.set(x, y, z), turned.setFromAxisAngle(UP, turn), size.set(w, h, w)).toArray(back.matrix, back.count++ * 16);
+			back.top = Math.max(back.top, y + h * tall[kind]);
 			const home = HOMES[kind];
 			if (home && (kind !== "rock" || w > 0.2) && (kind !== "kelp" || lattice(Math.round(x * 10), Math.round(z * 10), 3) < 0.25)) homes.push({ kind: home, x, y, z, size: w * 0.5, warm: gardenAt(x, z) > 0.5 });
 		};
-		const [CELL, NEAR] = [1, 13];
+		const CELL = 1;
 		for (let gx = Math.floor((cx - NEAR) / CELL); gx <= Math.floor((cx + NEAR) / CELL); gx++) {
 			for (let gz = Math.floor((cz - NEAR) / CELL); gz <= Math.floor((cz + NEAR) / CELL); gz++) {
 				for (let k = 0; k < 4; k++) {
@@ -802,24 +907,103 @@ export const createSeabed = (scene: TessellateScene) => {
 					put("mote", x, bottom + 0.15 + (-0.25 - bottom) * lattice(gx, gz, k + 90) ** 1.6, z, s, s, 0);
 				}
 			}
+			yield;
 		}
-		for (const mesh of Object.values(decor)) mesh.instanceMatrix.needsUpdate = true;
+		worked = { x: cx, z: cz, highest, homes };
+	};
+	/** Puts what has been worked out in place of what is drawn. */
+	const show = () => {
+		if (!worked) return;
+		const { x: cx, z: cz, highest, homes } = worked;
+		worked = null;
+		laid.x = cx;
+		laid.z = cz;
+		for (const [name, from] of [
+			["position", backAt],
+			["aTint", backTint],
+			["normal", backNormal],
+		] as const) {
+			const to = patch.getAttribute(name) as THREE.BufferAttribute;
+			(to.array as Float32Array).set(from);
+			to.needsUpdate = true;
+		}
+		scene.sink(fine, highest + 0.01);
+		for (const kind of Object.keys(decor) as Decor[]) {
+			const [mesh, back] = [decor[kind], backs[kind]];
+			mesh.count = back.count;
+			// What drifts goes a hand's breadth up and down; nothing else leaves its own height.
+			scene.sink(mesh, back.top + 0.15);
+			if (!back.count) continue;
+			(mesh.instanceMatrix.array as Float32Array).set(back.matrix.subarray(0, back.count * 16));
+			mesh.instanceMatrix.clearUpdateRanges();
+			mesh.instanceMatrix.addUpdateRange(0, back.count * 16);
+			mesh.instanceMatrix.needsUpdate = true;
+		}
 		// What has been built on the bottom near by draws the most.
 		for (const there of built.values()) if (Math.hypot(there.x - cx, there.z - cz) < NEAR) homes.push({ kind: "build", build: there.kind, x: there.x, y: floor(there.x, there.z), z: there.z, size: 1.5, warm: gardenAt(there.x, there.z) > 0.5 });
 		if (!paraded) reef.lay(homes, cx, cz);
 	};
-	// Something always drawn, to learn where the eye is: the fine ground and the growth are only there for an eye
-	// near or under the surface, and are laid again when it has moved on a few strokes.
-	const watcher = scene.adopt(new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, -400, 0, 0, -400, 0, 0, -400, 0], 3)), new THREE.MeshBasicMaterial({ visible: true, colorWrite: false, depthWrite: false })));
-	watcher.frustumCulled = false;
-	let close = false;
-	watcher.onBeforeRender = (_renderer, _scene, camera) => {
-		if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
-		const eye = camera.position;
-		eyeAt.copy(eye);
-		close = eye.y < 3.5;
-		if (close && Math.hypot(eye.x + slid.x - laid.x, eye.z + slid.z - laid.z) > 2.2) lay(eye.x + slid.x, eye.z + slid.z);
+	/** The working out under way, and round where. */
+	let work: { steps: Generator<undefined, void, undefined>; x: number; z: number } | null = null;
+	/** Whatever is laid, worked out or being worked out is of a seabed that has changed since: all of it is to be done again. */
+	const relay = () => {
+		laid.x = 1e9;
+		worked = work = null;
 	};
+	/** Goes on with the working out for `budget` milliseconds; true once it is done. */
+	const labour = (budget: number) => {
+		if (!work) return false;
+		const until = performance.now() + budget;
+		for (;;) {
+			if (work.steps.next().done) {
+				work = null;
+				return true;
+			}
+			if (performance.now() >= until) return false;
+		}
+	};
+	// The fine ground and the growth are only there for an eye near or under the surface, and are laid again when it has
+	// moved on a few strokes. The scene says where the eye is before each frame is drawn.
+	let close = false;
+	const STROKES = 2.2;
+	const went = { x: 0, z: 0, at: 0 };
+	scene.watch((eye) => {
+		// The bed itself, if it is still being made: a little of it, or the rest of it now if the sea no longer hides it.
+		if (!raised) raise(scene.hides(bedTop + 0.3) ? 4 : Infinity);
+		eyeAt.set(eye.x, eye.y, eye.z);
+		close = eye.y < 3.5;
+		fine.visible = close;
+		const [x, z] = [eye.x + slid.x, eye.z + slid.z];
+		// How fast the eye is going over the bottom, metres a second.
+		const now = performance.now();
+		const pace = Math.hypot(x - went.x, z - went.z) / Math.max(0.004, (now - went.at) / 1000);
+		Object.assign(went, { x, z, at: now });
+		if (!close) {
+			for (const mesh of Object.values(decor)) mesh.visible = false;
+			return;
+		}
+		const off = (at: { x: number; z: number } | null) => (at ? Math.hypot(x - at.x, z - at.z) : Infinity);
+		// From above an open sea none of it shows (the scene leaves it out): what is worked out then waits to be shown.
+		const hidden = scene.hides(growthTop);
+		if (worked && !hidden && off(worked) < off(laid)) show();
+		if (off(laid) > STROKES && off(worked) > STROKES) {
+			// Working out for somewhere the eye has since left behind is given up; and above an open sea none is begun
+			// from a boat under way, which will be somewhere else before it is done.
+			if (work && (off(work) > 2 * STROKES || (hidden && pace > 4))) work = null;
+			if (!work && (!hidden || pace < 4)) {
+				// It is worked out into the same buffers as whatever was waiting to be shown, which is stale by now.
+				worked = null;
+				work = { steps: lay(x, z), x, z };
+			}
+			// An eye under the water with nothing laid anywhere near it (it has only now gone under, or the seabed has
+			// changed) cannot wait: all of it at once. Otherwise two milliseconds a frame; fewer still while none of it can
+			// be seen, when it is only being got ready in case the eye goes under here.
+			// (Shown at once only then: otherwise in the next frame, which has none of the working out to do as well.)
+			const budget = eye.under && off(laid) > NEAR / 2 ? Infinity : hidden ? 1 : 2;
+			if (labour(budget) && budget === Infinity) show();
+		}
+		for (const mesh of Object.values(decor)) mesh.visible = mesh.count > 0;
+	});
 
 	// Shoals: each a school of fish a metre or so long, milling round its own middle at two or three lengths a second.
 	// Each fish beats its tail as it goes (see `SCHOOLING`): each point of it is given which way is sideways for that
@@ -851,7 +1035,8 @@ export const createSeabed = (scene: TessellateScene) => {
 	for (let n = 0; n < 260 && shoals.length < 34; n++) {
 		const [x, z] = [(hashed(n + 3.3) - 0.5) * 2 * (REACH - 20), (hashed(n + 5.9) - 0.5) * 2 * (REACH - 20)];
 		if (fishAt(x, z) < 0.55) continue;
-		const mesh = scene.adopt(new THREE.Mesh(kinds[n % kinds.length], schooling));
+		const mesh = scene.bound(scene.adopt(new THREE.Mesh(kinds[n % kinds.length], schooling)), { sunk: true, pad: 0.4 });
+		mesh.name = `seabed:shoal:${shoals.length}`;
 		mesh.position.set(x, -2.2 - hashed(n + 1.1) * 3.5, z);
 		const spin = 0.12 + hashed(n + 2.2) * 0.2;
 		mesh.onBeforeRender = () => {
@@ -862,8 +1047,6 @@ export const createSeabed = (scene: TessellateScene) => {
 	}
 
 	const built = new Map<string, { mesh: THREE.Mesh; x: number; z: number; kind: SeabedId }>();
-	/** How far the world has slid under the view: everything here is drawn that much back. */
-	const slid = { x: 0, z: 0 };
 	const key = (x: number, z: number) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
 	const ray = new THREE.Raycaster();
 
@@ -879,7 +1062,7 @@ export const createSeabed = (scene: TessellateScene) => {
 				old.mesh.geometry.dispose();
 			}
 			built.set(key(x, z), { mesh, x, z, kind });
-			laid.x = 1e9;
+			relay();
 		},
 		remove(x: number, z: number) {
 			const there = built.get(key(x, z));
@@ -902,7 +1085,7 @@ export const createSeabed = (scene: TessellateScene) => {
 		shift(dx: number, dz: number) {
 			slid.x = dx;
 			slid.z = dz;
-			bed.position.set(-dx, 0, -dz);
+			for (const bed of beds) bed.position.set(-dx, 0, -dz);
 			fine.position.set(-dx, 0, -dz);
 			for (const mesh of Object.values(decor)) mesh.position.set(-dx, 0, -dz);
 			for (const shoal of shoals) shoal.mesh.position.set(shoal.x - dx, shoal.mesh.position.y, shoal.z - dz);
@@ -933,8 +1116,6 @@ export const createSeabed = (scene: TessellateScene) => {
 		tick(dt: number) {
 			clock += dt;
 			for (const { mesh, spin } of shoals) mesh.rotation.y += spin * dt;
-			fine.visible = close;
-			for (const mesh of Object.values(decor)) mesh.visible = close && mesh.count > 0;
 			// Round what is built: filled again when the eye has moved on, or what is built has changed.
 			if (close && (structuresKey !== gathered.key || Math.hypot(eyeAt.x - gathered.x, eyeAt.z - gathered.z) > 2.5)) {
 				Object.assign(gathered, { x: eyeAt.x, z: eyeAt.z, key: structuresKey });
@@ -944,7 +1125,8 @@ export const createSeabed = (scene: TessellateScene) => {
 					eyeAt.z,
 				);
 			}
-			if (close) reef.tick(clock, { x: eyeAt.x + slid.x, y: eyeAt.y, z: eyeAt.z + slid.z });
+			// The bottom's animals are walked only where they can be seen: not from above an open sea.
+			if (close && !scene.hides(FLOOR_TOP + 1)) reef.tick(clock, walker.set(eyeAt.x + slid.x, eyeAt.y, eyeAt.z + slid.z));
 			reef.show(close, close);
 		},
 		/**
@@ -959,6 +1141,10 @@ export const createSeabed = (scene: TessellateScene) => {
 		sighted(x: number, y: number, z: number, reach: number) {
 			return reef.sighted({ x: x + slid.x, y, z: z + slid.z }, { x, y, z }, reach);
 		},
+		/** The same, with where each is in the scene. */
+		seen(x: number, y: number, z: number, reach: number) {
+			return reef.seen({ x: x + slid.x, y, z: z + slid.z }, { x, y, z }, reach, slid);
+		},
 		/** For tests: how many of each fish and animal are laid round the eye. */
 		reefCounts: () => reef.counts(),
 		/** For the gallery: one of every kind of reef animal in a row, held there (the eye's own laying is stopped). */
@@ -972,11 +1158,10 @@ export const createSeabed = (scene: TessellateScene) => {
 				mesh.visible = n / shoals.length < left;
 			});
 		},
-		bed,
 		/** Says what the water is, so the right things grow in it: coral in warm water, kelp in cold. Without it each stretch of bottom is one or the other as it falls. */
 		waters(kind: "warm" | "cold" | null) {
 			waters = kind;
-			laid.x = 1e9;
+			relay();
 			gathered.key = "";
 		},
 		/** Every shoal: where its middle is in the world, and how deep it swims. */

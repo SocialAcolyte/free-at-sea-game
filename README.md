@@ -170,6 +170,7 @@ it), `creatures.ts` and `lurkers.ts` (what lives in the sea and on the island), 
 | `?slot=name`     | A separate save, named. Tests use one each so that they never touch a real game    |
 | `?fast=10`       | Tugs move that many times faster, so a platform is moored in seconds               |
 | `?events=1`      | Visitors and disasters begin almost at once (6 s and 25 s in, not 90 s and 200 s)  |
+| `?survey=1`      | A new world is founded on the old survey: the first six sites that fit             |
 | `?t=0.7`         | The time of day a new town opens at, 0 dawn to 1 the next dawn (0.74 is night)     |
 | `?weather=storm` | A new town opens in a storm                                                        |
 | `?fake`          | Stand-in data for the map, the tech tree and the kit, for working on the interface |

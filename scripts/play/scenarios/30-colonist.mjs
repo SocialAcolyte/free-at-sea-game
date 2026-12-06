@@ -26,7 +26,7 @@ const WHERE = `({ wet: d.swimmer.wet, depth: d.swimmer.depth, ashore: d.swimmer.
 export default [
 	{
 		name: "opening",
-		about: "New → Colonist → difficulty → survey → Establish: the Tropics, three lives, ten credits, a name, and four opening cards in order",
+		about: "New → Colonist → difficulty → survey → Establish: the Tropics, three lives, ten credits, a name, and four opening cards in order, which give no experience",
 		async run(ctx) {
 			const game = await colonist(ctx, { opening: true });
 			const start = await game.g(`({ play: d.play, credits: d.credits, climate: g.town().climate, uses: d.areas.map((a) => a.use).sort(), name: d.body.name, land: d.shore.land, body: ${BODY} })`);
@@ -38,7 +38,7 @@ export default [
 			equal([start.body.lives, start.body.kit], [3, { life: 3, carry: 12, breath: 20, pace: 1 }], "lives and kit at level 1");
 			equal([start.body.level, start.body.xp, start.body.hunger], [1, 0, 100], "level, experience and hunger at the start");
 			equal(start.uses, ["bare", "port"], "the quay and one deck");
-			// Four cards, each answered on the card itself; each is worth a little experience.
+			// Four cards, each answered on the card itself. They are told, not earned: none is worth experience.
 			const told = [];
 			for (let n = 0; n < 4; n++) {
 				await game.waitFor(`d.saga.telling && d.saga.kind === "opening"`, { timeout: 20000, what: `opening card ${n + 1}` });
@@ -50,12 +50,12 @@ export default [
 			equal(new Set(told).size, 4, `four different cards (${told})`);
 			await game.waitFor(`d.body.opened === 4`, { what: "the opening to be counted as told" });
 			const after = await game.g(`({ xp: d.body.xp, choices: d.story.choices, seen: d.story.seen })`);
-			equal(after.xp, 16, "experience for four cards answered");
+			equal(after.xp, 0, "experience for the opening's four cards");
 			atLeast(Object.keys(after.choices).length, 1, "the opening's last card asks something that is remembered");
 			// The readouts are a colonist's.
 			await game.waitText("[data-hud]", /COLONIST · MARA VOE/i);
-			// Sixteen experience is level 2 already.
-			matches(await game.waitText("[data-self]", /LEVEL \| 2/i), /LIVES \| 3 .*BAG \| 0 \/ 12/i, "the body's readouts");
+			// The first level is still to be earned.
+			matches(await game.waitText("[data-self]", /LEVEL \| 1/i), /LIVES \| 3 .*BAG \| 0 \/ 12/i, "the body's readouts");
 			matches(await game.text("[data-prompt]"), /FISH/i, "what can be done on the quay");
 		},
 	},
@@ -89,7 +89,8 @@ export default [
 			await game.waitFor(`d.body.bag.fish === ${before.bag.fish - 1}`, { what: "a fish to be eaten" });
 			const after = await game.g(BODY);
 			close(after.hunger - before.hunger, 25, 0.5, "what a fish feeds");
-			equal(after.xp - before.xp, 1, "experience for a meal");
+			// One for the meal; and six more if the first hour's "Eat a fish" was paid in the same moment.
+			truthy([1, 7].includes(after.xp - before.xp), `experience for a meal (${after.xp - before.xp})`);
 			// Hungry is slower, and it shows.
 			await game.call(`g.testBody({ hunger: 4 })`);
 			await game.waitText("[data-self]", /HUNGRY|STARV/i);
@@ -225,10 +226,15 @@ export default [
 				equal([where.wet, where.ashore], [lies !== "land", lies === "land"], `where the swimmer is for a ${item} lying ${lies}`);
 				const before = await game.g(BODY);
 				await game.page.press("f");
-				await game.waitFor(`(d.body.bag[${JSON.stringify(item)}] ?? 0) === ${(before.bag[item] ?? 0) + find.gives}`, { what: `${find.gives} ${item} (${lies}) in the bag` });
+				// A shoal that is bunched as the net goes out gives one more: which it is turns on the moment of the throw.
+				const bonus = lies === "shoal" ? 1 : 0;
+				await game.waitFor(`(d.body.bag[${JSON.stringify(item)}] ?? 0) >= ${(before.bag[item] ?? 0) + find.gives} && (d.body.bag[${JSON.stringify(item)}] ?? 0) <= ${(before.bag[item] ?? 0) + find.gives + bonus}`, {
+					what: `${find.gives} ${item} (${lies}) in the bag`,
+				});
 				taken++;
 				const after = await game.g(BODY);
-				equal(after.harvested - before.harvested, find.gives, `gathered count for ${item} (${lies})`);
+				atLeast(after.harvested - before.harvested, find.gives, `gathered count for ${item} (${lies})`);
+				atLeast(find.gives + bonus, after.harvested - before.harvested, `and no more than that for ${item} (${lies})`);
 				// At least: a shark that came by and went away while this was going on is worth experience too.
 				atLeast(after.xp - before.xp, 2 * find.gives, `experience for ${item} (${lies})`);
 				if (lies === "shoal") {
@@ -588,13 +594,16 @@ export default [
 			more(gap, 1.0, "and not inside it");
 			// A platform ordered, lying by the quay: run into, it moves.
 			await game.call(`g.setTool("flotation")`);
+			// Wherever the tug has come to rest against the deck, the view from her wheel is turned to the berth before it is tapped.
+			await game.g(`[g.camera.face(Math.atan2(d.berths[0].z - d.boat.z, d.berths[0].x - d.boat.x), 0.3), g.testRun(0.5)]`);
+			await sleep(300);
 			const berth = await game.g(`g.testPoint(d.berths[0].x + d.drift.x, d.berths[0].z + d.drift.z)`);
 			await game.call(`g.tap(${berth.x}, ${berth.y})`);
 			await game.call(`g.setTool(null)`);
 			await game.waitFor(`g.testAfloat().tows.some((t) => t.held)`, { what: "a platform lying on the water" });
 			const lying = (await game.call(`g.testAfloat()`)).tows.find((t) => t.held);
 			const a = Math.atan2(lying.z - boat.z, lying.x - boat.x);
-			await game.call(`[g.testSail(${lying.x - 2.6 * Math.cos(a) + start.adrift.x}, ${lying.z - 2.6 * Math.sin(a) + start.adrift.z}, ${a}), g.testDrive(0, 0.6), g.testRun(4), g.testDrive(null)]`);
+			await game.call(`[g.testSail(${lying.x - 2.6 * Math.cos(a) + start.adrift.x}, ${lying.z - 2.6 * Math.sin(a) + start.adrift.z}, ${a}), g.testDrive(0, 0.6), g.testRun(6), g.testDrive(null)]`);
 			const after = (await game.call(`g.testAfloat()`)).tows.find((t) => t.i === lying.i);
 			if (after) more(Math.hypot(after.x - lying.x, after.z - lying.z), 0.3, "the platform pushed along");
 			// On the line and hauled straight across the town: it never comes nearer a deck than its own breadth.
@@ -930,6 +939,8 @@ export default [
 			await game.waitVisible("[data-builder]");
 			const rows = await game.dom(`[...document.querySelectorAll("[data-builder] [data-row]")].map((r) => r.querySelectorAll("[data-pick]").length)`);
 			equal(rows, [13, 6, 9, 4, 8], "parts to build with, fittings, parts to live by, the wall's four claddings, and paints");
+			// One group of parts is out at a time: Live is asked for by name.
+			await game.click(`[data-builder] [data-group="live"]`);
 			await game.click(`[data-builder] [data-row="live"] [data-pick="0"]`);
 			await game.click(`[data-builder] [data-row="colours"] [data-pick="4"]`);
 			await game.click(`[data-builder] [data-turn]`);
@@ -1320,7 +1331,7 @@ export default [
 			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
 			await game.call(`g.testOpening(true)`);
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
-			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await game.call(`[g.setWeather("Clear"), g.setWaves(0), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
 			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
@@ -1343,8 +1354,13 @@ export default [
 			less(built.aim.hit.at[1], -3, "down under the water");
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/below-build.png");
+			// A frame drawn after the picture is taken, before the next click is aimed.
+			await game.call(`g.testRun(0.1)`);
+			await sleep(250);
 			await game.page.click(box.x, box.y, 8);
 			await game.call(`g.testRun(0.3)`);
+			// The click is acted on in the frame after it: waited for, not raced.
+			await game.waitFor(`g.testBlocks().count === 1`, { timeout: 3000, what: "the part to be taken away" }).catch(() => null);
 			equal(await count(), 1, "Shift-click takes one away");
 			const before = await game.g(`d.camera`);
 			await game.hold("d", 700);
@@ -1412,7 +1428,8 @@ export default [
 			await game.call(`g.testRun(0.2)`);
 			// The parts go when the build is another one and every few seconds; between times only which build it is.
 			let base = null;
-			await until(async () => (base = (await game.call(`[g.testRun(0.5), g.presence()][1]`)).base).mods, { what: "the build to be sent" });
+			// The town is looked at once a second: the one said just now may be from before the last parts went on.
+			await until(async () => (base = (await game.call(`[g.testRun(0.5), g.presence()][1]`)).base).mods?.d.length === n * 4, { what: "the whole build to be sent" });
 			equal([base.mk, base.mods.k, base.mods.d.length], [base.mk, base.mk, n * 4], "the build goes with the town, four numbers a part");
 			// The same town, heard from a friend 14 off to one side.
 			const moved = { ...base, x: base.x + 14, decks: base.decks.map(([x, z]) => [x + 14, z]) };
@@ -1462,9 +1479,11 @@ export default [
 			less(hulled.x, x0 + 3 * B, "a friend's hull wall stops a swimmer at its line");
 			// In by their lock door, the room behind it is dry: they stand up on its floor; out by it again, they are in the sea.
 			await swim({ x: lock.x, z: lock.z + 0.15 }, -Math.PI / 2);
+			// The news line holds one thing at a time, and a fish swimming by may be the next: everything said is kept, to look through.
+			await game.dom(`(() => { const ui = window.__ui; const news = ui.news; window.__said = []; ui.news = function (text, tone) { window.__said.push(text); return news.call(this, text, tone); }; })()`);
 			const dry = await game.call(`g.testSwimDir(${-Math.PI / 2}, 1)`);
 			equal(dry.wet, false, "dry inside a friend's room under the water");
-			await game.waitText("[data-news]", /dry inside/i);
+			await game.waitDom(`window.__said.some((text) => /dry inside/i.test(text))`, { what: "the news to say it is dry inside" });
 			const wetAgain = await game.call(`[g.testHead(${Math.PI / 2}, 0), g.testRun(1), g.testHead(${Math.PI / 2}, 0.8)][2]`);
 			equal(wetAgain.wet, true, "out of their lock door into the sea");
 			await game.call(`[g.testPlant([]), g.testRun(0.2)]`);
@@ -2074,9 +2093,12 @@ export default [
 	},
 	{
 		name: "lost",
-		about: "Starving costs a life and leaves the survivor half fed; the last life lost ends the run, and there is nothing to continue",
+		about: "From the second day starving costs a life and leaves the survivor half fed; the last life lost ends the run, and there is nothing to continue",
 		async run(ctx) {
 			const game = await colonist(ctx);
+			// Nobody starves on their first day: on to the second morning.
+			await game.call(`[g.testNight(0.995), g.testRun(4)]`);
+			equal((await game.call(`g.testClock()`)).day, 2, "the day, after dawn");
 			await game.call(`g.testBody({ hunger: 0.3 })`);
 			await game.waitFor(`d.body.lives === 2`, { timeout: 20000, what: "starving to cost a life" });
 			await game.waitFor(`!d.body.fading`, { timeout: 20000, what: "to come round" });

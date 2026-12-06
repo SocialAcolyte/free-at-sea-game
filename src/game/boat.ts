@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { prop, STERN_LADDER_AT } from "./props";
-import { beam, blob, box, FRAGMENT, LAMP, painted, post, type Rgb, ring, shade, tinted, vertex, wheel, type Xyz } from "./shapes";
+import { beam, blob, box, FRAGMENT, glassFragment, LAMP, painted, post, type Rgb, ring, shade, tinted, vertex, wheel, type Xyz } from "./shapes";
 
 const VERTEX = vertex(1, 1);
 /** How far over a sub's middle its dome stands, and the water kept over that however deep the trough it is under. */
@@ -758,7 +758,7 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 	const helm = kind in CONTROLS ? (CONTROLS[kind as keyof typeof CONTROLS] as Helm) : null;
 	const control = helm ? scene.extra(helm.control.make(), shader, FRAGMENT) : null;
 	// A sub's sphere, clear: drawn thinly after the rest, as the sea rooms' acrylic is, and casting no shadow.
-	const dome = kind === "sub" ? scene.extra(subDome(), shader, FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .2);")) : null;
+	const dome = kind === "sub" ? scene.extra(subDome(), shader, glassFragment(0.2)) : null;
 	if (dome) {
 		const clear = dome.material;
 		clear.transparent = true;

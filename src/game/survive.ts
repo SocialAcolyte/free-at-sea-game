@@ -27,6 +27,10 @@ export const BREATH_LOW = 7;
 export const FED = 100;
 export const HUNGRY_PACE = 0.7;
 export const HUNGRY_BREATH = 1.4;
+/** Below this a body is hungry; a Colonist's first day never takes them under it. */
+export const HUNGRY = 20;
+/** A shark's interest in a swimmer at the surface over open water, each second: at 1 it comes. */
+export const SHARK_IDLE = 0.012;
 /** What is left of hunger after starving costs a life. */
 export const AFTER_STARVING = 50;
 /** Metres a second: swimming on the surface, under it, and on a dolphin's fin. */
@@ -59,6 +63,16 @@ export const CLIMB_REACH = 0.6;
 export const DOCK_REACH = 1.3;
 export const TUG_REACH = 1.2;
 
+/** Where the supply barge went down: on the seabed a little way off a quay at `home`, clear of the land. `ground` is how high the land stands at a point, null over water. */
+export const wreckNear = (home: { x: number; z: number }, ground: (x: number, z: number) => number | null) => {
+	for (let k = 0; k < 24; k++) {
+		const [a, r] = [1.1 + k * 0.9, 13 + (k % 4) * 3];
+		const [x, z] = [home.x + r * Math.cos(a), home.z + r * Math.sin(a)];
+		if (ground(x, z) === null && [0, 1, 2, 3].every((n) => ground(x + 4 * Math.cos(n * 1.57), z + 4 * Math.sin(n * 1.57)) === null)) return { x, z };
+	}
+	return { x: home.x + 14, z: home.z - 9 };
+};
+
 export type Bill = [ItemId, number][];
 /** What Survival charges for a build of `credits` price. */
 export const billFor = (id: string, credits: number): Bill => (Object.entries(materialsFor(id, credits)) as [ItemId, number][]).filter(([, n]) => n > 0);
@@ -88,6 +102,8 @@ export interface BodySave {
 	nights: number;
 	harvested: number;
 	escaped: number;
+	/** Whether the first shark's lesson has been had. */
+	taught?: boolean;
 	firsts: string[];
 	/** Who the survivor is. */
 	name: string;

@@ -1,12 +1,13 @@
 /**
  * A colonist's standing goals: three small things to do at a time, drawn from what the game already counts, each with
- * a small reward. One done is paid and another takes its place. Plain state and rules: the game says when something
+ * a small reward. One done is paid and another takes its place. The first four are a new Colonist's first hour, in the
+ * order it is lived: hands on something, a tool, a meal, a night on the water. Plain state and rules: the game says when something
  * has been counted, and reads the list. Nothing here draws or keeps time.
  */
 import type { ItemId } from "./survive";
 
 /** What is counted. `streak` is nights running ended afloat and `housed` everyone who lives in the town: those two are read as they stand. The rest (`boat` is the tug's fittings learned) are counted from when a goal is taken up. */
-export type Count = "pearls" | "fish" | "gathered" | "streak" | "housed" | "boat" | "turned" | "trips";
+export type Count = "pearls" | "fish" | "gathered" | "streak" | "housed" | "boat" | "turned" | "trips" | "made" | "eaten" | "nights";
 const AS_IT_STANDS: readonly Count[] = ["streak", "housed"];
 
 export interface Goal {
@@ -29,10 +30,16 @@ export interface TodoView {
 	boatLeft: number;
 	/** Whether there is land to go ashore on. */
 	land: boolean;
+	/** Whether this is a Colonist's own story: the first hour's ladder is theirs. */
+	ladder?: boolean;
 }
 
 /** The pool, in the order it is drawn from. */
 export const GOALS: readonly Goal[] = [
+	{ id: "take", label: "Take 3 things", count: "gathered", of: 3, xp: 6, gift: [["shell", 1]], once: true, when: (view) => view.ladder === true },
+	{ id: "tool", label: "Make the first tool", count: "made", of: 1, xp: 10, gift: [["wood", 1]], once: true, when: (view) => view.ladder === true },
+	{ id: "eat", label: "Eat a fish", count: "eaten", of: 1, xp: 6, gift: [["fish", 1]], once: true, when: (view) => view.ladder === true },
+	{ id: "sleep", label: "Sleep afloat", count: "nights", of: 1, xp: 20, gift: [["wood", 2]], once: true, when: (view) => view.ladder === true },
 	{ id: "fish", label: "Land 5 fish", count: "fish", of: 5, xp: 20, gift: [["wood", 1]] },
 	{ id: "pearls", label: "Bring up 3 pearls", count: "pearls", of: 3, xp: 40, gift: [["scrap", 3]] },
 	{ id: "second", label: "House a second person", count: "housed", of: 2, xp: 40, gift: [["wood", 3]], once: true },

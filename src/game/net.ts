@@ -24,6 +24,9 @@ export interface Presence {
 	base?: { x: number; z: number; decks: [number, number][]; town?: Town; mk?: number; mods?: Mods } | null;
 	/** Who they look like: a look's id from skins.ts. */
 	look?: string;
+	/** What is in their hand (a tool's id from tech.ts), and whether it is a magnifying glass held up to the eye. */
+	tool?: string;
+	up?: boolean;
 	/** False while they are on the start screen, not yet in a game. */
 	playing?: boolean;
 	/**
@@ -34,14 +37,22 @@ export interface Presence {
 	on?: "deck" | "land" | "water";
 	/** Their boat, lying where they left it, while they are not aboard. */
 	craft?: { x: number; z: number; heading: number; vessel: string };
+	/** True while their game is not being drawn (the tab is hidden) or their connection has dropped and may come back: they are where they were. */
+	away?: boolean;
 }
 
-/** The longest gap between two of our updates, at the most: ten a second. */
-export const SEND_EVERY = 50;
-/** A town that has not changed is sent again this often, for whoever has just joined. */
-export const BASE_EVERY = 2000;
+/** The shortest gap between two of our updates: ten a second at the most. */
+export const SEND_EVERY = 100;
+/** A town that has not changed is sent again this often, for whoever lost it; it also goes at once when it changes and when somebody joins. */
+export const BASE_EVERY = 5000;
 /** Somebody not heard from for this long has left, whether or not the relay said so. */
 export const FORGET_AFTER = 5000;
+/** Somebody who is away (a hidden tab, a dropped connection) is kept this long without a word before they are taken to have left. */
+export const AWAY_AFTER = 60_000;
+/** With no frame to say where we are (the tab is hidden), what was last said is said again this often. */
+export const HEARTBEAT = 1000;
+/** A relay that has gone this long without a word (it sends one every five seconds) is taken to be lost, and tried again. */
+export const RELAY_SILENT = 15_000;
 /** How often a lost or missing relay is tried again. */
 export const RETRY_EVERY = 5000;
 /** The tag the relay adds to the page it serves. */
@@ -53,7 +64,51 @@ interface Options {
 	url?: string;
 	WebSocketImpl?: typeof WebSocket;
 	now?: () => number;
+	/** Where this tab's id is kept, so that a connection lost and made again is the same player: the tab's own store unless given. */
+	storage?: Pick<Storage, "getItem" | "setItem"> | null;
+	/** Random hex of a length, for a new id and its key. */
+	random?: (length: number) => string;
 }
+
+const ID_KEY = "free-at-sea:net:id";
+const hex = (length: number) => {
+	const bytes = new Uint8Array(Math.ceil(length / 2));
+	if (typeof crypto !== "undefined") crypto.getRandomValues(bytes);
+	else for (let n = 0; n < bytes.length; n++) bytes[n] = Math.floor(Math.random() * 256);
+	return [...bytes]
+		.map((b) => b.toString(16).padStart(2, "0"))
+		.join("")
+		.slice(0, length);
+};
+const tabStore = () => {
+	try {
+		return typeof sessionStorage === "undefined" ? null : sessionStorage;
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * A build's key: a number that is the same for the same parts in the same places and, as near as makes no
+ * difference, another for any other. It is made from what is built, not from how many times it has been changed, so
+ * a build opened afresh (another base, a reload) is never taken for the one a friend already has.
+ */
+export const modsKey = (o: readonly [number, number], d: readonly number[]) => {
+	let h = 0x811c9dc5;
+	const mix = (n: number) => {
+		// Whole numbers and fractions alike: the value to the millimetre, a byte at a time.
+		let v = Math.round(n * 1000) | 0;
+		for (let k = 0; k < 4; k++) {
+			h = Math.imul(h ^ (v & 0xff), 0x01000193);
+			v >>= 8;
+		}
+	};
+	mix(o[0]);
+	mix(o[1]);
+	mix(d.length);
+	for (const n of d) mix(n);
+	return h >>> 0;
+};
 
 /** The relay that served this page, or null if it was served some other way. */
 const relayUrl = (): string | null => {
@@ -129,15 +184,16 @@ export const MOST_BUOYS = 8;
 
 /**
  * What two racers say to each other (see race.ts), each naming who it is from and who it is for: a challenge with its
- * course, the answer, the challenger's agreed start (a `Date.now()` time), each buoy passed and the finish crossed
- * (with when), and giving up.
+ * course, the answer, the challenger's start, each buoy passed and the finish crossed, and giving up. No time of day
+ * is ever sent, only lengths of time in milliseconds: the start is `in` so long from when it is said, and a buoy or
+ * the finish `took` so long from the start. Two machines whose clocks disagree still agree on those.
  */
 export type RaceMessage =
 	| { t: "race:challenge"; from: string; to: string; course: Course; seed: number; name?: string }
 	| { t: "race:answer"; from: string; to: string; yes: boolean }
-	| { t: "race:start"; from: string; to: string; at: number }
-	| { t: "race:gate"; from: string; to: string; n: number; at: number }
-	| { t: "race:finish"; from: string; to: string; at: number }
+	| { t: "race:start"; from: string; to: string; in: number }
+	| { t: "race:gate"; from: string; to: string; n: number; took: number }
+	| { t: "race:finish"; from: string; to: string; took: number }
 	| { t: "race:quit"; from: string; to: string };
 export type RaceType = RaceMessage["t"];
 /** What a page says with `post`: the message without its type and sender, which `post` adds. */
@@ -160,7 +216,8 @@ const courseOf = (v: unknown): Course | null => {
 	if (!end || marks.some((m) => !m)) return null;
 	return { buoys: marks as Mark[], finish: end };
 };
-const when = (v: unknown): v is number => finite(v) && v > 0;
+/** A length of time in milliseconds: more than none, and no more than a day. */
+const span = (v: unknown): v is number => finite(v) && v > 0 && v <= 86_400_000;
 
 /** A racer's message as it came off the wire, or null if it is not one of the known kinds, whole and well formed. Only the known fields are kept. */
 export const readMessage = (m: Record<string, unknown>): RaceMessage | null => {
@@ -177,11 +234,12 @@ export const readMessage = (m: Record<string, unknown>): RaceMessage | null => {
 		case "race:answer":
 			return typeof m.yes === "boolean" ? { t, from, to, yes: m.yes } : null;
 		case "race:start":
+			return span(m.in) && m.in <= 60_000 ? { t, from, to, in: m.in } : null;
 		case "race:finish":
-			return when(m.at) ? { t, from, to, at: m.at } : null;
+			return span(m.took) ? { t, from, to, took: m.took } : null;
 		case "race:gate": {
-			const { n, at } = m;
-			return finite(n) && Number.isInteger(n) && n >= 0 && n < MOST_BUOYS && when(at) ? { t, from, to, n, at } : null;
+			const { n, took } = m;
+			return finite(n) && Number.isInteger(n) && n >= 0 && n < MOST_BUOYS && span(took) ? { t, from, to, n, took } : null;
 		}
 		case "race:quit":
 			return { t, from, to };
@@ -213,7 +271,10 @@ const presence = (m: Record<string, unknown>): Presence | null => {
 		if (mods) out.base.mods = mods;
 	}
 	if (typeof look === "string" && look.length < 40) out.look = look;
+	if (typeof m.tool === "string" && m.tool.length < 16) out.tool = m.tool;
+	if (m.up === true) out.up = true;
 	if (playing === false) out.playing = false;
+	if (m.away === true) out.away = true;
 	if (on === "deck" || on === "land" || on === "water") out.on = on;
 	if (craft && typeof craft === "object") {
 		const c = craft as Record<string, unknown>;
@@ -226,11 +287,38 @@ export const createNet = (options: Options = {}) => {
 	const now = options.now ?? (() => performance.now());
 	const url = options.url ?? relayUrl();
 	const Impl = options.WebSocketImpl ?? (typeof WebSocket === "undefined" ? undefined : WebSocket);
+	const store = options.storage === undefined ? tabStore() : options.storage;
+	const random = options.random ?? hex;
+
+	// Who this tab is: an id the relay is asked for again after a connection is lost, and a key only this tab and the
+	// relay know, which is what lets it have that id back.
+	const mine = (() => {
+		try {
+			const kept = JSON.parse(store?.getItem(ID_KEY) ?? "null") as { id?: unknown; key?: unknown } | null;
+			if (kept && idOf(kept.id) && typeof kept.key === "string" && /^[0-9a-f]{8,64}$/.test(kept.key)) return { id: kept.id, key: kept.key };
+		} catch {}
+		return { id: random(8), key: random(24) };
+	})();
+	const keep = () => {
+		try {
+			store?.setItem(ID_KEY, JSON.stringify(mine));
+		} catch {}
+	};
+	keep();
 
 	let socket: WebSocket | null = null;
+	/** Our id, once the relay has given one: kept while the connection is down, so that we are the same player when it is back. */
 	let self: string | null = null;
+	/** Whether the relay has greeted this connection: nothing is said before it has. */
+	let greeted = false;
+	/** Whether the next word on this connection is its first: only then can it be the relay's hello. */
+	let first = true;
+	let ticked = false;
+	let lastWord = -Infinity;
 	let lastTry = -Infinity;
 	let lastSent = -Infinity;
+	let lastAsked = -Infinity;
+	let said: Omit<Presence, "id"> | null = null;
 	let closed = false;
 	let told = false;
 	let baseSent: Presence["base"] = undefined;
@@ -249,13 +337,43 @@ export const createNet = (options: Options = {}) => {
 	const lost = (which: WebSocket) => {
 		if (socket !== which) return;
 		socket = null;
-		self = null;
+		greeted = false;
 		try {
 			which.close();
 		} catch {}
 	};
 
+	/** Says where we are. The town is most of a message and seldom changes: it goes when it is another one, when somebody joins, and every few seconds for whoever lost it. */
+	const tell = (me: Omit<Presence, "id">, t: number) => {
+		if (!socket || self === null) return;
+		lastSent = t;
+		let say = me;
+		if (me.base !== undefined && me.base === baseSent && t - baseSentAt < BASE_EVERY) {
+			say = { ...me };
+			delete say.base;
+		} else {
+			baseSent = me.base;
+			baseSentAt = t;
+		}
+		try {
+			socket.send(JSON.stringify({ t: "me", ...rounded(say), id: self }));
+			counts.sent++;
+		} catch {
+			lost(socket);
+		}
+	};
+	/** What we last said, said again as it stands and marked away: for a tab with no frames to say it. */
+	const again = () => {
+		if (!socket || socket.readyState !== OPEN || !greeted || self === null || !said) return;
+		const t = now();
+		if (t - lastAsked < HEARTBEAT || t - lastSent < HEARTBEAT) return;
+		tell({ ...said, base: said.base, away: true }, t);
+	};
+
 	const hear = (data: unknown) => {
+		lastWord = now();
+		const opening = first;
+		first = false;
 		let m: unknown;
 		try {
 			m = typeof data === "string" ? JSON.parse(data) : null;
@@ -264,10 +382,27 @@ export const createNet = (options: Options = {}) => {
 		}
 		if (!m || typeof m !== "object" || Array.isArray(m)) return void counts.ignored++;
 		const message = m as Record<string, unknown>;
-		if (message.t === "hello" && typeof message.id === "string" && message.id) {
-			self = message.id;
+		if (message.t === "hello") {
+			// The relay's greeting is the first thing on a connection and nothing after it: a hello that comes later is
+			// somebody else's doing, and is not allowed to change who we are.
+			if (!opening || !idOf(message.id)) return void counts.ignored++;
+			self = mine.id = message.id;
+			keep();
+			greeted = true;
+			// Whoever is there has to be told our town afresh.
+			baseSentAt = -Infinity;
 			if (!told) console.info(`Free at Sea: sailing with others on this network, as ${self}.`);
 			told = true;
+			return;
+		}
+		// The relay's own words: that it is still there, that somebody's connection has dropped, that they have gone.
+		if (message.t === "tick") {
+			ticked = true;
+			return again();
+		}
+		if (message.t === "away" && typeof message.id === "string") {
+			const other = others.get(message.id);
+			if (other) other.p = { ...other.p, away: true };
 			return;
 		}
 		if (message.t === "gone" && typeof message.id === "string") return drop(message.id);
@@ -287,7 +422,11 @@ export const createNet = (options: Options = {}) => {
 		// A town is only sent now and then, and when it changes: between times the one last heard of stands.
 		if (p.base === undefined && before?.p.base !== undefined) p.base = before.p.base;
 		others.set(p.id, { p, heard: now() });
-		if (!known) for (const fn of listeners.join) fn(p);
+		if (!known) {
+			// Somebody new has no town of ours yet: it goes with the next thing we say.
+			baseSentAt = -Infinity;
+			for (const fn of listeners.join) fn(p);
+		}
 	};
 
 	const connect = () => {
@@ -296,11 +435,15 @@ export const createNet = (options: Options = {}) => {
 		counts.tries++;
 		let next: WebSocket;
 		try {
-			next = new Impl(url);
+			next = new Impl(`${url}${url.includes("?") ? "&" : "?"}id=${encodeURIComponent(mine.id)}&key=${encodeURIComponent(mine.key)}`);
 		} catch {
 			return;
 		}
 		socket = next;
+		greeted = false;
+		first = true;
+		ticked = false;
+		lastWord = now();
 		next.onmessage = (event: MessageEvent) => {
 			if (socket === next) hear(event.data);
 		};
@@ -311,7 +454,9 @@ export const createNet = (options: Options = {}) => {
 	/** Lets go of anybody not heard from lately, and tries the relay again if it is time to. */
 	const tick = () => {
 		const t = now();
-		for (const [id, other] of others) if (t - other.heard > FORGET_AFTER) drop(id);
+		for (const [id, other] of others) if (t - other.heard > (other.p.away ? AWAY_AFTER : FORGET_AFTER)) drop(id);
+		// A relay that keeps time and has stopped: the connection is dead without having closed. It is made again.
+		if (socket && ticked && t - lastWord > RELAY_SILENT) lost(socket);
 		connect();
 	};
 
@@ -330,40 +475,35 @@ export const createNet = (options: Options = {}) => {
 	connect();
 
 	return {
-		connected: () => !!socket && socket.readyState === OPEN && self !== null,
+		connected: () => !!socket && socket.readyState === OPEN && greeted && self !== null,
 		self: () => self,
-		/** Where we are, for the others. Called every frame; at most ten a second go out. */
+		/** Where we are, for the others. Called every frame; at most ten a second go out. Give the same `base` object while it is the same town. */
 		send(me: Omit<Presence, "id">) {
 			tick();
-			if (!socket || socket.readyState !== OPEN || self === null) return;
+			said = me;
+			lastAsked = now();
+			if (!socket || socket.readyState !== OPEN || !greeted || self === null) return;
 			const t = now();
 			if (t - lastSent < SEND_EVERY) return;
-			lastSent = t;
-			// The town is most of a message and seldom changes: it goes when it is another one, and every two seconds for
-			// whoever has just come. Give the same object while it is the same town.
-			let say = me;
-			if (me.base !== undefined && me.base === baseSent && t - baseSentAt < BASE_EVERY) {
-				say = { ...me };
-				delete say.base;
-			} else {
-				baseSent = me.base;
-				baseSentAt = t;
-			}
-			try {
-				socket.send(JSON.stringify({ t: "me", ...rounded(say), id: self }));
-				counts.sent++;
-			} catch {
-				lost(socket);
-			}
+			tell(me, t);
 		},
 		/** Everyone else heard from in the last five seconds. */
 		peers(): Presence[] {
 			tick();
 			return [...others.values()].map((other) => other.p);
 		},
+		/**
+		 * For when no frame is being drawn (a hidden tab draws none): keeps us among the others by saying again where we
+		 * last were, marked away, and looks after the connection. Call it about once a second; it does nothing while
+		 * `send` is being called.
+		 */
+		beat() {
+			tick();
+			again();
+		},
 		/** Says something to the others at once, not held to ten a second: `{ t: type, from: our id, ...body }`. False if there is nobody to say it to. */
 		post<T extends RaceType>(type: T, body: RaceBody<T>) {
-			if (!socket || socket.readyState !== OPEN || self === null) return false;
+			if (!socket || socket.readyState !== OPEN || !greeted || self === null) return false;
 			try {
 				socket.send(JSON.stringify({ ...rounded(body), t: type, from: self }));
 				counts.posted++;
@@ -382,7 +522,7 @@ export const createNet = (options: Options = {}) => {
 		},
 		debug: () => ({
 			url,
-			connected: !!socket && socket.readyState === OPEN && self !== null,
+			connected: !!socket && socket.readyState === OPEN && greeted && self !== null,
 			self,
 			peers: [...others.keys()],
 			lastTry: Number.isFinite(lastTry) ? lastTry : null,

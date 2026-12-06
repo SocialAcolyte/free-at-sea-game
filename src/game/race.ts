@@ -29,6 +29,10 @@ export const BEND_MOST = 0.55;
 const WANDER = 1.2;
 /** Milliseconds from the challenger hearing yes to the start: the count. */
 export const LEAD = 3000;
+/** The longest there-and-back between two games that is allowed for in agreeing the start. */
+export const MOST_LAG = 2000;
+/** How far the time a racer says they took may be from how long the race has run here: what their word took to arrive, and some. */
+export const FINISH_SLACK = 5000;
 /** A challenge not answered in this long lapses. */
 export const LAPSE = 20_000;
 /** Who said yes waits this long for the challenger's start before giving up on it. */
@@ -242,8 +246,10 @@ const drawFinish = (look: Look) => {
 
 /**
  * The race with whoever is challenged or challenges, through `net`, for the player `me` describes. `tick` once a
- * frame; `state()` is everything the interface shows. `now` is the wall clock (`Date.now()`), which both racers'
- * games share well enough on one network to agree on a start.
+ * frame; `state()` is everything the interface shows. `now` is this machine's own clock in milliseconds
+ * (`Date.now()`): it is only ever taken from itself. Nothing said between the two games is a time of day, so it
+ * does not matter that their clocks disagree: the start is so long from when it is said (less the time the saying
+ * took to arrive), and each finish is how long that racer took by their own clock.
  */
 export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer, options: { now?: () => number; land?: (x: number, z: number) => boolean } = {}) => {
 	const now = options.now ?? (() => Date.now());
@@ -256,6 +262,8 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 	let seed = 0;
 	/** When the phase began; the agreed start; when the outcome was known. */
 	let since = 0;
+	/** When we said yes, on our own clock: from then to hearing the start is there and back between the two games. */
+	let answered = 0;
 	let start = 0;
 	let decided = 0;
 	let next = 0;
@@ -378,14 +386,16 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 					if (!m.yes) return idle("declined", "them");
 					start = now() + LEAD;
 					enter("countdown");
-					return say("race:start", { at: start });
+					return say("race:start", { in: LEAD });
 				}
 				// A yes that came after the challenge lapsed or was called off: they are told, so that they do not wait for a start.
 				if (m.yes) say("race:quit", {}, m.from);
 				return;
 			case "race:start":
 				if (phase === "accepted" && ours) {
-					start = m.at;
+					// Their word took about half of there-and-back to get here: that much of the lead has already gone.
+					const there = Math.min(MOST_LAG, Math.max(0, now() - answered)) / 2;
+					start = now() + m.in - there;
 					return enter("countdown");
 				}
 				if (!ours) say("race:quit", {}, m.from);
@@ -394,8 +404,9 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 				if (ours && (phase === "racing" || phase === "finished") && m.n === theirNext && m.n < legs()) theirNext++;
 				return;
 			case "race:finish":
-				if (ours && (phase === "racing" || phase === "finished") && theirs === null && winner === null && theirNext === legs() && m.at > start) {
-					theirs = (m.at - start) / 1000;
+				// How long they took, by their own clock; it has to be about how long the race has been going by ours.
+				if (ours && (phase === "racing" || phase === "finished") && theirs === null && winner === null && theirNext === legs() && Math.abs(m.took - (now() - start)) <= FINISH_SLACK) {
+					theirs = m.took / 1000;
 					theirNext = legs() + 1;
 					settle();
 				}
@@ -419,9 +430,10 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 	/** The player has passed mark `n`: the others hear of it, and over the finish line the race is run. */
 	const pass = (n: number, at: number) => {
 		next = n + 1;
-		if (n < legs()) return say("race:gate", { n, at });
-		mine = (at - start) / 1000;
-		say("race:finish", { at });
+		const took = Math.max(1, at - start);
+		if (n < legs()) return say("race:gate", { n, took });
+		mine = took / 1000;
+		say("race:finish", { took });
 		enter("finished");
 		settle();
 	};
@@ -438,6 +450,7 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 		}
 		enter("accepted");
 		lay(course);
+		answered = now();
 		say("race:answer", { yes });
 		return true;
 	};

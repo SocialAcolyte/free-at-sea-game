@@ -4,10 +4,11 @@
  * Everything here is in the world's own metres; the meshes slide with the seabed as the town drifts.
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { prop } from "./props";
 import { floorAt } from "./seabed";
-import { FRAGMENT, vertexMany } from "./shapes";
+import { FRAGMENT, painted, type Rgb, vertexMany } from "./shapes";
 import type { ItemId } from "./survive";
 import { fishAt, oreAt } from "./world";
 
@@ -31,6 +32,8 @@ export const SHOAL_BACK = 25;
 /** The world is searched this far from its middle, in squares this wide. */
 const REACH = 140;
 const CELL = 9;
+/** The squares the finds are drawn in. */
+const SQUARE = 32;
 /** What each climate holds: the share of seabed finds that are pearls, ore on rich ground and kelp where the fish are; the share of squares with something afloat, and how much of that is wood. Pearls and shells in the Tropics, scrap on the High Seas, ore and kelp in the Arctic. */
 const CLIMATE: Record<string, { pearl: number; ore: number; kelp: number; afloat: number; wood: number }> = {
 	lagoon: { pearl: 0.1, ore: 0.45, kelp: 0.35, afloat: 0.3, wood: 0.6 },
@@ -53,6 +56,41 @@ void main() {
 	vTint = aTint;
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
+
+/**
+ * What shows where a find is, in the world and not on the page. Gulls keep to what floats: one glides round over each
+ * piece within `GULLS.far` of the eye and one sits on the driftwood, so flotsam can be seen from a deck or a swimmer's
+ * eye-level before the thing itself can. Scrap and shells catch the light: a glint on each within `GLINT.far`, which
+ * flashes as the eye moves past it.
+ */
+const GULLS = { far: 9, most: 12, round: 0.45, high: 0.55, turn: 0.5 } as const;
+const GLINT = { far: 1.25, most: 16, size: 0.05 } as const;
+const GULL_WHITE: Rgb = [0.95, 0.95, 0.93];
+const GULL_GREY: Rgb = [0.6, 0.64, 0.7];
+const GULL_DARK: Rgb = [0.14, 0.14, 0.16];
+const GULL_BILL: Rgb = [0.95, 0.72, 0.12];
+const blob = (rx: number, ry: number, rz: number, x: number, y: number, z: number, tint: Rgb) => painted(new THREE.SphereGeometry(1, 8, 5).scale(rx, ry, rz).translate(x, y, z), tint);
+/** A gull, bill along +x, at about two and a half times life so it reads from a hundred metres: gliding with its wings out and a little raised, or sitting with them folded. */
+const gull = (gliding: boolean) => {
+	const parts = [blob(0.06, 0.026, 0.028, 0, 0, 0, GULL_WHITE), blob(0.02, 0.019, 0.018, 0.058, 0.016, 0, GULL_WHITE), painted(new THREE.ConeGeometry(0.007, 0.03, 5).rotateZ(-Math.PI / 2).translate(0.088, 0.012, 0), GULL_BILL), blob(0.03, 0.006, 0.016, -0.07, 0.004, 0, GULL_DARK)];
+	if (gliding) {
+		for (const side of [1, -1]) {
+			// The arm of the wing, grey, and the hand, swept back and black at the tip.
+			parts.push(painted(new THREE.BoxGeometry(0.05, 0.006, 0.085).translate(0.004, 0, 0.042 * side).rotateX(-0.22 * side).translate(0, 0.012, 0), GULL_GREY));
+			parts.push(painted(new THREE.BoxGeometry(0.036, 0.005, 0.08).translate(-0.012, 0, 0.04 * side).rotateY(-0.3 * side).rotateX(-0.05 * side).translate(0, 0.03, 0.083 * side), GULL_DARK));
+		}
+	} else {
+		parts.push(blob(0.05, 0.016, 0.027, -0.012, 0.012, 0, GULL_GREY));
+		// Two legs, to stand on what it has found.
+		for (const side of [1, -1]) parts.push(painted(new THREE.BoxGeometry(0.004, 0.03, 0.004).translate(0.005, -0.035, 0.01 * side), GULL_BILL));
+	}
+	return mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part))) as THREE.BufferGeometry;
+};
+/** A glint: a four-pointed star, its tint past 1 so the light it throws is its own (see `FRAGMENT`'s lamp). */
+const glintStar = () => {
+	const sliver = (sx: number, sy: number) => painted(new THREE.OctahedronGeometry(1, 0).scale(sx, sy, 0.1), [1.5, 1.5, 1.4]);
+	return mergeGeometries([sliver(1, 0.13), sliver(0.13, 1), sliver(0.3, 0.3)].map((part) => (part.index ? part.toNonIndexed() : part))) as THREE.BufferGeometry;
+};
 
 const hashed = (n: number, salt: number) => {
 	const v = Math.sin(n * 127.1 + salt * 311.7) * 43758.5453;
@@ -134,52 +172,161 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 	const still = scene.shader(STILL_MANY, FRAGMENT);
 	const afloat = scene.shader(vertexMany(1, 0.6), FRAGMENT);
 	const out = new Map<number, number>(taken ?? []);
-	/** One mesh for each kind of thing in each kind of place; a find's slot in it. */
-	const pools = new Map<string, { mesh: THREE.InstancedMesh; ids: number[] }>();
+	/**
+	 * One mesh for each kind of thing in each kind of place in each square of the world, and a find's slot in it. In
+	 * squares, so that only those in view are drawn; and what is on the seabed apart from what is ashore, because the
+	 * sea hides the one from above and not the other (see the scene's `Traits`).
+	 */
+	const pools = new Map<string, { mesh: THREE.InstancedMesh; ids: number[]; lies: Lies }>();
 	const slot = new Map<number, { mesh: THREE.InstancedMesh; at: number }>();
+	const keyOf = (find: Find) => `${find.item}:${find.lies}:${Math.floor(find.x / SQUARE)},${Math.floor(find.z / SQUARE)}`;
+	const sorted = new Map<string, Find[]>();
 	for (const find of finds) {
 		if (find.lies === "shoal") continue;
-		const key = `${find.item}:${find.lies === "float" ? "float" : "still"}`;
-		let pool = pools.get(key);
-		if (!pool) {
-			const count = finds.filter((other) => other.lies !== "shoal" && other.item === find.item && (other.lies === "float") === (find.lies === "float")).length;
-			const mesh = scene.adopt(new THREE.InstancedMesh(prop(find.item), find.lies === "float" ? afloat : still, count));
-			mesh.name = `harvest:${key}`;
-			mesh.frustumCulled = false;
-			pool = { mesh, ids: [] };
-			pools.set(key, pool);
-		}
-		slot.set(find.id, { mesh: pool.mesh, at: pool.ids.length });
-		pool.ids.push(find.id);
+		const list = sorted.get(keyOf(find));
+		if (list) list.push(find);
+		else sorted.set(keyOf(find), [find]);
+	}
+	for (const [key, list] of sorted) {
+		const first = list[0] as Find;
+		const mesh = scene.adopt(new THREE.InstancedMesh(prop(first.item), first.lies === "float" ? afloat : still, list.length));
+		mesh.name = `harvest:${first.item}:${first.lies === "float" ? "float" : "still"}`;
+		pools.set(key, { mesh, ids: list.map((find) => find.id), lies: first.lies });
+		list.forEach((find, at) => slot.set(find.id, { mesh, at }));
 	}
 	const placing = new THREE.Matrix4();
 	const turn = new THREE.Quaternion();
 	const UP = new THREE.Vector3(0, 1, 0);
+	const [spot, size] = [new THREE.Vector3(), new THREE.Vector3()];
 	const show = (find: Find, on: boolean) => {
 		const where = slot.get(find.id);
 		if (!where) return;
 		// Drawn at twice life size, so a shell can be seen from a swimmer's length away.
 		const s = on ? 1.8 + 0.6 * hashed(find.id, 3) : 0;
 		// Afloat, a thing sits a little into the water.
-		placing.compose(new THREE.Vector3(find.x, find.lies === "float" ? -0.02 : find.y, find.z), turn.setFromAxisAngle(UP, hashed(find.id, 5) * Math.PI * 2), new THREE.Vector3(s, s, s));
+		placing.compose(spot.set(find.x, find.lies === "float" ? -0.02 : find.y, find.z), turn.setFromAxisAngle(UP, hashed(find.id, 5) * Math.PI * 2), size.set(s, s, s));
 		where.mesh.setMatrixAt(where.at, placing);
 		where.mesh.instanceMatrix.needsUpdate = true;
 	};
-	for (const find of finds) show(find, !out.has(find.id));
+	// Measured with everything there, so a square's bounds hold whatever comes back to it.
+	for (const find of finds) show(find, true);
+	for (const { mesh, lies } of pools.values()) scene.bound(mesh, lies === "bed" ? { sunk: true } : { rides: lies === "float" });
+	for (const find of finds) if (out.has(find.id)) show(find, false);
 
 	const ready = (find: Find) => !out.has(find.id);
+	// The gulls and the glints: a few of each, put where the nearest finds are and moved each frame.
+	const birds = { glide: scene.adopt(new THREE.InstancedMesh(gull(true), still, GULLS.most)), sit: scene.adopt(new THREE.InstancedMesh(gull(false), afloat, GULLS.most)) };
+	const glints = scene.adopt(new THREE.InstancedMesh(glintStar(), still, GLINT.most));
+	const extras = [birds.glide, birds.sit, glints];
+	birds.glide.name = "gull:glide";
+	birds.sit.name = "gull:sit";
+	glints.name = "glint";
+	for (const mesh of extras) {
+		mesh.frustumCulled = false;
+		mesh.count = 0;
+	}
+	/** The finds marked just now, and when and from where they were picked: looked at again each second, and whenever the eye has gone on. */
+	let marked = { at: -10, x: 0, z: 0, floats: [] as Find[], bright: [] as Find[] };
+	const [lean, yaw, bank] = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
+	const ALONG = new THREE.Vector3(1, 0, 0);
+	// The finds by where they lie, in squares, so that what is in reach of a hand is found among a few dozen of them
+	// and not by going through every one in the world each frame.
+	const GRID = 16;
+	const gridKey = (gx: number, gz: number) => (gx + 512) * 1024 + gz + 512;
+	const grid = new Map<number, Find[]>();
+	for (const find of finds) {
+		const key = gridKey(Math.floor(find.x / GRID), Math.floor(find.z / GRID));
+		const list = grid.get(key);
+		if (list) list.push(find);
+		else grid.set(key, [find]);
+	}
 	return {
+		/**
+		 * Draws the gulls and the glints for this frame. `eye` is the eye in the world's metres, and `facing` the way it
+		 * looks, for the glints to face.
+		 */
+		attend(time: number, eye: { x: number; y: number; z: number }, facing: THREE.Quaternion) {
+			if (time - marked.at > 1 || time < marked.at || Math.hypot(eye.x - marked.x, eye.z - marked.z) > 0.4) {
+				const near = (lies: (find: Find) => boolean, far: number, most: number) =>
+					finds
+						.filter((find) => ready(find) && lies(find) && Math.abs(find.x - eye.x) < far && Math.abs(find.z - eye.z) < far && Math.hypot(find.x - eye.x, find.y - eye.y, find.z - eye.z) < far)
+						.sort((p, q) => Math.hypot(p.x - eye.x, p.z - eye.z) - Math.hypot(q.x - eye.x, q.z - eye.z))
+						.slice(0, most);
+				marked = { at: time, x: eye.x, z: eye.z, floats: near((find) => find.lies === "float", GULLS.far, GULLS.most), bright: near((find) => find.lies !== "shoal" && (find.item === "scrap" || find.item === "shell"), GLINT.far, GLINT.most) };
+			}
+			let sitting = 0;
+			marked.floats.forEach((find, n) => {
+				// Round and round over it, banked into the turn, rising and falling a little.
+				const a = time * GULLS.turn * (find.id % 2 ? 1 : -1) + find.id * 1.9;
+				const way = find.id % 2 ? 1 : -1;
+				spot.set(find.x + GULLS.round * Math.cos(a), GULLS.high + 0.08 * Math.sin(time * 0.6 + find.id), find.z + GULLS.round * Math.sin(a));
+				yaw.setFromAxisAngle(UP, -(a + (way * Math.PI) / 2));
+				bank.setFromAxisAngle(ALONG, way * 0.4);
+				placing.compose(spot, lean.copy(yaw).multiply(bank), size.setScalar(1));
+				birds.glide.setMatrixAt(n, placing);
+				if (find.item !== "wood") return;
+				// On the wood itself, looking about.
+				placing.compose(spot.set(find.x, 0.075, find.z), yaw.setFromAxisAngle(UP, find.id * 2.3 + 0.5 * Math.sin(time * 0.4 + find.id)), size.setScalar(1));
+				birds.sit.setMatrixAt(sitting++, placing);
+			});
+			birds.glide.count = marked.floats.length;
+			birds.sit.count = sitting;
+			let lit = 0;
+			for (const find of marked.bright) {
+				// It flashes as the light comes off it toward the eye: with the eye's own movement, and a little by itself.
+				const flash = Math.max(0, Math.sin(time * 1.7 + find.id * 2.4 + eye.x * 3.1 + eye.y * 2.7 + eye.z * 2.3)) ** 4;
+				if (flash < 0.06) continue;
+				placing.compose(spot.set(find.x, find.y + (find.lies === "float" ? 0.06 : 0.045), find.z), facing, size.setScalar(GLINT.size * flash));
+				glints.setMatrixAt(lit++, placing);
+			}
+			glints.count = lit;
+			for (const mesh of extras) mesh.instanceMatrix.needsUpdate = true;
+		},
+		/**
+		 * Lays driftwood afloat at points of the world, for a new save's first minutes: each is a find like any other but
+		 * does not come back once taken. Called once for a world, with the same points each time it is opened.
+		 */
+		strew(points: readonly { x: number; z: number }[]) {
+			if (!points.length) return;
+			const mesh = scene.adopt(new THREE.InstancedMesh(prop("wood"), afloat, points.length));
+			mesh.name = "harvest:wood:float";
+			mesh.frustumCulled = false;
+			mesh.position.copy(birds.glide.position);
+			pools.set("wood:strewn", { mesh, ids: [], lies: "float" });
+			points.forEach((point, n) => {
+				const find: Find = { id: finds.length, item: "wood", lies: "float", x: point.x, y: 0, z: point.z, gives: 1, back: 1e9 };
+				finds.push(find);
+				// In the squares too, or no hand would find it.
+				const key = gridKey(Math.floor(find.x / GRID), Math.floor(find.z / GRID));
+				const list = grid.get(key);
+				if (list) list.push(find);
+				else grid.set(key, [find]);
+				slot.set(find.id, { mesh, at: n });
+				show(find, !out.has(find.id));
+			});
+			marked.at = -10;
+		},
+		/** For tests: where the gulls and the glints are drawn now. */
+		marks: () => ({ gulls: marked.floats.map((find) => ({ id: find.id, item: find.item, x: find.x, z: find.z })), sitting: birds.sit.count, glints: glints.count, bright: marked.bright.map((find) => find.id) }),
 		/** The nearest thing still there within `reach` of a point of the world; a shoal counts from its middle, out to `shoalReach`. */
 		near(x: number, y: number, z: number, reach: number, shoalReach: number): Find | null {
 			let best: Find | null = null;
 			let nearest = Infinity;
-			for (const find of finds) {
-				if (!ready(find)) continue;
-				const d = Math.hypot(find.x - x, find.y - y, find.z - z);
-				const within = find.lies === "shoal" ? shoalReach : reach;
-				if (d > within || d / within >= nearest) continue;
-				best = find;
-				nearest = d / within;
+			const most = Math.max(reach, shoalReach);
+			for (let gx = Math.floor((x - most) / GRID); gx <= Math.floor((x + most) / GRID); gx++) {
+				for (let gz = Math.floor((z - most) / GRID); gz <= Math.floor((z + most) / GRID); gz++) {
+					const list = grid.get(gridKey(gx, gz));
+					if (!list) continue;
+					for (const find of list) {
+						if (!ready(find)) continue;
+						const d = Math.sqrt((find.x - x) ** 2 + (find.y - y) ** 2 + (find.z - z) ** 2);
+						const within = find.lies === "shoal" ? shoalReach : reach;
+						// Of two as near for their reach, the one with the lower number, as when they were gone through in order.
+						if (d > within || d / within > nearest || (d / within === nearest && best && find.id > best.id)) continue;
+						best = find;
+						nearest = d / within;
+					}
+				}
 			}
 			return best;
 		},
@@ -190,17 +337,29 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		aimed(x: number, y: number, z: number, fx: number, fy: number, fz: number, reach: number, shoalReach: number): Find | null {
 			let best: Find | null = null;
 			let least = Infinity;
-			for (const find of finds) {
-				if (!ready(find)) continue;
-				const [dx, dy, dz] = [find.x - x, find.y - y, find.z - z];
-				const within = find.lies === "shoal" ? shoalReach : reach;
-				if (Math.abs(dx) > within || Math.abs(dz) > within) continue;
-				const d = Math.hypot(dx, dy, dz);
-				if (d > within) continue;
-				const facing = d > 1e-3 ? (dx * fx + dy * fy + dz * fz) / d : 1;
-				if (d > within * 0.4 && facing < 0.3) continue;
-				const score = d / within - 0.7 * Math.max(0, facing);
-				if (score < least) [best, least] = [find, score];
+			const most = Math.max(reach, shoalReach);
+			for (let gx = Math.floor((x - most) / GRID); gx <= Math.floor((x + most) / GRID); gx++) {
+				for (let gz = Math.floor((z - most) / GRID); gz <= Math.floor((z + most) / GRID); gz++) {
+					const list = grid.get(gridKey(gx, gz));
+					if (!list) continue;
+					for (const find of list) {
+						if (!ready(find)) continue;
+						const dx = find.x - x;
+						const dy = find.y - y;
+						const dz = find.z - z;
+						const within = find.lies === "shoal" ? shoalReach : reach;
+						if (Math.abs(dx) > within || Math.abs(dz) > within) continue;
+						const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+						if (d > within) continue;
+						const facing = d > 1e-3 ? (dx * fx + dy * fy + dz * fz) / d : 1;
+						if (d > within * 0.4 && facing < 0.3) continue;
+						const score = d / within - 0.7 * Math.max(0, facing);
+						if (score < least || (score === least && best && find.id < best.id)) {
+							best = find;
+							least = score;
+						}
+					}
+				}
 			}
 			return best;
 		},
@@ -215,13 +374,21 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		},
 		/** The nearest thing still there, however far, out to `reach`: for pointing the way. Shoals too, when `fish` is asked for. */
 		nearest(x: number, y: number, z: number, reach: number, lies: readonly Lies[]): (Find & { d: number }) | null {
-			let best: (Find & { d: number }) | null = null;
+			let best: Find | null = null;
+			let least = reach;
 			for (const find of finds) {
-				if (!ready(find) || !lies.includes(find.lies)) continue;
-				const d = Math.hypot(find.x - x, find.y - y, find.z - z);
-				if (d < reach && (!best || d < best.d)) best = { ...find, d };
+				if (out.has(find.id) || !lies.includes(find.lies)) continue;
+				const dx = find.x - x;
+				const dz = find.z - z;
+				if (Math.abs(dx) >= least || Math.abs(dz) >= least) continue;
+				const dy = find.y - y;
+				const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+				if (d < least) {
+					best = find;
+					least = d;
+				}
 			}
-			return best;
+			return best ? { ...best, d: least } : null;
 		},
 		/** Takes a find: it is gone until the clock reaches `now` and its time back. */
 		take(id: number, now: number) {
@@ -243,6 +410,7 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		/** Slides everything with the world under a town that has drifted `dx`, `dz`. */
 		shift(dx: number, dz: number) {
 			for (const { mesh } of pools.values()) mesh.position.set(-dx, 0, -dz);
+			for (const mesh of extras) mesh.position.set(-dx, 0, -dz);
 		},
 		/** What is taken and when it is back, for the save. */
 		state: (): [number, number][] => [...out].map(([id, back]) => [id, Math.round(back)]),
@@ -267,6 +435,11 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 				mesh.dispose();
 			}
 			pools.clear();
+			for (const mesh of extras) {
+				scene.drop(mesh);
+				mesh.geometry.dispose();
+				mesh.dispose();
+			}
 		},
 	};
 };
