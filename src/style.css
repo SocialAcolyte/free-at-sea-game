@@ -84,7 +84,11 @@ button {
 		color 0.15s;
 }
 
-/* Pressed, a word sinks a hair. Reached by keyboard, it is underlined. */
+/*
+ * Pressed, a word sinks a hair. Reached by keyboard, it wears a heavy underline, and nothing else on the page wears
+ * one as heavy: what is chosen (a view, a tab, a part in hand) is marked by a chevron and its colour instead, and a
+ * word that only acts (Close, Skip) by a hairline.
+ */
 button:active {
 	translate: 0 1px;
 }
@@ -92,7 +96,9 @@ button:active {
 button:focus-visible,
 input:focus-visible {
 	outline: none;
-	text-decoration: underline 2px;
+	text-decoration: underline;
+	text-decoration-thickness: max(3px, 0.14em);
+	text-decoration-skip-ink: none;
 	text-underline-offset: 0.3em;
 }
 
@@ -979,6 +985,27 @@ body[data-play="colonist"][data-panel="town"] .town b {
 	opacity: 0.82;
 }
 
+/*
+ * A word takes a press a little above and below itself, 36 px in all, with nothing about it changed to look at: the
+ * corner's words, the readouts that explain themselves, the start screen's words.
+ */
+:is(.corner, .lobby) button,
+.hud span[data-explain] {
+	position: relative;
+}
+
+:is(.corner, .lobby) button::after,
+.settings-open::after,
+.hud span[data-explain]::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 50%;
+	height: 2.25rem;
+	translate: 0 -50%;
+}
+
 .corner button:hover {
 	opacity: 1;
 }
@@ -1060,7 +1087,7 @@ body:not([data-play="colonist"]) .corner [data-journal-open] {
 }
 
 :is(.panel header, .sheet header, .acts, .tour) button:focus-visible {
-	text-decoration-thickness: 2px;
+	text-decoration-thickness: max(3px, 0.14em);
 	opacity: 1;
 }
 
@@ -1581,7 +1608,8 @@ body[data-sheet] .talk:not(.incident) {
 .tabs {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0 1.3rem;
+	gap: 0 0.6rem;
+	margin-left: -1.1em;
 	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;
@@ -1597,9 +1625,18 @@ body[data-sheet] .talk:not(.incident) {
 }
 
 .tabs button[aria-selected="true"] {
+	color: var(--good);
 	opacity: 1;
-	text-decoration: underline 1px;
-	text-underline-offset: 0.4em;
+}
+
+/* Every tab keeps room for the chevron, so the row does not shuffle as the open one changes. */
+.tabs button::before {
+	content: "› ";
+	visibility: hidden;
+}
+
+.tabs button[aria-selected="true"]::before {
+	visibility: visible;
 }
 
 .tabs button[data-locked] {
@@ -1902,7 +1939,7 @@ body[data-shop] .helm {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
-	gap: 0 1.1rem;
+	gap: 0 0.4rem;
 	max-width: calc(100vw - 26rem);
 	text-shadow: var(--glow);
 }
@@ -1919,9 +1956,15 @@ body[data-shop] .helm {
 .boats button[aria-pressed="true"] {
 	color: var(--gold);
 	opacity: 1;
-	text-decoration: underline;
-	text-underline-offset: 0.3em;
-	text-decoration-thickness: 2px;
+}
+
+.boats button::before {
+	content: "› ";
+	visibility: hidden;
+}
+
+.boats button[aria-pressed="true"]::before {
+	visibility: visible;
 }
 
 .helm b {
@@ -2786,7 +2829,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 	letter-spacing: 0.03em;
 	line-height: 1.15;
 	color: var(--good);
-	text-decoration: underline 2px;
+	text-decoration: underline 1px;
 	text-underline-offset: 0.18em;
 }
 
@@ -3870,7 +3913,7 @@ body:not([data-screen="play"]) [data-peers] {
 	display: none;
 }
 
-/* The Colonist's views: three words in the corner, the one in use bright and underlined. */
+/* The Colonist's views: three words in the corner, the one in use bright behind its chevron. */
 .views {
 	display: inline-flex;
 	gap: 0.9rem;
@@ -3882,12 +3925,9 @@ body:not([data-screen="play"]) [data-peers] {
 
 .views [data-view][aria-pressed="true"] {
 	color: var(--gold);
-	text-decoration: underline;
-	text-underline-offset: 0.3em;
-	text-decoration-thickness: 2px;
 }
 
-/* The start screen's lists: single player worlds and who is on the network. Words in a row; the world in use underlined. */
+/* The start screen's lists: single player worlds and who is on the network. Words in a row; the world in use behind a chevron. */
 .lobby {
 	margin-top: 1.4rem;
 	display: grid;
@@ -3899,7 +3939,7 @@ body:not([data-screen="play"]) [data-peers] {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
-	gap: 0.4rem 1.1rem;
+	gap: 0.65rem 1.1rem;
 	margin: 0;
 }
 
@@ -3928,8 +3968,15 @@ body:not([data-screen="play"]) [data-peers] {
 
 .lobby [aria-pressed="true"] {
 	color: var(--gold);
-	text-decoration: underline;
-	text-underline-offset: 0.3em;
+}
+
+.lobby [aria-pressed]::before {
+	content: "› ";
+	visibility: hidden;
+}
+
+.lobby [aria-pressed="true"]::before {
+	visibility: visible;
 }
 
 .lobby input {
@@ -4134,7 +4181,7 @@ body:has(canvas[data-tessellate]:not([data-live])) .choices {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
-	gap: 0 0.9rem;
+	gap: 0 0.2rem;
 	margin: 0;
 }
 
@@ -4150,9 +4197,15 @@ body:has(canvas[data-tessellate]:not([data-live])) .choices {
 .builder button[aria-pressed="true"] {
 	color: var(--gold);
 	opacity: 1;
-	text-decoration: underline;
-	text-underline-offset: 0.3em;
-	text-decoration-thickness: 2px;
+}
+
+.builder button::before {
+	content: "› ";
+	visibility: hidden;
+}
+
+.builder button[aria-pressed="true"]::before {
+	visibility: visible;
 }
 
 .builder [data-turn] {

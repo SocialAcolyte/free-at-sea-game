@@ -44,6 +44,10 @@ const inked = (selector) =>
 /** Every piece of text on the page that can be seen and is set smaller than 12 px: its words and its size. */
 const SMALL = `(() => { const out = []; const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let node = walk.nextNode(); node; node = walk.nextNode()) { const text = node.textContent.trim(); const el = node.parentElement; if (!text || !el || el.closest("script, style, svg")) continue; const r = document.createRange(); r.selectNodeContents(node); const b = r.getBoundingClientRect(); if (b.width < 1 || b.height < 1 || b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) continue; let seen = true; for (let up = el; up; up = up.parentElement) { const s = getComputedStyle(up); if (s.visibility === "hidden" || s.display === "none" || Number(s.opacity) < 0.05) { seen = false; break; } } if (!seen) continue; const px = parseFloat(getComputedStyle(el).fontSize); if (px < 11.99) out.push(text.slice(0, 24) + " " + px); } return [...new Set(out)]; })()`;
 
+/** How tall the part of each word is that a press lands on, for the words matching the selectors: those under `least` px. */
+const LOW_HITS = (selectors, least = 35) =>
+	`(() => { const out = []; for (const el of document.querySelectorAll(${JSON.stringify(selectors)})) { const b = el.getBoundingClientRect(); const s = getComputedStyle(el); if (b.width < 1 || b.height < 1 || s.visibility === "hidden" || s.pointerEvents === "none" || b.top < 0 || b.bottom > innerHeight) continue; const x = b.left + b.width / 2; const mid = b.top + b.height / 2; const mine = (y) => { const top = document.elementFromPoint(x, y); return !!top && (top === el || el.contains(top)); }; if (!mine(mid)) continue; let [up, down] = [0, 0]; while (up < 40 && mine(mid - up - 1)) up++; while (down < 40 && mine(mid + down + 1)) down++; if (up + down + 1 < ${least}) out.push((el.textContent.trim().slice(0, 18) || el.tagName) + " " + (up + down + 1)); } return out; })()`;
+
 const colonist = async (ctx, { phone = false, mode = "Creative" } = {}) => {
 	const game = await ctx.open();
 	if (phone) {
@@ -54,6 +58,7 @@ const colonist = async (ctx, { phone = false, mode = "Creative" } = {}) => {
 	await game.call(`g.testOpening(true)`);
 	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3)]`);
+	await game.waitDom(`getComputedStyle(document.querySelector("[data-corner]")).opacity === "1"`, { what: "the words round the scene to come up" });
 	return game;
 };
 
@@ -65,6 +70,7 @@ const mayor = async (ctx, { phone = false } = {}) => {
 	}
 	await game.begin({ play: "Mayor", mode: "Creative", place: "Open Ocean" });
 	await game.answer();
+	await game.waitDom(`getComputedStyle(document.querySelector("[data-corner]")).opacity === "1"`, { what: "the words round the scene to come up" });
 	return game;
 };
 
@@ -258,6 +264,55 @@ export default [
 			await sleep(400);
 			await shot(game, "04-safe-area-phone-list");
 			await check(ctx, "a list", async () => equal(await outside(["[data-bag] h2", "[data-bag] [data-panel-close]", "[data-bag] .body > *"], true), {}, "words outside the safe area [left, right]: the list scrolls"));
+		}),
+	},
+	{
+		name: "focus",
+		about: "A word reached by keyboard wears a heavy underline that nothing else on the page wears, and what is chosen is marked by a chevron and its colour; on a desk the corner's words, the readouts and the start screen's words take a press 36 px tall",
+		run: lenient(async (ctx) => {
+			const game = await ctx.open();
+			await shot(game, "05-start-desk");
+			ctx.note(`start screen, low: ${JSON.stringify(await game.dom(LOW_HITS("[data-menu] button")))}`);
+			await check(ctx, "the start screen's words", async () => equal(await game.dom(LOW_HITS("[data-menu] button:not(.lobby button)")), [], "words with less than 36 px to press"));
+			// The worlds and the characters stand in rows one under another: each has its own row's height to itself.
+			await check(ctx, "the start screen's lists", async () => equal(await game.dom(LOW_HITS(".lobby button", 29)), [], "words with less than a row to press"));
+			await game.click("[data-new]");
+			await sleep(300);
+			await check(ctx, "the start screen's choices", async () => equal(await game.dom(LOW_HITS("[data-menu] button")), [], "words with less than 36 px to press"));
+			await game.reload();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.waitDom(`getComputedStyle(document.querySelector("[data-corner]")).opacity === "1"`, { what: "the words round the scene to come up" });
+			await check(ctx, "the corner's words", async () => equal(await game.dom(LOW_HITS("[data-corner] button")), [], "words with less than 36 px to press"));
+			// The view in use is marked by its chevron and its colour, and is not underlined; the word the keyboard is on is.
+			await game.dom(`document.querySelector("[data-town-open]").focus()`);
+			await game.page.press("Tab");
+			await game.page.press("Tab");
+			await sleep(200);
+			await shot(game, "05-focus-colonist-desk");
+			const marks = await game.dom(
+				`(() => { const line = (el) => { const s = getComputedStyle(el); return { line: s.textDecorationLine, thick: parseFloat(s.textDecorationThickness) || 0, mark: getComputedStyle(el, "::before").content, colour: s.color }; }; const on = document.activeElement; const chosen = document.querySelector('[data-view][aria-pressed="true"]'); const others = [...document.querySelectorAll("button")].filter((b) => b !== on && b.getBoundingClientRect().width > 0).map(line); return { focus: line(on), focused: on.textContent, chosen: line(chosen), plain: line(document.querySelector('[data-view][aria-pressed="false"]')), heaviest: Math.max(0, ...others.filter((o) => o.line.includes("underline")).map((o) => o.thick)) }; })()`,
+			);
+			await check(ctx, "focus against selection", () => {
+				includes(marks.focus.line, "underline", `${marks.focused}, which has the keyboard, is underlined`);
+				more(marks.focus.thick, marks.heaviest + 0.9, "its underline heavier than any other on the page");
+				falsy(marks.chosen.line.includes("underline"), "the view in use underlined");
+				includes(marks.chosen.mark, "›", "the view in use has its chevron");
+				truthy(marks.chosen.colour !== marks.plain.colour, "the view in use has its colour");
+			});
+			await game.dom(`document.activeElement.blur()`);
+			await game.close();
+			const town = await mayor(ctx);
+			await town.click("[data-supplier]");
+			await sleep(300);
+			await shot(town, "05-focus-mayor-desk");
+			await check(ctx, "the Mayor's corner and readouts", async () => equal(await town.dom(LOW_HITS("[data-corner] button, [data-hud] [data-explain]")), [], "words with less than 36 px to press"));
+			const tab = await town.dom(`(() => { const s = getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]')); return { line: s.textDecorationLine, mark: getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]'), "::before").content }; })()`);
+			await check(ctx, "the open tab", () => {
+				falsy(tab.line.includes("underline"), "the open tab underlined");
+				includes(tab.mark, "›", "the open tab has its chevron");
+			});
 		}),
 	},
 ];
