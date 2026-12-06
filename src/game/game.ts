@@ -4055,6 +4055,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	// ── Getting into the water and out of it ─────────────────────────────────────────────────────────────────────────
 	/** Where the eye was last frame. */
 	const eyeAt = { x: 0, y: 0, z: 0 };
+	/** How far the swell had lifted what is built, under the eye, when it was put there. */
+	let eyeLift = 0;
 	/** Whether a hull is in the way at a point on the water: a full deck's float is, a pier or a causeway is not. */
 	const hullAt = (x: number, z: number) => {
 		const deck = raft.nearestDeck(x, z);
@@ -5023,8 +5025,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		const [yaw, pitch] = [follow.yaw(), follow.pitch()];
 		const dir = { x: -Math.cos(pitch) * Math.cos(yaw), y: -Math.sin(pitch), z: -Math.cos(pitch) * Math.sin(yaw) };
-		const lift = blockLift(eyeAt.x, eyeAt.z);
-		const eye = { x: eyeAt.x, y: eyeAt.y - lift, z: eyeAt.z };
+		// The eye's height over the grid, with the swell that was under it when it was put there: taken with this
+		// moment's swell instead, the mark (found before the eye is moved each frame) and a click (found after) could
+		// come out a hair apart, and name different cells where the ray grazes a deck.
+		const eye = { x: eyeAt.x, y: eyeAt.y - eyeLift, z: eyeAt.z };
 		const REACH = 1.7;
 		const seen = blocks.cast(eye, dir, REACH, GRID);
 		// The level of the decks is somewhere to start from, over a deck or over open water.
@@ -8085,6 +8089,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					}
 				}
 				Object.assign(eyeAt, eye);
+				eyeLift = blockLift(eye.x, eye.z);
 				// A dive: straight down from where they are, as deep as the wheel has set, and never into the seabed.
 				const under = off ? 0 : follow.sunk();
 				if (under > 0) {

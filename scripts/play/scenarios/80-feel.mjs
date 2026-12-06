@@ -393,7 +393,6 @@ export default [
 			const feet = walk.map((r, n) => (n ? r[0] - walk[n - 1][0] : 0));
 			const fell = feet.indexOf(Math.min(...feet));
 			const after = walk.slice(fell, fell + 60).map((r) => r[1]);
-			const down = after.findIndex((lag) => lag <= 0);
 			const lowest = after.indexOf(Math.min(...after));
 			const settled = after.findIndex((lag, n) => n > lowest && lag > -0.002);
 			const drop = {
@@ -627,7 +626,9 @@ export default [
 			// Held still, it lays one and no more.
 			const freeSpot = async () => {
 				for (const heading of [3.1, 2.3, -2.3, -1.5, 1.5]) {
-					await game.call(`[g.camera.face(${heading}, 0.75), g.testRun(0.3)]`);
+					// The view is given the time to come round and rest there: the cell the hand is on is the one it ends on.
+					await game.call(`[g.camera.face(${heading}, 0.75), g.testRun(0.6)]`);
+					await sleep(250);
 					const mark = await game.call(`g.testGhost()`);
 					if (mark.shown && !mark.red) return;
 				}
@@ -644,8 +645,9 @@ export default [
 			await freeSpot();
 			const quick = (await game.call(`g.testBlocks()`)).count;
 			await game.page.click(mid.x, mid.y);
-			await sleep(200);
-			equal((await game.call(`g.testBlocks()`)).count, quick + 1, "a click is one part, as before");
+			await game.waitFor(`g.testBlocks().count === ${quick + 1}`, { timeout: 4000, what: "a click to set one part down, as before" });
+			await sleep(300);
+			equal((await game.call(`g.testBlocks()`)).count, quick + 1, "one part, and no more");
 		},
 	},
 ];
