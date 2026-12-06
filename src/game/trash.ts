@@ -146,77 +146,121 @@ export const createTrash = (scene: TessellateScene, options: { seed: number; isL
 	const material = scene.shader(vertexMany(1, 0.5), FRAGMENT);
 	const taken = new Set(options.taken);
 	const squares = new Map<string, Piece[]>();
-	const meshes = new Map<RubbishId, { mesh: THREE.InstancedMesh; room: number }>();
-	let drift = { x: 0, z: 0 };
-	let stale = true;
+	/**
+	 * A mesh for each kind of rubbish in each patch of it: a patch is a few metres across, so one out of view is not drawn. Each is laid where its pieces lie in the world, and the mesh
+	 * itself is moved as the world slides under a drifting town, not its pieces one by one.
+	 */
+	const drawn = new Map<string, { mesh: THREE.InstancedMesh; pieces: Piece[]; square: string }>();
+	const shapes = new Map<RubbishId, THREE.BufferGeometry>();
+	const drift = { x: 0, z: 0 };
 	let centre = { sx: NaN, sz: NaN };
-	const all = () => [...squares.values()].flat().filter((piece) => !taken.has(piece.id));
 	const placing = new THREE.Matrix4();
-	const draw = () => {
-		stale = false;
-		const left = all();
-		for (const { id } of RUBBISH) {
-			const mine = left.filter((piece) => piece.kind === id);
-			let made = meshes.get(id);
-			if (!made || made.room < mine.length) {
-				if (made) scene.drop(made.mesh);
-				const room = Math.max(64, mine.length * 2);
-				const mesh = scene.adopt(new THREE.InstancedMesh(rubbishShape(id), material, room));
-				mesh.name = `trash:${id}`;
-				mesh.frustumCulled = false;
-				made = { mesh, room };
-				meshes.set(id, made);
-			}
-			mine.forEach((piece, n) => made?.mesh.setMatrixAt(n, placing.makeRotationY(piece.turn).setPosition(piece.x - drift.x, 0, piece.z - drift.z)));
-			made.mesh.count = mine.length;
-			made.mesh.visible = mine.length > 0;
-			made.mesh.instanceMatrix.needsUpdate = true;
+	const NONE: Piece[] = [];
+	/** Lays the pieces of one mesh that are still in the water. */
+	const lay = (one: { mesh: THREE.InstancedMesh; pieces: Piece[] }) => {
+		let n = 0;
+		for (const piece of one.pieces) if (!taken.has(piece.id)) one.mesh.setMatrixAt(n++, placing.makeRotationY(piece.turn).setPosition(piece.x, 0, piece.z));
+		one.mesh.count = n;
+		one.mesh.visible = n > 0;
+		one.mesh.instanceMatrix.needsUpdate = true;
+	};
+	const draw = (square: string, pieces: readonly Piece[]) => {
+		for (const piece of pieces) {
+			// A piece's name is its square, its patch and its number in the patch.
+			const key = `${piece.id.slice(0, piece.id.lastIndexOf(":"))}:${piece.kind}`;
+			const one = drawn.get(key);
+			if (one) one.pieces.push(piece);
+			else drawn.set(key, { mesh: null as unknown as THREE.InstancedMesh, pieces: [piece], square });
+		}
+		for (const one of drawn.values()) {
+			if (one.mesh) continue;
+			const kind = (one.pieces[0] as Piece).kind;
+			let shape = shapes.get(kind);
+			if (!shape) shapes.set(kind, (shape = rubbishShape(kind)));
+			one.mesh = scene.adopt(new THREE.InstancedMesh(shape, material, one.pieces.length));
+			one.mesh.name = `trash:${kind}`;
+			one.mesh.position.set(-drift.x, 0, -drift.z);
+			// Measured with every piece there; a piece taken out leaves the bounds as they were.
+			one.pieces.forEach((piece, n) => one.mesh.setMatrixAt(n, placing.makeRotationY(piece.turn).setPosition(piece.x, 0, piece.z)));
+			scene.bound(one.mesh, { rides: true });
+			lay(one);
+		}
+	};
+	const undraw = (square: string) => {
+		for (const [key, one] of drawn) {
+			if (one.square !== square) continue;
+			scene.drop(one.mesh);
+			one.mesh.dispose();
+			drawn.delete(key);
 		}
 	};
 	return {
 		/** Keeps the squares round a point of the world laid out, and lets go of those far behind. */
 		roam(x: number, z: number) {
 			const [sx, sz] = [Math.round(x / TRASH_SQUARE), Math.round(z / TRASH_SQUARE)];
-			if (sx !== centre.sx || sz !== centre.sz) {
-				centre = { sx, sz };
-				for (let dx = -1; dx <= 1; dx++) {
-					for (let dz = -1; dz <= 1; dz++) {
-						const key = `${sx + dx},${sz + dz}`;
-						if (!squares.has(key)) squares.set(key, planTrash(options.seed, sx + dx, sz + dz, options.isLand));
-					}
+			if (sx === centre.sx && sz === centre.sz) return;
+			centre = { sx, sz };
+			for (let dx = -1; dx <= 1; dx++) {
+				for (let dz = -1; dz <= 1; dz++) {
+					const key = `${sx + dx},${sz + dz}`;
+					if (squares.has(key)) continue;
+					const pieces = planTrash(options.seed, sx + dx, sz + dz, options.isLand);
+					squares.set(key, pieces);
+					draw(key, pieces);
 				}
-				for (const key of [...squares.keys()]) {
-					const [kx, kz] = key.split(",").map(Number) as [number, number];
-					if (Math.abs(kx - sx) > 1 || Math.abs(kz - sz) > 1) squares.delete(key);
-				}
-				stale = true;
 			}
-			if (stale) draw();
+			for (const key of [...squares.keys()]) {
+				const [kx, kz] = key.split(",").map(Number) as [number, number];
+				if (Math.abs(kx - sx) <= 1 && Math.abs(kz - sz) <= 1) continue;
+				squares.delete(key);
+				undraw(key);
+			}
 		},
 		/** Takes out of the sea every piece within `reach` of a point; what was taken. */
 		sweep(x: number, z: number, reach: number) {
-			const got = all().filter((piece) => Math.hypot(piece.x - x, piece.z - z) <= reach);
-			for (const piece of got) taken.add(piece.id);
-			if (got.length) stale = true;
+			let got = NONE;
+			for (const one of drawn.values()) {
+				let hit = false;
+				for (const piece of one.pieces) {
+					if (Math.abs(piece.x - x) > reach || Math.abs(piece.z - z) > reach || taken.has(piece.id) || Math.hypot(piece.x - x, piece.z - z) > reach) continue;
+					taken.add(piece.id);
+					if (got === NONE) got = [];
+					got.push(piece);
+					hit = true;
+				}
+				if (hit) lay(one);
+			}
 			return got;
 		},
 		/** How far the nearest piece is from a point, or Infinity. */
-		nearest: (x: number, z: number) => all().reduce((least, piece) => Math.min(least, Math.hypot(piece.x - x, piece.z - z)), Infinity),
+		nearest(x: number, z: number) {
+			let least = Infinity;
+			for (const pieces of squares.values()) for (const piece of pieces) if (!taken.has(piece.id)) least = Math.min(least, Math.hypot(piece.x - x, piece.z - z));
+			return least;
+		},
 		/** Slides it with the world under a town that has drifted `dx`, `dz`. */
 		shift(dx: number, dz: number) {
-			drift = { x: dx, z: dz };
-			stale = true;
+			if (dx === drift.x && dz === drift.z) return;
+			drift.x = dx;
+			drift.z = dz;
+			for (const { mesh } of drawn.values()) mesh.position.set(-dx, 0, -dz);
 		},
-		left: () => all().length,
-		pieces: () => all(),
+		left() {
+			let n = 0;
+			for (const pieces of squares.values()) for (const piece of pieces) if (!taken.has(piece.id)) n++;
+			return n;
+		},
+		pieces: () => [...squares.values()].flat().filter((piece) => !taken.has(piece.id)),
 		/** What has been taken, for the save: the latest few thousand. */
 		taken: () => [...taken].slice(-4000),
 		dispose() {
-			for (const { mesh } of meshes.values()) {
+			for (const { mesh } of drawn.values()) {
 				scene.drop(mesh);
-				mesh.geometry.dispose();
+				mesh.dispose();
 			}
-			meshes.clear();
+			drawn.clear();
+			for (const shape of shapes.values()) shape.dispose();
+			shapes.clear();
 			material.dispose();
 		},
 	};
