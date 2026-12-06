@@ -384,7 +384,8 @@ export function createWeather(scene: TessellateScene) {
 
 			bolt.visible = above && fork > 0.02;
 			boltUniforms.uBolt.value = Math.min(1.6, fork * 1.8);
-			return { flash, thunder };
+			// Where the strike was, for whoever is told of the thunder in words: radians, as atan2(z, x).
+			return { flash, thunder, from: Math.atan2(towards.y, towards.x) };
 		},
 		/** Lightning now, whatever the weather: for looking at it. `bearing` (radians, as atan2(z, x)) says where. */
 		strike(bearing?: number) {

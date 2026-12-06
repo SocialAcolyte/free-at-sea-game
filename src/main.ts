@@ -23,10 +23,11 @@ import { claimSave, clearWorld, exportWorld, loadBackup, loadWorld, newWorld, sa
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
 import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites } from "./game/world";
-import { $, $$, app, audio, body, calm, canvas, prefs, remember, touch as touchOnly } from "./ui/app";
-import { chartKey, toggleChart } from "./ui/chart";
+import { $, $$, app, audio, body, calm, canvas, keys, prefs, remember, touch as touchOnly } from "./ui/app";
+import { chartKey, chartPoint, toggleChart } from "./ui/chart";
+import "./ui/controls";
 import { FAKE } from "./ui/fake";
-import { answerCard, cueUp, currentPrompts, ui } from "./ui/hud";
+import { answerCard, cueUp, currentPrompts, tipUnder, ui } from "./ui/hud";
 import { buttonsFor, createTouch, lookRate, wantsTouch } from "./ui/touch";
 import { BUTTON, FACES, justPressed, PAD_DEAD, PAD_OUTER, readPad } from "./ui/pad";
 import { toggleJournal } from "./ui/journal";
@@ -463,7 +464,7 @@ const start = async () => {
 		if (what === "i" && s.phase === "challenged" && s.offer === "in") return race.answer(false);
 		return false;
 	};
-	const raceLine = createRaceLine($("[data-race]"), raceAct);
+	const raceLine = createRaceLine($("[data-race]"), raceAct, (key) => keys.text(key));
 	/** On the start screen, still: the others see this one as choosing. */
 	const waiting = () => net.send({ name: prefs.player || "A player", play: "survival", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
 	const together = (playing: Game, box: DOMRect, away = false) => {
@@ -503,6 +504,48 @@ const start = async () => {
 		look: (dx, dy, direct) => game?.camera.turnBy(dx * (prefs.look ?? 1), dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1), direct),
 		prompts: currentPrompts,
 	});
+	/**
+	 * Picture: the readouts, the prompts and every other word go, the view is freed from the body (a Colonist's lifts
+	 * above them, as Above does), the hour the scene is lit for can be stepped, and the same key again saves what is
+	 * drawn as a PNG. Escape leaves. A finger has no keys: a tap saves the picture and leaves.
+	 */
+	let picture = false;
+	let snapping = false;
+	let wasAbove = false;
+	const setPicture = (on: boolean) => {
+		if (on === picture || !game) return;
+		picture = on;
+		body.toggleAttribute("data-picture", on);
+		if (on) {
+			sheet(null);
+			panel(null);
+			putAway();
+			ui.tip(null);
+			wasAbove = game.above;
+		}
+		if (game.colonist) game.setAbove(on ? true : wasAbove);
+		game.picture(on);
+		held.clear();
+		style(game.colonist, game.survival);
+		audio.ui();
+		loop.redraw();
+	};
+	const keep = (blob: Blob) => {
+		const name = `free-at-sea-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`;
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(blob);
+		link.download = name;
+		link.click();
+		window.setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+		audio.choose();
+		// For a test to see that a picture was made, and of what.
+		void blob.slice(0, 8).arrayBuffer().then((head) => Object.assign(window, { __picture: { name, type: blob.type, size: blob.size, head: [...new Uint8Array(head)] } }));
+	};
+	const snap = () => {
+		snapping = true;
+		loop.redraw();
+	};
+	$("[data-picture-open]").addEventListener("click", () => setPicture(true));
 	let shownView = "";
 	// What goes wrong is kept, for a report; and a game that goes on throwing says so, once, and saves what it has.
 	const faults = watchErrors();
@@ -550,6 +593,11 @@ const start = async () => {
 		// The sea and the decks are drawn by the game's clock, not the frames': whoever stands on a deck is placed by
 		// the game's, and the two part company at the first stall.
 		scene.frame(game ? game.clockNow() : t, 0, step?.view, look);
+		// A picture is taken in the frame it was drawn in, while what was drawn is still there to read.
+		if (snapping) {
+			snapping = false;
+			canvas.toBlob((blob) => blob && keep(blob), "image/png");
+		}
 		canvas.setAttribute("data-live", "");
 		if (game) together(game, box);
 		else waiting();
@@ -643,7 +691,9 @@ const start = async () => {
 			["journal", FAKE || typeof extra?.journal === "function"],
 		] as const) {
 			$(`[data-${name}-open]`).hidden = !on;
-			if (name === "tech") $("[data-tech-open]").textContent = $('[data-list="tech"]').textContent = colonist ? "Tech" : "Research";
+			// One word for the tree wherever it is named: on its corner word and what that says of itself, in the Menu, and over the sheet.
+			if (name === "tech") $("[data-tech-open]").textContent = $("[data-tech-open]").dataset.aboutTitle = $('[data-list="tech"]').textContent = $("[data-tech] h2").textContent = colonist ? "Tech" : "Research";
+			if (name === "tech") $("[data-tech]").setAttribute("aria-label", colonist ? "Tech" : "Research");
 			$(`[data-list="${name}"]`).hidden = !on;
 		}
 		// The Menu lists only the lists this view has.
@@ -839,6 +889,8 @@ const start = async () => {
 		const told = hint(target);
 		hinted = target;
 		if (!told) return ui.tip(null);
+		// A word in the corner says its piece under the corner, clear of the readouts beside it.
+		if (target.closest("[data-corner]")) return tipUnder(target, told.title, told.lines);
 		const box = canvas.getBoundingClientRect();
 		ui.tip(told.title, event.clientX - box.left, event.clientY - box.top, false, told.lines);
 	};
@@ -937,7 +989,9 @@ const start = async () => {
 		}
 		const last = pointers.get(event.pointerId);
 		if (!last) {
-			if (event.pointerType === "mouse" && game) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
+			// With a part of the kit in hand the decks say nothing: the pointer is the hand, and the prompts say what it does.
+			if (game?.building()) ui.tip(null);
+			else if (event.pointerType === "mouse" && game && !picture) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
 			return;
 		}
 		const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
@@ -969,9 +1023,21 @@ const start = async () => {
 			if (event.button === 0) laid = (game?.builderHold(false) ?? 0) > 0;
 		});
 	}
+	let fingered = false;
+	canvas.addEventListener("pointerup", (event) => {
+		fingered = event.pointerType === "touch";
+	});
 	canvas.addEventListener("click", (event) => {
 		// A press that laid a row has done its building.
 		if (travelled >= 6 || countered || laid) return;
+		// In Picture nothing is built or asked; a finger's tap saves the picture and leaves.
+		if (picture) {
+			if (fingered) {
+				snap();
+				window.setTimeout(() => setPicture(false), 300);
+			}
+			return;
+		}
 		// A mouse's click on the scene, behind the eyes, is also what gives the view the mouse.
 		if ((event as PointerEvent).pointerType !== "touch" && (event as PointerEvent).pointerType !== "pen" && !wantsTouch(location.search, touchOnly())) holdMouse();
 		// With a module in hand a click builds, and with Shift takes away.
@@ -995,14 +1061,57 @@ const start = async () => {
 		},
 		{ passive: false },
 	);
+	/** Keys that are held under their own names whatever the table says: the arrows turn the head, Shift is full ahead. */
+	const HELD = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "shift"]);
+	/** What a key is held down as: the walking keys by their place on the keyboard (keys.ts), so they sit together on any layout. */
+	const heldAs = (event: KeyboardEvent) => keys.at(event.code)?.hold ?? (HELD.has(event.key.toLowerCase()) ? event.key.toLowerCase() : null);
 	addEventListener("keyup", (event) => {
-		held.delete(event.key.toLowerCase());
-		if (event.key === " " && game?.colonist && !(event.target instanceof HTMLButtonElement)) event.preventDefault();
+		const name = heldAs(event);
+		if (name) held.delete(name);
+		if (name === " " && game?.colonist && !(event.target instanceof HTMLButtonElement)) event.preventDefault();
 	});
 	addEventListener("blur", () => held.clear());
 
+	// What each key in the table (keys.ts) does when it is pressed, for a Colonist: most are a thing asked of the game.
+	const PRESSED: Record<string, () => void> = {
+		use: () => act("use"),
+		fish: () => act("fish"),
+		jump: () => act("jump"),
+		dive: () => act("dive"),
+		hold: () => act("hold"),
+		feed: () => act("feed"),
+		eat: () => act("eat"),
+		stow: () => act("stow"),
+		tool: () => act("tool"),
+		light: () => act("light"),
+		fire: () => act("fire"),
+		sleep: () => act("sleep"),
+		make: () => act("make"),
+		arm: () => act("arm"),
+		boat: () => act("boat"),
+		chest: () => act("chest"),
+		// The horn in the water, the trawl at the helm.
+		horn: () => act(game?.swimming() ? "horn" : "trawl"),
+		bag: () => app.bagToggle?.(),
+		race: () => void raceAct("o"),
+		raceNo: () => void raceAct("i"),
+		// The key that is up in the water is the strike, the tow and the hook when pressed.
+		up: () => act(cueUp() ? "counter" : "hook"),
+	};
+	// The same while building: the part, its style, its paint, a quarter turn, and whether it can be walked through.
+	const BUILDING: Record<string, (shift: boolean) => void> = {
+		shapePrev: () => game?.builderStep("shapes", -1),
+		shapeNext: () => game?.builderStep("shapes", 1),
+		paintPrev: () => game?.builderStep("colours", -1),
+		paintNext: () => game?.builderStep("colours", 1),
+		turn: () => game?.builderPick("turn"),
+		style: (shift) => game?.builderStep("styles", shift ? -1 : 1),
+		pass: () => game?.builderPick("pass"),
+	};
 	addEventListener("keydown", (event) => {
 		const key = event.key.toLowerCase();
+		keys.learn(event.code, event.key);
+		const bound = keys.at(event.code)?.id;
 		// Undo while building, before Z is taken for sleep.
 		if (key === "z" && (event.metaKey || event.ctrlKey) && game?.building()) {
 			event.preventDefault();
@@ -1012,11 +1121,9 @@ const start = async () => {
 		const on = event.target instanceof HTMLElement ? event.target : null;
 		const word = on?.closest("button, a, input, select, textarea") ?? null;
 		if (event.key === "Escape") {
-			// Escape shuts the topmost thing; with nothing open it puts the build away.
-			if (!shut()) {
-				if (shopOpen() && !game?.colonist) putAway();
-				else putAway();
-			}
+			// Escape leaves Picture; else it shuts the topmost thing; with nothing open it puts the build away.
+			if (picture) setPicture(false);
+			else if (!shut()) putAway();
 			ui.tip(null);
 			return;
 		}
@@ -1031,11 +1138,20 @@ const start = async () => {
 			event.preventDefault();
 			return toggleSheet("help");
 		}
-		if (key === "p" && !event.repeat) return toggleSheet("pause");
-		if (key === "m" && !event.repeat) return toggleChart();
-		if (key === "u" && !event.repeat) return toggleJournal();
-		// Tab is the tech tree while nothing is open and no word has the keyboard; anywhere else it walks the words, as it always does.
-		if (event.key === "Tab" && !sheetOpen() && !panelOpen() && !shopOpen() && (!on || on === body) && $("[data-tech-open]").hidden === false) {
+		// In Picture the keys are the picture's: its own key saves it, the part keys step the hour, and the walking keys still walk.
+		if (picture) {
+			if (bound === "picture" && !event.repeat) snap();
+			else if (bound === "shapePrev" || bound === "shapeNext") game?.pictureHour(bound === "shapeNext" ? 1 : -1);
+			const name = heldAs(event);
+			if (name) held.add(name);
+			return;
+		}
+		if (bound === "picture" && !event.repeat && !sheetOpen()) return setPicture(true);
+		if (bound === "menu" && !event.repeat) return toggleSheet("pause");
+		if (bound === "map" && !event.repeat) return toggleChart();
+		if (bound === "journal" && !event.repeat) return toggleJournal();
+		// The tech tree's key (Tab, until it is changed) opens it while nothing is open and no word has the keyboard; anywhere else Tab walks the words, as it always does.
+		if (bound === "tech" && !sheetOpen() && !panelOpen() && !shopOpen() && (!on || on === body) && $("[data-tech-open]").hidden === false) {
 			event.preventDefault();
 			return toggleTech();
 		}
@@ -1048,27 +1164,13 @@ const start = async () => {
 		// The number keys take a building module in hand; 0 puts it away.
 		if (/^[0-9]$/.test(event.key) && !event.repeat && game?.colonist && (event.key !== "0" || game.building()) && game.pickBlock(event.key === "0" ? 99 : Number(event.key))) return;
 		if (event.key === "Home") eye()?.home();
-		if (game?.colonist && !event.repeat) {
-			const KEYS: Record<string, string> = { e: "use", f: "fish", j: "jump", c: "dive", h: "hold", g: "feed", r: "eat", t: "stow", q: "tool", l: "light", v: "fire", z: "sleep", k: "make", x: "arm", y: "boat", enter: "chest" };
-			// N is the horn in the water and the trawl at the helm.
-			const what = key === "n" ? (game.swimming() ? "horn" : "trawl") : KEYS[key];
-			if (what) act(what);
-			if (key === "b") app.bagToggle?.();
-			if (key === "o" || key === "i") raceAct(key);
-			// Building: [ and ] the shape, , and . the paint, / a quarter turn.
-			if (game.building()) {
-				if (key === "[" || key === "]") game.builderStep("shapes", key === "]" ? 1 : -1);
-				if (key === "," || key === ".") game.builderStep("colours", key === "." ? 1 : -1);
-				if (key === "/") game.builderPick("turn");
-				if (key === ";" || key === ":") game.builderStep("styles", key === ";" ? 1 : -1);
-				if (key === "'") game.builderPick("pass");
-			}
-			if (event.key === " ") {
-				event.preventDefault();
-				act(cueUp() ? "counter" : "hook");
-			}
+		if (game?.colonist && !event.repeat && bound) {
+			if (bound === "up") event.preventDefault();
+			PRESSED[bound]?.();
+			if (game.building()) BUILDING[bound]?.(event.shiftKey);
 		}
-		held.add(key);
+		const name = heldAs(event);
+		if (name) held.add(name);
 	});
 
 	addEventListener("pagehide", () => game?.save());
@@ -1101,7 +1203,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __net: net, __saves: { export: exportWorld, import: importSave } });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __net: net, __saves: { export: exportWorld, import: importSave } });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

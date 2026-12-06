@@ -938,6 +938,8 @@ export default [
 			await game.waitVisible("[data-builder]");
 			const rows = await game.dom(`[...document.querySelectorAll("[data-builder] [data-row]")].map((r) => r.querySelectorAll("[data-pick]").length)`);
 			equal(rows, [13, 6, 9, 4, 8], "parts to build with, fittings, parts to live by, the wall's four claddings, and paints");
+			// One group of parts is out at a time: Live is asked for by name.
+			await game.click(`[data-builder] [data-group="live"]`);
 			await game.click(`[data-builder] [data-row="live"] [data-pick="0"]`);
 			await game.click(`[data-builder] [data-row="colours"] [data-pick="4"]`);
 			await game.click(`[data-builder] [data-turn]`);

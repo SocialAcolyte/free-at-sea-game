@@ -4,6 +4,7 @@
  */
 import { createAudio } from "../game/audio";
 import type { Game } from "../game/game";
+import { createKeys } from "./keys";
 
 const PREFS_KEY = "free-at-sea:prefs:1";
 
@@ -43,6 +44,8 @@ export interface Prefs {
 	quality?: "sharp" | "soft";
 	/** Unset follows the system's setting. */
 	motion?: "full" | "reduced";
+	/** Sounds that have nothing to show for themselves are said on the news line. */
+	captions?: boolean;
 }
 
 export const prefs: Prefs = (() => {
@@ -104,3 +107,18 @@ export const again = (el: HTMLElement, attr = "data-on") => {
 	void el.offsetWidth;
 	el.setAttribute(attr, "");
 };
+
+/** The keys as this player has them (keys.ts), named as their own keyboard prints them where the browser can say. */
+export const keys = createKeys(
+	(() => {
+		try {
+			return localStorage;
+		} catch {
+			return null;
+		}
+	})(),
+);
+void (navigator as Navigator & { keyboard?: { getLayoutMap(): Promise<Iterable<[string, string]>> } }).keyboard
+	?.getLayoutMap()
+	.then((map) => keys.layout(map))
+	.catch(() => {});

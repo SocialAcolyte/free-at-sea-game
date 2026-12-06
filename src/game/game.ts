@@ -16,7 +16,7 @@ import { ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGH
 import { DECK_CHOP, FRAGMENT, glassFragment, LAMP, painted, STILL, vertex, vertexDraped } from "./shapes";
 import { backOf, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { KIT } from "./kit";
-import { GUIDE, grownAt, growthStage } from "./fieldguide";
+import { GUIDE, grownAt, growthStage, guideGroups } from "./fieldguide";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Rgb } from "./shapes";
 import {
@@ -68,7 +68,7 @@ import { carried as wayKept, type EyeHeight, eyeAtRest, hop, passage, stepEye } 
 import { createFollow } from "./follow";
 import { type Body, createBodies, type Gait, RIGGED } from "./body";
 import { createLiving } from "./living";
-import { type Lore, loreAt, loreBeat, loreCount, loreRead } from "./lore";
+import { type Lore, loreAt, loreBeat, loreCount, loreGroups, loreRead } from "./lore";
 import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourMet, type FavourView, PATIENCE, sayingOf } from "./people";
 import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf } from "./tech";
 import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
@@ -390,7 +390,7 @@ export interface Ui {
 	/** A face that floats up from a point on the canvas and fades. */
 	floatFace(id: number, mood: Mood, x: number, y: number): void;
 	/** A label by the pointer, with its numbers on the lines under it; null hides it. */
-	tip(text: string | null, x?: number, y?: number, dim?: boolean, lines?: string[]): void;
+	tip(text: string | null, x?: number, y?: number, dim?: boolean, lines?: string[], clear?: { left: number; top: number; right: number; bottom: number } | null): void;
 	/** A big word across the sky for a moment. */
 	banner(text: string): void;
 	/** Nudges a readout when it changes. */
@@ -415,9 +415,11 @@ export interface Ui {
 	/** The tug's instruments while the colonist is aboard: knots, compass heading, what the engine is doing, and the tow; null ashore. */
 	/** The builder's rows while a module is in hand: what there is to build of, as, and in what paint, the one chosen marked. */
 	builder?(state: { rows: { name: string; list: { label: string; on: boolean }[] }[]; pass: boolean; cost?: { need: string; have: { text: string; short: boolean }[] } | null } | null): void;
-	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null } | null): void;
+	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null; steer?: { label: string; degrees: number; point: string } | null } | null): void;
 	/** A line of news across the top for a few seconds. */
 	news(text: string, tone?: "good" | "bad"): void;
+	/** A sound with nothing to show for itself, for whoever plays without the sound: which, and the way it came from if it has one. */
+	heard?(sound: "thunder" | "conch" | "gasp" | "dusk", way?: string): void;
 	/** A short word by the pointer for a moment: why something can't be done. */
 	say(text: string, x: number, y: number): void;
 	/** Everyone has gone: how it ended. */
@@ -2294,6 +2296,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		spotOn.set(x, 0.2, z).project(scene.camera);
 		return { x: ((spotOn.x + 1) / 2) * size.width, y: ((1 - spotOn.y) / 2) * size.height };
 	};
+	/** The box a deck, or a berth, centred on `c` takes on the canvas: what is said about it is written clear of it. */
+	const boxOf = (c: { x: number; z: number }) => {
+		const corners = [0, 1, 2, 3, 4, 5].map((n) => screenOf(c.x + Math.cos(Math.PI / 6 + (n * Math.PI) / 3), c.z + Math.sin(Math.PI / 6 + (n * Math.PI) / 3)));
+		return { left: Math.min(...corners.map((p) => p.x)), top: Math.min(...corners.map((p) => p.y)), right: Math.max(...corners.map((p) => p.x)), bottom: Math.max(...corners.map((p) => p.y)) };
+	};
 	type Rig = (typeof sunk)[number];
 	const oilPay = (rig: Rig) => (mode.creative ? 0 : Math.floor(rig.held * lift() * mineTax));
 	/** Empties a rig's tank: paid for at the mining tax. */
@@ -3533,7 +3540,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return weatherAt(wx, wz, clock(), map.storms) === "Storm";
 	};
 	/** What the renderer makes of the weather (rain, lightning, spray), when it is in this build; and the thunder, which is the game's to play either way. */
-	let weatherFx: { update(time: number, dt: number, state: { kind: Weather; eye: { x: number; y: number; z: number }; night: number; under: boolean; calm: number }): { flash: number; thunder: boolean }; dispose(): void } | null = null;
+	let weatherFx: { update(time: number, dt: number, state: { kind: Weather; eye: { x: number; y: number; z: number }; night: number; under: boolean; calm: number }): { flash: number; thunder: boolean; from?: number }; dispose(): void } | null = null;
 	let nextThunder = 0;
 	for (const load of Object.values(import.meta.glob("./weather.ts"))) {
 		load()
@@ -3548,9 +3555,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const eye = scene.camera.position;
 		const under = below || (colonist && me.wet && me.depth > 0.05);
 		let thunder = false;
+		let from: number | undefined;
 		if (weatherFx) {
 			try {
-				thunder = weatherFx.update(time, dt, { kind: weather, eye: { x: eye.x, y: eye.y, z: eye.z }, night, under, calm }).thunder;
+				({ thunder, from } = weatherFx.update(time, dt, { kind: weather, eye: { x: eye.x, y: eye.y, z: eye.z }, night, under, calm }));
 			} catch {
 				weatherFx = null;
 			}
@@ -3561,9 +3569,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		if (thunder) {
 			const near = under ? 0.25 : 0.4 + Math.random() * 0.6;
-			audio.thunder(near, Math.random() * Math.PI * 2);
+			audio.thunder(near, from ?? Math.random() * Math.PI * 2);
 			// A clap close overhead is felt.
 			if (near > 0.72) follow.kick((near - 0.6) * 0.9);
+			// Which way it came from: on foot as the eye looks, from above by the compass.
+			ui.heard?.("thunder", from === undefined ? "" : colonist ? wayOf(Math.cos(from), Math.sin(from)) : bearing(Math.cos(from), Math.sin(from)).point);
 		}
 	};
 	/** Every flame and lamp that is lit just now, for the renderer: where, what colour, how far it throws. */
@@ -3709,7 +3719,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		if (tool === "upper") {
 			const why = upperRefused(i);
-			return { label: mode.creative ? "Upper Deck" : `Upper Deck · ${tag("upper", upperCost())}`, dim: why !== "" || !afford("upper", upperCost()), lines: [why, ...upperLines()].filter(Boolean) };
+			return { label: mode.creative ? "Upper Deck" : `Upper Deck · ${tag("upper", upperCost())}`, dim: why !== "" || !afford("upper", upperCost()), lines: [why].filter(Boolean) };
 		}
 		if (tool === "clear") {
 			if (isUpper(i) && use === "bare") return { label: "Remove Upper Deck", lines: ["Takes the upper deck and its stair down", "Nothing is refunded"] };
@@ -3735,7 +3745,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// What this very spot would do to it, and it to the decks beside.
 			const view = previewOf(b.id, i, nodeList, serving, areas());
 			const here = [...view.self.map((note) => note.text), ...view.others.map((other) => other.text)];
-			return { label: mode.creative ? b.label : `${b.label} · ${tag(b.id, price(b))}`, dim: !afford(b.id, price(b)), lines: [...(here.length ? ["On this deck:", ...here, "In general:"] : []), ...statLines(b.id, 1, books())] };
+			return { label: mode.creative ? b.label : `${b.label} · ${tag(b.id, price(b))}`, dim: !afford(b.id, price(b)), lines: here };
 		}
 		const lines = [...statLines(use, level(i), books(), live, next), ...storey];
 		// What it gets from where it stands, and from what: its neighbours first, its power line last.
@@ -6425,6 +6435,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (!me.wet || !living.owned("horn") || time - horned < 120) return audio.deny();
 			horned = time;
 			audio.conch();
+			ui.heard?.("conch");
 			creatures.summon();
 			return ui.news(`The conch carries: the ${creatures.pod().kind}s will come`, "good");
 		}
@@ -6867,6 +6878,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			if (before > BREATH_LOW && body.breath <= BREATH_LOW) {
 				audio.gasp();
+				ui.heard?.("gasp");
 				ui.news(`Breath low: ${BREATH_LOW} s`, "bad");
 			}
 			if (body.breath <= 0) {
@@ -6947,18 +6959,43 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	/** The day a trip ashore was last counted: one a day. */
 	let tripped = -1;
+	/** Which way a thing lies from where the eye looks, given how far off it is each way: ahead, behind, left or right; "" underfoot. */
+	const wayOf = (ax: number, az: number) => {
+		const yaw = follow.yaw();
+		// Ahead is the way the eye looks; right is a quarter turn clockwise of it, seen from above.
+		const ahead = -Math.cos(yaw) * ax - Math.sin(yaw) * az;
+		const right = Math.sin(yaw) * ax - Math.cos(yaw) * az;
+		return Math.hypot(ax, az) < 0.3 ? "" : Math.abs(ahead) >= Math.abs(right) ? (ahead > 0 ? "ahead" : "behind") : right > 0 ? "right" : "left";
+	};
+	/** The mark being steered for, picked on the chart: what to call it and where it is in the world. One at a time. */
+	let steered: { label: string; x: number; z: number } | null = null;
+	/** Within this of the mark it has been reached, and is let go. */
+	const ARRIVED = 1.5;
+	/** How the mark steered for lies from the player now: how far, which way as the eye looks, and its compass bearing. Reaching it lets it go. */
+	const steering = () => {
+		if (!steered || !colonist) return null;
+		const at = tugs[me.aboard] ?? me;
+		const [dx, dz] = [steered.x - (at.x + adrift.x), steered.z - (at.z + adrift.z)];
+		const d = Math.hypot(dx, dz);
+		if (d < ARRIVED) {
+			ui.news(`${steered.label} · Here`, "good");
+			audio.choose();
+			steered = null;
+			return null;
+		}
+		return { label: steered.label, d, way: wayOf(dx, dz), ...bearing(dx, dz) };
+	};
+	/** The hint line while a mark is steered for: "Site 5 · 520 m · left". */
+	const steerLine = () => {
+		const to = steering();
+		return to ? [to.label, `${Math.max(1, shown(to.d))} m`, to.way].filter(Boolean).join(" · ") : "";
+	};
 	/** The nearest thing worth swimming or walking to, as a few words: what, how far, and which way from where they look. */
 	const pointer = () => {
 		const [wx, wy, wz] = [me.x + adrift.x, me.wet ? -me.depth : (ground(me.x, me.z) ?? 0), me.z + adrift.z];
 		const find = finds.nearest(wx, wy, wz, 30, me.ashore ? ["land"] : ["bed", "float", "shoal"]);
 		if (!find) return "";
-		const yaw = follow.yaw();
-		const [ax, az] = [find.x - wx, find.z - wz];
-		const flat = Math.hypot(ax, az);
-		// Ahead is the way the eye looks; right is a quarter turn clockwise of it, seen from above.
-		const ahead = -Math.cos(yaw) * ax - Math.sin(yaw) * az;
-		const right = Math.sin(yaw) * ax - Math.cos(yaw) * az;
-		const way = flat < 0.3 ? "" : Math.abs(ahead) >= Math.abs(right) ? (ahead > 0 ? "ahead" : "behind") : right > 0 ? "right" : "left";
+		const way = wayOf(find.x - wx, find.z - wz);
 		const drop = find.y - wy;
 		return [find.lies === "shoal" ? "Shoal" : itemName(find.item), `${Math.max(1, shown(find.d))} m`, way, drop < -0.25 ? `${shown(-drop)} m down` : drop > 0.25 ? `${shown(drop)} m up` : ""].filter(Boolean).join(" · ");
 	};
@@ -7688,6 +7725,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			berth: hauled ? (target ? `${shown(target.d)} m` : "Out of reach") : null,
 			// The boats there are to change to, the one in use first marked: at the quay, or anywhere in Creative.
 			fleet: next && canChange(tug) ? VESSEL_ORDER.filter((id) => id === "tug" || living.owned(id) || mode.creative).map((id) => ({ id, name: VESSELS[id].name, on: id === me.vessel })) : null,
+			// The bearing to the mark steered for, beside the boat's own heading.
+			steer: ((to) => (to ? { label: to.label, degrees: to.degrees, point: to.point } : null))(steering()),
 		});
 	};
 
@@ -7994,6 +8033,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		audio.setDanger(Math.max(shark, air));
 	};
 	let wasNight = lookFor(map, cycle).light.night > 0.5;
+	/** The hour a picture is lit for, as a share of the day, while one is being taken; null otherwise. */
+	let pictureAt: number | null = null;
 	const costs = () => Object.fromEntries(BUILDS.map((b) => [b.id, price(b)])) as Record<BuildId, number>;
 
 	return {
@@ -8079,11 +8120,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			if (ending()) nextDisaster = Math.max(nextDisaster, now + 120);
 			if (!lost && rank >= 1 && now > nextDisaster) disaster();
-			const look = under(lookFor(map, cycle), dt);
+			// For a picture the light is whatever hour has been asked for; the day itself goes on as it was.
+			const look = under(lookFor(map, pictureAt ?? cycle), dt);
 			pelagic.tick(dt, lifeAround(look.light.night));
 			const night = look.light.night > 0.5;
-			if (night && !wasNight) audio.dusk();
-			wasNight = night;
+			if (night && !wasNight && pictureAt === null) {
+				audio.dusk();
+				ui.heard?.("dusk");
+			}
+			if (pictureAt === null) wasNight = night;
 			audio.setNight(look.light.night);
 			audio.setMood(...moodNow(look.light.night));
 			audio.setSea(calm);
@@ -8132,7 +8177,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 							bag: { count: carried(), limit: kit().carry, stored: stored() },
 							level: survival ? progressOf(body.xp) : null,
 							warn: warning(),
-							hint: (me.wet || me.ashore) && me.aboard < 0 ? pointer() : "",
+							// A mark steered for has the line to itself; without one it is the nearest thing worth going to, in the water or ashore.
+							hint: steerLine() || ((me.wet || me.ashore) && me.aboard < 0 ? pointer() : ""),
 						}
 					: null,
 			);
@@ -8794,6 +8840,21 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			above = on;
 			liftedForSpeed = false;
 		},
+		/** Steers for a mark picked on the chart, by what to call it and where it is in the world; null lets it go. One at a time, and reaching it lets it go. */
+		steerFor(mark: { label: string; x: number; z: number } | null) {
+			steered = mark && colonist ? { label: mark.label, x: mark.x, z: mark.z } : null;
+		},
+		steeredFor: () => (steered ? { ...steered } : null),
+		/** Picture: the scene is lit for an hour of its own choosing while it is on, and the day goes on underneath as it was. */
+		picture(on: boolean) {
+			pictureAt = on ? cycle : null;
+		},
+		/** Steps the hour a picture is lit for, round the clock. Says the hour it now is, 0 to 24. */
+		pictureHour(by: number) {
+			if (pictureAt === null) return -1;
+			pictureAt = (((pictureAt + by / 24) % 1) + 1) % 1;
+			return Math.round(pictureAt * 24) % 24;
+		},
 		/** Changes how the game is played, in play. To colonist: the player is put on the home quay, the first tug becomes theirs, and the town holds who it holds now. To mayor: the view goes back above, anything on their line is left lying for the fleet, and their tug rejoins it. */
 		setPlay(next: "mayor" | "colonist") {
 			// Survival is not left by changing how the game is played: only by finishing it.
@@ -8911,6 +8972,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		testBorn: (x: number, y: number, z: number, id: string, daysAgo: number) => blocks.put(x, y, z, id, 0, 0, worldClock() - daysAgo * DAY_SECONDS),
 		/** Enters everything in the guide at once, unsaid: for a test that is listening for other news. */
 		testKnown: () => GUIDE.forEach((one) => guide.add(one.id)),
+		/** Enters these in the guide, unsaid. */
+		testSee: (ids: string[]) => ids.forEach((id) => guide.add(id)),
 		testFreeBuild: () => void (freeBuild = true),
 		/** For tests: the last part set down, to fill on from; the hand made to point at a cell; and a fill to it. */
 		testLastPut: (x: number, y: number, z: number, slot: "f" | "c" | "e0" | "e1" | "e2" | "e3") => void (lastPut = blocks.at(x, y, z, slot)),
@@ -9349,7 +9412,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return true;
 		},
 		/** What has been found and read, and what the run is remembered for: for a journal. */
-		journal: () => ({ found: [...loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), ...GUIDE.filter((one) => guide.has(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` }))], total: loreCount(story.seen).of + GUIDE.length, remembered: sagaRemembered(story.choices) }),
+		journal: () => ({ found: [...loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), ...GUIDE.filter((one) => guide.has(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` }))], total: loreCount(story.seen).of + GUIDE.length, remembered: sagaRemembered(story.choices), groups: [...loreGroups(story.seen), ...guideGroups(guide)] }),
 		/** What is worn, what can be held and which is in the hand, and the tug's fittings. */
 		kit: () => living.kit(),
 		wearItem(id: string, on: boolean) {
@@ -9511,7 +9574,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					const deck = pickAt(x, y, true);
 					const held = deck >= 0 && (sunk.some((b) => b.deck === deck) || lowers.has(deck));
 					const h = holding();
-					ui.tip(deck < 0 ? name : cost ? `${name} · ${tag(tool, cost)}` : name, x, y, deck < 0 || held || !afford(tool, cost), [deck < 0 ? "Tap a deck: it goes underneath" : held ? (lowers.has(deck) ? "Rooms hang under this deck" : "This deck is held already") : "", ...seabedLines(tool, 0.5, 0.5, books(), "here"), `Hold now: ${h.hold} for ${h.need} platforms`]);
+					ui.tip(deck < 0 ? name : cost ? `${name} · ${tag(tool, cost)}` : name, x, y, deck < 0 || held || !afford(tool, cost), [deck < 0 ? "Tap a deck: it goes underneath" : held ? (lowers.has(deck) ? "Rooms hang under this deck" : "This deck is held already") : "", `Hold now: ${h.hold} for ${h.need} platforms`].filter(Boolean), deck >= 0 ? boxOf(spotOf(lower(deck))) : null);
 					return deck >= 0;
 				}
 				const point = seabed.pick(scene.camera, (x / size.width) * 2 - 1, 1 - (y / size.height) * 2);
@@ -9545,7 +9608,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const tapped = pickAt(x, y, true);
 				const deck = tapped >= 0 ? up(lower(tapped), storeys(lower(tapped))) : -1;
 				const o = deck >= 0 ? offer(deck) : null;
-				ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines);
+				ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines, tapped >= 0 ? boxOf(spotOf(lower(tapped))) : null);
 				return o !== null && !o.dim;
 			}
 			if (isPlatform(tool)) {
@@ -9556,7 +9619,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const where = slot ? raft.openBerths().find((berth) => berth.q === slot.q && berth.r === slot.r) : undefined;
 				const shut = tool === "dock" && where !== undefined && openSides(where) < 1;
 				const jam = harbour().jam;
-				ui.tip(open ? (cost ? `${name} · ${tag(tool, cost)}` : name) : null, x, y, shut || !afford(tool, cost), [...(shut ? ["No open water on any side: a dock cannot go here"] : []), ...platformLines(tool, buildTime()), ...(jam > 1.005 ? [`Harbour congested: the yard is ×${fmt(jam)} slower`] : [])]);
+				ui.tip(open ? (cost ? `${name} · ${tag(tool, cost)}` : name) : null, x, y, shut || !afford(tool, cost), [...(shut ? ["No open water on any side: a dock cannot go here"] : []), ...(jam > 1.005 ? [`Harbour congested: the yard is ×${fmt(jam)} slower`] : [])], slot ? boxOf(bare.slot(slot.q, slot.r)) : null);
 				return open;
 			}
 			const i = pickAt(x, y, under);
@@ -9613,7 +9676,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				}
 			}
 			const o = i >= 0 ? offer(i) : null;
-			ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines);
+			// With something in hand the Supplier has it written out: the pointer says only what this deck does to it, beside the deck.
+			ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines, i >= 0 && tool !== null ? boxOf(spotOf(lower(i))) : null);
 			return o !== null;
 		},
 		/** A readout, explained: where its number comes from. */

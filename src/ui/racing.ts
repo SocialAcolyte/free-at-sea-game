@@ -62,7 +62,7 @@ export const racersNear = (me: { x: number; z: number } | null, peers: readonly 
 		: [];
 
 /** The line itself: drawn again only when what it says changes, so a press lands. */
-export const createRaceLine = (element: HTMLElement, act: (what: string) => void) => {
+export const createRaceLine = (element: HTMLElement, act: (what: string) => void, named: (key: string) => string = (key) => key) => {
 	let said = "";
 	element.addEventListener("click", (event) => {
 		const what = (event.target as HTMLElement).closest<HTMLElement>("[data-race-act]")?.dataset.raceAct;
@@ -86,7 +86,7 @@ export const createRaceLine = (element: HTMLElement, act: (what: string) => void
 					button.dataset.raceAct = one.act;
 					if (one.key) {
 						const key = document.createElement("i");
-						key.textContent = one.key;
+						key.textContent = named(one.key);
 						button.append(key, " ");
 					}
 					button.append(one.label);
