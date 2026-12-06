@@ -6,7 +6,7 @@
  */
 import "@fontsource/anton";
 import { Vector3 } from "three";
-import { onFrame, reducedMotion } from "@/lab/lib/motion";
+import { onFrame } from "@/lab/lib/motion";
 import type { Mood } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
 import { createScenery, PLACES } from "./game/scenery";
@@ -19,11 +19,11 @@ import { createNet, type Presence } from "./game/net";
 import { createRace } from "./game/race";
 import { createRaceLine, racersNear } from "./ui/racing";
 import { createLobby } from "./ui/lobby";
-import { clearWorld, loadWorld, newWorld, storeWorld, type WorldHost } from "./game/bases";
+import { claimSave, clearWorld, exportWorld, loadBackup, loadWorld, newWorld, saveBroken, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
 import { type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, surveySites } from "./game/world";
-import { $, $$, app, audio, body, canvas, prefs, remember } from "./ui/app";
+import { $, $$, app, audio, body, calm, canvas, prefs, remember } from "./ui/app";
 import { chartKey, toggleChart } from "./ui/chart";
 import { FAKE } from "./ui/fake";
 import { answerCard, cueUp, currentPrompts, ui } from "./ui/hud";
@@ -31,13 +31,16 @@ import { createTouch } from "./ui/touch";
 import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
 import { panel, panelOpen } from "./ui/panels";
-import { quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
+import { importSave, quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
 import { chooser, savedLine, siteAbout, siteTable } from "./ui/start";
 import { putAway, shop, shopOpen, stock } from "./ui/supplier";
 import { techKey, toggleTech } from "./ui/tech";
 import { tour } from "./ui/tour";
+import { reportOf, watchErrors } from "./ui/report";
 
 const SLOW_FRAME = 1 / 38;
+/** Frames in a row that must throw before the player is told the game is stuck: about half a second. */
+const CRASH_RUN = 30;
 
 watchLayout();
 
@@ -64,8 +67,9 @@ const start = async () => {
 	const scene = createScene(canvas, { compact: compact || lite, lite });
 	thinOut(scene);
 	quality(() => scene.coarsen());
-	const still = reducedMotion();
-	const saved = loadWorld();
+	// A save that cannot be read is put by, not lost, and the copy made before the last visit's first write is offered in its place.
+	const kept = loadWorld();
+	const saved = kept ?? loadBackup();
 	/** The world in play: its bases, and the survey they were founded from. */
 	let host: WorldHost | null = null;
 
@@ -232,6 +236,8 @@ const start = async () => {
 	);
 
 	let look = lookFor(theMap(), theMap().opens);
+	/** False once another tab is found to have this world. */
+	let saveHere = true;
 	let slow = 0;
 	let clock = 0;
 	/** Seconds the clock has stood still under a sheet: the game's time leaves them out. */
@@ -319,6 +325,11 @@ const start = async () => {
 	names.setAttribute("data-peers", "");
 	document.body.append(names);
 	const nameAt = new Map<string, HTMLElement>();
+	/** Who is away just now (the Menu up, the tab hidden, the connection dropped): their name says so. */
+	const awayNow = new Set<string>();
+	// A hidden tab draws no frames, and so says nothing: once a second it says again where it was, so that it is not
+	// taken to have left. `beat` does nothing while frames are running.
+	window.setInterval(() => net.beat(), 1000);
 	const projected = new Vector3();
 	createLobby(net, $("[data-step-of=start]"));
 	// Racing another player: a course of buoys laid ahead of whoever challenges, a count, and the first round wins.
@@ -397,11 +408,14 @@ const start = async () => {
 	const raceLine = createRaceLine($("[data-race]"), raceAct);
 	/** On the start screen, still: the others see this one as choosing. */
 	const waiting = () => net.send({ name: prefs.player || "A player", play: "survival", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
-	const together = (playing: Game, box: DOMRect) => {
+	const together = (playing: Game, box: DOMRect, away = false) => {
 		setAside(playing);
 		const me = playing.presence();
-		net.send({ ...me, x: me.x + aside.x, z: me.z + aside.z, craft: me.craft && { ...me.craft, x: me.craft.x + aside.x, z: me.craft.z + aside.z }, base: movedTown(me.base, 1), name: prefs.player || me.name, look: prefs.skin });
-		const anchors = playing.showPeers(peersHere().filter((peer) => peer.playing !== false));
+		net.send({ ...me, ...(away ? { away } : {}), x: me.x + aside.x, z: me.z + aside.z, craft: me.craft && { ...me.craft, x: me.craft.x + aside.x, z: me.craft.z + aside.z }, base: movedTown(me.base, 1), name: prefs.player || me.name, look: prefs.skin });
+		const about = peersHere().filter((peer) => peer.playing !== false);
+		awayNow.clear();
+		for (const peer of about) if (peer.away) awayNow.add(peer.id);
+		const anchors = playing.showPeers(about);
 		const here = new Set(anchors.map((a) => a.id));
 		for (const [id, label] of nameAt) {
 			if (here.has(id)) continue;
@@ -415,7 +429,7 @@ const start = async () => {
 				names.append(label);
 				nameAt.set(anchor.id, label);
 			}
-			label.textContent = anchor.name;
+			label.textContent = awayNow.has(anchor.id) ? `${anchor.name} · away` : anchor.name;
 			projected.set(anchor.x, anchor.y, anchor.z).project(scene.camera);
 			const shown = projected.z < 1 && Math.abs(projected.x) < 1.1 && Math.abs(projected.y) < 1.1;
 			label.hidden = !shown;
@@ -434,15 +448,38 @@ const start = async () => {
 		prompts: currentPrompts,
 	});
 	let shownView = "";
+	// What goes wrong is kept, for a report; and a game that goes on throwing says so, once, and saves what it has.
+	const faults = watchErrors();
+	app.report = () => reportOf({ userAgent: navigator.userAgent, mode: game ? `${game.survival ? "survival" : game.colonist ? "colonist" : "mayor"} ${host?.world.mode ?? ""} ${host?.world.map ?? ""}`.trim() : "start screen", errors: faults.list(), game: game ? game.debug() : null });
+	let crashed = false;
+	const onError = (error: unknown, run: number) => {
+		// The first of a run is logged and told to the console; a frame that throws sixty times a second is not logged sixty times.
+		if (run === 1) {
+			faults.add(error);
+			console.error("Free at Sea: a frame failed", error);
+		}
+		if (run !== CRASH_RUN || crashed) return;
+		crashed = true;
+		try {
+			game?.save();
+		} catch {}
+		ui.news("The game hit an error and may be stuck: it is saved. Settings has a report to copy", "bad");
+	};
 	const loop = onFrame(canvas, (time, dt) => {
 		audio.setPaused(Boolean(app.paused && game));
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
 			skew = time - clock;
 			scene.frame(game.clockNow(), 0, lastView, look);
+			// Still on the water for the others, where they stopped: a friend with the Menu up has not left, and a race
+			// is not forfeited by looking at the settings.
+			together(game, canvas.getBoundingClientRect(), true);
+			race.tick(clock, 0);
 			return;
 		}
-		const t = still ? 12 : time - skew;
+		// The clock runs whatever the system says about motion: what keeps still for that is the view (the game is asked
+		// `calm`), never the game itself.
+		const t = time - skew;
 		clock = t;
 		const box = canvas.getBoundingClientRect();
 		steer(dt);
@@ -476,7 +513,7 @@ const start = async () => {
 			slow = 0;
 			scene.coarsen();
 		}
-	});
+	}, { onError });
 	app.redraw = () => loop.redraw();
 
 	/** The survey before founding: fly between candidate sites, then establish on one. */
@@ -587,7 +624,7 @@ const start = async () => {
 		scene.frame(clock, 0, undefined, look);
 		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
 		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
-		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
+		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin, calm }));
 		// The Supplier lists only what this climate allows.
 		stock(map.id);
 		scouting = null;
@@ -691,7 +728,20 @@ const start = async () => {
 	$("[data-start]").addEventListener("click", () => void play(false).catch(failed));
 	const resume = $<HTMLButtonElement>("[data-continue]");
 	resume.hidden = !saved;
-	$("[data-saved]").textContent = savedLine(saved);
+	const savedNote = () => {
+		const line = savedLine(saved);
+		const broken = saveBroken() ? (saved ? "The save could not be read: this is the copy from before it" : "The save could not be read: it is kept, and can be exported from Settings") : "";
+		const other = saveHere ? "" : "Open in another tab: nothing is saved here";
+		$("[data-saved]").textContent = [line, broken, other].filter(Boolean).join(" · ");
+	};
+	savedNote();
+	// One tab to a world: a second one plays without saving, and says so.
+	void claimSave().then((mine) => {
+		if (mine) return;
+		saveHere = false;
+		savedNote();
+		ui.news("Open in another tab: nothing is saved here", "bad");
+	});
 	resume.addEventListener("click", () => void play(true).catch(failed));
 	$("[data-over-again]").addEventListener("click", () => location.reload());
 	// After Survival: carry this world on as its Mayor, or found a new community from the start screen.
@@ -916,6 +966,10 @@ const start = async () => {
 	});
 
 	addEventListener("pagehide", () => game?.save());
+	// A tab put in the background may never be seen again (a phone drops it without a word): it saves as it goes.
+	document.addEventListener("visibilitychange", () => {
+		if (document.hidden) game?.save();
+	});
 	// On a phone the first tap takes the page full screen and holds it sideways, where the browser allows either.
 	if (lite) {
 		const sideways = () => {
@@ -941,7 +995,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __net: net, __saves: { export: exportWorld, import: importSave } });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

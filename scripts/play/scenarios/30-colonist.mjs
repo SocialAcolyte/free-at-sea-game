@@ -225,10 +225,15 @@ export default [
 				equal([where.wet, where.ashore], [lies !== "land", lies === "land"], `where the swimmer is for a ${item} lying ${lies}`);
 				const before = await game.g(BODY);
 				await game.page.press("f");
-				await game.waitFor(`(d.body.bag[${JSON.stringify(item)}] ?? 0) === ${(before.bag[item] ?? 0) + find.gives}`, { what: `${find.gives} ${item} (${lies}) in the bag` });
+				// A shoal that is bunched as the net goes out gives one more: which it is turns on the moment of the throw.
+				const bonus = lies === "shoal" ? 1 : 0;
+				await game.waitFor(`(d.body.bag[${JSON.stringify(item)}] ?? 0) >= ${(before.bag[item] ?? 0) + find.gives} && (d.body.bag[${JSON.stringify(item)}] ?? 0) <= ${(before.bag[item] ?? 0) + find.gives + bonus}`, {
+					what: `${find.gives} ${item} (${lies}) in the bag`,
+				});
 				taken++;
 				const after = await game.g(BODY);
-				equal(after.harvested - before.harvested, find.gives, `gathered count for ${item} (${lies})`);
+				atLeast(after.harvested - before.harvested, find.gives, `gathered count for ${item} (${lies})`);
+				atLeast(find.gives + bonus, after.harvested - before.harvested, `and no more than that for ${item} (${lies})`);
 				// At least: a shark that came by and went away while this was going on is worth experience too.
 				atLeast(after.xp - before.xp, 2 * find.gives, `experience for ${item} (${lies})`);
 				if (lies === "shoal") {
@@ -1412,7 +1417,8 @@ export default [
 			await game.call(`g.testRun(0.2)`);
 			// The parts go when the build is another one and every few seconds; between times only which build it is.
 			let base = null;
-			await until(async () => (base = (await game.call(`[g.testRun(0.5), g.presence()][1]`)).base).mods, { what: "the build to be sent" });
+			// The town is looked at once a second: the one said just now may be from before the last parts went on.
+			await until(async () => (base = (await game.call(`[g.testRun(0.5), g.presence()][1]`)).base).mods?.d.length === n * 4, { what: "the whole build to be sent" });
 			equal([base.mk, base.mods.k, base.mods.d.length], [base.mk, base.mk, n * 4], "the build goes with the town, four numbers a part");
 			// The same town, heard from a friend 14 off to one side.
 			const moved = { ...base, x: base.x + 14, decks: base.decks.map(([x, z]) => [x + 14, z]) };
@@ -1462,9 +1468,11 @@ export default [
 			less(hulled.x, x0 + 3 * B, "a friend's hull wall stops a swimmer at its line");
 			// In by their lock door, the room behind it is dry: they stand up on its floor; out by it again, they are in the sea.
 			await swim({ x: lock.x, z: lock.z + 0.15 }, -Math.PI / 2);
+			// The news line holds one thing at a time, and a fish swimming by may be the next: everything said is kept, to look through.
+			await game.dom(`(() => { const ui = window.__ui; const news = ui.news; window.__said = []; ui.news = function (text, tone) { window.__said.push(text); return news.call(this, text, tone); }; })()`);
 			const dry = await game.call(`g.testSwimDir(${-Math.PI / 2}, 1)`);
 			equal(dry.wet, false, "dry inside a friend's room under the water");
-			await game.waitText("[data-news]", /dry inside/i);
+			await game.waitDom(`window.__said.some((text) => /dry inside/i.test(text))`, { what: "the news to say it is dry inside" });
 			const wetAgain = await game.call(`[g.testHead(${Math.PI / 2}, 0), g.testRun(1), g.testHead(${Math.PI / 2}, 0.8)][2]`);
 			equal(wetAgain.wet, true, "out of their lock door into the sea");
 			await game.call(`[g.testPlant([]), g.testRun(0.2)]`);

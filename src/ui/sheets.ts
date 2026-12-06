@@ -2,9 +2,10 @@
  * The sheets that lie over the whole scene: the Menu with its settings, the list of controls, the map and the tech
  * tree. One at a time; Escape shuts it. The Menu and the controls stop the clock while they are up.
  */
-import { clearWorld } from "../game/bases";
-import { $, $$, app, applyMotion, audio, body, prefs, remember, touch } from "./app";
+import { eraseWorld, exportWorld, importWorld, isSave } from "../game/bases";
+import { $, $$, app, applyMotion, audio, body, esc, prefs, remember, touch } from "./app";
 import { FAKE } from "./fake";
+import { BUILD } from "./report";
 import { closePanel, panel, type PanelName } from "./panels";
 import { tour } from "./tour";
 
@@ -75,9 +76,74 @@ const settings = () => {
 		row("Invert look", word("invert", prefs.invert ? "On" : "Off", prefs.invert ?? false)),
 		row("Picture", word("quality", prefs.quality === "soft" ? "Soft" : "Sharp")),
 		row("Motion", word("motion", prefs.motion === "reduced" ? "Reduced" : prefs.motion === "full" ? "Full" : "As the system")),
+		row("Save", word("export", "Export save")),
+		row("", word("import", "Import save")),
+		row(`Build ${esc(BUILD)}`, word("report", "Copy report")),
 	].join("");
-	$("[data-settings-note]").textContent = prefs.quality !== "soft" && softened ? "Sharp from the next start" : "";
+	$("[data-settings-note]").textContent = said || (prefs.quality !== "soft" && softened ? "Sharp from the next start" : "");
 	if (kept?.set) into.querySelector<HTMLElement>(`[data-set="${kept.set}"]${kept.by ? `[data-by="${kept.by}"]` : ""}`)?.focus();
+};
+
+/** What the last thing asked of the settings came to, said under them until the next. */
+let said = "";
+
+/** Hands the player a file of this text. */
+const download = (name: string, text: string) => {
+	const link = document.createElement("a");
+	link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+	link.download = name;
+	document.body.append(link);
+	link.click();
+	link.remove();
+	window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+/** The save, as a file to keep: the game in play is saved first, so the file is as it stands now. */
+const exportSave = () => {
+	app.game?.save();
+	const text = exportWorld();
+	if (text === null) return "No save to export";
+	const slot = new URLSearchParams(location.search).get("slot");
+	download(`free-at-sea${slot ? `-${slot}` : ""}-${new Date().toISOString().slice(0, 10)}.json`, text);
+	return "Save exported";
+};
+/** A save from a file takes this world's place: the one here is put by first, and the page starts again on the new one. */
+export const importSave = (text: string) => {
+	if (!isSave(text)) {
+		said = "Not a save file";
+		settings();
+		return false;
+	}
+	// The game in play saves as it is put away, before what comes in: after that it writes nothing.
+	app.game?.dispose();
+	app.game = null;
+	if (!importWorld(text)) {
+		said = "Could not save";
+		settings();
+		return false;
+	}
+	location.reload();
+	return true;
+};
+const chooseSave = () => {
+	const input = document.createElement("input");
+	input.type = "file";
+	input.accept = ".json,application/json";
+	input.addEventListener("change", () => {
+		const file = input.files?.[0];
+		if (file) void file.text().then(importSave, () => importSave(""));
+	});
+	input.click();
+};
+/** The report goes on the clipboard; where the page may not put it there, it is handed over as a file. */
+const copyReport = async () => {
+	const text = app.report?.() ?? "";
+	try {
+		await navigator.clipboard.writeText(text);
+		return "Report copied";
+	} catch {
+		download("free-at-sea-report.json", text);
+		return "Report saved as a file";
+	}
 };
 
 /** Soft draws fewer pixels: the scene is stepped down to its floor. It cannot be stepped back up without a new start. */
@@ -95,7 +161,20 @@ $("[data-settings]").addEventListener("click", (event) => {
 	const button = (event.target as Element).closest<HTMLButtonElement>("[data-set]");
 	if (!button) return;
 	const by = Number(button.dataset.by ?? 0);
+	said = "";
 	switch (button.dataset.set) {
+		case "export":
+			said = exportSave();
+			break;
+		case "import":
+			chooseSave();
+			break;
+		case "report":
+			void copyReport().then((how) => {
+				said = how;
+				settings();
+			});
+			break;
 		case "sound":
 			audio.setMuted(!audio.muted);
 			prefs.muted = audio.muted;
@@ -174,7 +253,7 @@ $("[data-settings]").addEventListener("click", (event) => {
 		// The game saves as the page leaves: with no game in play there is nothing for it to write back.
 		app.game?.dispose();
 		app.game = null;
-		clearWorld();
+		eraseWorld();
 		const slot = new URLSearchParams(location.search).get("slot") ?? "";
 		try {
 			for (const key of [`free-at-sea:save:12${slot}`, `free-at-sea:save:11${slot}`, `free-at-sea:save:10${slot}`, "free-at-sea:legend:1"]) localStorage.removeItem(key);
