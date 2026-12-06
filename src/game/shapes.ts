@@ -295,9 +295,14 @@ void main() {
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
-/** Stands still, many at once; what grows bends to the swell, more the higher up it. `under` keeps it under the surface, however deep the trough over it: tall kelp lies along the top. */
-export const rooted = (sway: number, drift = false, under = false) => `
+/**
+ * Stands still, many at once; what grows bends to the swell, more the higher up it: by `uSway`, a uniform of the
+ * material's own (see `swaying`), so that everything rooted shares one program whatever its sway and none is compiled
+ * for each kind of weed. `under` keeps it under the surface, however deep the trough over it: tall kelp lies along the top.
+ */
+export const rooted = (drift = false, under = false) => `
 attribute vec3 aTint;
+uniform float uSway;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vTint;
@@ -306,7 +311,7 @@ void main() {
 	mat4 m = modelMatrix * instanceMatrix;
 	vec4 w = m * vec4(position, 1.);
 	vec3 foot = m[3].xyz;
-	float up = position.y * position.y * ${sway.toFixed(2)} * length(m[1].xyz);
+	float up = position.y * position.y * uSway * length(m[1].xyz);
 	w.x += up * sin(uTime * 1.1 + foot.x * .7 + foot.z * .4 + position.y * 2.);
 	w.z += up * cos(uTime * .9 + foot.z * .6 + position.y * 1.6) * .7;
 	${drift ? "w.xyz += vec3(sin(uTime * .31 + foot.z * 3.), sin(uTime * .23 + foot.x * 2.) * .5, cos(uTime * .27 + foot.x * 3.)) * .12;\n\t// What drifts in the water stays in it: under the surface where a trough has let it down, not left in the air.\n\tw.y = min(w.y, swell(w.xz, 1.).x - .06);" : ""}
@@ -317,6 +322,9 @@ void main() {
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
+
+/** The uniform a `rooted` material is given: how far what it draws sways. */
+export const swaying = (sway: number) => ({ uSway: { value: sway } });
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sculpting: the same helpers the props are made with, for anything modelled about its own joints.
