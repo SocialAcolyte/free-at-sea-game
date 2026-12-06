@@ -1373,7 +1373,15 @@ const stock = (scene: TessellateScene) => {
 					material.uniformsNeedUpdate = true;
 				};
 			}
-			scene.adopt(group);
+			// Its bounds, in its own frame (where it is a unit long): as far as its body or the end of any limb is from its
+			// middle, and half as much again for the swing of them. The scene leaves it out of a view it is wholly outside.
+			let far = 0;
+			for (const child of group.children) {
+				const g = (child as THREE.Mesh).geometry;
+				if (!g.boundingSphere) g.computeBoundingSphere();
+				if (g.boundingSphere) far = Math.max(far, child.position.length() + g.boundingSphere.center.length() + g.boundingSphere.radius);
+			}
+			scene.bound(scene.adopt(group), { ball: new THREE.Sphere(new THREE.Vector3(), far * 1.5), rides: true });
 			all.push(animal);
 			return animal;
 		},

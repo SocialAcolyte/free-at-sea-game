@@ -32,6 +32,8 @@ export const SHOAL_BACK = 25;
 /** The world is searched this far from its middle, in squares this wide. */
 const REACH = 140;
 const CELL = 9;
+/** The squares the finds are drawn in. */
+const SQUARE = 32;
 /** What each climate holds: the share of seabed finds that are pearls, ore on rich ground and kelp where the fish are; the share of squares with something afloat, and how much of that is wood. Pearls and shells in the Tropics, scrap on the High Seas, ore and kelp in the Arctic. */
 const CLIMATE: Record<string, { pearl: number; ore: number; kelp: number; afloat: number; wood: number }> = {
 	lagoon: { pearl: 0.1, ore: 0.45, kelp: 0.35, afloat: 0.3, wood: 0.6 },
@@ -170,38 +172,46 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 	const still = scene.shader(STILL_MANY, FRAGMENT);
 	const afloat = scene.shader(vertexMany(1, 0.6), FRAGMENT);
 	const out = new Map<number, number>(taken ?? []);
-	/** One mesh for each kind of thing in each kind of place; a find's slot in it. */
-	const pools = new Map<string, { mesh: THREE.InstancedMesh; ids: number[] }>();
+	/**
+	 * One mesh for each kind of thing in each kind of place in each square of the world, and a find's slot in it. In
+	 * squares, so that only those in view are drawn; and what is on the seabed apart from what is ashore, because the
+	 * sea hides the one from above and not the other (see the scene's `Traits`).
+	 */
+	const pools = new Map<string, { mesh: THREE.InstancedMesh; ids: number[]; lies: Lies }>();
 	const slot = new Map<number, { mesh: THREE.InstancedMesh; at: number }>();
+	const keyOf = (find: Find) => `${find.item}:${find.lies}:${Math.floor(find.x / SQUARE)},${Math.floor(find.z / SQUARE)}`;
+	const sorted = new Map<string, Find[]>();
 	for (const find of finds) {
 		if (find.lies === "shoal") continue;
-		const key = `${find.item}:${find.lies === "float" ? "float" : "still"}`;
-		let pool = pools.get(key);
-		if (!pool) {
-			const count = finds.filter((other) => other.lies !== "shoal" && other.item === find.item && (other.lies === "float") === (find.lies === "float")).length;
-			const mesh = scene.adopt(new THREE.InstancedMesh(prop(find.item), find.lies === "float" ? afloat : still, count));
-			mesh.name = `harvest:${key}`;
-			mesh.frustumCulled = false;
-			pool = { mesh, ids: [] };
-			pools.set(key, pool);
-		}
-		slot.set(find.id, { mesh: pool.mesh, at: pool.ids.length });
-		pool.ids.push(find.id);
+		const list = sorted.get(keyOf(find));
+		if (list) list.push(find);
+		else sorted.set(keyOf(find), [find]);
+	}
+	for (const [key, list] of sorted) {
+		const first = list[0] as Find;
+		const mesh = scene.adopt(new THREE.InstancedMesh(prop(first.item), first.lies === "float" ? afloat : still, list.length));
+		mesh.name = `harvest:${first.item}:${first.lies === "float" ? "float" : "still"}`;
+		pools.set(key, { mesh, ids: list.map((find) => find.id), lies: first.lies });
+		list.forEach((find, at) => slot.set(find.id, { mesh, at }));
 	}
 	const placing = new THREE.Matrix4();
 	const turn = new THREE.Quaternion();
 	const UP = new THREE.Vector3(0, 1, 0);
+	const [spot, size] = [new THREE.Vector3(), new THREE.Vector3()];
 	const show = (find: Find, on: boolean) => {
 		const where = slot.get(find.id);
 		if (!where) return;
 		// Drawn at twice life size, so a shell can be seen from a swimmer's length away.
 		const s = on ? 1.8 + 0.6 * hashed(find.id, 3) : 0;
 		// Afloat, a thing sits a little into the water.
-		placing.compose(new THREE.Vector3(find.x, find.lies === "float" ? -0.02 : find.y, find.z), turn.setFromAxisAngle(UP, hashed(find.id, 5) * Math.PI * 2), new THREE.Vector3(s, s, s));
+		placing.compose(spot.set(find.x, find.lies === "float" ? -0.02 : find.y, find.z), turn.setFromAxisAngle(UP, hashed(find.id, 5) * Math.PI * 2), size.set(s, s, s));
 		where.mesh.setMatrixAt(where.at, placing);
 		where.mesh.instanceMatrix.needsUpdate = true;
 	};
-	for (const find of finds) show(find, !out.has(find.id));
+	// Measured with everything there, so a square's bounds hold whatever comes back to it.
+	for (const find of finds) show(find, true);
+	for (const { mesh, lies } of pools.values()) scene.bound(mesh, lies === "bed" ? { sunk: true } : { rides: lies === "float" });
+	for (const find of finds) if (out.has(find.id)) show(find, false);
 
 	const ready = (find: Find) => !out.has(find.id);
 	// The gulls and the glints: a few of each, put where the nearest finds are and moved each frame.
@@ -217,8 +227,19 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 	}
 	/** The finds marked just now, and when and from where they were picked: looked at again each second, and whenever the eye has gone on. */
 	let marked = { at: -10, x: 0, z: 0, floats: [] as Find[], bright: [] as Find[] };
-	const [spot, size, lean, yaw, bank] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
+	const [lean, yaw, bank] = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
 	const ALONG = new THREE.Vector3(1, 0, 0);
+	// The finds by where they lie, in squares, so that what is in reach of a hand is found among a few dozen of them
+	// and not by going through every one in the world each frame.
+	const GRID = 16;
+	const gridKey = (gx: number, gz: number) => (gx + 512) * 1024 + gz + 512;
+	const grid = new Map<number, Find[]>();
+	for (const find of finds) {
+		const key = gridKey(Math.floor(find.x / GRID), Math.floor(find.z / GRID));
+		const list = grid.get(key);
+		if (list) list.push(find);
+		else grid.set(key, [find]);
+	}
 	return {
 		/**
 		 * Draws the gulls and the glints for this frame. `eye` is the eye in the world's metres, and `facing` the way it
@@ -271,10 +292,15 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 			mesh.name = "harvest:wood:float";
 			mesh.frustumCulled = false;
 			mesh.position.copy(birds.glide.position);
-			pools.set("wood:strewn", { mesh, ids: [] });
+			pools.set("wood:strewn", { mesh, ids: [], lies: "float" });
 			points.forEach((point, n) => {
 				const find: Find = { id: finds.length, item: "wood", lies: "float", x: point.x, y: 0, z: point.z, gives: 1, back: 1e9 };
 				finds.push(find);
+				// In the squares too, or no hand would find it.
+				const key = gridKey(Math.floor(find.x / GRID), Math.floor(find.z / GRID));
+				const list = grid.get(key);
+				if (list) list.push(find);
+				else grid.set(key, [find]);
 				slot.set(find.id, { mesh, at: n });
 				show(find, !out.has(find.id));
 			});
@@ -286,13 +312,21 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		near(x: number, y: number, z: number, reach: number, shoalReach: number): Find | null {
 			let best: Find | null = null;
 			let nearest = Infinity;
-			for (const find of finds) {
-				if (!ready(find)) continue;
-				const d = Math.hypot(find.x - x, find.y - y, find.z - z);
-				const within = find.lies === "shoal" ? shoalReach : reach;
-				if (d > within || d / within >= nearest) continue;
-				best = find;
-				nearest = d / within;
+			const most = Math.max(reach, shoalReach);
+			for (let gx = Math.floor((x - most) / GRID); gx <= Math.floor((x + most) / GRID); gx++) {
+				for (let gz = Math.floor((z - most) / GRID); gz <= Math.floor((z + most) / GRID); gz++) {
+					const list = grid.get(gridKey(gx, gz));
+					if (!list) continue;
+					for (const find of list) {
+						if (!ready(find)) continue;
+						const d = Math.sqrt((find.x - x) ** 2 + (find.y - y) ** 2 + (find.z - z) ** 2);
+						const within = find.lies === "shoal" ? shoalReach : reach;
+						// Of two as near for their reach, the one with the lower number, as when they were gone through in order.
+						if (d > within || d / within > nearest || (d / within === nearest && best && find.id > best.id)) continue;
+						best = find;
+						nearest = d / within;
+					}
+				}
 			}
 			return best;
 		},
@@ -303,17 +337,29 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		aimed(x: number, y: number, z: number, fx: number, fy: number, fz: number, reach: number, shoalReach: number): Find | null {
 			let best: Find | null = null;
 			let least = Infinity;
-			for (const find of finds) {
-				if (!ready(find)) continue;
-				const [dx, dy, dz] = [find.x - x, find.y - y, find.z - z];
-				const within = find.lies === "shoal" ? shoalReach : reach;
-				if (Math.abs(dx) > within || Math.abs(dz) > within) continue;
-				const d = Math.hypot(dx, dy, dz);
-				if (d > within) continue;
-				const facing = d > 1e-3 ? (dx * fx + dy * fy + dz * fz) / d : 1;
-				if (d > within * 0.4 && facing < 0.3) continue;
-				const score = d / within - 0.7 * Math.max(0, facing);
-				if (score < least) [best, least] = [find, score];
+			const most = Math.max(reach, shoalReach);
+			for (let gx = Math.floor((x - most) / GRID); gx <= Math.floor((x + most) / GRID); gx++) {
+				for (let gz = Math.floor((z - most) / GRID); gz <= Math.floor((z + most) / GRID); gz++) {
+					const list = grid.get(gridKey(gx, gz));
+					if (!list) continue;
+					for (const find of list) {
+						if (!ready(find)) continue;
+						const dx = find.x - x;
+						const dy = find.y - y;
+						const dz = find.z - z;
+						const within = find.lies === "shoal" ? shoalReach : reach;
+						if (Math.abs(dx) > within || Math.abs(dz) > within) continue;
+						const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+						if (d > within) continue;
+						const facing = d > 1e-3 ? (dx * fx + dy * fy + dz * fz) / d : 1;
+						if (d > within * 0.4 && facing < 0.3) continue;
+						const score = d / within - 0.7 * Math.max(0, facing);
+						if (score < least || (score === least && best && find.id < best.id)) {
+							best = find;
+							least = score;
+						}
+					}
+				}
 			}
 			return best;
 		},
@@ -328,13 +374,21 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		},
 		/** The nearest thing still there, however far, out to `reach`: for pointing the way. Shoals too, when `fish` is asked for. */
 		nearest(x: number, y: number, z: number, reach: number, lies: readonly Lies[]): (Find & { d: number }) | null {
-			let best: (Find & { d: number }) | null = null;
+			let best: Find | null = null;
+			let least = reach;
 			for (const find of finds) {
-				if (!ready(find) || !lies.includes(find.lies)) continue;
-				const d = Math.hypot(find.x - x, find.y - y, find.z - z);
-				if (d < reach && (!best || d < best.d)) best = { ...find, d };
+				if (out.has(find.id) || !lies.includes(find.lies)) continue;
+				const dx = find.x - x;
+				const dz = find.z - z;
+				if (Math.abs(dx) >= least || Math.abs(dz) >= least) continue;
+				const dy = find.y - y;
+				const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+				if (d < least) {
+					best = find;
+					least = d;
+				}
 			}
-			return best;
+			return best ? { ...best, d: least } : null;
 		},
 		/** Takes a find: it is gone until the clock reaches `now` and its time back. */
 		take(id: number, now: number) {

@@ -405,13 +405,26 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	};
 
 	/** Berths with a platform actually moored in them, not ones only spoken for. */
-	const settled = () => [...berth].filter(([i]) => state.get(i) === "moored").map(([, slot]) => slot);
-	const bounds = () => {
+	// Asked for many times a frame, and the same until the raft changes (`stamp`): gone through once for each stamp. Each is given where it lies too.
+	let mooredNow: { q: number; r: number; x: number; z: number; i: number }[] = [];
+	let mooredAt = -1;
+	const settled = (): readonly { q: number; r: number; x: number; z: number; i: number }[] => {
+		if (mooredAt === stamp) return mooredNow;
+		mooredAt = stamp;
+		mooredNow = [];
+		for (const [i, slot] of berth) if (state.get(i) === "moored") mooredNow.push({ q: slot.q, r: slot.r, ...slotAt(slot.q, slot.r), i });
+		return mooredNow;
+	};
+	// Asked for many times a frame, and the same until the raft changes (`stamp`): worked out once for each stamp.
+	let bounded: { readonly x: number; readonly z: number; readonly radius: number; stamp: number } | null = null;
+	const bounds = (): { readonly x: number; readonly z: number; readonly radius: number } => {
+		if (bounded?.stamp === stamp) return bounded;
 		const slots = settled().map(({ q, r }) => slotAt(q, r));
 		const x = slots.reduce((sum, p) => sum + p.x, 0) / slots.length;
 		const z = slots.reduce((sum, p) => sum + p.z, 0) / slots.length;
 		const radius = Math.max(...slots.map((p) => Math.hypot(p.x - x, p.z - z))) + 1;
-		return { x, z, radius };
+		bounded = { x, z, radius, stamp };
+		return bounded;
 	};
 
 	/** The way for a tow from where it is to just off its berth, over free water: no deck, and no berth another platform is coming to, is crossed. */
@@ -794,15 +807,17 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		},
 		/** A point on the water moved clear of every moored deck: boats go round platforms, never through. */
 		clearOfDecks(x: number, z: number, room = 1.45) {
+			const decks = settled();
 			for (let pass = 0; pass < 3; pass++) {
-				for (const { q, r } of settled()) {
-					const slot = slotAt(q, r);
-					const [dx, dz] = [x - slot.x, z - slot.z];
+				for (let n = 0; n < decks.length; n++) {
+					const slot = decks[n] as (typeof decks)[number];
+					const dx = x - slot.x;
+					const dz = z - slot.z;
+					if (Math.abs(dx) >= room || Math.abs(dz) >= room) continue;
 					const d = Math.hypot(dx, dz);
 					if (d >= room) continue;
-					const [ux, uz] = d > 1e-3 ? [dx / d, dz / d] : [1, 0];
-					x = slot.x + ux * room;
-					z = slot.z + uz * room;
+					x = slot.x + (d > 1e-3 ? dx / d : 1) * room;
+					z = slot.z + (d > 1e-3 ? dz / d : 0) * room;
 				}
 			}
 			return { x, z };
@@ -837,14 +852,18 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		},
 		/** The moored deck whose centre is nearest a point, and how far off it is. */
 		nearestDeck(x: number, z: number) {
-			let best = { i: -1, d: Infinity, x: 0, z: 0 };
-			for (const [i, slot] of berth) {
-				if (state.get(i) !== "moored") continue;
-				const at = slotAt(slot.q, slot.r);
+			const decks = settled();
+			let best = null as (typeof decks)[number] | null;
+			let least = Infinity;
+			for (let n = 0; n < decks.length; n++) {
+				const at = decks[n] as (typeof decks)[number];
 				const d = Math.hypot(at.x - x, at.z - z);
-				if (d < best.d) best = { i, d, ...at };
+				if (d < least) {
+					best = at;
+					least = d;
+				}
 			}
-			return best;
+			return best ? { i: best.i, d: least, x: best.x, z: best.z } : { i: -1, d: Infinity, x: 0, z: 0 };
 		},
 		/** The nearest platform waiting for a tow within `reach` of a point, or -1. */
 		waitingNear(x: number, z: number, reach: number) {

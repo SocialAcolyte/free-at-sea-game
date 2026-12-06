@@ -80,6 +80,7 @@ const settings = () => {
 		row("Mouse look", word("capture", prefs.capture === false ? "Drag" : "Held", prefs.capture !== false)),
 		row("Rumble", word("haptics", prefs.haptics === false ? "Off" : "On", prefs.haptics !== false)),
 		row("Detail", word("quality", prefs.quality === "soft" ? "Soft" : "Sharp")),
+		row("Frames", word("frames", prefs.frames === 30 ? "30 a second" : "Full")),
 		row("Motion", word("motion", prefs.motion === "reduced" ? "Reduced" : prefs.motion === "full" ? "Full" : "As the system")),
 		row("Save", word("export", "Export save")),
 		row("", word("import", "Import save")),
@@ -209,6 +210,9 @@ $("[data-settings]").addEventListener("click", (event) => {
 		case "quality":
 			prefs.quality = prefs.quality === "soft" ? "sharp" : "soft";
 			quality();
+			break;
+		case "frames":
+			prefs.frames = prefs.frames === 30 ? undefined : 30;
 			break;
 		case "motion":
 			prefs.motion = prefs.motion === undefined ? "reduced" : prefs.motion === "reduced" ? "full" : undefined;

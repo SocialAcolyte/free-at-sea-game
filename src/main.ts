@@ -579,11 +579,38 @@ const start = async () => {
 		} catch {}
 		ui.news("The game hit an error and may be stuck: it is saved. Settings has a report to copy", "bad");
 	};
-	const loop = onFrame(canvas, (time, dt) => {
+	/** A game just opened: its programs are "due" to be made ready, or being made ready ("on"); and how many times that has been begun. */
+	let warming: "" | "due" | "on" = "";
+	let warmings = 0;
+	let [owed, drawnAt] = [0, -1];
+	// `?gpu` in the address: a line in the corner saying what the drawing costs.
+	const gauge = new URLSearchParams(location.search).has("gpu") ? document.body.appendChild(Object.assign(document.createElement("pre"), { style: "position:fixed;left:.5rem;bottom:.5rem;z-index:99;margin:0;padding:.2rem .4rem;font:11px/1.3 ui-monospace,monospace;color:#fff;background:#0009;pointer-events:none" })) : null;
+	let gaugedAt = 0;
+	/** While the Menu is up: the size of the canvas when the picture under it was last drawn (0 when it has not been), and when that was. */
+	let [parked, parkedAt] = [0, 0];
+	let boxed: DOMRect | null = null;
+	let live = false;
+	for (const kind of ["resize", "scroll", "orientationchange"]) addEventListener(kind, () => (boxed = null), { passive: true });
+	const loop = onFrame(canvas, (time, passed) => {
+		// Thirty frames a second, for whoever has asked for it (a phone that runs hot, a laptop on its battery): a frame
+		// that comes sooner than that after the last one drawn is let go by, and its time is owed to the next.
+		const dt = Math.min(passed + owed, 0.1);
+		if (prefs.frames === 30 && time - drawnAt < 1 / 30 - 0.004 && time >= drawnAt) {
+			owed = dt;
+			return;
+		}
+		owed = 0;
+		drawnAt = time;
+		const began = performance.now();
 		audio.setPaused(Boolean(app.paused && game));
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
 			skew = time - clock;
+			// It is the same picture, so it is not drawn sixty times a second: once, again whenever the canvas is given a
+			// new size under it (which clears it), and twice a second besides.
+			if (parked === canvas.width * 8192 + canvas.height && time - parkedAt < 0.5 && time >= parkedAt) return;
+			parked = canvas.width * 8192 + canvas.height;
+			parkedAt = time;
 			scene.frame(game.clockNow(), 0, lastView, look);
 			// Still on the water for the others, where they stopped: a friend with the Menu up has not left, and a race
 			// is not forfeited by looking at the settings.
@@ -593,9 +620,12 @@ const start = async () => {
 		}
 		// The clock runs whatever the system says about motion: what keeps still for that is the view (the game is asked
 		// `calm`), never the game itself.
+		parked = 0;
 		const t = time - skew;
 		clock = t;
-		const box = canvas.getBoundingClientRect();
+		// Where the canvas is on the page: measured when it is resized or the page is, not in every frame (which makes
+		// the browser lay the page out again whenever anything on it has changed since the last).
+		const box = (boxed ??= canvas.getBoundingClientRect());
 		steer(dt);
 		seabed.tick(dt);
 		creatures.tick(dt * (game?.pace() ?? 1), game?.focus() ?? { x: 0, z: 0, radius: 8 });
@@ -606,15 +636,33 @@ const start = async () => {
 		const target = step?.look ?? lookFor(theMap(), theMap().opens);
 		look = mixLook(look, target, 1 - Math.exp(-(game ? 3 : 2.2) * dt));
 		lastView = step?.view;
+		// A game just opened has run its first frame by now, and put the last of its things in the scene (the villages
+		// near, what lies round the eye). Its programs are asked for here, all of them at once and off the main thread
+		// where the browser can, and until they are ready the game goes on (and the eye with it) but the picture on the screen stays.
+		if (warming === "due") {
+			warming = "on";
+			const mine = ++warmings;
+			const ready = () => {
+				// Unless another game has been opened since, and is waiting for its own.
+				if (mine !== warmings) return;
+				warming = "";
+				loop.redraw();
+			};
+			void scene.warm().then(ready, ready);
+		}
 		// The sea and the decks are drawn by the game's clock, not the frames': whoever stands on a deck is placed by
 		// the game's, and the two part company at the first stall.
-		scene.frame(game ? game.clockNow() : t, 0, step?.view, look);
+		scene.frame(game ? game.clockNow() : t, 0, step?.view, look, !warming);
 		// A picture is taken in the frame it was drawn in, while what was drawn is still there to read.
 		if (snapping) {
 			snapping = false;
 			canvas.toBlob((blob) => blob && keep(blob), "image/png");
 		}
-		canvas.setAttribute("data-live", "");
+		// The canvas is marked as drawn to once, and again if the context was lost: not in every frame.
+		if (!live) {
+			live = true;
+			canvas.setAttribute("data-live", "");
+		}
 		if (game) together(game, box);
 		else waiting();
 		if (game) race.shift(game.drift().x + aside.x, game.drift().z + aside.z);
@@ -624,6 +672,13 @@ const start = async () => {
 		touch.update();
 		// Anything over the scene, or a view that is not from the eyes, has the mouse back.
 		if (mouseHeld() && !eyesNow()) dropMouse();
+		// The scene is told what the frame cost here, and keeps its pixel ratio to what the GPU has time for.
+		if (!warming) scene.pace(performance.now() - began, prefs.frames === 30 ? 1000 / 30 : 0);
+		if (gauge && time - gaugedAt > 0.5) {
+			gaugedAt = time;
+			const cost = scene.cost();
+			gauge.textContent = `GPU ${cost.gpu.toFixed(1)} ms (9 in 10 under ${cost.gpu90.toFixed(1)}) · frames ${cost.gap95.toFixed(1)} ms apart at worst · ×${cost.ratio} · ${cost.calls} draws ${Math.round(cost.triangles / 1000)}k triangles · ${cost.programs} programs`;
+		}
 		// The game may change the view by itself (full speed, into the water): the marks follow.
 		if (game?.survival && `${game.above}${below}` !== shownView) {
 			shownView = `${game.above}${below}`;
@@ -749,6 +804,10 @@ const start = async () => {
 		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
 		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
 		play_(createGame({ calm, scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
+		// Everything the game has put in the scene is drawn with programs the GPU has not seen: thirty of them, which
+		// used to be compiled inside the first two frames (a third of a second each, the page frozen). They are made
+		// ready first (see the loop): the game runs from its first frame, and the picture waits for them.
+		warming = "due";
 		// The Supplier lists only what this climate allows.
 		stock(map.id);
 		scouting = null;
@@ -1235,6 +1294,7 @@ const start = async () => {
 	}
 
 	new ResizeObserver(() => {
+		boxed = null;
 		scene.resize();
 		loop.redraw();
 	}).observe(canvas);
@@ -1242,7 +1302,10 @@ const start = async () => {
 		held.clear();
 		ui.tip(null);
 	});
-	canvas.addEventListener("webglcontextlost", () => canvas.removeAttribute("data-live"));
+	canvas.addEventListener("webglcontextlost", () => {
+		live = false;
+		canvas.removeAttribute("data-live");
+	});
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.

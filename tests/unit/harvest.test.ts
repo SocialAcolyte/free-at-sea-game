@@ -13,6 +13,7 @@ const scene = () => {
 	const stand = {
 		shader: () => ({}) as THREE.Material,
 		adopt: <T extends THREE.Object3D>(mesh: T) => (meshes.push(mesh), mesh),
+		bound: <T extends THREE.Object3D>(mesh: T) => mesh,
 		drop: (mesh: THREE.Object3D) => void meshes.splice(meshes.indexOf(mesh), 1),
 	};
 	return { scene: stand as unknown as TessellateScene, meshes };

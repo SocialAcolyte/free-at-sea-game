@@ -46,6 +46,8 @@ export interface Prefs {
 	motion?: "full" | "reduced";
 	/** Sounds that have nothing to show for themselves are said on the news line. */
 	captions?: boolean;
+	/** 30 draws thirty frames a second and no more: cooler, and easier on a battery. Unset draws as many as the screen shows. */
+	frames?: 30;
 }
 
 export const prefs: Prefs = (() => {

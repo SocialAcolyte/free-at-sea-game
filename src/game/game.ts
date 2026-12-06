@@ -809,6 +809,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let lastRipe = -10;
 	let lastShift = OPENS + due.shift - SHIFT;
 	let shiftsPaid = 0;
+	let grewAt = 0;
 	let size = { width: 1, height: 1 };
 	/** Platforms on order: each pontoon the yard is building or has ready, and when it was ordered. */
 	/** `bill` is what a colonist paid in materials; `idle` and `tried` are seconds it has lain finished with no tug to take it, and with one that cannot get its line on. */
@@ -8468,11 +8469,18 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (!lost) {
 				let changed = false;
 				const speed = (dt / mode.grow) * map.crops * (weather === "Storm" ? 0.6 : 1) * (studied("rotation") ? RESEARCH_GIVES.rotation : 1);
+				// A crop grows a little every frame, over minutes; how far along it is drawn is sent to the GPU ten times a
+				// second (and when it ripens), not sixty: every cell's growth goes each time any one of them changes.
+				const shown = performance.now();
+				const paint = shown - grewAt >= 100 || shown < grewAt;
+				if (paint) grewAt = shown;
 				for (const [i, crop] of crops) {
 					if (crop.growth >= 1) continue;
 					crop.growth = Math.min(1, crop.growth + speed);
-					grow.setX(i, crop.growth);
-					changed = true;
+					if (paint || crop.growth >= 1) {
+						grow.setX(i, crop.growth);
+						changed = true;
+					}
 					if (crop.growth >= 1 && !crop.rung) {
 						crop.rung = true;
 						if (now - lastRipe > 0.6) {
