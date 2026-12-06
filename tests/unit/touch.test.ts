@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buttonsFor, DEAD, type Drive, EDGE, HOLDS, MOST, padDrive, padVector, type Prompt, pulse, wantsTouch } from "@/ui/touch";
-
-/** The keys down over a run of frames for one push, as a share of the frames for each. */
-const shares = (drive: Drive, frames = 600) => {
-	const carry: Record<string, number> = {};
-	const count: Record<string, number> = { w: 0, a: 0, s: 0, d: 0, shift: 0 };
-	for (let n = 0; n < frames; n++) for (const key of pulse(drive, carry)) count[key] = (count[key] ?? 0) + 1;
-	return Object.fromEntries(Object.entries(count).map(([key, n]) => [key, n / frames]));
-};
+import { CRUISE } from "@/game/helm";
+import { buttonsFor, DEAD, EDGE, HOLDS, MOST, padPush, padVector, type Prompt, wantsTouch } from "@/ui/touch";
 
 describe("who gets the touch controls", () => {
 	it("is any page with a coarse pointer", () => {
@@ -37,66 +30,45 @@ describe("the pad", () => {
 	});
 
 	it("does nothing for a resting thumb", () => {
-		expect(padDrive(0, DEAD * 0.9)).toEqual({ w: 0, a: 0, s: 0, d: 0, shift: false });
-		expect(padDrive(0, 0)).toEqual({ w: 0, a: 0, s: 0, d: 0, shift: false });
+		expect(padPush(0, DEAD * 0.9)).toEqual({ x: 0, y: 0 });
+		expect(padPush(0, 0)).toEqual({ x: 0, y: 0 });
 	});
 
-	it("holds each way's key: up W, down S, left A, right D", () => {
-		expect(padDrive(0, 0.6).w).toBeGreaterThan(0);
-		expect(padDrive(0, -0.6).s).toBeGreaterThan(0);
-		expect(padDrive(-0.6, 0).a).toBeGreaterThan(0);
-		expect(padDrive(0.6, 0).d).toBeGreaterThan(0);
-		const ahead = padDrive(0, 0.6);
-		expect([ahead.a, ahead.s, ahead.d]).toEqual([0, 0, 0]);
+	it("starts from nothing at the edge of the play in the middle", () => {
+		expect(Math.hypot(padPush(0, DEAD + 0.01).x, padPush(0, DEAD + 0.01).y)).toBeLessThan(0.02);
 	});
 
-	it("leans harder the further the thumb goes, and runs at the rim", () => {
-		const [soft, firm, rim] = [padDrive(0, 0.35), padDrive(0, 0.7), padDrive(0, EDGE)];
-		expect(soft.w).toBeLessThan(firm.w);
-		expect(firm.w).toBeLessThan(1);
-		expect(rim.w).toBe(1);
-		expect([soft.shift, firm.shift, rim.shift]).toEqual([false, false, true]);
-		expect(padDrive(0, 1).shift).toBe(true);
+	it("walks faster the further the thumb goes, evenly, and never as fast as a run short of the rim band", () => {
+		const sizes = [0.25, 0.4, 0.55, 0.7, EDGE - 0.01].map((far) => padPush(0, far).y);
+		for (let n = 1; n < sizes.length; n++) expect(sizes[n]).toBeGreaterThan(sizes[n - 1] ?? 0);
+		expect(sizes.at(-1)).toBeLessThanOrEqual(CRUISE);
+		// Half way across the walk's travel is half the walk.
+		expect(padPush(0, (DEAD + EDGE) / 2).y).toBeCloseTo(CRUISE / 2);
 	});
 
-	it("keeps the thumb's direction between two keys", () => {
-		const half = padDrive(Math.SQRT1_2, Math.SQRT1_2);
-		expect(half.w).toBeCloseTo(1);
-		expect(half.d).toBeCloseTo(1);
-		const shallow = padDrive(0.5, 0.85);
-		expect(shallow.w).toBe(1);
-		expect(shallow.d / shallow.w).toBeCloseTo(0.5 / 0.85);
+	it("runs over the whole outer band, a fifth of the stick", () => {
+		expect(1 - EDGE).toBeGreaterThanOrEqual(0.2 - 1e-9);
+		for (const far of [EDGE, 0.9, 1]) expect(padPush(0, far).y).toBe(1);
+		// The game runs on a push ahead of more than CRUISE.
+		expect(padPush(0, EDGE).y).toBeGreaterThan(CRUISE + 0.05);
 	});
 
-	it("takes nearly straight ahead as straight ahead", () => {
-		expect(padDrive(0.05, 0.8).d).toBe(0);
-		expect(padDrive(-0.05, -0.8).a).toBe(0);
-	});
-});
-
-describe("the pad's keys frame by frame", () => {
-	it("holds a full push down every frame, and Shift with it at the rim", () => {
-		const out = shares({ w: 1, a: 0, s: 0, d: 0, shift: true });
-		expect(out.w).toBe(1);
-		expect(out.shift).toBe(1);
-		expect(out.s).toBe(0);
+	it("goes the way the thumb points, to the degree: nothing snaps to an axis", () => {
+		for (const degrees of [3, 10, 30, 45, 80, 170, 265]) {
+			const a = (degrees * Math.PI) / 180;
+			for (const far of [0.4, 0.7, 1]) {
+				const push = padPush(Math.cos(a) * far, Math.sin(a) * far);
+				expect(Math.atan2(push.y, push.x)).toBeCloseTo(Math.atan2(Math.sin(a), Math.cos(a)), 6);
+			}
+		}
+		expect(padPush(0.05, 0.6).x).toBeGreaterThan(0);
 	});
 
-	it("holds a part push down for that share of the frames", () => {
-		for (const want of [0.1, 0.25, 0.5, 0.73, 0.9]) expect(shares({ w: 0, a: 0, s: 0, d: want, shift: false }).d).toBeCloseTo(want, 2);
-	});
-
-	it("presses at once for a push of half or more", () => {
-		const carry: Record<string, number> = {};
-		expect(pulse({ w: 0.5, a: 0, s: 0, d: 0, shift: false }, carry).has("w")).toBe(true);
-	});
-
-	it("forgets what was carried when the key is let go", () => {
-		const carry: Record<string, number> = {};
-		pulse({ w: 0.3, a: 0, s: 0, d: 0, shift: false }, carry);
-		pulse({ w: 0, a: 0, s: 0, d: 0, shift: false }, carry);
-		expect(carry.w).toBe(0);
-		expect(pulse({ w: 0, a: 0, s: 0, d: 0, shift: false }, carry).size).toBe(0);
+	it("is the same push every frame: no key is pulsed to make a part speed", () => {
+		const half = padPush(0, 0.55);
+		for (let n = 0; n < 30; n++) expect(padPush(0, 0.55)).toEqual(half);
+		expect(half.y).toBeGreaterThan(0.3);
+		expect(half.y).toBeLessThan(0.5);
 	});
 });
 

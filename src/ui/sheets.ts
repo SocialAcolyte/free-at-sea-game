@@ -6,6 +6,7 @@ import { eraseWorld, exportWorld, importWorld, isSave } from "../game/bases";
 import { $, $$, app, applyMotion, audio, body, esc, prefs, remember, touch } from "./app";
 import { FAKE } from "./fake";
 import { BUILD } from "./report";
+import { feel } from "./feel";
 import { closePanel, panel, type PanelName } from "./panels";
 import { tour } from "./tour";
 
@@ -25,6 +26,8 @@ export const sheet = (name: SheetName | null) => {
 	for (const other of SHEETS) $(`[data-${other}]`).hidden = other !== name;
 	if (name) {
 		body.dataset.sheet = name;
+		// Whatever opens over the scene has the mouse back.
+		app.dropMouse();
 		panel(null);
 	} else delete body.dataset.sheet;
 	app.paused = name !== null && STOPS.includes(name);
@@ -74,6 +77,8 @@ const settings = () => {
 		row("Ambience", stepper("ambience", "ambience", audio.levels().ambience)),
 		row("Look speed", stepper("look", "look speed", prefs.look ?? 1)),
 		row("Invert look", word("invert", prefs.invert ? "On" : "Off", prefs.invert ?? false)),
+		row("Mouse look", word("capture", prefs.capture === false ? "Drag" : "Held", prefs.capture !== false)),
+		row("Rumble", word("haptics", prefs.haptics === false ? "Off" : "On", prefs.haptics !== false)),
 		row("Picture", word("quality", prefs.quality === "soft" ? "Soft" : "Sharp")),
 		row("Motion", word("motion", prefs.motion === "reduced" ? "Reduced" : prefs.motion === "full" ? "Full" : "As the system")),
 		row("Save", word("export", "Export save")),
@@ -193,6 +198,13 @@ $("[data-settings]").addEventListener("click", (event) => {
 		case "invert":
 			prefs.invert = !prefs.invert;
 			break;
+		case "capture":
+			prefs.capture = prefs.capture === false;
+			break;
+		case "haptics":
+			prefs.haptics = prefs.haptics === false;
+			if (prefs.haptics) feel("plant");
+			break;
 		case "quality":
 			prefs.quality = prefs.quality === "soft" ? "sharp" : "soft";
 			quality();
@@ -287,7 +299,8 @@ $("[data-settings]").addEventListener("click", (event) => {
 		["W A S D", "Walk; in the water, swim where you look"],
 		["Shift", "Run, sprint-swim; at the helm, full ahead"],
 		["Arrows", "Turn"],
-		["Drag", "Look"],
+		["Mouse", "Look: a click on the scene gives the view the mouse, Escape gives it back; or drag"],
+		["Game pad", "Left stick walks, right looks; triggers are the throttle; bumpers up and down; the buttons do what the prompts offer; Start is the Menu"],
 		["E", "Use: board, climb, call the tug"],
 		["F", "Take or work what the hand is on; fish; in the sub, the claw"],
 		["J", "Jump, vault the rail"],

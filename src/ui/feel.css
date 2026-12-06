@@ -1,0 +1,30 @@
+/* Hurt: the rim of the view reddens and clears. Under the dark that follows a life lost, over everything else in the scene. */
+.hurt {
+	position: fixed;
+	inset: 0;
+	z-index: 9;
+	pointer-events: none;
+	opacity: 0;
+	background: radial-gradient(ellipse at center, transparent 58%, oklch(0.5 0.2 25 / 0.55) 100%);
+}
+
+.hurt[data-on] {
+	animation: hurt 0.45s ease-out;
+}
+
+@keyframes hurt {
+	0% {
+		opacity: 0;
+	}
+	12% {
+		opacity: 1;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+
+/* With motion reduced it does not pulse: it shows faintly and goes. */
+[data-calm] .hurt[data-on] {
+	animation: hurt 0.45s steps(2, jump-none);
+}

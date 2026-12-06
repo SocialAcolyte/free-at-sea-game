@@ -35,6 +35,10 @@ export interface Prefs {
 	/** How far the view turns for a drag on foot, against the game's own: 1 is as built. */
 	look?: number;
 	invert?: boolean;
+	/** Whether a click on the scene gives the view the mouse, behind the eyes: unset is yes. */
+	capture?: boolean;
+	/** Whether a blow, a bite or a bump is felt in the hand (a phone's buzz, a pad's rumble): unset is yes. */
+	haptics?: boolean;
 	/** Soft draws fewer pixels. */
 	quality?: "sharp" | "soft";
 	/** Unset follows the system's setting. */
@@ -76,6 +80,8 @@ export const app = {
 	report: null as (() => string) | null,
 	/** Draws a frame now: for when nothing else would. */
 	redraw: (() => {}) as () => void,
+	/** Gives the mouse back, if the view has it: set once the scene is up. */
+	dropMouse: (() => {}) as () => void,
 };
 
 /** Whether the things on the page should keep still: the player's own setting, or the system's. */

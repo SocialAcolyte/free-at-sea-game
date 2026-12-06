@@ -36,10 +36,17 @@ export const CRUISE = 0.7;
 /** Radians a second with the rudder hard over at speed, and how much of that there is with no way on. */
 const TURN = 1.45;
 const GRIP = 0.2;
-/** Seconds to gather way, to lose it with the engine stopped, and to lose it with the engine against it. */
-const GATHER = 1.1;
-const COAST = 2;
-const BRAKE = 0.7;
+/**
+ * How a hull answers: seconds to gather way, to lose it with the engine stopped, to lose it with the engine against
+ * it, and for the rudder to bite. Each boat has its own (`VESSELS`); this is a hull of no particular kind.
+ */
+export interface Response {
+	gather: number;
+	coast: number;
+	brake: number;
+	helm: number;
+}
+export const RESPONSE: Response = { gather: 1.1, coast: 2, brake: 0.7, helm: 0.28 };
 /** The tow line, from the post on the afterdeck. */
 export const ROPE = 2.2;
 const POST = 0.42;
@@ -51,19 +58,19 @@ const TOW_OFF_TUG = 1.5;
 const ease = (dt: number, seconds: number) => 1 - Math.exp(-dt / seconds);
 
 /** One frame at the wheel. `throttle` and `rudder` run −1 to 1: astern to ahead, port to starboard. */
-export const steer = (hull: Hull, throttle: number, rudder: number, laden: boolean, dt: number, power = 1, agility = 1) => {
+export const steer = (hull: Hull, throttle: number, rudder: number, laden: boolean, dt: number, power = 1, agility = 1, answers: Response = RESPONSE) => {
 	const t = Math.max(-1, Math.min(1, throttle));
 	const top = (t >= 0 ? FULL : ASTERN) * (laden ? LADEN : 1) * power;
 	const want = t * top;
 	const against = want * hull.speed < 0;
-	const seconds = (t === 0 ? COAST : against || Math.abs(want) < Math.abs(hull.speed) ? BRAKE : GATHER) * (laden ? 1.5 : 1);
+	const seconds = (t === 0 ? answers.coast : against || Math.abs(want) < Math.abs(hull.speed) ? answers.brake : answers.gather) * (laden ? 1.5 : 1);
 	hull.speed += (want - hull.speed) * ease(dt, seconds);
 	if (t === 0 && Math.abs(hull.speed) < 0.02) hull.speed = 0;
 	// The rudder needs water moving past it; going astern it works the other way.
 	const grip = GRIP + (1 - GRIP) * Math.min(1, Math.abs(hull.speed) / 1.6);
 	const way = hull.speed < -0.05 ? -1 : 1;
 	const swing = Math.max(-1, Math.min(1, rudder)) * TURN * agility * grip * way * (laden ? 0.7 : 1);
-	hull.turn += (swing - hull.turn) * ease(dt, 0.28);
+	hull.turn += (swing - hull.turn) * ease(dt, answers.helm);
 	hull.heading += hull.turn * dt;
 	// A hard turn scrubs way off.
 	hull.speed *= 1 - 0.22 * Math.min(1, Math.abs(hull.turn) / TURN) * dt;
@@ -153,16 +160,18 @@ export const bearing = (dx: number, dz: number) => {
 
 /**
  * The colonist's boats: how much of the tug's speed each makes and how quickly it turns; whether it can take a
- * platform in tow; whether it sails (then its speed is the wind's, by `pointOfSail`); whether it dives.
+ * platform in tow; whether it sails (then its speed is the wind's, by `pointOfSail`); whether it dives; and how it
+ * answers (`Response`): a tug is heavy, slow to gather way, long to lose it and slow on the wheel; a jet ski is
+ * none of those.
  */
 export const VESSELS = {
-	tug: { name: "Tug", power: 1, turn: 1, tows: true, sails: false, dives: false, flies: false },
-	dinghy: { name: "Sailboat", power: 1.25, turn: 1.25, tows: false, sails: true, dives: false, flies: false },
-	skiff: { name: "Skiff", power: 1.6, turn: 1.5, tows: false, sails: false, dives: false, flies: false },
-	speedboat: { name: "Speedboat", power: 2.2, turn: 1.3, tows: false, sails: false, dives: false, flies: false },
-	jetski: { name: "Jet ski", power: 1.9, turn: 2.3, tows: false, sails: false, dives: false, flies: false },
-	sub: { name: "Mini-sub", power: 0.8, turn: 0.9, tows: false, sails: false, dives: true, flies: false },
-	plane: { name: "Seaplane", power: 2.4, turn: 1, tows: false, sails: false, dives: false, flies: true },
+	tug: { name: "Tug", power: 1, turn: 1, tows: true, sails: false, dives: false, flies: false, answers: { gather: 1.8, coast: 3.5, brake: 1.2, helm: 0.45 } },
+	dinghy: { name: "Sailboat", power: 1.25, turn: 1.25, tows: false, sails: true, dives: false, flies: false, answers: { gather: 1.4, coast: 2.6, brake: 1, helm: 0.3 } },
+	skiff: { name: "Skiff", power: 1.6, turn: 1.5, tows: false, sails: false, dives: false, flies: false, answers: { gather: 0.9, coast: 1.8, brake: 0.6, helm: 0.22 } },
+	speedboat: { name: "Speedboat", power: 2.2, turn: 1.3, tows: false, sails: false, dives: false, flies: false, answers: { gather: 1, coast: 2.2, brake: 0.65, helm: 0.2 } },
+	jetski: { name: "Jet ski", power: 1.9, turn: 2.3, tows: false, sails: false, dives: false, flies: false, answers: { gather: 0.5, coast: 1, brake: 0.4, helm: 0.12 } },
+	sub: { name: "Mini-sub", power: 0.8, turn: 0.9, tows: false, sails: false, dives: true, flies: false, answers: { gather: 1.6, coast: 3, brake: 1.1, helm: 0.4 } },
+	plane: { name: "Seaplane", power: 2.4, turn: 1, tows: false, sails: false, dives: false, flies: true, answers: { gather: 1.3, coast: 2.4, brake: 0.8, helm: 0.3 } },
 } as const;
 /** A seaplane lifts off at this share of its top speed, climbs and dives as Space and C are held (world units a second),
  * and sinks back toward the sea if it is let slow below it. */

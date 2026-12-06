@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASTERN, bearing, CRUISE, fend, FULL, type Hull, LADEN, pointOfSail, post, ROPE, steer, TOW_ROOM, type Towed, trail, TUG_ROOM, VESSELS } from "@/game/helm";
+import { ASTERN, bearing, CRUISE, fend, FULL, type Hull, LADEN, pointOfSail, post, RESPONSE, ROPE, steer, TOW_ROOM, type Towed, trail, TUG_ROOM, type VesselId, VESSELS } from "@/game/helm";
 
 const hull = (extra: Partial<Hull> = {}): Hull => ({ x: 0, z: 0, heading: 0, speed: 0, turn: 0, kx: 0, kz: 0, ...extra });
 const DT = 1 / 60;
@@ -273,5 +273,91 @@ describe("sailing", () => {
 			quick(b, 1, 1, false, DT, 1, VESSELS.skiff.turn);
 		}
 		expect(b.heading).toBeGreaterThan(a.heading);
+	});
+});
+
+describe("each boat's own answer", () => {
+	/** A boat run from rest at full ahead, then let coast, then put astern: when it has nine tenths of its speed, when it has lost nine tenths coasting, and when it stops against the engine. */
+	const answer = (id: VesselId) => {
+		const v = VESSELS[id];
+		const top = FULL * v.power;
+		const until = (h: Hull, throttle: number, rudder: number, done: (h: Hull) => boolean) => {
+			let t = 0;
+			while (!done(h) && t < 60) {
+				steer(h, throttle, rudder, false, DT, v.power, v.turn, v.answers);
+				t += DT;
+			}
+			return t;
+		};
+		const gather = until(hull(), 1, 0, (h) => h.speed >= 0.9 * top);
+		const coast = until(hull({ speed: top }), 0, 0, (h) => h.speed <= 0.1 * top);
+		const brake = until(hull({ speed: top }), -1, 0, (h) => h.speed <= 0);
+		// The rudder put hard over at speed: when the turn is nine tenths of what it settles at.
+		const settled = run2(hull({ speed: top }), id, 1, 1, 6).turn;
+		const helm = until(hull({ speed: top }), 1, 1, (h) => h.turn >= 0.9 * settled);
+		return { gather, coast, brake, helm };
+	};
+	const run2 = (h: Hull, id: VesselId, throttle: number, rudder: number, seconds: number) => {
+		const v = VESSELS[id];
+		for (let t = 0; t < seconds; t += DT) steer(h, throttle, rudder, false, DT, v.power, v.turn, v.answers);
+		return h;
+	};
+	const IDS = Object.keys(VESSELS) as VesselId[];
+
+	it("has its own for every boat, and no two the same", () => {
+		const seen = new Set(IDS.map((id) => JSON.stringify(VESSELS[id].answers)));
+		expect(seen.size).toBe(IDS.length);
+		for (const id of IDS) for (const seconds of Object.values(VESSELS[id].answers)) expect(seconds).toBeGreaterThan(0);
+	});
+
+	it("is what the jet ski and the tug were given", () => {
+		expect(VESSELS.jetski.answers).toEqual({ gather: 0.5, coast: 1, brake: 0.4, helm: 0.12 });
+		expect(VESSELS.tug.answers).toEqual({ gather: 1.8, coast: 3.5, brake: 1.2, helm: 0.45 });
+	});
+
+	it("gets a jet ski to speed in about a second and a tug in about four: they were both two and a half", () => {
+		const [ski, tug] = [answer("jetski"), answer("tug")];
+		expect(ski.gather).toBeGreaterThan(0.9);
+		expect(ski.gather).toBeLessThan(1.4);
+		expect(tug.gather).toBeGreaterThan(3.6);
+		expect(tug.gather).toBeLessThan(4.6);
+	});
+
+	it("lets a tug carry her way three times as long as a jet ski", () => {
+		const [ski, tug] = [answer("jetski"), answer("tug")];
+		expect(tug.coast / ski.coast).toBeGreaterThan(3);
+		expect(tug.brake).toBeGreaterThan(2 * ski.brake);
+	});
+
+	it("puts a jet ski's turn on in a quarter of the time a tug's takes", () => {
+		const [ski, tug] = [answer("jetski"), answer("tug")];
+		expect(ski.helm).toBeLessThan(0.45);
+		expect(tug.helm).toBeGreaterThan(0.8);
+		expect(tug.helm / ski.helm).toBeGreaterThan(2.5);
+	});
+
+	it("orders them as boats are: the heavier, the slower to answer", () => {
+		const gather = (id: VesselId) => answer(id).gather;
+		expect(gather("jetski")).toBeLessThan(gather("skiff"));
+		expect(gather("skiff")).toBeLessThan(gather("speedboat"));
+		expect(gather("speedboat")).toBeLessThan(gather("sub"));
+		expect(gather("sub")).toBeLessThan(gather("tug"));
+	});
+
+	it("leaves every boat its top speed and its rate of turn", () => {
+		for (const id of IDS) {
+			const h = run2(hull(), id, 1, 0, 30);
+			expect(h.speed).toBeCloseTo(FULL * VESSELS[id].power, 1);
+		}
+	});
+
+	it("answers as it always did for a hull of no particular kind", () => {
+		const [plain, named] = [hull(), hull()];
+		for (let t = 0; t < 3; t += DT) {
+			steer(plain, 1, 0.5, false, DT);
+			steer(named, 1, 0.5, false, DT, 1, 1, RESPONSE);
+		}
+		expect(named).toEqual(plain);
+		expect(RESPONSE).toEqual({ gather: 1.1, coast: 2, brake: 0.7, helm: 0.28 });
 	});
 });

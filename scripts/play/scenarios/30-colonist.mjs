@@ -593,13 +593,16 @@ export default [
 			more(gap, 1.0, "and not inside it");
 			// A platform ordered, lying by the quay: run into, it moves.
 			await game.call(`g.setTool("flotation")`);
+			// Wherever the tug has come to rest against the deck, the view from her wheel is turned to the berth before it is tapped.
+			await game.g(`[g.camera.face(Math.atan2(d.berths[0].z - d.boat.z, d.berths[0].x - d.boat.x), 0.3), g.testRun(0.5)]`);
+			await sleep(300);
 			const berth = await game.g(`g.testPoint(d.berths[0].x + d.drift.x, d.berths[0].z + d.drift.z)`);
 			await game.call(`g.tap(${berth.x}, ${berth.y})`);
 			await game.call(`g.setTool(null)`);
 			await game.waitFor(`g.testAfloat().tows.some((t) => t.held)`, { what: "a platform lying on the water" });
 			const lying = (await game.call(`g.testAfloat()`)).tows.find((t) => t.held);
 			const a = Math.atan2(lying.z - boat.z, lying.x - boat.x);
-			await game.call(`[g.testSail(${lying.x - 2.6 * Math.cos(a) + start.adrift.x}, ${lying.z - 2.6 * Math.sin(a) + start.adrift.z}, ${a}), g.testDrive(0, 0.6), g.testRun(4), g.testDrive(null)]`);
+			await game.call(`[g.testSail(${lying.x - 2.6 * Math.cos(a) + start.adrift.x}, ${lying.z - 2.6 * Math.sin(a) + start.adrift.z}, ${a}), g.testDrive(0, 0.6), g.testRun(6), g.testDrive(null)]`);
 			const after = (await game.call(`g.testAfloat()`)).tows.find((t) => t.i === lying.i);
 			if (after) more(Math.hypot(after.x - lying.x, after.z - lying.z), 0.3, "the platform pushed along");
 			// On the line and hauled straight across the town: it never comes nearer a deck than its own breadth.

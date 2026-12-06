@@ -21,7 +21,9 @@ const js = (value) => JSON.stringify(value);
 
 export const openGame = async (browser, base, { slot = "play", query = {}, quiet = [] } = {}) => {
 	const page = await browser.newPage();
-	const params = new URLSearchParams({ slot, ...query });
+	// A click on the scene would give the view the mouse, and every click after it would land on the scene: the suite
+	// plays with the mouse free unless a scenario asks for it held (`query: { mouse: "held" }`).
+	const params = new URLSearchParams({ slot, mouse: "drag", ...query });
 	const url = `${base}/?${params}`;
 
 	/** Evaluates `expr` with `g` (the game) and `d` (its `debug()`) in scope, and brings the answer back. */

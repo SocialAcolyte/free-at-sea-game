@@ -1409,6 +1409,8 @@ export const createAudio = (options: AudioOptions = {}) => {
 				[4, 7, 12, 16].forEach((s, i) => kalimba(d, t + i * 0.08, hz(s), 0.07));
 			});
 		},
+		/** A shark has turned to come in: one soft, low tick, well before the moment to strike. */
+		tell: () => play("tell", (d, t) => note(d, t, 330, { gain: 0.045, decay: 0.07 })),
 		stop() {
 			tunes?.dispose();
 			tunes = null;
