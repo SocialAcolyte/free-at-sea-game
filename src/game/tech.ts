@@ -1,13 +1,15 @@
 /**
  * What a colonist can learn to make, and what a mayor's town can research. The colonist's tree is learned at the
  * workbench on the home quay and paid for in what has been gathered: tools for the hand, gear to wear, fittings for
- * the tug, and the plans for each thing the Supplier builds. The mayor's is paid in credits and takes time.
+ * a boat, the boats themselves (the skiff is theirs from the start; the tug and the rest are learned), and the plans
+ * for each thing the Supplier builds. The mayor's is paid in credits and takes time.
  * Nothing here draws or keeps time: the game reads these tables.
  */
+import { ENERGY, FUELS, RANGE_M, rangeText, STILL } from "./fuel";
 import { GLASS } from "./glass";
 import { UNLOCK_AT } from "./saga";
 import type { Bill, ItemId } from "./survive";
-import { shown } from "./world";
+import { METRE, shown } from "./world";
 
 export type Branch = "Water" | "Land" | "Boat" | "Building" | "People";
 export const BRANCHES: readonly Branch[] = ["Water", "Land", "Boat", "Building", "People"];
@@ -93,17 +95,18 @@ export const TREE: readonly TechNode[] = [
 	node("lamp", "Oil lamp", "Land", 3, ["fire"], 9, [["scrap", 2], ["shell", 1], ["fish", 2]], "tool", [`Burns ${LAMP.burns} seconds on a fill`, `The Gaunts keep ${shown(LAMP.keeps)} m off, steady to the last`, "One fish fills it again"]),
 	node("greaves", "Shin plates", "Land", 4, ["helmet"], 11, [["scrap", 3], ["kelp", 2]], "gear", ["Take one blow before they are spent"], { slot: "legs" }),
 	// ── Boat ──
-	node("locker", "Deck locker", "Boat", 1, [], 2, [["wood", 3], ["scrap", 1]], "fitting", ["Stow the bag aboard the tug", "It is the same store as the quay's"]),
-	node("boatNet", "Trawl net", "Boat", 2, ["locker"], 5, [["kelp", 6], ["wood", 2]], "fitting", ["Shoot it at the helm and drag it through a shoal", "A fish every second and a half, into the locker", "The tug is a sixth slower with it out"]),
-	node("boatLamp", "Bow lamp", "Boat", 2, ["locker"], 6, [["scrap", 2], ["shell", 1], ["fish", 1]], "fitting", [`Beached at night, the Gaunts keep ${shown(BOW_LAMP.keeps)} m off the tug`]),
-	node("boatArm", "Crane arm", "Boat", 3, ["boatNet"], 9, [["scrap", 5], ["wood", 2]], "fitting", ["Lifts what lies under or beside the tug into the locker", "Brings up the wreck's cargo, which no swimmer can", "A platform on the line seats from twice as far"]),
-	node("engine", "Tuned engine", "Boat", 3, ["boatNet"], 13, [["scrap", 4], ["ore", 2]], "fitting", ["The tug is a fifth faster"]),
-	node("dinghy", "Sailboat", "Boat", 2, ["locker"], 4, [["wood", 4], ["kelp", 3]], "fitting", ["A small boat that sails on the wind: no engine, no noise", "Y at the quay changes boat", "Fastest on a reach; head to wind she stops"]),
-	node("skiff", "Outboard skiff", "Boat", 3, ["boatNet"], 8, [["scrap", 4], ["wood", 3]], "fitting", ["Half as fast again as the tug, and quick to turn", "Too light to tow"]),
-	node("speedboat", "Speedboat", "Boat", 4, ["skiff"], 12, [["scrap", 6], ["wood", 2]], "fitting", ["Over twice the tug's speed: fast enough to fly off a storm's seas", "Too light to tow"]),
-	node("jetski", "Jet ski", "Boat", 4, ["skiff"], 10, [["scrap", 5], ["kelp", 2]], "fitting", ["Small, quick and the quickest to turn", "Too light to tow"]),
-	node("plane", "Seaplane", "Boat", 5, ["speedboat"], 18, [["scrap", 9], ["ore", 3], ["wood", 3]], "fitting", ["Gather speed, hold Space and she lifts off", "Space climbs, C dives; she comes down on the water, never on land"]),
-	node("sub", "Mini-sub", "Boat", 4, ["engine"], 16, [["scrap", 8], ["ore", 3], ["pearl", 1]], "fitting", ["Down to the seabed: C dives, Space comes up", "F works the claw: what lies in front of it goes in the locker", "A battery for 90 s under, charged again on the surface"]),
+	node("locker", "Deck locker", "Boat", 1, [], 2, [["wood", 3], ["scrap", 1]], "fitting", ["Stow the bag aboard your boat", "It is the same store as the quay's"]),
+	node("tug", "Harbour tug", "Boat", 2, ["locker"], 3, [["scrap", 5], ["wood", 4]], "fitting", ["Takes a platform in tow, and carries the trawl and the crane", `${ENERGY.tug.about}: ${rangeText(RANGE_M.tug / METRE)} at the cruise`, "Fill her at the quay, or from a jerrycan"]),
+	node("still", "Fuel still", "Boat", 3, ["tug"], 4, [["scrap", 3], ["stone", 2]], "knack", [`At the quay: ${STILL.kelp} kelp and ${STILL.fish} fish make ${STILL.litres} L of bio-fuel`, `Bio-fuel takes a boat ${Math.round(FUELS.bio.energy * 100)}% as far as oil`]),
+	node("boatNet", "Trawl net", "Boat", 3, ["tug"], 5, [["kelp", 6], ["wood", 2]], "fitting", ["Shoot it at the tug's helm and drag it through a shoal", "A fish every second and a half, into the locker", "The tug is a sixth slower with it out"]),
+	node("boatLamp", "Bow lamp", "Boat", 2, ["locker"], 6, [["scrap", 2], ["shell", 1], ["fish", 1]], "fitting", [`Beached at night, the Gaunts keep ${shown(BOW_LAMP.keeps)} m off your boat`]),
+	node("boatArm", "Crane arm", "Boat", 4, ["boatNet"], 9, [["scrap", 5], ["wood", 2]], "fitting", ["Lifts what lies under or beside the tug into the locker", "Brings up the wreck's cargo, which no swimmer can", "A platform on the line seats from twice as far"]),
+	node("engine", "Tuned engine", "Boat", 4, ["boatNet"], 13, [["scrap", 4], ["ore", 2]], "fitting", ["The tug is a fifth faster, and burns a fifth more"]),
+	node("dinghy", "Sailboat", "Boat", 2, ["locker"], 4, [["wood", 4], ["kelp", 3]], "fitting", ["A small boat that sails on the wind: no engine, no noise, no fuel", "Y at the quay changes boat", "Fastest on a reach; head to wind she stops"]),
+	node("jetski", "Jet ski", "Boat", 3, ["tug"], 10, [["scrap", 5], ["kelp", 2]], "fitting", ["Small, quick and the quickest to turn", `${ENERGY.jetski.about}: ${rangeText(RANGE_M.jetski / METRE)} at the cruise`, "Too light to tow"]),
+	node("speedboat", "Speedboat", "Boat", 4, ["jetski"], 12, [["scrap", 6], ["wood", 2]], "fitting", ["Over twice the tug's speed: fast enough to fly off a storm's seas", `${ENERGY.speedboat.about}: ${rangeText(RANGE_M.speedboat / METRE)} at the cruise`, "Too light to tow"]),
+	node("plane", "Seaplane", "Boat", 5, ["speedboat"], 18, [["scrap", 9], ["ore", 3], ["wood", 3]], "fitting", ["Gather speed, hold Space and she lifts off", "Space climbs, C dives; she comes down on the water, never on land", `${ENERGY.plane.about}: ${rangeText(RANGE_M.plane / METRE)} at the cruise`]),
+	node("sub", "Mini-sub", "Boat", 5, ["engine"], 16, [["scrap", 8], ["ore", 3], ["pearl", 1]], "fitting", ["Down to the seabed: C dives, Space comes up", "F works the claw: what lies in front of it goes in the locker", `${ENERGY.sub.about}: charged at the quay`]),
 	// ── Building ──
 	plans("street", "Causeway plans", "Building", 1, [], [["wood", 2]], "Streets: decks beside one earn more"),
 	plans("fish", "Fish pens", "Building", 1, [], [["kelp", 2], ["wood", 1]], "Pens: food, and a catch to collect"),

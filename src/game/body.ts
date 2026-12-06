@@ -16,7 +16,7 @@ export type Gait = "idle" | "walk" | "run" | "swim" | "tread" | "dive" | "vault"
 export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer" | "glass";
 export type GearId = "mask" | "fins" | "tank" | "wetsuit" | "vest" | "helmet" | "greaves" | "boots";
 export type HandAction = "idle" | "reach" | "grab" | "swing" | "thrust" | "throw" | "pull" | "raise" | "stroke" | "climb" | "eat";
-export type GearPiece = ToolId | GearId | "bunk" | "workbench" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
+export type GearPiece = ToolId | GearId | "bunk" | "workbench" | "fuelPoint" | "fuelStill" | "jerrycan" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
 
 export interface Body {
 	group: THREE.Group;

@@ -38,7 +38,7 @@ const COLONIST: readonly Step[] = [
 	{ wait: "take", text: "Look at driftwood or scrap in the water. F takes it.", touch: "Look at driftwood or scrap in the water and tap Take." },
 	{ wait: "climb", text: "Swim to the ladder. E climbs it.", touch: "Swim to the ladder and tap Climb." },
 	{ wait: "learn", text: "At the workbench, K makes the first thing you can.", touch: "At the workbench, Menu, Tech: learn the first thing." },
-	{ wait: "board", text: "E calls your tug. E again boards it.", touch: "Tap Call the tug, then Board." },
+	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call, then Board." },
 	{ wait: "drive", text: "W drives. A D steer. Shift is full speed.", touch: "Push the stick to drive.", after: 10 },
 	{ wait: "end", text: "The line under your readouts is what to do next. ? lists every key.", touch: "The line under your readouts is what to do next. Menu, Help lists the rest.", after: 10 },
 ];

@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { prop, STERN_LADDER_AT } from "./props";
-import { beam, blob, box, FRAGMENT, glassFragment, LAMP, painted, post, type Rgb, ring, shade, tinted, vertex, wheel, type Xyz } from "./shapes";
+import { beam, blob, box, cut, FRAGMENT, glassFragment, LAMP, painted, post, raised, type Rgb, ring, shade, tinted, tube, turned, vertex, wheel, type Xyz } from "./shapes";
 
 const VERTEX = vertex(1, 1);
 /** How far over a sub's middle its dome stands, and the water kept over that however deep the trough it is under. */
@@ -274,34 +274,135 @@ const faces3 = (a: readonly [number, number, number], b: readonly [number, numbe
 	return g;
 };
 /**
- * An outboard skiff of five metres by two, drawn at `scaleOf`'s 0.32: a low grey-blue hull with an orange stripe, a
- * centre console the skipper stands at, a cooler aft to sit on, and the motor on the transom. Her sole is just over
- * the water and her gunwale half a metre above it, so she is a boat stood in, not on.
+ * The colonist's first boat: an open skiff of five metres by two, drawn at `scaleOf`'s 0.32, that runs on the sun. A
+ * low grey-blue hull with an orange stripe; a centre console the skipper stands at under a hardtop on four legs, its
+ * roof two square metres of solar panel (0.45 kW at noon: see fuel.ts); the battery in its case aft where a cooler
+ * would be, a seat for whoever is not steering, with the panel's lead coming down a leg to it and the motor's going
+ * aft; a slim electric outboard on the transom, a pod and a propeller on a shaft with no cowling to speak of; and a
+ * pair of oars along the gunwales for the night the battery is flat. Her sole is just over the water and her gunwale
+ * half a metre above it, so she is a boat stood in, not on.
  */
+const SKIFF_BLUE: Rgb = [0.32, 0.42, 0.52];
+const SKIFF_ORANGE: Rgb = [0.95, 0.52, 0.16];
+const SKIFF_GREY: Rgb = [0.75, 0.77, 0.78];
+/** The hardtop: where its roof is, in the model's units. 2.1 m of headroom over the sole, 2.3 m long and 1.6 m across. */
+export const SKIFF_TOP = { x0: -0.45, x1: 0.15, half: 0.21, y: 0.02 + 2.1 * (1 / (12 * 0.32)), thick: 0.014 } as const;
+/** A solar cell's blue, and the silver the cells are strung on. */
+const CELL: Rgb = [0.07, 0.12, 0.3];
+const BUSBAR: Rgb = [0.62, 0.66, 0.72];
+const CASE: Rgb = [0.2, 0.22, 0.26];
+const VOLT: Rgb = [0.2, 0.74, 0.5];
+/** A rectangle seen from above with its corners taken off, as [x, z] corners: a roof, a lid, a case. */
+const eased = (x0: number, x1: number, half: number, by: number): [number, number][] => [
+	[x0 + by, -half],
+	[x1 - by, -half],
+	[x1, -half + by],
+	[x1, half - by],
+	[x1 - by, half],
+	[x0 + by, half],
+	[x0, half - by],
+	[x0, -half + by],
+];
+/** One panel a metre square, lying on the roof at `x`: an aluminium frame, and sixteen cells on their silver. */
+const solarPanel = (x: number, y: number) => {
+	const side = 0.26;
+	const cell = (side - 0.02) / 4;
+	return [
+		p(raised(eased(x - side / 2, x + side / 2, side / 2, 0.008), y, 0.006), BUSBAR),
+		...Array.from({ length: 16 }, (_, n) => {
+			const [i, j] = [n % 4, n >> 2];
+			return p(box(cell - 0.005, 0.003, cell - 0.005, x - side / 2 + 0.01 + (i + 0.5) * cell, y + 0.0065, -side / 2 + 0.01 + (j + 0.5) * cell), (i + j) % 2 ? CELL : shade(CELL, 1.18));
+		}),
+	];
+};
+const skiffTop = () => {
+	const { x0, x1, half, y, thick } = SKIFF_TOP;
+	const legs: [number, number][] = [
+		[0.13, 0.1],
+		[-0.4, -0.42],
+	];
+	return [
+		// The roof, white over and grey under, a lip round its edge, on four raked legs with a rail between each pair.
+		p(raised(eased(x0, x1, half, 0.04), y, thick), WHITE),
+		p(raised(eased(x0 + 0.012, x1 - 0.012, half - 0.012, 0.035), y - 0.004, 0.004), SKIFF_GREY),
+		...legs.flatMap(([foot, head]) => [-1, 1].map((side) => p(tube([foot, 0.02, side * 0.165], [head, y, side * 0.185], 0.0075, 0.0065, 6), CHROME))),
+		...[-1, 1].map((side) => p(tube([0.1, y - 0.012, side * 0.185], [-0.42, y - 0.012, side * 0.185], 0.006, 0.006, 6), CHROME)),
+		...legs.map(([foot, head]) => p(tube([(foot + head) / 2, 0.3, -0.175], [(foot + head) / 2, 0.3, 0.175], 0.005, 0.005, 6), CHROME)),
+		// Two panels a metre square, and the lead from them: along the roof's edge, down the port leg aft, to the battery.
+		...solarPanel(-0.3, y + thick),
+		...solarPanel(0, y + thick),
+		p(tube([-0.3, y + thick + 0.003, -0.13], [-0.42, y + thick + 0.003, -0.185], 0.004, 0.004, 5), DARK),
+		p(tube([-0.42, y, -0.19], [-0.405, 0.12, -0.172], 0.004, 0.004, 5), DARK),
+		p(tube([-0.405, 0.12, -0.172], [-0.5, 0.115, -0.09], 0.004, 0.004, 5), DARK),
+		// A running light on the roof's forward edge.
+		p(blob(0.012, x1 - 0.02, y + thick + 0.008, 0, [1, 0.8, 1], 6, 4), LAMP),
+	];
+};
+/** The battery in its case, where a cooler would be: ribbed sides, a lid with a handle at each end, two terminals under caps, three lamps for its charge. */
+const skiffBattery = () => {
+	const [x, half, deep, top] = [-0.52, 0.1, 0.065, 0.13];
+	return [
+		p(raised(eased(x - deep, x + deep, half, 0.012), 0.02, top - 0.02), CASE),
+		...[-0.6, -0.2, 0.2, 0.6].flatMap((k) => [-1, 1].map((side) => p(box(0.008, top - 0.045, 0.004, x + k * deep, 0.02 + (top - 0.02) / 2, side * (half + 0.001)), shade(CASE, 1.35)))),
+		p(raised(eased(x - deep - 0.004, x + deep + 0.004, half + 0.004, 0.014), top, 0.012), SKIFF_GREY),
+		...[-1, 1].map((side) => p(tube([x - 0.025, top + 0.02, side * (half - 0.02)], [x + 0.025, top + 0.02, side * (half - 0.02)], 0.004, 0.004, 5), DARK)),
+		...[-1, 1].flatMap((side) => [-1, 1].map((end) => p(tube([x + end * 0.025, top + 0.01, side * (half - 0.02)], [x + end * 0.025, top + 0.02, side * (half - 0.02)], 0.004, 0.004, 5), DARK))),
+		// Terminals under their caps, red and black, and the charge lamps on the forward face.
+		p(blob(0.011, x - 0.035, top + 0.014, 0.03, [1, 0.8, 1], 6, 4), [0.8, 0.2, 0.16]),
+		p(blob(0.011, x - 0.035, top + 0.014, -0.03, [1, 0.8, 1], 6, 4), DARK),
+		...[-0.03, 0, 0.03].map((z) => p(blob(0.006, x + deep + 0.002, top - 0.025, z, [0.5, 1, 1], 6, 4), VOLT)),
+		p(cut([[-0.012, 0.03], [0.004, 0.03], [-0.002, 0.016], [0.012, 0.016], [-0.006, -0.012], [0, 0.006], [-0.012, 0.006]], 0.002).rotateY(Math.PI / 2).translate(x + deep + 0.002, top - 0.07, 0), SUNNY),
+		// The motor's lead, aft along the sole and up the transom.
+		p(tube([x - 0.035, top + 0.014, 0.03], [-0.63, 0.06, 0.03], 0.005, 0.005, 5), [0.8, 0.2, 0.16]),
+		p(tube([-0.63, 0.06, 0.03], [-0.655, 0.17, 0.012], 0.005, 0.005, 5), [0.8, 0.2, 0.16]),
+	];
+};
+/** The electric outboard: a clamp on the transom, a slim head with a green band and a tiller, a bright shaft, and under the water the motor itself in its pod, a fin under it and a three-bladed propeller. */
+const skiffMotor = () => {
+	const x = -0.67;
+	return [
+		p(box(0.03, 0.06, 0.07, -0.648, 0.15, 0), DARK),
+		p(tube([-0.655, 0.165, -0.03], [-0.655, 0.165, 0.03], 0.006, 0.006, 5), CHROME),
+		p(blob(0.04, x, 0.225, 0, [1.35, 0.7, 0.85], 8, 6), WHITE),
+		p(blob(0.041, x, 0.222, 0, [1.36, 0.22, 0.86], 8, 4), VOLT),
+		p(tube([x + 0.03, 0.235, 0], [x + 0.13, 0.25, 0], 0.006, 0.005, 6), DARK),
+		p(blob(0.009, x + 0.135, 0.251, 0, [1.8, 1, 1], 6, 4), SKIFF_ORANGE),
+		p(tube([x, 0.2, 0], [x, -0.07, 0], 0.011, 0.01, 7), CHROME),
+		p(turned([[-0.075, 0.002], [-0.06, 0.02], [-0.02, 0.027], [0.03, 0.024], [0.06, 0.012], [0.07, 0.002]], 1, 1, 8).translate(x, -0.085, 0), DARK),
+		p(cut([[-0.03, -0.022], [0.03, -0.022], [0.012, -0.075], [-0.012, -0.075]], 0.006).translate(x, -0.085, 0), DARK),
+		...[0, 2.094, 4.189].map((turn) => p(blob(0.022, 0, 0.022, 0, [0.22, 1, 0.55], 6, 4).rotateY(0.5).rotateX(turn).translate(x - 0.074, -0.085, 0), BRASS)),
+	];
+};
+/** An oar along the gunwale inside, its blade forward, in a rowlock: one each side. */
+const skiffOar = (side: number) => [
+	p(tube([-0.36, 0.125, side * 0.2], [0.3, 0.135, side * 0.185], 0.0055, 0.005, 6), WOOD),
+	p(blob(0.02, 0.36, 0.136, side * 0.182, [3.2, 0.28, 1], 6, 4), shade(WOOD, 1.1)),
+	p(blob(0.007, -0.37, 0.125, side * 0.2, [1.8, 1, 1], 6, 4), DARK),
+	p(ring(0.011, 0.004, 0, 0, 0, 8).rotateY(Math.PI / 2).translate(-0.06, 0.163, side * 0.247), CHROME),
+	p(post(0.004, 0.02, -0.06, 0.153, side * 0.247, 5), CHROME),
+];
 const skiff = () =>
-	mergeGeometries([
-		p(slab(plan(1.25, 0.5), -0.07, 0.09), DARK),
-		p(slab(plan(1.28, 0.52), 0.02, 0.11), [0.32, 0.42, 0.52]),
-		p(slab(plan(1.29, 0.53), 0.1, 0.025), [0.95, 0.52, 0.16]),
-		p(sheered(slab(ring_(plan(1.3, 0.54), plan(1.2, 0.45)), 0.125, 0.03)), WHITE),
-		p(slab(plan(1.18, 0.44), 0.0, 0.02), [0.75, 0.77, 0.78]),
-		// The console, waist high to whoever stands at it (see `SKIFF_CONSOLE`), with a grab rail round its top.
-		...skiffConsole(),
-		// A cooler to sit on, aft of the helm, with its lid and a handle at each end.
-		p(box(0.13, 0.1, 0.2, -0.52, 0.07, 0), WHITE),
-		p(box(0.135, 0.015, 0.205, -0.52, 0.125, 0), [0.25, 0.3, 0.38]),
-		...[-1, 1].map((side) => p(box(0.03, 0.012, 0.02, -0.52, 0.1, side * 0.105), DARK)),
-		// A bow seat over the locker, and a cleat on the foredeck.
-		p(box(0.12, 0.06, 0.3, 0.42, 0.05, 0), [0.75, 0.77, 0.78]),
-		p(box(0.05, 0.012, 0.014, 0.53, 0.13, 0), CHROME),
-		// The outboard on the transom: cowling, leg and propeller, and the tiller-arm it is steered by from the console's cable.
-		p(box(0.12, 0.14, 0.12, -0.66, 0.2, 0), DARK),
-		p(box(0.125, 0.02, 0.125, -0.66, 0.16, 0), [0.95, 0.52, 0.16]),
-		p(box(0.05, 0.2, 0.04, -0.66, 0.04, 0), DARK),
-		p(blob(0.03, -0.66, -0.07, 0, [1.4, 1, 1], 6, 4), BRASS),
-		// A fender on the stem.
-		p(ring(0.05, 0.016, 0, 0, 0, 8).rotateY(Math.PI / 2).translate(0.64, 0.15, 0), DARK),
-	]);
+	mergeGeometries(
+		[
+			p(slab(plan(1.25, 0.5), -0.07, 0.09), DARK),
+			p(slab(plan(1.28, 0.52), 0.02, 0.11), SKIFF_BLUE),
+			p(slab(plan(1.29, 0.53), 0.1, 0.025), SKIFF_ORANGE),
+			p(sheered(slab(ring_(plan(1.3, 0.54), plan(1.2, 0.45)), 0.125, 0.03)), WHITE),
+			p(slab(plan(1.18, 0.44), 0.0, 0.02), SKIFF_GREY),
+			// The console, waist high to whoever stands at it (see `SKIFF_CONSOLE`), with a grab rail round its top; the
+			// hardtop over it and its panels; the battery aft and the motor it drives.
+			...skiffConsole(),
+			...skiffTop(),
+			...skiffBattery(),
+			...skiffMotor(),
+			...[-1, 1].flatMap(skiffOar),
+			// A bow seat over the locker, and a cleat on the foredeck.
+			p(box(0.12, 0.06, 0.3, 0.42, 0.05, 0), SKIFF_GREY),
+			p(box(0.05, 0.012, 0.014, 0.53, 0.13, 0), CHROME),
+			// A fender on the stem.
+			p(ring(0.05, 0.016, 0, 0, 0, 8).rotateY(Math.PI / 2).translate(0.64, 0.15, 0), DARK),
+		].map((g) => (g.index ? g.toNonIndexed() : g)),
+	);
 /**
  * The skiff's console, made at a person's size (it is drawn at 0.32, so a metre is 0.26 of the model): 0.75 m fore and
  * aft, 0.6 m across, its dash 1.2 m off the sole and raked toward the skipper, the wheel on it (see `CONTROLS`), two

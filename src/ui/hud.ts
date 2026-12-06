@@ -624,6 +624,21 @@ export const ui: Ui & Extras = {
 		put("[data-helm-heading]", `${String(state.degrees).padStart(3, "0")}°`);
 		put("[data-helm-point]", state.point);
 		put("[data-helm-engine]", state.engine);
+		// The tank or the battery: a plain bar, how far it goes, and what is going into it. Low is amber, empty is red.
+		const fuel = state.fuel ?? null;
+		const gauge = $("[data-helm-fuel]");
+		gauge.hidden = fuel === null;
+		if (fuel) {
+			gauge.dataset.tone = fuel.tone;
+			put("[data-helm-fuel-label]", fuel.label);
+			const bar = gauge.querySelector<HTMLElement>(".bar");
+			const width = `${Math.round(Math.min(1, Math.max(0, fuel.level)) * 100)}%`;
+			const fill = bar?.querySelector<HTMLElement>("i");
+			if (fill && fill.style.width !== width) fill.style.width = width;
+			bar?.setAttribute("aria-label", `${fuel.label} ${width}`);
+			put("[data-helm-range]", fuel.range);
+			put("[data-helm-sun]", fuel.note);
+		}
 		$("[data-helm-towing]").hidden = state.tow === null;
 		put("[data-helm-tow]", state.tow ?? "");
 		put("[data-helm-berth]", state.berth ? `Berth ${state.berth}` : "");

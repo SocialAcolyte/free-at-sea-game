@@ -6,6 +6,7 @@
 import type { KitSave } from "./living";
 import type { TodoSave } from "./todo";
 import { ITEMS, type ItemId, itemIn, levelOf as sagaLevel, materialsFor, MAX_LEVEL, START, statsAt, xpFor } from "./saga";
+import type { FuelSave } from "./fuel";
 
 export type { ItemId };
 /** Every item, in the order the bag lists them. */
@@ -117,6 +118,8 @@ export interface BodySave {
 	chart?: string;
 	/** The standing goals: what has been counted, which three stand, which are done. */
 	todo?: TodoSave;
+	/** The boat out, what is in each boat's tank or battery, the quay's fuel and the cans carried (fuel.ts). */
+	fuel?: FuelSave;
 }
 
 /** A finished Survival, kept apart from any save: the story every later community is founded on. */

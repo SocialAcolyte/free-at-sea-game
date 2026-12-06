@@ -44,7 +44,7 @@ export const GOALS: readonly Goal[] = [
 	{ id: "pearls", label: "Bring up 3 pearls", count: "pearls", of: 3, xp: 40, gift: [["scrap", 3]] },
 	{ id: "second", label: "House a second person", count: "housed", of: 2, xp: 40, gift: [["wood", 3]], once: true },
 	{ id: "afloat", label: "Sleep afloat 3 nights running", count: "streak", of: 3, xp: 60, gift: [["fish", 2]] },
-	{ id: "boat", label: "Learn a fitting for the tug", count: "boat", of: 1, xp: 30, gift: [["kelp", 2]], when: (view) => view.boatLeft > 0 },
+	{ id: "boat", label: "Learn a fitting for your boat", count: "boat", of: 1, xp: 30, gift: [["kelp", 2]], when: (view) => view.boatLeft > 0 },
 	{ id: "shark", label: "Turn a shark with the knife", count: "turned", of: 1, xp: 40, gift: [["pearl", 1]], when: (view) => view.knife },
 	{ id: "trip", label: "Go ashore and be afloat again by dark", count: "trips", of: 1, xp: 25, gift: [["fruit", 2]], when: (view) => view.land },
 	{ id: "gather", label: "Gather 12 things", count: "gathered", of: 12, xp: 20, gift: [["shell", 1]] },
