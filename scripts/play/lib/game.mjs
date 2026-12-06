@@ -149,12 +149,22 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			await game.click("[data-continue]");
 			await game.started();
 		},
-		/** Waits for a game to be running and drawing, and puts the tour away if it came up. */
-		async started() {
+		/**
+		 * Waits for a game to be running and drawing, and puts the tour away if it came up. A new Mayor's view opens close
+		 * on the quay and eases out over some seconds: it is put where it comes to rest at once, so that a place worked
+		 * out on the canvas is still there when it is clicked. `{ opening: true }` leaves the view to open as it does.
+		 */
+		async started({ opening = false } = {}) {
 			await game.waitDom(`document.body.dataset.screen === "play" && !!window.__game?.()`, { timeout: 20000, what: "the game to start" });
 			await dom(`document.querySelector("[data-tour-skip]")?.click()`);
 			const t0 = await call("g.debug().time");
 			await until(async () => (await call("g.debug().time")) > t0, { what: "the game's clock to run" });
+			if (!opening && !(await call(`g.colonist`))) {
+				const near = await call(`g.debug().camera.y`);
+				await call(`g.camera.zoomTo(1, true)`);
+				// A frame drawn from there, so that what is asked of the canvas next is asked of this view.
+				await until(async () => Math.abs((await call(`g.debug().camera.y`)) - near) > 0.3, { timeout: 3000, what: "the view to be drawn from where it rests" }).catch(() => {});
+			}
 		},
 		/** The card that is up, if one is: a story beat's or a visitor's id. */
 		card: () => g(`d.story.telling ?? d.story.asking ?? d.saga?.telling ?? null`),

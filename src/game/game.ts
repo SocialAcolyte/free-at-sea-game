@@ -12,7 +12,7 @@ import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, type Light } from "./lurkers";
 import { type Around, createPelagic, type Kind as LifeKind } from "./pelagic";
 import { LURKER_NAME, prop } from "./props";
-import { actGoals, ENDING, ENDING_FROM, endingCounts, type First, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
+import { actGoals, ENDING, endingCounts, endingInSight, type First, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
 import { DECK_CHOP, FRAGMENT, LAMP, painted, STILL, tinted, vertex, vertexDraped } from "./shapes";
 import { backOf, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { KIT } from "./kit";
@@ -3242,13 +3242,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** The first thing the workbench makes, as an act's line asks for it: what it takes, against what is in the bag and the store. */
 	const firstTool = () => {
 		const node = living.tree[0];
-		return node ? { name: node.name, made: living.owned(node.id), bill: node.bill.map(([id, n]) => ({ label: itemName(id, n), have: have(id), need: n })) } : null;
+		// The least of what it takes first: the one piece of wood, then the shells.
+		return node ? { name: node.name, made: living.owned(node.id), bill: node.bill.map(([id, n]) => ({ label: itemName(id, n), have: have(id), need: n })).sort((a, b) => a.need - b.need) } : null;
 	};
 	/** What Survival is working toward, as the line under the readouts: the act's next few things, and from the third act what the ending waits for. */
 	const sagaGoals = () => {
 		const act = sagaAct(story.seen);
 		return {
-			label: act >= ENDING_FROM ? "be found" : "",
+			label: endingInSight(act, { level: myLevel() }) ? "be found" : "",
 			chapter: `Colonist · ${body.name} · ${SAGA_ACTS[act - 1]?.title ?? ""}`,
 			items: actGoals(act, { ...sagaView(), tool: firstTool() }),
 		};
@@ -7891,7 +7892,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// Nobody is handed a card while they are in the water, over a rail or in the dark.
 			// Nor at the helm of a boat under way, nor with a part in hand to place: a card would cover what they are doing.
 			const underWay = Math.abs(tugs[me.aboard]?.speed ?? 0) > 0.15;
-			const busy = colonist ? me.wet || me.move !== null || fade !== null || (me.ashore && lit === "night") || underWay || building !== null : tool !== null;
+			const busy = colonist && (me.wet || me.move !== null || fade !== null || (me.ashore && lit === "night") || underWay || building !== null);
 			// The Mainland does not know a survivor is there: nobody calls until the end.
 			if (!lost && !asking && !telling && !calling && !busy && !survival && now > nextIncident) visit();
 			// The story is looked at once a second.

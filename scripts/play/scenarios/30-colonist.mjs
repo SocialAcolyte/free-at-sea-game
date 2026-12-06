@@ -2074,9 +2074,12 @@ export default [
 	},
 	{
 		name: "lost",
-		about: "Starving costs a life and leaves the survivor half fed; the last life lost ends the run, and there is nothing to continue",
+		about: "From the second day starving costs a life and leaves the survivor half fed; the last life lost ends the run, and there is nothing to continue",
 		async run(ctx) {
 			const game = await colonist(ctx);
+			// Nobody starves on their first day: on to the second morning.
+			await game.call(`[g.testNight(0.995), g.testRun(4)]`);
+			equal((await game.call(`g.testClock()`)).day, 2, "the day, after dawn");
 			await game.call(`g.testBody({ hunger: 0.3 })`);
 			await game.waitFor(`d.body.lives === 2`, { timeout: 20000, what: "starving to cost a life" });
 			await game.waitFor(`!d.body.fading`, { timeout: 20000, what: "to come round" });

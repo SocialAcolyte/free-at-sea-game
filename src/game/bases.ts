@@ -151,7 +151,7 @@ export const loadWorld = (): WorldSave | null => {
 	}
 };
 
-export const newWorld = (map: string, place: string, mode: string, compact: boolean, site: Site, index: number): WorldSave => ({
+export const newWorld = (map: string, place: string, mode: string, compact: boolean, site: Site, index: number, survey = 2): WorldSave => ({
 	v: 12,
 	map,
 	place,
@@ -161,7 +161,7 @@ export const newWorld = (map: string, place: string, mode: string, compact: bool
 	active: 0,
 	bases: [{ site: index, name: "Home", at: site, save: null, summary: null }],
 	lanes: [],
-	survey: 2,
+	survey,
 });
 
 export const storeWorld = (world: WorldSave) => {

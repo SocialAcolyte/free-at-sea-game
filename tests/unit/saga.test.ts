@@ -604,6 +604,8 @@ describe("an act's line", () => {
 		expect(actGoals(1, { ...run, tool: knife }).length).toBeLessThanOrEqual(3);
 		expect(ENDING_FROM).toBe(3);
 		for (const act of [3, 4]) expect(actGoals(act, { ...run, tool: null })).toEqual(endingCounts(run));
+		// Whoever has the last level already is shown what the ending waits for, whatever the act.
+		expect(actGoals(1, { ...run, level: MAX_LEVEL, tool: knife }).map((thing) => thing.label)).toContain("People 0 / 60");
 		expect(endingCounts(run).map((thing) => thing.label)).toEqual(["Level 1 / 100", "People 0 / 60", "Platforms 2 / 40", "Bases 1 / 2", "Nights 0 / 30"]);
 		expect(endingCounts({ level: MAX_LEVEL, night: LARGE_BASE.nights, residents: LARGE_BASE.residents, platforms: LARGE_BASE.platforms, bases: LARGE_BASE.bases }).every((thing) => thing.done)).toBe(true);
 	});

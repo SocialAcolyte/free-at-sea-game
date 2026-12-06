@@ -629,8 +629,11 @@ const start = async () => {
 		const blocked = scenery.show(place, from?.map ?? theMap().id);
 		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
 		clearWater(scene, blocked, true);
-		// A world keeps the survey it was founded from: its bases know their sites by number.
-		const sites = surveySites(blocked, from ? (from.survey ?? 1) : 2);
+		// A world keeps the survey it was founded from: its bases know their sites by number. (`?survey=1` founds a new
+		// one on the survey as it was before sites were chosen to differ: the browser suite's older scenarios were written
+		// on its first site.)
+		const surveyed = from ? (from.survey ?? 1) : Number(new URLSearchParams(location.search).get("survey")) || 2;
+		const sites = surveySites(blocked, surveyed);
 		if (from) {
 			host = { world: from, sites, blocked };
 			return enter(false);
@@ -697,7 +700,7 @@ const start = async () => {
 			survey.remove();
 			if (below) lookBelow(false);
 			// The first base, on the chosen site: the other five stay surveyed, to found later.
-			host = { world: newWorld(map.id, place, modes.get().id, compact, site, chosen), sites, blocked };
+			host = { world: newWorld(map.id, place, modes.get().id, compact, site, chosen, surveyed), sites, blocked };
 			enter(true);
 		};
 		body.dataset.screen = "survey";

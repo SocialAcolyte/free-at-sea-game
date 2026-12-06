@@ -395,6 +395,8 @@ export interface ActView extends Pick<SagaView, "level" | "night" | "residents" 
 const counted = (label: string, have: number, need: number): ActThing => ({ label: `${label} ${have} / ${need}`, done: have >= need });
 /** The act from which the ending's own counts are the line: before it they are in the Journal. */
 export const ENDING_FROM = 3;
+/** Whether the ending's counts are the line to show: from that act, or sooner for anybody who has the last level already. */
+export const endingInSight = (act: number, view: Pick<SagaView, "level">) => act >= ENDING_FROM || view.level >= MAX_LEVEL;
 /** What the ending waits for, each against what it takes. */
 export const endingCounts = (view: Pick<SagaView, "level" | "night" | "residents" | "platforms" | "bases">): ActThing[] => [
 	counted("Level", view.level, MAX_LEVEL),
@@ -409,7 +411,7 @@ export const endingCounts = (view: Pick<SagaView, "level" | "night" | "residents
  * open The Low Tide). From there, what the ending waits for.
  */
 export const actGoals = (act: number, view: ActView): ActThing[] => {
-	if (act >= ENDING_FROM) return endingCounts(view);
+	if (endingInSight(act, view)) return endingCounts(view);
 	if (act === 2) return [counted("People", view.residents, 3), counted("Platforms", view.platforms, 5), counted("Nights", view.night, 10)];
 	if (view.tool && !view.tool.made) return [...view.tool.bill.map((part) => counted(part.label, part.have, part.need)), { label: view.tool.name, done: false }];
 	return [counted("Nights", view.night, 1), counted("People", view.residents, 1)];

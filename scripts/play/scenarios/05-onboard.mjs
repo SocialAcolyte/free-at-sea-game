@@ -41,7 +41,7 @@ const skies = async (game, seconds) => {
 };
 const TOUR = `(() => { const el = document.querySelector("[data-tour]"); return el.hidden || getComputedStyle(el).display === "none" ? "" : el.innerText.replace(/\\s*\\n+\\s*/g, " | "); })()`;
 
-export default [
+const SCENARIOS = [
 	{
 		name: "clear-first-day",
 		about: "A new world is in fair weather wherever it is founded: a Colonist's for the first 240 s on every site, a Mayor's in every climate until Colony; a weather chosen on the start screen is held instead",
@@ -178,7 +178,7 @@ export default [
 		async run(ctx) {
 			const game = await colonist(ctx);
 			const line = await game.waitText("[data-goals]", /THE WRECK/i);
-			matches(line, /^COLONIST · MARA VOE · THE WRECK \| SHELLS 0 \/ 2 \| DRIFTWOOD 0 \/ 1 \| SHELL KNIFE$/i, "the first act's line");
+			matches(line, /^COLONIST · MARA VOE · THE WRECK \| DRIFTWOOD 0 \/ 1 \| SHELLS 0 \/ 2 \| SHELL KNIFE$/i, "the first act's line");
 			falsy(/\/ (100|60|40|30)\b|TO BE FOUND/i.test(line), `the ending's counts in the first act (${line})`);
 			equal((await game.call(`g.journal()`)).ending, ["Level 1 / 100", "People 0 / 60", "Platforms 2 / 40", "Bases 1 / 2", "Nights 0 / 30"], "the ending's counts, in the Journal");
 			await game.page.press("u");
@@ -187,7 +187,7 @@ export default [
 			matches(await game.waitText("[data-todo]", /TAKE 3 THINGS/i), /TAKE 3 THINGS \| 0 OF 3 \| MAKE THE FIRST TOOL \| 0 OF 1 \| EAT A FISH \| 0 OF 1/i, "the first hour's goals");
 			// What the knife takes is counted as it is gathered, and the knife made moves the line on.
 			await game.call(`[g.testGive("shell", 2), g.testGive("wood", 1)]`);
-			matches(await game.waitText("[data-goals]", /SHELLS 2 \/ 2/i), /SHELLS 2 \/ 2 \| DRIFTWOOD 1 \/ 1 \| SHELL KNIFE$/i, "with the shells and the wood in the bag");
+			matches(await game.waitText("[data-goals]", /SHELLS 2 \/ 2/i), /DRIFTWOOD 1 \/ 1 \| SHELLS 2 \/ 2 \| SHELL KNIFE$/i, "with the shells and the wood in the bag");
 			await game.call(`g.testGo("bench")`);
 			await until(async () => /MAKE/i.test(await game.text("[data-prompt]")), { what: "Make to be offered at the workbench" });
 			await game.page.press("k");
@@ -587,7 +587,7 @@ export default [
 			await game.click("[data-start]");
 			await game.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });
 			await game.click("[data-establish]");
-			await game.started();
+			await game.started({ opening: true });
 			// Close on the quay, then out to the whole of it.
 			const zoom0 = await game.g(`d.onboard.zoom`);
 			less(zoom0, 0.6, "how close the view opens");
@@ -636,3 +636,6 @@ export default [
 		},
 	},
 ];
+
+// On the survey as it is now, whatever the suite's other scenarios were written on.
+export default SCENARIOS.map((scenario) => ({ ...scenario, query: { survey: "2", ...scenario.query } }));
