@@ -1468,9 +1468,11 @@ export default [
 			less(hulled.x, x0 + 3 * B, "a friend's hull wall stops a swimmer at its line");
 			// In by their lock door, the room behind it is dry: they stand up on its floor; out by it again, they are in the sea.
 			await swim({ x: lock.x, z: lock.z + 0.15 }, -Math.PI / 2);
+			// The news line holds one thing at a time, and a fish swimming by may be the next: everything said is kept, to look through.
+			await game.dom(`(() => { const ui = window.__ui; const news = ui.news; window.__said = []; ui.news = function (text, tone) { window.__said.push(text); return news.call(this, text, tone); }; })()`);
 			const dry = await game.call(`g.testSwimDir(${-Math.PI / 2}, 1)`);
 			equal(dry.wet, false, "dry inside a friend's room under the water");
-			await game.waitText("[data-news]", /dry inside/i);
+			await game.waitDom(`window.__said.some((text) => /dry inside/i.test(text))`, { what: "the news to say it is dry inside" });
 			const wetAgain = await game.call(`[g.testHead(${Math.PI / 2}, 0), g.testRun(1), g.testHead(${Math.PI / 2}, 0.8)][2]`);
 			equal(wetAgain.wet, true, "out of their lock door into the sea");
 			await game.call(`[g.testPlant([]), g.testRun(0.2)]`);
