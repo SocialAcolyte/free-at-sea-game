@@ -101,7 +101,8 @@ export default [
 					await game.call(`g.testRun(0.12)`);
 					await sleep(20);
 					const [whale] = (await census(game)).filter((a) => a.kind === "whale");
-					samples.push(whale);
+					// When it was seen, by the game's own clock: a busy machine lets more of it go by between two looks.
+					samples.push({ ...whale, at: await game.call(`g.debug().time`) });
 					if (!shotTaken && whale.shown && whale.top > 0.2 && whale.pitch < -0.4) {
 						shotTaken = true;
 						await lookAt(game, whale.x, 0, whale.z, 2.4, 0.5);
@@ -119,7 +120,9 @@ export default [
 				let underAfterFlukes = false;
 				for (let k = 1; k < end; k++) {
 					const [a, b] = [visit[k - 1], visit[k]];
-					if (a.top > 0 || b.top > 0) jump = Math.max(jump, Math.abs(b.pitch - a.pitch), Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
+					// What it moved in a look of the usual length (0.15 s), however long this one took.
+					const looks = Math.max(1, (b.at - a.at) / 0.15);
+					if (a.top > 0 || b.top > 0) jump = Math.max(jump, Math.abs(b.pitch - a.pitch) / looks, Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / looks);
 					if (b.pitch < -0.4 && b.top > 0.1) flukesUp = true;
 					if (flukesUp && b.top < -0.05) underAfterFlukes = true;
 				}
