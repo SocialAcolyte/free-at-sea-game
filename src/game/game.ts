@@ -6663,7 +6663,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** The tracked mission as the goal line shows it: its title, and its next step with how far along it is. Null with none in hand. */
 	const missionGoal = () => {
 		const next = colonist ? life.goal() : null;
-		return next && { label: next.title, chapter: "Mission", items: [{ label: `${next.objective}${next.count ? ` · ${next.count}` : ""}`, done: next.ready }] };
+		return next && { label: "", chapter: `Mission · ${next.title}`, items: [{ label: `${next.objective}${next.count ? ` · ${next.count}` : ""}`, done: next.ready }] };
 	};
 	/** The village the colonist is in or beside, and a cache within reach of their hand. In the world's frame. */
 	const villageHere = () => {
