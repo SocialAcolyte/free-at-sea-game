@@ -2324,8 +2324,48 @@ body:not([data-screen="play"]) [data-pause-game] {
 .help .view {
 	font-size: 0.75rem;
 	font-weight: 600;
-	letter-spacing: 0.2em;
+	letter-spacing: 0.16em;
+}
+
+/* Where the keys are for: a row of words, the one that is out behind its chevron. */
+.help .view {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 0.9rem;
+	margin-left: -1.1em;
+}
+
+.help .view:empty {
+	display: none;
+}
+
+.help .view button {
+	padding-block: 0.6rem;
 	opacity: 0.7;
+}
+
+.help .view button::before {
+	content: "› ";
+	visibility: hidden;
+}
+
+.help .view button[aria-selected="true"] {
+	color: var(--good);
+	opacity: 1;
+}
+
+.help .view button[aria-selected="true"]::before {
+	visibility: visible;
+}
+
+/* A key that can be changed is a word to press; waiting for its new key it says so, in the colour of a thing chosen. */
+.help dt button:hover,
+.help dt button[data-waiting] {
+	color: var(--good);
+}
+
+.help .acts [data-dim] {
+	opacity: 0.45;
 }
 
 .help dl {

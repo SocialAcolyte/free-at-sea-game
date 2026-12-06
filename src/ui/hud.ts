@@ -5,7 +5,7 @@
 import { fmt } from "../game/economy";
 import { face, scribble } from "../game/faces";
 import { type Act, SUPPLIER, type Ui } from "../game/game";
-import { $, $$, again, app, body, calm, canvas, esc } from "./app";
+import { $, $$, again, app, body, calm, canvas, esc, keys } from "./app";
 import { tour } from "./tour";
 
 const el = {
@@ -471,7 +471,8 @@ export const ui: Ui & Extras = {
 	prompt(actions) {
 		lastPrompts = actions ?? [];
 		const into = el.prompt;
-		const key = JSON.stringify(actions ?? []);
+		// Drawn again when what it says changes, or when a key in it has been given a new place.
+		const key = `${keys.version}${JSON.stringify(actions ?? [])}`;
 		selfNow.bench = actions?.some((action) => action.act === "tech" || action.act === "make") ?? false;
 		if (into.dataset.key === key) return;
 		into.dataset.key = key;
@@ -489,7 +490,7 @@ export const ui: Ui & Extras = {
 				item.dataset.kind = kind;
 				item.style.order = String(order);
 				const name = document.createElement("i");
-				name.textContent = on ?? "";
+				name.textContent = keys.text(on ?? "");
 				const word = document.createElement("span");
 				word.textContent = label;
 				item.append(name, word);

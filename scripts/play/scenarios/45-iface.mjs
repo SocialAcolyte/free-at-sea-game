@@ -245,14 +245,22 @@ export default [
 			await game.call(`g.testOpening(true)`);
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 			await sleep(500);
-			equal(await game.dom(`getComputedStyle(document.documentElement).getPropertyValue("--safe-b") && (() => { const probe = document.createElement("div"); probe.style.cssText = "position:fixed;left:env(safe-area-inset-left,0px);top:0;width:1px;height:1px"; document.body.append(probe); const x = probe.getBoundingClientRect().left; probe.remove(); return x; })()`), inset.left, "the notch the page is told of");
+			equal(
+				await game.dom(
+					`getComputedStyle(document.documentElement).getPropertyValue("--safe-b") && (() => { const probe = document.createElement("div"); probe.style.cssText = "position:fixed;left:env(safe-area-inset-left,0px);top:0;width:1px;height:1px"; document.body.append(probe); const x = probe.getBoundingClientRect().left; probe.remove(); return x; })()`,
+				),
+				inset.left,
+				"the notch the page is told of",
+			);
 			/** How far each thing's words reach outside the safe area, if they do. */
 			const outside = (selectors, scrolls = false) =>
 				game.dom(
 					`(() => { const out = {}; for (const sel of ${JSON.stringify(selectors)}) { for (const el of document.querySelectorAll(sel)) { const s = getComputedStyle(el); if (s.display === "none" || s.visibility === "hidden") continue; const r = document.createRange(); r.selectNodeContents(el); const b = el.children.length || el.textContent.trim() ? r.getBoundingClientRect() : el.getBoundingClientRect(); if (b.width < 1 || b.height < 1) continue; if (b.left < ${inset.left} - 0.5 || b.right > innerWidth - ${inset.right} + 0.5 || (!${scrolls} && b.bottom > innerHeight - ${inset.bottom} + 0.5)) out[sel] = [Math.round(b.left), Math.round(innerWidth - b.right), Math.round(innerHeight - b.bottom)]; } } return out; })()`,
 				);
 			await shot(game, "04-safe-area-phone-play");
-			await check(ctx, "in play", async () => equal(await outside(["[data-status] p > span", "[data-corner] button", "[data-supplier]", "[data-prompt] > *", ".touch-ring", ".touch-act", "[data-news]", "[data-tour]"]), {}, "words outside the safe area [left, right, bottom]"));
+			await check(ctx, "in play", async () =>
+				equal(await outside(["[data-status] p > span", "[data-corner] button", "[data-supplier]", "[data-prompt] > *", ".touch-ring", ".touch-act", "[data-news]", "[data-tour]"]), {}, "words outside the safe area [left, right, bottom]"),
+			);
 			await game.click("[data-supplier]");
 			await sleep(400);
 			await shot(game, "04-safe-area-phone-supplier");
@@ -308,11 +316,103 @@ export default [
 			await sleep(300);
 			await shot(town, "05-focus-mayor-desk");
 			await check(ctx, "the Mayor's corner and readouts", async () => equal(await town.dom(LOW_HITS("[data-corner] button, [data-hud] [data-explain]")), [], "words with less than 36 px to press"));
-			const tab = await town.dom(`(() => { const s = getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]')); return { line: s.textDecorationLine, mark: getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]'), "::before").content }; })()`);
+			const tab = await town.dom(
+				`(() => { const s = getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]')); return { line: s.textDecorationLine, mark: getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]'), "::before").content }; })()`,
+			);
 			await check(ctx, "the open tab", () => {
 				falsy(tab.line.includes("underline"), "the open tab underlined");
 				includes(tab.mark, "›", "the open tab has its chevron");
 			});
+		}),
+	},
+	{
+		name: "keys",
+		about:
+			"Controls lists the keys for where the player is, a group at a time; a key is a word that can be pressed and typed again: Fish moved to another key changes the prompt and what the key does, is remembered, and Reset puts it back; walking goes by where a key is, not what is printed on it",
+		run: lenient(async (ctx) => {
+			for (const phone of [false, true]) {
+				const game = await colonist(ctx, { phone });
+				const size = phone ? "phone" : "desk";
+				await game.click("[data-menu-open]");
+				await game.click("[data-help-open]");
+				await game.waitVisible("[data-help]");
+				await sleep(300);
+				await shot(game, `06-controls-${size}`);
+				if (phone) {
+					await check(ctx, "a finger's controls", async () => falsy(await game.exists("[data-rebind]"), "keys to change, on a phone"));
+					await game.close();
+					continue;
+				}
+				const rows = () =>
+					game.dom(
+						`({ group: document.querySelector('[data-help-group][aria-selected="true"]')?.textContent ?? "", groups: [...document.querySelectorAll("[data-help-group]")].map((b) => b.textContent), rows: document.querySelectorAll("[data-help-keys] > div").length, fish: document.querySelector('[data-rebind="fish"]')?.textContent ?? "", feed: document.querySelector('[data-rebind="feed"]')?.textContent ?? "" })`,
+					);
+				const first = await rows();
+				await check(ctx, "the keys for on foot", () => {
+					equal(first.group, "On foot", "the group that is out, on the quay");
+					equal(first.groups, ["On foot", "In the water", "At the helm", "Building", "Lists"], "the groups");
+					truthy(first.rows > 8 && first.rows < 24, `a group's lines, not the whole list (${first.rows})`);
+					equal(first.fish, "F", "Fish, as the table has it");
+				});
+				// Fish goes to G: the word is pressed, then the key.
+				await game.click(`[data-rebind="fish"]`);
+				await check(ctx, "waiting for a key", async () => matches(await game.text(`[data-rebind="fish"]`), /PRESS A KEY/i, "the key says it is waiting"));
+				await shot(game, "06-controls-waiting-desk");
+				await game.page.press("g");
+				await sleep(200);
+				const moved = await rows();
+				await check(ctx, "Fish on G", () => {
+					equal(moved.fish, "G", "Fish");
+					equal(moved.feed, "F", "Feed, which had G, has F");
+				});
+				await check(ctx, "remembered", async () => equal(JSON.parse((await game.dom(`localStorage.getItem("free-at-sea:keys:1")`)) ?? "{}"), { fish: "KeyG", feed: "KeyF" }, "what is saved"));
+				await game.page.press("Escape");
+				await game.waitHidden("[data-help]");
+				// The prompt names the new key, and the new key fishes.
+				await game.waitDom(`!!document.querySelector('[data-prompt] [data-act="fish"]')`, { what: "Fish among the prompts" });
+				await shot(game, "06-prompt-rebound-desk");
+				await check(ctx, "the prompt", async () => equal(await game.dom(`document.querySelector('[data-prompt] [data-act="fish"] i').textContent`), "G", "the key beside Fish"));
+				await game.dom(`(() => { const g = window.__game(); window.__asked = []; const act = g.act; g.act = (what) => { window.__asked.push(what); return act(what); }; })()`);
+				await game.page.press("g");
+				await game.page.press("f");
+				await sleep(100);
+				await check(ctx, "the act", async () => equal(await game.dom(`window.__asked`), ["fish", "feed"], "what G and then F asked of the game"));
+				// Walking goes by the key's place: on an AZERTY board the key where W is prints Z, and the one that prints W is elsewhere.
+				const spot = () => game.g(`({ x: d.me.x, z: d.me.z })`);
+				const key = (type, name, code) => game.page.send("Input.dispatchKeyEvent", { type, key: name, code, text: type === "keyDown" ? name : undefined, windowsVirtualKeyCode: name.toUpperCase().charCodeAt(0) });
+				const walk = async (name, code) => {
+					// Standing still first: a walker takes a moment to stop.
+					await sleep(600);
+					const from = await spot();
+					await key("keyDown", name, code);
+					await sleep(500);
+					await key("keyUp", name, code);
+					const to = await spot();
+					return Math.hypot(to.x - from.x, to.z - from.z);
+				};
+				const byPlace = await walk("z", "KeyW");
+				const byLetter = await walk("w", "KeyZ");
+				await check(ctx, "walking by place", () => {
+					more(byPlace, 0.05, "metres walked on the key where W is, printed Z");
+					equal(Math.round(byLetter * 100), 0, "metres walked on a key printed W that is somewhere else");
+				});
+				await check(ctx, "the walking keys named", async () => matches(await game.text("[data-prompt]"), /Z A S D/, "the prompt, once the key has been pressed"));
+				// In the water Controls opens on the water's keys; Reset puts Fish back.
+				await game.call(`g.testSwim(true)`);
+				await game.waitFor(`d.swimmer.wet`);
+				await game.page.press("?");
+				await game.waitVisible("[data-help]");
+				await sleep(200);
+				await shot(game, "06-controls-water-desk");
+				await check(ctx, "the keys for the water", async () => equal((await rows()).group, "In the water", "the group that is out, swimming"));
+				await game.click(`[data-help-group="foot"]`);
+				await game.click("[data-keys-reset]");
+				await check(ctx, "Reset", async () => {
+					equal((await rows()).fish, "F", "Fish, after Reset");
+					equal(await game.dom(`localStorage.getItem("free-at-sea:keys:1")`), null, "what is saved");
+				});
+				await game.close();
+			}
 		}),
 	},
 ];

@@ -181,73 +181,15 @@ $("[data-settings]").addEventListener("click", (event) => {
 	});
 })();
 
-/** The controls for the view in play, as plain lines: the key, then what it does. */
-(() => {
-	const MAYOR: [string, string][] = [
-		["Drag", "Turn the view"],
-		["Shift drag", "Slide the view"],
-		["Scroll", "Zoom"],
-		["W A S D", "Slide the view"],
-		["Home", "Back to the town"],
-		["Tap", "Build what is in hand, ask a house, collect, cast a net"],
-		["Alt tap", "The deck under an upper deck"],
-		["1 2 3", "Answer a card"],
-		["Escape", "Put the build away, close a list"],
-	];
-	const MAYOR_TOUCH: [string, string][] = [
-		["Drag", "Turn the view"],
-		["Two fingers", "Slide and zoom"],
-		["Tap", "Build what is in hand, ask a house, collect, cast a net"],
-	];
-	const COLONIST: [string, string][] = [
-		["W A S D", "Walk; in the water, swim where you look"],
-		["Shift", "Run, sprint-swim; at the helm, full ahead"],
-		["Arrows", "Turn"],
-		["Drag", "Look"],
-		["E", "Use: board, climb, call the tug"],
-		["F", "Take or work what the hand is on; fish; in the sub, the claw"],
-		["J", "Jump, vault the rail"],
-		["C", "Dive, down; in the sub, go down"],
-		["Space", "Up in the water; strike a shark when the ring meets the mark; at the helm, tow and moor; at the crane, drop the hook"],
-		["Click", "Counter, while the ring is up"],
-		["Q", "Next tool in hand"],
-		["L", "Light the torch"],
-		["V", "Ashore: lay or feed a fire"],
-		["Z", "Sleep at the bunk, from late afternoon"],
-		["K", "At the workbench: make what you can"],
-		["H", "Hold a dolphin, let go"],
-		["G", "Feed a dolphin; on deck, fill the lamp with a fish"],
-		["N", "In the water, the horn; at the helm, the trawl"],
-		["X", "At the helm, stopped: take the crane in hand, or stow it. A D swing it, W S reach"],
-		["Y", "Beside the quay, or anywhere in Creative: change boat (tug, sailboat, skiff, speedboat, jet ski, mini-sub, seaplane, as learned)"],
-		["Enter", "Put down a chest where you stand; beside one, fill it from the bag or empty it back"],
-		["O", "Near another player: challenge them to a race, or say yes to theirs; I says no"],
-		["R", "Eat"],
-		["T", "Stow the bag at the harbour"],
-		["B", "Bag and kit"],
-		["1 2 3", "Answer a card"],
-		["Escape", "Close a list"],
-	];
-
-	const COLONIST_TOUCH: [string, string][] = [
-		["Stick", "Walk; on the tug, the wheel and throttle"],
-		["Drag", "Look"],
-		["The list by the stick", "What can be done here: tap one"],
-	];
-	const TOWN = ["Power reaches 3 decks from Solar or a Port; Streets carry it further", "Docks on the town's edge keep the Harbour clear", "Each anchor holds 4 platforms: a town with too few drifts", "Mining beside Fish or a House is bad", "Reach Country to win"];
-	onSheet("help", (open) => {
-		if (!open) return;
-		const game = app.game;
-		const colonist = game?.colonist ?? false;
-		const extra = game as unknown as Record<string, unknown> | null;
-		const more: [string, string][] = [];
-		if (FAKE || typeof extra?.chart === "function") more.push(["M", "Map"]);
-		if (FAKE || typeof extra?.tech === "function") more.push(["Tab", colonist ? "Tech" : "Research"]);
-		if (FAKE || typeof extra?.journal === "function") more.push(["U", "Journal"]);
-		more.push(["?", "This list"], ["P", "Menu"]);
-		const keys = touch() ? (colonist ? COLONIST_TOUCH : MAYOR_TOUCH) : [...(colonist ? COLONIST : MAYOR), ...more];
-		$("[data-help-view]").textContent = colonist ? "On foot" : "From above";
-		$("[data-help-keys]").innerHTML = keys.map(([key, does]) => `<div><dt>${key}</dt><dd>${does}</dd></div>`).join("");
-		$("[data-help-notes]").innerHTML = (colonist ? ["The hand takes what you look at: the mark turns over it and the list names it", "Half of what is carried is lost with a life; the store is safe", "A lit torch keeps the island's night off; it burns out", "Sleep in the bunk brings the morning"] : TOWN).map((line) => `<span>${line}</span>`).join("");
-	});
-})();
+/** What the Controls sheet (controls.ts) asks of the page: who is playing and with what, and which lists this game has. */
+export const controlsFor = () => {
+	const game = app.game;
+	const extra = game as unknown as Record<string, unknown> | null;
+	return {
+		touch: touch(),
+		colonist: game?.colonist ?? false,
+		chart: FAKE || typeof extra?.chart === "function",
+		tech: FAKE || typeof extra?.tech === "function",
+		journal: FAKE || typeof extra?.journal === "function",
+	};
+};
