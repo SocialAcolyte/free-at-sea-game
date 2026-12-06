@@ -1,6 +1,6 @@
 # Performance
 
-`npm run perf` loads six set scenes in headless Chrome and reports how long a frame takes and how much is drawn in
+`npm run perf` loads seven set scenes in headless Chrome and reports how long a frame takes and how much is drawn in
 each, then builds the production bundle and reports its size by chunk. `npm run perf -- --write` rewrites the
 baseline below. The script is `scripts/perf/probe.mjs`; what it measured last is in `test-results/perf.json`, with a
 screenshot of each scene beside it.
@@ -20,18 +20,30 @@ screenshot of each scene beside it.
 Compare a run with the baseline on the same machine. The numbers are for the GPU through ANGLE in headless Chrome,
 at 1280 × 800 and a device pixel ratio of 1: a player's laptop at a higher pixel ratio will differ.
 
-## What cannot be measured yet
+## What else the probe sees
 
-The game keeps its three.js renderer to itself, so `renderer.info` (geometries and textures alive, shader programs
-compiled) is out of reach, and GPU time is not measured at all. Two small additions to `src/` would make both
-available to the probe, with no cost when it is not running:
+- **Draw calls** and **triangles** are given twice: for the picture, and for the sun's view (the shadow map), which
+  is drawn into a framebuffer of its own before it.
+- **Sent to the GPU a frame** is the vertex data handed to `bufferData` and `bufferSubData` in the median frame: a
+  scene that is standing still should send next to nothing.
+- **Allocated** is how fast the JS heap grows between collections, in megabytes a second.
+- Programs linked while a scene was being measured are counted (there should be none: a game's shaders are made
+  ready before its first frame, `scene.warm()`), and so are frames more than 33 and 50 ms apart.
+- The page is opened with `?probe`, which has the scene hand its renderer over as `window.__raw` (three's own count
+  of programs, geometries and textures goes into `test-results/perf.json`); with `?ratio=1`, which holds the pixel
+  ratio where it is instead of letting it follow the frame rate; and with `?gpu`, which has the scene time the GPU
+  with `EXT_disjoint_timer_query_webgl2` where the browser offers it. `?gpu` on its own, in any browser, also puts a
+  line in the corner of the page saying what the drawing costs.
 
-1. `scene.renderer` (or `scene.info()` returning `renderer.info.render` and `renderer.info.memory`) on the object
-   `createTessellate` returns in `src/lab/tessellate/scene.ts`, and `renderer: scene.renderer.info` added to the
-   game's `debug()`. That gives leaks a number: geometries and textures should be the same after going to another
-   base and back (the browser suite checks the scene's object count for this today, which is coarser).
-2. A `?gpu` switch that wraps each frame in an `EXT_disjoint_timer_query_webgl2` query and adds the result to
-   `debug()`, for the GPU's side of a frame.
+## Budgets
+
+What is drawn, sent and linked is the same from run to run and machine to machine, so each scene is held to a
+budget for it (`BUDGETS` in the script): triangles and draw calls in each of the two views, kilobytes sent in the
+median frame, programs linked. A scene over its budget is named and the run fails. The budgets stand about a quarter
+above what the scenes measured when they were set: they are there to catch a mesh that has stopped being culled or a
+buffer that has gone back to being sent every frame, not to pin the numbers. `--no-budgets` reports without
+failing. The timings and the allocation are the machine's as much as the game's; they have budgets too, loose ones,
+held to only with `--strict`.
 
 ## Baseline
 
@@ -75,10 +87,9 @@ Measured 2026-11-30 on Apple M1 Pro, 16 GB, Chrome/158.0.8127.90, GPU through AN
 
 - The game's own code takes one to two milliseconds of a 16.7 ms frame in every scene on this machine. Whatever
   slows a weaker one, it is not the simulation: it is what is drawn.
-- Two to three million triangles go to the GPU every frame, 1.9 million of them on the start screen with no town
-  at all. That is the sea, the pontoons and the land, drawn once for the picture and again for shadows. A
-  40-platform town adds about 0.9 million triangles and 200 draw calls to it.
-- The whole game is one script of 1.2 MB (387 kB gzipped). `main.ts` imports the scene with `await import(...)`
-  so that it could load apart, but `game/world.ts` imports the same module statically, so Vite keeps it in the main
-  chunk and says so when it builds; `game/gear.ts` is in the same position with `game/body.ts`. three.js is not
-  split out either.
+- What is drawn is what can be seen. Nothing that lies wholly under an open sea is drawn from above it, nothing out
+  of view is drawn in the picture, and nothing outside the sun's view is drawn into the shadow map (`Traits` in
+  `src/lab/tessellate/scene.ts`). A Colonist on a deck draws under 0.4 million triangles for the picture and under
+  0.1 million for shadows, where it was 1.6 and 1.1 million; the start screen a third of what it did.
+- three.js is in a file of its own, and the scene loads apart from the game's script as `main.ts` asks. The game
+  itself is still one script: its modules import three.js directly, so it is fetched with the page either way.
