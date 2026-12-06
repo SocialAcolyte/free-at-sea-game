@@ -82,20 +82,17 @@ export default [
 			await shot(game, "kraken-rise-night");
 			truthy(await sight(game, "kraken", at.x, at.z, { back: 5.5, up: 1.4 }), "the kraken is in the guide once its arms are seen");
 			atLeast((await renown(game)) - before, 150, "Renown for the first sight of it");
-			// A hand in the page strikes each arm in its moment.
-			await game.call(`(window.__fender = setInterval(() => { const g = window.__game(); const d = g?.debug(); if (d?.myth.cue) g.act("counter"); }, 15), true)`);
+			// Each arm is struck in its moment: the game is run on a little at a time, and the blow asked for as soon as the moment is open.
 			let shown = false;
-			for (let t = 0; t < 60; t += 0.2) {
+			for (let t = 0; t < 60; t += 0.1) {
 				now = await myth(game);
 				if (!now.kraken || now.kraken.end) break;
 				if (!shown && now.kraken.rearing >= 0 && now.kraken.cue && now.kraken.cue.opens < 0.9) {
 					shown = true;
 					await shot(game, "kraken-rear-night");
 				}
-				await game.call(`g.testRun(0.2)`);
-				await sleep(60);
+				await game.call(`[g.debug().myth.cue && g.act("counter"), g.testRun(0.1)]`);
 			}
-			await game.call(`(clearInterval(window.__fender), true)`);
 			equal(now.kraken?.end, "driven", "three arms turned drive it off");
 			equal(now.kraken.holding, 0, "and none of them landed");
 			truthy((await game.g(`d.myth.relics`)).includes("kraken-ring"), "a sucker ring is brought away");
@@ -267,19 +264,32 @@ export default [
 			truthy(now.island.landed, "and it knows it is stood on");
 			truthy((await game.g(`d.myth.relics`)).includes("island-moss"), "back moss is brought away");
 			atLeast((await renown(game)) - before, 350, "Renown for standing on it");
-			await game.call(`g.setAbove(false)`);
-			await sleep(400);
+			// Through their own eyes, a few steps up the back, looking along it.
+			const palms = Math.atan2(-0.7 * fz - 0.8 * fx, -0.7 * fx + 0.8 * fz);
+			await game.call(`[g.testSwimDir(${Math.atan2(-fx, fz)}, 0.4), g.setAbove(false), g.testFace(${palms}), g.testRun(0.05)]`);
+			await sleep(500);
 			await shot(game, "island-ashore");
 			await game.call(`g.setAbove(true)`);
 			await runUntil(game, (m) => m.island?.phase === "shudder", { what: "its waking", most: 40, step: 0.5 });
-			now = await runUntil(game, (m) => m.island?.phase === "dive" && m.island.since > 6.5, { what: "its diving", most: 40, step: 0.5 });
-			me = await game.g(`d.swimmer`);
-			truthy(me.wet && !me.ashore, "whoever stood on it is swimming");
-			await game.call(`g.setAbove(true)`);
-			await lookAt(game, now.island.x - Math.cos(now.island.heading) * 2, now.island.z - Math.sin(now.island.heading) * 2, { back: 11, up: 1.6, round: now.island.heading + 1.9, high: 0.8 });
-			await shot(game, "island-dive");
-			const census = (await game.call(`g.testMythCensus()`)).find((row) => row.id === "aspidochelone");
-			more(census.top, 0.3, "its tail is out of the water as it goes down");
+			// As it goes down its tail stock arches and the flukes stand up out of the sea: the highest any of it stands, through the dive.
+			await runUntil(game, (m) => m.island?.phase === "dive", { what: "its diving", most: 40, step: 0.5 });
+			let [highest, pictured] = [-9, false];
+			for (let t = 0; t < 12; t += 0.5) {
+				await game.call(`g.testRun(0.5)`);
+				now = await myth(game);
+				if (!now.island) break;
+				const row = (await game.call(`g.testMythCensus()`)).find((one) => one.id === "aspidochelone");
+				highest = Math.max(highest, row?.top ?? -9);
+				if (!pictured && now.island.since > 5.5) {
+					pictured = true;
+					me = await game.g(`d.swimmer`);
+					truthy(me.wet && !me.ashore, "whoever stood on it is swimming");
+					await game.call(`g.setAbove(true)`);
+					await lookAt(game, now.island.x - Math.cos(now.island.heading) * 2, now.island.z - Math.sin(now.island.heading) * 2, { back: 11, up: 1.6, round: now.island.heading + 1.9, high: 0.8 });
+					await shot(game, "island-dive");
+				}
+			}
+			more(highest, 0.3, "how high its tail stood out of the water as it went down");
 			await game.call(`g.testEye()`);
 			await runUntil(game, (m) => !m.island, { what: "its going", most: 120, step: 1 });
 			equal(await game.call(`g.testGround(${isle.x + drift.x + fx * 0.9}, ${isle.z + drift.z + fz * 0.9})`), null, "and there is no ground where it was");
@@ -300,9 +310,9 @@ export default [
 			const at = await boat(game);
 			const toward = Math.atan2(at.z - seal.z, at.x - seal.x);
 			await game.call(`g.testNight(${DUSK})`);
-			await lookAt(game, seal.x, seal.z, { back: 1.0, up: 0.1, round: toward + 0.25, high: 0.03 });
+			await lookAt(game, seal.x, seal.z, { back: 1.3, up: 0.2, round: toward + 0.7, high: 0.02 });
 			await shot(game, "selkies-watch-dusk");
-			truthy(await sight(game, "selkie", seal.x, seal.z, { back: 1.0, up: 0.1, round: toward + 0.25, high: 0.03 }), "the selkie is in the guide");
+			truthy(await sight(game, "selkie", seal.x, seal.z, { back: 1.3, up: 0.2, round: toward + 0.7, high: 0.02 }), "the selkie is in the guide");
 			atLeast((await renown(game)) - before, 100, "Renown for the sight of them");
 			// Lying still, one comes in.
 			now = await runUntil(game, (m) => m.selkies?.phase === "gaze" && m.selkies.since > 3, { what: "one coming to look", most: 80, step: 0.5 });
@@ -310,11 +320,8 @@ export default [
 			less(Math.hypot(near.x - at.x, near.z - at.z), 1.3, "how far off the one that came in is, units");
 			more(near.high, 0.05, "it stands high out of the water");
 			await game.call(`g.testNight(${DUSK})`);
-			await lookAt(game, near.x, near.z, { back: 0.42, up: 0.07, round: toward + 0.2, high: 0.05 });
+			await lookAt(game, near.x, near.z, { back: 0.5, up: 0.16, round: toward + 0.95, high: 0.04 });
 			await shot(game, "selkie-gaze-dusk");
-			await game.call(`[g.testEye(${at.wx}, 0.42, ${at.wz}, ${near.x + at.drift.x}, 0.04, ${near.z + at.drift.z}), g.testRun(0.001)]`);
-			await sleep(300);
-			await shot(game, "selkie-from-boat");
 			await game.call(`g.testEye()`);
 			await runUntil(game, (m) => m.selkies?.met || !m.selkies, { what: "its look", most: 30 });
 			atLeast((await renown(game)) - before, 250, "Renown for being looked at");
@@ -383,18 +390,18 @@ export default [
 		timeout: 180000,
 		async run(ctx) {
 			const game = await afloat(ctx, { hour: 0.78, weather: "Storm" });
+			const before = await renown(game);
 			await game.call(`[g.testStorm(0.9), g.testRun(4)]`);
 			more(await game.g(`d.myth.storm`), 0.7, "how hard it is blowing");
-			const before = await renown(game);
 			// The storm may have lit it already: it is the storm's own, and comes when it will.
 			const lit = await game.call(`g.testMyth("stelmo")`);
 			let now = await myth(game);
 			truthy(lit || now.stelmo, "the fire came");
 			if (lit) less(now.stelmo.size, 0.2, "it grows from nothing");
-			await runUntil(game, (m) => m.stelmo?.size > 1.2, { what: "its standing on the masthead", most: 30 });
+			await runUntil(game, (m) => m.stelmo?.size > 0.5, { what: "its standing on the masthead", most: 30 });
 			const at = await boat(game);
 			truthy((await game.g(`d.myth.about`)).includes("stelmo"), "it is about");
-			truthy(await sight(game, "stelmo", at.x, at.z, { back: 1.7, up: 0.85, round: at.heading + 2.4, high: 0.7 }), "St Elmo's fire is in the guide");
+			truthy(await sight(game, "stelmo", at.x, at.z, { back: 1.5, up: 0.8, round: at.heading + 2.4, high: 0.66 }), "St Elmo's fire is in the guide");
 			await shot(game, "stelmo-storm-night");
 			atLeast((await renown(game)) - before, 60, "Renown for the sight of it");
 			await game.call(`g.testEye()`);

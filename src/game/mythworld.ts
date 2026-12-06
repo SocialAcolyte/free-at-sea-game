@@ -65,8 +65,9 @@ export interface Witness {
 	afloat: Haunted["afloat"];
 	/** How far under the surface they are, world units: a swimmer's depth, a sub's. */
 	depth: number;
-	/** The top of their boat's mast, over the sea: where the storm's fire stands. */
+	/** The top of their boat's mast: how high it stands over the sea, and how far forward of her middle it is. Where the storm's fire stands. */
 	mast: number;
+	stepped?: number;
 }
 /** What the legends go by this frame. */
 export interface MythAround {
@@ -74,6 +75,8 @@ export interface MythAround {
 	/** How far the town has drifted: the scene's frame is the world's less this. */
 	drift: { x: number; z: number };
 	eye: { x: number; y: number; z: number };
+	/** The way the eye looks, over the water: what comes up out of the sea does so behind it. */
+	gaze?: { x: number; z: number };
 	night: number;
 	/** 0 fair to 1 the heart of a storm. */
 	storm: number;
@@ -267,6 +270,8 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 			const coil = spine.at(1.35 + COILS.long * (0.5 + Math.floor(Math.random() * 3)));
 			scene.ripple(neck.x, neck.z, 0.5);
 			scene.ripple(coil.x, coil.z, 0.4);
+			// The water pours off it all the while it shows.
+			if (Math.random() < 0.09) sound("coils", lie.x, 0.2, lie.z);
 		}
 		if (v.s.phase === "gone") {
 			// Under, and gone once nobody could see it go.
@@ -374,7 +379,10 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 			v.boiled = time;
 			const a = Math.random() * TAU;
 			const r = KRAKEN_SIZE.ring * (0.3 + 0.9 * Math.random());
-			scene.ripple(x + Math.cos(a) * r, z + Math.sin(a) * r, 0.25 + 0.5 * (k.since / KRAKEN.stir));
+			const hard = k.since / KRAKEN.stir;
+			scene.ripple(x + Math.cos(a) * r, z + Math.sin(a) * r, 0.25 + 0.5 * hard);
+			// Air breaks at the top of it, more and more as it comes.
+			throwUp(x + Math.cos(a) * r, 0, z + Math.sin(a) * r, 1 + Math.round(3 * hard), 0.5 + 0.5 * hard, 0.25, 0.45);
 			if (Math.random() < 0.3) sound("stir", x, -0.3, z);
 		}
 		v.deep += ((k.phase === "sink" || k.phase === "gone" ? 6 : 1.3) - v.deep) * (1 - Math.exp(-dt * (k.phase === "sink" ? 0.35 : 0.5)));
@@ -416,8 +424,10 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 	let island: { s: Island; x: number; z: number; heading: number; blew: number; went: number } | null = null;
 	const islandBegins = (who: Witness, ctx: MythAround, near = false) => {
 		// Out of the way of everything: open water all round it, and far enough off that it is not seen to come up.
-		for (let tries = 0; tries < 12; tries++) {
-			const a = Math.random() * TAU;
+		const looking = ctx.gaze && Math.hypot(ctx.gaze.x, ctx.gaze.z) > 0.2 ? Math.atan2(ctx.gaze.z, ctx.gaze.x) : null;
+		for (let tries = 0; tries < 16; tries++) {
+			// Behind whoever is looking, while there is somewhere behind them to put it: it is found there, not watched arriving.
+			const a = looking !== null && tries < 10 ? looking + Math.PI + (Math.random() - 0.5) * 2.2 : Math.random() * TAU;
 			const d = near ? 9 + Math.random() * 3 : 26 + Math.random() * 8;
 			const [x, z] = [who.x + ctx.drift.x + Math.cos(a) * d, who.z + ctx.drift.z + Math.sin(a) * d];
 			const clear = [0, 1, 2, 3, 4, 5].every((n) => !ctx.land(x + Math.cos(n) * 5, z + Math.sin(n) * 5)) && !ctx.land(x, z) && ctx.depthAt(x, z) > 4 && Math.hypot(x - ctx.home.x, z - ctx.home.z) > 20;
@@ -431,15 +441,15 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 	const isleLie = (v: NonNullable<typeof island>) => {
 		const { down, shake } = islandLie(v.s);
 		const diving = v.s.phase === "dive" || v.s.phase === "gone";
-		return { sink: diving ? 3.4 * down * down : 2.1 * down, pitch: diving ? 0.56 * smooth(0, 0.5, down) : 0, shake, forward: diving ? 1.6 * down : 0 };
+		// Diving, its head goes down and its tail stock arches after it: the flukes stand up out of the sea, and follow it under.
+		return { sink: diving ? 3.6 * down * down : 2.1 * down, pitch: diving ? 0.5 * smooth(0, 0.5, down) : 0, arch: diving ? 0.95 * smooth(0.05, 0.45, down) * (1 - 0.6 * smooth(0.6, 1, down)) : 0, shake, forward: diving ? 1.6 * down : 0 };
 	};
 	const islandOn = (v: NonNullable<typeof island>, who: Witness, drift: { x: number; z: number }) => {
 		const [dx, dz] = [who.x + drift.x - v.x, who.z + drift.z - v.z];
 		const [fx, fz] = [Math.cos(v.heading), Math.sin(v.heading)];
 		const [along, aside] = [dx * fx + dz * fz, -dx * fz + dz * fx];
-		// Stood on it; or a boat lying against it, by her length.
-		const reach = who.afloat === "boat" ? 0.7 : 0;
-		return [0, 1, 2, 3, 4].some((n) => (isleBack(along + (n ? Math.cos(n * 1.57) * reach : 0), aside + (n ? Math.sin(n * 1.57) * reach : 0)) ?? -1) > (who.afloat === "shore" ? -0.2 : -0.06));
+		// Stood on it: a boat lying against it does not wake it, a foot does.
+		return who.afloat === "shore" && (isleBack(along, aside) ?? -1) > -0.2;
 	};
 	const islandTick = (dt: number, ctx: MythAround) => {
 		const v = island;
@@ -460,7 +470,7 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 		}
 		const lie = isleLie(v);
 		const [x, z] = [v.x - ctx.drift.x + fx * lie.forward, v.z - ctx.drift.z + fz * lie.forward];
-		layIsle(body, x, z, v.heading, lie.sink, lie.pitch, time, lie.shake);
+		layIsle(body, x, z, v.heading, lie.sink, lie.pitch, time, lie.shake, lie.arch);
 		body.mesh.visible = true;
 		// It breathes: a low bushy blow from among the rocks at its head, every half minute or so. The one sign, before it wakes.
 		if (v.s.phase === "asleep" && time > v.blew) {
@@ -641,7 +651,7 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 			const truck = SHIP.trucks[n];
 			if (!truck || stelmo) return;
 			const on = ctx.storm >= 0.5 && down < 0.2;
-			const size = fire.group.scale.x + ((on ? 1.3 : 0) - fire.group.scale.x) * (1 - Math.exp(-dt * 1.2));
+			const size = fire.group.scale.x + ((on ? 0.9 : 0) - fire.group.scale.x) * (1 - Math.exp(-dt * 1.2));
 			fire.group.position.copy(flying.set(truck[0], truck[1], truck[2]).applyEuler(ship.group.rotation).add(ship.group.position));
 			fire.group.scale.setScalar(Math.max(size, 1e-4));
 			fire.group.visible = size > 0.02;
@@ -670,8 +680,8 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 		const on = who !== null && who.afloat === "boat" && ctx.storm >= 0.6 && v.since < BURNS;
 		const fire = lit[0];
 		if (!fire) return;
-		const size = fire.group.scale.x + ((on ? 1.5 : 0) - fire.group.scale.x) * (1 - Math.exp(-dt * (on ? 0.9 : 1.6)));
-		if (who) fire.group.position.set(who.x, who.mast + surface(who.x, who.z), who.z);
+		const size = fire.group.scale.x + ((on ? 0.6 : 0) - fire.group.scale.x) * (1 - Math.exp(-dt * (on ? 0.9 : 1.6)));
+		if (who) fire.group.position.set(who.x + Math.cos(who.heading) * (who.stepped ?? 0), who.mast + surface(who.x, who.z), who.z + Math.sin(who.heading) * (who.stepped ?? 0));
 		fire.group.scale.setScalar(Math.max(size, 1e-4));
 		fire.group.rotation.y = time * 0.9;
 		fire.group.visible = size > 0.02;
@@ -802,7 +812,7 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 			}
 			for (const fire of fireBodies ?? []) {
 				if (!fire.group.visible) continue;
-				const k = Math.min(1, fire.group.scale.x / 1.2);
+				const k = Math.min(1, fire.group.scale.x / 0.6);
 				list.push({ x: fire.group.position.x, y: fire.group.position.y + 0.05, z: fire.group.position.z, r: 0.45 * k, g: 0.55 * k, b: 1.1 * k, reach: 1.1 });
 			}
 			return list;
@@ -834,7 +844,7 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 		},
 		drag: () => krakenDrag(kraken && !kraken.pass ? kraken.k : null),
 		/** Whether the kraken has a boat in its arms, or is coming up under her: for what hangs over the helm. */
-		hold: () => (kraken && !kraken.pass && kraken.k.phase !== "gone" ? { phase: kraken.k.phase, holding: kraken.k.holding, struck: kraken.k.struck, x: kraken.x - (around?.drift.x ?? 0), z: kraken.z - (around?.drift.z ?? 0) } : null),
+		hold: () => (kraken && !kraken.pass && kraken.k.phase !== "gone" ? { phase: kraken.k.phase, holding: kraken.k.holding, struck: kraken.k.struck, torn: kraken.k.torn, x: kraken.x - (around?.drift.x ?? 0), z: kraken.z - (around?.drift.z ?? 0) } : null),
 		/** Which are about now. */
 		about: (): MythId[] => [...(serpent ? ["serpent" as const] : []), ...(kraken ? ["kraken" as const] : []), ...(island ? ["aspidochelone" as const] : []), ...(selkies ? ["selkie" as const] : []), ...(dutchman ? ["dutchman" as const] : []), ...(stelmo ? ["stelmo" as const] : [])],
 		/**
@@ -900,7 +910,7 @@ export const createMythZoo = (scene: TessellateScene, id: string) => {
 		 * that is rearing (-1 for none) and `hold` how many arms are across the boat; `sink` and `pitch` put the island or
 		 * the ship part of the way down; `stand` and `high` pose the seals; `fire` lights the mastheads.
 		 */
-		tick(time: number, { turn = 0, lift = 0, out = 1, head = 0.34, ride = 1, rear = 1, hold = 0, deep = 1.3, pitch = 0, sink = 0, stand = 1, high = 0.03, fire = 0 }: Record<string, number | undefined> = {}) {
+		tick(time: number, { turn = 0, lift = 0, out = 1, head = 0.34, ride = 1, rear = 1, hold = 0, deep = 1.3, pitch = 0, sink = 0, arch = 0, stand = 1, high = 0.03, fire = 0 }: Record<string, number | undefined> = {}) {
 			if (serpent) {
 				layserpent(serpent, { x: 0, z: 0, heading: turn, come: time * 0.5, time, out, head: head * out - (1 - out) * 0.55 });
 				for (const one of serpent) {
@@ -910,7 +920,7 @@ export const createMythZoo = (scene: TessellateScene, id: string) => {
 				}
 			}
 			if (isle) {
-				layIsle(isle, 0, 0, turn, sink, pitch, time, 0);
+				layIsle(isle, 0, 0, turn, sink, pitch, time, 0, arch);
 				for (const p of isle.spine) p.y += lift;
 				isle.mesh.visible = true;
 				isle.body.x = ride;
@@ -931,7 +941,7 @@ export const createMythZoo = (scene: TessellateScene, id: string) => {
 				one.group.visible = id === "stelmo" || fire > 0;
 				if (id === "stelmo") one.group.position.set(n * 0.3 - 0.3, 0.6 + lift, 0);
 				else one.group.position.set(at[0] * Math.cos(turn), at[1] + lift - sink, at[0] * Math.sin(turn));
-				one.group.scale.setScalar(id === "stelmo" ? 3 : 2.2);
+				one.group.scale.setScalar(id === "stelmo" ? 3 : 0.9);
 				one.group.rotation.y = time * 0.7 + n;
 			});
 			if (kraken) {

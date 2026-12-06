@@ -700,7 +700,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		};
 	};
 	/** How high each boat's masthead stands over the sea, world units: where the storm's fire shows. */
-	const MASTHEAD: Record<string, number> = { tug: 0.8, dinghy: 0.66, skiff: 0.3, speedboat: 0.32, jetski: 0.24, sub: 0.3, plane: 0.34 };
+	const MASTHEAD: Record<string, readonly [up: number, forward: number]> = { tug: [0.735, 0.084], dinghy: [0.48, 0.07], skiff: [0.3, 0], speedboat: [0.32, 0], jetski: [0.24, 0], sub: [0.3, 0], plane: [0.34, 0] };
 	/** How hard it is blowing, 0 fair to 1 the heart of a storm: a storm is half of that anywhere, and all of it at its heart. */
 	let stormNow = 0;
 	/** Whoever might meet one of the sea's legends: the colonist, wherever they are; or, for a Mayor, the town. */
@@ -711,13 +711,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return { x: home.x, z: home.z, heading: 0, speed: 0, afloat: "deck", depth: 0, mast: 0 };
 		}
 		const tug = tugs[me.aboard];
-		if (tug) return (tug.alt ?? 0) > 0.05 ? null : { x: tug.x, z: tug.z, heading: tug.heading, speed: Math.abs(tug.speed), afloat: (tug.depth ?? 0) > 0.05 ? "sub" : "boat", depth: tug.depth ?? 0, mast: MASTHEAD[me.vessel] ?? 0.4 };
+		if (tug) return (tug.alt ?? 0) > 0.05 ? null : { x: tug.x, z: tug.z, heading: tug.heading, speed: Math.abs(tug.speed), afloat: (tug.depth ?? 0) > 0.05 ? "sub" : "boat", depth: tug.depth ?? 0, mast: MASTHEAD[me.vessel]?.[0] ?? 0.4, stepped: MASTHEAD[me.vessel]?.[1] ?? 0 };
 		if (me.move || me.level || me.cellar) return null;
 		return { x: me.x, z: me.z, heading: 0, speed: me.wet ? Math.hypot(me.vx, me.vz) : Math.hypot(me.wx, me.wz), afloat: me.wet ? "swim" : me.ashore ? "shore" : "deck", depth: me.wet ? me.depth : 0, mast: 0 };
 	};
+	const gazing = new THREE.Vector3();
 	const mythAround = (night: number): MythAround => {
 		const home = raft.bounds();
-		return { time, drift: adrift, eye: scene.camera.position, night, storm: stormNow, day, climate: climate.id, home: { x: home.x + adrift.x, z: home.z + adrift.z }, who: mythWho(), depthAt: (x, z) => -floorAt(x, z), land: (x, z) => ground(x - adrift.x, z - adrift.z) !== null };
+		scene.camera.getWorldDirection(gazing);
+		return { time, drift: adrift, eye: scene.camera.position, gaze: { x: gazing.x, z: gazing.z }, night, storm: stormNow, day, climate: climate.id, home: { x: home.x + adrift.x, z: home.z + adrift.z }, who: mythWho(), depthAt: (x, z) => -floorAt(x, z), land: (x, z) => ground(x - adrift.x, z - adrift.z) !== null };
 	};
 	/** Deck → the edge its boarding ladder hangs on. */
 	const ladderOf = new Map<number, number>();
@@ -6096,7 +6098,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			} else if (event.what === "rear") audio.tell();
 			else if (event.what === "hold") {
 				follow.kick(0.8);
-				ui.hurt?.();
 				ui.news(`An arm is across her · ${hold?.holding ?? 1} on`, "bad");
 			} else if (event.what === "struck" && left > 0) ui.news(`The arm lets go and slides under · ${left} more`, "good");
 			else if (event.what === "driven") {
@@ -6106,7 +6107,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			} else if (event.what === "rolled") {
 				const tug = tugs[me.aboard];
 				if (tug) capsize(tug);
-			} else if (event.what === "escaped") ui.news(hold?.phase === "sink" && (hold.holding > 0 || hold.struck > 0) ? "She tears free of it" : "Whatever it was is astern, and gone down", "good");
+			} else if (event.what === "escaped") ui.news((hold?.torn ?? 0) > 0.5 ? "She tears free of it" : "Whatever it was is astern, and gone down", "good");
 			else if (event.what === "spent") ui.news("The arms slide back under, one after another", "good");
 			else if (event.what === "passed") {
 				follow.kick(0.25);
@@ -7008,7 +7009,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					// Bow on the sand: over it and ashore.
 					unhook();
 					Object.assign(me, { ...shore, aboard: -1, ashore: true, wet: false, trip: lightOf(cycle) === "day", wx: 0, wz: 0 });
-					lurkers.landed(shore.x + adrift.x, shore.z + adrift.z);
+					if (mythGround(shore.x, shore.z) === null) lurkers.landed(shore.x + adrift.x, shore.z + adrift.z);
 					Object.assign(tug, { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
 					ui.helm(null);
 					audio.dock();
@@ -7226,7 +7227,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				if (depth <= 0.05 && land > WADE) {
 					// Shallow enough to stand: they wade out, keeping the way they had.
 					Object.assign(me, { x: nx, z: nz, wet: false, ashore: true, depth: 0, rising: false, towed: false, trip: lightOf(cycle) === "day", wx: me.vx * 0.6, wz: me.vz * 0.6, vx: 0, vy: 0, vz: 0, work: null });
-					lurkers.landed(nx + adrift.x, nz + adrift.z);
+					if (mythGround(nx, nz) === null) lurkers.landed(nx + adrift.x, nz + adrift.z);
 					audio.water();
 					first("ashore");
 					return;
@@ -9874,6 +9875,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return myth.summon(id, mythAround(lookFor(map, cycle).light.night), near);
 		},
 		testMythCensus: () => myth.census(),
+		/** For tests: the view turned to look along a bearing. */
+		testFace: (heading: number) => follow.face(heading),
 		/** For tests: the colonist put in the water at a point of the world's frame. */
 		testPut(x: number, z: number, depth = 0) {
 			if (colonist) Object.assign(me, { x: x - adrift.x, z: z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, wet: true, ashore: false, depth, rising: false, move: null, vx: 0, vy: 0, vz: 0 });

@@ -376,7 +376,7 @@ export const SERPENT = { length: 1.8, lengths: 8, high: 0.078, wide: 0.064 } as 
  * The great sea-worm of the northern sagas, drawn from the animal the sightings were most likely of: the oarfish, a
  * ribbon of silver many metres long with a crimson fin the whole length of its back that stands up into a crown on
  * its head. This one is the legend's size and the legend's colour (the dark green-black of deep water, pale beneath)
- * with a long jawed head; the crimson crest and the two red oars behind the head are the oarfish's.
+ * with a long jawed head; the crimson crest that stands up into a crown on its head is the oarfish's.
  */
 export const serpentParts = (): { head: Geo; body: Geo; tail: Geo } => {
 	const { BACK, FLANK, BELLY, BAR, CREST, RAY, TOOTH, GUM } = hues({
@@ -504,33 +504,10 @@ export const serpentParts = (): { head: Geo; body: Geo; tail: Geo } => {
 		[back + 0.11, 0.1],
 		[back + 0.15, 0.0],
 	]);
-	// The oars: a long narrow fin each side behind the head, swept down and back.
-	const OAR = [
-		[0.03, 0],
-		[0.02, 0.05],
-		[-0.03, 0.13],
-		[-0.1, 0.2],
-		[-0.16, 0.23],
-		[-0.17, 0.215],
-		[-0.12, 0.15],
-		[-0.07, 0.08],
-		[-0.04, 0.03],
-		[-0.035, 0],
-	] as const;
 	const head = string(
 		[
 			skin(neck.geometry, face),
 			crest(0, back + 0.15, (x) => RY * top(x - back) + carry(x), crown, L / 30, 0.009, fin, false, 0.8),
-			...both((s) => {
-				const at = neck.at(back - 0.07, -0.42, s);
-				return skin(
-					flat(OAR.map(([x, z]) => [x, z * s] as const), 0.014, { rows: 12, taper: 0.7 })
-						.rotateY(0.75 * s)
-						.rotateX(0.42 * s)
-						.translate(at.point.x + 0.01, at.point.y + 0.004, at.point.z - 0.006 * s),
-					(_x, _y, z) => mix(mix(CREST, BAR, 0.3), RAY, smooth(0.04, 0.2, Math.abs(z) - RZ)),
-				);
-			}),
 			// The eye: a pale gold disc with a black pupil, under a ridge of the brow.
 			...both((s) => skin(onSkin(orb(0.0145, 0, 0, 0, 1, 0.42, 1, 1.4), eyeAt(s), 0.002), [0.6, 0.47, 0.15])),
 			...both((s) => skin(onSkin(orb(0.0105, 0, 0.0036, 0, 0.42, 0.5, 1.1, 1.2), eyeAt(s), 0.002), [0.01, 0.012, 0.014])),
@@ -1054,16 +1031,35 @@ export const ISLE_BLOW = 7.36 - ISLE.length / 2;
  * Lays the island fish: its middle at `x`, `z`, heading `heading`; `sink` how far under its sleeping height it has
  * gone, `pitch` how far its head is down (radians), and `shake` how hard its back shudders, 0 to 1.
  */
-export const layIsle = (one: Strung, x: number, z: number, heading: number, sink: number, pitch: number, time: number, shake = 0) => {
+export const layIsle = (one: Strung, x: number, z: number, heading: number, sink: number, pitch: number, time: number, shake = 0, arch = 0) => {
 	const [fx, fz] = [Math.cos(heading), Math.sin(heading)];
-	const [cp, sp] = [Math.cos(pitch), Math.sin(pitch)];
 	const L = ISLE.length;
+	const TAIL = 2.8;
+	// The tail stock, from where it leaves the body back to the flukes: as it sleeps it rides up and down a little; as it
+	// dives it arches, so that the flukes come up out of the sea on edge and go down after it. Built a step at a time
+	// from the body back, each step turned a little more than the last.
+	const STEPS = 16;
+	const stock: [number, number][] = [];
+	{
+		let [along, y] = [(TAIL - L / 2) * Math.cos(pitch), -(TAIL - L / 2) * Math.sin(pitch)];
+		stock.push([along, y]);
+		for (let n = 1; n <= STEPS + 2; n++) {
+			const u = n / STEPS;
+			const turn = pitch + arch * u * u + 0.05 * Math.sin(time * 0.35) * u;
+			along -= (TAIL / STEPS) * Math.cos(turn);
+			y += (TAIL / STEPS) * Math.sin(turn);
+			stock.push([along, y]);
+		}
+	}
 	lay(one, L, (arc, p) => {
-		const along = arc - L / 2;
-		// The tail stock rides up and down a little as it sleeps; as it dives the flukes lift and spread.
-		const tail = Math.max(0, 2.6 - arc) / 2.6;
-		const wave = 0.07 * tail * tail * Math.sin(time * 0.35) + shake * 0.012 * Math.sin(time * 27 + arc * 2.3);
-		p.set(x + fx * along * cp, -ISLE.deep - sink - along * sp + wave, z + fz * along * cp);
+		let [along, y] = [(arc - L / 2) * Math.cos(pitch), -(arc - L / 2) * Math.sin(pitch)];
+		if (arc < TAIL) {
+			const f = Math.min(STEPS + 2, ((TAIL - arc) / TAIL) * STEPS);
+			const a: [number, number] = stock[Math.floor(f)] ?? [along, y];
+			const b: [number, number] = stock[Math.min(STEPS + 2, Math.floor(f) + 1)] ?? a;
+			[along, y] = [a[0] + (b[0] - a[0]) * (f - Math.floor(f)), a[1] + (b[1] - a[1]) * (f - Math.floor(f))];
+		}
+		p.set(x + fx * along, -ISLE.deep - sink + y + shake * 0.012 * Math.sin(time * 27 + arc * 2.3), z + fz * along);
 	});
 	one.side.set(-fz, 0, fx);
 };
@@ -1475,8 +1471,8 @@ export const fireParts = (): Geo => {
 		g.rotateZ(lean).rotateY(round);
 		return skin(g, [0.02, 0.03, 0.06], (_x, y) => mix([0.5, 0.62, 1.25], [0.2, 0.22, 0.7], smooth(0, long, y)));
 	};
-	parts.push(tongue(0, 0, 0.11, 0.0085));
-	for (let n = 0; n < 5; n++) parts.push(tongue(0.5 + 0.2 * hash(n), (n / 5) * TAU, 0.06 + 0.025 * hash(n + 9), 0.006));
-	for (let n = 0; n < 4; n++) parts.push(tongue(1.0 + 0.2 * hash(n + 20), (n / 4) * TAU + 0.6, 0.035, 0.0045));
+	parts.push(tongue(0, 0, 0.12, 0.007));
+	for (let n = 0; n < 4; n++) parts.push(tongue(0.28 + 0.16 * hash(n), (n / 4) * TAU, 0.07 + 0.03 * hash(n + 9), 0.005));
+	for (let n = 0; n < 3; n++) parts.push(tongue(0.7 + 0.2 * hash(n + 20), (n / 3) * TAU + 0.6, 0.035, 0.004));
 	return mergeGeometries(parts);
 };
