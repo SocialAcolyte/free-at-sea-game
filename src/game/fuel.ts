@@ -2,7 +2,8 @@
  * What each boat runs on, and how far it gets her: a battery and a solar panel, a tank of fuel, or the wind. Plain
  * numbers only (the game keeps the tanks and reads these tables), so it can be checked outside a browser.
  *
- * The figures are real ones, each with where it is from. Two things are the game's own and are said here once:
+ * The figures are real ones, each with where it is from (and listed together in docs/sea-facts.md, "Boats and
+ * fuel"). Two things are the game's own and are said here once:
  *
  *  - `RUN_HOUR`. The sky turns an hour in 13.6 s (a Colonist's day is 326 s) and a boat covers an hour of her shown
  *    speed in 300 s (a unit is 12 m, and she is said to make 1.94 kn for each unit a second). Fuel is burned between

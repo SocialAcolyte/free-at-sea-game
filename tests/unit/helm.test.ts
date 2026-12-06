@@ -349,7 +349,8 @@ describe("each boat's own answer", () => {
 
 	it("leaves every boat its top speed and its rate of turn", () => {
 		for (const id of IDS) {
-			const h = run2(hull(), id, 1, 0, 30);
+			// A minute: the seaplane on her floats is long gathering way.
+			const h = run2(hull(), id, 1, 0, 60);
 			expect(h.speed).toBeCloseTo(FULL * VESSELS[id].power, 1);
 		}
 	});

@@ -62,6 +62,25 @@ conflicting sources: do not use them as stated facts in the game.
 - Basic need 50 L a person a day; emergency minimum 15 L. https://susana.org/_resources/documents/default/2-176-gleick-1996-basic-water-needs-en.pdf
 - Power: a liveaboard boat 1.3–2.4 kWh a day; about 2–3.5 kWh a person in a family aboard (calculated); an average US home about 30 kWh a day. https://www.noonsite.com/report/insights-living-off-grid/
 
+## Boats and fuel
+
+The figures `src/game/fuel.ts` is built on. These were written from the makers' and agencies' published numbers as
+remembered, not fetched: each is **unverified** against its page until somebody checks it.
+
+- Diesel 35.9 MJ/L, biodiesel (B100) 33.3 MJ/L, ethanol 21.1 MJ/L, lower heating values (128,488, 119,550 and 76,330 Btu a US gallon). US DOE Alternative Fuels Data Center, fuel properties comparison.
+- A 42-gallon barrel of crude gives 19–20 gallons of petrol and 11–13 of distillate. US EIA.
+- Macroalgae to ethanol: 0.281 kg of ethanol from a kilo of dry kelp with an engineered microbe. Wargacki et al., Science 335 (2012).
+- Oily fish and fish waste render roughly a tenth of their weight as oil.
+- A marine diesel burns about 210 g of fuel for a kWh (0.25 L).
+- Damen Stan Tug 1606: 16 m, about 900 kW, 11 kn free running, 12.7 m³ of fuel.
+- Electric outboards of 3 kW input (Torqeedo Cruise 3.0, ePropulsion Navy 3.0) push like a 6 hp petrol motor; a Torqeedo Power 48-5000 battery holds 5 kWh.
+- Hull speed in knots is 1.34 × the square root of the waterline in feet; a propeller's power goes as the cube of the speed it drives a hull at.
+- A 115 hp four-stroke outboard burns about 39 L/h wide open and 14 L/h at 3,500 rpm (Mercury's performance sheets).
+- Three-seat personal watercraft (Sea-Doo GTI 130, Yamaha VX): 60–70 L tanks, about 34 L/h wide open.
+- Two-seat submersibles (U-Boat Worx, Triton): about 20 kWh of battery, missions of 8–12 hours.
+- Cessna 185 Skywagon on floats: 300 hp, about 140 kn flat out and 125 kn at the cruise, lift-off near 55 kn, 26 US gal/h at full power and 14–15 at 75%, 61–84 US gal of usable fuel, about 1,000 ft a minute of climb.
+- A 20 L jerrycan weighs about 17 kg full of diesel.
+
 ## Not found
 
 No design load or freeboard for Oceanix or the SeaPod; no standard freeboard for floating homes; no official 2026

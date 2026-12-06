@@ -32,9 +32,9 @@ const helm = (game) => game.dom(`document.querySelector("[data-helm]")?.innerTex
 const prompt = (game) => game.dom(`document.querySelector("[data-prompt]")?.innerText ?? document.querySelector(".prompt")?.innerText ?? ""`);
 /** Puts the view off the boat's beam (`side` units out, `up` units up, `ahead` along her), looking at her middle. */
 const alongside = async (game, side, up, ahead = 0, lookUp = 0.3) => {
-	// The eye is set in the world and the boat lies in the town's frame, which drifts: it is set where she is at that
-	// moment, in the one call, and again just before the picture.
-	const set = `(() => { const b = g.debug().boat, a = g.debug().drift; const [fx, fz] = [Math.cos(b.heading), Math.sin(b.heading)]; const [x, z] = [b.x + a.x, b.z + a.z]; g.testEye(x - fz * ${side} + fx * ${ahead}, ${up}, z + fx * ${side} + fz * ${ahead}, x, ${up * lookUp}, z); })()`;
+	// The eye is set in the world and the boat lies in the town's frame, which drifts (fast, in a hurried test): the
+	// eye is told to go with her.
+	const set = `(() => { const b = g.debug().boat, a = g.debug().drift; const [fx, fz] = [Math.cos(b.heading), Math.sin(b.heading)]; const [x, z] = [b.x + a.x, b.z + a.z]; g.testEye(x - fz * ${side} + fx * ${ahead}, ${up}, z + fx * ${side} + fz * ${ahead}, x, ${up * lookUp}, z, true); })()`;
 	await game.call(`[${set}, g.testRun(0.05)]`);
 	await sleep(300);
 	await game.call(set);
@@ -242,7 +242,7 @@ export default [
 			const [qx, qz] = [places.fuel.x + drift.x, places.fuel.z + drift.z];
 			const [bx, bz] = [boat.x + drift.x, boat.z + drift.z];
 			const away = Math.hypot(bx - qx, bz - qz) || 1;
-			await game.call(`[g.testEye(${bx + ((bx - qx) / away) * 1.9}, 0.95, ${bz + ((bz - qz) / away) * 1.9}, ${(bx + qx) / 2}, 0.3, ${(bz + qz) / 2}), g.testRun(0.05)]`);
+			await game.call(`[g.testEye(${bx + ((bx - qx) / away) * 1.5 + ((bz - qz) / away) * 0.7}, 0.8, ${bz + ((bz - qz) / away) * 1.5 - ((bx - qx) / away) * 0.7}, ${bx * 0.35 + qx * 0.65}, 0.3, ${bz * 0.35 + qz * 0.65}, true), g.testRun(0.05)]`);
 			await shot(game, "refuel-quay");
 			await game.call(`[g.testEye(), g.setAbove(false), g.testLook(0), g.testRun(0.2)]`);
 			await shot(game, "refuel-helm");

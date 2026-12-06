@@ -5385,12 +5385,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (below) {
 			// Looking below, it is the view that builds: where its middle points, far further than an arm reaches. A
 			// module looked at is built against; failing that the seabed is built on; failing that, open water a little ahead.
+			// The ray is the view's own, through the world as it is drawn: the parts are draped over the swell, each lifted
+			// by the water under it, so the ray is brought down by the lift at each point along it (`blocks.cast`), not by
+			// the lift under the camera, which is some other wave's. The seabed does not ride the swell: it is met where
+			// the ray itself goes under it.
 			const cam = scene.camera;
 			const d = cam.getWorldDirection(new THREE.Vector3());
-			const lift = blockLift(cam.position.x, cam.position.z);
-			const eye = { x: cam.position.x, y: cam.position.y - lift, z: cam.position.z };
+			const eye = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
 			const REACH = 5;
-			const seen = blocks.cast(eye, d, REACH, GRID);
+			const seen = blocks.cast(eye, d, REACH, GRID, blockLift);
 			let bed = Infinity;
 			for (let t = 0.15; t <= REACH; t += 0.05) {
 				const [x, y, z] = [eye.x + d.x * t, eye.y + d.y * t, eye.z + d.z * t];
@@ -5406,7 +5409,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const cell = cellAt(x, 0, z, GRID);
 				return { hit: null, put: [cell[0], Math.ceil((floorAt(x + adrift.x, z + adrift.z) - FREEBOARD) / RISE - 0.15), cell[2]] };
 			}
-			return { hit: null, put: cellAt(eye.x + d.x * 1.2, Math.min(eye.y + d.y * 1.2, -0.02), eye.z + d.z * 1.2, GRID) };
+			// Open water a little ahead: the cell that is drawn there, under the wave that is over it.
+			const [ax, az] = [eye.x + d.x * 1.2, eye.z + d.z * 1.2];
+			return { hit: null, put: cellAt(ax, Math.min(eye.y + d.y * 1.2 - blockLift(ax, az), -0.02), az, GRID) };
 		}
 		const [yaw, pitch] = [follow.yaw(), follow.pitch()];
 		const dir = { x: -Math.cos(pitch) * Math.cos(yaw), y: -Math.sin(pitch), z: -Math.cos(pitch) * Math.sin(yaw) };
@@ -6963,12 +6968,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (id) peerTowns.clear(peerSlot(id));
 		if (id) dropBuild(id);
 	};
-	let spy: { x: number; y: number; z: number; tx: number; ty: number; tz: number } | null = null;
+	let spy: { x: number; y: number; z: number; tx: number; ty: number; tz: number; ride: { x: number; z: number; ax: number; az: number } | null } | null = null;
 	const spyView = (cam: THREE.PerspectiveCamera) => {
 		if (!spy) return;
-		cam.position.set(spy.x - adrift.x, spy.y, spy.z - adrift.z);
+		// Fixed in the world; or, riding with the colonist's boat, moved as she has moved (and drifted, with the town) since it was set.
+		const own = tugs[0];
+		const [mx, mz] = spy.ride && own ? [own.x - spy.ride.x - spy.ride.ax, own.z - spy.ride.z - spy.ride.az] : [-adrift.x, -adrift.z];
+		cam.position.set(spy.x + mx, spy.y, spy.z + mz);
 		cam.up.set(0, 1, 0);
-		cam.lookAt(spy.tx - adrift.x, spy.ty, spy.tz - adrift.z);
+		cam.lookAt(spy.tx + mx, spy.ty, spy.tz + mz);
 	};
 	const beaconShape = painted(new THREE.OctahedronGeometry(0.06, 0).scale(0.7, 1.3, 0.7), [1, 0.86, 0.5]);
 	const beaconPaint = scene.shader(STILL, FRAGMENT);
@@ -7925,9 +7933,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					if (land !== null && land > -0.3) y = Math.max(y, land + 0.45);
 					y = Math.min(FLIGHT.ceiling, y);
 					// Climbing with flying speed on, she stays clear of a crest that comes up under her: only let down, or
-					// too slow, does she touch.
+					// too slow, does she touch. And she unsticks out of a trough as well as off a crest: a height is counted
+					// from the sea's own level, where the bottom of a trough is below nothing, so she is lifted clear of that.
 					const climbing = share >= FLIGHT.lift && me.up > 0;
-					tug.alt = climbing ? Math.max(y, surfaceHere + 0.06) : y > surfaceHere + 0.03 ? y : 0;
+					tug.alt = climbing ? Math.max(y, surfaceHere + 0.06, 0.02) : y > surfaceHere + 0.03 ? y : 0;
 					if (aloft && !tug.alt) {
 						audio.water();
 						ui.news("Down on the water");
@@ -10000,8 +10009,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			craneUntil = time + seconds;
 		},
 		/** For tests: the view put at a point in the world's frame, looking at another; null gives it back. */
-		testEye(x?: number, y?: number, z?: number, tx = 0, ty = 0, tz = 0) {
-			spy = x === undefined || y === undefined || z === undefined ? null : { x, y, z, tx, ty, tz };
+		testEye(x?: number, y?: number, z?: number, tx = 0, ty = 0, tz = 0, withBoat = false) {
+			const own = tugs[0];
+			spy = x === undefined || y === undefined || z === undefined ? null : { x, y, z, tx, ty, tz, ride: withBoat && own ? { x: own.x, z: own.z, ax: adrift.x, az: adrift.z } : null };
 		},
 		/** For tests: the platforms on the water, in the town's frame, and the decks. */
 		testAfloat: () => ({ tows: raft.tows(), decks: raft.decks(), adrift: { ...adrift }, towing: me.towing, tow: { ...me.tow } }),
