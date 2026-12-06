@@ -479,7 +479,9 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		sees.z = eye.z;
 		sees.under = under;
 		sees.dry = !under && uniforms.uSeaAlpha.value >= 1 && lowest > seaAt(eye.x, eye.z, uniforms.uTime.value, uniforms.uCalm.value) + SWELL_STEEP * uniforms.uCalm.value * round + 0.03;
-		sees.low = -high - 0.03;
+		// Half a metre under the deepest trough, not a hair: a long way off, the depth buffer cannot tell two things
+		// a few centimetres apart which is in front.
+		sees.low = -high - 0.5;
 		for (const watcher of watchers) watcher(sees);
 	};
 	const sift = () => {
