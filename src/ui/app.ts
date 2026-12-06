@@ -83,6 +83,8 @@ export const app = {
 	report: null as (() => string) | null,
 	/** Draws a frame now: for when nothing else would. */
 	redraw: (() => {}) as () => void,
+	/** Gives the view the mouse again, where it may have it: set once the scene is up. */
+	holdMouse: (() => {}) as () => void,
 	/**
 	 * One of the Supplier's deck-scale builds picked from the parts picker's Town group (a house, a farm, a platform):
 	 * whoever lets the walking player set those down takes it from here. Null, the picker opens the Supplier's own

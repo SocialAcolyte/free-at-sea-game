@@ -968,6 +968,7 @@ const start = async () => {
 		if (mouseHeld()) document.exitPointerLock();
 	};
 	app.dropMouse = dropMouse;
+	app.holdMouse = holdMouse;
 	document.addEventListener("pointerlockchange", () => {
 		body.toggleAttribute("data-mouse-held", mouseHeld());
 		held.clear();

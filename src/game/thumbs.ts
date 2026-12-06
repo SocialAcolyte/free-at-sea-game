@@ -127,13 +127,15 @@ export const createThumbs = (scene: TessellateScene) => {
 	const of = (key: string, model: () => ThumbModel | null, view: ThumbView = PART_VIEW) => {
 		const had = made.get(key);
 		if (had !== undefined) return had;
-		let url = "";
-		try {
-			const what = model();
-			url = what ? draw(what, view) : "";
-		} catch {
-			url = "";
-		}
+		// A model that cannot be drawn has no picture, and is not tried again.
+		const url = (() => {
+			try {
+				const what = model();
+				return what ? draw(what, view) : "";
+			} catch {
+				return "";
+			}
+		})();
 		made.set(key, url);
 		return url;
 	};

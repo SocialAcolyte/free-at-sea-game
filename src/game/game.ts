@@ -5722,6 +5722,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const lack = free ? FREE : shortOf(cost, have, credits);
 		return { id: slot.id, style: slot.style, colour: slot.colour, n: free ? null : Math.min(999, howMany(cost, have, credits)), lack: [...lack.items.map(([id]) => id as string), ...(lack.credits > 0 ? ["credits"] : [])] };
 	};
+	const barView = { key: "", at: -1, slots: [] as ReturnType<typeof barSeen>[] };
 	/** What has been built, weighed and counted, in a few lines: for the picker, where there is room to read. */
 	const builtSaid = () => {
 		const b = blocks.buoyancy();
@@ -7663,7 +7664,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		settleStep();
 		// The bar of parts along the foot of the view: what each place holds, which is chosen, and why the mark is red.
-		ui.hotbar?.(barShown() ? { slots: bar.map(barSeen), at: barAt, pass: making.pass, turn: making.turn, why: ghost.visible ? ghostGoal.refused : "" } : null);
+		if (barShown()) {
+			// What each place can pay for is counted again a few times a second, and at once when the bar itself changes.
+			const key = barSave(bar).join("|");
+			if (key !== barView.key || time - barView.at > 0.2 || time < barView.at) Object.assign(barView, { key, at: time, slots: bar.map(barSeen) });
+			ui.hotbar?.({ slots: barView.slots, at: barAt, pass: making.pass, turn: making.turn, why: ghost.visible ? ghostGoal.refused : "" });
+		} else ui.hotbar?.(null);
 		placeChests();
 		placeFleet();
 		// A capsized boat rolls over and lies keel up, drifting; after a while it comes back up on its own.
@@ -9478,10 +9484,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			thumbs.of(
 				`town:${id}`,
 				() => {
-					const parts = id === "upper" ? upperDeck(1) : id === "flotation" ? [] : buildParts(id, 1);
-					if (!parts) return null;
-					const deck = painted(new THREE.CylinderGeometry(1, 1, 0.05, 6).translate(0, id === "upper" ? UPPER_HEIGHT - 0.03 : -0.03, 0), [0.6, 0.44, 0.27]);
-					return { solid: [...(id === "upper" ? [] : [deck]), ...parts.filter((g) => g.getAttribute("aTint"))] };
+					// The build alone, with no deck under it, so that it fills its picture; a bare platform is the deck itself.
+					const parts = id === "upper" ? upperDeck(1) : id === "flotation" ? [painted(new THREE.CylinderGeometry(1, 1, 0.07, 6).translate(0, -0.035, 0), [0.6, 0.44, 0.27])] : buildParts(id, 1);
+					const solid = (parts ?? []).filter((g) => g.getAttribute("aTint"));
+					return solid.length ? { solid } : null;
 				},
 				{ round: 0.5, up: 0.6 },
 			),

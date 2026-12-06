@@ -68,13 +68,14 @@ The start screen asks who you are.
   lighthouses gain a storey a level after the third. Upper decks stack four high, and one can be built out sideways
   from a deck in the air, over open water; decks side by side at one height are walked across. A Lower Deck is a
   room of glass hung under a deck, down in the water: `E` at its hatch goes down, and builds go in it from Below.
-- **Building by hand (Creative).** A number key takes a module in hand: foam float, ferrocement caisson, concrete
-  ballast, steel frame, timber deck, composite wall, acrylic window, lamp, each at its real built density. A click
-  sets one down where the hand points (on a deck, on another module, over open water, or in the sea while
-  swimming); Shift-click takes one away. `[` `]` change its shape (block, floor, wall, window, door, arch, roof,
-  stair, pillar, rail), `,` `.` its paint, `/` turns it; or pick from the rows on the screen. A space shut off
-  from the sea is dry however deep: swim in by its door. What is built is weighed against the sea it pushes
-  aside, and the sum shown.
+- **Building by hand.** A bar of nine parts stands along the foot of the view while you are on foot or in the water,
+  each drawn as the part itself: a number key, the wheel or a tap takes one in hand, and it is shown where it will
+  go. A click sets it down (on a deck, on another part, over open water, on the seabed, on the land); held, a row.
+  The right button takes one away and the middle one copies the part looked at into the bar. `;` is its next style,
+  `,` `.` its paint, `/` turns it, `'` makes it walked through; `Backspace` opens the picker, every part there is as
+  pictures, to fill the bar from. Outside Creative a part costs what it is made of, and its place in the bar counts
+  how many can be made. A space shut off from the sea is dry however deep: swim in by its door. What is built is
+  weighed against the sea it pushes aside, and the sum shown in the picker.
 - **Rubbish.** Bottles, bags, polystyrene and lost net drift in patches. Sail or swim through them and they are
   out of the sea for good; what has been cleared is counted by weight. Readouts along the top explain themselves when
   pointed at. Town Hall has the taxes and laws, Sea the anchors and weather, Fleet the tugs and the yard's orders,

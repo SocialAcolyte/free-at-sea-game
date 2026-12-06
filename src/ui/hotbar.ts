@@ -190,13 +190,14 @@ export const drawBar = (state: BarState) => {
 		slot.button.toggleAttribute("data-empty", !held);
 		slot.button.toggleAttribute("data-short", !!held && held.n === 0);
 		slot.button.setAttribute("aria-label", held ? `${n + 1}: ${partName(held.id, held.style)}${held.colour ? `, ${COLOURS[held.colour]?.label ?? ""}` : ""}${held.n === null ? "" : `, enough for ${held.n}`}` : `${n + 1}: empty`);
-		const url = held && game ? game.thumb(held.id, held.style, held.colour) : "";
-		if (slot.picture.dataset.of !== url) {
-			slot.picture.dataset.of = url;
+		const of = held ? `${held.id}:${held.style}:${held.colour}` : "";
+		if (slot.picture.dataset.of !== of) {
+			slot.picture.dataset.of = of;
+			const url = held && game ? game.thumb(held.id, held.style, held.colour) : "";
 			if (url) slot.picture.src = url;
 			else slot.picture.removeAttribute("src");
+			slot.picture.hidden = !url;
 		}
-		slot.picture.hidden = !url;
 		// How many can be made; with none, what is lacking, drawn.
 		slot.count.textContent = held && held.n !== null && held.n > 0 ? String(held.n) : "";
 		slot.lack.replaceChildren(...(held && held.n === 0 ? held.lack.slice(0, 3).map((id) => sign(MADE[id]?.path ?? SIGNS.full, id)) : []));
@@ -211,8 +212,8 @@ export const drawBar = (state: BarState) => {
 	if (!why.hidden && why.dataset.why !== `${state.why}|${holding?.lack.join() ?? ""}`) {
 		why.dataset.why = `${state.why}|${holding?.lack.join() ?? ""}`;
 		// Short of what it is made of: the things lacking, drawn. Anything else has a sign of its own.
-		const drawn = state.why === "short" ? (holding?.lack ?? []).slice(0, 3).map((id) => sign(MADE[id]?.path ?? SIGNS.full, id)) : [sign(SIGNS[state.why as "taken" | "standing" | "buried" | "full"] ?? SIGNS.full, state.why)];
-		whySaid.textContent = REFUSALS[state.why as keyof typeof REFUSALS] ?? "";
+		const drawn = state.why === "short" ? (holding?.lack ?? []).slice(0, 3).map((id) => sign(MADE[id]?.path ?? SIGNS.full, id)) : [sign(state.why === "taken" || state.why === "standing" || state.why === "buried" ? SIGNS[state.why] : SIGNS.full, state.why)];
+		whySaid.textContent = state.why in REFUSALS ? REFUSALS[state.why as keyof typeof REFUSALS] : "";
 		why.replaceChildren(...drawn, whySaid);
 	}
 	if (pickerOpen()) drawPicker();
@@ -227,6 +228,8 @@ row.addEventListener("click", (event) => {
 	if (pickerOpen()) game.barChoose(n);
 	else game.pickBlock(n + 1);
 	audio.ui();
+	// A press of the pointer leaves the keyboard with the game: Space is still up, not this place again.
+	if (event.detail > 0 && !pickerOpen()) on.blur();
 });
 hints.addEventListener("click", (event) => {
 	const game = app.game;
@@ -238,6 +241,7 @@ hints.addEventListener("click", (event) => {
 	if (what === "undo") game.builderUndo();
 	if (what === "dig") game.builderDig();
 	if (what === "place") game.act("place");
+	if (event.detail > 0) (event.target as Element).closest<HTMLElement>("[data-do]")?.blur();
 });
 // A name under the pointer or the keyboard's place: the one thing here that is written out.
 for (const hear of ["pointerover", "focusin"] as const) {
@@ -401,17 +405,19 @@ const drawPicker = () => {
 	for (const one of $$<HTMLButtonElement>("[data-part]", groups)) one.setAttribute("aria-pressed", String(one.dataset.part === held?.id));
 	// The styles of the part looked at, each a picture in the paint the chosen place has.
 	const kinds = looked ? stylesOf(looked) : [];
-	const shownFor = `${looked}|${held?.id === looked ? held?.colour : 0}`;
+	/** The chosen place's part, where it is the one looked at: its styles are shown in that place's paint, and its style is the one marked. */
+	const mine = held && held.id === looked ? held : null;
+	const shownFor = `${looked}|${mine?.colour ?? 0}`;
 	if (variants.dataset.key !== shownFor) {
 		variants.dataset.key = shownFor;
 		const part = looked;
-		const colour = held?.id === looked ? (held?.colour ?? 0) : 0;
+		const colour = mine?.colour ?? 0;
 		variants.replaceChildren(...(part && kinds.length > 1 ? kinds.map((label, n) => tile(`${partOf(part)?.label ?? ""} · ${label}`, { part, style: String(n) }, () => app.game?.thumb(part, n, colour) ?? "")) : []));
 	}
-	for (const one of $$<HTMLButtonElement>("[data-style]", variants)) one.setAttribute("aria-pressed", String(held?.id === looked && Number(one.dataset.style) === held?.style));
+	for (const one of $$<HTMLButtonElement>("[data-style]", variants)) one.setAttribute("aria-pressed", String(mine !== null && Number(one.dataset.style) === mine.style));
 	for (const one of $$<HTMLButtonElement>("[data-paint]", paints)) one.setAttribute("aria-pressed", String(held !== null && Number(one.dataset.paint) === held.colour));
 	paints.toggleAttribute("data-off", held === null);
-	if (!told.dataset.held) tell(looked, held?.id === looked ? (held?.style ?? 0) : 0);
+	if (!told.dataset.held) tell(looked, mine?.style ?? 0);
 	// What has been built, counted: signs and figures, with the whole of it in words for whoever asks.
 	const said = game.builtSaid();
 	const f = said.figures;
@@ -455,6 +461,7 @@ const supplierOut = () => {
 };
 
 export const pickerOpen = () => !sheet.hidden;
+let hadMouse = false;
 /** Opens the picker, or shuts it. Open, the mouse is the pointer's again, and the place of the bar to fill is chosen: the one in hand, else the first empty one. */
 export const picker = (open: boolean) => {
 	const game = app.game;
@@ -467,8 +474,11 @@ export const picker = (open: boolean) => {
 		waiting.length = 0;
 		looked = null;
 		delete told.dataset.held;
+		// The view has the mouse back if it had it: the next click is then a part set down, not the mouse given over.
+		if (hadMouse) app.holdMouse();
 		return;
 	}
+	hadMouse = document.pointerLockElement !== null;
 	app.dropMouse();
 	build();
 	const state = lastState;
@@ -537,7 +547,8 @@ const point = (event: Event) => {
 			pickerKey = "";
 			drawPicker();
 		}
-		return tell(on.dataset.part as PartId, Number(on.dataset.style ?? (lastState?.slots[lastState.at]?.id === on.dataset.part ? lastState?.slots[lastState.at]?.style : 0) ?? 0));
+		const held = lastState?.slots[lastState.at] ?? null;
+		return tell(on.dataset.part as PartId, Number(on.dataset.style ?? (held?.id === on.dataset.part ? held.style : 0)));
 	}
 	tell(null, 0, on.dataset.figure ? (figures.getAttribute("aria-label") ?? "") : (on.getAttribute("aria-label") ?? ""));
 };

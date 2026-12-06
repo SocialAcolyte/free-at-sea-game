@@ -1022,16 +1022,16 @@ export default [
 			less(floor, -0.5, "there is water to dive in");
 			await game.call(`[g.testSwimAt(${off.x}, ${floor + 0.7}, ${off.z}), g.pickBlock(8), g.testTip(0.6, 1.0), g.testRun(0.1)]`);
 			truthy(await game.visible("[data-hotbar] [data-slot]"), "the bar is out under the water");
-			const aim = (await game.call(`g.testBlocks()`)).aim;
+			const mark = await game.call(`g.testGhost()`);
+			equal([mark.shown, mark.red, mark.why, mark.part], [true, false, "", "float:0:0"], "the pontoon is drawn on the seabed where it will go, and not red");
+			// The cell the look comes down on, and a press of the button the same moment (a swimmer bobs: a moment later it may be the next cell).
+			const aim = await game.call(`(() => { const aim = g.builder.aim(); g.act("place"); return aim; })()`);
 			truthy(aim.put, "the look comes down on a cell");
 			const bed = await game.call(`g.testCellAt([${aim.put}])`);
 			const under = await game.call(`g.builder.onGround(${bed.x + 0.06}, ${bed.z + 0.06})`);
 			close(aim.put[1], under, 1, `the cell is the one standing on the seabed there (${aim.put} against storey ${under})`);
-			const mark = await game.call(`g.testGhost()`);
-			equal([mark.shown, mark.red, mark.why], [true, false, ""], "the mark is on the seabed, and not red");
-			await game.page.click(box.x, box.y);
 			await game.call(`g.testRun(0.3)`);
-			equal(await count(), 1, "a click sets a pontoon down on the seabed");
+			equal(await count(), 1, "a pontoon is set down on the seabed");
 			// The same cell is taken; the cell three under it is in the ground: each says why.
 			equal(await game.call(`g.builder.refused([${aim.put}], ${PONTOON})`), "taken", "the same cell again is refused: taken");
 			const deep = [aim.put[0], aim.put[1] - 3, aim.put[2]];
@@ -1654,6 +1654,17 @@ export default [
 			await game.click(`[data-view="below"]`);
 			await game.call(`g.testRun(1.5)`);
 			truthy(await game.visible("[data-hotbar] [data-slot]"), "the bar of parts is out, looking below");
+			// The view takes a moment to come to rest under the surface: what its middle points at is not built on until it has.
+			let last = null;
+			await until(
+				async () => {
+					const now = await game.g(`[d.camera.x, d.camera.y, d.camera.z, d.camera.sunk]`);
+					const still = last !== null && now[3] > 0.99 && now.every((v, n) => Math.abs(v - last[n]) < 0.002);
+					last = now;
+					return still;
+				},
+				{ every: 250, timeout: 15000, what: "the view below to come to rest" },
+			);
 			// A deck in open water ahead of the view, then a pontoon in the same cell, hung under the next deck up.
 			await game.page.press("1");
 			await game.page.click(box.x, box.y);
@@ -1667,8 +1678,17 @@ export default [
 			less(built.aim.hit.at[1], -3, "down under the water");
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/below-build.png");
-			await game.page.click(box.x, box.y, 8);
-			await game.call(`g.testRun(0.3)`);
+			// What is built rides the swell and the view does not (ten times as fast here as in play), so the middle of the
+			// view comes onto a part and off it again: the click is made while it is on one.
+			await until(
+				async () => {
+					if (!(await game.call(`!!g.testBlocks().aim.hit`))) return false;
+					await game.page.click(box.x, box.y, 8);
+					await game.call(`g.testRun(0.3)`);
+					return (await count()) === 1;
+				},
+				{ every: 60, timeout: 20000, what: "Shift-click to take one of the two away" },
+			);
 			equal(await count(), 1, "Shift-click takes one away");
 			const before = await game.g(`d.camera`);
 			await game.hold("d", 700);
