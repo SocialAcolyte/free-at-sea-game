@@ -171,6 +171,25 @@ const SCENES = [
 		},
 	},
 	{
+		name: "quay",
+		about: "A Colonist on the quay by day, looking out over the town, the magnifying glass in hand",
+		async set(game) {
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Probe" });
+			await game.call(`[g.testOpening(true), g.testNight(0.3), g.testStand(0.5, -0.5), g.testHold("glass"), g.testRun(0.5), g.testTip(2.6, 0.1)]`);
+			await game.waitFor(`d.glass.held && d.glass.up === 0`);
+		},
+	},
+	{
+		name: "quay-glass",
+		about: "The same, the glass at the eye: the scene is drawn a second time through its lens",
+		async set(game) {
+			await SCENES.find((scene) => scene.name === "quay").set(game);
+			await game.call(`g.testGlass(true)`);
+			await game.waitFor(`d.glass.atEye > 0.99 && d.glass.drawing`);
+			return `lens ${await game.g(`d.glass.side`)} px a side`;
+		},
+	},
+	{
 		name: "island-night",
 		about: "A Colonist ashore on the island at night, with the Gaunts out",
 		async set(game) {

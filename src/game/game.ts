@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
-import type { Look, TessellateScene } from "@/lab/tessellate/scene";
+import type { Look, SecondLook, TessellateScene } from "@/lab/tessellate/scene";
 import { type Area, areasOf, DARK_HOUSE, FOULED_MOOD, FOULED_MOST, foulAt, harbourOf, JAM_MOOD, type Node, previewOf, spoiled } from "./areas";
 import type { BoatHeard, GameAudio, Space, Surface } from "./audio";
 import { type createCreatures, SHARK, type Swimmer } from "./creatures";
@@ -17,6 +17,7 @@ import { DECK_CHOP, FRAGMENT, glassFragment, LAMP, painted, STILL, tinted, verte
 import { backOf, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { KIT } from "./kit";
 import { GUIDE, grownAt, growthStage, guideGroups } from "./fieldguide";
+import { factOf, GLASS, glassLine, powerBy, powerStep, type Sight, under as underLens } from "./glass";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Rgb } from "./shapes";
 import {
@@ -72,7 +73,7 @@ import { type Body, createBodies, type Gait, RIGGED } from "./body";
 import { createLiving } from "./living";
 import { type Lore, loreAt, loreBeat, loreCount, loreGroups, loreRead } from "./lore";
 import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourMet, type FavourView, PATIENCE, sayingOf } from "./people";
-import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf } from "./tech";
+import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf, TOOL_IDS } from "./tech";
 import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createClock, createTimers, type Due, dueFrom } from "./timers";
@@ -346,7 +347,7 @@ export interface Save {
  * `fire` lays a campfire or feeds one; `sleep` is the bunk; `make` makes the first thing the workbench can; `trawl` and `arm` work the tug's fittings;
  * `horn` calls the pod. `bag`, `map` and `tech` are the interface's own: the game does nothing with them.
  */
-export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech" | "boat" | "chest" | "place" | "dig";
+export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "glass" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech" | "boat" | "chest" | "place" | "dig";
 
 export interface Ui {
 	/** The line of readouts. */
@@ -423,6 +424,8 @@ export interface Ui {
 	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null; steer?: { label: string; degrees: number; point: string } | null } | null): void;
 	/** A line of news across the top for a few seconds. */
 	news(text: string, tone?: "good" | "bad"): void;
+	/** The magnifying glass at the eye: the line that names what is under its lens ("" for nothing), how strong it is, and where the lens is on the canvas; null with the glass down. */
+	glass?(state: { line: string; power: number; x: number; y: number; r: number } | null): void;
 	/** A sound with nothing to show for itself, for whoever plays without the sound: which, and the way it came from if it has one. */
 	heard?(sound: "thunder" | "conch" | "gasp" | "dusk", way?: string): void;
 	/** A short word by the pointer for a moment: why something can't be done. */
@@ -506,7 +509,7 @@ const isPlatform = (tool: unknown): tool is PlatformId => PLATFORMS.some((kind) 
 const isSeabed = (tool: unknown): tool is SeabedId => SEABED.some((kind) => kind.id === tool);
 
 /** Another player on the network, as `showPeers` is given them. */
-type PeerSeen = { id: string; name: string; x: number; y: number; z: number; heading: number; vessel: string | null; tint: [number, number, number]; look?: string; play?: "survival" | "mayor"; on?: "deck" | "land" | "water"; craft?: { x: number; z: number; heading: number; vessel: string }; base?: { x: number; z: number; decks: [number, number][]; town?: { berths: [number, number, number][]; uses: [number, string][]; levels: [number, number][]; uppers?: [number, number][] }; mk?: number; mods?: Mods } | null };
+type PeerSeen = { id: string; name: string; x: number; y: number; z: number; heading: number; vessel: string | null; tint: [number, number, number]; look?: string; tool?: string; up?: boolean; play?: "survival" | "mayor"; on?: "deck" | "land" | "water"; craft?: { x: number; z: number; heading: number; vessel: string }; base?: { x: number; z: number; decks: [number, number][]; town?: { berths: [number, number, number][]; uses: [number, string][]; levels: [number, number][]; uppers?: [number, number][] }; mk?: number; mods?: Mods } | null };
 export const createGame = ({ scene, seabed, scenery, host, place, site, government: chosen, play, compact, map: climate, mode, audio: heard, ui, save, creatures, name: called, skin, calm: keepStill }: Start) => {
 	const world = host.world;
 	const index = world.active;
@@ -4836,6 +4839,149 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return;
 		}
 	};
+	// ── The magnifying glass (glass.ts): held to the eye it shows a second, narrow look through its lens (the scene
+	// drawn again into a target of its own, only while it is up), names what is under the middle of the lens, and
+	// enters an animal in the guide from much further off than the bare eye does ───────────────────────────────────
+	type Looked = { name: string; guide?: string; fact?: string };
+	const glass = {
+		/** Asked for: held (a key, the mouse's right button), or put up and left there (a tapped word, a pad's button). */
+		held: false,
+		latched: false,
+		/** How far through raising it is, 0 to 1 by the clock; the hand eases it. */
+		up: 0,
+		power: GLASS.start as number,
+		target: null as THREE.WebGLRenderTarget | null,
+		/** The lens's look as it was last drawn: the way it faces, the tangent of half its angle, and of half the angle the lens takes up in the view. */
+		way: new THREE.Vector3(0, 0, -1),
+		spread: 0,
+		span: 0,
+		drawn: false,
+		lookedAt: -10,
+		line: "",
+		keep: -10,
+		seen: null as (Looked & { far: number }) | null,
+		shown: false,
+	};
+	/** What stands under the water round the town and how far each is grown over, as the seabed was last told. */
+	let grownNow: { x: number; z: number; floor: number; stage?: number }[] = [];
+	/** Where each of the other players' names stood when they were last drawn. */
+	let peerNames: { name: string; x: number; y: number; z: number }[] = [];
+	/** Animals too large for a point: about how far each reaches from its middle. */
+	const BIG: Record<string, number> = { whale: 0.6, whaleshark: 0.45, orca: 0.3, ray: 0.25, beluga: 0.2, narwhal: 0.2, shark: 0.14, hammerhead: 0.14, dolphin: 0.12 };
+	/** The rim's outer edge, against the glass inside it. */
+	const RIM = 1.22;
+	const guideName = (id: string) => GUIDE.find((one) => one.id === id)?.title ?? id;
+	/** Whether the glass can be put to the eye now: in the hand, and the hand before their own eyes (not from above, asleep, at work, or shut in a sub that is under). */
+	const glassCan = () => colonist && living.held() === "glass" && !outside() && !fade && !lost && me.asleep < 0 && !me.move && !me.work && !building && hand.group.parent?.visible !== false;
+	const lens: SecondLook = {
+		target: null as unknown as THREE.WebGLRenderTarget,
+		// The hands are left out of the look through the glass: it is they that hold it.
+		hide: [hand.group.parent ?? hand.group],
+		aim(camera, look) {
+			const got = hand.look?.(camera, look, glass.power) ?? null;
+			if (!got) return false;
+			glass.way.copy(got.way);
+			[glass.spread, glass.span, glass.drawn] = [got.spread, got.span, true];
+			return true;
+		},
+	};
+	/**
+	 * Raises and lowers the glass with the clock, and while it is near the eye has the scene draw the look through it:
+	 * into a square target half the view's height across (192 to 640 pixels), which is made the first time it is wanted.
+	 * Returns how far up it is, for the hand.
+	 */
+	const glassTick = (dt: number) => {
+		if (!glassCan()) glass.latched = false;
+		const want = glassCan() && (glass.held || glass.latched) && !asking && !telling;
+		glass.up = Math.max(0, Math.min(1, glass.up + ((want ? 1 : -1) * dt) / GLASS.raise));
+		const on = glass.up > 0.4 && hand.look !== undefined && living.held() === "glass";
+		if (on) {
+			const side = Math.max(192, Math.min(640, 2 * Math.round(size.height / 4)));
+			if (!glass.target) {
+				glass.target = new THREE.WebGLRenderTarget(side, side, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+				hand.show?.(glass.target.texture);
+			} else if (Math.abs(glass.target.width - side) > 32) glass.target.setSize(side, side);
+			lens.target = glass.target;
+		} else glass.drawn = false;
+		if (on !== glass.shown) scene.glass(on ? lens : null);
+		glass.shown = on;
+		return glass.up;
+	};
+	/** Everything about that the glass can name, in the scene's frame. */
+	const glassSights = (): Sight<Looked>[] => {
+		const eye = scene.camera.position;
+		const [wx, wz] = [eye.x + adrift.x, eye.z + adrift.z];
+		const list: Sight<Looked>[] = [];
+		const animal = (one: { id: string; x: number; y: number; z: number }, reach: number) => list.push({ x: one.x, y: one.y, z: one.z, size: BIG[one.id] ?? 0.07, reach, what: { name: guideName(one.id), guide: one.id, fact: factOf(one.id) } });
+		// The sea's animals answer for the nearest of each kind to a point: asked from the eye, and from points out along the lens's own line.
+		for (const [along, reach] of [[0, GLASS.reach], [2.5, 2], [6, 3.5], [10, 5]] as const) {
+			const [x, y, z] = [eye.x + glass.way.x * along, eye.y + glass.way.y * along, eye.z + glass.way.z * along];
+			// From over the water only what is at the top of it.
+			const from = eye.y >= 0 ? Math.max(y, 0.01) : y;
+			for (const one of creatures?.seen(x, from, z, reach) ?? []) animal(one, GLASS.reach);
+			for (const one of pelagic.seen(x, from, z, reach, adrift)) animal(one, GLASS.reach);
+			for (const one of seabed.seen(x, y, z, Math.min(reach, GLASS.reefReach))) animal(one, GLASS.reefReach);
+		}
+		// What has grown on the town's own modules under the water.
+		for (const st of grownNow) {
+			const id = (st.stage ?? 0) >= 3 ? (WARM ? "coral" : "kelp") : (st.stage ?? 0) >= 2 ? "mussel" : null;
+			if (id) list.push({ x: st.x, y: st.floor + 0.25, z: st.z, size: 0.45, reach: GLASS.reefReach, what: { name: guideName(id), guide: id, fact: factOf(id) } });
+		}
+		// What there is to take: from over the water, not what lies on the bottom under more than a few metres of it; from under it, not what is ashore.
+		const dry = eye.y >= 0;
+		for (const find of finds.around(wx, wz, GLASS.near, dry ? ["float", "bed", "land", "shoal"] : ["float", "bed", "shoal"]).slice(0, 60)) {
+			if (dry && find.lies !== "float" && find.lies !== "land" && find.y < -0.3) continue;
+			list.push({ x: find.x - adrift.x, y: find.y, z: find.z - adrift.z, size: find.lies === "shoal" ? 0.35 : 0.05, reach: GLASS.near, what: { name: find.lies === "shoal" ? "Shoal" : itemName(find.item, find.gives) } });
+		}
+		for (const peer of peerNames) list.push({ x: peer.x, y: peer.y - 0.25, z: peer.z, size: 0.3, reach: dry ? GLASS.far : GLASS.near, what: { name: peer.name } });
+		// From under the water that is all that can be made out, and the barge on the bottom.
+		if (!dry) {
+			list.push({ x: wreckAt.x - adrift.x, y: floorAt(wreckAt.x, wreckAt.z) + 0.4, z: wreckAt.z - adrift.z, size: 1.5, reach: GLASS.near, what: { name: "The barge" } });
+			return list;
+		}
+		// Boats: their own lying off, the rest of their fleet and the villages' boats.
+		const own = tugs[0];
+		if (own?.placed && me.aboard < 0) list.push({ x: own.x, y: 0.1, z: own.z, size: 0.3, reach: GLASS.far, what: { name: `Your ${VESSELS[me.vessel].name.toLowerCase()}` } });
+		for (const spare of spares) list.push({ x: spare.x - adrift.x, y: 0.1, z: spare.z - adrift.z, size: 0.3, reach: GLASS.far, what: { name: VESSELS[spare.kind].name } });
+		for (const boat of [...villageViews.values()].flatMap((one) => one.people.boats())) list.push({ x: boat.x - adrift.x, y: 0.1, z: boat.z - adrift.z, size: 0.25, reach: GLASS.far, what: { name: VESSELS[boat.kind].name } });
+		// The places: the villages, the other bases, and the buoys over the sites not yet taken.
+		for (const { village } of villages.near(wx, wz, GLASS.far)) list.push({ x: village.x - adrift.x, y: 0.3, z: village.z - adrift.z, size: village.extent, reach: GLASS.far + village.extent, what: { name: village.name } });
+		for (const { base, n } of others()) {
+			const at = whereIs(n);
+			list.push({ x: at.x - adrift.x, y: 0.3, z: at.z - adrift.z, size: at.radius, reach: GLASS.far, what: { name: base.name, fact: goodFor(base.at) } });
+		}
+		host.sites.forEach((site, n) => {
+			if (!siteTaken(n)) list.push({ x: site.x - adrift.x, y: 0.4, z: site.z - adrift.z, size: 0.5, reach: GLASS.far, what: { name: `Site ${n + 1}`, fact: goodFor(site) } });
+		});
+		return list;
+	};
+	/** With the glass at the eye: names what is under the middle of the lens, a few times a second, and enters an animal seen through it. */
+	const glassTell = () => {
+		if (!glass.drawn || (hand.atEye ?? 0) < 0.85) {
+			if (glass.seen || glass.line) [glass.seen, glass.line] = [null, ""];
+			return void ui.glass?.(null);
+		}
+		if (time - glass.lookedAt >= 0.12 || time < glass.lookedAt) {
+			glass.lookedAt = time;
+			const eye = scene.camera.position;
+			const found = underLens(glassSights(), eye, glass.way, glass.spread);
+			glass.seen = found ? { ...found.what, far: found.far } : null;
+			// The line stays a moment after the lens has left a thing, so it does not flicker as a hand moves.
+			if (found) [glass.line, glass.keep] = [glassLine(found.what.name, found.far, found.what.fact), time + 0.4];
+			else if (time > glass.keep) glass.line = "";
+			if (found?.what.guide && !guide.has(found.what.guide) && !asking && !telling && !fade) enter(found.what.guide, lensOn(-1.25 * RIM));
+		}
+		const at = lensOn(0);
+		// The line stands clear of the rim, which is a fifth as wide again as the glass.
+		ui.glass?.({ line: glass.line, power: Math.round(glass.power * 10) / 10, x: at.x, y: at.y, r: at.r * RIM });
+	};
+	/** Where the lens is on the canvas, and how wide; `up` lens-radii above its middle. */
+	const lensOn = (up: number) => {
+		const eye = scene.camera.position;
+		spotOn.set(eye.x + glass.way.x, eye.y + glass.way.y, eye.z + glass.way.z).project(scene.camera);
+		const r = (glass.span * size.height) / 2 / Math.tan((scene.camera.fov * Math.PI) / 360);
+		return { x: ((spotOn.x + 1) / 2) * size.width, y: ((1 - spotOn.y) / 2) * size.height + up * r, r };
+	};
 	const WARM = climate.id === "lagoon";
 	/** What has grown on the modules under the water: how many at each stage. */
 	const reef = [0, 0, 0, 0];
@@ -4905,6 +5051,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		for (const k of raft.list()) if (!isUpper(k) && !lowers.has(k) && stateOf(k) === "moored") list.push({ kind: "hull", x: spotOf(k).x, z: spotOf(k).z, floor: -0.6 });
 		for (const key of [...since.keys()]) if (!kept.has(key)) since.delete(key);
 		seabed.gather(list);
+		grownNow = list;
 	};
 	const paintOf = (one: Placed): Rgb => COLOURS[one.colour]?.tint ?? OWN.get(`${one.id}:${one.style}`) ?? [1, 1, 1];
 	/** One of something to draw: where it stands from the grid's own corner, turned and painted how. */
@@ -6441,7 +6588,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		drawn.crew.group.visible = holdHelm(drawn.crew, boat, seat);
 	};
 	/** The other players on the network, as drawn: see `showPeers`. */
-	const peers = new Map<string, { kind: VesselId | null; boat: ReturnType<typeof createBoat> | null; figure: ReturnType<typeof bodies.body> | null; crew?: Body | null; helm?: PeerHelm; decks: THREE.Mesh | null; deckKey: string; baseSeen?: object | null; parked?: { kind: string; boat: ReturnType<typeof createBoat> } | null; town?: { x: number; z: number; bx: number; bz: number }[]; beacon?: THREE.Mesh | null; glide: Glide }>();
+	const peers = new Map<string, { kind: VesselId | null; boat: ReturnType<typeof createBoat> | null; figure: ReturnType<typeof bodies.body> | null; tool?: string | null; crew?: Body | null; helm?: PeerHelm; decks: THREE.Mesh | null; deckKey: string; baseSeen?: object | null; parked?: { kind: string; boat: ReturnType<typeof createBoat> } | null; town?: { x: number; z: number; bx: number; bz: number }[]; beacon?: THREE.Mesh | null; glide: Glide }>();
 	const dropPeer = (drawn: { boat: ReturnType<typeof createBoat> | null; figure: ReturnType<typeof bodies.body> | null; crew?: Body | null; decks: THREE.Mesh | null; parked?: { boat: ReturnType<typeof createBoat> } | null; beacon?: THREE.Mesh | null; town?: { x: number; z: number; bx: number; bz: number }[] }, id?: string) => {
 		drawn.boat?.remove();
 		if (id) drawn.parked?.boat.remove();
@@ -6545,6 +6692,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			syncKit();
 			hand.play("raise", 0.3);
 			return ui.news(held ? `In hand: ${nodeOf(held)?.name ?? held}` : "Bare hands");
+		}
+		if (what === "glass") {
+			if (!glassCan()) return audio.deny();
+			glass.latched = !(glass.latched || glass.held);
+			return;
 		}
 		if (what === "light") {
 			if (me.wet) return audio.deny();
@@ -7687,7 +7839,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const food = ITEM_IDS.some((id) => foodOf(id) > 0 && (atHarbour() ? have(id) : (body.bag.get(id) ?? 0)) > 0);
 		const tooled = living.kit().tools.length > 0;
 		const inHandNow = living.held();
-		const toolKey: { key?: string; label: string; act?: Act }[] = tooled ? [{ key: "Q", label: inHandNow ? `In hand: ${nodeOf(inHandNow)?.name ?? inHandNow}` : "Bare hands", act: "tool" as const }] : [];
+		const glassKey: { key?: string; label: string; act?: Act }[] = inHandNow === "glass" && glassCan() ? (glass.up > 0.5 ? [{ key: "`", label: "Lower the glass", act: "glass" as const }, { key: "- =", label: `${Math.round(glass.power * 10) / 10}×` }] : [{ key: "`", label: "Raise the glass", act: "glass" as const }]) : [];
+		const toolKey: { key?: string; label: string; act?: Act }[] = tooled ? [{ key: "Q", label: inHandNow ? `In hand: ${nodeOf(inHandNow)?.name ?? inHandNow}` : "Bare hands", act: "tool" as const }, ...glassKey] : [];
 		const canLight = !me.wet && (living.has("torch") || living.owned("lamp"));
 		const lightKey: { key?: string; label: string; act?: Act }[] = canLight ? [{ key: "L", label: living.lit() ? "Put the light out" : living.held() === "lamp" || !living.has("torch") ? "Light the lamp" : "Light the torch", act: "light" as const }] : [];
 		const kitchen: { key?: string; label: string; act?: Act }[] = [...((food || (!me.wet && !me.ashore && larder >= 1)) && body.hunger <= FED - 4 ? [{ key: "R", label: "Eat", act: "eat" as const }] : []), { key: "B", label: "Bag", act: "bag" as const }];
@@ -7810,6 +7963,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					...(ladder && deeper ? [{ key: "C", label: "Down the ladder", act: "dive" as const }] : []),
 					...(j >= 0 ? [{ key: "K", label: `Fit out: ${fit}`, act: "make" as const }] : []),
 					...(fit === "Bunks" ? [{ label: "Sleeps 4" }] : fit === "Garden" ? [{ label: "Greens under lamps: 1.2 kg a day for 6 kWh" }] : []),
+					...glassKey,
 					{ key: "W A S D", label: "Walk" },
 					{ key: "Drag", label: "Look" },
 				]);
@@ -7819,6 +7973,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				return ui.prompt([
 					{ label: me.level > 1 ? `Upper deck ${me.level}` : "Upper deck" },
 					...(rail ? [{ key: "J", label: "Jump from the rail", act: "jump" as const }] : []),
+					...glassKey,
 					{ key: "W A S D", label: "Walk" },
 					{ label: me.level < storeys(me.on) ? "Stairs: up by the rail, down inside it" : "Stair: walk onto its head" },
 				]);
@@ -7836,6 +7991,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				...(atHarbour() && carried() > 0 ? [{ key: "T", label: "Stow the bag", act: "stow" as const }] : []),
 				...chestKey(),
 				...lightKey,
+				...glassKey,
 				{ key: "W A S D", label: "Walk" },
 				{ key: "Shift", label: "Run" },
 				{ key: "Drag", label: "Look" },
@@ -7873,6 +8029,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					? [ready(lying) ? { key: "Space", label: "Take in tow", act: "hook" as const } : { label: `Yard needs ${Math.ceil(leftToBuild(lying))} s more` }]
 					: []),
 			...(ashore ? [{ key: "E", label: hauled ? "Step off, leave the tow" : "Step off", act: "use" as const }] : []),
+			...glassKey,
 			...(!hauled && lying < 0 && !ashore && !me.crane && !me.lift ? (me.vessel === "dinghy" ? [{ key: "A D", label: "Tiller" }, { key: "S", label: "Spill the wind" }] : [{ key: "W S", label: "Engine" }, { key: "A D", label: "Rudder" }, { key: "Shift", label: "Full ahead" }]) : []),
 		]);
 		const compass = bearing(Math.cos(tug.heading), Math.sin(tug.heading));
@@ -8518,7 +8675,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const atHelm = tug && helmAt && !me.move && !above && under < 0.1 ? helmAt : null;
 				const [right, left] = [viewGrip(atHelm?.right ?? null), viewGrip(atHelm?.left ?? null)];
 				const sway = { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)), alight: living.burning()?.id === "torch" };
-				hand.update(time, dt, { ...sway, helm: right });
+				// A glass put to the eye takes the right hand off whatever it held.
+				const lifting = glassTick(dt);
+				hand.update(time, dt, { ...sway, helm: lifting > 0 ? null : right, glass: lifting });
+				me.mesh?.raise?.(lifting > 0.5 ? 1 : 0);
+				glassTell();
 				const other = left ? bodies.leftHand() : null;
 				if (other) other.update(time, dt, { ...sway, helm: left });
 				if (lefty) lefty.group.visible = left !== null;
@@ -8827,6 +8988,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			ladders: [...ladderOf].map(([i, edge]) => ({ i, edge, ...spotOf(i) })),
 			saga: survival ? { view: { ...sagaView(), firsts: [...body.firsts] }, finale: finale ? { since: time - finale.since, plane: finale.plane.position.toArray(), boat: finale.boat?.position.toArray() ?? null } : null, telling: telling?.id ?? null, kind: tellingKind } : null,
 			/** What is felt: the knock the view has taken and what it does to the eye, the hold a blow leaves, and the lens. */
+			glass: { held: colonist && living.held() === "glass", up: glass.up, atEye: hand.atEye ?? 0, power: glass.power, drawing: glass.shown, side: glass.target?.width ?? 0, line: glass.line, seen: glass.seen, fov: glass.drawn ? (2 * Math.atan(glass.spread) * 180) / Math.PI : 0, span: glass.span, eyeFov: scene.camera.fov, lens: glass.drawn ? lensOn(0) : null },
 			feel: { trauma: follow.trauma(), hitstop: Math.max(0, hitstop), ...follow.feel(), tool: colonist ? living.held() : null, eyeLag, passing: passing !== null },
 			me: { x: me.x, z: me.z, aboard: me.aboard, towing: me.towing, level: me.level, y: me.y, on: me.on, stair: me.stair && { ...me.stair, of: stairLength }, cellar: me.cellar, deep: me.deep },
 			domes: [...domes.values()].map((d) => ({ ...d, id: domeId(d.q, d.r), ...bare.slot(d.q, d.r), joins: joinsAt(d.q, d.r, d.level).filter(Boolean).length })),
@@ -9068,6 +9230,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		walk,
 		swim,
 		act,
+		/** The magnifying glass: held to the eye for as long as it is asked for (`true`), and whether it is at the eye now. */
+		glass(on: boolean) {
+			glass.held = on;
+		},
+		/** Whether it is in the hand and could be put up; and whether it is up. */
+		glassReady: () => glassCan(),
+		glassUp: () => glass.up > 0.5,
+		/** The glass's strength changed, by a wheel's `factor` or a key's step (1 stronger, −1 weaker). False with the glass down: the wheel is the view's. */
+		glassPower(by: { factor: number } | { step: 1 | -1 }) {
+			if (glass.up <= 0.5) return false;
+			glass.power = "factor" in by ? powerBy(glass.power, by.factor) : powerStep(glass.power, by.step);
+			return true;
+		},
 		/** Whether the colonist has a module in hand, to build with; and takes module `n` (1 and up) in hand, or puts it away (the same again, or 0). */
 		building: () => building !== null,
 		/** The button is held, or let go, with a part in hand: held, parts are laid along a row as the hand moves. Let go, says how many were. */
@@ -9461,7 +9636,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** Stands in for players on the network: drawn with the rest until taken away. And the height of what is underfoot at a point. */
 		testPlant: (list: PeerSeen[]) => void planted.splice(0, planted.length, ...list),
 		testGround: (x: number, z: number) => ground(x - adrift.x, z - adrift.z),
-		testPeers: () => ({ builds: [...peerBuilds.values()].map((b) => ({ count: b.store.size, x: b.base.x + b.o[0], z: b.base.z + b.o[1] })), towns: peerTowns.debug(), peers: [...peers].map(([id, p]) => ({ id, kind: p.kind, crew: Boolean(p.crew?.group.visible), x: (p.figure?.group.position.x ?? p.glide.x - adrift.x) + adrift.x, y: p.figure?.group.position.y ?? null, z: (p.figure?.group.position.z ?? p.glide.z - adrift.z) + adrift.z })) }),
+		testPeers: () => ({ builds: [...peerBuilds.values()].map((b) => ({ count: b.store.size, x: b.base.x + b.o[0], z: b.base.z + b.o[1] })), towns: peerTowns.debug(), peers: [...peers].map(([id, p]) => ({ id, kind: p.kind, tool: p.tool ?? null, crew: Boolean(p.crew?.group.visible), x: (p.figure?.group.position.x ?? p.glide.x - adrift.x) + adrift.x, y: p.figure?.group.position.y ?? null, z: (p.figure?.group.position.z ?? p.glide.z - adrift.z) + adrift.z })) }),
 		/** For tests: turns the view from the helm by `turn` radians off the bow (π looks aft). */
 		testLook(turn: number) {
 			const tug = tugs[me.aboard];
@@ -9510,6 +9685,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** For tests: a group of the open water's life brought on at a point of the world; how far each animal drawn is over the surface; flying fish put up from the boats. */
 		testLife: (kind: LifeKind, x: number, z: number) => pelagic.bring(kind, x, z, lifeAround(lookFor(map, cycle).light.night)),
+		/** For tests: where the middle of one species of the open water's life is, in the scene (of the group with this number, if one is given); null with none of it about. */
+		testLifeAt(species: string, id?: number) {
+			const at = pelagic
+				.debug()
+				.groups.filter((group) => id === undefined || group.id === id)
+				.map((group) => group.mids[species])
+				.find(Boolean);
+			return at ? { x: at.x - adrift.x, y: at.y, z: at.z - adrift.z } : null;
+		},
 		testAudit: () => pelagic.audit(),
 		testFlush: () => pelagic.testFlush(lifeAround(lookFor(map, cycle).light.night)),
 		testPod: () => creatures.testPod(),
@@ -9679,6 +9863,27 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			living.grant(id);
 			syncKit();
 			return living.kit();
+		},
+		/** For tests: a tool put in the hand; the glass put up and left there, or taken down; its strength set. */
+		testHold(id: string | null) {
+			hold(id);
+			return living.held();
+		},
+		testGlass(up: boolean, power?: number) {
+			glass.latched = up && glassCan();
+			if (power) glass.power = powerBy(power, 1);
+			return glass.latched;
+		},
+		/** For tests: the look through the glass as it was last drawn, as `n` by `n` samples of its colour (red, green, blue, 0 to 255), top row first; null with the glass down. */
+		testLens(n = 8) {
+			if (!glass.target || !glass.shown) return null;
+			const side = glass.target.width;
+			const all = scene.pixels(glass.target);
+			const at = (k: number) => Math.min(side - 1, Math.floor(((k + 0.5) * side) / n));
+			return Array.from({ length: n * n }, (_, i) => {
+				const from = (at(n - 1 - Math.floor(i / n)) * side + at(i % n)) * 4;
+				return [all[from] ?? 0, all[from + 1] ?? 0, all[from + 2] ?? 0];
+			});
 		},
 		testWarmth(value: number) {
 			warmth = value;
@@ -10067,6 +10272,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				heading: tug ? tug.heading : follow.yaw() + Math.PI,
 				vessel: tug ? me.vessel : null,
 				tint: [0.95, 0.72, 0.1] as [number, number, number],
+				// What is in the hand, for the others to see: a light only while it burns; and a glass held to the eye.
+				...(colonist && living.held() && (living.lit() || (living.held() !== "torch" && living.held() !== "lamp")) ? { tool: living.held() as string, ...(glass.up > 0.5 ? { up: true } : {}) } : {}),
 				base: townSaid.base,
 			};
 		},
@@ -10106,6 +10313,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					const lift = peer.on === "land" ? 0 : wet ? (at.y > -0.3 ? raft.heightAt(x, z, 1) : 0) - 0.09 : raft.nearestDeck(x, z).d < 1.02 ? raft.deckLift(x, z) : peer.base ? raft.heightAt(peer.base.x - adrift.x, peer.base.z - adrift.z, raft.deckChop()) : raft.heightAt(x, z, raft.deckChop());
 					drawn.figure.group.position.set(x, at.y + lift, z);
 					drawn.figure.group.rotation.y = -at.heading + Math.PI / 2;
+					// What is in their hand, and a glass at their eye.
+					const tool = (TOOL_IDS as readonly string[]).includes(peer.tool ?? "") ? (peer.tool as (typeof TOOL_IDS)[number]) : null;
+					if (tool !== drawn.tool) drawn.figure.hold(tool);
+					drawn.tool = tool;
+					drawn.figure.raise?.(tool === "glass" && peer.up ? 1 : 0);
 					drawn.figure.pose(time, wet ? (going > 0.1 ? "swim" : "tread") : going > 0.8 ? "run" : going > 0.06 ? "walk" : "idle", going);
 				}
 				// Their boat, lying where they left it.
@@ -10157,6 +10369,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				dropPeer(drawn, id);
 				peers.delete(id);
 			}
+			peerNames = anchors;
 			return anchors;
 		},
 		/** How fast the sea's animals run against the clock: slowed while a shark can be struck. */
@@ -10267,6 +10480,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			persist();
 			gone = true;
 			timers.clear();
+			scene.glass(null);
+			hand.show?.(null);
+			glass.target?.dispose();
+			ui.glass?.(null);
 			for (const tug of tugs) {
 				tug.boat.remove();
 				scene.drop(tug.line);

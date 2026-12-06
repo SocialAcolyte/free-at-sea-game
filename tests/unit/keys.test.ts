@@ -66,14 +66,28 @@ describe("changing a key", () => {
 		const store = memoryStorage();
 		const keys = createKeys(store);
 		expect(keys.at("KeyF")?.id).toBe("fish");
-		expect(keys.set("fish", "Backquote")).toBe(true);
-		expect(keys.at("Backquote")?.id).toBe("fish");
+		expect(keys.set("fish", "IntlBackslash")).toBe(true);
+		expect(keys.at("IntlBackslash")?.id).toBe("fish");
 		expect(keys.at("KeyF")).toBeUndefined();
-		expect(keys.text("F")).toBe("`");
+		expect(keys.text("F")).toBe("<");
 		expect(keys.changed()).toBe(true);
 		const again = createKeys(store);
-		expect(again.code("fish")).toBe("Backquote");
-		expect(again.text("F")).toBe("`");
+		expect(again.code("fish")).toBe("IntlBackslash");
+		expect(again.text("F")).toBe("<");
+	});
+
+	it("holds the magnifying glass up on whatever key it is given, and names that key in its prompt", () => {
+		const store = memoryStorage();
+		const keys = createKeys(store);
+		expect(keys.at("Backquote")?.hold).toBe("glass");
+		expect(keys.text("`")).toBe("`");
+		expect(keys.text("- =")).toBe("- =");
+		// Moved to X, the key that worked the crane changes places with it.
+		expect(keys.set("glass", "KeyX")).toBe(true);
+		expect(keys.at("KeyX")?.hold).toBe("glass");
+		expect(keys.at("Backquote")?.id).toBe("arm");
+		expect(keys.text("`")).toBe("X");
+		expect(createKeys(store).at("KeyX")?.id).toBe("glass");
 	});
 
 	it("changes places with whatever had the key, so nothing is left without one", () => {

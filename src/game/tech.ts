@@ -4,6 +4,7 @@
  * the tug, and the plans for each thing the Supplier builds. The mayor's is paid in credits and takes time.
  * Nothing here draws or keeps time: the game reads these tables.
  */
+import { GLASS } from "./glass";
 import { UNLOCK_AT } from "./saga";
 import type { Bill, ItemId } from "./survive";
 import { shown } from "./world";
@@ -81,6 +82,7 @@ export const TREE: readonly TechNode[] = [
 	node("tank", "Air bottle", "Water", 4, ["fins"], 12, [["scrap", 4], ["kelp", 2], ["pearl", 1]], "gear", [`${GEAR.tank} seconds more breath`], { slot: "back" }),
 	node("belt", "Weight belt", "Water", 4, ["fins"], 13, [["stone", 3], ["kelp", 2]], "knack", ["Go down half as fast again", "No drifting up when you stop"]),
 	node("trust", "The pod's trust", "Water", 4, ["horn"], 14, [["fish", 6]], "knack", ["A fin tows you a third faster", "Near the pod your breath comes back under water"]),
+	node("glass", "Magnifying glass", "Water", 1, [], 2, [["shell", 1], ["scrap", 1], ["wood", 1]], "tool", ["Raised to the eye, it names what is under the lens", `Animals are entered in the Field Guide from ${shown(GLASS.reach)} m off, not 25`, `From ${GLASS.least} to ${GLASS.most} times larger`]),
 	// ── Land ──
 	node("torch", "Torch", "Land", 1, [], 1, [["wood", 1], ["kelp", 1]], "tool", [`Burns ${TORCH.burns} seconds once lit`, `The Gaunts keep ${shown(TORCH.keeps)} m off its light`, "It gutters before it dies: they press in", "Burnt out, it is gone: make another"]),
 	node("fire", "Fire ring", "Land", 2, ["torch"], 3, [["stone", 2]], "knack", [`Lay a campfire ashore for ${FIRE.wood} driftwood`, `It burns ${FIRE.burns} seconds; each log adds ${FIRE.log}`, `The Gaunts keep ${shown(FIRE.keeps)} m off, and it warms you`]),
@@ -146,7 +148,7 @@ export const planned = (id: string) => BY_ID.get(id)?.kind === "build";
 export const treeFor = (climate: string) => TREE.filter((n) => !n.only || n.only === climate);
 
 /** The tools the hand can hold, in the order Q cycles them; and what is worn where. */
-export const TOOL_IDS = ["knife", "spear", "net", "torch", "lamp"] as const;
+export const TOOL_IDS = ["knife", "spear", "net", "glass", "torch", "lamp"] as const;
 export type HeldId = (typeof TOOL_IDS)[number];
 export const GEAR_IDS = ["mask", "fins", "boots", "tank", "wetsuit", "vest", "helmet", "greaves"] as const;
 export const FITTING_IDS = ["locker", "boatNet", "boatLamp", "boatArm", "engine"] as const;
