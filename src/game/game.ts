@@ -405,6 +405,8 @@ export interface Ui {
 	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null } | null): void;
 	/** A line of news across the top for a few seconds. */
 	news(text: string, tone?: "good" | "bad"): void;
+	/** A sound with nothing to show for itself, for whoever plays without the sound: which, and the way it came from if it has one. */
+	heard?(sound: "thunder" | "conch" | "gasp" | "dusk", way?: string): void;
 	/** A short word by the pointer for a moment: why something can't be done. */
 	say(text: string, x: number, y: number): void;
 	/** Everyone has gone: how it ended. */
@@ -3466,7 +3468,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return weatherAt(wx, wz, clock(), map.storms) === "Storm";
 	};
 	/** What the renderer makes of the weather (rain, lightning, spray), when it is in this build; and the thunder, which is the game's to play either way. */
-	let weatherFx: { update(time: number, dt: number, state: { kind: Weather; eye: { x: number; y: number; z: number }; night: number; under: boolean; calm: number }): { flash: number; thunder: boolean }; dispose(): void } | null = null;
+	let weatherFx: { update(time: number, dt: number, state: { kind: Weather; eye: { x: number; y: number; z: number }; night: number; under: boolean; calm: number }): { flash: number; thunder: boolean; from?: number }; dispose(): void } | null = null;
 	let nextThunder = 0;
 	for (const load of Object.values(import.meta.glob("./weather.ts"))) {
 		load()
@@ -3481,9 +3483,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const eye = scene.camera.position;
 		const under = below || (colonist && me.wet && me.depth > 0.05);
 		let thunder = false;
+		let from: number | undefined;
 		if (weatherFx) {
 			try {
-				thunder = weatherFx.update(time, dt, { kind: weather, eye: { x: eye.x, y: eye.y, z: eye.z }, night, under, calm }).thunder;
+				({ thunder, from } = weatherFx.update(time, dt, { kind: weather, eye: { x: eye.x, y: eye.y, z: eye.z }, night, under, calm }));
 			} catch {
 				weatherFx = null;
 			}
@@ -3492,7 +3495,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			nextThunder = time + 7 + Math.random() * 9;
 			thunder = true;
 		}
-		if (thunder) audio.thunder(under ? 0.25 : 0.4 + Math.random() * 0.6);
+		if (thunder) {
+			audio.thunder(under ? 0.25 : 0.4 + Math.random() * 0.6);
+			// Which way it came from: on foot as the eye looks, from above by the compass.
+			ui.heard?.("thunder", from === undefined ? "" : colonist ? wayOf(Math.cos(from), Math.sin(from)) : bearing(Math.cos(from), Math.sin(from)).point);
+		}
 	};
 	/** Every flame and lamp that is lit just now, for the renderer: where, what colour, how far it throws. */
 	const flameAt = new THREE.Vector3();
@@ -6240,6 +6247,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (!me.wet || !living.owned("horn") || time - horned < 120) return audio.deny();
 			horned = time;
 			audio.conch();
+			ui.heard?.("conch");
 			creatures.summon();
 			return ui.news(`The conch carries: the ${creatures.pod().kind}s will come`, "good");
 		}
@@ -6677,6 +6685,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			if (before > BREATH_LOW && body.breath <= BREATH_LOW) {
 				audio.gasp();
+				ui.heard?.("gasp");
 				ui.news(`Breath low: ${BREATH_LOW} s`, "bad");
 			}
 			if (body.breath <= 0) {
@@ -6757,18 +6766,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	/** The day a trip ashore was last counted: one a day. */
 	let tripped = -1;
+	/** Which way a thing lies from where the eye looks, given how far off it is each way: ahead, behind, left or right; "" underfoot. */
+	const wayOf = (ax: number, az: number) => {
+		const yaw = follow.yaw();
+		// Ahead is the way the eye looks; right is a quarter turn clockwise of it, seen from above.
+		const ahead = -Math.cos(yaw) * ax - Math.sin(yaw) * az;
+		const right = Math.sin(yaw) * ax - Math.cos(yaw) * az;
+		return Math.hypot(ax, az) < 0.3 ? "" : Math.abs(ahead) >= Math.abs(right) ? (ahead > 0 ? "ahead" : "behind") : right > 0 ? "right" : "left";
+	};
 	/** The nearest thing worth swimming or walking to, as a few words: what, how far, and which way from where they look. */
 	const pointer = () => {
 		const [wx, wy, wz] = [me.x + adrift.x, me.wet ? -me.depth : (ground(me.x, me.z) ?? 0), me.z + adrift.z];
 		const find = finds.nearest(wx, wy, wz, 30, me.ashore ? ["land"] : ["bed", "float", "shoal"]);
 		if (!find) return "";
-		const yaw = follow.yaw();
-		const [ax, az] = [find.x - wx, find.z - wz];
-		const flat = Math.hypot(ax, az);
-		// Ahead is the way the eye looks; right is a quarter turn clockwise of it, seen from above.
-		const ahead = -Math.cos(yaw) * ax - Math.sin(yaw) * az;
-		const right = Math.sin(yaw) * ax - Math.cos(yaw) * az;
-		const way = flat < 0.3 ? "" : Math.abs(ahead) >= Math.abs(right) ? (ahead > 0 ? "ahead" : "behind") : right > 0 ? "right" : "left";
+		const way = wayOf(find.x - wx, find.z - wz);
 		const drop = find.y - wy;
 		return [find.lies === "shoal" ? "Shoal" : itemName(find.item), `${Math.max(1, shown(find.d))} m`, way, drop < -0.25 ? `${shown(-drop)} m down` : drop > 0.25 ? `${shown(drop)} m up` : ""].filter(Boolean).join(" · ");
 	};
@@ -7742,7 +7753,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const look = under(lookFor(map, cycle), dt);
 			pelagic.tick(dt, lifeAround(look.light.night));
 			const night = look.light.night > 0.5;
-			if (night && !wasNight) audio.dusk();
+			if (night && !wasNight) {
+				audio.dusk();
+				ui.heard?.("dusk");
+			}
 			wasNight = night;
 			audio.setNight(look.light.night);
 			audio.setMood(...moodNow(look.light.night));

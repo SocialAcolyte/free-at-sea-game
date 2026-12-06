@@ -5,7 +5,7 @@
 import { fmt } from "../game/economy";
 import { face, scribble } from "../game/faces";
 import { type Act, SUPPLIER, type Ui } from "../game/game";
-import { $, $$, again, app, body, calm, canvas, esc, keys } from "./app";
+import { $, $$, again, app, body, calm, canvas, esc, keys, prefs } from "./app";
 import { tour } from "./tour";
 
 const el = {
@@ -83,11 +83,17 @@ let goaled = "?";
 let tipped = "";
 let quiet = 0;
 let newsGone = 0;
+let newsAt = -1e9;
+/** The sounds that are said in a word when asked for, and when each was last said. */
+const SOUNDS = { thunder: "Thunder", conch: "Conch", gasp: "Gasp", dusk: "Dusk" } as const;
+const heardAt: Partial<Record<keyof typeof SOUNDS, number>> = {};
+let heardLater = 0;
 let answer: ((n: number) => void) | null = null;
 let answers = 0;
 
 /** The game's `Ui`, and the newer things it may call if it has them: the tell in a shark fight, and the thin meters. */
 export interface Extras {
+	heard(sound: keyof typeof SOUNDS, way?: string): void;
 	counter(cue: { opens: number; closes: number; now: number } | null): void;
 	meters(list: { id: string; label: string; value: number; tone: "good" | "warn" | "bad" }[]): void;
 	took(got: { item: string; label: string; n: number; carried: number; limit: number; stowed: boolean }): void;
@@ -615,7 +621,25 @@ export const ui: Ui & Extras = {
 		put("[data-helm-tow]", state.tow ?? "");
 		put("[data-helm-berth]", state.berth ? `Berth ${state.berth}` : "");
 	},
+	// A sound said in a word, for whoever has asked for that (Settings): on the news line, as news is. It waits for news
+	// that has only just come up to have been read, and the same sound is not said again within a few seconds.
+	heard(sound, way) {
+		if (!prefs.captions) return;
+		const now = performance.now();
+		if (now - (heardAt[sound] ?? -1e9) < 6000) return;
+		const fresh = el.news.hasAttribute("data-on") && !el.news.hasAttribute("data-sound") ? 3000 - (now - newsAt) : 0;
+		if (fresh > 0) {
+			clearTimeout(heardLater);
+			heardLater = window.setTimeout(() => ui.heard(sound, way), fresh + 50);
+			return;
+		}
+		heardAt[sound] = now;
+		ui.news([SOUNDS[sound], way].filter(Boolean).join(" · "));
+		el.news.setAttribute("data-sound", sound);
+	},
 	news(text, tone) {
+		newsAt = performance.now();
+		el.news.removeAttribute("data-sound");
 		el.news.textContent = text;
 		el.news.dataset.tone = tone ?? "";
 		again(el.news);

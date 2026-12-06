@@ -39,6 +39,8 @@ export interface Prefs {
 	quality?: "sharp" | "soft";
 	/** Unset follows the system's setting. */
 	motion?: "full" | "reduced";
+	/** Sounds that have nothing to show for themselves are said on the news line. */
+	captions?: boolean;
 }
 
 export const prefs: Prefs = (() => {

@@ -74,6 +74,7 @@ const settings = () => {
 		row("Invert look", word("invert", prefs.invert ? "On" : "Off", prefs.invert ?? false)),
 		row("Picture", word("quality", prefs.quality === "soft" ? "Soft" : "Sharp")),
 		row("Motion", word("motion", prefs.motion === "reduced" ? "Reduced" : prefs.motion === "full" ? "Full" : "As the system")),
+		row("Sounds as words", word("captions", prefs.captions ? "On" : "Off", prefs.captions ?? false)),
 	].join("");
 	$("[data-settings-note]").textContent = prefs.quality !== "soft" && softened ? "Sharp from the next start" : "";
 	if (kept?.set) into.querySelector<HTMLElement>(`[data-set="${kept.set}"]${kept.by ? `[data-by="${kept.by}"]` : ""}`)?.focus();
@@ -116,6 +117,9 @@ $("[data-settings]").addEventListener("click", (event) => {
 		case "motion":
 			prefs.motion = prefs.motion === undefined ? "reduced" : prefs.motion === "reduced" ? "full" : undefined;
 			applyMotion();
+			break;
+		case "captions":
+			prefs.captions = !prefs.captions;
 			break;
 	}
 	remember();

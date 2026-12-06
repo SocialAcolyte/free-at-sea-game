@@ -505,4 +505,44 @@ export default [
 			}
 		}),
 	},
+	{
+		name: "sounds",
+		about: "Sounds as words, in Settings: with it on, thunder is said on the news line with the way it came from, and the dusk cue is said; with it off, neither",
+		timeout: 120000,
+		run: lenient(async (ctx) => {
+			for (const phone of [false, true]) {
+				const size = phone ? "phone" : "desk";
+				const game = await colonist(ctx, { phone });
+				// Off, as it is until asked for: a sound says nothing.
+				await game.dom(`window.__ui.news("")`);
+				await game.dom(`window.__ui.heard?.("thunder", "left")`);
+				await check(ctx, `off (${size})`, async () => equal(await game.words("[data-news]"), "", "the news line after thunder, with the setting off"));
+				await game.click("[data-menu-open]");
+				await game.waitVisible("[data-pause]");
+				await check(ctx, `the setting (${size})`, async () => {
+					matches(await game.text(`[data-set="captions"]`), /^OFF$/i, "Sounds as words, to begin with");
+					await game.click(`[data-set="captions"]`, { dom: true });
+					matches(await game.text(`[data-set="captions"]`), /^ON$/i, "Sounds as words, pressed");
+				});
+				await sleep(200);
+				await shot(game, `09-setting-${size}`);
+				await game.page.press("Escape");
+				await game.waitHidden("[data-pause]");
+				// A storm: the thunder is said, with the way it came from.
+				await game.call(`g.setWeather("Storm")`);
+				await check(ctx, `thunder (${size})`, async () => {
+					const said = await game.waitText("[data-news]", /^THUNDER · (AHEAD|BEHIND|LEFT|RIGHT)$/i, { timeout: 60000 });
+					await shot(game, `09-thunder-${size}`);
+					ctx.note(`${size}: ${said}`);
+					equal(await game.dom(`document.querySelector("[data-news]").dataset.sound`), "thunder", "the line is marked as a sound");
+				});
+				// Night falling.
+				await game.call(`[g.setWeather("Clear"), g.testNight(0.3)]`);
+				await sleep(7000);
+				await game.call(`g.testNight(0.74)`);
+				await check(ctx, `dusk (${size})`, async () => matches(await game.waitText("[data-news]", /DUSK/i, { timeout: 20000 }), /^DUSK$/i, "the dusk cue, said"));
+				await game.close();
+			}
+		}),
+	},
 ];
