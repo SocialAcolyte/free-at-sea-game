@@ -1020,6 +1020,8 @@ export const createNpcs = (scene: TessellateScene, options: NpcOptions) => {
 			}
 			return best;
 		},
+		/** The villages' boats that are drawn now, each where it is on the world's water. */
+		boats: () => [...afloat.values()].map((b) => ({ kind: b.kind, x: b.x, z: b.z })),
 		/** For tests: who and what there is, and what is drawn. */
 		debug() {
 			return {

@@ -2144,6 +2144,53 @@ body[data-sheet] .work {
 	letter-spacing: 0.12em;
 }
 
+/* The magnifying glass at the eye: what is under the lens, named beside it, and the glass's strength under the name. */
+.glass {
+	position: fixed;
+	left: 0;
+	top: 0;
+	z-index: 4;
+	display: grid;
+	gap: 0.25em;
+	justify-items: start;
+	margin: 0;
+	padding-left: 1.1rem;
+	max-width: min(22rem, calc(100vw - 1rem));
+	translate: 0 -50%;
+	line-height: 1.25;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+	pointer-events: none;
+}
+
+.glass:is([data-at="under"], [data-at="over"]) {
+	justify-items: center;
+	padding: 0.5rem 0 0;
+	translate: -50% 0;
+	text-align: center;
+}
+
+.glass[data-at="over"] {
+	padding: 0 0 0.5rem;
+	translate: -50% -100%;
+}
+
+.glass b {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: 1.05rem;
+	letter-spacing: 0.04em;
+}
+
+.glass b:empty {
+	display: none;
+}
+
+.glass span {
+	letter-spacing: 0.12em;
+	color: color-mix(in oklab, var(--paper) 72%, transparent);
+}
+
 /* Numbers that rise from where a thing happened: green for a gain, red for a loss, each with its own sign. */
 .floats {
 	position: fixed;

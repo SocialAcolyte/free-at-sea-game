@@ -108,6 +108,17 @@ describe("the others", () => {
 		expect(net.peers()).toEqual([{ id: "b", name: "b", play: "mayor", x: 0, y: 0, z: 0, heading: 0, vessel: "tug", tint: [1, 0, 0], base: null }]);
 	});
 
+	it("says what is in a player's hand, and whether a glass is up at their eye", () => {
+		const { net, socket } = setup();
+		socket().open();
+		socket().hear({ ...other("b"), tool: "glass", up: true });
+		expect(net.peers()[0]).toMatchObject({ id: "b", tool: "glass", up: true });
+		// A tool is a short word and a glass is up or it is not: anything else is left out.
+		socket().hear({ ...other("c"), tool: "x".repeat(40), up: "yes" });
+		expect(net.peers().find((peer) => peer.id === "c")).not.toHaveProperty("tool");
+		expect(net.peers().find((peer) => peer.id === "c")).not.toHaveProperty("up");
+	});
+
 	it("drops anyone the relay says has gone", () => {
 		const { net, socket } = setup();
 		socket().open();

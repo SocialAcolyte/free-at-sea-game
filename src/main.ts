@@ -317,6 +317,8 @@ const start = async () => {
 	 * (the four a phone would show as words), and Start is the Menu.
 	 */
 	const pad = { x: 0, y: 0, throttle: 0, driven: false, up: false, down: false, was: [] as boolean[] };
+	/** The mouse's right button, down on the scene with no part in hand: the magnifying glass is held to the eye by it. */
+	let glassButton = false;
 	const padRest = () => Object.assign(pad, { x: 0, y: 0, throttle: 0, driven: false, up: false, down: false });
 	const pollPad = (dt: number) => {
 		const all = typeof navigator.getGamepads === "function" ? [...navigator.getGamepads()] : [];
@@ -340,6 +342,10 @@ const start = async () => {
 		// The bumpers are Space and C: pressed, what those keys do; held, up and down in the water.
 		if (fresh.includes(BUTTON.rightBumper)) act(cueUp() ? "counter" : "hook");
 		if (fresh.includes(BUTTON.leftBumper)) act("dive");
+		// The right stick pressed puts the magnifying glass up or down; with it up, the pad's up and down make it stronger and weaker.
+		if (fresh.includes(BUTTON.rightStick)) act("glass");
+		if (fresh.includes(BUTTON.padUp)) game.glassPower({ step: 1 });
+		if (fresh.includes(BUTTON.padDown)) game.glassPower({ step: -1 });
 		// The face buttons are the words a phone shows for these prompts: the same four, in the same order.
 		const acts = buttonsFor(currentPrompts()).taps.map((tap) => tap.act);
 		FACES.forEach((button, n) => {
@@ -369,6 +375,8 @@ const start = async () => {
 			const [sx, sy] = [Number(held.has("d")) - Number(held.has("a")), ahead - Number(held.has("s") || held.has("arrowdown"))];
 			// In the water Space is up and C is down, for as long as each is held.
 			game.swim(Number(held.has(" ") || pad.up) - Number(held.has("c") || pad.down));
+			// The magnifying glass is at the eye for as long as its key, or the mouse's right button, is down.
+			game.glass(held.has("glass") || glassButton);
 			// The keys come first; failing them, a stick's push goes to the legs or the wheel whole, as far as it is leaned.
 			const [ax, ay] = [sx || unit(push.x + thumb.x + pad.x), sy || (pad.driven && game.atHelm() ? pad.throttle : unit(push.y + thumb.y + pad.y))];
 			if (ax || ay) tour.did("walk");
@@ -995,6 +1003,7 @@ const start = async () => {
 		if (countered) act("counter");
 		// With the mouse held by the view and a part in hand, the button held lays parts along a row as the view is swept.
 		laid = false;
+		if (event.button === 2 && event.pointerType === "mouse" && game?.glassReady()) glassButton = true;
 		if (mouseHeld() && game?.building() && event.button === 0 && !countered && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) game.builderHold(true);
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		spread = gap();
@@ -1029,10 +1038,10 @@ const start = async () => {
 		if (pointers.size >= 2) {
 			// Two fingers: pinch to zoom, move together to slide.
 			const now = gap();
-			if (spread && now) cam.zoomBy(spread / now);
+			if (spread && now && !game?.glassPower({ factor: now / spread })) cam.zoomBy(spread / now);
 			spread = now;
 			cam.slideBy(dx / 2, dy / 2);
-		} else if (event.buttons & 2 || event.buttons & 4 || event.shiftKey) {
+		} else if (!glassButton && (event.buttons & 2 || event.buttons & 4 || event.shiftKey)) {
 			cam.slideBy(dx, dy);
 		} else {
 			const k = afoot() ? (prefs.look ?? 1) : 1;
@@ -1046,6 +1055,7 @@ const start = async () => {
 		canvas.addEventListener(end, (event) => {
 			pointers.delete(event.pointerId);
 			spread = 0;
+			if (event.button === 2 || end === "pointercancel") glassButton = false;
 			if (event.button === 0) laid = (game?.builderHold(false) ?? 0) > 0;
 		});
 	}
@@ -1082,6 +1092,8 @@ const start = async () => {
 		"wheel",
 		(event) => {
 			event.preventDefault();
+			// With the magnifying glass at the eye the wheel is its strength: away is stronger.
+			if (game?.glassPower({ factor: Math.exp(-event.deltaY * 0.0015) })) return;
 			eye()?.zoomBy(Math.exp(event.deltaY * 0.0015));
 			tour.did("look");
 		},
@@ -1096,7 +1108,10 @@ const start = async () => {
 		if (name) held.delete(name);
 		if (name === " " && game?.colonist && !(event.target instanceof HTMLButtonElement)) event.preventDefault();
 	});
-	addEventListener("blur", () => held.clear());
+	addEventListener("blur", () => {
+		held.clear();
+		glassButton = false;
+	});
 
 	// What each key in the table (keys.ts) does when it is pressed, for a Colonist: most are a thing asked of the game.
 	const PRESSED: Record<string, () => void> = {
@@ -1110,6 +1125,8 @@ const start = async () => {
 		stow: () => act("stow"),
 		tool: () => act("tool"),
 		light: () => act("light"),
+		glassMore: () => void game?.glassPower({ step: 1 }),
+		glassLess: () => void game?.glassPower({ step: -1 }),
 		fire: () => act("fire"),
 		sleep: () => act("sleep"),
 		make: () => act("make"),

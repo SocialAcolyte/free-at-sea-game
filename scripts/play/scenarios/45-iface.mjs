@@ -368,7 +368,7 @@ export default [
 					await check(ctx, "the keys for on foot", () => {
 						equal(first.group, "On foot", "the group that is out, on the quay");
 						equal(first.groups, ["On foot", "In the water", "At the helm", "Building", "Lists"], "the groups");
-						truthy(first.rows > 8 && first.rows < 24, `a group's lines, not the whole list (${first.rows})`);
+						truthy(first.rows > 8 && first.rows < 30, `a group's lines, not the whole list (${first.rows})`);
 						equal(first.fish, "F", "Fish, as the table has it");
 					});
 					// Fish goes to G: the word is pressed, then the key.

@@ -21,6 +21,7 @@ const el = {
 	mood: $("[data-mood]"),
 	sad: $("[data-sad]"),
 	tip: $("[data-tip]"),
+	glass: $("[data-glass]"),
 	floats: $("[data-floats]"),
 	banner: $("[data-banner]"),
 	talk: $("[data-talk]"),
@@ -95,6 +96,7 @@ let answers = 0;
 /** The game's `Ui`, and the newer things it may call if it has them: the tell in a shark fight, and the thin meters. */
 export interface Extras {
 	heard(sound: keyof typeof SOUNDS, way?: string): void;
+	glass(state: { line: string; power: number; x: number; y: number; r: number } | null): void;
 	counter(cue: { opens: number; closes: number; now: number } | null): void;
 	meters(list: { id: string; label: string; value: number; tone: "good" | "warn" | "bad" }[]): void;
 	took(got: { item: string; label: string; n: number; carried: number; limit: number; stowed: boolean }): void;
@@ -633,6 +635,25 @@ export const ui: Ui & Extras = {
 	},
 	// A sound said in a word, for whoever has asked for that (Settings): on the news line, as news is. It waits for news
 	// that has only just come up to have been read, and the same sound is not said again within a few seconds.
+	// The magnifying glass at the eye: what is under its lens, named in a line beside it, and how strong the glass is.
+	glass(state) {
+		const into = el.glass;
+		if (!state) {
+			if (!into.hidden) into.hidden = true;
+			return;
+		}
+		const box = canvas.getBoundingClientRect();
+		// Beside the lens; over it where a thumb's words stand beside it, and under it where the view is too narrow for either.
+		const at = document.querySelector(".touch[data-on]") ? "over" : state.x + state.r + 16 * 14 > box.width ? "under" : "beside";
+		into.hidden = false;
+		if (into.dataset.at !== at) into.dataset.at = at;
+		into.style.left = `${Math.round(box.left + (at === "beside" ? state.x + state.r : state.x))}px`;
+		into.style.top = `${Math.round(box.top + (at === "beside" ? state.y : at === "over" ? state.y - state.r : state.y + state.r))}px`;
+		const [name, strength] = [into.children[0] as HTMLElement, into.children[1] as HTMLElement];
+		if (name.textContent !== state.line) name.textContent = state.line;
+		const power = `${state.power}×`;
+		if (strength.textContent !== power) strength.textContent = power;
+	},
 	heard(sound, way) {
 		if (!prefs.captions) return;
 		const now = performance.now();

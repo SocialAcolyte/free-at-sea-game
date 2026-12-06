@@ -270,6 +270,13 @@ export interface SceneOptions {
 	lite?: boolean;
 }
 
+/** Game: a second look at the scene, drawn into `target` before the frame's own. */
+export interface SecondLook {
+	target: THREE.WebGLRenderTarget;
+	hide: readonly THREE.Object3D[];
+	aim(camera: THREE.PerspectiveCamera, look: THREE.PerspectiveCamera): boolean;
+}
+
 export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }: SceneOptions) => {
 	const renderer = new THREE.WebGLRenderer({
 		canvas,
@@ -460,6 +467,15 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	/** Game: the meshes of what casts as a group (`userData.casts`), as they were before the sun's view was drawn: mesh, material, shown. */
 	const parts: (THREE.Mesh | THREE.Material | boolean)[] = [];
 
+	/**
+	 * Game: a second look, taken before the frame's own from the same eye into a target of the game's: what a glass
+	 * held to the eye shows. `aim` points the look's camera each frame, and says no when there is nothing to take;
+	 * `hide` is left out of it (the hand that holds the glass).
+	 */
+	let second: SecondLook | null = null;
+	const secondCamera = new THREE.PerspectiveCamera(10, 1, 0.5, 4000);
+	const secondShown: boolean[] = [];
+
 	const target = new THREE.Vector3();
 	const up = new THREE.Vector3();
 	const [gaze, focus, across, upward] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -615,6 +631,16 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			parts.length = 0;
 		} else deep.visible = under;
 
+		if (second?.aim(camera, secondCamera)) {
+			second.hide.forEach((one, n) => {
+				secondShown[n] = one.visible;
+				one.visible = false;
+			});
+			renderer.setRenderTarget(second.target);
+			renderer.render(scene, secondCamera);
+			renderer.setRenderTarget(null);
+			second.hide.forEach((one, n) => (one.visible = secondShown[n] ?? true));
+		}
 		renderer.render(scene, camera);
 	};
 
@@ -669,6 +695,16 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		/** Game: a material of the game's own making, sharing the scene's uniforms and lit however it likes; it casts no shadow. */
 		plain(vertex: string, fragment: string, extra: THREE.ShaderMaterialParameters = {}) {
 			return material(vertex, fragment, extra);
+		},
+		/** Game, for tests: a target's pixels as they were last drawn, four bytes each, bottom row first. */
+		pixels(target: THREE.WebGLRenderTarget) {
+			const out = new Uint8Array(target.width * target.height * 4);
+			renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, out);
+			return out;
+		},
+		/** Game: the second look to take each frame (see `SecondLook`), or null for none. */
+		glass(look: SecondLook | null) {
+			second = look;
 		},
 		/** Game: thins the sea's surface so what is under it shows; 1 is the lab's opaque water. */
 		seeBelow(alpha: number) {
