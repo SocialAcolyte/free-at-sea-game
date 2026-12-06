@@ -180,7 +180,7 @@ export const createKeys = (store: KeyStore | null) => {
 		/** The place on the keyboard that does a thing. */
 		code: codeOf,
 		/** What is done at a place on the keyboard, if anything. */
-		at: (code: string) => KEYS.find((def) => codeOf(def.id) === code),
+		at: (code: string) => KEYS.find((def) => codeOf(def.id) === (code === "NumpadEnter" ? "Enter" : code)),
 		/** The key's name as this keyboard prints it. */
 		name: (id: string) => nameOf(codeOf(id)),
 		nameOf,

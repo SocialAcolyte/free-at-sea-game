@@ -1609,7 +1609,6 @@ body[data-sheet] .talk:not(.incident) {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0 0.6rem;
-	margin-left: -1.1em;
 	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.16em;

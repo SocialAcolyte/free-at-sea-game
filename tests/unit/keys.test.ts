@@ -44,6 +44,11 @@ describe("the table of keys", () => {
 		expect(keys.name("sleep")).toBe("W");
 	});
 
+	it("takes the number pad's Enter for Enter", () => {
+		const keys = createKeys(memoryStorage());
+		expect(keys.at("NumpadEnter")?.id).toBe("chest");
+	});
+
 	it("learns what a key prints when it is pressed", () => {
 		const keys = createKeys(memoryStorage());
 		const before = keys.version;
