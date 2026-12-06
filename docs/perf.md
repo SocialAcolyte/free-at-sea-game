@@ -49,16 +49,17 @@ held to only with `--strict`.
 
 <!-- baseline:start -->
 
-Measured 2026-11-30 on Apple M1 Pro, 16 GB, Chrome/158.0.8127.90, GPU through ANGLE metal, window 1280 × 800, the production bundle, 5 s a scene.
+Measured 2026-12-06 on Apple M1 Pro, 16 GB, Chrome/158.0.8127.90, GPU through ANGLE metal, window 1280 × 800, the production bundle, 5 s a scene.
 
-| Scene        | CPU per frame, median |    p95 |  worst | Frames a second | Draw calls | Triangles | JS heap |
-| ------------ | --------------------: | -----: | -----: | --------------: | ---------: | --------: | ------: |
-| start        |                0.7 ms | 1.4 ms | 1.8 ms |            60.2 |        109 | 1,913,501 |   76 MB |
-| survey       |                0.4 ms | 0.5 ms | 0.6 ms |              60 |        109 | 1,669,237 |   68 MB |
-| town         |                1.7 ms | 2.2 ms | 2.6 ms |              60 |        311 | 2,813,354 | 85.6 MB |
-| town-below   |                1.2 ms | 1.4 ms | 1.8 ms |            60.2 |        302 | 2,960,740 | 86.4 MB |
-| underwater   |                1.4 ms | 1.6 ms | 1.8 ms |              60 |        227 | 2,418,547 | 71.1 MB |
-| island-night |                1.1 ms | 1.5 ms | 1.7 ms |              60 |        282 | 2,433,373 | 83.2 MB |
+| Scene         | CPU per frame, median |    p95 |  worst | Frames a second | Draw calls: picture + sun's view | Triangles: picture + sun's view | Sent to the GPU a frame | Allocated |  JS heap |
+| ------------- | --------------------: | -----: | -----: | --------------: | -------------------------------: | ------------------------------: | ----------------------: | --------: | -------: |
+| start         |                0.5 ms | 0.6 ms | 0.8 ms |              60 |                          34 + 15 |               371,740 + 151,952 |                    0 kB |  2.2 MB/s | 163.7 MB |
+| survey        |                0.5 ms | 0.9 ms |   1 ms |              60 |                           33 + 8 |                 179,280 + 9,412 |                    0 kB |  2.1 MB/s | 159.3 MB |
+| town          |                1.7 ms | 2.1 ms | 2.2 ms |              60 |                        158 + 123 |               562,454 + 287,966 |                  0.5 kB | 11.8 MB/s | 259.8 MB |
+| town-below    |                  2 ms | 2.5 ms | 2.9 ms |              60 |                        239 + 135 |               874,959 + 424,144 |                 12.7 kB | 16.2 MB/s | 258.7 MB |
+| underwater    |                2.4 ms | 2.9 ms | 3.5 ms |              60 |                        274 + 119 |               814,764 + 281,171 |                 17.9 kB | 17.1 MB/s |   208 MB |
+| island-night  |                  2 ms | 2.6 ms | 3.5 ms |            60.2 |                         272 + 94 |               806,172 + 501,850 |                    0 kB | 26.7 MB/s | 203.8 MB |
+| colonist-deck |                1.7 ms | 2.2 ms | 3.4 ms |            60.2 |                         188 + 82 |                372,580 + 62,638 |                  0.4 kB | 12.7 MB/s | 204.1 MB |
 
 - **start**: The start screen: the sea, the loose pontoons, the animals.
 - **survey**: The survey: six sites over open water.
@@ -66,20 +67,25 @@ Measured 2026-11-30 on Apple M1 Pro, 16 GB, Chrome/158.0.8127.90, GPU through AN
 - **town-below**: The same town, looking up from under the water.
 - **underwater**: A Colonist three metres under, off the quay, by day.
 - **island-night**: A Colonist ashore on the island at night, with the Gaunts out.
+- **colonist-deck**: A Colonist standing on the first deck, by day.
 
 | File in the production bundle                     |          Size |      Gzipped |
 | ------------------------------------------------- | ------------: | -----------: |
-| `assets/index-[hash].js`                          |     1199.3 kB |     386.5 kB |
-| `assets/index-[hash].css`                         |       37.9 kB |       8.7 kB |
+| `assets/index-[hash].js`                          |     1091.9 kB |     420.4 kB |
+| `assets/three-[hash].js`                          |      740.3 kB |     189.9 kB |
+| `assets/index-[hash].css`                         |       53.6 kB |      11.8 kB |
+| `assets/scene-[hash].js`                          |       47.5 kB |      18.4 kB |
+| `assets/rig-[hash].js`                            |       31.2 kB |        13 kB |
 | `assets/anton-latin-ext-400-normal-[hash].woff2`  |       30.6 kB |      30.6 kB |
 | `assets/anton-latin-ext-400-normal-[hash].woff`   |       27.4 kB |      27.4 kB |
-| `assets/rig-[hash].js`                            |       25.1 kB |      10.4 kB |
 | `assets/anton-latin-400-normal-[hash].woff2`      |       18.2 kB |      18.2 kB |
+| `index.html`                                      |       16.5 kB |       4.4 kB |
 | `assets/anton-latin-400-normal-[hash].woff`       |       15.3 kB |      15.3 kB |
-| `index.html`                                      |       15.2 kB |       4.1 kB |
+| `assets/weather-[hash].js`                        |       10.4 kB |       4.5 kB |
 | `assets/anton-vietnamese-400-normal-[hash].woff2` |        8.5 kB |       8.5 kB |
 | `assets/anton-vietnamese-400-normal-[hash].woff`  |        6.7 kB |       6.7 kB |
-| **Total**                                         | **1384.2 kB** | **516.4 kB** |
+| `assets/lights-[hash].js`                         |        1.7 kB |       0.9 kB |
+| **Total**                                         | **2099.7 kB** | **769.8 kB** |
 
 <!-- baseline:end -->
 
