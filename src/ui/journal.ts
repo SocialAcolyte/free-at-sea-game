@@ -27,8 +27,24 @@ const paint = () => {
 		.join("")}${journal.ending?.length ? `<h3>To be found</h3>${journal.ending.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}${journal.remembered.length ? `<h3>Remembered</h3>${journal.remembered.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}`;
 	if (kept) list.querySelector<HTMLElement>(`[data-entry="${CSS.escape(kept)}"]`)?.focus();
 	const entry = journal.found.find((each) => each.id === chosen);
-	page.innerHTML = entry ? `<h3>${esc(entry.title)}</h3><small>${esc(entry.where)}</small><p>${esc(entry.text)}</p>` : "";
+	// A mission's entry is several paragraphs: what was asked, each step and how far along it is, what it pays. One in hand can be tracked from here.
+	const mission = entry?.id.startsWith("mission:") ? entry.id.slice(8) : null;
+	const inHand = mission !== null && (journal.missions?.active.includes(mission) ?? false);
+	const tracked = inHand && journal.missions?.tracked === mission;
+	page.innerHTML = entry
+		? `<h3>${esc(entry.title)}</h3><small>${esc(entry.where)}</small>${entry.text
+				.split("\n\n")
+				.map((part) => `<p>${esc(part).replace(/\n/g, "<br>")}</p>`)
+				.join("")}${inHand ? `<button type="button" data-track="${esc(mission)}" aria-pressed="${tracked}">${tracked ? "Tracked · Steer for it" : "Track and steer for it"}</button>` : ""}`
+		: "";
 };
+page.addEventListener("click", (event) => {
+	const button = (event.target as Element).closest<HTMLButtonElement>("[data-track]");
+	if (!button) return;
+	app.game?.missions.track(button.dataset.track ?? null, true);
+	audio.ui();
+	paint();
+});
 
 list.addEventListener("click", (event) => {
 	const button = (event.target as Element).closest<HTMLButtonElement>("[data-entry]");

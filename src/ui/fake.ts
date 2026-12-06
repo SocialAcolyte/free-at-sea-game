@@ -15,7 +15,8 @@ export interface Chart {
 	town: { x: number; z: number; radius: number };
 	bases: { x: number; z: number; name: string; active: boolean }[];
 	sites: { n: number; x: number; z: number; taken: boolean; good: string }[];
-	marks: { kind: "wreck" | "camp" | "find" | "shoal" | "pod" | "shark" | "fire" | "tug" | "lane" | "note"; x: number; z: number; label: string; to?: { x: number; z: number } }[];
+	/** `told` marks a place heard of: it shows whether or not the water there has been seen. */
+	marks: { kind: "wreck" | "camp" | "find" | "shoal" | "pod" | "shark" | "fire" | "tug" | "lane" | "note" | "village" | "mission"; x: number; z: number; label: string; to?: { x: number; z: number }; told?: boolean }[];
 	seen(x: number, z: number): boolean;
 }
 
@@ -53,10 +54,13 @@ export interface Journal {
 	groups?: { id: string; label: string; look: string; found: string[]; of: number }[];
 	/** What a Colonist's ending waits for, each against what it takes. */
 	ending?: string[];
+	/** Which entries are missions in hand (by mission id, the entry's being `mission:<id>`), and the one the goal line follows. */
+	missions?: { active: string[]; tracked: string | null };
 }
 
 type Extra = Partial<{
 	journal(): Journal;
+	missions: { track(id: string | null, steer?: boolean): boolean };
 	chart(): Chart;
 	tech(): Tech;
 	learn(id: string): boolean;

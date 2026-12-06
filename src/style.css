@@ -3214,6 +3214,22 @@ body:not([data-screen="play"]) [data-pause-game] {
 	opacity: 0.75;
 }
 
+/* A mission in hand can be tracked from its page. */
+.journal .page [data-track] {
+	margin-top: 1rem;
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	border-bottom: 1px solid currentColor;
+	opacity: 0.85;
+}
+
+.journal .page [data-track]:hover,
+.journal .page [data-track][aria-pressed="true"] {
+	opacity: 1;
+}
+
 .found [data-journal-more] {
 	opacity: 0.7;
 }

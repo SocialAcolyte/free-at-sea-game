@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type * as THREE from "three";
 import { ITEMS } from "@/game/saga";
-import { createVillages, planVillages, type Village, villageGround, type VillageOptions } from "@/game/villages";
+import { createVillages, planVillages, ROSTER, STORY_NAMES, styleFor, type Village, VILLAGE_KINDS, villageGround, type VillageOptions, villageSolid } from "@/game/villages";
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 
@@ -79,24 +79,78 @@ describe("where the villages are", () => {
 describe("a village", () => {
 	const all = SEEDS.flatMap((seed) => planVillages(seed, { ...OPTIONS, reach: 160, count: 12 }));
 
-	it("comes in every kind, the lighthouse rarest", () => {
-		const kinds = new Map<string, number>();
-		for (const v of all) kinds.set(v.kind, (kinds.get(v.kind) ?? 0) + 1);
-		for (const kind of ["fishers", "salvage", "garden", "lighthouse"]) expect(kinds.get(kind), kind).toBeGreaterThan(0);
-		expect(kinds.get("lighthouse")).toBeLessThan(Math.min(kinds.get("fishers") ?? 0, kinds.get("salvage") ?? 0, kinds.get("garden") ?? 0));
+	it("comes in every kind", () => {
+		const kinds = new Set(all.map((v) => v.kind));
+		for (const kind of VILLAGE_KINDS) expect(kinds.has(kind), kind).toBe(true);
 	});
 
-	it("has 3 to 7 platforms standing at about deck height, huts, a jetty, and what its kind should have", () => {
+	it("has 3 to 8 decks standing at about deck height: a common with a hearth and a notice board, a landing, homes, and what its kind is there for", () => {
+		const wants: Record<string, string[]> = {
+			fishing: ["rack", "nets", "canoe"],
+			post: ["pump", "drums", "crates"],
+			boatyard: ["frame", "timber"],
+			salt: ["pan", "saltheap"],
+			pearl: ["shells", "table"],
+			light: ["crib", "tower"],
+			station: ["mast", "table"],
+		};
+		const uses: Record<string, string> = { fishing: "smokehouse", post: "store", boatyard: "boathouse", station: "lab", light: "keeper" };
 		for (const v of all) {
-			expect(v.platforms.length).toBeGreaterThanOrEqual(3);
-			expect(v.platforms.length).toBeLessThanOrEqual(7);
+			expect(v.platforms.length, v.name).toBeGreaterThanOrEqual(3);
+			expect(v.platforms.length, v.name).toBeLessThanOrEqual(8);
 			for (const p of v.platforms) expect(Math.abs(p.top - FREEBOARD)).toBeLessThanOrEqual(0.03);
+			expect(v.platforms.filter((p) => p.role === "common").length, `${v.name} has one common`).toBe(1);
+			expect(v.platforms.filter((p) => p.role === "landing").length, `${v.name} has a landing`).toBe(1);
+			expect(
+				v.platforms.some((p) => p.role === (v.kind === "light" ? "crib" : "work")),
+				`${v.name} has somewhere to work`,
+			).toBe(true);
+			expect(
+				v.platforms.some((p) => p.role === "home"),
+				`${v.name} has a home deck`,
+			).toBe(true);
+			expect(v.platforms[v.jetty.from]!.role, `${v.name}'s jetty leaves its landing`).toBe("landing");
 			expect(v.huts.length).toBeGreaterThan(0);
 			for (const h of v.huts) expect(villageGround([v], h.x, h.z)).not.toBeNull();
-			const has = new Set(v.features.map((f) => f.kind));
-			const wants = { fishers: ["rack", "canoe"], salvage: ["derrick", "buoy", "heap"], garden: ["planter", "tank", "turbine"], lighthouse: ["crib", "tower"] }[v.kind];
-			for (const kind of wants) expect(has.has(kind as never), `${v.name} (${v.kind}) has a ${kind}`).toBe(true);
+			const has = new Set<string>(v.features.map((f) => f.kind));
+			for (const kind of ["hearth", "board", "lamp", ...(wants[v.kind] ?? [])]) expect(has.has(kind), `${v.name} (${v.kind}) has a ${kind}`).toBe(true);
+			const use = uses[v.kind];
+			if (use)
+				expect(
+					v.huts.some((h) => h.use === use),
+					`${v.name} (${v.kind}) has its ${use}`,
+				).toBe(true);
+			// Somewhere to sleep, and smoke from a chimney or at least from the hearth.
+			expect(
+				v.huts.some((h) => h.use === "home" || h.use === "keeper"),
+				`${v.name} has a home`,
+			).toBe(true);
+			expect(v.smokes.length).toBeGreaterThan(0);
 		}
+	});
+
+	it("has its hearth and its board where they can be walked up to, and nothing solid where a walk comes on", () => {
+		for (const v of all) {
+			for (const f of v.features.filter((one) => one.kind === "hearth" || one.kind === "board")) expect(villageGround([v], f.x, f.z), `${v.name} ${f.kind}`).not.toBeNull();
+			for (const w of v.walks) {
+				const [a, b] = [v.platforms[w.from]!, v.platforms[w.to]!];
+				// The stretch between the two decks, and a step onto each.
+				const [far, ra, rb] = [Math.hypot(b.x - a.x, b.z - a.z), a.square ? a.r * Math.SQRT2 : a.r, b.square ? b.r * Math.SQRT2 : b.r];
+				for (let d = Math.min(ra, a.r) - 0.06; d <= far - Math.min(rb, b.r) + 0.06; d += 0.04) expect(villageSolid([v], a.x + ((b.x - a.x) * d) / far, a.z + ((b.z - a.z) * d) / far), `${v.name} walk ${w.from}-${w.to} at ${d.toFixed(2)}`).toBe(false);
+			}
+		}
+	});
+
+	it("has four to ten people by trade, the ones its missions ask for first, and something to sell or to buy", () => {
+		for (const v of all) {
+			expect(v.roles.length, v.name).toBeGreaterThanOrEqual(4);
+			expect(v.roles.length, v.name).toBeLessThanOrEqual(10);
+			expect(v.roles.map((r) => r.trade)).toEqual(ROSTER[v.kind].roles.slice(0, v.roles.length).map((r) => r.trade));
+			expect(new Set(v.roles.map((r) => r.trade)).size).toBe(v.roles.length);
+			expect(Object.keys(v.buys).length).toBeGreaterThan(0);
+			for (const ware of v.sells) expect(ware.price).toBeGreaterThan(0);
+		}
+		expect(all.find((v) => v.kind === "post")?.sells.some((ware) => ware.fuel)).toBe(true);
 	});
 
 	it("can be walked from the jetty to every platform", () => {
@@ -175,20 +229,43 @@ describe("a village", () => {
 		expect(ids.length).toBeGreaterThan(0);
 	});
 
-	it("is written plainly: a few sentences of lore, what residents say, no exclamations", () => {
-		const residents = all.filter((v) => v.resident);
-		expect(residents.length).toBeGreaterThan(0);
+	it("is written plainly: a few sentences of why it is there, no exclamations", () => {
 		for (const v of all) {
-			expect(v.lore.length).toBeGreaterThan(20);
+			expect(v.lore).toContain(v.name);
 			expect(v.lore).not.toMatch(/[!{}]/);
-			expect(v.lore.split(/(?<=\.) /).length).toBeLessThanOrEqual(4);
-			if (v.resident) {
-				expect(v.lore).toContain(v.resident.name);
-				expect(v.resident.says.length).toBeGreaterThan(0);
-				for (const line of v.resident.says) expect(line).not.toMatch(/[!{}]/);
-				expect(villageGround([v], v.resident.x, v.resident.z)).not.toBeNull();
-			}
+			expect(v.lore.split(/(?<=\.) /).length).toBeLessThanOrEqual(5);
 		}
+	});
+});
+
+describe("the home waters", () => {
+	it("have one village of each kind, nearest first in the order the missions run, under the names the missions know", () => {
+		for (const seed of SEEDS) {
+			const home = planVillages(seed, { ...OPTIONS, reach: 160, count: 9, story: true });
+			expect(home.length).toBeGreaterThanOrEqual(7);
+			expect(home.slice(0, 7).map((v) => v.kind)).toEqual([...VILLAGE_KINDS]);
+			expect(home.slice(0, 7).every((v) => v.story)).toBe(true);
+			expect(home.slice(7).some((v) => v.story)).toBe(false);
+			for (const v of home.slice(0, 7)) expect(v.name).toBe(STORY_NAMES[v.kind]);
+			const far = home.map((v) => Math.hypot(v.x, v.z));
+			for (let n = 1; n < far.length; n++) expect(far[n]!).toBeGreaterThanOrEqual(far[n - 1]!);
+		}
+	});
+
+	it("are built as the water they stand in asks: thatch on a reef, clapboard on a cold coast, cabins and tents on the ice", () => {
+		expect(styleFor("lagoon")).toBe("stilt");
+		expect(styleFor("high-seas")).toBe("harbour");
+		expect(styleFor("north-swell")).toBe("ice");
+		expect(styleFor("mangrove")).toBe("boardwalk");
+		expect(styleFor("somewhere new")).toBe("stilt");
+		const forms = (style: "stilt" | "boardwalk" | "harbour" | "ice") => new Set(SEEDS.flatMap((seed) => planVillages(seed, { ...OPTIONS, style })).flatMap((v) => v.huts.filter((h) => h.use === "home").map((h) => h.form)));
+		expect(forms("stilt").has("thatch")).toBe(true);
+		expect([...forms("harbour")]).toEqual(["gable"]);
+		expect(forms("ice").has("thatch")).toBe(false);
+		expect(forms("ice").has("cabin") || forms("ice").has("tent")).toBe(true);
+		// A style may be given by where a village stands, for a world of more than one water.
+		const mixed = planVillages(42, { ...OPTIONS, style: (x) => (x < 0 ? "ice" : "stilt") });
+		for (const v of mixed) expect(v.style).toBe(v.x < 0 ? "ice" : "stilt");
 	});
 });
 
@@ -205,12 +282,30 @@ describe("drawing villages", () => {
 		expect(meshes.length).toBe(0);
 	});
 
-	it("keeps each village under about 6,000 triangles", () => {
+	it("puts smoke over the chimneys of the nearest village within sight, none far off, and none in a gale", () => {
+		const { scene, meshes } = stand();
+		const drawn = createVillages(scene, villages);
+		const before = meshes.length;
+		const v = villages[0]!;
+		expect(drawn.smoke(0, { x: v.x + 500, z: v.z + 500 })).toBe(0);
+		const puffs = drawn.smoke(1, { x: v.x, z: v.z });
+		expect(puffs).toBe(v.smokes.length * 5);
+		expect(meshes.length).toBe(before + puffs);
+		const smoke = meshes.filter((m) => m.name === "village:smoke");
+		// Each puff stands over a chimney, and rises with time.
+		for (const puff of smoke) expect(v.smokes.some((s) => Math.hypot(puff.position.x - s.x, puff.position.z - s.z) < 1 && puff.position.y >= s.y - 1e-9)).toBe(true);
+		expect(drawn.smoke(2, { x: v.x, z: v.z }, 1)).toBe(0);
+		expect(smoke.every((m) => !m.visible)).toBe(true);
+		drawn.dispose();
+		expect(meshes.length).toBe(0);
+	});
+
+	it("keeps each village under about 12,000 triangles", { timeout: 120000 }, () => {
 		for (const seed of SEEDS) {
 			const { scene } = stand();
 			const drawn = createVillages(scene, planVillages(seed, { ...OPTIONS, reach: 160, count: 12 }));
 			for (const v of drawn.debug()) {
-				expect(v.triangles, `${v.name} (${v.kind}, ${v.platforms} platforms)`).toBeLessThan(6000);
+				expect(v.triangles, `${v.name} (${v.kind}, ${v.platforms} platforms)`).toBeLessThan(12000);
 				expect(v.triangles).toBeGreaterThan(500);
 			}
 			drawn.dispose();

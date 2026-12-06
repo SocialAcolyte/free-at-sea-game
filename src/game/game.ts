@@ -81,8 +81,9 @@ import { createClock, createTimers, type Due, dueFrom } from "./timers";
 import { createModels, DOCK_DECK, DOME_RADIUS, extentOf, type Gap, RAIL_HALF, RAIL_OUT, SEA_FITS, type SeaFit, seaRoomSolid, turnOf, UPPER_HEIGHT } from "./models";
 import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
-import { createVillages, planVillages, type Village, villageGround, villageSolid } from "./villages";
-import { createNpcs } from "./npcs";
+import { createVillages, planVillages, styleFor, type Village, villageGround, villageSolid } from "./villages";
+import { createNpcs, type Routine } from "./npcs";
+import { createVillageLife, type LifeSave, type VillageLife } from "./villagelife";
 import { createTrash, RUBBISH } from "./trash";
 import { CHEST_REACH, CHEST_WOOD, chestGeometry, type ChestSave, type ChestSpot, CHESTS_PER_BOAT, chestsFrom, putIn, takeOut } from "./chests";
 import { lookFor as lookForSeed, lookOf } from "./skins";
@@ -565,8 +566,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const villageLift = climate.calm > 1.3 ? 1.5 : climate.calm > 0.8 ? 0.45 : 0;
 	// The stilt villages: the same for everyone in a climate (the seed is the climate's), so players on one network share
 	// them; any that would stand on one of this world's towns are left out.
-	const villageList = planVillages(VILLAGE_SEED + [...climate.id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7), { reach: 140, count: 9, isLand: (x, z) => scenery.ground(x, z) !== null, keepClear: [], lift: villageLift }).filter((v) => world.bases.every((base) => Math.hypot(base.site >= 0 ? (host.sites[base.site]?.x ?? 1e9) - v.x : 1e9, base.site >= 0 ? (host.sites[base.site]?.z ?? 1e9) - v.z : 1e9) > v.extent + 8));
+	const villageList = planVillages(VILLAGE_SEED + [...climate.id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7), { reach: 140, count: 9, isLand: (x, z) => scenery.ground(x, z) !== null, keepClear: [], lift: villageLift, style: styleFor(climate.id), story: true }).filter((v) => world.bases.every((base) => Math.hypot(base.site >= 0 ? (host.sites[base.site]?.x ?? 1e9) - v.x : 1e9, base.site >= 0 ? (host.sites[base.site]?.z ?? 1e9) - v.z : 1e9) > v.extent + 8));
 	const villageLog = { seen: new Set(world.villages?.seen ?? []), taken: new Set(world.villages?.taken ?? []) };
+	/** For tests: seconds the villagers' clock is run ahead of the wall's. */
+	let villageSkew = 0;
+	/** For tests: the base's tier, when it is to be other than what it is. */
+	let tierForced: number | null = null;
 	// Beyond the home waters the sea goes on, square after square, each with villages of its own from its own seed:
 	// planned and drawn as they are neared, let go when far behind. The same everywhere for everyone in a climate.
 	const SEA_SQUARE = 220;
@@ -576,10 +581,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const view = createVillages(scene, list);
 		view.setTaken([...villageLog.taken]);
 		view.shift(adrift.x, adrift.z);
-		// The people of the villages somebody still lives in, and their boats: on a clock every player shares, so two
-		// players see the same people about the same errands.
+		// The people of the villages and their boats. The boats are on a clock every player shares, so two players see
+		// the same boats about the same errands.
 		const people = createNpcs(scene, {
-			villages: list.filter((v) => v.resident),
+			villages: list,
+			away: () => life.away(),
 			isLand: (x, z) => scenery.ground(x, z) !== null,
 			person: (seed) => bodies.body(undefined, lookForSeed(seed)),
 			drop: (body) => bodies.drop(body),
@@ -604,6 +610,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const moved = move(village) as Village;
 		moved.id = `${square}/${village.id}`;
 		moved.loot = moved.loot.map((cache) => ({ ...cache, id: `${square}/${cache.id}` }));
+		// Only the home waters' villages are the ones the missions run through.
+		moved.story = false;
 		return moved;
 	};
 	let roamedAt = -10;
@@ -619,7 +627,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const key = `${sx},${sz}`;
 				if ((sx === 0 && sz === 0) || villageViews.has(key)) continue;
 				const [ox, oz] = [sx * SEA_SQUARE, sz * SEA_SQUARE];
-				const planned = planVillages(villageSeed + sx * 7919 + sz * 104729, { reach: 95, count: 4, isLand: (x, z) => scenery.ground(x + ox, z + oz) !== null, keepClear: [], lift: villageLift });
+				const planned = planVillages(villageSeed + sx * 7919 + sz * 104729, { reach: 95, count: 4, isLand: (x, z) => scenery.ground(x + ox, z + oz) !== null, keepClear: [], lift: villageLift, style: styleFor(climate.id) });
 				const near = allVillages();
 				addVillages(
 					key,
@@ -653,16 +661,33 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			villageViews.clear();
 		},
-		/** The villagers and their boats about their day, drawn round wherever the colonist is. */
+		/** The villagers and their boats about their day, drawn round wherever the colonist is; and the smoke of the nearest village's chimneys. */
 		tick: (dt: number) => {
 			const at = colonist ? (tugs[me.aboard] ?? me) : raft.bounds();
 			const near = { x: at.x + adrift.x, z: at.z + adrift.z };
-			for (const one of villageViews.values()) one.people.tick(Date.now() / 1000, dt, near);
+			// By day they work, at dusk they come to the hearth, at night and in a storm they are indoors.
+			const light = lightOf(cycle);
+			const routine: Routine = weather === "Storm" || light === "night" ? "home" : light === "dusk" ? "gather" : "work";
+			const eye = colonist && me.aboard < 0 && !me.wet ? { x: me.x + adrift.x, z: me.z + adrift.z } : null;
+			for (const one of villageViews.values()) {
+				one.people.tick(Date.now() / 1000 + villageSkew, dt, near, { routine, eye });
+				one.view.smoke(time, near, weather === "Storm" ? 1 : weather === "Windy" ? 0.6 : 0.15);
+			}
 		},
 		/** Someone near enough to talk to, in the world's frame. */
-		person: (x: number, z: number) => {
+		person: (x: number, z: number, reach = 0.45) => {
 			for (const one of villageViews.values()) {
-				const found = one.people.nearest(x, z, 0.45);
+				const found = one.people.nearest(x, z, reach);
+				if (found) return found;
+			}
+			return null;
+		},
+		hold: (id: string | null) => {
+			for (const one of villageViews.values()) one.people.hold(id);
+		},
+		roster: (village: string) => {
+			for (const one of villageViews.values()) {
+				const found = one.people.roster(village);
 				if (found) return found;
 			}
 			return null;
@@ -3952,6 +3977,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		};
 		world.harvest = finds.state();
 		world.villages = { seen: [...villageLog.seen], taken: [...villageLog.taken] };
+		world.quests = life.save();
 		world.trash = { taken: trash.taken(), kg: cleaned.kg, pieces: cleaned.pieces };
 		world.chests = chests.map((c) => ({ id: c.id, at: c.at, yaw: c.yaw, items: [...c.items] }));
 		const record = world.bases[index];
@@ -4041,6 +4067,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	});
 	/** The colonist's standing goals: three small things at a time, each paid when done. */
 	const todo = createTodo(kept?.todo, { survival, label: (item, n) => labelOf(item, climate.id, n).toLowerCase() });
+	{
+		// What the standing goals count, the missions hear of too.
+		const add = todo.add.bind(todo);
+		todo.add = (count, by = 1) => {
+			add(count, by);
+			life.counted(count, by);
+		};
+	}
 	let todoSaid = "";
 	let todoAt = -10;
 	const todoView = () => ({ knife: living.has("knife"), boatLeft: FITTING_IDS.filter((id) => !living.owned(id)).length, land: scenery.hasLand(), ladder: survival });
@@ -4124,6 +4158,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return use === "port" || use === "dock";
 	};
 	const sellsFor = (id: ItemId) => Math.max(1, Math.round(itemPrice(id) * mode.wages));
+	/** A village that buys, when the colonist is standing in one: the bag sells there as it does at a Port, at the village's prices. */
+	const atMarket = () => (colonist && me.ashore && me.aboard < 0 ? life.market() : null);
 	/** Everything in the bag goes into the store: only at a Port or a Dock. */
 	const stow = () => {
 		if (!(atHarbour() || atLocker() || atCache()) || carried() === 0) return audio.deny();
@@ -4138,12 +4174,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	/** Sells `n` of something at a Port or a Dock, from the bag and the store. */
 	const sell = (id: ItemId, n: number) => {
-		if (!atHarbour() || mode.creative) return audio.deny();
-		const sold = draw(id, Math.min(n, have(id)));
+		const market = atHarbour() ? null : atMarket();
+		if (!(atHarbour() || market) || mode.creative) return audio.deny();
+		const sold = draw(id, Math.min(n, have(id)), !market);
 		if (!sold) return audio.deny();
-		craneUntil = time + 16;
-		credits += sold * sellsFor(id);
-		ui.float(`+${sold * sellsFor(id)}`, size.width / 2, size.height * 0.55, "good");
+		const each = market ? market.pays(id) : sellsFor(id);
+		if (!market) craneUntil = time + 16;
+		credits += sold * each;
+		ui.float(`+${sold * each}`, size.width / 2, size.height * 0.55, "good");
 		ui.bump("credits");
 		audio.coin();
 	};
@@ -4817,6 +4855,88 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		ui.news(`${label} · Renown +${amount}`, "good");
 		dirty = true;
 	});
+	/**
+	 * The base's tier, as missions ask after it. Until tiers are their own thing this is the town's rank, counted from 1.
+	 * (The tiers' own module replaces this line.)
+	 */
+	const baseTier = () => tierForced ?? Math.max(1, rank + 1);
+	/** Fuel into the tanks, where a boat has tanks: null until there are any, and then no village sells fuel. (The fuel module sets this.) */
+	const refuel: ((litres: number) => boolean) | null = null;
+	/** Life in the villages (villagelife.ts): talking, the notice boards, buying and selling, and the missions they give. */
+	const life: VillageLife = createVillageLife(scene, {
+		save: world.quests as LifeSave | undefined,
+		villages: () => allVillages(),
+		people: { nearest: (x, z, reach) => villages.person(x, z, reach), hold: (id) => villages.hold(id), roster: (id) => villages.roster(id) },
+		me: () => {
+			const tug = tugs[me.aboard];
+			const at = tug ?? me;
+			const afloat = tug && (tug.depth ?? 0) <= 0.2 && (tug.alt ?? 0) <= 0;
+			return { x: at.x + adrift.x, z: at.z + adrift.z, afoot: colonist && me.aboard < 0 && !me.wet && !lost, wet: me.wet && me.aboard < 0, depth: me.depth, boat: tug && afloat ? { x: tug.x + adrift.x, z: tug.z + adrift.z, heading: tug.heading } : null };
+		},
+		home: () => {
+			const b = raft.bounds();
+			return { x: b.x + adrift.x, z: b.z + adrift.z, here: colonist && standing() >= 0 };
+		},
+		card: (card, pick) => ui.incident(card, pick),
+		news: (text, tone) => ui.news(text, tone),
+		sound: (what) => (what === "talk" ? audio.babble("fine") : what === "take" ? audio.choose() : what === "done" ? audio.rise() : what === "coin" ? audio.coin() : audio.deny()),
+		has: (item) => have(item),
+		give: (item, n) => {
+			// What does not fit in the bag goes to the store: a reward is never lost for want of room.
+			const left = n - put(item, n);
+			if (left > 0) body.store.set(item, (body.store.get(item) ?? 0) + left);
+		},
+		take: (item, n) => void draw(item, n),
+		credits: () => (mode.creative ? null : Math.floor(credits)),
+		pay: (amount) => {
+			if (mode.creative) return true;
+			if (credits < amount) return false;
+			credits -= amount;
+			ui.bump("credits");
+			dirty = true;
+			return true;
+		},
+		earn: (amount) => {
+			credits += amount;
+			ui.bump("credits");
+			dirty = true;
+		},
+		price: (item) => sellsFor(item),
+		itemName: (item, n) => itemName(item, n),
+		// Anything the base has by that name: a deck put to that use, a module built on the grid, a plan learned.
+		built: (what) => [...uses.values()].filter((use) => (use as string) === what).length + blocks.all().filter((part) => part.id === what).length + (living.owned(what) ? 1 : 0),
+		tier: () => baseTier(),
+		renown,
+		plan: (id) => {
+			if (living.owned(id)) return;
+			living.grant(id);
+			syncKit();
+			ui.news(`Learned: ${nodeOf(id)?.name ?? id}`, "good");
+		},
+		settler: (name, trade) => {
+			settlers += 1;
+			census();
+			ui.news(`${name}, the ${trade.toLowerCase()}, has moved to your base`, "good");
+			settle();
+			dirty = true;
+		},
+		light: () => lightOf(cycle),
+		weather: () => weather,
+		now: () => clock(),
+		day: () => day,
+		floor: (x, z) => floorAt(x, z),
+		isLand: (x, z) => scenery.ground(x, z) !== null,
+		drift: () => adrift,
+		touch: () => {
+			dirty = true;
+		},
+		lookAt: (x, z) => follow.face(Math.atan2(z - adrift.z - me.z, x - adrift.x - me.x), -0.16),
+		refuel,
+		busy: () => !!asking || !!telling || !!fade || lost || calling,
+		// The settlers wait for a quiet moment a little way into a sitting, once the opening is told, and say nothing where they are asked to keep quiet.
+		settlersAsk: () => (!survival || (body.opened >= SURVIVAL_OPENING.length && !body.done)) && time > 40 && QUERY.get("settlers") !== "quiet",
+		settlerFace: () => ({ id: 8200 + index, name: nameOf(8200 + index), job: `${callingOf(8200 + index)} · ${world.bases[index]?.name ?? "Home"}` }),
+	});
 	const toTell: string[] = [];
 	let toldAt = -10;
 	/** Enters something in the guide. An animal is named beside itself, `at` being where it is on the canvas; a growth is said on the news line. */
@@ -4824,6 +4944,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const entry = GUIDE.find((one) => one.id === id);
 		if (!entry || guide.has(id)) return;
 		guide.add(id);
+		life.entered(id);
 		if (at) ui.float(entry.title, at.x, at.y, "good");
 		// Said when there is quiet for it: it does not talk over other news.
 		else toTell.push(entry.title);
@@ -4852,7 +4973,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	// ── The magnifying glass (glass.ts): held to the eye it shows a second, narrow look through its lens (the scene
 	// drawn again into a target of its own, only while it is up), names what is under the middle of the lens, and
 	// enters an animal in the guide from much further off than the bare eye does ───────────────────────────────────
-	type Looked = { name: string; guide?: string; fact?: string };
+	/** `tag` says what kind of thing it is to a mission that wants something looked at: left out, an animal is `guide:<id>`. */
+	type Looked = { name: string; guide?: string; fact?: string; tag?: string; key?: string };
 	const glass = {
 		/** Asked for: held (a key, the mouse's right button), or put up and left there (a tapped word, a pad's button). */
 		held: false,
@@ -4941,7 +5063,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const dry = eye.y >= 0;
 		for (const find of finds.around(wx, wz, GLASS.near, dry ? ["float", "bed", "land", "shoal"] : ["float", "bed", "shoal"]).slice(0, 60)) {
 			if (dry && find.lies !== "float" && find.lies !== "land" && find.y < -0.3) continue;
-			list.push({ x: find.x - adrift.x, y: find.y, z: find.z - adrift.z, size: find.lies === "shoal" ? 0.35 : 0.05, reach: GLASS.near, what: { name: find.lies === "shoal" ? "Shoal" : itemName(find.item, find.gives) } });
+			list.push({ x: find.x - adrift.x, y: find.y, z: find.z - adrift.z, size: find.lies === "shoal" ? 0.35 : 0.05, reach: GLASS.near, what: { name: find.lies === "shoal" ? "Shoal" : itemName(find.item, find.gives), ...(find.lies === "shoal" ? { tag: "shoal" } : {}) } });
 		}
 		for (const peer of peerNames) list.push({ x: peer.x, y: peer.y - 0.25, z: peer.z, size: 0.3, reach: dry ? GLASS.far : GLASS.near, what: { name: peer.name } });
 		// From under the water that is all that can be made out, and the barge on the bottom.
@@ -4952,8 +5074,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		// Boats: their own lying off, the rest of their fleet and the villages' boats.
 		const own = tugs[0];
 		if (own?.placed && me.aboard < 0) list.push({ x: own.x, y: 0.1, z: own.z, size: 0.3, reach: GLASS.far, what: { name: `Your ${VESSELS[me.vessel].name.toLowerCase()}` } });
-		for (const spare of spares) list.push({ x: spare.x - adrift.x, y: 0.1, z: spare.z - adrift.z, size: 0.3, reach: GLASS.far, what: { name: VESSELS[spare.kind].name } });
-		for (const boat of [...villageViews.values()].flatMap((one) => one.people.boats())) list.push({ x: boat.x - adrift.x, y: 0.1, z: boat.z - adrift.z, size: 0.25, reach: GLASS.far, what: { name: VESSELS[boat.kind].name } });
+		for (const spare of spares) list.push({ x: spare.x - adrift.x, y: 0.1, z: spare.z - adrift.z, size: 0.3, reach: GLASS.far, what: { name: VESSELS[spare.kind].name, tag: "boat", key: `spare:${spare.kind}:${Math.round(spare.x)}:${Math.round(spare.z)}` } });
+		for (const boat of [...villageViews.values()].flatMap((one) => one.people.boats())) list.push({ x: boat.x - adrift.x, y: 0.1, z: boat.z - adrift.z, size: 0.25, reach: GLASS.far, what: { name: VESSELS[boat.kind].name, tag: "boat", key: boat.id } });
+		for (const sight of life.sights()) list.push({ x: sight.x - adrift.x, y: sight.y, z: sight.z - adrift.z, size: sight.size, reach: GLASS.far, what: { name: sight.name, tag: "boat", key: sight.name } });
 		// The places: the villages, the other bases, and the buoys over the sites not yet taken.
 		for (const { village } of villages.near(wx, wz, GLASS.far)) list.push({ x: village.x - adrift.x, y: 0.3, z: village.z - adrift.z, size: village.extent, reach: GLASS.far + village.extent, what: { name: village.name } });
 		for (const { base, n } of others()) {
@@ -4980,6 +5103,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (found) [glass.line, glass.keep] = [glassLine(found.what.name, found.far, found.what.fact), time + 0.4];
 			else if (time > glass.keep) glass.line = "";
 			if (found?.what.guide && !guide.has(found.what.guide) && !asking && !telling && !fade) enter(found.what.guide, lensOn(-1.25 * RIM));
+			// A mission may have been waiting for just this to be looked at: each thing counts once.
+			if (found) life.observed(found.what.tag ?? (found.what.guide ? `guide:${found.what.guide}` : ""), found.what.key ?? found.what.name);
 		}
 		const at = lensOn(0);
 		// The line stands clear of the rim, which is a fifth as wide again as the glass.
@@ -5562,6 +5687,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		cleaned.kg += kg;
 		cleaned.pieces += got.length;
 		cleaned.since += got.length;
+		life.counted("trash", got.length);
 		const nets = got.filter((piece) => piece.kind === "net").length;
 		if (nets) body.store.set("scrap", (body.store.get("scrap") ?? 0) + nets);
 		audio.water();
@@ -6535,6 +6661,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (!colonist) return ["town", Math.min(1, residents / 200)];
 		return ["harbour", 0.5];
 	};
+	/** The tracked mission as the goal line shows it: its title, and its next step with how far along it is. Null with none in hand. */
+	const missionGoal = () => {
+		const next = colonist ? life.goal() : null;
+		return next && { label: "", chapter: `Mission · ${next.title}`, items: [{ label: `${next.objective}${next.count ? ` · ${next.count}` : ""}`, done: next.ready }] };
+	};
 	/** The village the colonist is in or beside, and a cache within reach of their hand. In the world's frame. */
 	const villageHere = () => {
 		if (!colonist) return null;
@@ -6548,13 +6679,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Finding a village for the first time: its name and its story, on a card, and something for the finding. */
 	const visitVillages = () => {
 		const here = villageHere();
-		if (!here || villageLog.seen.has(here.village.id) || telling || fade || lost) return;
+		if (!here || villageLog.seen.has(here.village.id) || telling || fade || lost || asking || life.talking()) return;
 		villageLog.seen.add(here.village.id);
 		dirty = true;
 		gain("harvest", 6);
 		audio.village();
-		const who = here.village.resident;
-		ui.incident({ who: { id: 9000 + villageLog.seen.size, name: who?.name ?? here.village.name, job: who ? here.village.name : "Found", mood: who ? "happy" : "fine" }, says: [here.village.lore, ...(who?.says.slice(0, 1) ?? [])].join(" "), choices: [{ label: "Look round", note: `${here.village.loot.filter((c) => !villageLog.taken.has(c.id)).length} caches left`, dim: false }] }, () => ui.incident(null));
+		renown.gain(5, `Found ${here.village.name}`);
+		life.arrive(here.village);
 	};
 	/** Takes the cache in reach: what is in it goes into the bag, as far as there is room. */
 	const takeCache = () => {
@@ -6682,8 +6813,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (what === "dig") return me.aboard < 0 ? digBlock() : audio.deny();
 		if (what === "counter" || (me.wet && fight.cue && (what === "hook" || what === "fish"))) return strike();
 		// Somebody on the decks to talk to: E has a word with them, even beside a cache (F opens that).
-		const talkTo = what === "use" && me.aboard < 0 && !me.wet ? villages.person(me.x + adrift.x, me.z + adrift.z) : null;
-		if (talkTo) return ui.news(`${talkTo.name}: ${talkTo.says}`);
+		if (what === "use" && me.aboard < 0 && !me.wet && life.use()) return;
 		if ((what === "fish" || what === "use") && me.aboard < 0 && !me.wet && villageHere()?.cache && takeCache()) return;
 		if (what === "boat") {
 			changeBoat();
@@ -7261,6 +7391,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	/** The mark being steered for, picked on the chart: what to call it and where it is in the world. One at a time. */
 	let steered: { label: string; x: number; z: number } | null = null;
+	life.steerWith((mark) => {
+		steered = mark && colonist ? { label: mark.label, x: mark.x, z: mark.z } : null;
+		if (steered) ui.news(`Steering for ${steered.label}`);
+	});
 	/** Within this of the mark it has been reached, and is let go. */
 	const ARRIVED = 1.5;
 	/** How the mark steered for lies from the player now: how far, which way as the eye looks, and its compass bearing. Reaching it lets it go. */
@@ -7478,6 +7612,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		roam();
 		villages.tick(dt);
+		life.tick(dt);
 		// Into the water from anywhere, the view goes back behind their own eyes.
 		if (me.wet && !wasWet && me.aboard < 0) {
 			above = false;
@@ -7906,7 +8041,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				...(atCache() && carried() > 0 ? [{ key: "T", label: "Stow at the cache", act: "stow" as const }] : []),
 				...chestKey(),
 				...(villageHere()?.cache ? [{ key: "F", label: `Open the ${villageHere()?.village.name ?? ""} cache`, act: "fish" as const }] : villageHere() ? [{ label: villageHere()?.village.name ?? "" }] : []),
-				...(villages.person(me.x + adrift.x, me.z + adrift.z) ? [{ key: "E", label: `Talk to ${villages.person(me.x + adrift.x, me.z + adrift.z)?.name ?? ""}`, act: "use" as const }] : []),
+				...((word) => (word ? [{ key: "E", label: word.label, act: "use" as const }] : []))(life.prompt()),
 				...(living.owned("lamp") && (body.bag.get("fish") ?? 0) > 0 ? [{ key: "G", label: "Fill the lamp", act: "feed" as const }] : []),
 				...toolKey,
 				near ? { key: "E", label: "Board the tug", act: "use" } : own?.called ? { key: "E", label: "Whistle again", act: "use" } : { key: "E", label: "Call the tug", act: "use" },
@@ -8216,6 +8351,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** A new day: in Survival a night ended alive and afloat counts; a colonist gets a lost life back. */
 	const dawn = () => {
 		if (!colonist || lost || fade) return;
+		life.dawn();
 		// A night ended afloat adds to the run of them; one ended on the land ends it.
 		if (me.ashore) todo.set("streak", 0);
 		else todo.add("streak");
@@ -8513,7 +8649,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 
 			flow = flowOf(townNow());
 			const moods = [...homes.values()].map((home) => home.mood);
-			ui.goals(survival ? sagaGoals() : goalsFor(rank + 1));
+			// The goal line: the tracked mission's next step where there is one. (Whoever owns the goal line reads `missions.next()`.)
+			ui.goals(missionGoal() ?? (survival ? sagaGoals() : goalsFor(rank + 1)));
 			ui.body(
 				colonist
 					? {
@@ -8993,7 +9130,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			/** The stilt villages: how many, which are found, what is taken, and the one in reach. */
 			/** The villagers and their boats near the colonist, square by square. */
 			npcs: [...villageViews.values()].map((one) => one.people.debug()),
-			villages: { count: allVillages().length, squares: [...villageViews.keys()], list: allVillages().map((v) => ({ id: v.id, name: v.name, kind: v.kind, x: v.x, z: v.z, extent: v.extent, jetty: v.jetty.tie, caches: v.loot.map((c) => ({ id: c.id, x: c.x, z: c.z })) })), seen: [...villageLog.seen], taken: [...villageLog.taken], here: villageHere()?.village.name ?? null, cache: villageHere()?.cache?.id ?? null },
+			/** The missions: what is in hand and how far along, what is done, the goal line, and what they have put in the water. */
+			missions: life.debug(),
+			villages: { count: allVillages().length, squares: [...villageViews.keys()], list: allVillages().map((v) => ({ id: v.id, name: v.name, kind: v.kind, style: v.style, story: v.story, x: v.x, z: v.z, extent: v.extent, jetty: { ...v.jetty.tie, y: (v.platforms[v.jetty.from]?.top ?? FREEBOARD) - FREEBOARD }, people: v.roles.length, caches: v.loot.map((c) => ({ id: c.id, x: c.x, z: c.z })) })), seen: [...villageLog.seen], taken: [...villageLog.taken], here: villageHere()?.village.name ?? null, cache: villageHere()?.cache?.id ?? null },
 			/** The helm's wheel, if it is showing: where it is and how far it is turned; and the crane's ring. */
 			helm: { ...gripsSeen, side: helmState.side, pull: helmState.pull, eye: { ...eyeAt }, tilt: 2 * Math.acos(Math.min(1, Math.abs(eyeTilt.w))) },
 			pod: creatures.pod(),
@@ -9067,7 +9206,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			/** Dock congestion: traffic against berths, working and shut-in docks, and what the yard takes to build now. */
 			harbour: { ...harbour(), buildTime: buildTime() },
 			/** The story: chapter, beats told, what was chosen, and the beat on the card. */
-			story: { chapter: rank + 1, title: CHAPTERS[rank]?.title, seen: [...story.seen], choices: { ...story.choices }, telling: telling?.id ?? null, asking: asking?.id ?? null, remembered: remembered(story.choices), view: storyView() },
+			story: { chapter: rank + 1, title: CHAPTERS[rank]?.title, seen: [...story.seen], choices: { ...story.choices }, telling: telling?.id ?? null, asking: asking?.id ?? (life.talking() ? "village" : null), remembered: remembered(story.choices), view: storyView() },
 		}),
 		/** For tests: run a shift now; cast a net off the quay; collect from a deck (or everything); bring a story beat on; answer the card that is up. */
 		testShift() {
@@ -9101,6 +9240,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		testAnswer(n = 0) {
 			if (telling) answerBeat(n);
 			else if (asking) answer(n);
+			else if (life.talking()) life.answer(n);
 			else return false;
 			return true;
 		},
@@ -9436,9 +9576,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			count: carried(),
 			limit: kit().carry,
 			stored: stored(),
-			harbour: atHarbour(),
+			harbour: atHarbour() || !!atMarket(),
 			credits: !mode.creative,
-			rows: ITEM_IDS.filter((id) => have(id) > 0).map((id) => ({ id, label: itemName(id, 2), carried: body.bag.get(id) ?? 0, stored: body.store.get(id) ?? 0, price: sellsFor(id), food: foodOf(id) })),
+			rows: ITEM_IDS.filter((id) => have(id) > 0).map((id) => ({ id, label: itemName(id, 2), carried: body.bag.get(id) ?? 0, stored: body.store.get(id) ?? 0, price: atHarbour() ? sellsFor(id) : (atMarket()?.pays(id) ?? sellsFor(id)), food: foodOf(id) })),
 		}),
 		/** Eats one of something, or sells one or all of it at a Port or a Dock. */
 		useItem(id: ItemId, what: "eat" | "sell" | "sellAll") {
@@ -9810,7 +9950,74 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return true;
 		},
 		/** What has been found and read, and what the run is remembered for: for a journal. */
-		journal: () => ({ found: [...loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), ...GUIDE.filter((one) => guide.has(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` }))], total: loreCount(story.seen).of + GUIDE.length, remembered: sagaRemembered(story.choices), groups: [...loreGroups(story.seen), ...guideGroups(guide)], ending: survival ? endingCounts(sagaView()).map((thing) => thing.label) : [] }),
+		journal: () => {
+			// The mission log comes first: what is in hand, each step and how far along, then what is done.
+			const log = life.log();
+			const [inHand, done] = [log.entries.filter((one) => one.state === "active"), log.entries.filter((one) => one.state === "done")];
+			return {
+				found: [...log.entries.map(({ id, title, text, where }) => ({ id, title, text, where })), ...loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), ...GUIDE.filter((one) => guide.has(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` }))],
+				total: loreCount(story.seen).of + GUIDE.length + log.entries.length,
+				remembered: sagaRemembered(story.choices),
+				groups: [
+					...(inHand.length ? [{ id: "missions", label: "Missions in hand", look: "", found: inHand.map((one) => one.id), of: inHand.length }] : []),
+					{ id: "missions-done", label: "Missions done", look: "Ask in the villages, at their notice boards, and at home", found: done.map((one) => one.id), of: Math.max(log.of, done.length) },
+					...loreGroups(story.seen),
+					...guideGroups(guide),
+				],
+				ending: survival ? endingCounts(sagaView()).map((thing) => thing.label) : [],
+				/** Which entries are missions in hand, and the one the goal line follows. */
+				missions: { active: inHand.map((one) => one.id.slice(8)), tracked: life.missions.tracked() },
+			};
+		},
+		/**
+		 * The missions, for whoever draws the goal line or lists them: `active()` is every mission in hand with each step
+		 * and how far along it is, the tracked one first; `next()` is the tracked mission's next step (its title, the step,
+		 * a count such as "2 of 6", and where it is in the world if it is anywhere), null with nothing in hand; `track`
+		 * chooses which mission that is, and with `steer` sets the chart's "Steer for" to where its next step is.
+		 */
+		missions: {
+			active: () => life.active(),
+			next: () => life.goal(),
+			track: (id: string | null, steer = false) => life.track(id, steer),
+			log: () => life.log(),
+		},
+		/** For tests: the villagers' clock run on by so many seconds; the base's tier forced (null to let it be); a mission taken, or everything it waits on said to have happened. */
+		testVillagers(seconds: number) {
+			villageSkew += seconds;
+		},
+		testTier(n: number | null) {
+			tierForced = n;
+		},
+		/** For tests: who lives on a village and what each is doing; and a time of day that is dusk. */
+		testRoster: (village: string) => villages.roster(village),
+		testLeave: () => life.leave(),
+		testDusk: () => Array.from({ length: 200 }, (_, n) => n / 200).find((at) => lightOf(at) === "dusk" && lightOf(at + 0.01) === "dusk") ?? 0.7,
+		testMission(id: string, what: "take" | "note", kind?: string, key?: string, n = 1) {
+			if (what === "take") return life.missions.take(id, clock());
+			return life.missions.note(kind as Parameters<typeof life.missions.note>[0], key ?? "", n);
+		},
+		/** For tests: the colonist stood beside somebody of a village (by trade), or at its notice board; null if there is no such person out of doors. */
+		testVillager(village: string, trade: string) {
+			const v = allVillages().find((one) => one.id === village);
+			if (!v || !colonist) return null;
+			const board = trade === "board" ? v.features.find((f) => f.kind === "board") : null;
+			const who = board ? null : villages.roster(village)?.find((one) => one.trade === trade && !one.indoors && !one.away);
+			const at = board ?? who;
+			if (!at) return null;
+			// Beside them, on the side toward the middle of the deck they are on, wherever there is deck to stand on.
+			const deck = v.platforms.reduce((best, pl) => (Math.hypot(pl.x - at.x, pl.z - at.z) < Math.hypot(best.x - at.x, best.z - at.z) ? pl : best), v.platforms[0]!);
+			const toward = Math.atan2(deck.z - at.z, deck.x - at.x);
+			let spot = { x: at.x, z: at.z };
+			for (const [off, far] of [[0, board ? 0.13 : 0.2], [0.8, 0.2], [-0.8, 0.2], [1.6, 0.2], [-1.6, 0.2], [Math.PI, 0.2], [0, 0.14], [0, 0.28]] as const) {
+				const [x, z] = [at.x + Math.cos(toward + off) * far, at.z + Math.sin(toward + off) * far];
+				if (villageGround([v], x, z) !== null && !villageSolid([v], x, z)) {
+					spot = { x, z };
+					break;
+				}
+			}
+			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, move: null, wet: false, ashore: true, depth: 0 });
+			return who ? { name: who.name, trade: who.trade, x: who.x, z: who.z } : { name: "Notice board", trade: "board", x: at.x, z: at.z };
+		},
 		/** What is worn, what can be held and which is in the hand, and the tug's fittings. */
 		kit: () => living.kit(),
 		wearItem(id: string, on: boolean) {
@@ -9835,8 +10042,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				const [cx, cz] = [Math.floor((x + CHART.half) / cell), Math.floor((z + CHART.half) / cell)];
 				return cx >= 0 && cz >= 0 && cx < CHART.cells && cz < CHART.cells && seen[cx + cz * CHART.cells] === 1;
 			};
-			type Mark = { kind: "wreck" | "camp" | "find" | "shoal" | "pod" | "shark" | "fire" | "tug" | "lane" | "note"; x: number; z: number; label: string; to?: { x: number; z: number } };
+			type Mark = { kind: "wreck" | "camp" | "find" | "shoal" | "pod" | "shark" | "fire" | "tug" | "lane" | "note" | "village" | "mission"; x: number; z: number; label: string; to?: { x: number; z: number }; told?: boolean };
 			const marks: Mark[] = [];
+			// The villages found or heard of, and where the tracked mission sends you: on the chart whether or not the water between has been seen.
+			if (colonist) for (const mark of life.marks(villageLog.seen)) marks.push(mark);
 			if (known(wreckAt.x, wreckAt.z)) marks.push({ kind: "wreck", x: wreckAt.x, z: wreckAt.z, label: crates.some((c) => !lifted_.has(c.n)) ? "The barge: cargo still down" : "The barge" });
 			const now = clock();
 			for (const fire of fires) marks.push({ kind: fire.until > now ? "fire" : "camp", x: fire.wx, z: fire.wz, label: fire.until > now ? `Fire: ${Math.round(fire.until - now)} s` : "Cold fire ring" });
@@ -10535,6 +10744,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			peers.clear();
 			peerTowns.dispose();
 			villages.dispose();
+			life.dispose();
 			trash.dispose();
 			ui.body(null);
 			ui.fade(null);

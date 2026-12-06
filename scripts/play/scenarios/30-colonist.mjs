@@ -409,7 +409,7 @@ export default [
 	},
 	{
 		name: "villages",
-		about: "Stilt villages lie out on the water: one can be walked on from its jetty, is found with a card, and has caches whose things go into the bag; taken stays taken after a reload",
+		about: "Villages lie out on the water: one can be walked on from its jetty, is found with a card, and has caches put by whose things go into the bag; taken stays taken after a reload",
 		async run(ctx) {
 			const game = await colonist(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.25)]`);
@@ -1792,13 +1792,15 @@ export default [
 	},
 	{
 		name: "villagers",
-		about: "A lived-in village has people about its decks and boats at its jetty; one can be talked to with E, and says something",
+		about: "A village has people about its decks and boats at its jetty; one can be talked to with E, and answers on the talking card",
 		async run(ctx) {
 			const game = await colonist(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.25)]`);
 			// The first home village somebody lives in.
 			const lived = await game.call(`(() => { for (let k = 0; k < 9; k++) { const r = g.testVillage(k); if (r) { for (let i = 0; i < 20; i++) g.testRun(0.1); const p = g.debug().npcs[0]; if (p && p.people && p.people.length) return k; } } return -1; })()`);
 			atLeast(lived, 0, "a village with people in it");
+			// Whoever met them on the jetty has said their piece.
+			await clearCards(game);
 			const { people, planned } = await game.g(`d.npcs[0]`);
 			more(people.length, 0, "people drawn about the village");
 			// Stand beside the first villager drawn and talk.
@@ -1807,8 +1809,9 @@ export default [
 			const who = { ...drawn, name: planned.villagers.find((v) => v.id === drawn.id).name };
 			await game.call(`[g.testAshore(${who.x}, ${who.z}), g.testRun(0.2)]`);
 			await game.call(`g.act("use")`);
-			// Whoever is nearest answers: where two stand together it may be the other one.
-			await game.waitText("[data-news]", new RegExp(`(${people.map((one) => one.name).join("|")}):`, "i"), { timeout: 4000 });
+			// Whoever is nearest answers, on the talking card: where two stand together it may be the other one.
+			await game.waitText("[data-incident]", new RegExp(`(${planned.villagers.map((one) => one.name).join("|")})`, "i"), { timeout: 4000 });
+			await clearCards(game);
 		},
 	},
 	{

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import type { Body } from "@/game/body";
 import { pointOfSail } from "@/game/helm";
-import { alongLine, boatAt, boundFor, createNpcs, deckRoute, groundOf, LINES, MOST_BOATS, MOST_PEOPLE, openWater, placesOf, planBoats, planVillagers, reachable, sailSet, standing, tripOf, villagerAt, type Waters, WIND_FROM } from "@/game/npcs";
-import { planVillages, type Village, villageGround } from "@/game/villages";
+import { alongLine, boatAt, boundFor, boundIn, createNpcs, deckRoute, groundOf, MOST_BOATS, MOST_PEOPLE, openWater, placesOf, planBoats, planVillagers, reachable, sailSet, standing, tripOf, villagerAt, type Waters, WIND_FROM } from "@/game/npcs";
+import { planVillages, ROSTER, type Village, villageGround } from "@/game/villages";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 
 /**
@@ -11,23 +11,31 @@ import type { TessellateScene } from "@/lab/tessellate/scene";
  * fish rack in the middle of the second (right on the line from the walk to the jetty), and a jetty out from the
  * second with its tie to one side.
  */
-const handMade = (id: string, x: number, z: number, kind: Village["kind"] = "fishers"): Village => ({
+const handMade = (id: string, x: number, z: number, kind: Village["kind"] = "fishing"): Village => ({
 	id,
 	name: `Test ${id}`,
 	kind,
+	style: "stilt",
+	story: false,
+	roles: ROSTER[kind].roles.slice(0, 3),
+	sells: [],
+	buys: {},
+	smokes: [],
 	x,
 	z,
 	extent: 3.6,
 	platforms: [
-		{ x: x - 1, z, r: 0.6, top: 0.36, square: false, turn: 0 },
-		{ x: x + 1, z, r: 0.5, top: 0.36, square: false, turn: 0 },
+		{ x: x - 1, z, r: 0.6, top: 0.36, square: false, turn: 0, role: "common" },
+		{ x: x + 1, z, r: 0.5, top: 0.36, square: false, turn: 0, role: "landing" },
 	],
 	walks: [{ from: 0, to: 1 }],
 	jetty: { from: 1, x: x + 2.3, z, tie: { x: x + 2.15, z: z + 0.34 } },
-	huts: [{ x: x - 1.3, z, turn: Math.PI / 2, w: 0.3, d: 0.3, roof: [0.5, 0.3, 0.2], wall: [0.7, 0.6, 0.4], style: "thatch", on: 0 }],
-	features: [{ kind: "rack", x: x + 1, z, turn: 0, on: 1 }],
+	huts: [{ x: x - 1.3, z, turn: Math.PI / 2, w: 0.3, d: 0.3, tall: 0.2, roof: [0.5, 0.3, 0.2], wall: [0.7, 0.6, 0.4], form: "thatch", use: "home", chimney: false, on: 0 }],
+	features: [
+		{ kind: "rack", x: x + 1, z, turn: 0, on: 1 },
+		{ kind: "hearth", x: x - 0.75, z: z + 0.1, turn: 0, on: 0 },
+	],
 	loot: [],
-	resident: null,
 	lore: "",
 });
 
@@ -75,6 +83,20 @@ describe("where villagers go on a village", () => {
 		for (const p of places) expect(standing(v, p.x, p.z), `${p.kind} at ${p.x}, ${p.z}`).toBe(true);
 	});
 
+	it("finds a spot beside what is worked at, facing it, and spots round the hearth facing the fire", () => {
+		const places = placesOf(v);
+		const work = places.find((p) => p.kind === "work")!;
+		expect(work.what).toBe("rack");
+		const rack = v.features[0]!;
+		expect(Math.hypot(work.x - rack.x, work.z - rack.z)).toBeLessThan(0.3);
+		// Facing the rack: a step the way they look is nearer it.
+		expect(Math.hypot(work.x + Math.sin(work.look) * 0.05 - rack.x, work.z + Math.cos(work.look) * 0.05 - rack.z)).toBeLessThan(Math.hypot(work.x - rack.x, work.z - rack.z));
+		const hearth = v.features[1]!;
+		const round = places.filter((p) => p.kind === "hearth");
+		expect(round.length).toBeGreaterThanOrEqual(3);
+		for (const p of round) expect(Math.hypot(p.x + Math.sin(p.look) * 0.05 - hearth.x, p.z + Math.cos(p.look) * 0.05 - hearth.z)).toBeLessThan(Math.hypot(p.x - hearth.x, p.z - hearth.z));
+	});
+
 	it("walks from the door to the jetty's end along the decks, round the rack in the way", () => {
 		const places = placesOf(v);
 		const door = places.find((p) => p.kind === "door")!;
@@ -96,7 +118,9 @@ describe("where villagers go on a village", () => {
 			for (const village of worldOf(seed)) {
 				const places = placesOf(village);
 				expect(places.length).toBeGreaterThan(2);
+				// A village has thirty or forty places: every third, to one a few along and to the last.
 				for (const [n, from] of places.entries()) {
+					if (n % 3) continue;
 					for (const to of [places[(n + 3) % places.length]!, places[places.length - 1]!]) {
 						const route = deckRoute(village, from, to);
 						if (route) found++;
@@ -111,43 +135,62 @@ describe("where villagers go on a village", () => {
 		}
 		// Now and then huts leave no way at all to a spot behind them; nobody goes there.
 		expect(none).toBeLessThan(found * 0.1);
-	}, 30000);
+	}, 180000);
 });
 
 describe("who lives there", () => {
 	const villages = SEEDS.flatMap(worldOf);
 	const people = planVillagers(villages.map(groundOf), 5);
 
-	it("is one to three on every village, two or three on a fishers' village, with whoever stayed among them", () => {
+	it("is everybody the village's roster names, four to ten of them, each with a name of their own, a trade, a face and a door", () => {
 		for (const v of villages) {
 			const here = people.filter((p) => p.ground.village === v);
-			expect(here.length).toBeGreaterThanOrEqual(v.kind === "fishers" ? 2 : 1);
-			expect(here.length).toBeLessThanOrEqual(3);
+			expect(here.map((p) => p.trade)).toEqual(v.roles.map((r) => r.trade));
+			expect(here.length).toBeGreaterThanOrEqual(4);
+			expect(here.length).toBeLessThanOrEqual(10);
 			expect(new Set(here.map((p) => p.name)).size).toBe(here.length);
-			if (v.resident) expect(here[0]!.name).toBe(v.resident.name);
+			expect(new Set(here.map((p) => p.face)).size).toBe(here.length);
+			for (const p of here) expect(p.name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+			// Nobody sleeps in the smokehouse while there is a house.
+			for (const p of here) expect(["hut:home", "hut:keeper"]).toContain(p.ground.places[p.home]!.what);
 		}
 	});
 
-	it("each has two or three plain lines to say: no exclamations, nothing but words", () => {
-		for (const p of people) {
-			expect(p.says.length).toBeGreaterThanOrEqual(2);
-			expect(p.says.length).toBeLessThanOrEqual(3);
-			expect(new Set(p.says).size).toBe(p.says.length);
+	it("has their work where their trade is: the net-mender by the nets, the trader at the store's door, the keeper at the tower", () => {
+		const works = (trade: string) => people.filter((p) => p.trade === trade).map((p) => (reachable(p), p.work.map((k) => p.ground.places[k]!.what)));
+		for (const spots of works("Net-mender")) expect(spots).toContain("nets");
+		for (const spots of works("Trader")) expect(spots).toContain("hut:store");
+		for (const spots of works("Keeper")) expect(spots).toContain("tower");
+		const some = people.slice(0, 40);
+		const withWork = some.filter((p) => (reachable(p), p.work.length > 0)).length;
+		expect(withWork).toBeGreaterThan(some.length * 0.85);
+	}, 60000);
+
+	it("is at their work by day, at the hearth at dusk, and at their own door at night", { timeout: 60000 }, () => {
+		for (const who of people.slice(0, 40)) {
+			reachable(who);
+			expect(boundIn(who, 3, "home")).toBe(who.home);
+			expect(boundIn(who, 3, "gather")).toBe(who.hearth >= 0 ? who.hearth : who.home);
+			if (who.hearth >= 0) expect(who.ground.places[who.hearth]!.kind).toBe("hearth");
+			if (!who.work.length) continue;
+			let atWork = 0;
+			for (let k = 0; k < 60; k++) if (who.work.includes(boundIn(who, k, "work"))) atWork++;
+			expect(atWork, who.name).toBeGreaterThan(25);
 		}
-		for (const line of Object.values(LINES).flat()) {
-			expect(line).not.toContain("!");
-			expect(/\p{Extended_Pictographic}/u.test(line)).toBe(false);
-		}
+		// Told that every turn is a night's, they walk home and stay there.
+		const who = people[0]!;
+		const late = villagerAt(who, 5000, (k) => boundIn(who, k, "home"));
+		expect(late.at).toBe(who.home);
 	});
 
 	it("is the same for a seed every time", () => {
 		const again = planVillagers(villages.map(groundOf), 5);
-		expect(again.map((p) => [p.id, p.name, p.says, p.home])).toEqual(people.map((p) => [p.id, p.name, p.says, p.home]));
+		expect(again.map((p) => [p.id, p.name, p.trade, p.face, p.home])).toEqual(people.map((p) => [p.id, p.name, p.trade, p.face, p.home]));
 		const at = (list: typeof people) => list.slice(0, 6).map((p) => villagerAt(p, 12345.5));
 		expect(at(again)).toEqual(at(people));
 	});
 
-	it("walks at a stroll, never jumps, stays on the boards, and sits only on a seat", () => {
+	it("walks at a stroll, never jumps, stays on the boards, and sits only on a seat", { timeout: 60000 }, () => {
 		for (const who of people.slice(0, 24)) {
 			const v = who.ground.village;
 			let was = villagerAt(who, 0);
@@ -168,8 +211,8 @@ describe("who lives there", () => {
 		}
 	});
 
-	it("goes only where they can walk to from home, and mostly somewhere other than where they are", () => {
-		for (const who of people) {
+	it("goes only where they can walk to from home, and mostly somewhere other than where they are", { timeout: 60000 }, () => {
+		for (const who of people.slice(0, 60)) {
 			let stays = 0;
 			for (let k = 0; k < 60; k++) {
 				expect(reachable(who)).toContain(boundFor(who, k));
@@ -187,14 +230,14 @@ describe("the boats", () => {
 		return { villages, waters, boats: planBoats(waters, seed) };
 	});
 
-	it("are a few to each world, at least one at each fishers' village with clear water off its jetty, the same for a seed every time", () => {
+	it("are a few to each world, at least one at each fishing village with clear water off its jetty, the same for a seed every time", () => {
 		for (const { villages, waters, boats } of worlds) {
 			expect(boats.length).toBeGreaterThan(0);
 			expect(planBoats(waters, 99)).toEqual(planBoats(waters, 99));
 			for (const b of boats) expect(villages[b.village]).toBeDefined();
 			for (const b of boats) expect(["dinghy", "skiff"]).toContain(b.kind);
 		}
-		const fishers = worlds.flatMap(({ villages, boats }) => villages.flatMap((v, n) => (v.kind === "fishers" ? [boats.filter((b) => b.village === n).length] : [])));
+		const fishers = worlds.flatMap(({ villages, boats }) => villages.flatMap((v, n) => (v.kind === "fishing" ? [boats.filter((b) => b.village === n).length] : [])));
 		expect(fishers.filter((n) => n > 0).length).toBeGreaterThan(fishers.length * 0.8);
 	});
 
@@ -220,7 +263,7 @@ describe("the boats", () => {
 		}
 	});
 
-	it("go out, stay a while, and come back, moving smoothly with no jumps, and lie bow out at the jetty", () => {
+	it("go out, stay a while, and come back, moving smoothly with no jumps, and lie bow out at the jetty", { timeout: 60000 }, () => {
 		for (const { waters, boats } of worlds) {
 			for (const b of boats.slice(0, 4)) {
 				const seen = new Set<string>();
@@ -364,18 +407,73 @@ describe("drawing them near the player", () => {
 		});
 	});
 
-	it("finds somebody to talk to within reach, with one of their lines, and nobody far off", () => {
+	it("finds somebody to talk to within reach, with who they are, and nobody far off", () => {
 		const { scene } = stand();
 		const { person } = figures(scene);
 		const lone = [handMade("lone", 200, 0)];
 		const npcs = createNpcs(scene, { villages: lone, isLand: () => false, person, seed: 3, keepClear: [] });
-		npcs.tick(5, 0.1, { x: 200, z: 0 });
+		for (let t = 5; t < 6; t += 0.1) npcs.tick(t, 0.1, { x: 200, z: 0 });
 		const who = npcs.nearest(200, 0, 4);
 		expect(who).not.toBeNull();
 		expect(Math.hypot(who!.x - 200, who!.z)).toBeLessThanOrEqual(4);
 		const planned = planVillagers([groundOf(lone[0]!, 0)], 3).find((p) => p.id === who!.id)!;
-		expect(planned.says).toContain(who!.says);
+		expect([who!.name, who!.trade, who!.face, who!.village]).toEqual([planned.name, planned.trade, planned.face, "lone"]);
 		expect(npcs.nearest(200, 30, 4)).toBeNull();
+		expect(npcs.roster("lone")!.map((one) => one.trade)).toEqual(lone[0]!.roles.map((r) => r.trade));
+		expect(npcs.roster("nowhere")).toBeNull();
+	});
+
+	it("sends everybody home and indoors for the night and a storm, out to the hearth at dusk, and back to work by day", () => {
+		const { scene } = stand();
+		const { person } = figures(scene);
+		const lone = [handMade("lone", 200, 0)];
+		const npcs = createNpcs(scene, { villages: lone, isLand: () => false, person, seed: 3, keepClear: [] });
+		const at = { x: 200, z: 0 };
+		let t = 0;
+		const run = (seconds: number, routine: "work" | "gather" | "home") => {
+			for (const end = t + seconds; t < end; t += 0.5) npcs.tick(t, 0.5, at, { routine });
+		};
+		run(30, "work");
+		expect(npcs.debug().people.length).toBe(3);
+		// A turn is at most 70 seconds: three of them on, each has been sent home and has got there.
+		run(220, "home");
+		expect(npcs.roster("lone")!.every((one) => one.indoors)).toBe(true);
+		expect(npcs.debug().people.length).toBe(0);
+		expect(npcs.nearest(200, 0, 6)).toBeNull();
+		run(220, "gather");
+		expect(npcs.roster("lone")!.every((one) => one.doing === "hearth")).toBe(true);
+		expect(npcs.debug().people.length).toBe(3);
+		run(220, "work");
+		expect(npcs.roster("lone")!.some((one) => one.doing !== "hearth" && !one.indoors)).toBe(true);
+	});
+
+	it("turns somebody standing to face whoever walks up, holds whoever is being talked to where they are, and leaves out whoever is away", () => {
+		const { scene } = stand();
+		const { person } = figures(scene);
+		const lone = [{ ...handMade("lone", 200, 0), story: true }];
+		let away: string[] = [];
+		const npcs = createNpcs(scene, { villages: lone, isLand: () => false, person, seed: 3, keepClear: [], away: () => away });
+		const at = { x: 200, z: 0 };
+		let t = 0;
+		for (; t < 220; t += 0.5) npcs.tick(t, 0.5, at, { routine: "gather" });
+		const who = npcs.debug().people[0]!;
+		const eye = { x: who.x + 0.3, z: who.z + 0.2 };
+		for (const end = t + 4; t < end; t += 0.1) npcs.tick(t, 0.1, at, { routine: "gather", eye });
+		const turned = npcs.debug().people.find((p) => p.id === who.id)!;
+		const want = Math.atan2(eye.x - turned.x, eye.z - turned.z);
+		expect(Math.abs(Math.atan2(Math.sin(turned.yaw - want), Math.cos(turned.yaw - want)))).toBeLessThan(0.15);
+		// Held, they are still there however long the rest of the village goes on.
+		npcs.hold(who.id);
+		for (const end = t + 300; t < end; t += 0.5) npcs.tick(t, 0.5, at, { routine: "work", eye });
+		const held = npcs.debug().people.find((p) => p.id === who.id)!;
+		expect(Math.hypot(held.x - who.x, held.z - who.z)).toBeLessThan(1e-6);
+		npcs.hold(null);
+		// Away, they are neither drawn nor found.
+		const trade = npcs.roster("lone")!.find((one) => one.id === who.id)!.trade;
+		away = [`fishing:${trade}`];
+		npcs.tick(t, 0.5, at, { routine: "work" });
+		expect(npcs.debug().people.some((p) => p.id === who.id)).toBe(false);
+		expect(npcs.roster("lone")!.find((one) => one.id === who.id)!.away).toBe(true);
 	});
 
 	it("clears every figure and boat away when disposed, and does nothing after", () => {

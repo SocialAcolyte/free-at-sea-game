@@ -65,7 +65,7 @@ const runOne = async (scenario, browser, base) => {
 		/** Opens the game in a page of its own. Everything opened is closed, and checked for console errors, at the end. */
 		async open(options = {}) {
 			// Tugs at ten times their pace, and the survey the older scenarios were written on: a scenario about the survey asks for the new one.
-			const game = await openGame(browser, base, { slot: slug, ...options, query: { fast: "10", survey: "1", ...scenario.query, ...options.query } });
+			const game = await openGame(browser, base, { slot: slug, ...options, query: { fast: "10", survey: "1", settlers: "quiet", ...scenario.query, ...options.query } });
 			games.push(game);
 			await game.load();
 			return game;
