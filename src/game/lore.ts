@@ -280,6 +280,21 @@ export const loreCount = (seen: ReadonlySet<string>) => {
 	return { found: found.size, of: LORE.length, wreck: by("wreck"), camp: by("camp"), beach: by("beach"), radio: by("radio"), gift: by("gift") };
 };
 
+/** The places things are found, as the journal heads them, and where to look for what has not been. */
+export const LORE_PLACES: readonly { id: LoreWhere; label: string; look: string }[] = [
+	{ id: "wreck", label: "The wreck", look: "In the scrap round the barge on the seabed" },
+	{ id: "camp", label: "The old camp", look: "Behind the first trees, by day" },
+	{ id: "beach", label: "The tide line", look: "Along the tide line, with the driftwood" },
+	{ id: "radio", label: "The radio", look: "On the radio from the scrap, at night, afloat" },
+	{ id: "gift", label: "Handed over", look: "From the people met" },
+];
+
+/** The lore's part of the journal's groups: each place, which of its fragments have been read, and of how many. */
+export const loreGroups = (seen: ReadonlySet<string>) => {
+	const found = foundIn(seen);
+	return LORE_PLACES.map(({ id, label, look }) => ({ id, label, look, found: LORE.filter((l) => l.where === id && found.has(l.id)).map((l) => l.id), of: LORE.filter((l) => l.where === id).length }));
+};
+
 /** The fragments read, in the order they are written here, for a journal. */
 export const loreRead = (seen: ReadonlySet<string>): Lore[] => {
 	const found = foundIn(seen);

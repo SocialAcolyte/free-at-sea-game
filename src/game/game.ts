@@ -16,7 +16,7 @@ import { ENDING, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGH
 import { DECK_CHOP, FRAGMENT, LAMP, painted, STILL, vertex, vertexDraped } from "./shapes";
 import { backOf, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { KIT } from "./kit";
-import { GUIDE, grownAt, growthStage } from "./fieldguide";
+import { GUIDE, grownAt, growthStage, guideGroups } from "./fieldguide";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Rgb } from "./shapes";
 import {
@@ -67,7 +67,7 @@ import { type Choice, COLLAPSE, type Effect, INCIDENTS, type Incident, odds } fr
 import { createFollow } from "./follow";
 import { type Body, createBodies, type Gait, RIGGED } from "./body";
 import { createLiving } from "./living";
-import { type Lore, loreAt, loreBeat, loreCount, loreRead } from "./lore";
+import { type Lore, loreAt, loreBeat, loreCount, loreGroups, loreRead } from "./lore";
 import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourMet, type FavourView, PATIENCE, sayingOf } from "./people";
 import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf } from "./tech";
 import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
@@ -8525,6 +8525,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		testBorn: (x: number, y: number, z: number, id: string, daysAgo: number) => blocks.put(x, y, z, id, 0, 0, worldClock() - daysAgo * DAY_SECONDS),
 		/** Enters everything in the guide at once, unsaid: for a test that is listening for other news. */
 		testKnown: () => GUIDE.forEach((one) => guide.add(one.id)),
+		/** Enters these in the guide, unsaid. */
+		testSee: (ids: string[]) => ids.forEach((id) => guide.add(id)),
 		testFreeBuild: () => void (freeBuild = true),
 		/** For tests: the last part set down, to fill on from; the hand made to point at a cell; and a fill to it. */
 		testLastPut: (x: number, y: number, z: number, slot: "f" | "c" | "e0" | "e1" | "e2" | "e3") => void (lastPut = blocks.at(x, y, z, slot)),
@@ -8951,7 +8953,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			return true;
 		},
 		/** What has been found and read, and what the run is remembered for: for a journal. */
-		journal: () => ({ found: [...loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), ...GUIDE.filter((one) => guide.has(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` }))], total: loreCount(story.seen).of + GUIDE.length, remembered: sagaRemembered(story.choices) }),
+		journal: () => ({ found: [...loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), ...GUIDE.filter((one) => guide.has(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` }))], total: loreCount(story.seen).of + GUIDE.length, remembered: sagaRemembered(story.choices), groups: [...loreGroups(story.seen), ...guideGroups(guide)] }),
 		/** What is worn, what can be held and which is in the hand, and the tug's fittings. */
 		kit: () => living.kit(),
 		wearItem(id: string, on: boolean) {

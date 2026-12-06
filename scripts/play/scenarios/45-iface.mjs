@@ -415,4 +415,55 @@ export default [
 			}
 		}),
 	},
+	{
+		name: "journal",
+		about: "The journal lists what has been found by place and by habitat, each with its own count, and says of the rest only where to look, never its name; a Mayor's tree is Research on its word, in what the word says of itself and over the sheet",
+		run: lenient(async (ctx) => {
+			for (const phone of [false, true]) {
+				const size = phone ? "phone" : "desk";
+				const game = await colonist(ctx, { phone });
+				// Two of the reef and one of the open water are seen; the rest are not.
+				await game.call(`g.testSee?.(["tang", "sergeant", "dolphin"])`).catch(() => {});
+				await game.click("[data-menu-open]");
+				await game.click(`[data-pause] [data-list="journal"]`, { dom: true });
+				await game.waitVisible("[data-journal]");
+				await sleep(300);
+				await shot(game, `07-journal-${size}`);
+				const page = await game.dom(
+					`({ count: document.querySelector("[data-journal-count]").textContent, heads: [...document.querySelectorAll("[data-journal-list] h3")].map((h) => h.textContent.trim().replace(/\\s+/g, " ")), more: [...document.querySelectorAll("[data-journal-more]")].map((m) => m.textContent), text: document.querySelector("[data-journal-list]").textContent, found: [...document.querySelectorAll("[data-journal-list] [data-entry] b")].map((b) => b.textContent) })`,
+				);
+				await check(ctx, `the journal's heads (${size})`, () => {
+					matches(page.count, /^\d+ of \d+ found$/, "the count of everything");
+					const reef = Number(/^Reef (\d+) of 19$/.exec(page.heads.find((head) => head.startsWith("Reef")) ?? "")?.[1] ?? NaN);
+					atLeast(reef, 2, `the reef's own count, among ${JSON.stringify(page.heads)}`);
+					truthy(
+						page.heads.some((head) => /^Open water \d+ of 15$/.test(head)),
+						"the open water's own count",
+					);
+					truthy(page.heads.includes("The wreck 0 of 7"), "a place's own count");
+					truthy(page.more.includes(`${19 - reef} more · On the seabed in warm water, swum close to`), `where to look for the rest of the reef, among ${JSON.stringify(page.more)}`);
+				});
+				// Everything there is to find, by name: none of what is still out there is named in the list as it stood.
+				await game.call(`g.testKnown()`);
+				const all = await game.g(`g.journal().found.map((each) => each.title)`);
+				await check(ctx, `nothing unfound is named (${size})`, () => {
+					more(all.length, 50, "entries there are");
+					equal(
+						all.filter((title) => !page.found.includes(title) && page.text.includes(title)),
+						[],
+						"names of things not yet found, in the list",
+					);
+				});
+				await game.close();
+			}
+			const town = await mayor(ctx);
+			await town.page.move(960, 22);
+			await sleep(200);
+			await shot(town, "07-research-desk");
+			const word = await town.dom(
+				`({ word: document.querySelector("[data-tech-open]").textContent, title: document.querySelector("[data-tech-open]").dataset.aboutTitle, sheet: document.querySelector("[data-tech] h2").textContent, menu: document.querySelector('[data-list="tech"]').textContent })`,
+			);
+			await check(ctx, "one word for the tree", () => equal([word.title, word.sheet, word.menu], [word.word, word.word, word.word], "the tip's title, the sheet's and the Menu's, against the corner's word"));
+		}),
+	},
 ];

@@ -49,6 +49,8 @@ export interface Journal {
 	found: { id: string; title: string; text: string; where: string }[];
 	total: number;
 	remembered: string[];
+	/** Where things are found, place by place and habitat by habitat: which entries of each are in, of how many, and where to look for the rest. */
+	groups?: { id: string; label: string; look: string; found: string[]; of: number }[];
 }
 
 type Extra = Partial<{

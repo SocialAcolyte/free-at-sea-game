@@ -547,7 +547,9 @@ const start = async () => {
 			["journal", FAKE || typeof extra?.journal === "function"],
 		] as const) {
 			$(`[data-${name}-open]`).hidden = !on;
-			if (name === "tech") $("[data-tech-open]").textContent = $('[data-list="tech"]').textContent = colonist ? "Tech" : "Research";
+			// One word for the tree wherever it is named: on its corner word and what that says of itself, in the Menu, and over the sheet.
+			if (name === "tech") $("[data-tech-open]").textContent = $("[data-tech-open]").dataset.aboutTitle = $('[data-list="tech"]').textContent = $("[data-tech] h2").textContent = colonist ? "Tech" : "Research";
+			if (name === "tech") $("[data-tech]").setAttribute("aria-label", colonist ? "Tech" : "Research");
 			$(`[data-list="${name}"]`).hidden = !on;
 		}
 		// The Menu lists only the lists this view has.

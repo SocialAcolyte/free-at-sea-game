@@ -2213,8 +2213,10 @@ body[data-sheet] .work {
 	margin: 0 0 0.3rem;
 }
 
+/* Under a sheet the words round the scene go at once: they are not read through it while they fade. */
 body[data-sheet] :is(.status, .corner, .supplier, .build, .hand, .panel, .incident, .stick, .prompt, .dot, .work) {
 	visibility: hidden;
+	transition: none;
 }
 
 /* The Menu. */
@@ -3141,7 +3143,18 @@ body:not([data-screen="play"]) [data-pause-game] {
 }
 
 .found h3:not(:first-child) {
-	margin-top: 1rem;
+	margin-top: 0.6rem;
+}
+
+/* Each place's own count beside its name, and under what is in from it a line of where to look for the rest. */
+.found h3 i {
+	margin-left: 0.6em;
+	font-style: normal;
+	opacity: 0.75;
+}
+
+.found [data-journal-more] {
+	opacity: 0.7;
 }
 
 .found button {

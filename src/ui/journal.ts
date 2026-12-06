@@ -1,9 +1,11 @@
 /**
- * The journal: what has been found and read, to read again; how much is still out there; and what the run is
- * remembered for. The titles down one side, the one picked written out beside them.
+ * The journal: what has been found and read, to read again, listed by where it was found with a count for each
+ * place and a line of where to look for the rest; and what the run is remembered for. The titles down one side, the
+ * one picked written out beside them.
  */
 import { $, app, audio, esc } from "./app";
 import { journalOf } from "./fake";
+import { journalList } from "./journalList";
 import { onSheet, toggleSheet } from "./sheets";
 
 const list = $("[data-journal-list]");
@@ -16,9 +18,13 @@ const paint = () => {
 	if (!journal.found.some((each) => each.id === chosen)) chosen = journal.found[journal.found.length - 1]?.id ?? "";
 	$("[data-journal-count]").textContent = `${journal.found.length} of ${journal.total} found`;
 	const kept = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement.dataset.entry : null;
-	list.innerHTML = `<h3>Found</h3>${
-		journal.found.length ? journal.found.map((each) => `<button type="button" data-entry="${esc(each.id)}" aria-pressed="${each.id === chosen}"><b>${esc(each.title)}</b><small>${esc(each.where)}</small></button>`).join("") : "<small>Nothing found yet</small>"
-	}${journal.remembered.length ? `<h3>Remembered</h3>${journal.remembered.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}`;
+	// Place by place and habitat by habitat: its count, what is in from it, and one line of where to look for the rest.
+	list.innerHTML = `${journalList(journal)
+		.map(
+			(head) =>
+				`<h3 data-journal-group="${esc(head.id)}">${esc(head.label)} <i>${esc(head.count)}</i></h3>${head.entries.map((each) => `<button type="button" data-entry="${esc(each.id)}" aria-pressed="${each.id === chosen}"><b>${esc(each.title)}</b><small>${esc(each.where)}</small></button>`).join("")}${head.more ? `<small data-journal-more>${esc(head.more)}</small>` : ""}`,
+		)
+		.join("")}${journal.remembered.length ? `<h3>Remembered</h3>${journal.remembered.map((line) => `<small>${esc(line)}</small>`).join("")}` : ""}`;
 	if (kept) list.querySelector<HTMLElement>(`[data-entry="${CSS.escape(kept)}"]`)?.focus();
 	const entry = journal.found.find((each) => each.id === chosen);
 	page.innerHTML = entry ? `<h3>${esc(entry.title)}</h3><small>${esc(entry.where)}</small><p>${esc(entry.text)}</p>` : "";
