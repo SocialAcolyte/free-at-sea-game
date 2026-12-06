@@ -3,6 +3,7 @@
  * work there and how they feel about it, the town's taxes and laws, and the weather.
  */
 import * as THREE from "three";
+import { createRenown } from "./renown";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, SecondLook, TessellateScene } from "@/lab/tessellate/scene";
 import { type Area, areasOf, DARK_HOUSE, FOULED_MOOD, FOULED_MOST, foulAt, harbourOf, JAM_MOOD, type Node, previewOf, spoiled } from "./areas";
@@ -325,6 +326,8 @@ export interface Save {
 	kit?: BlockSave;
 	/** What has been entered in the field guide (fieldguide.ts). */
 	guide?: string[];
+	/** Renown so far (renown.ts). */
+	renown?: number;
 	/** When each dome (`dome:q,r`) and each deck's rooms (`sea:j`) went under the water, on the world's clock: what grows on them grows from then. */
 	since?: [string, number][];
 	/** Where the colonist is when they are off the decks: x, z in the town's metres, 1 in the water or 2 on land, and how deep. */
@@ -3885,6 +3888,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			domes: [...domes.values()].map((d) => [d.q, d.r, d.level, d.fit] as [number, number, number, string]),
 			kit: blocks.save(),
 			guide: [...guide],
+			renown: renown.total(),
 			since: [...since].map(([key, at]) => [key, Math.round(at)] as [string, number]),
 			firsts: [...firsts].filter(([j]) => uppers.has(j)),
 			settlers,
@@ -4807,6 +4811,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const worldClock = () => (day + cycle) * DAY_SECONDS;
 	// ── The field guide: animals entered on sight, growths as they settle on what has been built (fieldguide.ts) ───────
 	const guide = new Set<string>(save?.guide ?? []);
+	/** Renown: what every kind of progress adds to (renown.ts). Said on the news line as it is gained. */
+	const renown = createRenown(save?.renown, (label, amount) => {
+		ui.news(`${label} · Renown +${amount}`, "good");
+		dirty = true;
+	});
 	const toTell: string[] = [];
 	let toldAt = -10;
 	/** Enters something in the guide. An animal is named beside itself, `at` being where it is on the canvas; a growth is said on the news line. */
@@ -8967,6 +8976,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			harvest: finds.debug(),
 			/** What shows where the finds are (gulls, glints), a new world's first driftwood, and how the first minutes stand: the shark's lesson, what the first rank has seen done, the sea's next doing and the wave on its way. */
 			marks: { ...finds.marks(), flotsam: (world.flotsam ?? []).map(([x, z]) => ({ x: x - adrift.x, z: z - adrift.z, there: finds.around(x, z, 0.05, ["float"]).length > 0 })) },
+			renown: { total: renown.total(), recent: renown.recent() },
 			onboard: { taught: body.taught, learnt: { ...learnt }, fair: fairStart(), nextDisaster, wave: omen ? { since: time - omen.since, off: Math.hypot(ridge.position.x - raft.bounds().x, ridge.position.z - raft.bounds().z), shown: ridge.visible } : null, surge: Math.max(0, surge - time), zoom: follow.zoom(), opening, guide: [...guide] },
 			life: pelagic.debug(),
 			shark: creatures.hunt(),
