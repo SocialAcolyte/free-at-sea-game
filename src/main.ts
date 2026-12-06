@@ -433,16 +433,50 @@ const start = async () => {
 		prompts: currentPrompts,
 	});
 	let shownView = "";
-	const loop = onFrame(canvas, (time, dt) => {
+	let [warming, warmings] = [false, 0];
+	let [owed, drawnAt] = [0, -1];
+	// `?gpu` in the address: a line in the corner saying what the drawing costs.
+	const gauge = new URLSearchParams(location.search).has("gpu") ? document.body.appendChild(Object.assign(document.createElement("pre"), { style: "position:fixed;left:.5rem;bottom:.5rem;z-index:99;margin:0;padding:.2rem .4rem;font:11px/1.3 ui-monospace,monospace;color:#fff;background:#0009;pointer-events:none" })) : null;
+	let gaugedAt = 0;
+	/** While the Menu is up: the size of the canvas when the picture under it was last drawn (0 when it has not been), and when that was. */
+	let [parked, parkedAt] = [0, 0];
+	let boxed: DOMRect | null = null;
+	let live = false;
+	for (const kind of ["resize", "scroll", "orientationchange"]) addEventListener(kind, () => (boxed = null), { passive: true });
+	const loop = onFrame(canvas, (time, passed) => {
+		// Thirty frames a second, for whoever has asked for it (a phone that runs hot, a laptop on its battery): a frame
+		// that comes sooner than that after the last one drawn is let go by, and its time is owed to the next.
+		const dt = Math.min(passed + owed, 0.1);
+		if (prefs.frames === 30 && !still && time - drawnAt < 1 / 30 - 0.004 && time >= drawnAt) {
+			owed = dt;
+			return;
+		}
+		owed = 0;
+		drawnAt = time;
+		const began = performance.now();
+		// A game just opened has its shaders made ready before its first frame is drawn (see `enter`): the frame on the
+		// screen stays, and the clock waits, for the fraction of a second that takes.
+		if (warming) {
+			skew = time - clock;
+			return;
+		}
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
 			skew = time - clock;
+			// It is the same picture, so it is not drawn sixty times a second: once, again whenever the canvas is given a
+			// new size under it (which clears it), and twice a second besides.
+			if (parked === canvas.width * 8192 + canvas.height && time - parkedAt < 0.5 && time >= parkedAt) return;
+			parked = canvas.width * 8192 + canvas.height;
+			parkedAt = time;
 			scene.frame(game.clockNow(), 0, lastView, look);
 			return;
 		}
+		parked = 0;
 		const t = still ? 12 : time - skew;
 		clock = t;
-		const box = canvas.getBoundingClientRect();
+		// Where the canvas is on the page: measured when it is resized or the page is, not in every frame (which makes
+		// the browser lay the page out again whenever anything on it has changed since the last).
+		const box = (boxed ??= canvas.getBoundingClientRect());
 		steer(dt);
 		seabed.tick(dt);
 		creatures.tick(dt * (game?.pace() ?? 1), game?.focus() ?? { x: 0, z: 0, radius: 8 });
@@ -455,7 +489,11 @@ const start = async () => {
 		// The sea and the decks are drawn by the game's clock, not the frames': whoever stands on a deck is placed by
 		// the game's, and the two part company at the first stall.
 		scene.frame(game ? game.clockNow() : t, 0, step?.view, look);
-		canvas.setAttribute("data-live", "");
+		// The canvas is marked as drawn to once, and again if the context was lost: not in every frame.
+		if (!live) {
+			live = true;
+			canvas.setAttribute("data-live", "");
+		}
 		if (game) together(game, box);
 		else waiting();
 		if (game) race.shift(game.drift().x + aside.x, game.drift().z + aside.z);
@@ -463,6 +501,13 @@ const start = async () => {
 		raceLine.show(game?.colonist ? { state: race.state(), near: raceNear() } : null);
 		touch.show(Boolean(game?.colonist) && !sheetOpen() && !shopOpen());
 		touch.update();
+		// The scene is told what the frame cost here, and keeps its pixel ratio to what the GPU has time for.
+		scene.pace(performance.now() - began, prefs.frames === 30 ? 1000 / 30 : 0);
+		if (gauge && time - gaugedAt > 0.5) {
+			gaugedAt = time;
+			const cost = scene.cost();
+			gauge.textContent = `GPU ${cost.gpu.toFixed(1)} ms (9 in 10 under ${cost.gpu90.toFixed(1)}) · frames ${cost.gap95.toFixed(1)} ms apart at worst · ×${cost.ratio} · ${cost.calls} draws ${Math.round(cost.triangles / 1000)}k triangles · ${cost.programs} programs`;
+		}
 		// The game may change the view by itself (full speed, into the water): the marks follow.
 		if (game?.survival && `${game.above}${below}` !== shownView) {
 			shownView = `${game.above}${below}`;
@@ -586,6 +631,18 @@ const start = async () => {
 		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
 		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
 		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
+		// Everything the game has put in the scene is drawn with programs the GPU has not seen: thirty of them, which
+		// used to be compiled inside the first two frames (a third of a second each, the page frozen). They are made
+		// ready first, off the main thread where the browser can, and the frames wait for them.
+		const mine = ++warmings;
+		warming = true;
+		const ready = () => {
+			// Unless another game has been opened since, and is waiting for its own.
+			if (mine !== warmings) return;
+			warming = false;
+			loop.redraw();
+		};
+		void scene.warm().then(ready, ready);
 		// The Supplier lists only what this climate allows.
 		stock(map.id);
 		scouting = null;
@@ -928,6 +985,7 @@ const start = async () => {
 	}
 
 	new ResizeObserver(() => {
+		boxed = null;
 		scene.resize();
 		loop.redraw();
 	}).observe(canvas);
@@ -935,7 +993,10 @@ const start = async () => {
 		held.clear();
 		ui.tip(null);
 	});
-	canvas.addEventListener("webglcontextlost", () => canvas.removeAttribute("data-live"));
+	canvas.addEventListener("webglcontextlost", () => {
+		live = false;
+		canvas.removeAttribute("data-live");
+	});
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.

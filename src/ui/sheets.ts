@@ -73,6 +73,7 @@ const settings = () => {
 		row("Look speed", stepper("look", "look speed", prefs.look ?? 1)),
 		row("Invert look", word("invert", prefs.invert ? "On" : "Off", prefs.invert ?? false)),
 		row("Picture", word("quality", prefs.quality === "soft" ? "Soft" : "Sharp")),
+		row("Frames", word("frames", prefs.frames === 30 ? "30 a second" : "Full")),
 		row("Motion", word("motion", prefs.motion === "reduced" ? "Reduced" : prefs.motion === "full" ? "Full" : "As the system")),
 	].join("");
 	$("[data-settings-note]").textContent = prefs.quality !== "soft" && softened ? "Sharp from the next start" : "";
@@ -112,6 +113,9 @@ $("[data-settings]").addEventListener("click", (event) => {
 		case "quality":
 			prefs.quality = prefs.quality === "soft" ? "sharp" : "soft";
 			quality();
+			break;
+		case "frames":
+			prefs.frames = prefs.frames === 30 ? undefined : 30;
 			break;
 		case "motion":
 			prefs.motion = prefs.motion === undefined ? "reduced" : prefs.motion === "reduced" ? "full" : undefined;

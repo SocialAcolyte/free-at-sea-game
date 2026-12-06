@@ -38,6 +38,8 @@ export interface Prefs {
 	quality?: "sharp" | "soft";
 	/** Unset follows the system's setting. */
 	motion?: "full" | "reduced";
+	/** 30 draws thirty frames a second and no more: cooler, and easier on a battery. Unset draws as many as the screen shows. */
+	frames?: 30;
 }
 
 export const prefs: Prefs = (() => {
