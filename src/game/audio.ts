@@ -867,6 +867,12 @@ export const createAudio = (options: AudioOptions = {}) => {
 		},
 		/** For tests: which piece is playing, and where it is. */
 		music: () => tunes?.debug() ?? null,
+		/**
+		 * For recording (scripts/trailer/audio.mjs): the nodes each stem is taken from, by name, once sound has started.
+		 * The music and the effects after their levels (the effects are the world's sounds, with the ring of the place,
+		 * and the interface's); the sea and the rain before the place and the ambience's level are put on them.
+		 */
+		taps: (): Record<"music" | "effects" | "sea" | "rain", AudioNode[]> | null => (out && sea && rain ? { music: [out.music], effects: [out.world, out.ui], sea: [sea], rain: [rain.hiss, rain.drum] } : null),
 		/** Rain on the water, 0 to 1. */
 		setRain(amount: number) {
 			raining = clamp(amount);

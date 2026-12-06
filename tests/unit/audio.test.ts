@@ -395,7 +395,7 @@ describe("how much sounds at once", () => {
 		expect(ctx.gains.slice(0, outs).filter((g) => g.gain.events.some((e) => e.kind === "target" && e.value === 0 && e.asked === ctx.currentTime)).length).toBe(1);
 	});
 
-	it("counts what is played whether or not it can be heard", async () => {
+	it("counts what is played whether or not it can be heard", () => {
 		const audio = createAudio({ clock: () => 0, context: () => new FakeContext() as unknown as AudioContext });
 		audio.deny();
 		expect(audio.debug()).toMatchObject({ state: "none", counts: { deny: 1 }, last: "deny", voices: 0 });
@@ -515,6 +515,18 @@ describe("what a test can ask", () => {
 		for (const key of ["state", "mood", "space", "cutoff", "send", "beds", "duck", "voices", "counts", "last"]) expect(d, key).toHaveProperty(key);
 		expect(Object.keys(d.beds)).toEqual(expect.arrayContaining(["sea", "hiss", "drum", ...LAYERS]));
 		expect(audio.music()).toMatchObject({ mood: "storm", danger: 0.6 });
+	});
+
+	it("names the nodes a recording is taken from, once it has started", async () => {
+		expect(createAudio({ context: () => new FakeContext() as unknown as AudioContext }).taps()).toBeNull();
+		const { audio, buses, ctx } = await setup();
+		const taps = audio.taps()!;
+		expect(taps.music).toEqual([buses.music]);
+		expect(taps.effects).toEqual([buses.world, buses.ui]);
+		expect(taps.sea.length).toBe(1);
+		expect(taps.rain.length).toBe(2);
+		for (const node of [...taps.sea, ...taps.rain]) expect(reaches(node, buses.ambience)).toBe(true);
+		expect(reaches(taps.sea[0], ctx.destination)).toBe(true);
 	});
 
 	it("plays a level gained, a village, a pearl and the win on the music's beat", async () => {
