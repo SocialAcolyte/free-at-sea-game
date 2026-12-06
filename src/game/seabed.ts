@@ -996,9 +996,11 @@ export const createSeabed = (scene: TessellateScene) => {
 				work = { steps: lay(x, z), x, z };
 			}
 			// An eye under the water with nothing laid anywhere near it (it has only now gone under, or the seabed has
-			// changed) cannot wait: all of it at once. Otherwise a few milliseconds a frame; fewer still while none of it can
+			// changed) cannot wait: all of it at once. Otherwise two milliseconds a frame; fewer still while none of it can
 			// be seen, when it is only being got ready in case the eye goes under here.
-			if (labour(eye.under && off(laid) > NEAR / 2 ? Infinity : hidden ? 1 : 3) && !hidden) show();
+			// (Shown at once only then: otherwise in the next frame, which has none of the working out to do as well.)
+			const budget = eye.under && off(laid) > NEAR / 2 ? Infinity : hidden ? 1 : 2;
+			if (labour(budget) && budget === Infinity) show();
 		}
 		for (const mesh of Object.values(decor)) mesh.visible = mesh.count > 0;
 	});
