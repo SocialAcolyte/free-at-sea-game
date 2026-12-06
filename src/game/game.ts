@@ -768,7 +768,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let lastSave = 0;
 	let lastRipe = -10;
 	let grewAt = 0;
-	let readAt = -1e9;
 	let lastShift = 0;
 	let size = { width: 1, height: 1 };
 	/** Platforms on order: each pontoon the yard is building or has ready, and when it was ordered. */
@@ -7781,58 +7780,52 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 
 			flow = flowOf(townNow());
-			// What the readouts are given is made afresh each time (lists, sums, every price as a line of words): ten times a
-			// second is as often as anyone can read them, and the frames between are spared the making and the throwing away.
-			const reading = performance.now();
-			if (reading - readAt >= 100 || reading < readAt) {
-				readAt = reading;
-				const moods = [...homes.values()].map((home) => home.mood);
-				ui.goals(survival ? sagaGoals() : goalsFor(rank + 1));
-				ui.body(
-					colonist
-						? {
-								lives: body.lives,
-								most: kit().life,
-								breath: me.wet && (me.depth > 0.05 || body.breath < kit().breath - 0.05) ? { have: body.breath, most: kit().breath } : null,
-								fed: body.hunger,
-								bag: { count: carried(), limit: kit().carry, stored: stored() },
-								level: survival ? progressOf(body.xp) : null,
-								warn: warning(),
-								hint: (me.wet || me.ashore) && me.aboard < 0 ? pointer() : "",
-							}
-						: null,
-				);
-				ui.hud({
-					credits: mode.creative ? null : credits,
-					residents,
-					jobs,
-					goal: 0,
-					platforms: raft.moored(),
-					day,
-					phase: phaseAt(cycle),
-					weather,
-					mood: moodOf(moods.length ? moods.reduce((sum, m) => sum + m, 0) / moods.length : 0.7),
-					sad: moods.filter((m) => moodOf(m) === "sad").length,
-					tugs: tugs.length,
-					tugsFree: tugs.filter((tug, n) => tug.job < 0 && !(colonist && n === 0)).length,
-					effects: hanging.map((e) => e.label),
-					rank: RANKS[rank]?.label ?? "",
-					next: RANKS[rank + 1]?.at ?? 0,
-					orders: orders.size,
-					power: { made: flow.powerMade, needed: flow.powerUsed },
-					food: { made: flow.foodMade, needed: flow.foodEaten },
-					water: { made: flow.waterMade, needed: flow.waterDrunk },
-					stock: ore + goods > 0.05 || weight("mine") + weight("factory") > 0 ? { ore, goods, store: flow.store } : null,
-					harbour: harbour(),
-					collect: uncollected(),
-					larder,
-					drift: driftNow(),
-					bases: { count: world.bases.length, lanes: world.lanes.length, name: world.bases[index]?.name ?? "" },
-				});
-				const listed: Record<string, number> = { ...costs(), upper: upperCost(), ...Object.fromEntries(PLATFORMS.map((kind) => [kind.id, platformCost(kind.id)])), ...Object.fromEntries(SEABED.map((kind) => [kind.id, sunkCost(kind.id)])) };
-				// In Survival the Supplier is paid in what has been gathered: each price is a list of materials.
-				ui.prices(listed, mode.creative ? null : credits, survival && !mode.creative ? Object.fromEntries(Object.entries(listed).map(([id, cost]) => [id, { text: tag(id, cost), short: !afford(id, cost) }])) : undefined);
-			}
+			const moods = [...homes.values()].map((home) => home.mood);
+			ui.goals(survival ? sagaGoals() : goalsFor(rank + 1));
+			ui.body(
+				colonist
+					? {
+							lives: body.lives,
+							most: kit().life,
+							breath: me.wet && (me.depth > 0.05 || body.breath < kit().breath - 0.05) ? { have: body.breath, most: kit().breath } : null,
+							fed: body.hunger,
+							bag: { count: carried(), limit: kit().carry, stored: stored() },
+							level: survival ? progressOf(body.xp) : null,
+							warn: warning(),
+							hint: (me.wet || me.ashore) && me.aboard < 0 ? pointer() : "",
+						}
+					: null,
+			);
+			ui.hud({
+				credits: mode.creative ? null : credits,
+				residents,
+				jobs,
+				goal: 0,
+				platforms: raft.moored(),
+				day,
+				phase: phaseAt(cycle),
+				weather,
+				mood: moodOf(moods.length ? moods.reduce((sum, m) => sum + m, 0) / moods.length : 0.7),
+				sad: moods.filter((m) => moodOf(m) === "sad").length,
+				tugs: tugs.length,
+				tugsFree: tugs.filter((tug, n) => tug.job < 0 && !(colonist && n === 0)).length,
+				effects: hanging.map((e) => e.label),
+				rank: RANKS[rank]?.label ?? "",
+				next: RANKS[rank + 1]?.at ?? 0,
+				orders: orders.size,
+				power: { made: flow.powerMade, needed: flow.powerUsed },
+				food: { made: flow.foodMade, needed: flow.foodEaten },
+				water: { made: flow.waterMade, needed: flow.waterDrunk },
+				stock: ore + goods > 0.05 || weight("mine") + weight("factory") > 0 ? { ore, goods, store: flow.store } : null,
+				harbour: harbour(),
+				collect: uncollected(),
+				larder,
+				drift: driftNow(),
+				bases: { count: world.bases.length, lanes: world.lanes.length, name: world.bases[index]?.name ?? "" },
+			});
+			const listed: Record<string, number> = { ...costs(), upper: upperCost(), ...Object.fromEntries(PLATFORMS.map((kind) => [kind.id, platformCost(kind.id)])), ...Object.fromEntries(SEABED.map((kind) => [kind.id, sunkCost(kind.id)])) };
+			// In Survival the Supplier is paid in what has been gathered: each price is a list of materials.
+			ui.prices(listed, mode.creative ? null : credits, survival && !mode.creative ? Object.fromEntries(Object.entries(listed).map(([id, cost]) => [id, { text: tag(id, cost), short: !afford(id, cost) }])) : undefined);
 			if (dirty && now - lastSave > 3) {
 				lastSave = now;
 				dirty = false;

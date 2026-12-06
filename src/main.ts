@@ -433,7 +433,9 @@ const start = async () => {
 		prompts: currentPrompts,
 	});
 	let shownView = "";
-	let [warming, warmings] = [false, 0];
+	/** A game just opened: its programs are "due" to be made ready, or being made ready ("on"); and how many times that has been begun. */
+	let warming: "" | "due" | "on" = "";
+	let warmings = 0;
 	let [owed, drawnAt] = [0, -1];
 	// `?gpu` in the address: a line in the corner saying what the drawing costs.
 	const gauge = new URLSearchParams(location.search).has("gpu") ? document.body.appendChild(Object.assign(document.createElement("pre"), { style: "position:fixed;left:.5rem;bottom:.5rem;z-index:99;margin:0;padding:.2rem .4rem;font:11px/1.3 ui-monospace,monospace;color:#fff;background:#0009;pointer-events:none" })) : null;
@@ -454,12 +456,6 @@ const start = async () => {
 		owed = 0;
 		drawnAt = time;
 		const began = performance.now();
-		// A game just opened has its shaders made ready before its first frame is drawn (see `enter`): the frame on the
-		// screen stays, and the clock waits, for the fraction of a second that takes.
-		if (warming) {
-			skew = time - clock;
-			return;
-		}
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
 		if (app.paused && game) {
 			skew = time - clock;
@@ -486,9 +482,23 @@ const start = async () => {
 		const target = step?.look ?? lookFor(theMap(), theMap().opens);
 		look = mixLook(look, target, 1 - Math.exp(-(game ? 3 : 2.2) * dt));
 		lastView = step?.view;
+		// A game just opened has run its first frame by now, and put the last of its things in the scene (the villages
+		// near, what lies round the eye). Its programs are asked for here, all of them at once and off the main thread
+		// where the browser can, and until they are ready the game goes on but the picture on the screen stays.
+		if (warming === "due") {
+			warming = "on";
+			const mine = ++warmings;
+			const ready = () => {
+				// Unless another game has been opened since, and is waiting for its own.
+				if (mine !== warmings) return;
+				warming = "";
+				loop.redraw();
+			};
+			void scene.warm().then(ready, ready);
+		}
 		// The sea and the decks are drawn by the game's clock, not the frames': whoever stands on a deck is placed by
 		// the game's, and the two part company at the first stall.
-		scene.frame(game ? game.clockNow() : t, 0, step?.view, look);
+		if (!warming) scene.frame(game ? game.clockNow() : t, 0, step?.view, look);
 		// The canvas is marked as drawn to once, and again if the context was lost: not in every frame.
 		if (!live) {
 			live = true;
@@ -502,7 +512,7 @@ const start = async () => {
 		touch.show(Boolean(game?.colonist) && !sheetOpen() && !shopOpen());
 		touch.update();
 		// The scene is told what the frame cost here, and keeps its pixel ratio to what the GPU has time for.
-		scene.pace(performance.now() - began, prefs.frames === 30 ? 1000 / 30 : 0);
+		if (!warming) scene.pace(performance.now() - began, prefs.frames === 30 ? 1000 / 30 : 0);
 		if (gauge && time - gaugedAt > 0.5) {
 			gaugedAt = time;
 			const cost = scene.cost();
@@ -633,16 +643,8 @@ const start = async () => {
 		play_(createGame({ scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
 		// Everything the game has put in the scene is drawn with programs the GPU has not seen: thirty of them, which
 		// used to be compiled inside the first two frames (a third of a second each, the page frozen). They are made
-		// ready first, off the main thread where the browser can, and the frames wait for them.
-		const mine = ++warmings;
-		warming = true;
-		const ready = () => {
-			// Unless another game has been opened since, and is waiting for its own.
-			if (mine !== warmings) return;
-			warming = false;
-			loop.redraw();
-		};
-		void scene.warm().then(ready, ready);
+		// ready first (see the loop): the game runs from its first frame, and the picture waits for them.
+		warming = "due";
 		// The Supplier lists only what this climate allows.
 		stock(map.id);
 		scouting = null;
