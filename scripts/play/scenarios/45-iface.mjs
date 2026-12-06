@@ -545,4 +545,59 @@ export default [
 			}
 		}),
 	},
+	{
+		name: "picture",
+		about:
+			"Picture, by its key or from the Menu: nothing but the scene has a box on the page, the view lifts off the body, the hour it is lit for steps round the clock while the day stays where it was, the key again makes a PNG, and Escape puts everything back",
+		run: lenient(async (ctx) => {
+			/** Everything on the page that takes up room and can be seen, but the scene itself. */
+			const BOXES = `[...document.body.querySelectorAll("*")].filter((el) => { if (el.matches("canvas[data-tessellate], script, style")) return false; const b = el.getBoundingClientRect(); const s = getComputedStyle(el); return b.width > 0 && b.height > 0 && s.display !== "none" && s.visibility !== "hidden"; }).map((el) => el.tagName + "." + el.className).slice(0, 12)`;
+			for (const phone of [false, true]) {
+				const size = phone ? "phone" : "desk";
+				const game = await colonist(ctx, { phone });
+				// A picture is not let out of the browser's own folder by a test.
+				await game.page.send("Page.setDownloadBehavior", { behavior: "deny" }).catch(() => {});
+				const key = (code, name) => game.page.send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code }).then(() => game.page.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code }));
+				const before = await game.g(`({ above: g.above, cycle: d.cycle ?? null })`);
+				await shot(game, `10-before-picture-${size}`);
+				if (phone) {
+					await game.click("[data-menu-open]");
+					await game.click("[data-picture-open]");
+				} else await key("Backslash", "\\");
+				await game.waitDom(`document.body.hasAttribute("data-picture")`, { what: "Picture" });
+				await sleep(600);
+				await shot(game, `10-picture-${size}`);
+				await check(ctx, `nothing but the scene (${size})`, async () => equal(await game.dom(BOXES), [], "what else has a box on the page"));
+				await check(ctx, `the view off the body (${size})`, async () => equal(await game.g(`g.above`), true, "the view, lifted"));
+				// The hour steps; the day does not.
+				const hour = await game.call(`g.pictureHour(0)`);
+				if (!phone) for (let n = 0; n < 7; n++) await key("BracketRight", "]");
+				else await game.call(`g.pictureHour(7)`);
+				await sleep(600);
+				await shot(game, `10-picture-later-${size}`);
+				await check(ctx, `the hour (${size})`, async () => {
+					equal(await game.call(`g.pictureHour(0)`), (hour + 7) % 24, "the hour the scene is lit for, seven on");
+					if (before.cycle !== null) truthy(Math.abs((await game.g(`d.cycle`)) - before.cycle) < 0.05, "the day itself, where it was");
+				});
+				// The key again: a PNG of what is drawn. (A finger taps the scene, which saves it and leaves.)
+				if (phone) await game.dom(`window.__pictureSnap?.()`);
+				else await key("Backslash", "\\");
+				await check(ctx, `a PNG (${size})`, async () => {
+					const made = await game.waitDom(`window.__picture ?? null`, { what: "a picture to be made" });
+					equal(made.type, "image/png", "its type");
+					equal(made.head, [137, 80, 78, 71, 13, 10, 26, 10], "its first bytes: a PNG's");
+					more(made.size, 20000, "its size, in bytes: a drawn scene, not a blank one");
+					matches(made.name, /^free-at-sea-[\d-]+\.png$/, "its name");
+					ctx.note(`${size}: ${made.name}, ${Math.round(made.size / 1024)} kB`);
+				});
+				await game.page.press("Escape");
+				await game.waitDom(`!document.body.hasAttribute("data-picture")`, { what: "Picture to be left" });
+				await check(ctx, `put back (${size})`, async () => {
+					equal(await game.g(`g.above`), before.above, "the view, as it was");
+					truthy(await game.visible("[data-status]"), "the readouts back");
+				});
+				await game.close();
+			}
+		}),
+	},
 ];

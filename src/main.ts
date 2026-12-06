@@ -433,6 +433,48 @@ const start = async () => {
 		look: (dx, dy) => game?.camera.turnBy(dx * (prefs.look ?? 1), dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1)),
 		prompts: currentPrompts,
 	});
+	/**
+	 * Picture: the readouts, the prompts and every other word go, the view is freed from the body (a Colonist's lifts
+	 * above them, as Above does), the hour the scene is lit for can be stepped, and the same key again saves what is
+	 * drawn as a PNG. Escape leaves. A finger has no keys: a tap saves the picture and leaves.
+	 */
+	let picture = false;
+	let snapping = false;
+	let wasAbove = false;
+	const setPicture = (on: boolean) => {
+		if (on === picture || !game) return;
+		picture = on;
+		body.toggleAttribute("data-picture", on);
+		if (on) {
+			sheet(null);
+			panel(null);
+			putAway();
+			ui.tip(null);
+			wasAbove = game.above;
+		}
+		if (game.colonist) game.setAbove(on ? true : wasAbove);
+		game.picture(on);
+		held.clear();
+		style(game.colonist, game.survival);
+		audio.ui();
+		loop.redraw();
+	};
+	const keep = (blob: Blob) => {
+		const name = `free-at-sea-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`;
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(blob);
+		link.download = name;
+		link.click();
+		window.setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+		audio.choose();
+		// For a test to see that a picture was made, and of what.
+		void blob.slice(0, 8).arrayBuffer().then((head) => Object.assign(window, { __picture: { name, type: blob.type, size: blob.size, head: [...new Uint8Array(head)] } }));
+	};
+	const snap = () => {
+		snapping = true;
+		loop.redraw();
+	};
+	$("[data-picture-open]").addEventListener("click", () => setPicture(true));
 	let shownView = "";
 	const loop = onFrame(canvas, (time, dt) => {
 		// Under the Menu the clock stands still: the same frame is drawn until it is put away.
@@ -456,6 +498,11 @@ const start = async () => {
 		// The sea and the decks are drawn by the game's clock, not the frames': whoever stands on a deck is placed by
 		// the game's, and the two part company at the first stall.
 		scene.frame(game ? game.clockNow() : t, 0, step?.view, look);
+		// A picture is taken in the frame it was drawn in, while what was drawn is still there to read.
+		if (snapping) {
+			snapping = false;
+			canvas.toBlob((blob) => blob && keep(blob), "image/png");
+		}
 		canvas.setAttribute("data-live", "");
 		if (game) together(game, box);
 		else waiting();
@@ -791,7 +838,7 @@ const start = async () => {
 		if (!last) {
 			// With a part of the kit in hand the decks say nothing: the pointer is the hand, and the prompts say what it does.
 			if (game?.building()) ui.tip(null);
-			else if (event.pointerType === "mouse" && game) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
+			else if (event.pointerType === "mouse" && game && !picture) canvas.style.cursor = game.hover(...local(event), event.altKey) ? "pointer" : "";
 			return;
 		}
 		const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
@@ -821,8 +868,20 @@ const start = async () => {
 			spread = 0;
 		});
 	}
+	let fingered = false;
+	canvas.addEventListener("pointerup", (event) => {
+		fingered = event.pointerType === "touch";
+	});
 	canvas.addEventListener("click", (event) => {
 		if (travelled >= 6 || countered) return;
+		// In Picture nothing is built or asked; a finger's tap saves the picture and leaves.
+		if (picture) {
+			if (fingered) {
+				snap();
+				window.setTimeout(() => setPicture(false), 300);
+			}
+			return;
+		}
 		// With a module in hand a click builds, and with Shift takes away.
 		if (game?.building()) {
 			// Alt takes the look of the part looked at; Cmd (Ctrl off a Mac) fills from the last part to here.
@@ -904,8 +963,9 @@ const start = async () => {
 		const on = event.target instanceof HTMLElement ? event.target : null;
 		const word = on?.closest("button, a, input, select, textarea") ?? null;
 		if (event.key === "Escape") {
-			// Escape shuts the topmost thing; with nothing open it puts the build away.
-			if (!shut()) putAway();
+			// Escape leaves Picture; else it shuts the topmost thing; with nothing open it puts the build away.
+			if (picture) setPicture(false);
+			else if (!shut()) putAway();
 			ui.tip(null);
 			return;
 		}
@@ -920,6 +980,15 @@ const start = async () => {
 			event.preventDefault();
 			return toggleSheet("help");
 		}
+		// In Picture the keys are the picture's: its own key saves it, the part keys step the hour, and the walking keys still walk.
+		if (picture) {
+			if (bound === "picture" && !event.repeat) snap();
+			else if (bound === "shapePrev" || bound === "shapeNext") game?.pictureHour(bound === "shapeNext" ? 1 : -1);
+			const name = heldAs(event);
+			if (name) held.add(name);
+			return;
+		}
+		if (bound === "picture" && !event.repeat && !sheetOpen()) return setPicture(true);
 		if (bound === "menu" && !event.repeat) return toggleSheet("pause");
 		if (bound === "map" && !event.repeat) return toggleChart();
 		if (bound === "journal" && !event.repeat) return toggleJournal();
@@ -972,7 +1041,7 @@ const start = async () => {
 
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __game: () => game, __pictureSnap: () => snap(), __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

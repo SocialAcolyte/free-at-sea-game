@@ -72,7 +72,7 @@ const settings = () => {
 		row("Volume", stepper("volume", "volume", prefs.volume ?? 1)),
 		row("Look speed", stepper("look", "look speed", prefs.look ?? 1)),
 		row("Invert look", word("invert", prefs.invert ? "On" : "Off", prefs.invert ?? false)),
-		row("Picture", word("quality", prefs.quality === "soft" ? "Soft" : "Sharp")),
+		row("Detail", word("quality", prefs.quality === "soft" ? "Soft" : "Sharp")),
 		row("Motion", word("motion", prefs.motion === "reduced" ? "Reduced" : prefs.motion === "full" ? "Full" : "As the system")),
 		row("Sounds as words", word("captions", prefs.captions ? "On" : "Off", prefs.captions ?? false)),
 	].join("");

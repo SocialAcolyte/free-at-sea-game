@@ -4292,3 +4292,8 @@ body[data-building] .prompt {
 body .touch {
 	--touch-bottom: 0px;
 }
+
+/* Picture: the scene, and nothing written on it. */
+body[data-picture] > :not(canvas[data-tessellate], script) {
+	display: none !important;
+}

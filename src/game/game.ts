@@ -7670,6 +7670,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return "";
 	};
 	let wasNight = lookFor(map, cycle).light.night > 0.5;
+	/** The hour a picture is lit for, as a share of the day, while one is being taken; null otherwise. */
+	let pictureAt: number | null = null;
 	const costs = () => Object.fromEntries(BUILDS.map((b) => [b.id, price(b)])) as Record<BuildId, number>;
 
 	return {
@@ -7750,14 +7752,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			if (ending()) nextDisaster = Math.max(nextDisaster, now + 120);
 			if (!lost && rank >= 1 && now > nextDisaster) disaster();
-			const look = under(lookFor(map, cycle), dt);
+			// For a picture the light is whatever hour has been asked for; the day itself goes on as it was.
+			const look = under(lookFor(map, pictureAt ?? cycle), dt);
 			pelagic.tick(dt, lifeAround(look.light.night));
 			const night = look.light.night > 0.5;
-			if (night && !wasNight) {
+			if (night && !wasNight && pictureAt === null) {
 				audio.dusk();
 				ui.heard?.("dusk");
 			}
-			wasNight = night;
+			if (pictureAt === null) wasNight = night;
 			audio.setNight(look.light.night);
 			audio.setMood(...moodNow(look.light.night));
 			audio.setSea(calm);
@@ -8429,6 +8432,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (!colonist) return;
 			above = on;
 			liftedForSpeed = false;
+		},
+		/** Picture: the scene is lit for an hour of its own choosing while it is on, and the day goes on underneath as it was. */
+		picture(on: boolean) {
+			pictureAt = on ? cycle : null;
+		},
+		/** Steps the hour a picture is lit for, round the clock. Says the hour it now is, 0 to 24. */
+		pictureHour(by: number) {
+			if (pictureAt === null) return -1;
+			pictureAt = (((pictureAt + by / 24) % 1) + 1) % 1;
+			return Math.round(pictureAt * 24) % 24;
 		},
 		/** Changes how the game is played, in play. To colonist: the player is put on the home quay, the first tug becomes theirs, and the town holds who it holds now. To mayor: the view goes back above, anything on their line is left lying for the fleet, and their tug rejoins it. */
 		setPlay(next: "mayor" | "colonist") {

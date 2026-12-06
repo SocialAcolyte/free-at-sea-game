@@ -75,7 +75,7 @@ export const KEYS: readonly KeyDef[] = [
 	{ id: "tech", code: "Tab", says: { lists: "Tech" } },
 	{ id: "journal", code: "KeyU", says: { lists: "Journal" } },
 	{ id: "menu", code: "KeyP", says: { lists: "Menu" } },
-	{ id: "picture", code: "Backslash", says: { lists: "Picture" } },
+	{ id: "picture", code: "Backslash", says: { lists: "Picture: the scene alone; again saves it, the part keys step the hour, Escape leaves" } },
 ];
 
 export const FIXED: readonly FixedDef[] = [
