@@ -300,7 +300,9 @@ export default [
 			await check(ctx, "the start screen's lists", async () => equal(await game.dom(LOW_HITS(".lobby button", 29)), [], "words with less than a row to press"));
 			await game.click("[data-new]");
 			await sleep(300);
-			await check(ctx, "the start screen's choices", async () => equal(await game.dom(LOW_HITS("[data-menu] button")), [], "words with less than 36 px to press"));
+			await check(ctx, "the start screen's choices", async () => equal(await game.dom(LOW_HITS("[data-menu] button:not(.lobby button)")), [], "words with less than 36 px to press"));
+			// The characters stand here now, in rows one under another, like the worlds.
+			await check(ctx, "the characters", async () => equal(await game.dom(LOW_HITS(".lobby button", 29)), [], "words with less than a row to press"));
 			await game.reload();
 			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
 			await game.call(`g.testOpening(true)`);

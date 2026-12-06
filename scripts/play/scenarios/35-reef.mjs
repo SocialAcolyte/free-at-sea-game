@@ -76,8 +76,14 @@ export default [
 			more(total(counts.critters), 2, "animals on the bottom");
 			await game.page.screenshot("test-results/shots/reef-warm.png");
 			ctx.note(`fish ${total(counts.fish)}, animals ${total(counts.critters)}`);
-			await game.call(`g.testRun(1.5)`);
+			// One animal is entered a look, a second apart, and only what the eye is on: looked about for a while, with frames drawn between.
+			for (let n = 0; n < 8; n++) {
+				await game.call(`g.testTip(${(n * Math.PI) / 4}, ${n % 2 ? 0.5 : 0.15})`);
+				await game.call(`g.testRun(1)`);
+				await sleep(150);
+			}
 			const entered = (await game.call(`g.testGuide()`)).entered;
+			ctx.note(`entered ${entered.join(", ")}`);
 			more(entered.filter((id) => ["tang", "parrotfish", "wrasse", "chromis", "sergeant", "clownfish", "butterflyfish", "snapper", "grouper"].includes(id)).length, 0, "a reef fish entered in the guide");
 		},
 	},

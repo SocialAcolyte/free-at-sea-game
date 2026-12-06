@@ -9504,6 +9504,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const tug = tugs[me.aboard];
 			if (tug) capsize(tug);
 		},
+		/** For tests: the first shark's lesson counted as had, so the next shark bites. */
+		testTaught() {
+			body.taught = true;
+		},
 		/** For tests: the sea's next doing brought on now. */
 		testDisaster() {
 			nextDisaster = 0;

@@ -293,6 +293,8 @@ export default [
 		timeout: 180000,
 		async run(ctx) {
 			const game = await colonist(ctx, "Medium");
+			// The first shark of a save only bumps: this is about the ones after it.
+			await game.call(`g.testTaught()`);
 			// With nothing in the bag a part cannot be paid for: the mark says so in red before any click does.
 			const cell = (await game.call(`g.testBlocks()`)).at;
 			if (await game.call(`g.pickBlock(1)`)) {
