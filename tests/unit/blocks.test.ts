@@ -1,5 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { backOf, BLOCK, CELL_M3, cellAt, cornerOf, COSTS, createBlocks, DECK_Y, FREE, GIVES_BACK, howMany, isFree, NEEDS, packPart, partCost, PARTS, pricedAt, RISE, SEA_DENSITY, shortOf, stylesOf, sumCosts, unpackPart } from "@/game/blocks";
+import {
+	backOf,
+	BAR_SLOTS,
+	BAR_START,
+	barFind,
+	barFrom,
+	barPlaceFor,
+	barSave,
+	barStep,
+	BLOCK,
+	CELL_M3,
+	cellAt,
+	cornerOf,
+	COSTS,
+	createBlocks,
+	DECK_Y,
+	FREE,
+	GIVES_BACK,
+	howMany,
+	isFree,
+	madeOf,
+	NEEDS,
+	packPart,
+	partCost,
+	partOf,
+	PARTS,
+	pricedAt,
+	REFUSALS,
+	RISE,
+	SEA_DENSITY,
+	shortOf,
+	stylesOf,
+	sumCosts,
+	unpackPart,
+} from "@/game/blocks";
 import { KIT } from "@/game/kit";
 
 const origin = { x: 0, z: 0 };
@@ -350,5 +384,59 @@ describe("what parts cost", () => {
 		expect(howMany(deck, shelf({ wood: 10 }), 0)).toBe(3);
 		expect(howMany(partCost("hull", 0), shelf({ scrap: 30 }), 17)).toBe(2);
 		expect(howMany(FREE, shelf({}), 0)).toBe(Infinity);
+	});
+});
+
+describe("the bar of parts", () => {
+	it("starts with nine parts to build a house on the water with, each one that is made", () => {
+		const bar = barFrom();
+		expect(bar).toHaveLength(BAR_SLOTS);
+		expect(bar.map((slot) => slot?.id)).toEqual([...BAR_START]);
+		for (const slot of bar) expect(partOf(slot?.id ?? "")).toBeDefined();
+		expect(new Set(BAR_START).size).toBe(BAR_START.length);
+	});
+
+	it("comes back from a save as it was, without what is no longer made or was never a style", () => {
+		const bar = barFrom();
+		bar[2] = null;
+		bar[4] = { id: "roof", style: 3, colour: 5 };
+		expect(barFrom(barSave(bar))).toEqual(bar);
+		expect(barFrom(JSON.parse(JSON.stringify(barSave(bar))))).toEqual(bar);
+		const odd = barFrom([["wall", 99, 99], ["no-such-part", 0, 0], null, "floor", ["glass", 1]]);
+		expect(odd.slice(0, 5)).toEqual([{ id: "wall", style: 0, colour: 0 }, null, null, null, { id: "glass", style: 1, colour: 0 }]);
+		expect(odd).toHaveLength(BAR_SLOTS);
+	});
+
+	it("is gone along by the wheel, with the empty hand between the last place and the first", () => {
+		expect(barStep(-1, 1)).toBe(0);
+		expect(barStep(0, 1)).toBe(1);
+		expect(barStep(8, 1)).toBe(-1);
+		expect(barStep(-1, -1)).toBe(8);
+		expect(barStep(0, -1)).toBe(-1);
+		let at = 3;
+		for (let n = 0; n < BAR_SLOTS + 1; n++) at = barStep(at, 1);
+		expect(at).toBe(3);
+	});
+
+	it("puts a copied part where exactly that part is, else in the place chosen, else in the first empty one", () => {
+		const bar = barFrom();
+		const render = { id: "wall" as const, style: 2, colour: 1 };
+		expect(barFind(bar, { id: "wall", style: 0, colour: 0 })).toBe(1);
+		expect(barFind(bar, render)).toBe(-1);
+		expect(barPlaceFor(bar, 5, { id: "wall", style: 0, colour: 0 })).toBe(1);
+		expect(barPlaceFor(bar, 5, render)).toBe(5);
+		expect(barPlaceFor(bar, -1, render)).toBe(0);
+		bar[6] = null;
+		expect(barPlaceFor(bar, -1, render)).toBe(6);
+	});
+
+	it("knows what each part is mostly made of, and has words for every reason a cell is refused", () => {
+		expect(madeOf("floor")).toBe("wood");
+		expect(madeOf("floor", 1)).toBe("scrap");
+		expect(madeOf("ballast")).toBe("stone");
+		expect(madeOf("float")).toBe("bought");
+		expect(madeOf("mussel")).toBe("kelp");
+		for (const part of PARTS) expect(["wood", "scrap", "stone", "kelp", "bought"], part.id).toContain(madeOf(part.id));
+		for (const words of Object.values(REFUSALS)) expect(words).toMatch(/^[A-Z].*[a-z]$/);
 	});
 });

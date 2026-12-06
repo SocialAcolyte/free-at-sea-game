@@ -702,6 +702,16 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, out);
 			return out;
 		},
+		/** Game: draws a scene of the caller's own into a target with this renderer (a part's picture for the bar), and leaves the renderer as it was. */
+		drawTo(target: THREE.WebGLRenderTarget, what: THREE.Scene, eye: THREE.Camera) {
+			const [was, alpha] = [renderer.getRenderTarget(), renderer.getClearAlpha()];
+			renderer.setRenderTarget(target);
+			renderer.setClearAlpha(0);
+			renderer.clear();
+			renderer.render(what, eye);
+			renderer.setClearAlpha(alpha);
+			renderer.setRenderTarget(was);
+		},
 		/** Game: the second look to take each frame (see `SecondLook`), or null for none. */
 		glass(look: SecondLook | null) {
 			second = look;

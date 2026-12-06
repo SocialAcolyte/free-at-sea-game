@@ -965,7 +965,11 @@ export const createAudio = (options: AudioOptions = {}) => {
 				at,
 			),
 		/** Something set down: a tap and two notes. It takes three forms in turn, so that a run of them is not one sound over and over. */
-		plant: (at?: Point | null) => {
+		/**
+		 * `of` is what a part of the building kit is made of, where it is one: timber knocks, steel rings, stone
+		 * thuds, kelp and rope pat, and what is bought in (glass, foam, a machine) clicks home.
+		 */
+		plant: (at?: Point | null, of?: string) => {
 			const [tap, low, high] = ([[900, -5, 0], [1040, -5, 2], [790, -3, 0]] as const)[(counts.plant ?? 0) % 3]!;
 			return play(
 				"plant",
@@ -973,6 +977,14 @@ export const createAudio = (options: AudioOptions = {}) => {
 					puff(d, t, tap, { gain: 0.07, decay: 0.08 });
 					kalimba(d, t + 0.02, hz(low), 0.08);
 					kalimba(d, t + 0.12, hz(high), 0.08);
+					if (of === "wood") note(d, t, 310, { type: "triangle", gain: 0.1, decay: 0.06, slide: 220 });
+					if (of === "stone") note(d, t, 120, { type: "triangle", gain: 0.14, decay: 0.1, slide: 70 });
+					if (of === "scrap") {
+						note(d, t, 190, { type: "triangle", gain: 0.1, decay: 0.07, slide: 140 });
+						note(d, t + 0.01, 1480, { gain: 0.03, decay: 0.22 });
+					}
+					if (of === "kelp") puff(d, t, 420, { gain: 0.08, decay: 0.12 });
+					if (of === "bought") note(d, t + 0.03, 1900, { gain: 0.025, decay: 0.05 });
 				},
 				at,
 			);

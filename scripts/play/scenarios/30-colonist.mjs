@@ -919,6 +919,307 @@ export default [
 		},
 	},
 	{
+		name: "hotbar",
+		about:
+			"The bar of parts is out whenever a colonist is on foot: nine places, a few parts in them from the start; the wheel and the keys either side go along it with the empty hand between the last place and the first, a number takes a place in hand and the same again or Escape empties the hand; a click sets the part down and the right button takes it away; the middle button copies the part looked at into the bar; each picture is drawn once; the bar is kept in the save",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await clearCards(game);
+			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+			const bar = () => game.call(`g.bar()`);
+			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			const pressed = () => game.dom(`[...document.querySelectorAll("[data-hotbar] [data-slot]")].findIndex((b) => b.getAttribute("aria-pressed") === "true")`);
+			await game.waitVisible("[data-hotbar] [data-slot]");
+			const first = await bar();
+			equal([first.shown, first.at, first.slots.map((slot) => slot?.id)], [true, -1, ["floor", "wall", "window", "door", "rail", "roof", "stair", "float", "lamp"]], "the bar is out with an empty hand, and parts enough for a house in it");
+			await game.waitDom(`[...document.querySelectorAll("[data-hotbar] [data-slot] img")].every((img) => img.complete && img.naturalWidth > 100)`, { what: "the nine pictures to be drawn" });
+			const drawn = await game.call(`g.testThumbs()`);
+			equal(drawn, 9, "one picture drawn for each place");
+			falsy(/pick a part|1-9/i.test(await game.text("[data-prompt]")), "the prompts do not list the builder's keys");
+			// The wheel goes along the bar; back past the first place is the empty hand, and back again the last place.
+			await game.page.wheel(box.x, box.y, 100);
+			await game.page.wheel(box.x, box.y, 100);
+			equal([(await bar()).at, await game.call(`g.testBlocks().building`)], [1, "wall"], "two notches of the wheel: the second place, a wall in hand");
+			await game.waitDom(`document.querySelector('[data-hotbar] [data-slot="1"]').getAttribute("aria-pressed") === "true"`, { what: "the wall's place to be marked" });
+			for (let n = 0; n < 2; n++) await game.page.wheel(box.x, box.y, -100);
+			equal([(await bar()).at, await game.call(`g.building()`)], [-1, false], "two notches back: the empty hand");
+			await game.page.wheel(box.x, box.y, -100);
+			equal((await bar()).at, 8, "and one more: the last place");
+			// The keys either side of the bar's own do the same.
+			await game.page.press("]");
+			await game.page.press("]");
+			equal((await bar()).at, 0, "the key for the part after, twice: through the empty hand to the first place");
+			await game.page.press("[");
+			equal((await bar()).at, -1, "the key for the part before: the empty hand");
+			// A number takes a place in hand; the same again empties the hand, and so does Escape.
+			await game.page.press("3");
+			equal([(await bar()).at, await game.call(`g.testBlocks().building`)], [2, "window"], "3 is the window");
+			await game.page.press("3");
+			equal(await game.call(`g.building()`), false, "3 again puts it away");
+			await game.page.press("6");
+			await game.page.press("Escape");
+			equal([(await bar()).at, await game.call(`g.building()`)], [-1, false], "Escape empties the hand");
+			await game.waitDom(`document.querySelector("[data-hotbar] .hints").hidden`, { what: "the signs to go with the part" });
+			equal(await pressed(), -1, "and no place of the bar is marked");
+			// A click sets the deck down; the right button takes it away.
+			await game.page.press("1");
+			await game.call(`g.testTip(0.6, 0.5)`);
+			await sleep(200);
+			const mark = await game.call(`g.testGhost()`);
+			equal([mark.shown, mark.red], [true, false], "the mark shows where the deck will go as soon as it is in hand");
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.3)`);
+			equal(await count(), 1, "a click sets it down");
+			const right = (type) => game.page.send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1, pointerType: "mouse" });
+			await right("mousePressed");
+			await right("mouseReleased");
+			await game.call(`g.testRun(0.2)`);
+			equal(await count(), 0, "the right button takes it away");
+			// The middle button copies the part looked at into the bar: with an empty hand, into the first empty place.
+			await game.page.click(box.x, box.y);
+			await game.call(`[g.testRun(0.2), g.barSet(0, null), g.barSet(4, null), g.pickBlock(0), g.testRun(0.1)]`);
+			equal([(await bar()).slots[0], (await bar()).at], [null, -1], "the deck's place emptied, the hand empty");
+			const middle = (type) => game.page.send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "middle", buttons: type === "mousePressed" ? 4 : 0, clickCount: 1, pointerType: "mouse" });
+			await middle("mousePressed");
+			await middle("mouseReleased");
+			const copied = await bar();
+			equal([copied.slots[0], copied.at, copied.slots[4]], [{ id: "floor", style: 0, colour: 0 }, 0, null], "the middle button puts the deck looked at in the first empty place, in hand");
+			// Pictures are drawn once: all this choosing and copying has drawn no more than the nine.
+			equal(await game.call(`g.testThumbs()`), drawn, "no picture drawn twice");
+			// The bar is the save's: a bunk put in its fifth place is there after a reload.
+			await game.call(`[g.barSet(4, { id: "bunk" }), g.barSet(1, { id: "wall", style: 2, colour: 3 }), g.save()]`);
+			await game.reload();
+			await game.resume();
+			await game.call(`g.testRun(0.5)`);
+			const kept = await bar();
+			equal([kept.slots[4], kept.slots[1], kept.at], [{ id: "bunk", style: 0, colour: 0 }, { id: "wall", style: 2, colour: 3 }, -1], "the bar as it was left, with an empty hand");
+		},
+	},
+	{
+		name: "build-on-ground",
+		about:
+			"A part can be set down on the ground: a swimmer looking at the seabed is shown the cell that stands on it and a click builds there; ashore the same on the land; a cell inside the ground is refused, and says why in a word and in words; and any cell there is can be asked about and built in by whoever else sets parts down (a builder drone), without a hand pointing at it",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await clearCards(game);
+			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			const PONTOON = `{ id: "float", style: 0, colour: 0, turn: 0, pass: false }`;
+			// In the water a little off the quay, just over the seabed, looking down at it with a pontoon in hand.
+			const off = await game.g(`({ x: d.me.x + 6, z: d.me.z + 6 })`);
+			await game.call(`[g.testSwimAt(${off.x}, -0.2, ${off.z}), g.testRun(0.2)]`);
+			const floor = await game.g(`d.swimmer.floor`);
+			less(floor, -0.5, "there is water to dive in");
+			await game.call(`[g.testSwimAt(${off.x}, ${floor + 0.7}, ${off.z}), g.pickBlock(8), g.testTip(0.6, 1.0), g.testRun(0.1)]`);
+			truthy(await game.visible("[data-hotbar] [data-slot]"), "the bar is out under the water");
+			const aim = (await game.call(`g.testBlocks()`)).aim;
+			truthy(aim.put, "the look comes down on a cell");
+			const bed = await game.call(`g.testCellAt([${aim.put}])`);
+			const under = await game.call(`g.builder.onGround(${bed.x + 0.06}, ${bed.z + 0.06})`);
+			close(aim.put[1], under, 1, `the cell is the one standing on the seabed there (${aim.put} against storey ${under})`);
+			const mark = await game.call(`g.testGhost()`);
+			equal([mark.shown, mark.red, mark.why], [true, false, ""], "the mark is on the seabed, and not red");
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.3)`);
+			equal(await count(), 1, "a click sets a pontoon down on the seabed");
+			// The same cell is taken; the cell three under it is in the ground: each says why.
+			equal(await game.call(`g.builder.refused([${aim.put}], ${PONTOON})`), "taken", "the same cell again is refused: taken");
+			const deep = [aim.put[0], aim.put[1] - 3, aim.put[2]];
+			equal(await game.call(`[g.builder.refused([${deep}], ${PONTOON}), g.builder.why("buried")]`), ["buried", "That is inside the ground"], "a cell in the seabed is refused, in a word and in words");
+			equal(await game.call(`g.builder.place([${deep}], ${PONTOON})`), "buried", "and nothing is built there");
+			// The hand made to point into the ground: the mark is red, and the sign by the middle of the view says so.
+			await game.call(`[g.testAimAt(${deep}), g.testRun(0.2)]`);
+			const red = await game.call(`g.testGhost()`);
+			equal([red.red, red.why], [true, "buried"], "the mark is red in the ground");
+			await game.waitDom(`document.querySelector(".why svg")?.dataset.sign === "buried"`, { what: "the sign for in the ground" });
+			equal(await game.words(".why .sr"), "That is inside the ground", "and the words for a screen reader");
+			await game.call(`[g.testAimAt(null), g.testRun(0.1)]`);
+			// Whoever else builds (a drone): any cell on the seabed, far from any hand, asked about and built in.
+			const far = await game.call(`g.testCellAt([${aim.put[0] + 30}, 0, ${aim.put[2] + 30}])`);
+			const storey = await game.call(`g.builder.onGround(${far.x + 0.06}, ${far.z + 0.06})`);
+			const cell = [aim.put[0] + 30, storey, aim.put[2] + 30];
+			less(storey, -2, "the seabed there is storeys under the water");
+			equal(await game.call(`g.builder.refused([${cell}], ${PONTOON})`), "", "a cell standing on the seabed far off can be built in");
+			equal(await game.call(`g.builder.place([${cell}], ${PONTOON})`), "", "and a part is set down there with no hand pointing at it");
+			equal(await count(), 2, "it is built");
+			equal(await game.call(`g.builderUndo()`), true, "and can be undone like any other");
+			equal(await count(), 1, "it is gone again");
+			await sleep(200);
+			await game.page.screenshot("test-results/shots/build-seabed.png");
+			// Ashore: looking down at the land ahead, the cell is the one standing on the land, well over the level of the decks.
+			const land = await game.call(`g.testAshore()`);
+			truthy(land !== false && land !== null, "there is land to stand on");
+			await game.call(`[g.testRun(0.3), g.pickBlock(0), g.pickBlock(1), g.testTip(0.6, 0.6), g.testRun(0.2)]`);
+			const ashore = (await game.call(`g.testBlocks()`)).aim;
+			truthy(ashore.put, "the look comes down on a cell ashore");
+			const there = await game.call(`g.testCellAt([${ashore.put}])`);
+			const high = await game.call(`g.builder.onGround(${there.x + 0.06}, ${there.z + 0.06})`);
+			close(ashore.put[1], high, 1, `the cell stands on the land (${ashore.put} against storey ${high})`);
+			equal((await game.call(`g.testGhost()`)).red, false, "the mark is not red on the land");
+			const before = await count();
+			await game.page.click(box.x, box.y);
+			await game.call(`g.testRun(0.3)`);
+			equal(await count(), before + 1, "a click sets a deck down on the land");
+			await sleep(200);
+			await game.page.screenshot("test-results/shots/build-ashore.png");
+		},
+	},
+	{
+		name: "hotbar-house",
+		about:
+			"A small house is built with the bar alone, on a desk with the keys and on a phone held sideways with a finger: with nothing gathered every place of the bar is pale and draws what it lacks; with driftwood, stone and scrap in the store each place counts how many can be made, and the counts go down as decks, walls, windows, a door, a roof and a lamp are set down; the house is weighed in the picker, in signs and figures. Pictures of each step are saved (HOTBAR_SHOTS, a folder)",
+		timeout: 240000,
+		async run(ctx) {
+			const SHOTS = process.env.HOTBAR_SHOTS ?? "test-results/shots/hotbar";
+			for (const phone of [false, true]) {
+				const size = phone ? "phone" : "desk";
+				const game = await ctx.open();
+				if (phone) {
+					await game.page.phone(844, 390);
+					await game.reload();
+				}
+				await game.begin({ play: "Colonist", mode: "Medium", name: "Mara Voe" });
+				await game.call(`g.testOpening(true)`);
+				await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+				await game.call(`[g.testKnown(), g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testTip(0, 0.42), g.testRun(0.3)]`);
+				await clearCards(game);
+				const shot = (name) => game.page.screenshot(`${SHOTS}/${name}-${size}.png`);
+				const at = (await game.call(`g.testBlocks()`)).at;
+				const mid = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height * 0.42 }; })()`);
+				const slots = () => game.dom(`[...document.querySelectorAll("[data-hotbar] [data-slot]")].map((b) => ({ n: b.querySelector("b").textContent, short: b.hasAttribute("data-short"), lack: [...b.querySelectorAll("i svg")].map((s) => s.dataset.sign) }))`);
+				const count = async () => (await game.call(`g.testBlocks()`)).count;
+				/** Takes place `n` of the bar in hand: its number on a desk, a tap on it on a phone. */
+				const take = async (n) => {
+					if ((await game.call(`g.bar().at`)) === n - 1) return;
+					if (phone) await game.click(`[data-hotbar] [data-slot="${n - 1}"]`);
+					else await game.page.press(String(n));
+					await game.waitDom(`document.querySelector('[data-hotbar] [data-slot="${n - 1}"]').getAttribute("aria-pressed") === "true"`, { what: `place ${n} of the bar to be in hand` });
+				};
+				/** Turns the part in hand until it faces `want`: the turn key on a desk, the sign over the bar on a phone. */
+				const turnTo = async (want) => {
+					for (let n = 0; n < 4 && (await game.call(`g.builder.inHand().turn`)) !== want; n++) {
+						if (phone) await game.click(`[data-hotbar] [data-do="turn"]`);
+						else await game.page.press("/");
+					}
+					equal(await game.call(`g.builder.inHand().turn`), want, "the part turned to face the way it is wanted");
+				};
+				/** Sets the part in hand down in a cell: the hand pointed there, and a click (a tap) on the scene. */
+				const set = async (x, y, z) => {
+					const had = await count();
+					await game.call(`[g.testAimAt(${at[0] + x}, ${y}, ${at[2] + z}), g.testRun(0.12)]`);
+					// A click on the scene; on a phone the right half of it is the looking stick, so the sign over the bar sets the part down.
+					if (phone) await game.click(`[data-hotbar] [data-do="place"]`);
+					else await game.page.click(mid.x, mid.y);
+					await game.call(`g.testRun(0.25)`);
+					equal(await count(), had + 1, `a part set down at ${x}, ${y}, ${z}`);
+				};
+				// Nothing gathered: every place that costs anything is pale, and draws what it lacks.
+				await game.waitVisible("[data-hotbar] [data-slot]");
+				await game.waitDom(`[...document.querySelectorAll("[data-hotbar] [data-slot] img")].every((img) => img.complete && img.naturalWidth > 0)`, { what: "the bar's pictures to be drawn" });
+				await sleep(400);
+				await shot("1-idle-short");
+				const poor = await slots();
+				equal(
+					poor.map((slot) => slot.short),
+					Array(9).fill(true),
+					"with nothing gathered, no part of the bar can be made",
+				);
+				equal([poor[0].lack, poor[3].lack, poor[5].lack, poor[7].lack], [["wood"], ["wood", "scrap"], ["wood", "stone"], ["credits"]], "a deck lacks driftwood, a door driftwood and scrap, a roof driftwood and stone, a foam pontoon credits");
+				await take(1);
+				await game.call(`[g.testAimAt(${at[0] + 3}, 0, ${at[2]}), g.testRun(0.4)]`);
+				equal((await game.call(`g.testGhost()`)).why, "short", "the mark is red: not the stuff for a deck");
+				await sleep(200);
+				await shot("2-in-hand-short");
+				// Gathered: each place counts how many of its part can be made.
+				await game.call(`[g.testGive("wood", 60, true), g.testGive("stone", 12, true), g.testGive("scrap", 6, true), g.testCredits(40), g.testRun(0.2)]`);
+				await game.waitDom(`document.querySelector('[data-hotbar] [data-slot="0"] b').textContent === "20"`, { what: "the deck's place to count twenty" });
+				const rich = await slots();
+				equal(
+					[rich[0].n, rich[1].n, rich[2].n, rich[3].n, rich[5].n, rich[7].n],
+					["20", "20", "8", "6", "6", "2"],
+					"sixty driftwood is twenty decks or walls; fifty credits eight windows; six scrap six doors; twelve stone six roofs; fifty credits two foam pontoons",
+				);
+				const marked = await game.call(`g.testGhost()`);
+				equal([marked.red, marked.part], [false, "floor:0:0"], "and the mark is no longer red: the deck itself is drawn where it will go, seen through");
+				// The same with the hand left to point where the eyes do, a little down at the planks ahead: the deck itself is drawn there, seen through.
+				await game.call(`[g.testAimAt(null), g.testTip(0.6, 0.5), g.testRun(0.3)]`);
+				equal((await game.call(`g.testGhost()`)).part, "floor:0:0", "the deck drawn where the eyes point");
+				await sleep(200);
+				await shot("3-in-hand-ghost");
+				await game.call(`[g.testTip(0, 0.42), g.testRun(0.2)]`);
+				// The house, with the bar alone: four decks, walls round them with two windows and a door, a roof of two slopes, a lamp by the door.
+				for (const [x, z] of [
+					[5, 0],
+					[6, 0],
+					[5, 1],
+					[6, 1],
+					[4, 2],
+				])
+					await set(x, 0, z);
+				equal((await slots())[0].n, "15", "five decks down: the count has come down by five");
+				await take(2);
+				await turnTo(3);
+				for (const z of [0, 1]) await set(5, 0, z);
+				await turnTo(2);
+				for (const x of [5, 6]) await set(x, 0, 0);
+				await turnTo(0);
+				await set(6, 0, 1);
+				await shot("4-walls");
+				await take(3);
+				await turnTo(1);
+				for (const z of [0, 1]) await set(6, 0, z);
+				await take(4);
+				await turnTo(0);
+				await set(5, 0, 1);
+				await take(6);
+				await turnTo(2);
+				for (const x of [5, 6]) await set(x, 1, 0);
+				await turnTo(0);
+				for (const x of [5, 6]) await set(x, 1, 1);
+				await take(9);
+				await set(4, 0, 2);
+				await game.call(`[g.testAimAt(null), g.testRun(0.2)]`);
+				const built = await game.call(`g.testBlocks()`);
+				equal(built.count, 18, "eighteen parts: five decks, five walls, two windows, a door, four slopes of roof, a lamp");
+				const store = await game.g(`({ wood: d.body.store.wood ?? 0, stone: d.body.store.stone ?? 0, scrap: d.body.store.scrap ?? 0, credits: d.credits })`);
+				equal(store, { wood: 60 - 15 - 15 - 4 - 3 - 8, stone: 12 - 8, scrap: 6 - 1 - 1, credits: 50 - 12 - 4 }, "paid for out of the store, part by part");
+				await sleep(300);
+				await shot("5-house-from-the-deck");
+				const drift = await game.g(`d.drift`);
+				const house = await game.call(`g.testCellAt([${at[0] + 5}, 0, ${at[2] + 1}])`);
+				await game.call(`[g.testEye(${house.x + drift.x - 0.42}, 0.9, ${house.z + drift.z + 0.72}, ${house.x + drift.x + 0.12}, 0.5, ${house.z + drift.z - 0.05}), g.testRun(0.1)]`);
+				await sleep(300);
+				await shot("6-house");
+				await game.call(`[g.testEye(), g.testRun(0.1)]`);
+				// The picker: the house weighed and counted in signs and figures, the sentence of it there for whoever asks.
+				if (phone) await game.click(`[data-hotbar] [data-picker-open]`);
+				else await game.page.press("Backspace");
+				await game.waitVisible("[data-picker]");
+				await game.waitDom(`[...document.querySelectorAll('[data-picker] [data-part] img')].every((img) => img.complete && img.naturalWidth > 0)`, { what: "every part's picture to be drawn" });
+				await game.waitDom(`!!document.querySelector('[data-picker] .figures [data-figure="afloat"]')`, { what: "the house to be weighed" });
+				const weighed = await game.dom(
+					`(() => { const f = document.querySelector("[data-picker] .figures"); return { said: f.getAttribute("aria-label"), signs: [...f.querySelectorAll("[data-figure]")].map((s) => s.dataset.figure), tone: f.querySelector('[data-figure="afloat"]').dataset.tone, text: f.innerText.trim() }; })()`,
+				);
+				matches(weighed.said, /^18 parts · .*weigh \d+ t · sea lifts 0 t · sinks, short \d+ t/, "what is built, in words for whoever asks");
+				equal([weighed.signs, weighed.tone], [["afloat"], "bad"], "and as a sign: it has nothing to float on");
+				matches(weighed.text, /^−\d+ t$/, "with the figure alone written beside it");
+				await sleep(300);
+				await shot("7-picker");
+				await game.close();
+			}
+		},
+	},
+	{
 		name: "pieces",
 		about:
 			"The kit is picked from the builder's rows: parts to build with, parts that keep people alive, and paints; a room of steel and glass under the water is dry: swum into by its lock door, walked about in, and left by the door into the sea again; the room's air is counted in what the sea lifts",
@@ -935,17 +1236,27 @@ export default [
 			const put = (x, y, z, id, turn = 0, colour = 0) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, ${colour})`);
 			const count = async () => (await game.call(`g.testBlocks()`)).count;
 			void [box, put, count];
+			// The wall in hand from the bar; the picker has every part as a picture, in its groups, with the wall's claddings and the paints.
 			await game.page.press("2");
-			await game.waitVisible("[data-builder]");
-			const rows = await game.dom(`[...document.querySelectorAll("[data-builder] [data-row]")].map((r) => r.querySelectorAll("[data-pick]").length)`);
+			await game.waitVisible("[data-hotbar]");
+			await game.page.press("Backspace");
+			await game.waitVisible("[data-picker]");
+			await game.waitDom(`document.querySelectorAll("[data-picker] .variants [data-style]").length === 4`, { what: "the wall's styles to be out" });
+			const rows = await game.dom(
+				`[...["build", "fit", "live"].map((group) => document.querySelectorAll('[data-picker] [data-group="' + group + '"] [data-part]').length), document.querySelectorAll("[data-picker] .variants [data-style]").length, document.querySelectorAll("[data-picker] [data-paint]").length]`,
+			);
 			equal(rows, [13, 6, 9, 4, 8], "parts to build with, fittings, parts to live by, the wall's four claddings, and paints");
-			// One group of parts is out at a time: Live is asked for by name.
-			await game.click(`[data-builder] [data-group="live"]`);
-			await game.click(`[data-builder] [data-row="live"] [data-pick="0"]`);
-			await game.click(`[data-builder] [data-row="colours"] [data-pick="4"]`);
-			await game.click(`[data-builder] [data-turn]`);
+			await game.waitDom(`[...document.querySelectorAll('[data-picker] [data-part] img')].every((img) => img.complete && img.naturalWidth > 0)`, { what: "every part's picture to be drawn" });
+			equal(await game.dom(`[...document.querySelectorAll('[data-picker] [data-part]')].filter((b) => !b.getAttribute("aria-label")).length`), 0, "every picture has its name for a screen reader");
+			equal(await game.dom(`[...document.querySelectorAll("[data-picker] .group")].map((g) => g.innerText.trim()).join("")`), "", "and none of them is written out");
+			// A solar panel picked into the place of the bar that is chosen, painted sky, and turned by its key.
+			await game.click(`[data-picker] [data-part="solar"]`);
+			await game.click(`[data-picker] [data-paint="4"]`);
+			await game.page.press("Backspace");
+			await game.waitHidden("[data-picker]");
+			await game.page.press("/");
 			const made = await game.call(`g.testBlocks()`);
-			equal([made.building, made.making], ["solar", { turn: 1, colour: 4, style: 0, pass: false }], "what was picked is in hand");
+			equal([made.building, made.making, made.bar[1]], ["solar", { turn: 1, colour: 4, style: 0, pass: false }, "solar"], "what was picked is in hand, in the bar's second place");
 			// A room three cells by two, four storeys down: decks under and over, hull and glass round it, a lock door at one end.
 			const [Y, X] = [-4, 26];
 			for (let x = 0; x < 3; x++)
@@ -1029,7 +1340,7 @@ export default [
 			equal(reef, [1, 1, 3, 8], "bare, filmed, shelled and fully grown pontoons");
 			for (const id of ["barnacle", "mussel"]) includes(entered, id, "entered in the guide as it grew");
 			truthy(entered.includes("kelp") || entered.includes("coral"), "and the large growth of this water");
-			const prompt = await game.text("[data-prompt]");
+			const prompt = (await game.call(`g.builtSaid()`)).lines.join(" | ");
 			matches(prompt, /KEEPS 1 PERSON, SHORT OF FOOD/i, "what it keeps, in the builder");
 			matches(prompt, /GROWN OVER: 12/i, "and what has grown");
 			const journal = await game.call(`g.journal()`);
@@ -1110,7 +1421,7 @@ export default [
 			equal(await game.call(`g.testSettle(40)`), room + 4, "two bunks sleep four more");
 			const bunks = await game.g(FLOW);
 			close(bunks.draws, (0.6 + 4 * 3) / 15, 1e-6, "power the bed and the four sleepers draw");
-			const prompt = await game.text("[data-prompt]");
+			const prompt = (await game.call(`g.builtSaid()`)).lines.join(" | ");
 			matches(prompt, /TO THE TOWN A SHIFT: POWER \+\d\.\d+, USES 0\.84 · FOOD \+0\.4\d · BEDS 4/i, "what goes to the town, in the builder");
 			const power = await game.call(`g.explain("power")`);
 			truthy(power.lines.some((line) => /Made .*parts \d/.test(line)) && power.lines.some((line) => /Needed .*parts 0\.8/.test(line)), `the town's power readout counts the parts (${power.lines.join(" | ")})`);
@@ -1161,7 +1472,7 @@ export default [
 			equal(await game.text("[data-water]"), `${fmt(rain.waterMade)} / ${fmt(rain.waterDrunk)}`, "the town's water readout");
 			const water = await game.call(`g.explain("water")`);
 			truthy(water.lines.some((line) => /Made .*parts \d/.test(line)) && water.lines.some((line) => /Needed .*100 litres a day/.test(line)), `the town's water readout counts the parts (${water.lines.join(" | ")})`);
-			matches(await game.text("[data-prompt]"), / · WATER \+\d/i, "what goes to the town's water, in the builder");
+			matches((await game.call(`g.builtSaid()`)).lines.join(" | "), / · WATER \+\d/i, "what goes to the town's water, in the builder");
 			const drift = await game.g(`d.drift`);
 			const panel = await game.call(`g.testCellAt([${at[0] + 17}, 0, ${at[2]}])`);
 			await game.call(`[g.testEye(${panel.x + drift.x + 0.45}, 0.75, ${panel.z + drift.z + 0.85}, ${panel.x + drift.x + 0.05}, 0.35, ${panel.z + drift.z}), g.testRun(0.1)]`);
@@ -1193,8 +1504,10 @@ export default [
 			await game.page.press(".");
 			await game.page.press("'");
 			equal((await game.call(`g.testBlocks()`)).making, { turn: 0, colour: 1, style: 2, pass: true }, "render, painted white, walk-through");
-			matches(await game.text("[data-prompt]"), /STYLE: RENDER/i, "the style named in the prompt");
-			matches(await game.text("[data-prompt]"), /WALK-THROUGH/i, "and that it is walked through");
+			await game.waitDom(`/Render/.test(document.querySelector('[data-hotbar] [data-slot="1"]').getAttribute("aria-label"))`, { what: "the wall's place in the bar to be the render one" });
+			equal(await game.dom(`document.querySelector('[data-hotbar] [data-slot="1"]').getAttribute("aria-label")`), "2: Wall · Render, White", "the bar's second place is named as what it now holds");
+			equal(await game.dom(`[document.querySelector('[data-hotbar] [data-do="pass"]').getAttribute("aria-pressed"), document.querySelector('[data-hotbar] [data-do="pass"] svg').dataset.sign]`), ["true", "pass"], "and the sign for walked-through is on");
+			falsy(/style|paint|walk-through|undo|fill from/i.test(await game.text("[data-prompt]")), "none of it written in the prompts");
 			// Laid out by hand: a deck, and walls a cell off along the way; then filled along the row.
 			await game.call(`g.testTip(0.6, 0.5)`);
 			await sleep(200);
@@ -1340,7 +1653,7 @@ export default [
 			void [box, put, count];
 			await game.click(`[data-view="below"]`);
 			await game.call(`g.testRun(1.5)`);
-			matches(await game.text("[data-prompt]"), /BUILD UNDER THE WATER/i, "offered from below");
+			truthy(await game.visible("[data-hotbar] [data-slot]"), "the bar of parts is out, looking below");
 			// A deck in open water ahead of the view, then a pontoon in the same cell, hung under the next deck up.
 			await game.page.press("1");
 			await game.page.click(box.x, box.y);
@@ -2008,7 +2321,7 @@ export default [
 	{
 		name: "builder-costs",
 		about:
-			"Outside Creative the builder's parts cost what they are made of: the picker shows a deck's driftwood and what is held, a click pays for it out of the store, Shift-click gives most of it back, undo gives back exactly, a fill is refused with how many could be paid for, and a foam pontoon wants credits",
+			"Outside Creative the builder's parts cost what they are made of: the bar shows how many of each part can be made and draws what a part is short of, the picker draws a deck's three driftwood, a click pays for it out of the store, Shift-click gives most of it back, undo gives back exactly, a fill is refused with how many could be paid for, and a foam pontoon wants credits",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await colonist(ctx);
@@ -2020,14 +2333,32 @@ export default [
 			const count = async () => (await game.call(`g.testBlocks()`)).count;
 			const wood = async () => (await game.g(`d.body.store.wood ?? 0`)) + (await game.g(`d.body.bag.wood ?? 0`));
 			const undo = () => game.dom(`dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true }))`);
-			// A deck in hand: the picker says what it costs and that there is none of it.
-			await game.waitText("[data-prompt]", /BUILD: PICK A PART/i);
+			// A deck in hand: its place in the bar is pale, with driftwood drawn on it for what it lacks; the picker draws its bill.
+			const slot = (n) =>
+				game.dom(
+					`(() => { const b = document.querySelector('[data-hotbar] [data-slot="${n}"]'); return { short: b.hasAttribute("data-short"), n: b.querySelector("b").textContent, lack: [...b.querySelectorAll("i svg")].map((s) => s.dataset.sign), said: b.getAttribute("aria-label") }; })()`,
+				);
+			await game.waitVisible("[data-hotbar]");
 			await game.page.press("1");
 			equal(await game.call(`g.building()`), true, "a part in hand outside Creative");
-			await game.waitVisible("[data-builder] [data-cost]");
-			matches(await game.words("[data-builder] [data-cost] [data-need]"), /Cost 3 Driftwood/i, "a deck's cost in the picker");
-			truthy(await game.exists("[data-builder] [data-cost] [data-short]"), "and the driftwood held marked short");
-			matches(await game.text("[data-prompt]"), /PLACE DECK · 3 DRIFTWOOD/i, "and in the prompt");
+			await game.waitDom(`document.querySelector('[data-hotbar] [data-slot="0"]').hasAttribute("data-short")`, { what: "the deck's place to show it cannot be made" });
+			equal([(await slot(0)).short, (await slot(0)).lack, (await slot(0)).n], [true, ["wood"], ""], "the deck's place: none can be made, and driftwood is what it lacks");
+			matches((await slot(0)).said, /1: Deck · Boards, enough for 0/, "and it says so to a screen reader");
+			falsy(/place deck|pick a part|shift click/i.test(await game.text("[data-prompt]")), "no list of the builder's keys in the prompts");
+			await game.page.press("Backspace");
+			await game.waitVisible("[data-picker]");
+			await game.page.move(...(await game.centre(`[data-picker] [data-part="floor"]`)));
+			await game.waitDom(`/Deck/.test(document.querySelector("[data-picker] .told b")?.textContent ?? "")`, { what: "the deck to be named under the pointer" });
+			equal(
+				await game.dom(
+					`(() => { const bill = document.querySelector("[data-picker] .told .bill"); return [bill.getAttribute("aria-label"), [...bill.querySelectorAll("span")].map((s) => [s.querySelector("svg").dataset.sign, s.textContent, s.hasAttribute("data-short")])]; })()`,
+				),
+				["Takes 3 Driftwood", [["wood", "3", true]]],
+				"a deck's bill in the picker: three driftwood, drawn, and short",
+			);
+			await game.page.screenshot("test-results/shots/builder-cost-picker.png");
+			await game.page.press("Backspace");
+			await game.waitHidden("[data-picker]");
 			// With nothing gathered a click lays nothing, and says why.
 			await game.call(`g.testTip(0.6, 0.5)`);
 			await sleep(200);
@@ -2037,8 +2368,10 @@ export default [
 			matches(await game.text("[data-news]"), /DECK: SHORT 3 DRIFTWOOD/i, "short, said");
 			// Five driftwood in the store: a deck takes three of them.
 			await game.call(`g.testGive("wood", 5, true)`);
-			await game.waitText("[data-builder] [data-cost] [data-have]", /HAVE 5 DRIFTWOOD/i);
-			falsy(await game.exists("[data-builder] [data-cost] [data-short]"), "enough held, nothing short");
+			await game.waitDom(`document.querySelector('[data-hotbar] [data-slot="0"] b').textContent === "1"`, { what: "the deck's place to count one" });
+			equal([(await slot(0)).short, (await slot(0)).lack], [false, []], "enough held for one: nothing short");
+			// A wall is three driftwood too, a door three and a scrap: its place still wants the scrap.
+			equal([(await slot(1)).n, (await slot(3)).lack], ["1", ["scrap"]], "a wall can be made once; a door lacks its scrap");
 			await sleep(200);
 			await game.page.screenshot("test-results/shots/builder-cost.png");
 			await game.page.click(box.x, box.y);
@@ -2070,14 +2403,19 @@ export default [
 			await game.call(`g.testFill()`);
 			equal([await count(), await wood()], [before + 3, 0], "with enough, the fill is laid and paid for");
 			// A foam pontoon is bought: ten credits are not enough; steel drums are welded from scrap instead.
-			await game.call(`g.builderPick("build", 7)`);
-			await game.waitText("[data-builder] [data-cost] [data-need]", /COST 24 CREDITS/i);
+			await game.page.press("8");
+			equal((await game.call(`g.testBlocks()`)).building, "float", "the eighth place of the bar is a pontoon");
 			equal(await game.g(`d.credits`), 10, "ten credits to start");
+			equal((await slot(7)).lack, ["credits"], "its place draws a coin: credits are what it lacks");
 			await game.call(`g.testAimAt(${at[0] + 3}, -2, ${at[2] - 6})`);
 			await game.page.click(box.x, box.y);
 			await game.call(`g.testRun(0.2)`);
 			matches(await game.text("[data-news]"), /PONTOON: SHORT 14 CREDITS/i, "short of credits, said");
-			truthy(await game.exists("[data-builder] [data-cost] [data-short]"), "the credits held marked short");
+			equal(
+				[(await game.call(`g.testGhost()`)).why, await game.dom(`[...document.querySelectorAll(".why svg")].map((s) => s.dataset.sign)`), await game.words(".why .sr")],
+				["short", ["credits"], "Not enough to make it"],
+				"the mark is red for want of credits: a coin by the middle of the view, and the words for a screen reader",
+			);
 			await game.page.screenshot("test-results/shots/builder-cost-short.png");
 			await game.call(`[g.builderPick("styles", 1), g.testGive("scrap", 4, true)]`);
 			const n = await count();

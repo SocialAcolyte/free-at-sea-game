@@ -195,7 +195,7 @@ const SCENARIOS = [
 			matches(await game.waitText("[data-goals]", /NIGHTS/i), /THE WRECK \| NIGHTS 0 \/ 1 \| PEOPLE 0 \/ 1$/i, "the line once the knife is made");
 			await game.waitText("[data-todo]", /SLEEP AFLOAT/i);
 			falsy(/MAKE THE FIRST TOOL/i.test(await game.text("[data-todo]")), "the tool's goal, once it is made");
-			// A card does not come over a part held in the hand: it waits until the hand is free.
+			// A card does not come over somebody building: it waits until they have stopped.
 			await game.call(`[g.testFreeBuild(), g.pickBlock(1)]`);
 			truthy(await game.call(`g.building()`), "a part in hand");
 			await game.call(`[g.testSwim(true), g.testRun(0.5)]`);
@@ -207,10 +207,13 @@ const SCENARIOS = [
 				await game.waitFor(`d.swimmer.wet && !d.swimmer.moving && d.body.firsts.includes("dive")`, { what: "the first time in the water" });
 				await game.call(`[g.testSwim(false), g.pickBlock(1)]`);
 			}
-			await game.call(`g.testRun(8)`);
-			equal(await game.g(`[d.saga.telling, !!g.building()]`), [null, true], "the card that is due, with a part in hand");
-			await game.call(`g.pickBlock(1)`);
-			await game.waitFor(`d.saga.telling === "dive"`, { timeout: 15000, what: "the card, once the hand is free" });
+			// A part set down this moment: the card that is due waits while they are at it, and comes once they have stopped (a part merely held in the hand, as one now always may be, keeps no card away).
+			const cell = (await game.call(`g.testBlocks()`)).at;
+			equal(await game.call(`g.builder.place([${cell[0] + 3}, 0, ${cell[2]}], { id: "floor", style: 0, colour: 0, turn: 0, pass: false }, true)`), "", "a deck set down");
+			await game.call(`g.testRun(4)`);
+			equal(await game.g(`[d.saga.telling, !!g.building()]`), [null, true], "the card that is due, in the middle of building");
+			await game.waitFor(`d.saga.telling === "dive"`, { timeout: 15000, what: "the card, once the building has stopped" });
+			truthy(await game.call(`g.building()`), "the part still in hand");
 		},
 	},
 	{

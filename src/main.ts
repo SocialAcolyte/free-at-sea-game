@@ -35,6 +35,7 @@ import { BUTTON, FACES, justPressed, PAD_DEAD, PAD_OUTER, readPad } from "./ui/p
 import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
 import { panel, panelOpen } from "./ui/panels";
+import { picker, pickerKeyDown, pickerOpen, togglePicker } from "./ui/hotbar";
 import { importSave, quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
 import { bestAfoot, chooser, savedLine, siteAbout, siteAboutAfoot, siteTable, siteTableAfoot } from "./ui/start";
 import { putAway, shop, shopOpen, stock } from "./ui/supplier";
@@ -339,9 +340,17 @@ const start = async () => {
 			game.camera.turnBy(turn.dx * (prefs.look ?? 1), turn.dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1));
 			tour.did("look");
 		}
-		// The bumpers are Space and C: pressed, what those keys do; held, up and down in the water.
-		if (fresh.includes(BUTTON.rightBumper)) act(cueUp() ? "counter" : "hook");
-		if (fresh.includes(BUTTON.leftBumper)) act("dive");
+		// On dry feet the bumpers go along the bar of parts, and with a part in hand the triggers place and remove; Back opens the picker.
+		const barOut = game.bar().shown && !pickerOpen();
+		const dry = barOut && !game.swimming() && !cueUp();
+		if (fresh.includes(BUTTON.back) && game.bar().shown) togglePicker();
+		if (barOut && fresh.includes(BUTTON.padRight)) game.barStep(1);
+		if (barOut && fresh.includes(BUTTON.padLeft)) game.barStep(-1);
+		if (barOut && game.building() && fresh.includes(BUTTON.leftTrigger)) act("place");
+		if (barOut && game.building() && fresh.includes(BUTTON.rightTrigger)) act("dig");
+		// Otherwise the bumpers are Space and C: pressed, what those keys do; held, up and down in the water.
+		if (fresh.includes(BUTTON.rightBumper)) dry ? game.barStep(1) : act(cueUp() ? "counter" : "hook");
+		if (fresh.includes(BUTTON.leftBumper)) dry ? game.barStep(-1) : act("dive");
 		// The right stick pressed puts the magnifying glass up or down; with it up, the pad's up and down make it stronger and weaker.
 		if (fresh.includes(BUTTON.rightStick)) act("glass");
 		if (fresh.includes(BUTTON.padUp)) game.glassPower({ step: 1 });
@@ -650,16 +659,6 @@ const start = async () => {
 		const now = below ? "below" : game?.above ? "above" : "eyes";
 		for (const button of viewButtons) button.setAttribute("aria-pressed", String(button.dataset.view === now));
 	};
-	// The builder's rows: a word picked by a click.
-	$("[data-builder]").addEventListener("click", (event) => {
-		const target = event.target as HTMLElement;
-		if (!game) return;
-		if (target.closest("[data-turn]")) return game.builderPick("turn");
-		if (target.closest("[data-pass]")) return game.builderPick("pass");
-		const pick = target.closest<HTMLElement>("[data-pick]");
-		const row = pick?.closest<HTMLElement>("[data-row]")?.dataset.row as "build" | "fit" | "live" | "styles" | "colours" | undefined;
-		if (pick && row) game.builderPick(row, Number(pick.dataset.pick));
-	});
 	// The boats over the instruments: a name taken out by a click.
 	$("[data-boats]").addEventListener("click", (event) => {
 		const id = (event.target as HTMLElement).closest<HTMLElement>("[data-boat]")?.dataset.boat;
@@ -955,7 +954,7 @@ const start = async () => {
 	 * anything that opens over the scene. A drag with the button held still turns the view wherever the mouse is not held.
 	 */
 	const mouseHeld = () => document.pointerLockElement === canvas;
-	const eyesNow = () => afoot() && !below && !sheetOpen() && !shopOpen() && !panelOpen() && !app.paused && body.dataset.screen === "play";
+	const eyesNow = () => afoot() && !below && !sheetOpen() && !shopOpen() && !panelOpen() && !pickerOpen() && !app.paused && body.dataset.screen === "play";
 	const holdMouse = () => {
 		// `?mouse=drag` in the address leaves the mouse free whatever is set, for whoever would rather drag.
 		if (mouseHeld() || prefs.capture === false || new URLSearchParams(location.search).get("mouse") === "drag" || !eyesNow() || !canvas.requestPointerLock) return;
@@ -1004,6 +1003,11 @@ const start = async () => {
 		// With the mouse held by the view and a part in hand, the button held lays parts along a row as the view is swept.
 		laid = false;
 		if (event.button === 2 && event.pointerType === "mouse" && game?.glassReady()) glassButton = true;
+		// The middle button copies the part looked at into the bar, with or without one in hand.
+		if (event.button === 1 && event.pointerType === "mouse" && game?.colonist) {
+			event.preventDefault();
+			game.builderCopy();
+		}
 		if (mouseHeld() && game?.building() && event.button === 0 && !countered && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) game.builderHold(true);
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		spread = gap();
@@ -1088,12 +1092,26 @@ const start = async () => {
 		loop.redraw();
 	});
 	canvas.addEventListener("pointerleave", () => ui.tip(null));
+	// A middle button's press on the scene is the copy, never the browser's own scrolling.
+	canvas.addEventListener("mousedown", (event) => {
+		if (event.button === 1) event.preventDefault();
+	});
+	/** How far the wheel has turned toward the next place of the bar. */
+	let wheeled = 0;
 	canvas.addEventListener(
 		"wheel",
 		(event) => {
 			event.preventDefault();
 			// With the magnifying glass at the eye the wheel is its strength: away is stronger.
 			if (game?.glassPower({ factor: Math.exp(-event.deltaY * 0.0015) })) return;
+			// Behind the eyes the wheel goes along the bar of parts: a notch a place, a trackpad's slide a place for each notch's worth.
+			if (game && afoot() && !below && !game.above && game.bar().shown) {
+				wheeled = Math.sign(event.deltaY) === Math.sign(wheeled) ? wheeled + event.deltaY : event.deltaY;
+				if (Math.abs(wheeled) < 40) return;
+				game.barStep(Math.sign(wheeled));
+				wheeled = 0;
+				return;
+			}
 			eye()?.zoomBy(Math.exp(event.deltaY * 0.0015));
 			tour.did("look");
 		},
@@ -1143,8 +1161,6 @@ const start = async () => {
 	};
 	// The same while building: the part, its style, its paint, a quarter turn, and whether it can be walked through.
 	const BUILDING: Record<string, (shift: boolean) => void> = {
-		shapePrev: () => game?.builderStep("shapes", -1),
-		shapeNext: () => game?.builderStep("shapes", 1),
 		paintPrev: () => game?.builderStep("colours", -1),
 		paintNext: () => game?.builderStep("colours", 1),
 		turn: () => game?.builderPick("turn"),
@@ -1156,7 +1172,7 @@ const start = async () => {
 		keys.learn(event.code, event.key);
 		const bound = keys.at(event.code)?.id;
 		// Undo while building, before Z is taken for sleep.
-		if (key === "z" && (event.metaKey || event.ctrlKey) && game?.building()) {
+		if (key === "z" && (event.metaKey || event.ctrlKey) && body.dataset.screen === "play" && !sheetOpen() && game?.bar().shown) {
 			event.preventDefault();
 			game.builderUndo();
 			return;
@@ -1166,7 +1182,11 @@ const start = async () => {
 		if (event.key === "Escape") {
 			// Escape leaves Picture; else it shuts the topmost thing; with nothing open it puts the build away.
 			if (picture) setPicture(false);
-			else if (!shut()) putAway();
+			else if (pickerOpen()) picker(false);
+			else if (!shut()) {
+				putAway();
+				game?.pickBlock(0);
+			}
 			ui.tip(null);
 			return;
 		}
@@ -1189,6 +1209,17 @@ const start = async () => {
 			if (name) held.add(name);
 			return;
 		}
+		// The picker of parts has the keys while it is out: its own key shuts it, the arrows walk it, a number chooses the place to fill.
+		if (pickerOpen()) {
+			if (bound === "parts" && !event.repeat) picker(false);
+			else if (pickerKeyDown(event)) event.preventDefault();
+			return;
+		}
+		if (bound === "parts" && !event.repeat && !sheetOpen() && !panelOpen() && !shopOpen() && !(on instanceof HTMLInputElement || on instanceof HTMLTextAreaElement) && game?.bar().shown) {
+			event.preventDefault();
+			held.clear();
+			return togglePicker();
+		}
 		if (bound === "picture" && !event.repeat && !sheetOpen()) return setPicture(true);
 		if (bound === "menu" && !event.repeat) return toggleSheet("pause");
 		if (bound === "map" && !event.repeat) return toggleChart();
@@ -1210,6 +1241,8 @@ const start = async () => {
 		if (game?.colonist && !event.repeat && bound) {
 			if (bound === "up") event.preventDefault();
 			PRESSED[bound]?.();
+			// The keys either side of the bar's own go along it, with or without a part in hand.
+			if (bound === "shapePrev" || bound === "shapeNext") game.barStep(bound === "shapeNext" ? 1 : -1);
 			if (game.building()) BUILDING[bound]?.(event.shiftKey);
 		}
 		const name = heldAs(event);

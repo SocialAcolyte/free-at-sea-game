@@ -4277,81 +4277,601 @@ body:has(canvas[data-tessellate]:not([data-live])) .choices {
 	display: none;
 }
 
-/* While a module is in hand: what to build of, what as, and in what paint. Three rows of words, the chosen one marked. */
-.builder {
+/*
+ * The bar of parts along the foot of the view: nine pictures of parts, drawn by the game, standing on the scene itself
+ * with nothing round them. The one in hand stands a little taller over a thin line.
+ */
+.hotbar {
+	--slot: 3.4rem;
 	position: fixed;
-	z-index: 3;
+	z-index: 9;
 	left: 50%;
-	bottom: max(0.7rem, var(--safe-b));
+	bottom: max(0.45rem, var(--safe-b));
 	translate: -50% 0;
 	display: grid;
-	gap: 0.05rem;
 	justify-items: center;
+	gap: 0.15rem;
 	width: max-content;
-	max-width: calc(100vw - 2rem);
+	max-width: 100vw;
+	pointer-events: none;
+}
+
+.hotbar .slots {
+	display: flex;
+	align-items: flex-end;
+	max-width: 100vw;
+	overflow-x: auto;
+	scrollbar-width: none;
+	pointer-events: auto;
+}
+
+.hotbar [data-slot] {
+	position: relative;
+	flex: none;
+	width: var(--slot);
+	height: calc(var(--slot) + 0.4rem);
+	padding: 0 0 0.4rem;
+	transition: translate 0.12s;
+}
+
+.hotbar [data-slot] img {
+	display: block;
+	width: 100%;
+	height: var(--slot);
+	object-fit: contain;
+	filter: drop-shadow(0 1px 1px oklch(0.15 0.04 250 / 0.85)) drop-shadow(0 0 0.5rem oklch(0.15 0.04 250 / 0.55));
+	opacity: 0.86;
+	scale: 0.84;
+	transform-origin: 50% 100%;
+	transition:
+		scale 0.12s,
+		opacity 0.12s;
+}
+
+.hotbar [data-slot]:hover img {
+	opacity: 1;
+}
+
+.hotbar [data-slot][aria-pressed="true"] img {
+	opacity: 1;
+	scale: 1.08;
+}
+
+/* The line under the part in hand: under an empty place too, so the place chosen is always marked. */
+.hotbar [data-slot][aria-pressed="true"]::after,
+.hotbar [data-slot][data-over]::after,
+body[data-picker-open] .hotbar [data-slot]::after {
+	content: "";
+	position: absolute;
+	left: 16%;
+	right: 16%;
+	bottom: 0.08rem;
+	height: 2px;
+	background: var(--gold);
+	box-shadow: 0 0 0 1px oklch(0.15 0.04 250 / 0.55);
+}
+
+body[data-picker-open] .hotbar [data-slot]:not([aria-pressed="true"], [data-over])::after {
+	background: var(--paper);
+	opacity: 0.35;
+}
+
+/* How many of it can be made; with none, the part pales and what it lacks is drawn on it. */
+.hotbar [data-slot] b {
+	position: absolute;
+	right: 0.2rem;
+	bottom: 0.3rem;
+	font-family: var(--sans);
+	font-size: 0.75rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+	text-shadow: var(--glow);
+}
+
+.hotbar [data-slot][data-short] img {
+	opacity: 0.42;
+	filter: grayscale(0.8) drop-shadow(0 1px 1px oklch(0.15 0.04 250 / 0.85));
+}
+
+.hotbar [data-slot] i {
+	position: absolute;
+	right: 0.05rem;
+	bottom: 0.3rem;
+	display: flex;
+	color: var(--bad);
+}
+
+.hotbar [data-slot] i svg {
+	width: 0.95rem;
+	height: 0.95rem;
+}
+
+:is(.hotbar, .picker, .why) svg {
+	display: block;
+	width: 1.25rem;
+	height: 1.25rem;
+	overflow: visible;
+	fill: var(--fill, none);
+	stroke: currentColor;
+	stroke-width: 1.7;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	filter: drop-shadow(0 0 1px oklch(0.15 0.04 250 / 0.95)) drop-shadow(0 1px 2px oklch(0.15 0.04 250 / 0.8));
+}
+
+.hotbar [data-picker-open] {
+	flex: none;
+	align-self: center;
+	margin: 0 0 0.4rem 0.35rem;
+	padding: 0.5rem;
+	opacity: 0.7;
+}
+
+.hotbar [data-picker-open]:hover,
+.hotbar [data-picker-open][aria-expanded="true"] {
+	color: var(--gold);
+	opacity: 1;
+}
+
+/* What the hand can do with the part in it: drawn signs, each with its key. */
+.hotbar .hints {
+	display: flex;
+	align-items: center;
+	gap: 0.9rem;
+	margin: 0;
+	pointer-events: auto;
+}
+
+.hotbar .hints button {
+	display: flex;
+	align-items: center;
+	gap: 0.3rem;
+	padding: 0.25rem 0.1rem;
+	opacity: 0.72;
+}
+
+.hotbar .hints button:hover {
+	opacity: 1;
+}
+
+.hotbar .hints [aria-pressed="true"] {
+	color: var(--gold);
+	opacity: 1;
+}
+
+.hotbar .hints kbd {
+	font-family: var(--sans);
+	font-size: 0.75rem;
+	font-weight: 600;
+	text-shadow: var(--glow);
+}
+
+/* The three with no key of their own are for a finger: with a mouse and keys the buttons and Cmd Z do them. */
+.hotbar .hints :is([data-do="place"], [data-do="dig"], [data-do="undo"]) {
+	display: none;
+}
+
+body:has(.touch[data-on]) .hotbar .hints :is([data-do="place"], [data-do="dig"], [data-do="undo"]) {
+	display: flex;
+}
+
+/* Setting down is what a finger is there for: its sign is the gold one. */
+.hotbar .hints [data-do="place"] {
+	color: var(--gold);
+	opacity: 1;
+}
+
+body:has(.touch[data-on]) .hotbar .hints kbd {
+	display: none;
+}
+
+body:has(.touch[data-on]) .hotbar .hints {
+	gap: 0.4rem;
+}
+
+body:has(.touch[data-on]) .hotbar .hints button {
+	padding: 0.55rem 0.6rem;
+}
+
+/* The name of the part in hand, for a moment when it changes. */
+.hotbar .named {
+	order: -1;
+	min-height: 1.1rem;
+	margin: 0;
 	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.14em;
 	text-transform: uppercase;
 	text-shadow: var(--glow);
+	opacity: 0;
+	transition: opacity 0.5s;
 }
 
-.builder p {
+.hotbar .named[data-on] {
+	opacity: 0.95;
+	transition: none;
+}
+
+body[data-picker-open] .hotbar :is(.named, .hints) {
+	display: none;
+}
+
+/* Why the mark is red, drawn under the middle of the view. */
+.why {
+	position: fixed;
+	z-index: 2;
+	left: 50%;
+	top: calc(50% + 1.1rem);
+	translate: -50% 0;
+	display: flex;
+	gap: 0.2rem;
+	margin: 0;
+	color: var(--bad);
+	pointer-events: none;
+}
+
+.why svg {
+	width: 1.1rem;
+	height: 1.1rem;
+}
+
+.sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+body:is([data-sheet], [data-shop], [data-card], [data-picture]) :is(.hotbar, .why),
+body:not([data-screen="play"]) :is(.hotbar, .why, .picker) {
+	display: none;
+}
+
+/*
+ * The picker: every part there is, as pictures over the dimmed scene, in their groups; under them the styles of the
+ * one pointed at, the paints, and its name. The bar stays where it is beneath, each of its places marked.
+ */
+.picker {
+	--tile: 3.9rem;
+	position: fixed;
+	inset: 0;
+	z-index: 8;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.5rem;
+	padding: 1rem var(--edge-r) calc(max(0.45rem, var(--safe-b)) + 4.6rem) var(--edge-l);
+	background: linear-gradient(to top, oklch(0.12 0.035 250 / 0.9), oklch(0.12 0.035 250 / 0.62));
+	text-shadow: var(--glow);
+	animation: rise 0.16s both;
+}
+
+.picker[hidden] {
+	display: none;
+}
+
+/* The groups are what scrolls, where the screen is too short for them all: the styles, the paints and the name stay put. */
+.picker .groups {
+	display: grid;
+	gap: 0.7rem;
+	justify-items: center;
+	flex: 0 1 auto;
+	min-height: 0;
+	max-width: min(64rem, 100%);
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+
+.picker :is(.looks, .says) {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem 1.6rem;
+	max-width: 100%;
+}
+
+.picker .looks {
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.picker .says {
+	flex-direction: column;
+	gap: 0.2rem;
+}
+
+.picker .group,
+.picker .variants {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
-	gap: 0 0.2rem;
-	margin: 0;
+	gap: 0.1rem 0.25rem;
 }
 
-.builder button {
-	padding-block: 0.3rem;
-	opacity: 0.62;
+.picker .group[hidden] {
+	display: none;
 }
 
-.builder button:hover {
+/* A thin rule between one group and the next. */
+.picker .group + .group {
+	padding-top: 0.7rem;
+	background: linear-gradient(to right, transparent, oklch(1 0 0 / 0.22) 30%, oklch(1 0 0 / 0.22) 70%, transparent) top / 100% 1px no-repeat;
+}
+
+.picker .tile {
+	position: relative;
+	width: var(--tile);
+	height: var(--tile);
+	padding: 0;
+	touch-action: none;
+}
+
+.picker .tile img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	filter: drop-shadow(0 2px 3px oklch(0.1 0.03 250 / 0.7));
+	scale: 0.86;
+	transition: scale 0.1s;
+}
+
+.picker .tile:is(:hover, :focus-visible) img {
+	scale: 1.06;
+}
+
+.picker .tile[aria-pressed="true"]::after {
+	content: "";
+	position: absolute;
+	left: 20%;
+	right: 20%;
+	bottom: 0;
+	height: 2px;
+	background: var(--gold);
+}
+
+.picker .tile[data-dim] img {
+	opacity: 0.4;
+	filter: grayscale(0.8);
+}
+
+/* A build with no model of its own to draw: a plain mark, so that the place is not lost. */
+.picker .tile[data-plain]::before {
+	content: "";
+	position: absolute;
+	inset: 34%;
+	border: 2px solid currentColor;
+	opacity: 0.5;
+	rotate: 45deg;
+}
+
+/* Where the keyboard is: a line under it, as under the part in hand, and no box round it. */
+.picker .tile:focus-visible,
+.hotbar button:focus-visible {
+	outline: none;
+}
+
+.picker .tile:focus-visible::after,
+.hotbar :is([data-slot], [data-picker-open], .hints button):focus-visible::after {
+	content: "";
+	position: absolute;
+	left: 16%;
+	right: 16%;
+	bottom: 0;
+	height: 2px;
+	background: var(--paper);
 	opacity: 1;
 }
 
-.builder button[aria-pressed="true"] {
-	color: var(--gold);
-	opacity: 1;
+.hotbar :is([data-picker-open], .hints button) {
+	position: relative;
 }
 
-.builder button::before {
-	content: "› ";
+.picker .paints button:focus-visible {
+	outline: 2px solid var(--paper);
+	outline-offset: 2px;
+}
+
+.picker .variants {
+	--tile: 3.3rem;
+	min-height: var(--tile);
+}
+
+.picker .paints {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+}
+
+.picker .paints[data-off] {
 	visibility: hidden;
 }
 
-.builder button[aria-pressed="true"]::before {
-	visibility: visible;
+/* A paint is a square of itself; the part's own, a square left open. */
+.picker .paints button {
+	width: 1.5rem;
+	height: 1.5rem;
+	background: var(--paint, transparent);
+	box-shadow:
+		0 0 0 1px oklch(0.12 0.035 250 / 0.7),
+		inset 0 0 0 1.5px oklch(1 0 0 / 0.5);
+	transition: scale 0.1s;
 }
 
-/* The groups' names, over the one that is out. */
-.builder [data-groups] {
-	letter-spacing: 0.2em;
+.picker .paints button:hover {
+	scale: 1.15;
 }
 
-.builder [data-turn] {
-	color: var(--good);
-	opacity: 1;
+.picker .paints button[aria-pressed="true"] {
+	box-shadow:
+		0 0 0 1px oklch(0.12 0.035 250 / 0.7),
+		0 0 0 3px var(--gold);
 }
 
-.builder [data-cost] {
-	padding-block: 0.3rem;
+.picker .told {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: center;
+	gap: 0.3rem 1.1rem;
+	min-height: 1.6rem;
+	max-width: 46rem;
+	margin: 0;
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.14em;
+	text-align: center;
+	text-transform: uppercase;
 }
 
-.builder [data-cost] [data-short]::after {
-	content: " short";
+.picker .told b {
+	font-family: var(--hero);
+	font-size: 1.2rem;
+	font-weight: 400;
+	letter-spacing: 0.04em;
 }
 
-.builder [data-cost] [data-short] {
+.picker .bill,
+.picker .figures {
+	display: flex;
+	align-items: center;
+	gap: 0.9rem;
+	margin: 0;
+	font-size: 0.8rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0.04em;
+}
+
+.picker :is(.bill, .figures) span {
+	display: flex;
+	align-items: center;
+	gap: 0.3rem;
+}
+
+.picker .bill svg,
+.picker .figures svg {
+	width: 1.05rem;
+	height: 1.05rem;
+}
+
+.picker .bill [data-short],
+.picker .figures [data-tone="bad"] {
 	color: var(--bad);
 }
 
-/* The rows have the room the prompts' long line of modules took. */
-body[data-building] .prompt {
-	bottom: 6.2rem;
+.picker .figures [data-tone="good"] {
+	color: var(--good);
+}
+
+.picker .figures [data-tone="warn"] {
+	color: var(--gold);
+}
+
+.picker .figures {
+	min-height: 1.2rem;
+	opacity: 0.9;
+}
+
+.picker .shut {
+	position: fixed;
+	top: 0.9rem;
+	right: var(--edge-r);
+	padding: 0.5rem;
+	opacity: 0.75;
+}
+
+.picker .shut:hover {
+	opacity: 1;
+}
+
+/* A part being dragged to a place of the bar. */
+.hotbar-drag {
+	position: fixed;
+	z-index: 12;
+	left: -1.75rem;
+	top: -1.75rem;
+	width: 3.5rem;
+	height: 3.5rem;
+	object-fit: contain;
+	pointer-events: none;
+	filter: drop-shadow(0 4px 6px oklch(0.1 0.03 250 / 0.6));
+}
+
+/* Under the picker the words round the scene go at once, as under a sheet: they are not read through the pictures. */
+body[data-picker-open] :is(.prompt, .status, .corner, .supplier, .stick, .dot, .work, .touch, .why, .middle, .helm, .boats) {
+	visibility: hidden !important;
+	transition: none;
+}
+
+/* A phone held sideways, or any short window: smaller parts, and the picker scrolls. */
+@media (max-height: 520px), (max-width: 640px) {
+	.hotbar {
+		--slot: 2.5rem;
+		bottom: max(0.2rem, var(--safe-b));
+		gap: 0;
+	}
+
+	.hotbar [data-slot] {
+		height: calc(var(--slot) + 0.3rem);
+		padding-bottom: 0.3rem;
+	}
+
+	.hotbar [data-picker-open] {
+		margin-bottom: 0.3rem;
+	}
+
+	.hotbar .named {
+		min-height: 0.9rem;
+	}
+
+	.picker {
+		--tile: 2.9rem;
+		gap: 0.3rem;
+		padding-top: 0.5rem;
+		padding-bottom: calc(max(0.2rem, var(--safe-b)) + 3.3rem);
+	}
+
+	.picker .groups {
+		gap: 0.35rem;
+	}
+
+	.picker .group + .group {
+		padding-top: 0.35rem;
+	}
+
+	.picker .variants {
+		--tile: 2.6rem;
+	}
+
+	.picker :is(.looks, .says) {
+		flex-direction: row;
+		gap: 0.2rem 1.4rem;
+	}
+
+	.picker .paints {
+		gap: 0.3rem;
+	}
+
+	.picker .told b {
+		font-size: 1rem;
+	}
+
+	.picker .shut {
+		top: 0.3rem;
+	}
+}
+
+@media (max-width: 480px) {
+	.hotbar {
+		--slot: calc((100vw - 2.6rem) / 9);
+	}
 }
 
 /* The floor already stands clear of a phone's home bar (--low): the sticks are not lifted for it a second time. */

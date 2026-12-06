@@ -7,6 +7,7 @@ import { face, scribble } from "../game/faces";
 import { type Act, SUPPLIER, type Ui } from "../game/game";
 import { $, $$, again, app, body, calm, canvas, esc, keys, prefs } from "./app";
 import { feel, type FeelKind, hurt } from "./feel";
+import { drawBar } from "./hotbar";
 import { tour } from "./tour";
 
 const el = {
@@ -112,18 +113,6 @@ interface Todo {
 	of: number;
 	reward: string;
 }
-
-/** The kit's groups of parts by the name the game gives each row, and which is out: the picker shows one at a time. */
-const KIT_GROUPS: Record<string, string> = { build: "Build", fit: "Fit", live: "Live" };
-let builderGroup = "";
-let builderHeld = "";
-let builderState: Parameters<NonNullable<Ui["builder"]>>[0] = null;
-$("[data-builder]").addEventListener("click", (event) => {
-	const to = (event.target as Element).closest<HTMLElement>("[data-group]")?.dataset.group;
-	if (!to || to === builderGroup) return;
-	builderGroup = to;
-	ui.builder?.(builderState);
-});
 
 /** What the tech tree asks of the Colonist's readouts: their level, and whether the workbench is in reach just now. */
 export const selfNow = { level: null as number | null, bench: false };
@@ -523,80 +512,7 @@ export const ui: Ui & Extras = {
 			}),
 		);
 	},
-	builder(state) {
-		const bar = $("[data-builder]");
-		bar.hidden = state === null;
-		body.toggleAttribute("data-building", state !== null);
-		builderState = state;
-		// The kit is three groups of parts, and one of them is out at a time: the one the part in hand is in, until
-		// another is asked for by name. Their names are the first row.
-		const groups = state ? state.rows.filter((one) => KIT_GROUPS[one.name] !== undefined) : [];
-		const holds = groups.find((one) => one.list.some((part) => part.on))?.name ?? "";
-		if (holds !== builderHeld || !groups.some((one) => one.name === builderGroup)) builderGroup = holds || (groups[0]?.name ?? "");
-		builderHeld = holds;
-		const said = state ? `${builderGroup}${JSON.stringify(state)}` : "";
-		if (bar.dataset.key === said) return;
-		bar.dataset.key = said;
-		const row = (name: string, list: { label: string; on: boolean }[]) => {
-			const line = document.createElement("p");
-			line.dataset.row = name;
-			line.hidden = KIT_GROUPS[name] !== undefined && name !== builderGroup;
-			line.append(
-				...list.map((one, n) => {
-					const button = document.createElement("button");
-					button.type = "button";
-					button.dataset.pick = String(n);
-					button.setAttribute("aria-pressed", String(one.on));
-					button.textContent = one.label;
-					return button;
-				}),
-			);
-			return line;
-		};
-		const toggle = (name: string, label: string, on: boolean) => {
-			const button = document.createElement("button");
-			button.type = "button";
-			button.dataset[name] = "";
-			button.setAttribute("aria-pressed", String(on));
-			button.textContent = label;
-			return button;
-		};
-		const names = document.createElement("p");
-		names.dataset.groups = "";
-		names.append(
-			...groups.map((one) => {
-				const button = document.createElement("button");
-				button.type = "button";
-				button.dataset.group = one.name;
-				button.setAttribute("aria-pressed", String(one.name === builderGroup));
-				button.textContent = KIT_GROUPS[one.name] ?? one.name;
-				return button;
-			}),
-		);
-		bar.replaceChildren(...(state ? [...(groups.length > 1 ? [names] : []), ...state.rows.map((one) => row(one.name, one.list))] : []));
-		if (state) bar.lastElementChild?.append(toggle("turn", "Turn", false), toggle("pass", state.pass ? "Walk-through" : "Solid", state.pass));
-		// Outside Creative: what the part in hand costs, and what is held of each thing it takes, short ones marked.
-		if (state?.cost) {
-			const line = document.createElement("p");
-			line.dataset.cost = "";
-			const need = document.createElement("span");
-			need.dataset.need = "";
-			need.textContent = `Cost ${state.cost.need}`;
-			const held = document.createElement("span");
-			held.dataset.have = "";
-			held.append(
-				"Have ",
-				...state.cost.have.flatMap((one, n) => {
-					const span = document.createElement("span");
-					span.textContent = one.text;
-					span.toggleAttribute("data-short", one.short);
-					return n ? [" · ", span] : [span];
-				}),
-			);
-			line.append(need, ...(state.cost.have.length ? [held] : []));
-			bar.prepend(line);
-		}
-	},
+	hotbar: drawBar,
 	helm(state) {
 		el.helm.hidden = state === null;
 		body.toggleAttribute("data-helm-on", state !== null);
