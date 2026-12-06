@@ -1,6 +1,6 @@
 /** Maps, modes and the turning day. The light itself is the lab's Tessellate day, re-timed into a loop and tinted. */
 import { lerp, smoothstep } from "@/lab/lib/motion";
-import { type Look, lightAt, type Sky } from "@/lab/tessellate/scene";
+import { type Look, lightAt, type Sky } from "@/lab/tessellate/day";
 
 type Rgb = readonly [number, number, number];
 
