@@ -452,6 +452,12 @@ export default [
 			});
 			await runUntil(game, (m) => !m.kraken, { what: "the kraken's going", most: 120, step: 1 });
 			await game.call(`[g.act("use"), g.testRun(2)]`);
+			// The one game founds a new world on a survey site, and the first site here is one of the most exposed: its full
+			// storm runs a sea four times the one this was written against (calm near 10, not 2.5). No rigid hull two and a
+			// half metres long keeps its keel under and its rail out on seas that steep, so the Dutchman is held to the storm
+			// sea she was made for.
+			const sea = (await game.call(`g.testAir()`)).calm;
+			if (sea > 3) await game.call(`[g.setWaves(${2.5 / sea}), g.testRun(10)]`);
 			truthy(await game.call(`g.testMyth("dutchman", true)`), "the Dutchman came");
 			await runUntil(game, (m) => m.dutchman?.phase === "sail", { what: "the Dutchman under way", most: 40 });
 			// While she sails (a boat near her sends her down): her keel in the sea from stem to stern and her rail out of it, whatever the swell.

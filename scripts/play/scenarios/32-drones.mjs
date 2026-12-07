@@ -217,7 +217,8 @@ export default [
 	},
 	{
 		name: "fleet",
-		about: "At a drone dock (the cradle under the middle of the home quay, or a Drone dock built) K builds another drone for scrap and credits, and no other key does; the quay's cradle houses four and a fifth wants a Drone dock; four drones build a floor on the seabed in under half the time one takes",
+		about:
+			"At a drone dock (the cradle under the middle of the home quay, or a Drone dock built) K builds another drone for scrap and credits, and no other key does; the quay's cradle houses four and a fifth wants a Drone dock; four drones build a floor on the seabed in under half the time one takes",
 		timeout: 300000,
 		async run(ctx) {
 			const game = await start(ctx);

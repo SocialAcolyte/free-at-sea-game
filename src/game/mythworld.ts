@@ -632,12 +632,22 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 		ship.body.y = v.lit / 3;
 		ship.group.visible = true;
 		// How she sits in the sea, for the audit: the highest her keel stands against the water under it, forward, amidships and aft; and the lowest her rail does.
-		[v.keel, v.deck] = [-Infinity, Infinity];
-		for (const along of [-1, 0, 1]) {
-			const low = flying.set(along, -0.22, 0).applyEuler(ship.group.rotation).add(ship.group.position);
-			v.keel = Math.max(v.keel, low.y - surface(low.x, low.z));
-			const high = flying.set(along, 0.3, 0).applyEuler(ship.group.rotation).add(ship.group.position);
-			v.deck = Math.min(v.deck, high.y - surface(high.x, high.z));
+		const sits = () => {
+			[v.keel, v.deck] = [-Infinity, Infinity];
+			for (const along of [-1, 0, 1]) {
+				const low = flying.set(along, -0.22, 0).applyEuler(ship.group.rotation).add(ship.group.position);
+				v.keel = Math.max(v.keel, low.y - surface(low.x, low.z));
+				const high = flying.set(along, 0.3, 0).applyEuler(ship.group.rotation).add(ship.group.position);
+				v.deck = Math.min(v.deck, high.y - surface(high.x, high.z));
+			}
+		};
+		sits();
+		// On a sea steeper than she is long her keel would lift clear of a trough: she settles into it instead, as far as
+		// her rail allows.
+		const settle = Math.min(v.keel + 0.02, v.deck - 0.02);
+		if (settle > 0) {
+			ship.group.position.y -= settle;
+			sits();
 		}
 		// Her bell, struck by nobody; and her timbers.
 		if (down < 0.5 && time > v.rang) {
