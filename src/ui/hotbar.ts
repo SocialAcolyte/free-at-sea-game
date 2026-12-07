@@ -11,8 +11,9 @@
 import { BAR_SLOTS, COLOURS, type PartId, partOf, PARTS, REFUSALS, stylesOf } from "../game/blocks";
 import { BUILDS, PLATFORMS } from "../game/world";
 import { $, $$, app, audio, body, keys, prefs } from "./app";
+import { signOf } from "./glyphs";
 
-type BarState = { slots: ({ id: string; style: number; colour: number; n: number | null; lack: string[] } | null)[]; at: number; pass: boolean; turn: number; why: string } | null;
+type BarState = { slots: ({ id: string; style: number; colour: number; n: number | null; lack: string[] } | null)[]; at: number; pass: boolean; turn: number; why: string; tool?: { id: string; name: string; up: boolean } | null } | null;
 
 const NS = "http://www.w3.org/2000/svg";
 /** A sign: one path about the origin, within ten units of it, stroked with a round pen (as glyphs.ts draws the tech tree's). */
@@ -109,6 +110,28 @@ more.setAttribute("aria-label", "Every part");
 more.setAttribute("aria-expanded", "false");
 more.append(sign(SIGNS.more));
 row.append(more);
+/** The tool in hand, drawn as the tech tree draws it and never named on the bar: the telescope is raised from here, any other is changed for the next. */
+const tool = document.createElement("button");
+tool.type = "button";
+tool.dataset.barTool = "";
+tool.hidden = true;
+row.prepend(tool);
+tool.addEventListener("click", (event) => {
+	const game = app.game;
+	if (!game) return;
+	game.act(tool.dataset.barTool === "telescope" ? "telescope" : "tool");
+	audio.ui();
+	if (event.detail > 0) tool.blur();
+});
+const drawTool = (held: { id: string; name: string; up: boolean } | null | undefined) => {
+	tool.hidden = !held;
+	if (!held) return;
+	tool.setAttribute("aria-pressed", String(held.up));
+	tool.setAttribute("aria-label", held.id === "telescope" ? (held.up ? `${held.name}: lower it` : `${held.name}: raise it`) : held.name);
+	if (tool.dataset.barTool === held.id) return;
+	tool.dataset.barTool = held.id;
+	tool.replaceChildren(sign(signOf(held.id), held.id));
+};
 
 /** What the hand can do with the part in it: each a drawn sign, with its key beside it where there are keys. */
 const HINTS: { id: "place" | "turn" | "style" | "paint" | "pass" | "undo" | "dig"; key: () => string; label: string }[] = [
@@ -181,6 +204,7 @@ export const drawBar = (state: BarState) => {
 		return;
 	}
 	const game = app.game;
+	drawTool(state.tool);
 	slots.forEach((slot, n) => {
 		const held = state.slots[n] ?? null;
 		const key = held ? `${held.id}:${held.style}:${held.colour}:${held.n}:${held.lack.join()}:${n === state.at}` : `-:${n === state.at}`;

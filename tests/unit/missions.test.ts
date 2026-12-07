@@ -278,7 +278,7 @@ describe("a mission in hand", () => {
 		const w = world();
 		const missions = createMissions(undefined, w.host);
 		reach(missions, w, "fish-shoal");
-		expect(w.state.plans).toEqual(["glass"]);
+		expect(w.state.plans).toEqual(["telescope"]);
 		expect(missions.drop("fish-shoal")).toBe(true);
 		expect(missions.drop("fish-shoal")).toBe(false);
 		expect(missions.status("fish-shoal")).toBe("open");

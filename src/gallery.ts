@@ -521,7 +521,7 @@ if (hand) {
 	models.put(3, { x: 0.866, z: 1.5 }, "farm", 1, 0, true);
 	models.dress(3, { x: 0.866, z: 1.5 }, "farm", ["water", "water", "water", "deck", "deck", "water"]);
 	const play = query.get("hand") || "idle";
-	const sway = { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0), glass: num("glass", 0) };
+	const sway = { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0), telescope: num("telescope", 0) };
 	if (query.has("t")) {
 		// Walked up to the moment: half a second of rest, then the action, a sixtieth at a time.
 		for (let at = 0; at <= 0.5 + num("t", 0) + 1e-6; at += 1 / 60) {
@@ -558,7 +558,7 @@ if (query.has("gear")) {
 		}
 	} else if (what === "all") {
 		stage(3, 1.6, [0.74, 0.75, 0.74]);
-		(["knife", "spear", "torch", "net", "lamp", "hammer", "glass"] as ToolId[]).forEach((id, n) => lay(id, (n - 3) * 0.13, 0.42));
+		(["knife", "spear", "torch", "net", "lamp", "hammer", "telescope"] as ToolId[]).forEach((id, n) => lay(id, (n - 3) * 0.13, 0.42));
 		(["mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots"] as GearId[]).forEach((id, n) => lay(id, (n - 3.5) * 0.13, 0.24));
 		standBody(-0.56, 0.3, "idle");
 		lay("bunk", -0.55, -0.15);
@@ -690,7 +690,7 @@ if (query.has("sheet")) {
 	};
 	(["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"] as PropId[]).forEach((id, n) => lay(prop(id), -6.5 + n * 0.28, 1));
 	standBody(-6.8, 16, "idle");
-	(["knife", "spear", "torch", "net", "lamp", "hammer", "glass"] as ToolId[]).forEach((id, n) => lay(gear(id), -3.6 + n * 0.22, 1));
+	(["knife", "spear", "torch", "net", "lamp", "hammer", "telescope"] as ToolId[]).forEach((id, n) => lay(gear(id), -3.6 + n * 0.22, 1));
 	(["mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots"] as GearId[]).forEach((id, n) => lay(gear(id), -2 + n * 0.2, 1));
 	const diver = standBody(-0.3, 16, "idle", 1, [0.8, 0.3, 0.3]);
 	for (const id of ["mask", "fins", "tank", "wetsuit"] as GearId[]) diver.wear(id, true);
@@ -820,7 +820,7 @@ const draw = (time: number) => {
 			one.done = true;
 		} else one.body.pose(time + one.at, one.gait, speed, num("pitch", 0));
 	}
-	if (hand && !query.has("t")) hand.update(time, 1 / 60, { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0), glass: num("glass", 0) });
+	if (hand && !query.has("t")) hand.update(time, 1 / 60, { moving: num("moving", 0), wet: query.has("wet"), under: query.has("under"), turn: num("turning", 0), telescope: num("telescope", 0) });
 	// Each creature holds its state; the last goes through all of them, a few seconds each.
 	const lurk = (clock: number) =>
 		lurkers.forEach(({ made, state }) => {

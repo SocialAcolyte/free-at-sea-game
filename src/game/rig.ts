@@ -37,13 +37,13 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { LAMPLIGHT, lightUniforms } from "@/lab/tessellate/lights";
-import { flame, FRAME, HELD, held, heldRim, LENS, lensPane, worn } from "./gear";
-import { GLASS, lensSpread, raised } from "./glass";
+import { flame, FRAME, HELD, held, SCOPE, scopeDraws, worn } from "./gear";
+import { AT_THE_EYE, raised, TELESCOPE } from "./telescope";
 import { arc, blob, box, mix, painted, post, type Rgb, shade, smooth, spun, taper, tinted } from "./shapes";
 import type { Build, Look } from "./skins";
 
 export type Gait = "idle" | "walk" | "run" | "swim" | "tread" | "dive" | "vault" | "climb" | "fall" | "sleep" | "sit" | "hurt";
-export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer" | "glass";
+export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer" | "telescope";
 export type GearId = "mask" | "fins" | "tank" | "wetsuit" | "vest" | "helmet" | "greaves" | "boots";
 export type HandAction = "idle" | "reach" | "grab" | "swing" | "thrust" | "throw" | "pull" | "raise" | "stroke" | "climb" | "eat";
 
@@ -821,12 +821,17 @@ const CARRY: Partial<Record<ToolId, Partial<Pose>>> = {
 	torch: { aR: 0.62, eR: 1.3, oR: 0.3, wR: 0 },
 	spear: { aR: 0.12, eR: 1.42, oR: 0.2, wR: 0 },
 	lamp: { aR: 0.5, eR: 0.55, oR: 0.24, wR: 0 },
-	glass: { aR: 0.34, eR: 0.95, oR: 0.16, wR: 0 },
+	telescope: { aR: 0.34, eR: 0.95, oR: 0.16, wR: 0 },
 };
-/** The magnifying glass held up before the right eye, the forearm turned in and the head bent a little to it. */
-const LOOKING: Partial<Pose> = { aR: 1.28, eR: 1.5, oR: 0.15, wR: 0.3, nod: 0.08, turn: -0.1 };
-/** How large the glass is in a hand seen from outside: a tool drawn to be read at arm's length through its holder's eyes is a good deal too large beside their head. */
-const GLASS_WORN = 0.62;
+/**
+ * The telescope at the right eye: the right fist on the eyepiece's draw just before the face, the elbow out, and the
+ * left hand under the barrel further along, steadying it; the head bent a little to it.
+ */
+const LOOKING: Partial<Pose> = { aR: 1.5, eR: 2.05, oR: 0.55, wR: 0.25, aL: 1.72, eL: 0.4, oL: -0.62, wL: -0.3, nod: 0.03, turn: -0.08 };
+/** How large the telescope is in a hand seen from outside: a tool drawn to be read at arm's length through its holder's eyes is a good deal too large beside their head. */
+const SCOPE_WORN = 0.42;
+/** The telescope at the eye, as a turn of the fist from the figure's own frame: its +y (the objective) along the figure's +z, a little down. */
+const SCOPE_AIM = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 + 0.06, 0, 0));
 const CARRIES: Partial<Record<Gait, number>> = { idle: 1, walk: 1, run: 0.75, sit: 0.8, hurt: 0.5 };
 
 /**
@@ -925,8 +930,10 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	fire.visible = false;
 	grip.add(fire);
 	let holding: ToolId | null = null;
-	/** How far the magnifying glass is raised to the eye, and how far it is asked to be. */
+	/** How far the telescope is raised to the eye (and drawn out), and how far it is asked to be; its draws that slide. */
 	let [lifted, lift] = [0, 0];
+	let draws: THREE.Mesh[] = [];
+	const [aimNow, armNow] = [new THREE.Quaternion(), new THREE.Quaternion()];
 
 	const now: Pose = { ...REST };
 	const from: Pose = { ...REST };
@@ -975,8 +982,9 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			const carry = holding ? CARRY[holding] : undefined;
 			const carries = CARRIES[gait] ?? 0;
 			if (carry && carries) for (const key of Object.keys(carry) as Key[]) goal[key] = lerp(goal[key], (carry[key] as number) + (key === "aR" ? 0.12 * (goal.aR - 0.03) : 0), carries);
-			// A glass is raised to the eye whatever the legs are doing, in the water too.
-			lifted += Math.sign((holding === "glass" ? lift : 0) - lifted) * Math.min(Math.abs((holding === "glass" ? lift : 0) - lifted), dt / GLASS.raise);
+			// A telescope is raised to the eye whatever the legs are doing, in the water too.
+			const asked = holding === "telescope" ? lift : 0;
+			lifted += Math.sign(asked - lifted) * Math.min(Math.abs(asked - lifted), dt / TELESCOPE.raise);
 			if (lifted > 0) for (const key of Object.keys(LOOKING) as Key[]) goal[key] = lerp(goal[key], LOOKING[key] as number, raised(lifted));
 			blend = Math.min(1, blend + dt / (gait === "hurt" || gait === "vault" ? 0.08 : 0.24));
 			const ease = blend * blend * (3 - 2 * blend);
@@ -999,8 +1007,16 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 
 			// What hangs from the fist hangs straight down; what stands in it points forward of the forearm.
 			const hangs = holding ? HELD[holding].hangs : false;
-			// A glass at the eye stands up out of the fist, on past the forearm, turned so that its lens is before the face.
-			grip.rotation.set(hangs ? now.aR + now.eR - now.lean - now.pitch : (Math.PI / 2) * (1 + raised(lifted)), 0.3 * raised(lifted), hangs ? now.oR - now.side - now.roll : 0);
+			grip.rotation.set(hangs ? now.aR + now.eR - now.lean - now.pitch : Math.PI / 2, 0, hangs ? now.oR - now.side - now.roll : 0);
+			if (holding === "telescope") {
+				// Raised, it is turned in the fist to look where the figure faces, whatever the arm is doing; and drawn out.
+				const up = raised(lifted);
+				if (up > 0) {
+					armNow.copy(pelvis.quaternion).multiply(spine.quaternion).multiply(R.shoulder.quaternion).multiply(R.elbow.quaternion).invert();
+					grip.quaternion.slerp(aimNow.copy(armNow).multiply(SCOPE_AIM), up);
+				}
+				draws.forEach((one, n) => (one.position.y = (SCOPE.slides[n + 1] ?? 0) * up));
+			}
 			if (holding === "torch" || holding === "lamp") {
 				const wet = gait === "dive" || (holding === "torch" && (gait === "swim" || gait === "tread"));
 				fire.visible = holding === "torch" && !wet;
@@ -1026,16 +1042,27 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			if (!id) return;
 			let tool = tools.get(id);
 			if (!tool) {
-				tool = new THREE.Mesh(held(id), skin);
+				// A telescope's eyepiece draw is in the fist; the middle draw and the barrel ride on it, to be drawn out.
+				tool = new THREE.Mesh(id === "telescope" ? scopeDraws()[0] : held(id), skin);
 				tool.frustumCulled = false;
-				if (id === "glass") tool.scale.setScalar(GLASS_WORN);
+				if (id === "telescope") {
+					tool.scale.setScalar(SCOPE_WORN);
+					draws = scopeDraws()
+						.slice(1)
+						.map((geometry) => {
+							const draw = new THREE.Mesh(geometry, skin);
+							draw.frustumCulled = false;
+							tool?.add(draw);
+							return draw;
+						});
+				}
 				tools.set(id, tool);
 				grip.add(tool);
 			}
 			tool.visible = true;
 			if (HELD[id].flame) fire.position.set(...HELD[id].flame);
 		},
-		/** The magnifying glass in the hand raised to the eye (1) or carried (0): it goes up and comes down over a moment. */
+		/** The telescope in the hand raised to the eye and drawn out (1) or carried shut (0): it goes up and comes down over a moment. */
 		raise(to: number, now = false) {
 			lift = Math.min(1, Math.max(0, to));
 			if (now) lifted = lift;
@@ -1053,8 +1080,8 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		dispose() {
 			group.traverse((node) => {
 				const made = node as THREE.Mesh;
-				// Tools and the flame are shared with everyone who holds them.
-				if (made.isMesh && made !== fire && ![...tools.values()].includes(made)) made.geometry.dispose();
+				// Tools, the telescope's draws and the flame are shared with everyone who holds them.
+				if (made.isMesh && made !== fire && ![...tools.values()].includes(made) && !draws.includes(made)) made.geometry.dispose();
 			});
 			own?.dispose();
 		},
@@ -1182,76 +1209,15 @@ const HOLDS: Record<ToolId, { tip: number; flex: number; roll: number; pitch: nu
 	net: { tip: 0.1, flex: 0, roll: 0, pitch: 0.12, size: 0.72, lift: 0.009 },
 	lamp: { tip: 0.1, flex: 0, roll: 0, pitch: 0.18, size: 0.72, lift: 0.01 },
 	hammer: { tip: -0.45, flex: 0, roll: 0, pitch: 0, size: 0.7 },
-	// Carried low and upright, its glass toward the eye.
-	glass: { tip: -0.6, flex: 0, roll: -0.2, pitch: -0.2, size: 0.72, lift: -0.015 },
+	// Shut, carried low along the forearm, its objective ahead.
+	telescope: { tip: -1.55, flex: 0.1, roll: -0.25, pitch: -0.1, size: 0.42, lift: -0.002 },
 };
 /**
- * The magnifying glass at the eye, in the camera's space: how far ahead of the eye the middle of the lens is held, how
- * the handle leans from there down to the fist (radians from straight down, toward the hand's own side), and how far
- * the wrist is cocked to hold it so.
+ * The telescope at the eye, in the camera's space: where the eyepiece comes to (a hair below and to the right of the
+ * eye, its axis straight ahead), how far the wrist is cocked to hold it so, and how far through the raise (eased) it
+ * is there. From there on the eye is at the eyepiece and the view is the telescope's: the hand is no longer seen.
  */
-const AT_EYE = { ahead: 0.03, lean: 0.4, tip: 0.5 } as const;
-
-/**
- * The glass of the magnifying glass. Carried, it is a pale pane with the sky's light on it. At the eye it shows the
- * look the game has taken through it (`uMap`: the scene again, from the eye, along the line through the middle of the
- * lens and `power` times narrower). Where a point of the pane lies in that look is worked out from where it is in the
- * view against the middle of the lens, so the image stands upright and still however the hand turns the handle. The
- * image swells a little toward the rim, as it does in a single convex lens, and the glass passes less light there.
- */
-const lensMaterial = () =>
-	new THREE.ShaderMaterial({
-		uniforms: {
-			uMap: { value: null as THREE.Texture | null },
-			uShow: { value: 0 },
-			uSpan: { value: 1 },
-			uRight: { value: new THREE.Vector3(1, 0, 0) },
-			uUp: { value: new THREE.Vector3(0, 1, 0) },
-			uPane: { value: new THREE.Vector3(0.62, 0.78, 0.86) },
-		},
-		vertexShader: `
-varying vec3 vView;
-varying vec3 vCentre;
-varying vec2 vOn;
-void main() {
-	vec4 mv = modelViewMatrix * vec4(position, 1.);
-	vView = mv.xyz;
-	vCentre = (modelViewMatrix * vec4(0., 0., 0., 1.)).xyz;
-	vOn = position.xy / ${(LENS.radius + 0.0003).toFixed(5)};
-	gl_Position = projectionMatrix * mv;
-}`,
-		fragmentShader: `
-uniform sampler2D uMap;
-uniform float uShow;
-uniform float uSpan;
-uniform vec3 uRight;
-uniform vec3 uUp;
-uniform vec3 uPane;
-varying vec3 vView;
-varying vec3 vCentre;
-varying vec2 vOn;
-void main() {
-	// Where this point of the glass is across the lens as the eye sees it: -1 to 1 each way, the look's own right and up.
-	vec3 axis = normalize(vCentre);
-	vec3 across = (vView * (dot(vCentre, axis) / dot(vView, axis)) - vCentre) / uSpan;
-	vec2 q = vec2(dot(across, uRight), dot(across, uUp));
-	float r = length(vOn);
-	vec3 seen = texture2D(uMap, q * (1. - .09 * dot(q, q)) * .5 + .5).rgb;
-	// Glass met at a slant passes less: darker toward the rim, and darkest in the bevel under it.
-	float rim = smoothstep(.5, 1., r);
-	seen *= vec3(.965, .985, 1.) * (1. - .3 * rim * rim - .45 * smoothstep(.93, 1., r));
-	// The sky's light off the front of the glass: a crescent inside the rim, up and to the left, and a fainter one opposite it.
-	vec2 round = normalize((uShow > 0. ? q : vOn) + 1e-5);
-	float sheen = smoothstep(.56, .86, r) * (1. - smoothstep(.88, .97, r)) * smoothstep(.35, .98, dot(round, vec2(-.6, .8)));
-	sheen += .45 * smoothstep(.7, .9, r) * (1. - smoothstep(.9, .97, r)) * smoothstep(.7, .99, dot(round, vec2(.6, -.8)));
-	vec3 pane = uPane * (.72 + .3 * rim);
-	vec3 col = mix(pane, seen, uShow) + (.17 + .25 * (1. - uShow)) * sheen;
-	gl_FragColor = vec4(col, mix(.3 + .45 * rim + .4 * sheen, 1., uShow));
-}`,
-		transparent: true,
-		depthWrite: false,
-		side: THREE.DoubleSide,
-	});
+const AT_EYE = { at: [0.003, -0.004, -0.008] as const, tip: 0.35, there: AT_THE_EYE } as const;
 
 /** Where a hand holds a control at the helm, in the camera's space: the middle of the fist, and the way the rim or bar runs through it, out of the thumb's side. */
 export interface HelmGrip {
@@ -1286,7 +1252,7 @@ const X_AXIS = new THREE.Vector3(1, 0, 0);
 const scratchEye = { q: new THREE.Quaternion(), v: new THREE.Vector3() };
 /**
  * The forearm's place and turn that put the middle of the fist on `at` with what it holds standing exactly along `up`
- * (a glass held before the eye must stand where it is put, so here it is the forearm that gives way, not the handle):
+ * (a telescope held to the eye must stand where it is put, so here it is the forearm that gives way, not the tube):
  * the forearm lies back toward the elbow's side as nearly as that allows, and the wrist is cocked by `tip`.
  */
 const eyePose = (at: THREE.Vector3, up: THREE.Vector3, tip: number, position: THREE.Vector3, turn: THREE.Quaternion) => {
@@ -1383,13 +1349,10 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	fire.visible = false;
 	grip.add(fire);
 	let holding: ToolId | null = null;
-	// The magnifying glass's own pane, made with the glass, and how far the glass is raised to the eye (eased, 0 to 1).
-	let pane: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
+	// The telescope's draws that slide out of the eyepiece's, and how far it is raised to the eye (eased, 0 to 1).
+	let draws: THREE.Mesh[] = [];
 	let atEye = 0;
-	const [lensAt, lensWay, lensSide, lensInverse, eyeTurn, gripNow] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Quaternion(), new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Quaternion()];
-	const FORWARD = new THREE.Vector3(0, 0, -1);
-	/** What `look` hands back, the same object each time: the game reads it at once. */
-	const looked = { way: new THREE.Vector3(), spread: 0, span: 0 };
+	const [eyeAt, eyeWay] = [new THREE.Vector3(), new THREE.Vector3(0, 0, -1)];
 
 	let helmOn = 0;
 	const lastGrip = { at: new THREE.Vector3(), along: new THREE.Vector3(0, 1, 0) };
@@ -1433,20 +1396,21 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			if (!id) return;
 			let tool = tools.get(id);
 			if (!tool) {
-				// The glass is held without its pane, which is a mesh of its own: it shows what is seen through it.
-				tool = new THREE.Mesh(id === "glass" ? heldRim() : held(id), skin);
+				// A telescope's eyepiece draw is in the fist; the middle draw and the barrel ride on it, to be drawn out.
+				tool = new THREE.Mesh(id === "telescope" ? scopeDraws()[0] : held(id), skin);
 				tool.frustumCulled = false;
 				tool.scale.setScalar(HOLDS[id].size / ARM);
 				tools.set(id, tool);
 				grip.add(tool);
-				if (id === "glass") {
-					pane = new THREE.Mesh(lensPane(), lensMaterial());
-					pane.position.set(...LENS.at);
-					pane.frustumCulled = false;
-					// After the sea, which is drawn late when it is seen through.
-					pane.renderOrder = 12;
-					tool.add(pane);
-				}
+				if (id === "telescope")
+					draws = scopeDraws()
+						.slice(1)
+						.map((geometry) => {
+							const draw = new THREE.Mesh(geometry, skin);
+							draw.frustumCulled = false;
+							tool?.add(draw);
+							return draw;
+						});
 			}
 			tool.visible = true;
 			if (HELD[id].flame) fire.position.set(...HELD[id].flame).multiplyScalar(HOLDS[id].size / ARM);
@@ -1471,7 +1435,7 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		 * view is turning in radians a second, positive to the left (the hand trails it), `wet` darkens the sleeve, and
 		 * `under` lets the arm drift as it does under water, washes its colour out and puts a torch out.
 		 */
-		update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: HelmGrip | null; alight?: boolean; glass?: number }) {
+		update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: HelmGrip | null; alight?: boolean; telescope?: number }) {
 			clock = time;
 			const step = Math.min(Math.max(dt, 0), 0.1);
 			let move: Grasp = STILL;
@@ -1519,28 +1483,21 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 				upper.scale.set(ARM, ARM, along.length());
 				upper.quaternion.setFromUnitVectors(AHEAD, plumb.set(0, 0, 0, 1) && along.clone().normalize());
 			}
-			// The magnifying glass raised: the fist goes to where the lens stands before the eye, the handle leaning down to
-			// it, as a fist is put on a helm's control; and the handle is turned in the fingers until the glass faces the eye.
-			atEye = holding === "glass" ? raised(sway.glass ?? 0) * (1 - helmOn) : 0;
-			if (atEye > 0) {
-				const size = HOLDS.glass.size;
-				// Held as still as a hand holds anything: what little it moves is many times larger in the glass.
-				lensAt.set(0.00022 * Math.sin(time * 0.9) + 0.0012 * lag, 0.0002 * Math.sin(time * 1.3) - 0.0005 * bob * Math.abs(Math.cos(stride)), -AT_EYE.ahead);
-				lensWay.set(-Math.sin(AT_EYE.lean), Math.cos(AT_EYE.lean), 0);
-				lastGrip.at.copy(lensAt).addScaledVector(lensWay, -LENS.at[1] * size);
-				eyePose(lastGrip.at, lensWay, AT_EYE.tip, gripAt, gripTurn);
-				arm.position.lerp(gripAt, atEye);
-				arm.quaternion.slerp(gripTurn, atEye);
+			// The telescope raised: drawn out on the way, the fist goes to where the eyepiece is at the eye, the tube straight
+			// ahead, as a fist is put on a helm's control. Once it is there the view is the telescope's, and the hand is not seen.
+			atEye = holding === "telescope" ? raised(sway.telescope ?? 0) * (1 - helmOn) : 0;
+			const toEye = Math.min(1, atEye / AT_EYE.there);
+			const reach = toEye * toEye * (3 - 2 * toEye);
+			if (reach > 0) {
+				const size = HOLDS.telescope.size;
+				eyeAt.set(...AT_EYE.at).addScaledVector(eyeWay, -SCOPE.eyepiece * size);
+				eyePose(eyeAt, eyeWay, AT_EYE.tip, gripAt, gripTurn);
+				arm.position.lerp(gripAt, reach);
+				arm.quaternion.slerp(gripTurn, reach);
 			}
-			wrist.rotation.set(lerp(((hold?.tip ?? 0) + move.tip) * (1 - helmOn), AT_EYE.tip, atEye), ((hold?.flex ?? 0) + move.flex + 0.1 * float) * (1 - helmOn) * (1 - atEye), 0);
-			const glass = tools.get("glass");
-			if (glass && pane) {
-				// Which way the eye is from the lens, in the grip's own frame: the handle is turned about itself toward it.
-				gripNow.copy(arm.quaternion).multiply(wrist.quaternion);
-				lensWay.copy(lensAt).negate().normalize().applyQuaternion(eyeTurn.copy(gripNow).invert());
-				glass.rotation.y = atEye > 0 ? Math.atan2(lensWay.x, lensWay.z) * atEye : 0;
-				pane.material.uniforms.uShow!.value = Math.max(0, Math.min(1, (atEye - 0.45) / 0.4));
-			}
+			wrist.rotation.set(lerp(((hold?.tip ?? 0) + move.tip) * (1 - helmOn), AT_EYE.tip, reach), ((hold?.flex ?? 0) + move.flex + 0.1 * float) * (1 - helmOn) * (1 - reach), 0);
+			draws.forEach((one, n) => (one.position.y = (SCOPE.slides[n + 1] ?? 0) * reach));
+			group.visible = atEye < AT_EYE.there;
 
 			// The fingers: a relaxed half curl, a fist round whatever is held, or what the action asks.
 			const target = holding ? 0.86 : (move.curl ?? 0.3 - 0.14 * float + 0.03 * Math.sin(time * 1.3));
@@ -1573,44 +1530,9 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			own?.under(drift * 0.75);
 			own?.soak(wet);
 		},
-		/** How far the magnifying glass is raised to the eye, eased: 0 carried, 1 looked through. */
+		/** How far the telescope is raised to the eye, eased: 0 carried, 1 looked through. */
 		get atEye() {
 			return atEye;
-		},
-		/** The picture the glass shows at the eye: what `look` aims a camera to take. */
-		show(map: THREE.Texture | null) {
-			if (pane) pane.material.uniforms.uMap!.value = map;
-		},
-		/**
-		 * With the glass at the eye: aims `lens`, a camera of the game's own, from where `camera` is along the line through
-		 * the middle of the glass, `power` times narrower than the glass is wide in the view, and tells the pane where that
-		 * look lies. Returns the way it looks in the world and the tangent of half its angle; null with no glass in the hand.
-		 */
-		look(camera: THREE.PerspectiveCamera, lens: THREE.PerspectiveCamera, power: number) {
-			if (holding !== "glass" || !pane) return null;
-			pane.updateWorldMatrix(true, false);
-			camera.updateMatrixWorld();
-			lensAt.setFromMatrixPosition(pane.matrixWorld).applyMatrix4(lensInverse.copy(camera.matrixWorld).invert());
-			const span = (LENS.radius + 0.0003) * pane.matrixWorld.getMaxScaleOnAxis();
-			const far = Math.max(lensAt.length(), 1e-4);
-			lensWay.copy(lensAt).divideScalar(far);
-			lensSide.setFromUnitVectors(FORWARD, lensWay);
-			const spread = lensSpread(span / far, power);
-			lens.position.setFromMatrixPosition(camera.matrixWorld);
-			lens.quaternion.setFromRotationMatrix(camera.matrixWorld).multiply(lensSide);
-			lens.fov = (2 * Math.atan(spread) * 180) / Math.PI;
-			lens.aspect = 1;
-			lens.near = camera.near;
-			lens.far = camera.far;
-			lens.updateProjectionMatrix();
-			lens.updateMatrixWorld();
-			const uniforms = pane.material.uniforms;
-			(uniforms.uRight!.value as THREE.Vector3).set(1, 0, 0).applyQuaternion(lensSide);
-			(uniforms.uUp!.value as THREE.Vector3).set(0, 1, 0).applyQuaternion(lensSide);
-			uniforms.uSpan!.value = span;
-			looked.way.copy(FORWARD).applyQuaternion(lens.quaternion);
-			[looked.spread, looked.span] = [spread, span / far];
-			return looked;
 		},
 		/** Where the middle of the fist is in the camera's space, as it is seen (a left hand's is not mirrored back). */
 		fist(out = new THREE.Vector3()) {
@@ -1644,9 +1566,8 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		dispose() {
 			group.traverse((node) => {
 				const made = node as THREE.Mesh;
-				if (made.isMesh && made !== fire && ![...tools.values()].includes(made)) made.geometry.dispose();
+				if (made.isMesh && made !== fire && ![...tools.values()].includes(made) && !draws.includes(made)) made.geometry.dispose();
 			});
-			pane?.material.dispose();
 			own?.dispose();
 		},
 	};

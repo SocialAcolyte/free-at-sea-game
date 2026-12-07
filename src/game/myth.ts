@@ -151,8 +151,8 @@ export const HOMES: Record<MythId, readonly string[]> = {
 
 /**
  * Every legend as a mission can ask for it (missions.ts on the villages branch): its id and name, where and when it
- * is met in a line, the biomes it keeps to, and what a mission can want of it. `target` is what the magnifying glass
- * (or the bare eye) enters it as, `guide:<id>`, for an `observe` objective; `feat` is the Save's `feat:<id>`, set once
+ * is met in a line, the biomes it keeps to, and what a mission can want of it. `target` is what the telescope (or
+ * the bare eye) enters it as, `guide:<id>`, for an `observe` objective; `feat` is the Save's `feat:<id>`, set once
  * the meeting has been had to the full; `relic` is what is brought away from that, if anything.
  */
 export const MYTH_SIGHTS = MYTHS.map((one) => ({

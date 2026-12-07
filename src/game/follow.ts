@@ -75,6 +75,8 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 	let shake = { yaw: 0, pitch: 0, roll: 0 };
 	/** Degrees the lens is open by for speed. */
 	let widen = 0;
+	/** How many times larger the view is through a telescope at the eye: a drag turns it that many times less, so what is looked at can be held. */
+	let steady = 1;
 	/** Going between the eyes and the view above: where the camera last was, where it was when the view changed, and how far through the change it is. */
 	const last = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: camera.fov, drawn: false };
 	const from = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: camera.fov };
@@ -163,9 +165,12 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 		},
 		/**
 		 * A drag of `dx`, `dy` pixels turns and tilts the view. It eases there, as a key held or a stick does; `direct`,
-		 * behind someone's eyes, it is there at once: a mouse or a finger is followed, not chased.
+		 * behind someone's eyes, it is there at once: a mouse or a finger is followed, not chased. Through a telescope it
+		 * turns as many times less as the view is larger; `own` is a turn the game gives the view itself (a stair's
+		 * landing, a shark to face), which is not.
 		 */
-		turnBy(dx: number, dy: number, direct = false) {
+		turnBy(dx: number, dy: number, direct = false, own = false) {
+			if (!own) [dx, dy] = [dx / steady, dy / steady];
 			const tipped = goal.pitch;
 			goal.yaw += dx * 0.006;
 			// Through someone's eyes the view can tip up at the sky as well as down.
@@ -175,6 +180,10 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 				now.yaw += dx * 0.006;
 				now.pitch = clamp(now.pitch + goal.pitch - tipped, -0.9, 1.2);
 			}
+		},
+		/** How many times larger the view is now, through a telescope (1 with none): a drag is scaled down by it. */
+		steadied(times: number) {
+			steady = Math.max(1, times);
 		},
 		/** A knock to the view, 0 to 1: a blow landed, a bite, a hull's bump. It dies away in under a second; with motion reduced there is none. */
 		kick(amount: number) {

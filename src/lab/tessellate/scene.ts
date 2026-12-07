@@ -222,13 +222,6 @@ export interface SceneOptions {
 	lite?: boolean;
 }
 
-/** Game: a second look at the scene, drawn into `target` before the frame's own. */
-export interface SecondLook {
-	target: THREE.WebGLRenderTarget;
-	hide: readonly THREE.Object3D[];
-	aim(camera: THREE.PerspectiveCamera, look: THREE.PerspectiveCamera): boolean;
-}
-
 export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }: SceneOptions) => {
 	const renderer = new THREE.WebGLRenderer({
 		canvas,
@@ -456,14 +449,6 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	/** Game: the meshes of what casts as a group (`userData.casts`), as they were before the sun's view was drawn: mesh, material, shown. */
 	const parts: (THREE.Mesh | THREE.Material | boolean)[] = [];
 
-	/**
-	 * Game: a second look, taken before the frame's own from the same eye into a target of the game's: what a glass
-	 * held to the eye shows. `aim` points the look's camera each frame, and says no when there is nothing to take;
-	 * `hide` is left out of it (the hand that holds the glass).
-	 */
-	let second: SecondLook | null = null;
-	const secondCamera = new THREE.PerspectiveCamera(10, 1, 0.5, 4000);
-	const secondShown: boolean[] = [];
 	/** Game: what the sifting has hidden for this frame, to be shown again after it; and the same for the sun's view alone. */
 	const hid: THREE.Object3D[] = [];
 	const shaded: (THREE.Object3D | THREE.Material | undefined)[] = [];
@@ -827,16 +812,6 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		sifted();
 		// Under the surface the water all round (`deep`) covers the whole of the sky: it is not drawn.
 		sky.visible = !under || skyFirst;
-		if (second?.aim(camera, secondCamera)) {
-			second.hide.forEach((one, n) => {
-				secondShown[n] = one.visible;
-				one.visible = false;
-			});
-			renderer.setRenderTarget(second.target);
-			renderer.render(scene, secondCamera);
-			renderer.setRenderTarget(null);
-			second.hide.forEach((one, n) => (one.visible = secondShown[n] ?? true));
-		}
 		renderer.render(scene, camera);
 		sky.visible = true;
 		unsift();
@@ -910,10 +885,6 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			renderer.render(what, eye);
 			renderer.setClearAlpha(alpha);
 			renderer.setRenderTarget(was);
-		},
-		/** Game: the second look to take each frame (see `SecondLook`), or null for none. */
-		glass(look: SecondLook | null) {
-			second = look;
 		},
 		/** Game: thins the sea's surface so what is under it shows; 1 is the lab's opaque water. */
 		seeBelow(alpha: number) {

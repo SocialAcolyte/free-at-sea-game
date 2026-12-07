@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GUIDE, HABITATS } from "@/game/fieldguide";
-import { factOf } from "@/game/glass";
+import { factOf } from "@/game/telescope";
 import {
 	comes,
 	DUTCHMAN,
@@ -118,7 +118,7 @@ describe("where and when each legend is met", () => {
 		expect(haunt("aspidochelone", { ...open, biome: "ice" })).toBe(0);
 	});
 
-	it("lists each for a mission: its id, name, where it is found, and the guide entry the glass makes of it", () => {
+	it("lists each for a mission: its id, name, where it is found, and the guide entry the telescope makes of it", () => {
 		expect(MYTH_SIGHTS.map((one) => one.id)).toEqual(MYTH_IDS);
 		for (const one of MYTH_SIGHTS) {
 			expect(one.target).toBe(`guide:${one.id}`);
@@ -176,7 +176,7 @@ describe("what there is of them to tell", () => {
 			// The game's voice: plain sentences, and nothing shouted.
 			expect(entry?.text, one.id).not.toMatch(/[!]/);
 			expect(entry?.text.length, one.id).toBeGreaterThan(200);
-			// Beside the glass it is said to be a myth, not given a length.
+			// Under the telescope it is said to be a myth, not given a length.
 			expect(factOf(one.id), one.id).toBe("Myth");
 			expect(isMyth(one.id)).toBe(true);
 		}

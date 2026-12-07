@@ -1252,6 +1252,15 @@ const MURK = 70;
 const HAUNT = { leash: 6, follow: 0.25, lost: 40, meet: 26, jump: 6, jumpRate: 30 } as const;
 /** A whale's visit: how many times it comes up, seconds each, and how deep it swims between them. */
 const WHALE = { rolls: 3, each: 10, deep: -1.3 } as const;
+/** How far up toward the surface a circling shark is at a moment, 0 down on its round to 1 with its fin out: each its own while, for about ten seconds. */
+export const finUp = (time: number, n: number) => {
+	const every = 48 + n * 19;
+	const t = (((time + n * 23) % every) + every) % every;
+	const up = Math.min(1, Math.max(0, (t - 0) / 3));
+	const down = Math.min(1, Math.max(0, (t - 10) / 3));
+	const k = up * (1 - down);
+	return k * k * (3 - 2 * k);
+};
 /**
  * A whale's roll, through one visit to the surface, as [share of the way through, height of its middle against the
  * surface, pitch nose up]: up from the deep, its back out and the blow, the head down and the flukes up, and down and away
@@ -1458,10 +1467,11 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	const turtles = Array.from({ length: 2 }, () => spawn("turtle"));
 	const rays = Array.from({ length: 2 }, () => spawn("ray"));
 	/**
-	 * Turtles and rays each go round a loop of their own: how far round it they are, and, for a turtle, its breathing.
-	 * A turtle stays down a minute or so, swims up, lies at the surface with its head out for a few breaths, and dives.
+	 * Turtles and rays each go round a loop of their own: how far round it they are, and when each next comes up. A
+	 * turtle stays down a minute or so, swims up, lies at the surface with its head out for a few breaths, and dives; a
+	 * manta comes up now and then to feed where the plankton is, its wing tips through the surface, and goes down again.
 	 */
-	const wanderers = [...turtles, ...rays].map((animal, n) => ({ animal, round: n * 1.7, breath: animal.kind === "turtle" ? 12 + n * 17 + Math.random() * 15 : Infinity, up: false }));
+	const wanderers = [...turtles, ...rays].map((animal, n) => ({ animal, round: n * 1.7, breath: animal.kind === "turtle" ? 12 + n * 17 + Math.random() * 15 : 30 + n * 20 + Math.random() * 30, up: false }));
 
 	let time = 0;
 	/** Fish fed to the pod this session, for when nobody is in the water to say how many it has had. */
@@ -1576,7 +1586,11 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const turn = n % 2 ? -1 : 1;
 				const a = turn * ((time * (0.42 + 0.08 * n)) / Math.max(r, 2) + n * 2.2);
 				const spot = circling[n];
-				if (spot) Object.assign(spot, { x: haunt.x + r * Math.cos(a), y: -0.7 - n * 0.45 + 0.15 * Math.sin(time * 0.4 + n), z: haunt.z + r * Math.sin(a), heading: a + (turn * Math.PI) / 2 });
+				// Now and then one comes up on its round until its fin cuts the surface, and goes down again: seen from a deck or a boat.
+				const finned = finUp(time, n);
+				const deep = -0.7 - n * 0.45 + 0.15 * Math.sin(time * 0.4 + n);
+				if (spot) Object.assign(spot, { x: haunt.x + r * Math.cos(a), y: deep + (-0.05 - deep) * finned, z: haunt.z + r * Math.sin(a), heading: a + (turn * Math.PI) / 2 });
+				if (spot && finned > 0.9 && animal.group.visible && Math.floor(time * 3) !== Math.floor((time - dt) * 3)) scene.ripple(spot.x, spot.z, 0.2);
 				// The one that is hunting has left its round: it is posed below.
 				if (spot && !(hunt.mode !== "none" && hunt.n === n)) pose(animal, time, spot.x, spot.y, spot.z, spot.heading);
 				showIf(animal, n < (warm ? 3 : 2) || (hunt.mode !== "none" && hunt.n === n));
@@ -1656,7 +1670,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				// A turtle's breath: up over `RISE` seconds, at the surface for `LIE`, and down again over `RISE`.
 				const [RISE, LIE] = [8, 6];
 				const since = time - one.breath;
-				if (since > RISE * 2 + LIE) one.breath = time + 40 + Math.random() * 50;
+				if (since > RISE * 2 + LIE) one.breath = time + (turtle ? 40 + Math.random() * 50 : 60 + Math.random() * 60);
 				const up = since < 0 ? 0 : since < RISE ? smooth(0, RISE, since) : since < RISE + LIE ? 1 : 1 - smooth(RISE + LIE, RISE * 2 + LIE, since);
 				const lying = since > RISE && since < RISE + LIE ? 1 : 0;
 				const [rx, rz] = [focus.radius + 5 + n * 2.4, focus.radius + 3.5 + n * 1.8];
@@ -1668,7 +1682,7 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const deep = -0.55 - n * 0.3 + 0.2 * Math.sin(time * 0.3 + n);
 				// At the surface it lies a little nose-up, so the head is out of the water and the shell awash; going up and
 				// down it points the way it goes.
-				const y = deep + (-0.012 - deep) * up;
+				const y = deep + ((turtle ? -0.012 : -0.05) - deep) * up;
 				const climb = since > 0 && since < RISE ? 1 : since > RISE + LIE && since < RISE * 2 + LIE ? -1 : 0;
 				const slope = climb * Math.sin(Math.PI * Math.min(1, Math.max(0, (climb > 0 ? since : since - RISE - LIE) / RISE)));
 				pose(animal, time, x, y, z, Math.atan2(dz, dx), turtle ? 0.6 * slope + 0.32 * lying * up + 0.08 * Math.sin(time * 0.5 + n) * (1 - up) : 0.08 * Math.sin(time * 0.5 + n), 0, lying ? 0.35 : 1);

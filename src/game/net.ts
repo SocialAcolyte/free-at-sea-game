@@ -23,7 +23,7 @@ export interface Presence {
 	base?: { x: number; z: number; decks: [number, number][]; town?: Town; mk?: number; mods?: Mods } | null;
 	/** Who they look like: a look's id from skins.ts. */
 	look?: string;
-	/** What is in their hand (a tool's id from tech.ts), and whether it is a magnifying glass held up to the eye. */
+	/** What is in their hand (a tool's id from tech.ts), and whether it is a telescope drawn out at the eye. */
 	tool?: string;
 	up?: boolean;
 	/** False while they are on the start screen, not yet in a game. */
@@ -269,7 +269,8 @@ const presence = (m: Record<string, unknown>): Presence | null => {
 		if (mods) out.base.mods = mods;
 	}
 	if (typeof look === "string" && look.length < 40) out.look = look;
-	if (typeof m.tool === "string" && m.tool.length < 16) out.tool = m.tool;
+	// A player on an older game may still say they hold the magnifying glass: it is the telescope now.
+	if (typeof m.tool === "string" && m.tool.length < 16) out.tool = m.tool === "glass" ? "telescope" : m.tool;
 	if (m.up === true) out.up = true;
 	if (playing === false) out.playing = false;
 	if (m.away === true) out.away = true;

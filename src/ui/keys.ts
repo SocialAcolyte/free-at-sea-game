@@ -49,9 +49,9 @@ export const KEYS: readonly KeyDef[] = [
 	{ id: "fish", code: "KeyF", says: { foot: "Take or work what the hand is on; fish", water: "Take what the hand is on", helm: "In the sub, the claw" } },
 	{ id: "jump", code: "KeyJ", says: { foot: "Jump, vault the rail" } },
 	{ id: "tool", code: "KeyQ", says: { foot: "Next tool in hand" } },
-	{ id: "glass", code: "Backquote", hold: "glass", says: { foot: "Held: the magnifying glass to the eye", water: "Held: the magnifying glass to the eye", helm: "Held: the magnifying glass to the eye" } },
-	{ id: "glassMore", code: "Equal", says: { foot: "The glass: stronger" } },
-	{ id: "glassLess", code: "Minus", says: { foot: "The glass: weaker" } },
+	{ id: "telescope", code: "Backquote", hold: "telescope", says: { foot: "Held: the telescope to the eye", water: "Held: the telescope to the eye, at the surface", helm: "Held: the telescope to the eye, one hand off the wheel" } },
+	{ id: "telescopeMore", code: "Equal", says: { foot: "The telescope: stronger" } },
+	{ id: "telescopeLess", code: "Minus", says: { foot: "The telescope: weaker" } },
 	{ id: "light", code: "KeyL", says: { foot: "Light the torch" } },
 	{ id: "fire", code: "KeyV", says: { foot: "Ashore: lay or feed a fire" } },
 	{ id: "sleep", code: "KeyZ", says: { foot: "Sleep at the bunk, from late afternoon" } },
@@ -90,8 +90,8 @@ export const FIXED: readonly FixedDef[] = [
 	{ keys: "Scroll", says: { above: "Zoom" } },
 	{ keys: "Tap", says: { above: "Build what is in hand, ask a house, collect, cast a net" } },
 	{ keys: "Alt tap", says: { above: "The deck under an upper deck" } },
-	{ keys: "Right button", says: { foot: "Held: the magnifying glass to the eye" } },
-	{ keys: "Scroll", says: { foot: "The bar: the next part, the one before; at the eye, the glass: stronger, weaker", water: "The bar: the next part, the one before" } },
+	{ keys: "Right button", says: { foot: "Held: the telescope to the eye" } },
+	{ keys: "Scroll", says: { foot: "The bar: the next part, the one before; at the eye, the telescope: stronger, weaker", water: "The bar: the next part, the one before" } },
 	{ keys: "1 to 9", says: { foot: "The bar: take a part in hand", water: "The bar: take a part in hand", build: "Take a part of the bar in hand; the same again puts it away" } },
 	{ keys: "Click", says: { water: "Counter, while the ring is up", build: "Place; held, a row" } },
 	{ keys: "Right click", says: { build: "Remove" } },
@@ -144,6 +144,8 @@ export interface KeyStore {
 }
 
 const STORE_KEY = "free-at-sea:keys:1";
+/** Things that have been renamed since a key could be saved for them: a key saved for the magnifying glass is the telescope's. */
+const RENAMED: Record<string, string> = { glass: "telescope", glassMore: "telescopeMore", glassLess: "telescopeLess" };
 
 /** The keys as one player has them: the table, with what they have changed laid over it. */
 export const createKeys = (store: KeyStore | null) => {
@@ -154,6 +156,7 @@ export const createKeys = (store: KeyStore | null) => {
 	let version = 0;
 	try {
 		const saved = JSON.parse(store?.getItem(STORE_KEY) ?? "{}") as Record<string, unknown>;
+		for (const [was, now] of Object.entries(RENAMED)) if (was in saved && !(now in saved)) saved[now] = saved[was];
 		for (const def of KEYS) {
 			const code = saved[def.id];
 			if (typeof code === "string" && bindable(code) && code !== def.code) changed.set(def.id, code);

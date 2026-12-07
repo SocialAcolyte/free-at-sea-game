@@ -8,7 +8,7 @@
  * Everything here is plain data and plain rules: nothing draws, nothing keeps time. The game says what has happened
  * (`note`), answers what stands (`MissionView`), and is told what to pay (`MissionHost`). Who gives a mission, where
  * it sends you and what it wants looked at are all ids, so a new village kind, biome or animal is new rows and no new
- * code: a place is `village:<kind>`, `biome:<id>` or `home`; something to be looked at through the glass is
+ * code: a place is `village:<kind>`, `biome:<id>` or `home`; something to be looked at through the telescope is
  * `guide:<id>` (a Field Guide entry) or any tag the game puts on a sight.
  */
 import type { ItemId } from "./survive";
@@ -31,7 +31,7 @@ export type Objective =
 	| { kind: "reach"; place: string; within?: number; label: string }
 	/** Enter `n` new things in the Field Guide after taking the mission, from `habitats` if given (fieldguide.ts ids), else from anywhere. */
 	| { kind: "species"; n: number; habitats?: readonly string[]; label: string }
-	/** Put the magnifying glass on something `n` times (1 if left out): `target` is `guide:<id>` or a sight's tag. */
+	/** Put the telescope on something `n` times (1 if left out): `target` is `guide:<id>` or a sight's tag. */
 	| { kind: "observe"; target: string; n?: number; label: string }
 	/** Something the game counts, `n` more of it after taking the mission: "fish", "pearls", "trash", "gathered"… */
 	| { kind: "count"; what: string; n: number; label: string }
@@ -222,13 +222,13 @@ export const MISSIONS: readonly Mission[] = [
 		chain: "fishing",
 		title: "Where the shoal went",
 		giver: { at: "fishing", trade: "Trap-setter" },
-		ask: "The trap has come up empty four tides running. The fish have not gone, they have moved. Take the glass and find me a shoal. I only want to know they are somewhere.",
+		ask: "The trap has come up empty four tides running. The fish have not gone, they have moved. Take the telescope and find me a shoal. I only want to know they are somewhere.",
 		waiting: "Look for the birds first. The birds know before we do.",
-		thanks: "Then they have gone out to the deep edge, and I have been setting in the wrong water. Keep the glass. You see further with it than I do.",
-		objectives: [{ kind: "observe", target: "shoal", label: "Find a shoal with the magnifying glass" }],
+		thanks: "Then they have gone out to the deep edge, and I have been setting in the wrong water. Keep the telescope. You see further with it than I do.",
+		objectives: [{ kind: "observe", target: "shoal", label: "Find a shoal with the telescope" }],
 		reward: { renown: 20, items: [["fish", 3]] },
 		after: "fish-twine",
-		lends: "glass",
+		lends: "telescope",
 	},
 	{
 		id: "fish-knife",
@@ -493,10 +493,10 @@ export const MISSIONS: readonly Mission[] = [
 		chain: "pearl",
 		title: "The grey one",
 		giver: { at: "pearl", trade: "Tender" },
-		ask: "There is a grey one that follows the boat in at dusk. The divers say it is nothing, and they say it without turning their backs. Put your glass on it and tell me its fins. Round at the tips, or not.",
-		waiting: "From the boat, with the glass. You do not need to be near it to see its fins.",
+		ask: "There is a grey one that follows the boat in at dusk. The divers say it is nothing, and they say it without turning their backs. Put your telescope on it and tell me its fins. Round at the tips, or not.",
+		waiting: "From the boat, with the telescope, when its fin is up. You do not need to be near it to see its fins.",
 		thanks: "Round at the tips. Then it is the kind that follows, and it will go on following. I would rather know.",
-		objectives: [{ kind: "observe", target: "guide:shark", label: "Put the magnifying glass on the shark" }],
+		objectives: [{ kind: "observe", target: "guide:shark", label: "Put the telescope on the shark" }],
 		reward: { renown: 30, credits: 60 },
 		after: "pearl-belt",
 	},
@@ -545,10 +545,10 @@ export const MISSIONS: readonly Mission[] = [
 		chain: "light",
 		title: "What passes",
 		giver: { at: "light", trade: "Keeper" },
-		ask: "The log wants every vessel that passes, and my eyes want a rest. Take a glass and enter three boats for me. Any three. The board that reads the log has never once come to check, and I will not have it said I gave them a reason.",
-		waiting: "Three boats through the glass. A boat at a jetty counts. It passed once.",
+		ask: "The log wants every vessel that passes, and my eyes want a rest. Take a telescope and enter three boats for me. Any three. The board that reads the log has never once come to check, and I will not have it said I gave them a reason.",
+		waiting: "Three boats through the telescope. A boat at a jetty counts. It passed once.",
 		thanks: "Three, in a hand that is not mine. Somebody will wonder about that in a hundred years. Good.",
-		objectives: [{ kind: "observe", target: "boat", n: 3, label: "Put the magnifying glass on 3 boats" }],
+		objectives: [{ kind: "observe", target: "boat", n: 3, label: "Put the telescope on 3 boats" }],
 		reward: { renown: 30, credits: 60 },
 		after: "light-burner",
 	},
@@ -621,10 +621,10 @@ export const MISSIONS: readonly Mission[] = [
 		chain: "station",
 		title: "Wingspan",
 		giver: { at: "station", trade: "Biologist" },
-		ask: "A manta is told from every other manta by the marks on its belly, and nobody has ever counted the ones here. Put your glass on one for me. From above will do. I only need to be able to say that there is one.",
-		waiting: "A manta ray, through the glass. They come up where the plankton is, and the plankton comes up at dusk.",
+		ask: "A manta is told from every other manta by the marks on its belly, and nobody has ever counted the ones here. Put your telescope on one for me. From above will do, when it comes up. I only need to be able to say that there is one.",
+		waiting: "A manta ray, through the telescope. They come up where the plankton is, and the plankton comes up at dusk.",
 		thanks: "Then there is one. One is a population, in the first paper. In the second paper you find the other.",
-		objectives: [{ kind: "observe", target: "guide:ray", label: "Put the magnifying glass on a manta ray" }],
+		objectives: [{ kind: "observe", target: "guide:ray", label: "Put the telescope on a manta ray" }],
 		reward: { renown: 40, credits: 80 },
 		after: "station-count",
 	},
@@ -976,7 +976,7 @@ export const createMissions = (saved: MissionSave | undefined, host: MissionHost
 		},
 		/**
 		 * Something has happened that a mission may have been waiting for: a place reached, a new entry in the guide
-		 * (`id` its habitat), a sight under the glass, something counted, a prop brought up or towed in, a night seen
+		 * (`id` its habitat), a sight through the telescope, something counted, a prop brought up or towed in, a night seen
 		 * through at a place, a word had with somebody (`id` is "kind:trade").
 		 */
 		note(kind: NoteKind, id: string, n = 1) {

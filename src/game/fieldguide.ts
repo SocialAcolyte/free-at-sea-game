@@ -78,7 +78,7 @@ export type GuideId = (typeof GUIDE)[number]["id"];
  * and says of the rest only where to look.
  */
 export const HABITATS: readonly { id: string; label: string; look: string; ids: readonly GuideId[] }[] = [
-	{ id: "open", label: "Open water", look: "Out from the town, at the top of the water and under it", ids: ["whale", "dolphin", "shark", "turtle", "ray", "moonjelly", "stinger", "sardine", "tuna", "sailfish", "flyingfish", "barracuda", "whaleshark", "hammerhead", "squid"] },
+	{ id: "open", label: "Open water", look: "Out from the town, at the top of the water (a telescope brings it near) and under it", ids: ["whale", "dolphin", "shark", "turtle", "ray", "moonjelly", "stinger", "sardine", "tuna", "sailfish", "flyingfish", "barracuda", "whaleshark", "hammerhead", "squid"] },
 	{ id: "cold", label: "Cold water", look: "Out from a town in cold water", ids: ["orca", "lionsmane", "herring", "beluga", "narwhal", "harpseal"] },
 	{ id: "reef", label: "Reef", look: "On the seabed in warm water, swum close to", ids: ["tang", "parrotfish", "wrasse", "chromis", "sergeant", "clownfish", "butterflyfish", "grouper", "snapper", "anemone", "clam", "reefcrab", "spinylobster", "octopus", "stingray", "moray", "gardeneel", "seahorse", "cucumber"] },
 	{ id: "coldreef", label: "Cold reef", look: "On the seabed in cold water, swum close to", ids: ["cod", "pollock", "cuckoo", "ballan", "lumpsucker", "kingcrab", "lobster", "curledoctopus", "thornback", "wolffish", "orangecucumber", "plumose"] },
