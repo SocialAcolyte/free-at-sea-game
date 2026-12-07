@@ -8,7 +8,10 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { Batch, type FloraId, floe, flora, floraUsed, proto } from "./flora";
-import { blob, box, cone, FRAGMENT, gable, LAMP, painted, post, type Rgb, rooted, shade, STILL, swaying, taper, tinted, vertexMany, WINDOW, type Xyz } from "./shapes";
+import { type BiomeSpec, BIOMES, biomeOf } from "./biomes";
+import { buildKarst, KARST_SANDS, karstBlocked, karstFooting, karstWays, type Way } from "./karst";
+import { floorAt, rockAround } from "./seabed";
+import { beam, blob, box, cone, FRAGMENT, gable, LAMP, painted, post, type Rgb, rooted, shade, STILL, swaying, taper, tinted, tube, vertexMany, WINDOW, type Xyz } from "./shapes";
 
 export interface PlaceSpec {
 	id: string;
@@ -31,11 +34,9 @@ const TRUNK: Rgb = [0.34, 0.24, 0.16];
 const STONE: Rgb = [0.66, 0.66, 0.63];
 const WALL: Rgb = [0.9, 0.86, 0.78];
 const TILE: Rgb = [0.7, 0.3, 0.2];
-const CONCRETE: Rgb = [0.6, 0.62, 0.64];
 const DARK: Rgb = [0.14, 0.15, 0.17];
 const RED: Rgb = [0.78, 0.18, 0.14];
 const WHITE: Rgb = [0.94, 0.94, 0.92];
-const YELLOW: Rgb = [0.92, 0.7, 0.12];
 const PLANK: Rgb = [0.46, 0.38, 0.28];
 const PLANK_OLD: Rgb = [0.38, 0.35, 0.31];
 /** What the land fades to under deep water: the seabed's own silt. */
@@ -271,7 +272,6 @@ const CLIMATES: Record<string, Climate> = {
 		clear: 0.36,
 	},
 };
-const DEFAULT_CLIMATE = "lagoon";
 
 /**
  * What of a place can be walked on, and what stands in the way: filled in as the land is made, in the place's own
@@ -326,6 +326,27 @@ class Faces {
 			this.add(a, b, c);
 		}
 	}
+	/** The lowest face over a point, or null where there is none: for what hangs over the water, the underside of an overhang. */
+	low(x: number, z: number): number | null {
+		const list = this.filed.get((Math.floor(x / Faces.CELL) + 2048) * 4096 + Math.floor(z / Faces.CELL) + 2048);
+		if (!list) return null;
+		let least: number | null = null;
+		for (const id of list) {
+			const y = this.on(id, x, z);
+			if (y !== null && (least === null || y < least)) least = y;
+		}
+		return least;
+	}
+	/** The height of face `id` over a point, or null if the point is not under it. */
+	private on(id: number, x: number, z: number): number | null {
+		const [f, o] = [this.flat, id * 9];
+		const [ax, ay, az, bx, by, bz, cx, cy, cz] = [f[o] ?? 0, f[o + 1] ?? 0, f[o + 2] ?? 0, f[o + 3] ?? 0, f[o + 4] ?? 0, f[o + 5] ?? 0, f[o + 6] ?? 0, f[o + 7] ?? 0, f[o + 8] ?? 0];
+		const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+		const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+		const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+		if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) return null;
+		return u * ay + v * by + (1 - u - v) * cy;
+	}
 	/** The top of the land at a point, or null where there is none; `bare` leaves out whatever is built over it. */
 	at(x: number, z: number, bare = false): number | null {
 		const list = this.filed.get((Math.floor(x / Faces.CELL) + 2048) * 4096 + Math.floor(z / Faces.CELL) + 2048);
@@ -346,7 +367,9 @@ class Faces {
 		return top;
 	}
 }
-const LAND = new Faces();
+let LAND = new Faces();
+/** The undersides of rock standing over open water: a notch's roof, an arch's soffit. Not ground: what a boat passes under. */
+let ROOF = new Faces();
 let SOLID: [number, number, number][] = [];
 let EDGE: [number, number][] = [];
 let FLOES: [number, number, number, number][] = [];
@@ -398,6 +421,10 @@ interface Land {
 	stack: boolean;
 	/** Out of the wind: trees grow straight. */
 	sheltered: boolean;
+	/** A tower's top, where it is level enough to hold soil: its paint. Left out, a stack's top is bare and whitened. */
+	cap?: Rgb;
+	/** Old lava: how much of it lies at a point, 0 to 1. Nothing grows on it. */
+	lava?: (x: number, z: number) => number;
 	/** A long shore is planted more thinly (a share of an island's planting), and only this far inland in any detail. */
 	thin?: number;
 	reach?: number;
@@ -445,7 +472,20 @@ const paintOf = (land: Land, clim: Climate, x: number, z: number, y: number, ny:
 	if (y < -clim.wash - 0.06) {
 		// Always under the water: sand or rock, going to the seabed's silt with depth.
 		paint = mix(sandy && slope < 1.3 ? clim.shoal : clim.rockWet, DEEP, smoothstep(0.8, 5, -y));
+	} else if (land.stack && land.cap) {
+		// A tower: pale limestone streaked dark down its faces where the rain runs, undercut black at the waterline where
+		// the sea has eaten a notch, and green only where a ledge will hold a root and over its crown.
+		const crown = y > land.peak * (0.8 + 0.1 * patch);
+		const ledge = y > 1.2 + 1.5 * patch && (slope < 1.5 || crown || (slope < 3 && noise(x / 3.5, y / 1.6, land.seed + 3) > 0.62));
+		const streak = smoothstep(0.5, 0.75, noise(x / 1.7, z / 1.7, land.seed));
+		paint = y < clim.wash * 1.6 ? shade(clim.rockWet, 0.6) : ledge ? shade(land.cap, 0.8 + 0.45 * patch) : mix(mix(strata, WHITE, 0.12), clim.rockWet, 0.65 * streak);
 	} else if (land.stack) paint = slope > 0.8 || y < 0.3 ? (y < clim.wash * 0.7 ? clim.rockWet : strata) : mix(clim.rock[0], WHITE, 0.45);
+	else if (land.lava && land.lava(x, z) > 0.5) {
+		// Old lava: black and ropy, and near where it came out of the ground still lit in its cracks.
+		const hot = land.lava(x, z) > 0.97 && noise(x / 0.7, z / 0.7, 31) > 0.7;
+		paint = hot ? [1.5, 0.3, 0.04] : shade([0.075, 0.07, 0.075], 0.7 + 0.6 * noise(x / 1.3, z / 1.3, 17));
+		speck = hot ? 0 : 0.12;
+	}
 	else if (slope > 1.2 || (!sandy && shore.s < 1.5)) paint = y < clim.wash * 0.7 ? clim.rockWet : strata;
 	else if (shore.gully > 0.6 && shore.s > 0.2) paint = clim.snow ? clim.rock[0] : mix(clim.rockWet, clim.path, 0.5);
 	else if (land.worn(x, z) && y > clim.wash) paint = clim.path;
@@ -696,6 +736,16 @@ interface Isle {
 	signs?: readonly (readonly ["camp" | "boat" | "shelter" | "jetty" | "path" | "cairn" | "marker", number, number?])[];
 	/** Stacks standing off it: bearing, distance as a share of `r`, radius and height in metres. */
 	stacks?: readonly (readonly [number, number, number, number])[];
+	/** A crater in it: bearing and distance of its middle (a share of `r`), its radius and its depth in metres. */
+	crater?: readonly [number, number, number, number];
+	/** Old lava flows from the crater down to the sea: the bearing each runs out on, and its half-width in radians. */
+	flows?: readonly (readonly [number, number])[];
+	/** A stack's top: how level it is (1 a table, 0 broken), and what grows on it. */
+	flat?: number;
+	cap?: Rgb;
+	/** Planted only this far in from the shore in any detail, and this thinly: for land too big to plant all over. */
+	thin?: number;
+	plantReach?: number;
 }
 
 const SHORE_RINGS = [-10, -7.6, -5.8, -4.4, -3.4, -2.5, -1.7, -1.05, -0.55, -0.18, 0.15, 0.5, 0.95, 1.5, 2.15, 2.9, 3.8, 4.8, 5.9, 7.2];
@@ -716,6 +766,17 @@ const island = (isle: Isle, clim: Climate, batch: Batch) => {
 	const coveAt = (th: number) => (isle.coast ?? []).reduce((most, [a, w, d]) => (d < 0 ? Math.max(most, gauss(angd(th, toward + a), w)) : most), 0);
 	const hills = (isle.hills ?? []).map(([a, d, h, r]) => ({ x: isle.x + Math.cos(toward + a) * d * isle.r, z: isle.z + Math.sin(toward + a) * d * isle.r, h, r: r * isle.r }));
 	const peak = isle.stack ?? hills.reduce((most, hill) => Math.max(most, hill.h), 0) + top;
+	const crater = isle.crater ? { x: isle.x + Math.cos(toward + isle.crater[0]) * isle.crater[1] * isle.r, z: isle.z + Math.sin(toward + isle.crater[0]) * isle.crater[1] * isle.r, r: isle.crater[2], deep: isle.crater[3], rim: isle.crater[3] * 0.18 } : null;
+	const lavaAt = (x: number, z: number) => {
+		if (!crater || !isle.flows) return 0;
+		const [lx, lz] = [x - crater.x, z - crater.z];
+		const d = Math.hypot(lx, lz);
+		if (d < crater.r * 0.7) return 1;
+		const th = Math.atan2(lz, lx);
+		// A flow winds a little, and spreads as it nears the sea.
+		const most = isle.flows.reduce((best, [a, w]) => Math.max(best, gauss(angd(th, toward + a + 0.12 * Math.sin(d * 0.21 + a * 5)), w * (0.7 + d / (isle.r * 1.6)))), 0);
+		return most * (0.9 + 0.2 * noise(x / 2.1, z / 2.1, isle.seed + 13)) + (d < crater.r * 1.25 ? 0.4 : 0);
+	};
 	const lagoon = isle.lagoon ? { x: Math.cos(toward + isle.lagoon[0]) * isle.lagoon[1] * isle.r, z: Math.sin(toward + isle.lagoon[0]) * isle.lagoon[1] * isle.r, r: isle.lagoon[2] * isle.r, mx: Math.cos(toward + isle.lagoon[3]), mz: Math.sin(toward + isle.lagoon[3]), deep: 0.35 + clim.wash * 1.2 } : null;
 	const raw = (x: number, z: number): Shore => {
 		const [lx, lz] = [x - isle.x, z - isle.z];
@@ -725,7 +786,10 @@ const island = (isle: Isle, clim: Climate, batch: Batch) => {
 		let s = R - d;
 		let out = th;
 		// A stack: sheer from the water, its top broken rather than cut level.
-		if (isle.stack) return { y: s > 0 ? isle.stack * (1 - (1 - clamp(s / R)) ** 3.2) * (0.62 + 0.7 * noise(x * 0.9, z * 0.9, isle.seed)) + 0.15 : Math.max(2.4 * s, -14), s, sand: 0, wide: 0, gully: 0, lagoon: false, out };
+		if (isle.stack) {
+			const broken = lerp(0.62 + 0.7 * noise(x * 0.9, z * 0.9, isle.seed), 0.94 + 0.1 * noise(x * 0.3, z * 0.3, isle.seed), isle.flat ?? 0);
+			return { y: s > 0 ? isle.stack * (1 - (1 - clamp(s / Math.min(R, 2.5 + (isle.flat ?? 0) * 3 + (1 - (isle.flat ?? 0)) * R))) ** (isle.cap ? 5.5 : 3.2)) * broken + 0.15 : Math.max(2.4 * s, -14), s, sand: 0, wide: 0, gully: 0, lagoon: false, out };
+		}
 		let sand = isle.low ? 1 : 1 - smoothstep(0.3, 0.7, hardAt(th));
 		let wide = sand * (3.2 + 2.4 * coveAt(th)) * (isle.low ? 1.2 : 1);
 		let y = lerp(rocky(s, top), beach(s, wide, top), sand);
@@ -755,6 +819,11 @@ const island = (isle: Isle, clim: Climate, batch: Batch) => {
 			const bumpy = ((noise(x / 2.7, z / 2.7, isle.seed) - 0.5) * 0.5 + (noise(x / 1.1, z / 1.1, isle.seed + 7) - 0.5) * 0.16) * (isle.low ? 0.7 : Math.min(1, 0.35 + relief / 3));
 			let up = mask * Math.max(0, relief + bumpy);
 			for (const [a, w, h] of isle.cliffs ?? []) up = Math.max(up, h * gauss(angd(th, toward + a), w) * smoothstep(0.1, 2.2, s) * (1 - 0.6 * smoothstep(4, 13, s)));
+			if (crater) {
+				const t = Math.hypot(x - crater.x, z - crater.z) / crater.r;
+				// The rim stands; inside it the ground falls away to the floor of the crater.
+				if (t < 1.5) up = Math.max(0.4, up + crater.rim * gauss(t - 1, 0.28) - crater.deep * (1 - smoothstep(0.35, 1, t)));
+			}
 			y += up;
 			if (isle.gully) {
 				const turn = angd(th, toward + isle.gully[0]);
@@ -813,7 +882,11 @@ const island = (isle: Isle, clim: Climate, batch: Batch) => {
 		low: isle.low ?? false,
 		stack: isle.stack !== undefined,
 		sheltered: false,
-		bare: (x, z) => clearings.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r) || onPath(x, z, 0.8),
+		cap: isle.cap,
+		lava: isle.flows ? lavaAt : undefined,
+		thin: isle.thin,
+		reach: isle.plantReach,
+		bare: (x, z) => clearings.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r) || onPath(x, z, 0.8) || (isle.flows !== undefined && lavaAt(x, z) > 0.42),
 		worn: (x, z) => onPath(x, z, 0.42) || clearings.some(([cx, cz, r]) => r > 1.2 && Math.hypot(x - cx, z - cz) < r * 0.6),
 		scan(cell, visit) {
 			const reach = isle.r * (isle.reach ?? 1.13) + 1;
@@ -861,7 +934,21 @@ const island = (isle: Isle, clim: Climate, batch: Batch) => {
 	}
 	rings.push([[isle.x, isle.z]]);
 	sheet(rings, land, clim);
-	if (isle.stack) return { pad };
+	if (isle.stack) {
+		// A tower's top holds what soil there is: a crown of jungle, and scrub hanging over the edge.
+		if (isle.cap) {
+			for (let n = 0; n < Math.round(isle.r * isle.r * 2.2); n++) {
+				const [a, d] = [hash2(n, isle.seed) * TAU, Math.sqrt(hash2(isle.seed, n + 3)) * isle.r * 0.97];
+				const [x, z] = [isle.x + d * Math.cos(a), isle.z + d * Math.sin(a)];
+				const y = LAND.at(x, z);
+				const k = hash2(x, z);
+				// Trees where it is nearly level; scrub clings to anything short of sheer.
+				if (y === null || y < 1 || tilt(x, z, y) > (k < 0.55 ? 1.1 : 3.4) || (k < 0.55 && y < isle.stack * 0.4)) continue;
+				batch.put(flora(k < 0.3 ? "jungleCrown" : k < 0.55 ? "jungle" : k < 0.8 ? "thicket" : "bush", n), x, y - 0.05, z, k * 40, 0.9 + 1.5 * k, undefined, k < 0.55 ? 0.85 + 0.3 * hash2(z, x) : shade(isle.cap, 0.8 + 0.5 * hash2(z, x)));
+			}
+		}
+		return { pad };
+	}
 	if (isle.gully) {
 		// The stream itself: a ribbon of water down the bed, winding a little, widening where it crosses the sand.
 		const th = toward + isle.gully[0];
@@ -993,119 +1080,6 @@ const lighthouse = (x: number, y: number, z: number): Part[] => [
 	p(new THREE.ConeGeometry(0.56, 0.5, 8).translate(x, y + 5.2, z), RED),
 	p(post(0.03, 0.4, x, y + 5.6, z, 4), DARK),
 ];
-
-/** A tower block: glass that lights up at night, banded with floors. */
-const tower = (x: number, z: number, w: number, d: number, h: number, base: number): Part[] => {
-	const parts: Part[] = [solid(x, z, Math.max(w, d) * 0.6, p(box(w, h, d, x, base + h / 2, z), WINDOW))];
-	for (let y = 1.2; y < h; y += 1.2) parts.push(p(box(w + 0.06, 0.22, d + 0.06, x, base + y, z), CONCRETE));
-	parts.push(p(box(w + 0.1, 0.25, d + 0.1, x, base + h + 0.12, z), DARK));
-	for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(p(box(0.3, h, 0.3, x + (sx * w) / 2, base + h / 2, z + (sz * d) / 2), CONCRETE));
-	return parts;
-};
-
-/** A ramp of stone or sand `wide` across, climbing inland from `v0` at height `y0` to `v1` at `y1`: the way up a quay wall or a beach. */
-const ramp = (u: number, wide: number, v0: number, y0: number, v1: number, y1: number, tint: Rgb, treads = true): Part[] => {
-	const long = Math.hypot(v1 - v0, y1 - y0);
-	const slope = Math.atan2(y1 - y0, v1 - v0);
-	const slab = (w: number, t: number, lift: number, paint: Rgb) =>
-		p(new THREE.BoxGeometry(w, t, long).translate(0, lift - t / 2, 0).rotateX(-slope).translate(u, (y0 + y1) / 2, (v0 + v1) / 2), paint);
-	// Steps are built, not land: the sea does not lie shallow over them as it does over a beach.
-	const tread = slab(wide, 0.5, 0, tint);
-	const at = tread.getAttribute("position");
-	for (let n = 0; n + 2 < at.count; n += 3) DECKS.push([0, 1, 2].map((k) => [at.getX(n + k), at.getY(n + k), at.getZ(n + k)] as Xyz) as [Xyz, Xyz, Xyz]);
-	return [tread, ...(treads ? Array.from({ length: 6 }, (_, n) => p(new THREE.BoxGeometry(wide, 0.03, 0.08).translate(0, 0.016, ((n + 0.5) / 6 - 0.5) * long).rotateX(-slope).translate(u, (y0 + y1) / 2, (v0 + v1) / 2), DARK)) : []), ...(treads ? [-1, 1].map((side) => slab(0.12, 0.62, 0.1, CONCRETE).translate(side * (wide / 2 + 0.06), 0, 0)) : [])];
-};
-
-/** Clumps of trees on flat country: [u, v, how many]. */
-type Clump = readonly [number, number, number];
-/**
- * A length of flat land with a stone quay face along its near edge: `u` along the shore, `v` inland. Its top is turf in
- * patches of the climate's greens, darker under the clumps of trees.
- */
-const shore = (batch: Batch, clim: Climate, u0: number, u1: number, depth: number, height: number, clumps: readonly Clump[]): Part[] => {
-	const cell = 5;
-	for (let u = u0; u < u1 - 1e-6; u += cell) {
-		for (let v = 0.8; v < depth - 1e-6; v += cell) {
-			const [ua, va] = [Math.min(u + cell, u1), Math.min(v + cell, depth)];
-			const [a, b, c, d]: [Xyz, Xyz, Xyz, Xyz] = [
-				[u, height, v],
-				[ua, height, v],
-				[u, height, va],
-				[ua, height, va],
-			];
-			for (const [q, r, s] of [
-				[a, c, b],
-				[b, c, d],
-			] as const) {
-				const [x, z] = [(q[0] + r[0] + s[0]) / 3, (q[2] + r[2] + s[2]) / 3];
-				const shaded = clumps.some(([cu, cv, n]) => Math.hypot(x - cu, z - cv) < 1.2 + n * 0.32);
-				const patch = noise(x / 9, z / 9, 5);
-				const lying = clim.snow && noise(x / 6, z / 6, 9) > 0.6;
-				batch.tri(q, r, s, shade(lying ? SNOW : shaded ? clim.floor : clim.grass[Math.min(2, Math.floor(patch * 3)) as 0 | 1 | 2], 0.96 + 0.08 * hash2(x, z)), true);
-				LAND.add(q, r, s);
-			}
-		}
-	}
-	return [
-		p(box(u1 - u0, height + 1.44, depth, (u0 + u1) / 2, (height - 1.56) / 2, depth / 2), shade(clim.grass[1], 0.8)),
-		walkable(p(box(u1 - u0, height + 1.6, 0.8, (u0 + u1) / 2, (height - 1.4) / 2, 0.4), STONE)),
-		walkable(p(box(u1 - u0, 0.06, 2.4, (u0 + u1) / 2, height + 0.03, 2), CONCRETE)),
-	];
-};
-/** Stands the clumps: a few trees close together with undergrowth round their feet, and a place at each for something to stand. */
-const copses = (batch: Batch, clim: Climate, clumps: readonly Clump[], height: number) => {
-	clumps.forEach(([cu, cv, count], c) => {
-		for (let n = 0; n < count; n++) {
-			const a = n * 2.4 + c;
-			const d = n === 0 ? 0 : 0.7 + 0.33 * n * hash2(c + 0.5, n);
-			const [x, z] = [cu + d * Math.cos(a), cv + d * Math.sin(a)];
-			if (blockedBy(x, z, 0.5)) continue;
-			const k = hash2(x, z);
-			const s = (1 + 0.7 * k) * clim.trees.size;
-			batch.put(flora(n % 3 === 2 ? clim.trees.inlandDeep : clim.trees.inland, n + c), x, height - 0.02, z, k * TAU, s, s * (0.9 + 0.3 * hash2(z, x)), 0.9 + 0.2 * hash2(x + 1, z));
-			SOLID.push([x, z, 0.06 * s]);
-		}
-		for (let n = 0; n < count + 2; n++) {
-			const a = n * 1.9 + c * 0.7;
-			const d = 1 + 0.3 * count * hash2(c + 3.5, n);
-			const [x, z] = [cu + d * Math.cos(a), cv + d * Math.sin(a)];
-			if (blockedBy(x, z, 0.3)) continue;
-			const [id, tint] = clim.under[(n + c) % clim.under.length] as readonly [FloraId, Rgb];
-			batch.put(flora(id, n), x, height, z, a, 0.9 + 0.8 * hash2(x, z), undefined, shade(tint, 0.85 + 0.3 * hash2(z, x)));
-		}
-		if (!blockedBy(cu + 1.6, cv - 0.6, 0.8)) EDGE.push([cu + 1.6, cv - 0.6]);
-	});
-};
-
-interface Built {
-	/** Each a mesh of its own, so what is out of sight is not drawn. */
-	chunks: Batch[];
-	/** Local (u along the shore, v inland) placement: turn, then move. */
-	turn: number;
-	at: readonly [number, number];
-	/** Whether a point on the water is land or too near it for a pontoon. */
-	blocked: (x: number, z: number) => boolean;
-}
-
-/** The far side of the water from where the lab's opening shot looks in: scenery faces the camera from there. */
-const FAR = Math.atan2(-Math.sin(0.9), -Math.cos(0.9));
-const SHORE = 96;
-
-/** Land along the far shore: local +v is inland. */
-const mainland = (chunks: Batch[], inland: (u: number, v: number) => boolean): Built => {
-	const [dx, dz] = [Math.cos(FAR), Math.sin(FAR)];
-	return {
-		chunks,
-		// Local +z (inland) turned to face away from the camera; local +x runs along the shore.
-		turn: Math.PI / 2 - FAR,
-		at: [dx * SHORE, dz * SHORE],
-		blocked: (x, z) => {
-			const v = x * dx + z * dz - SHORE;
-			const u = x * dz - z * dx;
-			return inland(u, v);
-		},
-	};
-};
 
 /**
  * The islands. Each is its own: a tall one with twin hills, a saddle and a stream between them and cliffs at its back; a
@@ -1285,126 +1259,1213 @@ const ISLES: readonly Isle[] = [
 ];
 
 /** The lake shore's rings: how far inland of the waterline, and how many times fewer points than the shore's own. */
-const LAKE_RINGS: readonly (readonly [number, number])[] = [...SHORE_RINGS.map((s) => [s, s < -4 ? 2 : 1] as const), [9.5, 2], [12.5, 2], [16.5, 2], [21.5, 2], [28, 2], [36, 4], [46, 4], [58, 4], [73, 4], [92, 4], [114, 8], [140, 8], [172, 8]];
+const LAKE_RINGS: readonly (readonly [number, number])[] = [...SHORE_RINGS.map((s) => [s, s < -4 ? 2 : 1] as const), [9.5, 2], [12.5, 2], [16.5, 2], [21.5, 2], [28, 2], [36, 4], [46, 4], [58, 4], [73, 4], [92, 4], [114, 4], [140, 4], [158, 4], [166, 4], [171, 4], [176, 4], [183, 4], [193, 4]];
 
-const BUILDERS: Record<string, (clim: Climate) => Built | null> = {
-	ocean: () => null,
-	islands: (clim) => {
-		const chunks = ISLES.map((isle) => {
-			const batch = new Batch();
-			const made = island(isle, clim, batch);
+// ── The seas' land ────────────────────────────────────────────────────────────────────────────
+// Every biome that has land has a plan: what keeps a pontoon off it (worked out without building anything, so a survey
+// or a save can ask before the land is made), and how it is built, in metres round the biome's own middle.
+
+/** A climate's paints with some of them changed. */
+const vary = (base: string, over: Partial<Climate>): Climate => ({ ...(CLIMATES[base] as Climate), ...over });
+const PALETTES: Record<string, Climate> = {
+	...CLIMATES,
+	// Black sand and basalt, cinder on the heights, and everything below them as green as ash makes it.
+	volcano: vary("lagoon", {
+		wash: 0.3,
+		sand: [
+			[0.17, 0.16, 0.17],
+			[0.13, 0.12, 0.13],
+		],
+		wet: [0.07, 0.07, 0.08],
+		shoal: [0.2, 0.26, 0.27],
+		speck: 0.14,
+		grass: [
+			[0.26, 0.56, 0.2],
+			[0.2, 0.48, 0.18],
+			[0.34, 0.6, 0.22],
+		],
+		high: [
+			[0.33, 0.21, 0.17],
+			[0.24, 0.22, 0.22],
+		],
+		rock: [
+			[0.2, 0.18, 0.18],
+			[0.13, 0.12, 0.13],
+		],
+		rockWet: [0.07, 0.07, 0.08],
+		boulder: [0.16, 0.15, 0.15],
+		path: [0.3, 0.26, 0.24],
+		open: 0.5,
+		shallows: [0.1, 0.5, 0.56],
+		bed: [0.28, 0.3, 0.32],
+		clear: 0.6,
+	}),
+	// Mud for sand, brown water, and mangroves wherever a palm would have stood.
+	mangrove: vary("lagoon", {
+		wash: 0.16,
+		sand: [
+			[0.44, 0.37, 0.27],
+			[0.38, 0.32, 0.24],
+		],
+		wet: [0.27, 0.23, 0.18],
+		shoal: [0.36, 0.38, 0.26],
+		seagrass: [0.2, 0.36, 0.12],
+		grass: [
+			[0.22, 0.5, 0.2],
+			[0.18, 0.43, 0.18],
+			[0.3, 0.54, 0.2],
+		],
+		rock: [
+			[0.36, 0.31, 0.26],
+			[0.3, 0.26, 0.22],
+		],
+		trees: { shore: "mangrove", edge: "jungle", deep: "jungleCrown", inland: "jungle", inlandDeep: "jungleCrown", clawed: "clawedJungle", size: 1.15 },
+		open: 0.22,
+		shallows: [0.34, 0.5, 0.26],
+		bed: [0.5, 0.44, 0.28],
+		clear: 0.3,
+	}),
+	// Limestone: pale grey streaked dark where the rain runs, jungle on anything level, emerald water.
+	karst: vary("lagoon", {
+		rock: [
+			[0.63, 0.63, 0.58],
+			[0.47, 0.49, 0.46],
+		],
+		rockWet: [0.25, 0.28, 0.26],
+		boulder: [0.56, 0.56, 0.52],
+		sand: [
+			[0.9, 0.86, 0.72],
+			[0.84, 0.8, 0.66],
+		],
+		shallows: [0.08, 0.72, 0.5],
+		bed: [0.7, 0.86, 0.6],
+		clear: 0.6,
+	}),
+	// A colder, darker shore than the High Seas' own, and kelp on every shelf.
+	kelp: vary("high-seas", {
+		rock: [
+			[0.27, 0.27, 0.29],
+			[0.2, 0.2, 0.23],
+		],
+		rockWet: [0.11, 0.12, 0.13],
+		open: 0.52,
+		shallows: [0.1, 0.4, 0.33],
+		bed: [0.36, 0.44, 0.3],
+		clear: 0.42,
+	}),
+	// Ice for rock and snow for sand: a berg is a stack of it.
+	berg: vary("north-swell", {
+		rock: [
+			[0.8, 0.9, 0.97],
+			[0.62, 0.8, 0.94],
+		],
+		rockWet: [0.42, 0.72, 0.9],
+		boulder: [0.8, 0.9, 0.96],
+		sand: [
+			[0.93, 0.95, 0.98],
+			[0.86, 0.9, 0.96],
+		],
+		wet: [0.6, 0.8, 0.92],
+		shoal: [0.5, 0.82, 0.94],
+		shallows: [0.36, 0.86, 0.98],
+		bed: [0.7, 0.92, 1],
+		clear: 0.75,
+	}),
+	// A mountain lake: the High Seas' woods, and water clear to the stones.
+	lake: vary("high-seas", { wash: 0.12, shallows: [0.16, 0.56, 0.5], bed: [0.6, 0.66, 0.5], clear: 0.7, stream: [0.4, 0.62, 0.7] }),
+	// Bare pale sand just awash.
+	shoal: vary("lagoon", { open: 1, shallows: [0.1, 0.9, 0.8], bed: [0.96, 0.96, 0.8], clear: 0.85 }),
+	// Black rock with nothing on it.
+	teeth: vary("high-seas", {
+		rock: [
+			[0.13, 0.13, 0.15],
+			[0.08, 0.08, 0.1],
+		],
+		rockWet: [0.04, 0.04, 0.06],
+		shallows: [0.1, 0.3, 0.34],
+		bed: [0.2, 0.26, 0.3],
+		clear: 0.3,
+	}),
+	// Pumice: pale and full of holes, with soil in the hollows.
+	pumice: vary("lagoon", {
+		rock: [
+			[0.74, 0.72, 0.67],
+			[0.64, 0.62, 0.58],
+		],
+		boulder: [0.72, 0.7, 0.66],
+	}),
+};
+
+/** Something a sea is known by or worth going to: where it is in the biome's own metres, and what it is. */
+export interface Mark {
+	kind: "landmark" | "vent" | "cache" | "target" | "gate" | "village";
+	label: string;
+	x: number;
+	z: number;
+	/** How close counts as there. */
+	r: number;
+}
+interface Made {
+	chunks: Batch[];
+	marks: Mark[];
+	/** Those of the chunks that lie wholly under the water: not drawn for an eye that is above a sea it cannot see into. */
+	under?: Batch[];
+	/** Mist lying on the water: soft lumps, their density in the tint's red (see `MIST`). */
+	mist?: THREE.BufferGeometry;
+	/** Birds going round over the land, each round its ring (see `FLOCK`). */
+	flock?: THREE.BufferGeometry;
+}
+interface Plan {
+	palette: string;
+	/** How far from the middle its land reaches. */
+	reach: number;
+	blocked: (x: number, z: number) => boolean;
+	/** `floor` is how deep the seabed lies under a point of the biome's own metres. */
+	build: (clim: Climate, floor: (x: number, z: number) => number) => Made;
+	/** How much of the floor at a point is rock come down from the land, 0 to 1: where the reef's life keeps. */
+	footing?: (x: number, z: number) => number;
+	/** Ways to steer through its land: an arch, a cave into a lagoon. */
+	ways?: () => Way[];
+}
+
+const stackAt = (isle: Isle, [a, d, r, h]: readonly [number, number, number, number]): Isle => {
+	const toward = Math.atan2(-isle.z, -isle.x);
+	return { x: isle.x + Math.cos(toward + a) * d * isle.r, z: isle.z + Math.sin(toward + a) * d * isle.r, r, seed: isle.seed + r * 10, base: 1, rough: 2.2, stack: h, cap: isle.cap };
+};
+/** What keeps a pontoon off a set of isles and the stacks standing off them. */
+const offIsles =
+	(isles: readonly Isle[], room = 2) =>
+	(x: number, z: number) =>
+		isles.some((isle) => Math.hypot(x - isle.x, z - isle.z) < isle.r * (isle.stack ? 1.05 : 1.15) + room || (isle.stacks ?? []).some((stack) => Math.hypot(x - stackAt(isle, stack).x, z - stackAt(isle, stack).z) < stack[2] + room));
+/**
+ * Water in the lee of each isle big enough to shelter a village: off the shore that faces the middle of the sea, clear
+ * of the land. For whatever builds villages to stand them on.
+ */
+const lees = (isles: readonly Isle[]): Mark[] =>
+	isles
+		.filter((isle) => !isle.stack && isle.r >= 10 && isle.r < 60)
+		.map((isle) => {
 			const toward = Math.atan2(-isle.z, -isle.x);
-			for (const [a, d, r, h] of isle.stacks ?? []) island({ x: isle.x + Math.cos(toward + a) * d * isle.r, z: isle.z + Math.sin(toward + a) * d * isle.r, r, seed: isle.seed + r * 10, base: 1, rough: 2.2, stack: h }, clim, batch);
-			if (made.pad) batch.parts(lighthouse(made.pad.x, made.pad.y - 0.05, made.pad.z));
+			const d = isle.r * (isle.reach ?? 1.15) + 7;
+			return { kind: "village" as const, label: "Sheltered water", x: isle.x + d * Math.cos(toward + 0.5), z: isle.z + d * Math.sin(toward + 0.5), r: 6 };
+		});
+/** Builds isles, each in a batch of its own with its stacks, so one out of sight is not drawn. */
+const raise = (isles: readonly Isle[], clim: Climate, each?: (isle: Isle, batch: Batch, pad: { x: number; y: number; z: number } | null) => void) =>
+	isles.map((isle) => {
+		const batch = new Batch();
+		const made = island(isle, clim, batch);
+		for (const stack of isle.stacks ?? []) island(stackAt(isle, stack), clim, batch);
+		each?.(isle, batch, made.pad);
+		return batch;
+	});
+/** Many small isles gathered into a few batches by the way they lie from the middle. */
+const gathered = (isles: readonly Isle[], clim: Climate, sectors = 6) => {
+	const chunks = Array.from({ length: sectors }, () => new Batch());
+	for (const isle of isles) {
+		const batch = chunks[Math.floor(((Math.atan2(isle.z, isle.x) + Math.PI) / TAU) * sectors) % sectors] as Batch;
+		island(isle, clim, batch);
+		for (const stack of isle.stacks ?? []) island(stackAt(isle, stack), clim, batch);
+	}
+	return chunks;
+};
+/** A plume: puffs standing one on another from `y`, growing and leaning downwind as they climb, darker at the foot. */
+const plume = (batch: Batch, x: number, y: number, z: number, tall: number, wide: number, foot: Rgb, head: Rgb, seed = 0) => {
+	const count = Math.max(3, Math.round(tall / (wide * 0.9)));
+	for (let n = 0; n < count; n++) {
+		const t = n / (count - 1);
+		const s = wide * (0.7 + 2.6 * t ** 1.3);
+		const lean = tall * 0.55 * t ** 1.6;
+		batch.put(flora("puff", n + seed), x + lean * 0.94 + (hash2(n, seed) - 0.5) * s * 0.3, y + tall * t, z + lean * 0.33 + (hash2(seed, n) - 0.5) * s * 0.3, n * 1.7, s, s * 0.8, mix(foot, head, t));
+	}
+};
+/** Kelp standing from the floor to the surface in a belt round an isle. */
+const kelpBelt = (batch: Batch, canopy: Batch, isle: Isle, floor: (x: number, z: number) => number, thick = 1) => {
+	const count = Math.round(isle.r * 9 * thick);
+	for (let n = 0; n < count; n++) {
+		const a = hash2(n, isle.seed + 1) * TAU;
+		const d = isle.r * 1.14 + 2.5 + hash2(isle.seed + 2, n) ** 1.5 * 13;
+		const [x, z] = [isle.x + d * Math.cos(a), isle.z + d * Math.sin(a)];
+		// In beds, with lanes of clear water between them.
+		if (noise(x / 6, z / 6, isle.seed) < 0.42 || LAND.at(x, z) !== null) continue;
+		const deep = Math.min(-3.5, Math.max(floor(x, z), -7.5 - 4 * hash2(x, z)));
+		batch.put(flora("giantKelp", n), x, deep, z, a * 7, 2.6 + 2 * hash2(z, x), -deep + 0.1, 0.8 + 0.4 * hash2(x + 1, z));
+		// Its canopy lies on the surface: what a boat sees of the forest.
+		if (n % 3 === 0) canopy.put(flora("weedMat", n), x, 0.015, z, a * 3, 2.2 + 2.6 * hash2(x, z + 1), 1, [0.62, 0.5, 0.3]);
+	}
+};
+
+// ── Fire Islands ──────────────────────────────────────────────────────────────────────────────
+const FIRE: readonly Isle[] = [
+	{
+		x: 92,
+		z: -84,
+		r: 46,
+		seed: 211,
+		base: 0.88,
+		treeTop: 8.5,
+		coast: [
+			[0, 0.5, -0.12],
+			[1.3, 0.35, 0.12],
+			[-1.5, 0.4, 0.1],
+		],
+		rocky: [
+			[1.3, 0.5],
+			[3.14, 1.0],
+			[-1.5, 0.4],
+		],
+		hills: [
+			[0, 0, 36, 0.8],
+			[2.2, 0.55, 6, 0.3],
+			[-0.8, 0.6, 5, 0.3],
+		],
+		crater: [0, 0, 7.5, 10],
+		flows: [
+			[0.3, 0.24],
+			[-2.0, 0.2],
+			[2.5, 0.17],
+		],
+		cliffs: [[3.14, 0.9, 6]],
+		thin: 0.6,
+		plantReach: 15,
+		stacks: [[1.3, 1.07, 2.2, 4.5]],
+		signs: [
+			["camp", -0.5],
+			["path", -0.36],
+		],
+	},
+	{
+		x: -88,
+		z: 56,
+		r: 18,
+		seed: 223,
+		treeTop: 4,
+		coast: [[0, 0.4, -0.15]],
+		rocky: [[3.14, 1.2]],
+		hills: [[0, 0, 10, 0.82]],
+		crater: [0, 0, 4.2, 4.5],
+		flows: [[1.3, 0.22]],
+		signs: [["boat", 0.5]],
+	},
+	// New rock: an islet that is all lava, still warm.
+	{ x: -26, z: -122, r: 10, seed: 229, rough: 1.6, rocky: [[0, 3.2]], hills: [[0, 0, 4, 0.8]], crater: [0, 0, 2.2, 1.6], flows: [[0, 3.2]] },
+	{ x: 34, z: 116, r: 12, seed: 233, base: 0.7, reach: 1.2, low: true, rough: 0.7, coast: [[0.4, 0.2, 0.4]], hills: [[3, 0.2, 1.4, 0.5]], signs: [["shelter", -0.6, 4]] },
+];
+const fire: Plan = {
+	palette: "volcano",
+	reach: 190,
+	blocked: offIsles(FIRE),
+	build(clim) {
+		const marks: Mark[] = [];
+		const chunks = raise(FIRE, clim, (isle, batch) => {
+			if (!isle.crater) return;
+			const top = (isle.hills?.[0]?.[2] ?? 0) + 1;
+			const big = isle.r > 40;
+			// Smoke out of the crater: what the islands are steered for.
+			if (isle.r > 15) plume(batch, isle.x, top - isle.crater[3] * 0.4, isle.z, big ? 52 : 14, big ? 5 : 2, [0.3, 0.28, 0.28], [0.74, 0.72, 0.7], isle.seed);
+			if (big) marks.push({ kind: "landmark", label: "The crater", x: isle.x, z: isle.z, r: 12 });
+			// Steam vents on the flanks, each among stones stained yellow.
+			for (let n = 0; n < (big ? 7 : 2); n++) {
+				const [a, d] = [n * 0.9 + 0.4, isle.r * (0.5 + 0.3 * hash2(n, isle.seed))];
+				const [x, z] = [isle.x + d * Math.cos(a), isle.z + d * Math.sin(a)];
+				const y = LAND.at(x, z);
+				if (y === null || y < 0.5) continue;
+				plume(batch, x, y + 0.3, z, 3.2, 0.5, [0.95, 0.95, 0.93], [1, 1, 1], n);
+				for (let k = 0; k < 5; k++) batch.put(flora("boulder", k + n), x + 0.5 * Math.cos(k * 1.3), y - 0.02, z + 0.5 * Math.sin(k * 1.3), k, 0.7, 0.5, [0.86, 0.76, 0.24]);
+				marks.push({ kind: "vent", label: "Steam vent", x, z, r: 0.9 });
+			}
+		});
+		return { chunks, marks: [...marks, ...lees(FIRE)] };
+	},
+};
+
+// ── Mangrove Coast ────────────────────────────────────────────────────────────────────────────
+const COAST: readonly Isle[] = [
+	{
+		x: -20,
+		z: 192,
+		r: 112,
+		seed: 307,
+		base: 0.95,
+		reach: 1.06,
+		rough: 1.3,
+		treeTop: 30,
+		coast: [
+			[-0.62, 0.055, -0.3],
+			[0.3, 0.05, -0.34],
+			[0.95, 0.06, -0.26],
+			[-0.16, 0.22, 0.05],
+			[0.62, 0.14, 0.06],
+			[-1.05, 0.26, 0.05],
+		],
+		hills: [
+			[3.14, 0.35, 9, 0.5],
+			[2.4, 0.5, 6, 0.4],
+			[-2.5, 0.45, 7, 0.4],
+		],
+		thin: 0.2,
+		plantReach: 8,
+		signs: [
+			["jetty", -0.02],
+			["boat", 0.33],
+		],
+	},
+	{ x: -78, z: 46, r: 10, seed: 311, base: 0.8, low: true, rough: 0.8, hills: [[0, 0.1, 0.8, 0.6]] },
+	{ x: 44, z: 62, r: 8, seed: 313, base: 0.8, low: true, rough: 0.8, hills: [[1, 0.1, 0.7, 0.6]] },
+	{ x: 118, z: 34, r: 12, seed: 317, base: 0.8, low: true, rough: 0.9, hills: [[2, 0.2, 1, 0.6]], signs: [["shelter", 0.4, 4]] },
+	{ x: -140, z: 24, r: 9, seed: 331, base: 0.8, low: true, rough: 0.8, hills: [[0, 0.1, 0.8, 0.6]] },
+];
+const coast: Plan = {
+	palette: "mangrove",
+	reach: 250,
+	blocked: offIsles(COAST),
+	build(clim) {
+		const chunks = raise(COAST, clim);
+		// Mangroves stand in the shallows on their roots, thick along the mainland and round every bank, thinning as the water deepens.
+		const stands = Array.from({ length: 6 }, () => new Batch());
+		let stood = 0;
+		for (let x = -150; x < 140; x += 1.25) {
+			for (let z = 10; z < 190; z += 1.25) {
+				const [px, pz] = [x + (hash2(x, z) - 0.5) * 1.1, z + (hash2(z, x + 3) - 0.5) * 1.1];
+				const y = LAND.at(px, pz);
+				if (y === null || y > 0.2 || y < -1.1 || noise(px / 5, pz / 5, 41) < 0.4 || hash2(px + 5, pz) > 0.34 + 0.3 * smoothstep(-1.1, 0, y)) continue;
+				const s = 1.5 + 1.7 * hash2(pz, px);
+				(stands[Math.min(5, Math.floor((x + 150) / 49))] as Batch).put(flora("mangrove", stood++), px, y + 0.02, pz, hash2(px, pz) * TAU, s, s * (0.9 + 0.4 * hash2(px + 2, pz)), 0.85 + 0.3 * hash2(pz + 1, px));
+				SOLID.push([px, pz, 0.1 * s]);
+			}
+		}
+		return { chunks: [...chunks, ...stands], marks: [{ kind: "landmark", label: "The creek mouth", x: 12, z: 92, r: 14 }, ...lees(COAST)] };
+	},
+};
+
+// ── Kelp Coast ────────────────────────────────────────────────────────────────────────────────
+const HEADLANDS: readonly Isle[] = [
+	{
+		x: -78,
+		z: -74,
+		r: 31,
+		seed: 401,
+		treeTop: 9,
+		coast: [
+			[0, 0.3, -0.24],
+			[0.9, 0.3, 0.14],
+			[-1.1, 0.34, 0.12],
+		],
+		rocky: [
+			[0.9, 0.6],
+			[-1.2, 0.7],
+			[3.14, 1.3],
+		],
+		hills: [
+			[2.8, 0.3, 11, 0.7],
+			[-1, 0.5, 6, 0.4],
+		],
+		cliffs: [
+			[3.14, 1.3, 8],
+			[0.9, 0.4, 5],
+			[-1.2, 0.5, 6],
+		],
+		gully: [0.1, 0.2],
+		stacks: [
+			[0.9, 1.16, 2.8, 11],
+			[1.08, 1.3, 1.6, 6],
+			[-1.2, 1.14, 2, 5],
+			[-1.4, 1.26, 1.2, 3.4],
+			[2.6, 1.12, 1.8, 7],
+		],
+		signs: [
+			["jetty", 0],
+			["path", 0.12],
+			["cairn", 2.8, 12],
+		],
+	},
+	{
+		x: 96,
+		z: -46,
+		r: 21,
+		seed: 409,
+		treeTop: 6.5,
+		coast: [[0.3, 0.3, -0.2]],
+		rocky: [
+			[1.6, 1],
+			[-1.4, 1],
+			[3.14, 0.9],
+		],
+		hills: [[3, 0.2, 8, 0.7]],
+		cliffs: [
+			[3.14, 1.5, 6.5],
+			[1.6, 0.5, 4.5],
+		],
+		stacks: [
+			[1.6, 1.2, 1.8, 6],
+			[-1.6, 1.15, 1.4, 4],
+		],
+		signs: [["camp", 0.3]],
+	},
+	{
+		x: 22,
+		z: 116,
+		r: 25,
+		seed: 419,
+		treeTop: 7,
+		coast: [
+			[0, 0.34, -0.2],
+			[1.9, 0.3, 0.12],
+		],
+		rocky: [
+			[1.9, 0.8],
+			[-1.7, 0.9],
+			[3.14, 0.8],
+		],
+		hills: [
+			[3, 0.25, 9, 0.66],
+			[1.5, 0.5, 4, 0.3],
+		],
+		cliffs: [[3.14, 1.2, 7]],
+		gully: [-0.3, 0.2],
+		stacks: [[1.9, 1.14, 2.2, 7]],
+		signs: [
+			["boat", 0.3],
+			["path", -0.1],
+		],
+	},
+];
+/** A field of stacks standing by themselves, and the two the arch springs from. */
+const STACKS: readonly Isle[] = [
+	...[
+		[-18, -128, 2.6, 9],
+		[-8, -139, 1.7, 5],
+		[-30, -137, 1.9, 6.5],
+		[-22, -118, 1.2, 3],
+		[2, -126, 1.4, 4],
+		[-140, 40, 2.4, 8],
+		[-131, 52, 1.5, 4.5],
+		[150, 66, 2, 6],
+	].map(([x, z, r, h], n) => ({ x, z, r, seed: 431 + n * 3, base: 1, rough: 2.2, stack: h }) as Isle),
+	{ x: 104, z: 70, r: 2.6, seed: 461, base: 1, rough: 1.8, stack: 7.4, flat: 0.5 },
+	{ x: 112.5, z: 73, r: 2.4, seed: 463, base: 1, rough: 1.8, stack: 7, flat: 0.5 },
+];
+const kelp: Plan = {
+	palette: "kelp",
+	reach: 190,
+	blocked: offIsles([...HEADLANDS, ...STACKS]),
+	build(clim, floor) {
+		const chunks = raise(HEADLANDS, clim);
+		const stacks = new Batch();
+		for (const isle of STACKS) island(isle, clim, stacks);
+		// The arch: a span of the same rock from one stack's shoulder to the other's.
+		const rock = clim.rock[0];
+		stacks.parts([
+			p(blob(3.4, 108.2, 7.3, 71.5, [1.75, 0.5, 0.8], 7, 5).rotateY(0), shade(rock, 0.95)),
+			p(blob(2.2, 106, 8.1, 70.8, [1.2, 0.42, 0.8], 6, 4), mix(rock, WHITE, 0.3)),
+			p(blob(2.2, 110.8, 8, 72.4, [1.1, 0.4, 0.8], 6, 4), mix(rock, WHITE, 0.35)),
+		]);
+		// The forest: kelp from the floor to the surface round every headland and through the stacks.
+		const canopy = new Batch();
+		const forest = HEADLANDS.map((isle) => {
+			const batch = new Batch();
+			kelpBelt(batch, canopy, isle, floor);
 			return batch;
 		});
-		return { chunks, turn: 0, at: [0, 0], blocked: (x, z) => ISLES.some((isle) => Math.hypot(x - isle.x, z - isle.z) < isle.r * 1.15 + 2) };
+		const among = new Batch();
+		kelpBelt(among, canopy, { x: -16, z: -128, r: 16, seed: 471 }, floor, 1.4);
+		kelpBelt(among, canopy, { x: 108, z: 71, r: 9, seed: 473 }, floor, 1.4);
+		return {
+			chunks: [...chunks, stacks, canopy, ...forest, among],
+			under: [...forest, among],
+			marks: [
+				{ kind: "landmark", label: "The arch", x: 108, z: 71.5, r: 8 },
+				{ kind: "landmark", label: "The tall stack", x: -18, z: -128, r: 8 },
+				...lees(HEADLANDS),
+			],
+		};
 	},
-	canal: (clim) => {
-		const random = mulberry(7);
-		const batch = new Batch();
-		// Flat country with a canal cut through it to the sea, a lock, a bridge, and a village along its banks.
-		const half = 8;
+};
+
+// ── Ice Field ─────────────────────────────────────────────────────────────────────────────────
+const BERGS: readonly Isle[] = [
+	// The great tabular berg: an island of ice, level enough to walk a kilometre on.
+	{ x: -122, z: -98, r: 40, seed: 503, base: 0.95, rough: 1.4, stack: 6.5, flat: 1, coast: [[0.4, 0.3, -0.18]] },
+	{ x: 134, z: 64, r: 25, seed: 509, base: 0.95, rough: 1.5, stack: 4.6, flat: 0.9 },
+	{ x: 20, z: 168, r: 15, seed: 521, base: 0.95, rough: 1.6, stack: 3.4, flat: 0.8 },
+	...[
+		[62, -144, 8, 16],
+		[-44, 152, 7, 12],
+		[156, -58, 6, 10],
+		[-158, 62, 9, 14],
+		[4, -176, 6, 9],
+		[104, -112, 5, 8],
+		[-96, 122, 5, 7],
+		[176, 8, 5, 9],
+	].map(([x, z, r, h], n) => ({ x, z, r, seed: 541 + n * 7, base: 0.9, rough: 2.6, stack: h }) as Isle),
+];
+const ice: Plan = {
+	palette: "berg",
+	reach: 190,
+	blocked: offIsles(BERGS, 3),
+	build(clim) {
+		const chunks = gathered(BERGS, clim, 8);
+		// Pack ice between the bergs: floes in fields with leads of open water through them, none close in round the middle.
+		const random = mulberry(557);
+		for (let n = 0; n < 2600; n++) {
+			const [a, d] = [random() * TAU, 44 + random() * 146];
+			const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
+			if (noise(x / 26, z / 26, 5) < 0.48 || LAND.at(x, z) !== null) continue;
+			FLOES.push([x, z, 1.2 + 4.2 * random() ** 2, random() * TAU]);
+		}
+		return {
+			chunks,
+			marks: [
+				{ kind: "landmark", label: "The great berg", x: -122, z: -98, r: 30 },
+				{ kind: "landmark", label: "The pinnacle", x: 62, z: -144, r: 8 },
+			],
+		};
+	},
+};
+
+// ── Stone Forest ──────────────────────────────────────────────────────────────────────────────
+/** The towers, arches and hong are karst.ts's; the sand among them is raised here, as any beach is. */
+const COVES: readonly Isle[] = [
+	{ ...(KARST_SANDS[0] as { x: number; z: number; r: number }), seed: 691, base: 0.75, reach: 1.2, low: true, rough: 0.8, coast: [[0.6, 0.3, 0.3]], hills: [[2.6, 0.2, 1.2, 0.5]], signs: [["boat", 0.5, 3.5]] },
+	{ ...(KARST_SANDS[1] as { x: number; z: number; r: number }), seed: 693, base: 0.75, low: true, rough: 0.8, hills: [[1, 0.2, 1, 0.5]], signs: [["shelter", 0.2, 3]] },
+	// Inside the hong: a crescent of sand under the cliff, and somebody's camp on it.
+	{ ...(KARST_SANDS[2] as { x: number; z: number; r: number }), seed: 695, base: 0.85, low: true, rough: 0.5, signs: [["camp", 0]] },
+];
+const karst: Plan = {
+	palette: "karst",
+	reach: 195,
+	blocked: (x, z) => karstBlocked(x, z) || offIsles(COVES, 1.5)(x, z),
+	footing: karstFooting,
+	ways: karstWays,
+	build(clim, floor) {
+		const made = buildKarst(
+			(a, b, c) => LAND.add(a, b, c),
+			(a, b, c) => ROOF.add(a, b, c),
+			floor,
+		);
+		return { chunks: [...made.chunks, ...made.under, ...raise(COVES, clim)], under: made.under, marks: [...made.marks], mist: made.mist, flock: made.flock };
+	},
+};
+
+// ── Glowing Sea ───────────────────────────────────────────────────────────────────────────────
+const SHOALS: readonly Isle[] = [
+	{ x: 66, z: -72, r: 22, seed: 701, base: 0.8, low: true, rough: 0.6, treeTop: 0, hills: [[0, 0, 0.7, 0.9]] },
+	{ x: -84, z: 30, r: 13, seed: 703, base: 0.8, low: true, rough: 0.6, treeTop: 0, hills: [[0, 0, 0.5, 0.9]] },
+	{ x: 10, z: 120, r: 16, seed: 707, base: 0.8, low: true, rough: 0.7, treeTop: 0, hills: [[0, 0, 0.6, 0.9]] },
+	{ x: -120, z: -96, r: 10, seed: 709, base: 0.8, low: true, rough: 0.6, treeTop: 0, hills: [[0, 0, 0.5, 0.9]] },
+];
+/** Light that shows after dark: the glyphs on the stones, the plankton, the lit ice. */
+const GLOW: Rgb = [0.25, 1.9, 1.6];
+const STANDING: Rgb = [0.5, 0.52, 0.56];
+const glow: Plan = {
+	palette: "shoal",
+	reach: 190,
+	blocked: offIsles(SHOALS),
+	build(clim) {
+		const chunks = raise(SHOALS, clim);
+		// The ring: eleven stones on the biggest shoal, a lintel on three pairs, each cut with a band that lights at night.
+		const ring = new Batch();
+		const [cx, cz] = [66, -72];
 		const parts: Part[] = [];
-		for (const side of [-1, 1]) {
-			parts.push(p(box(0.8, 2.5, 150, side * (half + 0.4), -0.3, 75), STONE));
-			for (let v = 8; v < 120; v += 9 + random() * 4) {
-				parts.push(...cottage(side * (half + 6 + random() * 3), 0.9, v, (side * Math.PI) / 2 + (random() - 0.5) * 0.3, 1.5 + random() * 0.6));
-				parts.push(p(post(0.05, 1.6, side * (half + 1.6), 1.7, v + 3, 5), DARK), p(new THREE.SphereGeometry(0.16, 8, 6).translate(side * (half + 1.6), 2.55, v + 3), LAMP));
+		const stones: Xyz[] = [];
+		for (let n = 0; n < 11; n++) {
+			const a = (n / 11) * TAU;
+			const [x, z] = [cx + 11 * Math.cos(a), cz + 11 * Math.sin(a)];
+			const y = LAND.at(x, z) ?? 0.3;
+			const h = 5.2 + 1.6 * hash2(n, 71);
+			stones.push([x, y + h, z]);
+			parts.push(
+				solid(x, z, 0.9, p(taper(0.5, 0.78, h, x, y + h / 2 - 0.2, z, 5).rotateY(0), shade(STANDING, 0.85 + 0.3 * hash2(n, 3)))),
+				p(taper(0.56, 0.62, 0.16, x, y + h * 0.62, z, 5), GLOW),
+				p(taper(0.6, 0.66, 0.1, x, y + h * 0.3, z, 5), GLOW),
+			);
+		}
+		for (const n of [0, 4, 7]) {
+			const [a, b] = [stones[n] as Xyz, stones[n + 1] as Xyz];
+			parts.push(p(beam([a[0], a[1] + 0.25, a[2]], [b[0], b[1] + 0.25, b[2]], 0.6, 1.1), shade(STANDING, 0.9)));
+		}
+		// The altar in the middle, and the pool cut into it.
+		const y0 = LAND.at(cx, cz) ?? 0.5;
+		parts.push(solid(cx, cz, 1.6, p(taper(1.4, 1.7, 0.7, cx, y0 + 0.3, cz, 7), STANDING)), p(post(0.9, 0.06, cx, y0 + 0.67, cz, 7), GLOW));
+		ring.parts(parts);
+		// Glowing weed on the shoals' shelves: what lights the water over them.
+		const weed = new Batch();
+		for (const isle of SHOALS) {
+			for (let n = 0; n < isle.r * 9; n++) {
+				const [a, d] = [hash2(n, isle.seed) * TAU, isle.r * (0.95 + 0.5 * hash2(isle.seed, n))];
+				const [x, z] = [isle.x + d * Math.cos(a), isle.z + d * Math.sin(a)];
+				const y = LAND.at(x, z);
+				if (y === null || y > -0.25) continue;
+				weed.put(flora("coral", n), x, y - 0.02, z, a, 1.2 + hash2(x, z), undefined, n % 3 ? [0.3, 1.5, 1.3] : [0.5, 0.9, 1.7]);
 			}
 		}
-		// Lock gates and the bridge beyond them.
-		parts.push(p(box(half * 2, 2.6, 0.6, 0, 0.3, 30), DARK), p(box(half * 2, 2.6, 0.6, 0, 0.3, 48), DARK), p(box(1.2, 0.5, 20, -half - 0.8, 1.3, 39), CONCRETE));
-		parts.push(p(box(half * 2 + 6, 0.5, 3.4, 0, 3.4, 70), STONE), p(box(half * 2 + 6, 0.7, 0.3, 0, 4, 68.4), STONE), p(box(half * 2 + 6, 0.7, 0.3, 0, 4, 71.6), STONE));
-		for (const side of [-1, 1]) parts.push(p(box(1.6, 4.2, 3.8, side * (half + 1.6), 1.3, 70), STONE));
-		// Copses over the country behind, clear of the houses.
-		const clumps: Clump[] = [];
-		for (let n = 0; n < 70; n++) {
-			const [u, v] = [(random() - 0.5) * 360, 14 + random() * 130];
-			if (Math.abs(u) < half + 14 || blockedBy(u, v, 2.5)) continue;
-			clumps.push([u, v, 3 + Math.floor(hash2(u, v) * 4)]);
-		}
-		parts.push(...shore(batch, clim, -190, -half, 150, 0.9, clumps), ...shore(batch, clim, half, 190, 150, 0.9, clumps));
-		// Landing steps up the sea wall, either side of the canal's mouth.
-		for (const u of [-64, -22, 22, 64]) parts.push(...ramp(u, 2.2, -4.6, -1, 0.3, 1.02, STONE));
-		batch.parts(parts);
-		copses(batch, clim, clumps, 0.9);
-		// Reeds under the sea wall, where silt has gathered against it.
-		for (let u = -186; u < 186; u += 1.3) if (Math.abs(u) > half + 2 && noise(u / 7, 0, 3) > 0.55 && ![-64, -22, 22, 64].some((step) => Math.abs(u - step) < 2.5)) batch.put(flora("reeds", u), u, -0.08, -0.25 - 0.3 * hash2(u, 1), hash2(u, 2) * TAU, 2.6, 3.4);
-		return mainland([batch], (u, v) => v > -5 && (Math.abs(u) > half - 1.5 || v > 26));
+		return { chunks: [...chunks, ring, weed], marks: [{ kind: "landmark", label: "The standing stones", x: cx, z: cz, r: 14 }, { kind: "cache", label: "The altar", x: cx, z: cz, r: 2.4 }] };
 	},
-	coast: (clim) => {
-		const random = mulberry(1907);
-		const batch = new Batch();
-		// A city on the far shore: a waterfront of towers, a beach, a pier with a light, cranes at the docks.
-		const parts: Part[] = [p(box(60, 0.4, 9, -120, 0.19, -3.5), shade(clim.sand[1], 0.8))];
-		// A stair climbs from the beach to the promenade, and landing steps come up the sea wall.
-		parts.push(...ramp(-120, 3, -2.6, 0.44, 0.3, 1.22, STONE));
-		for (const u of [-40, 10, 80]) parts.push(...ramp(u, 2.4, -5.6, -1, 0.3, 1.22, STONE));
-		for (let u = -190; u < 190; u += 17) EDGE.push([u, 6]);
-		for (let row = 0; row < 4; row++) {
-			for (let u = -180 + row * 5; u < 185; u += 7 + random() * 6) {
-				if (random() < 0.12) continue;
-				const w = 4 + random() * 4;
-				const core = Math.exp(-(u * u) / 9000);
-				const h = (3 + random() * 7 + row * 2) * (1 + 3.2 * core * random());
-				parts.push(...tower(u, 9 + row * 12 + random() * 3, w, 4 + random() * 3, h, 1.1));
-			}
+};
+
+// ── Floating Isles ────────────────────────────────────────────────────────────────────────────
+const RAFTS: readonly (readonly [number, number, number, number])[] = [
+	[62, -84, 24, 801],
+	[-70, -40, 11, 803],
+	[-30, 96, 13, 805],
+	[110, 30, 9, 807],
+	[20, -150, 8, 809],
+	[-130, 70, 10, 811],
+	[80, 130, 7, 813],
+	[-110, -120, 8, 817],
+];
+/** A raft of pumice: a floating island with no foot under it, the sea open beneath. Its top is walked on. */
+const raft = (batch: Batch, under: Batch, clim: Climate, cx: number, cz: number, r: number, seed: number, floor: (x: number, z: number) => number) => {
+	const count = Math.max(16, Math.round((TAU * r) / 1.1 / 8) * 8);
+	const edge = (th: number) => r * (0.86 + 0.1 * Math.cos(2 * th + seed) + 0.07 * Math.cos(3 * th + seed * 1.7) + 0.05 * Math.cos(7 * th + seed));
+	const shares = [1, 0.94, 0.84, 0.68, 0.48, 0.26, 0];
+	const lift = [-0.2, 0.62, 0.74, 0.84, 0.92, 0.97, 1];
+	const top = (k: number, j: number, points: number): Xyz => {
+		const th = ((j + (hash2(k * 7.1 + seed, j * 3.7) - 0.5) * 0.5) / points) * TAU;
+		const d = edge(th) * (shares[k] as number);
+		const [x, z] = [cx + d * Math.cos(th), cz + d * Math.sin(th)];
+		return [x, (lift[k] as number) * (0.5 + 0.035 * r) * (0.75 + 0.5 * noise(x / 2.3, z / 2.3, seed)) + (k > 1 ? (noise(x / 0.9, z / 0.9, seed + 3) - 0.5) * 0.2 : 0), z];
+	};
+	const rings: Xyz[][] = [];
+	let points = count;
+	shares.forEach((share, k) => {
+		if (share === 0) return rings.push([[cx, 0.5 + 0.035 * r, cz]]);
+		if (k > 2 && points > 8 && (TAU * r * share) / points < 0.7) points /= 2;
+		rings.push(Array.from({ length: points }, (_, j) => top(k, j, points)));
+	});
+	const face = (a: Xyz, b: Xyz, c: Xyz, upward: boolean) => {
+		const [x, y, z] = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+		if (!upward) {
+			// The underside: dark, and wound to face down.
+			const paint = shade(clim.rock[1], 0.4 + 0.2 * hash2(x, z));
+			const [nx, nz] = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+			const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+			void nx;
+			void nz;
+			if (ny > 0) under.tri(a, c, b, paint);
+			else under.tri(a, b, c, paint);
+			return;
 		}
-		parts.push(p(box(3, 0.5, 36, 40, 0.9, -17), CONCRETE), ...Array.from({ length: 6 }, (_, n) => p(post(0.3, 3, 39, -0.4, -4 - n * 6, 6), DARK)), ...lighthouse(40, 1.1, -33));
-		for (const u of [120, 140]) parts.push(p(box(0.5, 9, 0.5, u - 2, 5.5, 3), YELLOW), p(box(0.5, 9, 0.5, u + 2, 5.5, 3), YELLOW), p(box(5, 0.6, 14, u, 10.2, -1), YELLOW), p(box(2, 1.4, 2, u, 9.2, 3), WHITE));
-		for (let n = 0; n < 16; n++) parts.push(p(box(4, 1.3, 1.6, 104 + (n % 8) * 5, 1.75 + Math.floor(n / 8) * 1.3, 6), n % 3 ? RED : [0.14, 0.46, 0.5]));
-		// Trees along the promenade wherever no tower or dock stands in the way.
-		const clumps: Clump[] = [];
-		for (let u = -186; u < 100; u += 8.5) if (!blockedBy(u, 4.6, 1.2) && !blockedBy(u + 1.1, 4.9, 1) && Math.abs(u - 40) > 3) clumps.push([u, 4.6, 2]);
-		parts.push(...shore(batch, clim, -200, 200, 130, 1.1, clumps));
-		batch.parts(parts);
-		clumps.forEach(([u, v], n) => {
-			const s = (0.9 + 0.5 * hash2(u, v)) * clim.trees.size;
-			batch.put(flora(clim.trees.shore === "palm" ? "palm" : clim.trees.inland, n), u, 1.08, v, hash2(v, u) * TAU, s);
-			batch.put(flora(clim.trees.inland, n + 1), u + 1.1, 1.08, v + 0.3, hash2(u, 3) * TAU, s * 0.8);
-			SOLID.push([u, v, 0.07], [u + 1.1, v + 0.3, 0.06]);
-		});
-		// The beach itself: sand shelving from the foot of the sea wall into the water, wet below the tide line and strewn along it.
-		const wet = Math.min(clim.wash, 0.3);
-		const high = (u: number, v: number) => (v > -7.9 ? 0.46 : -0.9 + (v + 12) * 0.3317) + (v > -7 ? 0 : (noise(u / 1.7, v / 1.7, 2) - 0.5) * 0.04);
-		const rows = [-13.2, -12.4, -11.6, -10.9, -10.2, -9.6, -9, -8.4, -7.9, -7, -5.8, -4.4, -2.9, -1.4, 1];
-		for (let k = 0; k + 1 < rows.length; k++) {
-			for (let u = -150, j = 0; u < -90 - 1e-6; u += 1, j++) {
-				const [v0, v1] = [rows[k] as number, rows[k + 1] as number];
-				// Each point is nudged along and across the beach, so the tide line does not run in a saw's teeth.
-				const corner = (du: number, v: number): Xyz => {
-					const [un, vn] = [u + du + (u + du > -150 && u + du < -90 ? (hash2(u + du, v) - 0.5) * 0.4 : 0), v + (v > (rows[0] as number) && v < 1 ? (hash2(v, u + du) - 0.5) * 0.36 : 0)];
-					return [un, high(un, vn), vn];
-				};
-				const [a, b, c, d] = [corner(0, v0), corner(1, v0), corner(0, v1), corner(1, v1)];
-				for (const [q, r, s] of (j + k) % 2
-					? ([
-							[a, c, b],
-							[b, c, d],
-						] as const)
-					: ([
-							[a, d, b],
-							[a, c, d],
-						] as const)) {
-					const [x, y, z] = [(q[0] + r[0] + s[0]) / 3, (q[1] + r[1] + s[1]) / 3, (q[2] + r[2] + s[2]) / 3];
-					const paint = y < -wet - 0.05 ? mix(clim.shoal, DEEP, smoothstep(0.5, 3, -y)) : y < wet ? clim.wet : clim.sand[noise(x / 4, z / 4, 3) > 0.5 ? 0 : 1];
-					batch.tri(q, r, s, shade(paint, 1 - clim.speck + 2 * clim.speck * hash2(x * 3.1, z * 2.7)), true);
-					LAND.add(q, r, s);
+		const green = y > 0.34 && noise(x / 2.6, z / 2.6, seed + 9) > 0.4;
+		const paint = y < 0.06 ? clim.rockWet : green ? clim.grass[Math.floor(hash2(x, z) * 3) as 0 | 1 | 2] : clim.rock[noise(x / 1.4, z / 1.4, seed) > 0.5 ? 0 : 1];
+		batch.tri(a, b, c, shade(paint, 0.88 + 0.24 * hash2(x * 3.1, z * 2.7)), true);
+		LAND.add(a, b, c);
+	};
+	const of = (ring: Xyz[], n: number) => ring[((n % ring.length) + ring.length) % ring.length] as Xyz;
+	const sink = ([x, y, z]: Xyz, k: number): Xyz => [x, -0.25 - (y + 0.2) * (1.6 + 0.2 * k) - 0.5 * noise(x / 1.7, z / 1.7, seed + 5), z];
+	for (const upward of [true, false]) {
+		for (let k = 0; k + 1 < rings.length; k++) {
+			const [A, B] = (upward ? [rings[k], rings[k + 1]] : [(rings[k] as Xyz[]).map((v) => (k === 0 ? v : sink(v, k))), (rings[k + 1] as Xyz[]).map((v) => sink(v, k + 1))]) as [Xyz[], Xyz[]];
+			if (B.length === 1) for (let j = 0; j < A.length; j++) face(of(B, 0), of(A, j), of(A, j + 1), upward);
+			else if (A.length === B.length)
+				for (let j = 0; j < A.length; j++) {
+					face(of(A, j), of(A, j + 1), of(B, j + 1), upward);
+					face(of(A, j), of(B, j + 1), of(B, j), upward);
 				}
+			else
+				for (let i = 0; i < B.length; i++) {
+					face(of(B, i), of(A, 2 * i), of(A, 2 * i + 1), upward);
+					face(of(B, i), of(A, 2 * i + 1), of(B, i + 1), upward);
+					face(of(B, i + 1), of(A, 2 * i + 1), of(A, 2 * i + 2), upward);
+				}
+		}
+	}
+	// What grows on it: palms round the rim leaning out, thicket and fern in the middle, pumice boulders anywhere.
+	for (let n = 0; n < r * r * 0.55; n++) {
+		const [a, d] = [hash2(n, seed) * TAU, Math.sqrt(hash2(seed, n + 1)) * r * 0.8];
+		const [x, z] = [cx + d * Math.cos(a), cz + d * Math.sin(a)];
+		const y = LAND.at(x, z);
+		if (y === null || y < 0.3) continue;
+		const k = hash2(x, z);
+		if (k < 0.2) {
+			const s = 1.6 + 1.6 * hash2(z, x);
+			batch.put(flora("palm", n), x, y - 0.03, z, -a + (k - 0.1) * 5, s, s, 0.9 + 0.2 * k);
+			SOLID.push([x, z, 0.06 * s]);
+		} else if (k < 0.42) batch.put(flora("thicket", n), x, y, z, k * 30, 1.2 + k * 2, undefined, shade(clim.scrub, 0.9 + 0.5 * k));
+		else if (k < 0.62) batch.put(flora("fern", n), x, y, z, k * 30, 1.4 + k, undefined, [0.24, 0.54, 0.22]);
+		else if (k < 0.7) batch.put(flora("boulder", n), x, y - 0.03, z, k * 30, 0.8 + 2 * k, 0.7 + k, clim.boulder);
+		else if (k < 0.74) batch.put(flora("broad", n), x, y, z, k * 30, 1.6);
+	}
+	// And what holds it: giant kelp hanging from its underside into the dark.
+	for (let n = 0; n < r * 2.4; n++) {
+		const [a, d] = [hash2(n + 9, seed) * TAU, Math.sqrt(hash2(seed + 4, n)) * r * 0.85];
+		const [x, z] = [cx + d * Math.cos(a), cz + d * Math.sin(a)];
+		const deep = Math.max(floor(x, z), -8.5 - 3 * hash2(x, z));
+		under.put(flora("giantKelp", n), x, deep, z, a * 5, 2 + hash2(z, x), -deep - 0.5, 0.75 + 0.4 * hash2(x + 1, z));
+	}
+	// Its skirts: kelp lying on the water all round it, and lumps of pumice that have broken off and not yet drifted away.
+	for (let n = 0; n < r * 3; n++) {
+		const a = hash2(n + 17, seed) * TAU;
+		const d = edge(a) * (1.02 + 0.3 * hash2(seed + 6, n) ** 2);
+		const [x, z] = [cx + d * Math.cos(a), cz + d * Math.sin(a)];
+		if (n % 3) batch.put(flora("weedMat", n), x, 0.015, z, a * 3, 1.6 + 2.4 * hash2(x, z), 1, [0.6, 0.52, 0.3]);
+		else batch.put(flora("boulder", n), x, -0.05, z, a * 9, 1 + 2.2 * hash2(x, z), 0.8 + hash2(z, x), clim.boulder);
+	}
+};
+const drift: Plan = {
+	palette: "pumice",
+	reach: 190,
+	blocked: (x, z) => RAFTS.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + 3),
+	build(clim, floor) {
+		const chunks: Batch[] = [];
+		const unders: Batch[] = [];
+		for (const [cx, cz, r, seed] of RAFTS) {
+			const [batch, under] = [new Batch(), new Batch()];
+			raft(batch, under, clim, cx, cz, r, seed, floor);
+			chunks.push(batch, under);
+			unders.push(under);
+		}
+		// Loose pumice afloat between them, in windrows.
+		const loose = new Batch();
+		for (let n = 0; n < 420; n++) {
+			const [a, d] = [hash2(n, 821) * TAU, 30 + hash2(823, n) * 150];
+			const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
+			if (noise(x / 14, z / 60, 3) < 0.55) continue;
+			loose.put(flora("boulder", n), x, -0.04, z, n, 0.5 + 1.4 * hash2(x, z), 0.35, clim.boulder);
+		}
+		const great = RAFTS[0] as readonly [number, number, number, number];
+		return { chunks: [...chunks, loose], under: unders, marks: [{ kind: "landmark", label: "The great raft", x: great[0], z: great[1], r: 20 }, { kind: "cache", label: "The great raft's grove", x: great[0], z: great[1], r: 4 }] };
+	},
+};
+
+// ── Ship Graveyard ────────────────────────────────────────────────────────────────────────────
+const RUST: Rgb = [0.42, 0.22, 0.13];
+const HULL_BLACK: Rgb = [0.12, 0.12, 0.14];
+const HULL_RED: Rgb = [0.4, 0.13, 0.1];
+const TIMBER: Rgb = [0.3, 0.24, 0.18];
+const CANVAS: Rgb = [0.72, 0.68, 0.58];
+/**
+ * A hulk, bow to +x round the origin with her keel at y = 0: `long` from stem to stern, `beam` across, `deep` from
+ * keel to deck. Her sides are plated in strakes, each rusted its own way; her deck can be walked where it is level.
+ */
+const hulk = (long: number, beam: number, deep: number, seed: number, kind: "sail" | "steam" | "liner"): Part[] => {
+	const stations = 9;
+	const half = (t: number) => (beam / 2) * Math.max(0.04, (1 - Math.abs(t) ** (t > 0 ? 1.9 : 3.2)) ** 0.62);
+	// Each section: keel, turn of the bilge, the waterline's strake, the gunwale.
+	const section = (n: number): Xyz[] => {
+		const t = (n / (stations - 1)) * 2 - 1;
+		const [w, x] = [half(t), (t * long) / 2];
+		const sheer = deep * (1 + 0.16 * t * t + (t > 0.6 ? 0.2 * (t - 0.6) : 0));
+		return [
+			[x, 0, 0],
+			[x, deep * 0.12, w * 0.62],
+			[x, deep * 0.5, w * 0.96],
+			[x, sheer, w],
+		];
+	};
+	const parts: Part[] = [];
+	const quad = (a: Xyz, b: Xyz, c: Xyz, d: Xyz, paint: Rgb) => {
+		const g = new THREE.BufferGeometry();
+		// Both faces: a hulk is seen from inside too, through her own holes.
+		g.setAttribute("position", new THREE.Float32BufferAttribute([...a, ...b, ...c, ...b, ...d, ...c, ...a, ...c, ...b, ...b, ...c, ...d], 3));
+		parts.push(p(g, paint));
+	};
+	const side = kind === "sail" ? TIMBER : HULL_BLACK;
+	for (let n = 0; n + 1 < stations; n++) {
+		const [A, B] = [section(n), section(n + 1)];
+		for (let k = 0; k < 3; k++) {
+			// A plate gone here and there: the ribs show through.
+			if (k === 2 && hash2(seed + n, k) < 0.16) continue;
+			const paint = k < 2 ? mix(kind === "sail" ? shade(TIMBER, 0.7) : HULL_RED, RUST, hash2(seed, n * 3 + k)) : mix(side, RUST, 0.2 + 0.6 * hash2(seed + 5, n));
+			for (const flip of [1, -1]) {
+				const m = (v: Xyz): Xyz => [v[0], v[1], v[2] * flip];
+				if (flip > 0) quad(m(A[k] as Xyz), m(B[k] as Xyz), m(A[k + 1] as Xyz), m(B[k + 1] as Xyz), paint);
+				else quad(m(B[k] as Xyz), m(A[k] as Xyz), m(B[k + 1] as Xyz), m(A[k + 1] as Xyz), shade(paint, 0.9));
 			}
 		}
-		const line = -12 + (wet + 0.9 + 0.07) / 0.3317;
-		for (let u = -149; u < -91; u += 1.1) {
-			const k = hash2(u, 5);
-			if (k < 0.45) batch.put(flora("wrack", u), u, high(u, line) + 0.004, line + (k - 0.2) * 0.4, k * 3, 1 + k * 1.6);
-			else if (k < 0.52) batch.put(flora("driftwood", u), u, high(u, line + 0.6), line + 0.6, k * 20, 1 + k);
-			else if (clim.ice && k < 0.72) batch.put(flora("ice", u), u, high(u, line - 0.4) - 0.03, line - 0.4, k * 9, 0.8 + k);
-			if (k > 0.86) batch.put(flora("tuft", u), u, 0.46, -0.3 - k, k * 9, 1.6, 1.8, clim.tuft);
+		// The deck, between the gunwales.
+		const [a, b] = [A[3] as Xyz, B[3] as Xyz];
+		quad([a[0], a[1] - deep * 0.06, -a[2]], [a[0], a[1] - deep * 0.06, a[2]], [b[0], b[1] - deep * 0.06, -b[2]], [b[0], b[1] - deep * 0.06, b[2]], shade(kind === "sail" ? [0.44, 0.36, 0.26] : [0.34, 0.3, 0.27], 0.85 + 0.3 * hash2(seed + 9, n)));
+	}
+	if (kind === "sail") {
+		// Three masts, one gone by the board; a yard or two still crossed, a rag of sail.
+		[-0.3, 0.05, 0.36].forEach((t, n) => {
+			const x = t * long;
+			const tall = n === 2 ? deep * 1.1 : deep * (3.6 - 0.5 * n);
+			parts.push(p(tube([x, deep, 0], [x + (n === 2 ? 1.4 : 0.1), deep + tall, n === 2 ? 0.6 : 0], long * 0.012, long * 0.007, 6), shade(TIMBER, 1.1)));
+			if (n === 2) return;
+			for (const up of [0.45, 0.75]) parts.push(p(tube([x, deep + tall * up, -beam * (1.1 - up * 0.5)], [x + 0.2, deep + tall * up + (n ? 0.5 : -0.4), beam * (1.1 - up * 0.5)], long * 0.006, long * 0.005, 5), TIMBER));
+			const y = deep + tall * 0.45;
+			if (n === 0) parts.push(p(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([x, y, -beam * 0.8, x, y, beam * 0.3, x + 0.4, y - tall * 0.22, -beam * 0.5], 3)), CANVAS));
+		});
+		// The sterncastle.
+		parts.push(p(box(long * 0.2, deep * 0.5, beam * 0.8, -long * 0.38, deep * 1.25), shade(TIMBER, 0.9)), p(box(long * 0.01, deep * 0.3, beam * 0.5, -long * 0.48, deep * 1.3), WINDOW));
+	} else {
+		// A house amidships, a funnel leaning, derricks; on a liner three decks of them and two funnels.
+		const decks = kind === "liner" ? 3 : 1;
+		for (let d = 0; d < decks; d++) parts.push(p(box(long * (0.46 - d * 0.08), deep * 0.3, beam * (0.7 - d * 0.08), -long * 0.04, deep * (1.15 + d * 0.3)), mix([0.82, 0.8, 0.74], RUST, 0.25 + 0.4 * hash2(seed, d))));
+		for (let d = 0; d < decks; d++) for (let n = 0; n < 9; n++) parts.push(p(box(long * 0.014, deep * 0.1, beam * (0.705 - d * 0.08), -long * (0.22 - d * 0.03) + n * long * 0.04, deep * (1.18 + d * 0.3)), [0.05, 0.06, 0.08]));
+		const funnels = kind === "liner" ? [-0.12, 0.06] : [-0.08];
+		for (const t of funnels) parts.push(p(taper(beam * 0.13, beam * 0.15, deep * 1.1, 0, deep * 0.55, 0, 8).rotateZ(-0.16).translate(t * long, deep * (1.2 + decks * 0.3), 0), mix([0.6, 0.16, 0.1], RUST, 0.4)), p(taper(beam * 0.135, beam * 0.132, deep * 0.2, 0, deep * 1, 0, 8).rotateZ(-0.16).translate(t * long, deep * (1.2 + decks * 0.3), 0), HULL_BLACK));
+		parts.push(p(tube([long * 0.26, deep, 0], [long * 0.3, deep * 2.8, 0], long * 0.008, long * 0.005, 5), RUST), p(tube([long * 0.27, deep * 1.5, 0], [long * 0.42, deep * 2.2, beam * 0.2], long * 0.005, long * 0.004, 5), RUST));
+	}
+	return parts;
+};
+/** Where each wreck lies: x, z, heading, length, how far she has heeled, how far she is down by the stern (radians), how deep her keel is, and what she was. */
+const WRECKS: readonly (readonly [number, number, number, number, number, number, number, "sail" | "steam" | "liner"])[] = [
+	[70, -60, 0.6, 46, 0.1, 0.52, 8, "liner"],
+	[-40, -50, 2.2, 15, 0.42, 0.05, 1.3, "sail"],
+	[-66, 30, -0.7, 20, -0.2, -0.12, 2.2, "steam"],
+	[10, 84, 1.2, 13, 0.75, 0, 1.0, "sail"],
+	[96, 50, 3.0, 17, 0.25, 0.14, 2.0, "steam"],
+	[-110, -80, 0.3, 14, -0.5, 0.06, 1.2, "sail"],
+	[30, -120, -1.4, 22, 0.14, -0.2, 2.6, "steam"],
+	[-20, 150, 2.6, 12, 1.1, 0, 0.7, "sail"],
+	[140, -20, 1.9, 15, -0.3, 0.1, 1.4, "sail"],
+	[-150, 90, -2.4, 18, 0.2, -0.3, 2.4, "steam"],
+];
+const graveyard: Plan = {
+	palette: "lagoon",
+	reach: 190,
+	blocked: (x, z) => WRECKS.some(([wx, wz, , long]) => Math.hypot(x - wx, z - wz) < long * 0.55 + 2),
+	build() {
+		const marks: Mark[] = [];
+		const chunks = WRECKS.map(([x, z, heading, long, heel, trim, down, kind], n) => {
+			const batch = new Batch();
+			const [beam, deep] = [long * (kind === "sail" ? 0.26 : 0.17), long * (kind === "sail" ? 0.17 : 0.13)];
+			const parts = hulk(long, beam, deep, 900 + n * 13, kind).map((g) => g.rotateX(heel).rotateZ(trim).translate(0, -down, 0).rotateY(-heading).translate(x, 0, z));
+			batch.parts(parts);
+			// Where she is nearly level her deck is somewhere to stand.
+			if (Math.abs(heel) < 0.3 && Math.abs(trim) < 0.25) walkable(box(long * 0.7, 0.1, beam * 0.6, 0, deep * 0.94 - down, 0).rotateZ(trim).rotateY(-heading).translate(x, 0, z));
+			SOLID.push([x, z, beam * 0.5]);
+			marks.push(n === 0 ? { kind: "landmark", label: "The liner's bow", x, z, r: 26 } : { kind: n % 3 === 1 ? "cache" : "target", label: kind === "sail" ? "A ship's hold" : "A steamer's hold", x, z, r: long * 0.4 });
+			return batch;
+		});
+		// The weed: mats of it thick enough round the hulks to hide the water, in long lines everywhere else.
+		const mats = Array.from({ length: 6 }, () => new Batch());
+		for (let n = 0; n < 3400; n++) {
+			const [a, d] = [hash2(n, 931) * TAU, 8 + Math.sqrt(hash2(933, n)) * 195];
+			const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
+			const near = WRECKS.reduce((least, [wx, wz, , long]) => Math.min(least, Math.hypot(x - wx, z - wz) / long), 9);
+			if (near > 1.1 && noise(x / 60, z / 9, 7) < 0.56) continue;
+			(mats[Math.floor(((a + Math.PI) / TAU) * 6) % 6] as Batch).put(flora("weedMat", n), x, 0.012, z, n * 0.7, 1.6 + 3.4 * hash2(x, z), 1, shade([0.74, 0.7, 0.42], 0.6 + 0.4 * hash2(z, x)));
 		}
-		return mainland([batch], (_u, v) => v > -40);
+		return { chunks: [...chunks, ...mats], marks };
 	},
-	lake: (clim) => {
+};
+
+// ── Maelstrom ─────────────────────────────────────────────────────────────────────────────────
+const TEETH: readonly Isle[] = [
+	...Array.from({ length: 13 }, (_, n) => {
+		const a = (n / 13) * TAU + 0.2 * hash2(n, 61);
+		// A gap in the ring to the south-west: the one way a boat gets into the eye.
+		const d = 62 + 7 * hash2(n, 63);
+		return { x: d * Math.cos(a), z: d * Math.sin(a), r: 2.6 + 2.4 * hash2(n, 65), seed: 1001 + n * 3, base: 0.95, rough: 2.8, stack: n === 11 ? 0.01 : 8 + 13 * hash2(n, 67) } as Isle;
+	}).filter((isle) => (isle.stack ?? 0) > 1),
+	...Array.from({ length: 16 }, (_, n) => {
+		const a = n * 2.4 + 1;
+		const d = 100 + 80 * hash2(n, 69);
+		return { x: d * Math.cos(a), z: d * Math.sin(a), r: 1.6 + 2 * hash2(n, 71), seed: 1051 + n * 3, base: 0.95, rough: 2.8, stack: 3 + 7 * hash2(n, 73) } as Isle;
+	}),
+	// The eye's own islet: what the whirl has thrown up.
+	{ x: 0, z: 0, r: 8, seed: 1097, base: 0.85, rough: 1.2, low: true, treeTop: 0, rocky: [[3.14, 1.2]], hills: [[0, 0, 1.4, 0.8]] },
+];
+const maelstrom: Plan = {
+	palette: "teeth",
+	reach: 190,
+	blocked: offIsles(TEETH, 1.5),
+	build(clim) {
+		const chunks = gathered(TEETH, clim, 6);
+		// On the islet: flotsam in a heap, a mast stepped in it by somebody who got this far.
+		const heap = new Batch();
+		const y = LAND.at(0, 0) ?? 1;
+		for (let n = 0; n < 26; n++) {
+			const [a, d] = [n * 2.4, 0.6 + 3.4 * hash2(n, 81)];
+			const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
+			heap.put(flora(n % 3 ? "driftwood" : "boulder", n), x, (LAND.at(x, z) ?? y) - 0.02, z, n, 1.6 + 2 * hash2(n, 83), undefined, n % 3 ? 1 : clim.boulder);
+		}
+		// The whirl, where the eye's own water is still enough to show it: arms of foam winding in to the islet.
+		const foam = new Batch();
+		for (let arm = 0; arm < 9; arm++) {
+			for (let d = 11; d < 58; d += 1.1) {
+				const at = (r: number, side: number): Xyz => {
+					const a = (arm / 9) * TAU + r * 0.085 + 0.1 * Math.sin(r * 0.4 + arm);
+					const w = (0.07 + 0.006 * r) * (0.5 + noise(r / 3, arm, 7));
+					return [(r + side * w) * Math.cos(a), 0.03, (r + side * w) * Math.sin(a)];
+				};
+				if (noise(d / 1.6, arm * 3, 5) < 0.36) continue;
+				const tone = shade([0.74, 0.82, 0.86], 0.85 + 0.15 * hash2(d, arm));
+				foam.tri(at(d, -1), at(d, 1), at(d + 1.1, 1), tone, true);
+				foam.tri(at(d, -1), at(d + 1.1, 1), at(d + 1.1, -1), tone, true);
+			}
+		}
+		// The wall of cloud that stands round the eye, as a hurricane's does: from the sea up, leaning outward as it rises
+		// like the sides of a bowl, dark where the rain comes out of its foot and white at its rim in the sun. Seen from
+		// inside it as a ring, and from a long way off as a tower.
+		const wall = new Batch();
+		const ROWS = 6;
+		for (let row = 0; row < ROWS; row++) {
+			const up = row / (ROWS - 1);
+			const ring = 30 + 8 * row;
+			for (let n = 0; n < ring; n++) {
+				const a = ((n + 0.5 * (row % 2)) / ring) * TAU;
+				const d = 92 + 9 * row + 26 * up * up + 8 * hash2(n, row + 91);
+				const s = 22 + 10 * up + 10 * hash2(n + 5, row);
+				const tone = mix([0.28, 0.31, 0.36], [0.86, 0.88, 0.9], smoothstep(0.1, 1, up) * (0.82 + 0.18 * hash2(n, row + 7)));
+				wall.put(flora("billow", n + row), d * Math.cos(a), 4 + row * 13 + 5 * hash2(row, n), d * Math.sin(a), n * 1.3, s, s * (0.75 - 0.2 * up), tone);
+			}
+		}
+		heap.parts([p(tube([0, y, 0], [0.5, y + 6, 0.2], 0.16, 0.09, 6), TIMBER), p(tube([-1.2, y + 4.4, 0], [1.6, y + 4.9, 0.3], 0.07, 0.06, 5), TIMBER), p(box(0.9, 0.6, 0.02, 0.9, y + 5.4, 0.2), [0.7, 0.16, 0.12])]);
+		return { chunks: [...chunks, heap, foam, wall], marks: [{ kind: "landmark", label: "The eye", x: 0, z: 0, r: 40 }, { kind: "cache", label: "The eye's flotsam", x: 0, z: 0, r: 4 }, { kind: "gate", label: "The gap in the teeth", x: 62 * Math.cos((11 / 13) * TAU), z: 62 * Math.sin((11 / 13) * TAU), r: 10 }] };
+	},
+};
+
+// ── Drowned City ──────────────────────────────────────────────────────────────────────────────
+const MARBLE: Rgb = [0.86, 0.85, 0.8];
+const MARBLE2: Rgb = [0.72, 0.76, 0.74];
+const BRONZE: Rgb = [0.26, 0.56, 0.5];
+/** A fluted column on its base, `tall` high from `y`, whole or broken off; a capital if it is whole. */
+const column = (x: number, y: number, z: number, tall: number, r: number, whole: boolean, seed: number): Part[] => {
+	const tone = shade(hash2(seed, 1) > 0.5 ? MARBLE : MARBLE2, 0.86 + 0.2 * hash2(seed, 2));
+	const parts = [p(box(r * 3, r * 0.7, r * 3, x, y + r * 0.35, z), shade(tone, 0.9)), p(taper(r * 0.86, r, tall, x, y + r * 0.7 + tall / 2, z, 9), tone)];
+	if (whole) parts.push(p(taper(r * 1.5, r * 0.9, r * 0.7, x, y + tall + r * 1.05, z, 4).rotateY(0), tone), p(box(r * 3.1, r * 0.4, r * 3.1, x, y + tall + r * 1.6, z), tone));
+	else parts.push(p(taper(r * 0.5, r * 0.86, r * 0.6, x, y + tall + r * 1, z, 5), shade(tone, 0.8)));
+	return parts;
+};
+/** A statue: a figure of stone on a plinth, `tall` from `y`, an arm raised. `bronze` for the colossus. */
+const statue = (x: number, y: number, z: number, tall: number, turn: number, paint: Rgb, crown = false): Part[] => {
+	const u = tall / 8;
+	const parts = [
+		p(box(2.6 * u, 0.9 * u, 2.6 * u, 0, 0.45 * u, 0), shade(paint, 0.8)),
+		// Legs under a long robe, the body, the shoulders.
+		p(taper(0.8 * u, 1.15 * u, 3.4 * u, 0, 2.6 * u, 0, 7), paint),
+		p(taper(1.0 * u, 0.8 * u, 2 * u, 0, 5.3 * u, 0, 7), shade(paint, 1.06)),
+		p(blob(1.25 * u, 0, 6.3 * u, 0, [1, 0.42, 0.62], 7, 4), paint),
+		// The head, and what it wears.
+		p(blob(0.55 * u, 0, 7.35 * u, 0.05 * u, [0.9, 1.08, 0.95], 7, 5), shade(paint, 1.1)),
+		p(post(0.24 * u, 0.4 * u, 0, 6.8 * u, 0, 6), paint),
+		// One arm down along the robe, the other up and out, holding a lamp.
+		p(tube([1.15 * u, 6.2 * u, 0], [1.3 * u, 3.9 * u, 0.3 * u], 0.3 * u, 0.24 * u, 6), paint),
+		p(tube([-1.15 * u, 6.3 * u, 0], [-1.9 * u, 8.2 * u, 0.5 * u], 0.3 * u, 0.24 * u, 6), paint),
+		p(tube([-1.9 * u, 8.2 * u, 0.5 * u], [-2 * u, 9.9 * u, 0.6 * u], 0.24 * u, 0.2 * u, 6), paint),
+		p(taper(0.42 * u, 0.2 * u, 0.6 * u, -2 * u, 10.2 * u, 0.6 * u, 6), shade(paint, 0.9)),
+	];
+	if (crown) {
+		parts.push(p(blob(0.34 * u, -2 * u, 10.75 * u, 0.6 * u, [1, 1.4, 1], 6, 4), [1.9, 1.5, 0.5]));
+		for (let n = 0; n < 7; n++) parts.push(p(cone(0.09 * u, 0.7 * u, 0, 0.35 * u, 0, 4).rotateZ(-0.5).rotateY((n / 7) * TAU).translate(0, 7.75 * u, 0.05 * u), shade(paint, 1.2)));
+	}
+	return parts.map((g) => g.rotateY(turn).translate(x, y, z));
+};
+const drowned: Plan = {
+	palette: "shoal",
+	reach: 150,
+	// Only the colossus stands high enough to stop a hull.
+	blocked: (x, z) => Math.hypot(x - 40, z + 30) < 7,
+	build(_clim, floor) {
+		const marks: Mark[] = [];
+		const chunks: Batch[] = [];
+		// The pavement: the city's floor, laid on the seabed in squares of two marbles, broken at its edge.
+		const paving = new Batch();
+		const CELL = 4;
+		for (let x = -84; x < 84; x += CELL) {
+			for (let z = -84; z < 84; z += CELL) {
+				const d = Math.hypot(x + CELL / 2, z + CELL / 2);
+				if (d > 80 - 14 * noise(x / 17, z / 17, 3)) continue;
+				const at = (px: number, pz: number): Xyz => [px, floor(px, pz) + 0.06, pz];
+				const [a, b, c, e] = [at(x, z), at(x + CELL, z), at(x, z + CELL), at(x + CELL, z + CELL)];
+				const tone = ((Math.round(x / CELL) + Math.round(z / CELL)) & 1 ? MARBLE : MARBLE2).map((v) => v * (0.8 + 0.2 * hash2(x, z))) as unknown as Rgb;
+				paving.tri(a, c, b, tone, true);
+				paving.tri(b, c, e, tone, true);
+			}
+		}
+		chunks.push(paving);
+		// The avenue: columns two by two from the colossus to the temple, some whole and holding their lintels, some broken short.
+		const street = new Batch();
+		const parts: Part[] = [];
+		for (let n = 0; n < 12; n++) {
+			const t = n / 11;
+			const [x, z] = [lerp(34, -18, t), lerp(-26, 14, t)];
+			const [ox, oz] = [5.2 * 0.61, 5.2 * 0.79];
+			for (const side of [-1, 1]) {
+				const [cx, cz] = [x + side * ox, z + side * oz];
+				const whole = hash2(n, side + 3) > 0.35;
+				const y = floor(cx, cz);
+				// Whole, a column ends a little under the surface; the few that break it are broken.
+				const breaks = !whole && (n + side) % 5 === 0;
+				parts.push(...column(cx, y, cz, whole ? -y - 2.2 : breaks ? -y + 1 + hash2(n, side) : 2 + 3 * hash2(n, side), 0.62, whole, n * 2 + side));
+				if (n % 4 === 1) parts.push(...statue(cx + side * 2.4 * 0.61, y, cz + side * 2.4 * 0.79, 4.6, Math.atan2(-side * 0.61, -side * 0.79), hash2(n, 9) > 0.5 ? MARBLE : MARBLE2));
+			}
+		}
+		street.parts(parts);
+		chunks.push(street);
+		// The temple: a platform of steps, a colonnade all round, a pediment; its roof ridge comes within a metre or two of the air.
+		const temple = new Batch();
+		const [tx, tz] = [-30, 20];
+		const ty = floor(tx, tz);
+		const fane: Part[] = [];
+		for (let s = 0; s < 3; s++) fane.push(p(box(24 - s * 1.4, 0.6, 15 - s * 1.4, tx, ty + 0.3 + s * 0.6, tz), s % 2 ? MARBLE2 : MARBLE));
+		// Its columns are as tall as the water lets them be: the ridge of the roof ends a metre or so under the air.
+		const tall = Math.max(3, -ty - 1.8 - 5.6);
+		for (let n = 0; n < 8; n++) for (const side of [-1, 1]) fane.push(...column(tx - 9.8 + n * 2.8, ty + 1.8, tz + side * 5.6, tall, 0.55, true, 40 + n * 2 + side));
+		for (let n = 1; n < 4; n++) for (const end of [-1, 1]) fane.push(...column(tx + end * 9.8, ty + 1.8, tz - 5.6 + n * 2.8, tall, 0.55, true, 70 + n * 2 + end));
+		fane.push(p(box(22.4, 0.7, 13.6, tx, ty + tall + 3.1, tz), MARBLE), p(gable(13.6, 2.4, 22.4, 0, 0, 0).rotateY(Math.PI / 2).translate(tx, ty + tall + 3.45, tz), shade(MARBLE2, 0.92)));
+		// The cella inside, its door open and something still lit within.
+		fane.push(p(box(13, tall + 0.2, 7, tx, ty + 1.9 + tall / 2, tz), shade(MARBLE2, 0.8)), p(box(0.2, tall * 0.65, 2, tx + 6.55, ty + 1.9 + tall * 0.33, tz), [0.3, 1.5, 1.7]));
+		temple.parts(fane);
+		chunks.push(temple);
+		marks.push({ kind: "cache", label: "The temple", x: tx + 8, z: tz, r: 5 });
+		// The colossus: bronze gone green, standing on the floor with head, shoulders and lamp out of the water.
+		const giant = new Batch();
+		const [gx, gz] = [40, -30];
+		const gy = floor(gx, gz);
+		giant.parts(statue(gx, gy, gz, 14.5 - gy - 9, 2.4, BRONZE, true));
+		chunks.push(giant);
+		SOLID.push([gx, gz, 2.4]);
+		marks.push({ kind: "landmark", label: "The colossus", x: gx, z: gz, r: 10 });
+		// Houses: low walls in rows off the avenue, roofless; sea fans and coral have taken them.
+		const quarter = new Batch();
+		const walls: Part[] = [];
+		for (let n = 0; n < 60; n++) {
+			const [a, d] = [n * 2.4, 18 + 52 * Math.sqrt(hash2(n, 77))];
+			const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
+			if (Math.hypot(x - tx, z - tz) < 17 || Math.hypot(x - gx, z - gz) < 9) continue;
+			const y = floor(x, z);
+			const [w, l, h] = [3 + 3 * hash2(n, 1), 3 + 4 * hash2(n, 2), 0.8 + 2.2 * hash2(n, 3)];
+			const turn = Math.round(hash2(n, 4) * 3) * 0.3 + 0.66;
+			for (const [bw, bl, bx, bz] of [
+				[w, 0.4, 0, -l / 2],
+				[w * (0.4 + 0.5 * hash2(n, 5)), 0.4, -w * 0.2, l / 2],
+				[0.4, l, -w / 2, 0],
+				[0.4, l * (0.5 + 0.5 * hash2(n, 6)), w / 2, -l * 0.1],
+			] as const)
+				walls.push(p(box(bw, h * (0.6 + 0.4 * hash2(n, bx + bz)), bl, bx, h * 0.3, bz).rotateY(turn).translate(x, y, z), shade(hash2(n, 8) > 0.5 ? MARBLE : MARBLE2, 0.7 + 0.2 * hash2(n, 7))));
+			if (n % 2) quarter.put(flora("coral", n), x + 1, y + 0.05, z + 1, n, 2 + 2 * hash2(n, 9));
+		}
+		quarter.parts(walls);
+		chunks.push(quarter);
+		return { chunks, marks };
+	},
+};
+
+// ── Ice Cathedral ─────────────────────────────────────────────────────────────────────────────
+const ICE: Rgb = [0.78, 0.9, 0.98];
+const ICE_BLUE: Rgb = [0.36, 0.66, 0.92];
+const ICE_LIT: Rgb = [0.5, 1.5, 1.9];
+/** A shard of ice: a four-sided spire `tall` from `y`, leaning a little, paler toward its point. */
+const shard = (x: number, y: number, z: number, r: number, tall: number, seed: number): Part =>
+	tinted(
+		new THREE.ConeGeometry(r, tall, 4, 3)
+			.rotateY(hash2(seed, 1) * TAU)
+			.translate(0, tall / 2, 0)
+			.rotateZ((hash2(seed, 2) - 0.5) * 0.12)
+			.translate(x, y, z),
+		(_px, py) => mix(ICE_BLUE, ICE, smoothstep(y, y + tall * 0.8, py) * (0.75 + 0.25 * hash2(seed, 3))),
+	);
+/** The nave runs along x from its open west door at `-NAVE` to the apse at `+NAVE`, the water its floor. */
+const NAVE = { long: 44, wide: 7.5, wall: 9, high: 11 };
+const cathedral: Plan = {
+	palette: "berg",
+	reach: 150,
+	blocked: (x, z) => (Math.abs(x) < NAVE.long + 12 && Math.abs(Math.abs(z) - NAVE.wide - NAVE.wall / 2) < NAVE.wall / 2 + 1.5) || Math.hypot(x - NAVE.long - 6, z) < 15 || [[-96, 70, 9], [70, -100, 8], [-60, -110, 7]].some(([bx, bz, r]) => Math.hypot(x - (bx as number), z - (bz as number)) < (r as number) + 3),
+	build(clim) {
+		const marks: Mark[] = [];
+		// The walls: the berg itself, either side of the water, its top a terrace under the springing of the vault.
+		const walls = [new Batch(), new Batch()];
+		[-1, 1].forEach((side, w) => {
+			const batch = walls[w] as Batch;
+			const parts: Part[] = [];
+			for (let n = 0; n < 12; n++) {
+				const x = -NAVE.long + 4 + n * 8;
+				const h = NAVE.high * (0.8 + 0.3 * hash2(n, side + 7));
+				const deep = NAVE.wall * (0.8 + 0.5 * hash2(n, side + 9));
+				// Above the water a block; under it the berg goes on down, bluer.
+				const block = box(8.6, h + 9, deep, x, (h - 9) / 2, side * (NAVE.wide + deep / 2));
+				parts.push(tinted(block, (_px, py) => mix(ICE_BLUE, ICE, smoothstep(-3, h * 0.7, py))));
+				walkable(box(8.6, 0.2, deep, x, h - 0.1, side * (NAVE.wide + deep / 2)));
+				// Its outer face is the berg's own: rounded, faceted and undercut at the waterline.
+				parts.push(tinted(blob(1, x + (hash2(n, side) - 0.5) * 2, h * 0.3, side * (NAVE.wide + deep * 0.9), [5.4, h * 0.75, deep * 0.5], 7, 5), (_px, py) => mix(ICE_BLUE, ICE, smoothstep(-2, h * 0.5, py))));
+				// A buttress out from every bay, and a pinnacle on it.
+				parts.push(tinted(box(2.2, h * 0.8 + 6, 3, x, (h * 0.8 - 6) / 2, side * (NAVE.wide + deep + 1.2)), (_px, py) => mix(ICE_BLUE, ICE, smoothstep(-3, h * 0.6, py))), shard(x, h * 0.8, side * (NAVE.wide + deep + 1.2), 1.3, 6 + 5 * hash2(n, side), n * 3 + side));
+				// Lancet windows cut through the wall, lit from within.
+				if (n % 2) parts.push(p(box(1.5, h * 0.42, deep + 0.1, x, h * 0.5, side * (NAVE.wide + deep / 2)), ICE_LIT), p(cone(1.06, 1.6, x, h * 0.71 + 0.8, side * (NAVE.wide + deep / 2), 4).scale(1, 1, 1), ICE_LIT));
+			}
+			batch.parts(parts);
+		});
+		// The vault: a rib from each wall to the ridge over the middle of the water, bay after bay, the sky between them.
+		const vault = new Batch();
+		const ribs: Part[] = [];
+		for (let n = 0; n <= 11; n++) {
+			const x = -NAVE.long + n * 8;
+			const apex = NAVE.high + 13 + 2 * hash2(n, 31);
+			for (const side of [-1, 1]) {
+				const foot: Xyz = [x, NAVE.high * 0.86, side * (NAVE.wide + 1)];
+				const knee: Xyz = [x, NAVE.high + 8, side * NAVE.wide * 0.62];
+				ribs.push(tinted(tube(foot, knee, 0.95, 0.7, 4), () => ICE), tinted(tube(knee, [x, apex, 0], 0.7, 0.4, 4), () => mix(ICE, WHITE, 0.4)));
+			}
+			if (n < 11) ribs.push(p(tube([x, apex, 0], [x + 8, NAVE.high + 13 + 2 * hash2(n + 1, 31), 0], 0.4, 0.4, 4), mix(ICE, WHITE, 0.3)));
+			ribs.push(shard(x, apex - 0.4, 0, 0.7, 3.4, n + 50));
+		}
+		vault.parts(ribs);
+		// The east end: an apse of spires in a half ring, the tallest behind, and the west front's two towers at the door.
+		const spires = new Batch();
+		const east: Part[] = [];
+		for (let n = 0; n < 9; n++) {
+			const a = -Math.PI / 2 + (n / 8) * Math.PI;
+			const [x, z] = [NAVE.long + 4 + 11 * Math.cos(a), 12.5 * Math.sin(a)];
+			const tall = 26 + 16 * Math.cos(a) ** 2 + 4 * hash2(n, 41);
+			east.push(shard(x, -4, z, 4.2, tall + 4, n + 60), shard(x + 2, -2, z + 1.6, 2, tall * 0.5, n + 80));
+			SOLID.push([x, z, 3.4]);
+		}
+		east.push(shard(NAVE.long + 9, -4, 0, 6.5, 58, 99), p(blob(13, NAVE.long + 7, -1.5, 0, [1, 0.3, 1.2], 9, 4), ICE));
+		for (const side of [-1, 1]) {
+			const z = side * (NAVE.wide + 5);
+			east.push(tinted(taper(3.4, 4.6, 30, -NAVE.long - 2, 11, z, 4), (_px, py) => mix(ICE_BLUE, ICE, smoothstep(-3, 20, py))), shard(-NAVE.long - 2, 25.5, z, 3.6, 13, 110 + side), p(box(1.4, 6, 7.4, -NAVE.long - 2, 15, z), ICE_LIT));
+			SOLID.push([-NAVE.long - 2, z, 4]);
+		}
+		spires.parts(east);
+		marks.push({ kind: "landmark", label: "The spires", x: NAVE.long + 9, z: 0, r: 16 }, { kind: "gate", label: "The west door", x: -NAVE.long - 4, z: 0, r: 8 }, { kind: "cache", label: "The high altar", x: NAVE.long - 4, z: 0, r: 5 });
+		// The altar: a block of clear ice at the head of the nave, something dark frozen in it, on a floe that is always there.
+		const altar = new Batch();
+		altar.parts([walkable(p(post(5, 0.5, NAVE.long - 4, 0.06, 0, 7), ICE)), p(box(2.6, 1.5, 1.6, NAVE.long - 4, 1.06, 0), ICE_LIT), p(box(0.5, 0.9, 0.3, NAVE.long - 4, 1.06, 0), [0.1, 0.1, 0.14])]);
+		// Bergs standing off it, and brash ice all round.
+		const off = gathered(
+			[
+				[-96, 70, 9, 12],
+				[70, -100, 8, 10],
+				[-60, -110, 7, 14],
+			].map(([x, z, r, h], n) => ({ x, z, r, seed: 1201 + n * 7, base: 0.9, rough: 2.4, stack: h }) as Isle),
+			clim,
+			3,
+		);
+		const random = mulberry(1231);
+		for (let n = 0; n < 700; n++) {
+			const [a, d] = [random() * TAU, 20 + random() * 150];
+			const [x, z] = [d * Math.cos(a), d * Math.sin(a)];
+			// None in the nave's own water: the way in is kept clear.
+			if ((Math.abs(z) < NAVE.wide + 2 && Math.abs(x) < NAVE.long + 30) || noise(x / 20, z / 20, 5) < 0.45 || LAND.at(x, z) !== null) continue;
+			FLOES.push([x, z, 0.9 + 3 * random() ** 2, random() * TAU]);
+		}
+		return { chunks: [...walls, vault, spires, altar, ...off], marks };
+	},
+};
+
+// ── Coral Isles and the Lake ──────────────────────────────────────────────────────────────────
+const isles: Plan = {
+	palette: "lagoon",
+	reach: 130,
+	blocked: (x, z) => ISLES.some((isle) => Math.hypot(x - isle.x, z - isle.z) < isle.r * 1.15 + 2),
+	build(clim) {
+		const marks: Mark[] = [];
+		const chunks = raise(ISLES, clim, (_isle, batch, pad) => {
+			if (!pad) return;
+			batch.parts(lighthouse(pad.x, pad.y - 0.05, pad.z));
+			marks.push({ kind: "landmark", label: "The lighthouse", x: pad.x, z: pad.z, r: 8 });
+		});
+		return { chunks, marks: [...marks, ...lees(ISLES)] };
+	},
+};
+/** The bearing of the lake's village from its middle (the far side from where the opening shot looks in), and of the channel that runs out of it to the sea. */
+const VILLAGE = Math.atan2(-Math.sin(0.9), -Math.cos(0.9));
+const OUTLET = 0;
+/** Where the hills round the lake come down to the sea on their far side. */
+const OUTER = 284;
+const lake: Plan = {
+	palette: "lake",
+	reach: 300,
+	blocked: (x, z) => {
+		const d = Math.hypot(x, z);
+		return d > 104 && d < OUTER + 12 && !(x > 60 && Math.abs(z) < 5);
+	},
+	build(clim) {
 		const random = mulberry(88);
 		// Hills all the way round, mountains behind them, and a village on the shore.
 		const hills: { x: number; z: number; r: number; h: number }[] = [];
@@ -1420,40 +2481,47 @@ const BUILDERS: Record<string, (clim: Climate) => Built | null> = {
 		const top = clim.wash + 0.45;
 		// Beaches at the village and in a few bays; the rest of the shore is rock and bank.
 		const beaches: readonly (readonly [number, number])[] = [
-			[FAR, 0.34],
-			[FAR + 1.5, 0.2],
-			[FAR - 1.3, 0.24],
-			[FAR + 2.8, 0.3],
-			[FAR - 2.6, 0.18],
+			[VILLAGE, 0.34],
+			[VILLAGE + 1.5, 0.2],
+			[VILLAGE - 1.3, 0.24],
+			[VILLAGE + 2.8, 0.3],
+			[VILLAGE - 2.6, 0.18],
 		];
 		const radius = (th: number) => 113 + 2.6 * Math.cos(3 * th + 1) + 2 * Math.cos(5 * th + 2.2) + 1.4 * Math.cos(9 * th) + 1.1 * Math.cos(17 * th + 0.6) + beaches.reduce((sum, [a, w]) => sum + 5 * gauss(angd(th, a), w), 0);
 		const field = (x: number, z: number): Shore => {
 			const d = Math.hypot(x, z);
 			const th = Math.atan2(z, x);
-			const s = d - radius(th);
+			// The lake's own shore, or the bank of the channel that runs out of it to the sea, whichever is nearer; and beyond the hills, the sea's.
+			const along = x * Math.cos(OUTLET) + z * Math.sin(OUTLET);
+			const across = Math.abs(-x * Math.sin(OUTLET) + z * Math.cos(OUTLET));
+			const cut = along > 60 ? across - (7 + 5 * smoothstep(250, 300, d) + 1.5 * Math.sin(along * 0.06)) : Infinity;
+			const outer = OUTER + 6 * Math.cos(5 * th + 1) + 4 * Math.cos(11 * th) - d;
+			const s = Math.min(d - radius(th), cut, outer);
 			const cove = beaches.reduce((most, [a, w]) => Math.max(most, gauss(angd(th, a), w * 1.2)), 0);
 			const sand = smoothstep(0.3, 0.7, cove);
 			const wide = sand * (3.4 + 2 * cove);
 			let y = lerp(rocky(s, top - 0.25), beach(s, wide, top), sand);
 			if (s > 0) {
 				// The village stands on a shelf of level ground; everywhere else the hills come down nearly to the water.
-				const shelf = 14 * gauss(angd(th, FAR), 0.2);
+				const shelf = 14 * gauss(angd(th, VILLAGE), 0.2);
 				const mask = smoothstep(lerp(0.4, wide, sand) + shelf, lerp(7, wide + 9, sand) + shelf * 1.6, s);
 				let relief = 0;
 				for (const hill of hills) {
 					const t = Math.hypot(x - hill.x, z - hill.z) / hill.r;
 					if (t < 1) relief = Math.max(relief, hill.h * (1 - t * t) ** 1.6);
 				}
-				relief = Math.max(relief, 1.2 + 0.05 * s);
+				relief = Math.max(relief, 1.2 + 0.05 * Math.min(s, 60));
+				// The hills come down to the sea on their far side.
+				relief *= smoothstep(0, 44, outer);
 				y += mask * (relief + (noise(x / 3.1, z / 3.1, 6) - 0.5) * 0.6 + (noise(x / 9, z / 9, 4) - 0.5) * 2 * smoothstep(8, 30, s));
 			}
 			return { y, s, sand, wide, gully: 0, lagoon: false, out: th + Math.PI };
 		};
 		const SECTORS = 8;
 		const chunks = Array.from({ length: SECTORS }, () => new Batch());
-		const [vx, vz] = [Math.cos(FAR) * 112, Math.sin(FAR) * 112];
+		const [vx, vz] = [Math.cos(VILLAGE) * 112, Math.sin(VILLAGE) * 112];
 		const spot = (th: number, s: number) => [(radius(th) + s) * Math.cos(th), (radius(th) + s) * Math.sin(th)] as const;
-		const homes = Array.from({ length: 9 }, (_, n) => [...spot(FAR + (n - 4) * 0.034 + (random() - 0.5) * 0.02, 6.5 + (n % 3) * 3.4 + random() * 1.5), random() * 6] as const);
+		const homes = Array.from({ length: 9 }, (_, n) => [...spot(VILLAGE + (n - 4) * 0.034 + (random() - 0.5) * 0.02, 6.5 + (n % 3) * 3.4 + random() * 1.5), random() * 6] as const);
 		const land: Land = {
 			field,
 			seed: 88,
@@ -1474,6 +2542,8 @@ const BUILDERS: Record<string, (clim: Climate) => Built | null> = {
 						if (d > 106 && d < 160) visit(x, z);
 					}
 				}
+				// The banks of the channel, out to the sea.
+				for (let a = 150; a < OUTER; a += cell) for (let c = -22; c <= 22; c += cell) if (Math.abs(c) > 6) visit(a * Math.cos(OUTLET) - c * Math.sin(OUTLET), a * Math.sin(OUTLET) + c * Math.cos(OUTLET));
 			},
 			along(step, visit) {
 				const count = Math.round((TAU * 113) / step);
@@ -1495,7 +2565,7 @@ const BUILDERS: Record<string, (clim: Climate) => Built | null> = {
 		);
 		for (const [x, z, turn] of homes) land.batch(x, z).parts(cottage(x, (LAND.at(x, z) ?? 2.6) - 0.06, z, turn, 1.4));
 		// The village's landing stage, out over the water from its beach.
-		land.batch(vx, vz).parts([p(box(14, 0.4, 2.4, 0, 0.5, 0).rotateY(-FAR).translate(vx - Math.cos(FAR) * 6, 0, vz - Math.sin(FAR) * 6), TRUNK)]);
+		land.batch(vx, vz).parts([p(box(14, 0.4, 2.4, 0, 0.5, 0).rotateY(-VILLAGE).translate(vx - Math.cos(VILLAGE) * 6, 0, vz - Math.sin(VILLAGE) * 6), TRUNK)]);
 		dress(land, clim);
 		// Reeds in the shallows wherever the shore is not sand.
 		land.along(1.4, (at, n) => {
@@ -1503,9 +2573,40 @@ const BUILDERS: Record<string, (clim: Climate) => Built | null> = {
 			const here = field(x, z);
 			if (here.sand < 0.3 && noise(n / 9, 1, 2) > 0.62) land.batch(x, z).put(flora("reeds", n), x, here.y - 0.02, z, n, 2.6, 4.2 + 2 * hash2(n, 1));
 		});
-		return { chunks, turn: 0, at: [0, 0], blocked: (x, z) => Math.hypot(x, z) > 104 };
+		// The gym: jetties to come alongside, a slalom of buoys to steer through, a diving platform over deep water, a ring of floats to build inside.
+		const gym = new Batch();
+		const parts: Part[] = [];
+		const marks: Mark[] = [{ kind: "landmark", label: "The village", x: vx, z: vz, r: 14 }, { kind: "gate", label: "The channel to the sea", x: 112 * Math.cos(OUTLET), z: 112 * Math.sin(OUTLET), r: 12 }];
+		for (const [n, th] of [VILLAGE + 0.5, VILLAGE - 0.55, OUTLET + 0.9].entries()) {
+			// A jetty out from the shore: piles, a deck level enough to walk, a ladder at its head.
+			const [from, to] = [spot(th, 1.5), spot(th, -15)];
+			const [dx, dz] = [(to[0] - from[0]) / 16.5, (to[1] - from[1]) / 16.5];
+			const deck = box(16.5, 0.16, 2.2, 0, 0.5, 0).rotateY(-Math.atan2(dz, dx)).translate((from[0] + to[0]) / 2, 0, (from[1] + to[1]) / 2);
+			parts.push(walkable(p(deck, PLANK)));
+			for (let k = 0; k < 6; k++) for (const side of [-1, 1]) parts.push(p(post(0.13, 2.6, from[0] + dx * (1 + k * 3) - dz * side * 0.95, -0.6, from[1] + dz * (1 + k * 3) + dx * side * 0.95, 6), PLANK_OLD));
+			parts.push(p(post(0.16, 1.1, to[0] - dz * 0.9, 1, to[1] + dx * 0.9, 6), RED), p(post(0.16, 1.1, to[0] + dz * 0.9, 1, to[1] - dx * 0.9, 6), WHITE));
+			marks.push({ kind: "target", label: `Jetty ${n + 1}`, x: to[0], z: to[1], r: 4 });
+		}
+		// The slalom: six buoys, red and green by turns, from the village's water toward the channel.
+		for (let n = 0; n < 6; n++) {
+			const t = n / 5;
+			const [x, z] = [lerp(-30, 70, t) * Math.cos(OUTLET) - (n % 2 ? 9 : -9) * Math.sin(OUTLET), lerp(-30, 70, t) * Math.sin(OUTLET) + (n % 2 ? 9 : -9) * Math.cos(OUTLET)];
+			const paint: Rgb = n % 2 ? [0.16, 0.56, 0.3] : RED;
+			parts.push(p(taper(0.34, 0.6, 0.5, x, 0.12, z, 8), paint), p(taper(0.1, 0.3, 1.1, x, 0.9, z, 6), paint), p(post(0.16, 0.14, x, 1.5, z, 6), LAMP));
+			SOLID.push([x, z, 0.5]);
+			marks.push({ kind: "target", label: `Buoy ${n + 1}`, x, z, r: 5 });
+		}
+		// The diving platform: a float anchored over the deepest water, with a tower to jump from.
+		const [px, pz] = [-36 * Math.cos(OUTLET + 1.3), -36 * Math.sin(OUTLET + 1.3)];
+		parts.push(walkable(p(box(5, 0.5, 5, px, 0.1, pz), PLANK)), ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(post(0.42, 0.7, px + sx * 2, -0.05, pz + sz * 2, 8), [0.16, 0.4, 0.62]))), walkable(p(box(1.8, 0.14, 1.8, px + 1.2, 2.4, pz), PLANK)), ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(post(0.07, 2.2, px + 1.2 + sx * 0.8, 1.35, pz + sz * 0.8, 5), PLANK_OLD))));
+		marks.push({ kind: "target", label: "The diving float", x: px, z: pz, r: 4 });
+		gym.parts(parts);
+		return { chunks: [...chunks, gym], marks };
 	},
 };
+
+const PLANS: Record<string, Plan> = { isles, volcano: fire, mangrove: coast, lake, kelp, karst, ice, glow, drift, graveyard, maelstrom, drowned, cathedral };
+
 
 /** Follows the sea's own surface, so the shallows can be laid on it without a seam. */
 const SHALLOWS_VERTEX = `
@@ -1637,60 +2738,175 @@ void main() {
 	vTint = aTint;
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
+/**
+ * Mist lying on the water: each lump drawn soft, thinning to nothing at its edges as it is seen and as the eye comes
+ * into it, thickest while the sun is low (morning, evening) and all but gone at midday. Never seen from under the water.
+ */
+const MIST_VERTEX = `
+attribute vec3 aTint;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying float vDense;
+
+void main() {
+	vec4 w = modelMatrix * vec4(position, 1.);
+	// It drifts a little, and breathes.
+	w.x += sin(uTime * .05 + w.z * .03) * .8;
+	w.y *= 1. + .08 * sin(uTime * .11 + w.x * .05);
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(modelMatrix) * normal);
+	vDense = aTint.r;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const MIST = `
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying float vDense;
+
+void main() {
+	if (uUnder > .5) discard;
+	vec3 N = normalize(vNormal);
+	vec3 toEye = cameraPosition - vWorld;
+	float far = length(toEye);
+	float rim = pow(abs(dot(N, toEye / far)), 1.2);
+	float low = 1. - smoothstep(.15, .6, uSunDir.y);
+	float a = vDense * rim * (.16 + .66 * low) * (1. - .7 * uNight) * smoothstep(2., 10., far);
+	vec3 lit = mix(uHorizon, vec3(1.), .4) * (.62 + .38 * max(uSunDir.y, 0.)) + uSunCol * .22 * max(dot(N, uSunDir), 0.);
+	gl_FragColor = vec4(grade(haze(lit * .85 * (1. - .6 * uNight), cameraPosition, vWorld)), a);
+}`;
+/** Birds going round their rings (karst.ts `flocks`): every corner turned about its ring's middle by the clock, the wings beating. */
+const FLOCK = `
+attribute vec3 aTint;
+attribute vec4 aRing;
+attribute float aWing;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	float a = uTime * aRing.z;
+	float c = cos(a);
+	float s = sin(a);
+	vec3 p = position;
+	vec2 rel = p.xz - aRing.xy;
+	p.xz = aRing.xy + vec2(rel.x * c - rel.y * s, rel.x * s + rel.y * c);
+	p.y += aWing * .035 * sin(uTime * (abs(aRing.z) > .4 ? 15. : 4.) + aRing.w * 7.) + .3 * sin(uTime * .4 + aRing.w * 3.);
+	vec3 n = vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
+	vec4 w = modelMatrix * vec4(p, 1.);
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(modelMatrix) * n);
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
 /** How many seagrass patches and meadow schools can stand round the eye at once, and how far out they are grown. */
 const [GRASS_ROOM, SCHOOL_ROOM, GRASS_NEAR] = [6000, 36, 11];
 
+/** How far beyond a sea's land its land is built as it is neared, and how far behind it is let go. */
+const BUILD_AT = 230;
+const DROP_AT = 380;
+
+/** Whether land (or water too near it for a pontoon) lies at a point of the atlas: every sea's, worked out without building any. */
+export const landAt = (x: number, z: number) => {
+	for (const biome of BIOMES) {
+		const plan = PLANS[biome.id];
+		if (!plan) continue;
+		const [lx, lz] = [x - biome.x, z - biome.z];
+		if (Math.hypot(lx, lz) < plan.reach + 20 && plan.blocked(lx, lz)) return true;
+	}
+	return false;
+};
+/** How far a sea's land reaches from its middle; 0 for open water. */
+export const landReach = (id: string) => PLANS[id]?.reach ?? 0;
+/**
+ * Where on the atlas a world's own middle should lie so that none of `towns` (each [x, z, radius] in the world's metres)
+ * is on a sea's land: the sea's middle if that is clear, else the nearest water to it that is.
+ */
+export const clearOrigin = (biome: BiomeSpec, towns: readonly (readonly [number, number, number])[]): [number, number] => {
+	const clear = (ox: number, oz: number) => towns.every(([x, z, r]) => [0, 1, 2, 3, 4, 5, 6, 7, 8].every((k) => !landAt(ox + x + (k ? r * Math.cos(k * 0.785) : 0), oz + z + (k ? r * Math.sin(k * 0.785) : 0))));
+	for (let ring = 0; ring < 40; ring++) {
+		for (let k = 0; k < Math.max(1, ring * 6); k++) {
+			const a = (k / Math.max(1, ring * 6)) * TAU;
+			const [ox, oz] = [biome.x + ring * 12 * Math.cos(a), biome.z + ring * 12 * Math.sin(a)];
+			if (clear(ox, oz)) return [Math.round(ox), Math.round(oz)];
+		}
+	}
+	return [biome.x, biome.z];
+};
+
+/** One sea's land as it stands in the scene: its meshes, what of it can be walked on and what is in the way. */
+interface Region {
+	biome: BiomeSpec;
+	plan: Plan;
+	clim: Climate;
+	meshes: THREE.Mesh[];
+	/** Those of its meshes that lie wholly under the water. */
+	under: THREE.Mesh[];
+	floes: THREE.InstancedMesh | null;
+	land: Faces;
+	/** The undersides of rock over open water. */
+	roof: Faces;
+	filed: Map<number, [number, number, number][]>;
+	edges: [number, number][];
+	meadow: [number, number, number, number][];
+	marks: Mark[];
+	tally: { triangles: number; calls: number; chunks: number[]; edges: number; solids: number; faces: number; ms: number; flora: Record<string, number>; signs: [string, number, number][] };
+}
+
 export const createScenery = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
-	let standing: THREE.Mesh[] = [];
-	let floes: THREE.InstancedMesh | null = null;
+	const regions = new Map<string, Region>();
 	let floeLook: THREE.Material | null = null;
-	// Seagrass and the fish in it: grown round the eye when it is near or under the water, from the meadows `MEADOW` notes.
-	let meadows: { grass: THREE.InstancedMesh; school: THREE.InstancedMesh; unwatch: () => void; spots: [number, number, number, number][]; laid: [number, number]; top: number } | null = null;
+	let mistLook: THREE.ShaderMaterial | null = null;
+	let flockLook: THREE.ShaderMaterial | null = null;
+	// Seagrass and the fish in it: grown round the eye when it is near or under the water, from the meadows of the sea the eye is in.
+	let meadows: { of: Region; grass: THREE.InstancedMesh; school: THREE.InstancedMesh; unwatch: () => void; laid: [number, number]; top: number } | null = null;
 	let shallows: THREE.Mesh | null = null;
 	let heights: THREE.DataTexture | null = null;
-	let blocked: (x: number, z: number) => boolean = () => false;
-	let shown = "";
-	let home: readonly [number, number] = [0, 0];
-	let turned = 0;
+	/** Where the world's own middle lies on the atlas, how far the town has drifted, and the sea whose shallows are laid. */
+	let origin: readonly [number, number] = [0, 0];
 	let slid: readonly [number, number] = [0, 0];
-	let edges: [number, number][] = [];
+	let focus: Region | null = null;
+	/** Whether what lies wholly under the water is drawn: not for an eye above a sea it cannot see into. */
+	let seen = true;
 	// The middle of the square of heights, in the world as it lies before any drift.
 	let boxAt: readonly [number, number] = [0, 0];
-	let tally = { place: "ocean", climate: DEFAULT_CLIMATE, triangles: 0, calls: 0, chunks: [] as number[], edges: 0, solids: 0, faces: 0, ms: 0, flora: {} as Record<string, number>, signs: [] as [string, number, number][] };
-	// The solid things, filed by the 4 m square each touches, in the place's own metres.
-	let filed = new Map<number, [number, number, number][]>();
-	/** A point of the world in the place's own metres, and back. */
-	const local = (x: number, z: number) => {
-		const [dx, dz] = [x - home[0], z - home[1]];
-		const [cos, sin] = [Math.cos(turned), Math.sin(turned)];
-		return [dx * cos - dz * sin, dx * sin + dz * cos] as const;
-	};
-	const world = (x: number, z: number) => {
-		const [cos, sin] = [Math.cos(turned), Math.sin(turned)];
-		return [x * cos + z * sin + home[0], -x * sin + z * cos + home[1]] as const;
+	/** A point of the world in a sea's own metres, and back. */
+	const local = (region: Region, x: number, z: number) => [x + origin[0] - region.biome.x, z + origin[1] - region.biome.z] as const;
+	const world = (region: Region, x: number, z: number) => [x + region.biome.x - origin[0], z + region.biome.z - origin[1]] as const;
+	/** The sea whose land a point of the world could be on. */
+	const regionAt = (x: number, z: number) => {
+		for (const region of regions.values()) if (Math.hypot(x + origin[0] - region.biome.x, z + origin[1] - region.biome.z) < region.plan.reach + 24) return region;
+		return null;
 	};
 	const look = { uLand: { value: null as THREE.Texture | null }, uLandBox: { value: new THREE.Vector4(0, 0, 0, 0) }, uShoal: { value: new THREE.Vector3() }, uBed: { value: new THREE.Vector3() }, uClear: { value: 0.5 } };
 	/** The sea's own mesh, found beside ours in the scene: the shallows are drawn over its very faces. */
 	const seaOf = (beside: THREE.Object3D) => beside.parent?.children.find((child): child is THREE.Mesh => child !== shallows && ((child as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.vertexShader?.includes("smoothstep(900., 250., length(position.xz))") === true) ?? null;
-	/** Lays the shallows over the land now standing: its height over a square of the world, for the sea to read. */
-	const lay = (clim: Climate, beside: THREE.Object3D) => {
+	const place = (region: Region) => {
+		const [x, z] = world(region, 0, 0);
+		for (const mesh of region.meshes) mesh.position.set(x - slid[0], 0, z - slid[1]);
+		region.floes?.position.set(x - slid[0], 0, z - slid[1]);
+		if (meadows?.of === region) for (const mesh of [meadows.grass, meadows.school]) mesh.position.set(x - slid[0], 0, z - slid[1]);
+	};
+	/** Lays the shallows over a sea's land: its height over a square of the world, for the sea to read. */
+	const lay = (region: Region) => {
+		const beside = region.meshes[0];
+		if (!beside) return;
 		let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
-		for (const mesh of standing) {
+		for (const mesh of region.meshes) {
 			const sphere = mesh.geometry.boundingSphere;
 			if (!sphere) continue;
-			const [cx, cz] = world(sphere.center.x, sphere.center.z);
-			[x0, x1, z0, z1] = [Math.min(x0, cx - sphere.radius), Math.max(x1, cx + sphere.radius), Math.min(z0, cz - sphere.radius), Math.max(z1, cz + sphere.radius)];
+			[x0, x1, z0, z1] = [Math.min(x0, sphere.center.x - sphere.radius), Math.max(x1, sphere.center.x + sphere.radius), Math.min(z0, sphere.center.z - sphere.radius), Math.max(z1, sphere.center.z + sphere.radius)];
 		}
-		// No further out than the sea is drawn finely enough to carry it.
-		[x0, x1, z0, z1] = [Math.max(x0, -190), Math.min(x1, 190), Math.max(z0, -190), Math.min(z1, 190)];
+		// No further out than the land is said to reach: a plume or a spire does not widen it.
+		const reach = region.plan.reach + 10;
+		[x0, x1, z0, z1] = [Math.max(x0, -reach), Math.min(x1, reach), Math.max(z0, -reach), Math.min(z1, reach)];
 		const size = Math.max(x1 - x0, z1 - z0) + 2;
 		const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
 		const data = new Uint16Array(MAP * MAP);
 		const none = THREE.DataUtils.toHalfFloat(UNDER);
 		for (let j = 0; j < MAP; j++) {
 			for (let i = 0; i < MAP; i++) {
-				const h = LAND.at(...local(cx + ((i + 0.5) / MAP - 0.5) * size, cz + ((j + 0.5) / MAP - 0.5) * size), true);
+				const h = region.land.at(cx + ((i + 0.5) / MAP - 0.5) * size, cz + ((j + 0.5) / MAP - 0.5) * size, true);
 				data[j * MAP + i] = h === null ? none : THREE.DataUtils.toHalfFloat(clamp(h, UNDER, 4));
 			}
 		}
@@ -1699,11 +2915,11 @@ export const createScenery = (scene: TessellateScene) => {
 		heights.magFilter = heights.minFilter = THREE.LinearFilter;
 		heights.needsUpdate = true;
 		look.uLand.value = heights;
-		look.uLandBox.value.set(cx - slid[0], cz - slid[1], 1 / size, 0);
-		boxAt = [cx, cz];
-		look.uShoal.value.set(...clim.shallows);
-		look.uBed.value.set(...clim.bed);
-		look.uClear.value = clim.clear;
+		boxAt = world(region, cx, cz);
+		look.uLandBox.value.set(boxAt[0] - slid[0], boxAt[1] - slid[1], 1 / size, 0);
+		look.uShoal.value.set(...region.clim.shallows);
+		look.uBed.value.set(...region.clim.bed);
+		look.uClear.value = region.clim.clear;
 		if (!shallows) {
 			const sea = seaOf(beside);
 			if (!sea) return;
@@ -1717,12 +2933,12 @@ export const createScenery = (scene: TessellateScene) => {
 		}
 		shallows.visible = true;
 	};
-	/** Stands seagrass, and the fish that shelter in it, round a point in the place's own metres. */
+	/** Stands seagrass, and the fish that shelter in it, round a point in the sea's own metres. */
 	const growMeadow = (grown: NonNullable<typeof meadows>, cx: number, cz: number) => {
 		grown.laid = [cx, cz];
 		const [placing, turn, up, at, size] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(0, 1, 0), new THREE.Vector3(), new THREE.Vector3()];
 		let [blades, fish] = [0, 0];
-		for (const [mx, mz, my, thick] of grown.spots) {
+		for (const [mx, mz, my, thick] of grown.of.meadow) {
 			const far = Math.hypot(mx - cx, mz - cz);
 			if (far > GRASS_NEAR) continue;
 			// Grown up out of the sand as it is neared, so none pops into being.
@@ -1752,178 +2968,309 @@ export const createScenery = (scene: TessellateScene) => {
 			mesh.instanceMatrix.needsUpdate = true;
 		}
 	};
-	const clear = () => {
-		for (const mesh of standing) {
+	const unsow = () => {
+		if (!meadows) return;
+		meadows.unwatch();
+		for (const mesh of [meadows.grass, meadows.school]) {
 			scene.drop(mesh);
 			mesh.geometry.dispose();
 		}
-		standing = [];
-		if (floes) {
-			scene.drop(floes);
-			floes.geometry.dispose();
-			floes.dispose();
-			floes = null;
-		}
-		if (shallows) shallows.visible = false;
-		if (meadows) {
-			meadows.unwatch();
-			for (const mesh of [meadows.grass, meadows.school]) {
-				scene.drop(mesh);
-				mesh.geometry.dispose();
-			}
-			meadows = null;
-		}
-		LAND.clear();
-		SOLID = [];
-		EDGE = [];
-		FLOES = [];
-		MEADOW = [];
-		SIGNS = [];
-		DECKS = [];
+		meadows = null;
 	};
-	return {
+	/** Seagrass for the sea whose shallows are laid. */
+	const sow = (region: Region) => {
+		unsow();
+		if (!region.meadow.length) return;
+		const grass = scene.adopt(new THREE.InstancedMesh(grassPatch(region.clim.seagrass), scene.shader(rooted(), FRAGMENT, swaying(0.3)), GRASS_ROOM));
+		const school = scene.adopt(new THREE.InstancedMesh(meadowSchool(), scene.shader(SCHOOL, FRAGMENT), SCHOOL_ROOM));
+		for (const mesh of [grass, school]) mesh.count = 0;
+		grass.geometry.computeBoundingBox();
+		// The top of the tallest blade that could be grown anywhere in the meadows, and of the fish over them.
+		const top = Math.max(...region.meadow.map(([, , my]) => my)) + Math.max(0.12 * (grass.geometry.boundingBox?.max.y ?? 1), 0.6);
+		for (const mesh of [grass, school]) scene.sink(mesh, top);
+		const grown = {
+			of: region,
+			grass,
+			school,
+			laid: [1e9, 1e9] as [number, number],
+			top,
+			// The meadow is there for an eye near or under the water, and grown round it as it moves.
+			unwatch: scene.watch((eye) => {
+				const near = eye.y < 2.5;
+				grass.visible = school.visible = near;
+				// From above an open sea the meadow under it does not show, and is not grown: not until the eye is at the water.
+				if (!near || scene.hides(top)) return;
+				const [lx, lz] = local(region, eye.x + slid[0], eye.z + slid[1]);
+				if (Math.hypot(lx - grown.laid[0], lz - grown.laid[1]) > 1.8) growMeadow(grown, lx, lz);
+			}),
+		};
+		meadows = grown;
+		place(region);
+	};
+	const drop = (region: Region) => {
+		for (const mesh of region.meshes) {
+			scene.drop(mesh);
+			mesh.geometry.dispose();
+		}
+		if (region.floes) {
+			scene.drop(region.floes);
+			region.floes.geometry.dispose();
+			region.floes.dispose();
+		}
+		if (meadows?.of === region) unsow();
+		if (focus === region) {
+			focus = null;
+			if (shallows) shallows.visible = false;
+		}
+		regions.delete(region.biome.id);
+	};
+	/** Builds a sea's land and stands it in the scene. */
+	const raiseRegion = (biome: BiomeSpec): Region | null => {
+		const plan = PLANS[biome.id];
+		if (!plan) return null;
+		const began = performance.now();
+		const clim = PALETTES[plan.palette] as Climate;
+		LAND = new Faces();
+		ROOF = new Faces();
+		[SOLID, EDGE, FLOES, MEADOW, SIGNS, DECKS] = [[], [], [], [], [], []];
+		floraUsed();
+		const made = plan.build(clim, (x, z) => floorAt(x + biome.x - origin[0], z + biome.z - origin[1]));
+		for (const face of DECKS) LAND.deck(...face);
+		const filed = new Map<number, [number, number, number][]>();
+		for (const disc of SOLID) {
+			for (let x = Math.floor((disc[0] - disc[2]) / 4); x <= Math.floor((disc[0] + disc[2]) / 4); x++) {
+				for (let z = Math.floor((disc[1] - disc[2]) / 4); z <= Math.floor((disc[1] + disc[2]) / 4); z++) {
+					const k = (x + 2048) * 4096 + z + 2048;
+					const list = filed.get(k);
+					if (list) list.push(disc);
+					else filed.set(k, [disc]);
+				}
+			}
+		}
+		const region: Region = {
+			biome,
+			plan,
+			clim,
+			meshes: [],
+			under: [],
+			floes: null,
+			land: LAND,
+			roof: ROOF,
+			filed,
+			// A tree line is only somewhere to stand: dry, and clear of whatever is solid.
+			edges: EDGE.filter(([x, z]) => (LAND.at(x, z) ?? -1) > 0.1 && !blockedBy(x, z, 0.75)),
+			meadow: MEADOW,
+			marks: made.marks,
+			tally: { triangles: 0, calls: 0, chunks: [], edges: 0, solids: SOLID.length, faces: LAND.size, ms: 0, flora: floraUsed(), signs: SIGNS },
+		};
+		region.tally.edges = region.edges.length;
+		for (const batch of made.chunks) {
+			if (!batch.triangles) continue;
+			const mesh = scene.adopt(new THREE.Mesh(batch.geometry(), material));
+			// Each stays where it is put, so one out of sight need not be drawn.
+			mesh.frustumCulled = true;
+			mesh.name = `land:${biome.id}`;
+			region.meshes.push(mesh);
+			if (made.under?.includes(batch)) {
+				region.under.push(mesh);
+				mesh.visible = seen;
+			}
+			region.tally.chunks.push(batch.triangles);
+			region.tally.triangles += batch.triangles;
+		}
+		if (made.mist) {
+			if (!mistLook) {
+				mistLook = scene.shader(MIST_VERTEX, MIST);
+				// Not a thing that casts a shadow, and seen through.
+				delete mistLook.userData.depth;
+				Object.assign(mistLook, { transparent: true, depthWrite: false });
+			}
+			const mist = scene.adopt(new THREE.Mesh(made.mist, mistLook));
+			mist.name = `mist:${biome.id}`;
+			mist.frustumCulled = true;
+			mist.renderOrder = 7;
+			region.meshes.push(mist);
+			region.tally.triangles += made.mist.getAttribute("position").count / 3;
+		}
+		if (made.flock) {
+			if (!flockLook) {
+				flockLook = scene.shader(FLOCK, FRAGMENT);
+				delete flockLook.userData.depth;
+			}
+			const birds = scene.adopt(new THREE.Mesh(made.flock, flockLook));
+			birds.name = `flock:${biome.id}`;
+			region.meshes.push(birds);
+			region.tally.triangles += made.flock.getAttribute("position").count / 3;
+		}
+		region.tally.calls = region.meshes.length;
+		if (FLOES.length) {
+			// A floe lies on the water as the water lies under it: tilted all the way with the swell, not half of it.
+			floeLook ??= scene.shader(vertexMany(1, 1), FRAGMENT);
+			const ice = scene.adopt(new THREE.InstancedMesh(floe(), floeLook, FLOES.length));
+			ice.name = "floe";
+			ice.frustumCulled = false;
+			const [placing, turn, up] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(0, 1, 0)];
+			FLOES.forEach(([x, z, s, a], n) => ice.setMatrixAt(n, placing.compose(new THREE.Vector3(x, 0, z), turn.setFromAxisAngle(up, a), new THREE.Vector3(s, 1, s))));
+			region.floes = ice;
+			region.tally.calls++;
+			region.tally.triangles += FLOES.length * 28;
+		}
+		[SOLID, EDGE, FLOES, MEADOW, SIGNS, DECKS] = [[], [], [], [], [], []];
+		ROOF = new Faces();
+		regions.set(biome.id, region);
+		place(region);
+		region.tally.ms = Math.round(performance.now() - began);
+		return region;
+	};
+	/** Lays the shallows and sows the seagrass of the built sea nearest a point of the world, if it is not the one they are laid for. */
+	const attend = (x: number, z: number) => {
+		let [best, least] = [null as Region | null, Infinity];
+		for (const region of regions.values()) {
+			const d = Math.hypot(...local(region, x, z)) - region.plan.reach;
+			if (d < least && region.meshes.length) [best, least] = [region, d];
+		}
+		if (!best || best === focus) return;
+		focus = best;
+		lay(best);
+		sow(best);
+	};
+	// The floor round a karst tower's foot is rock, for the seabed and the reef's life.
+	rockAround((x, z) => {
+		const region = regionAt(x, z);
+		return region?.plan.footing ? region.plan.footing(...local(region, x, z)) : 0;
+	});
+	const emptyTally = () => ({ triangles: 0, calls: 0, chunks: [] as number[], edges: 0, solids: 0, faces: 0, ms: 0, flora: {} as Record<string, number>, signs: [] as [string, number, number][] });
+	const api = {
 		/**
 		 * How high the land stands at a point of the world, in metres above the still water (below 0 where it shelves
 		 * under); null where there is none. Only the land itself (and a jetty's deck): not trees, houses or towers.
 		 */
-		ground: (x: number, z: number): number | null => LAND.at(...local(x, z)),
+		ground(x: number, z: number): number | null {
+			const region = regionAt(x, z);
+			return region ? region.land.at(...local(region, x, z)) : null;
+		},
+		/** The underside of the rock standing over a point of the world (a notch's roof, an arch's soffit), or null where the sky is overhead. */
+		roof(x: number, z: number): number | null {
+			const region = regionAt(x, z);
+			return region ? region.roof.low(...local(region, x, z)) : null;
+		},
+		/** The ways to steer through the land of every sea standing (an arch, a cave), in the world. */
+		ways: () =>
+			[...regions.values()].flatMap((region) =>
+				(region.plan.ways?.() ?? []).map((way) => ({ ...way, from: world(region, ...way.from), through: world(region, ...way.through), to: world(region, ...way.to), biome: region.biome.id })),
+			),
 		/** Whether a building, a boulder or a trunk stands at a point of the world: a walker goes round it. */
 		solid(x: number, z: number) {
-			const [lx, lz] = local(x, z);
-			return filed.get((Math.floor(lx / 4) + 2048) * 4096 + Math.floor(lz / 4) + 2048)?.some(([dx, dz, r]) => Math.hypot(lx - dx, lz - dz) < r) ?? false;
+			const region = regionAt(x, z);
+			if (!region) return false;
+			const [lx, lz] = local(region, x, z);
+			return region.filed.get((Math.floor(lx / 4) + 2048) * 4096 + Math.floor(lz / 4) + 2048)?.some(([dx, dz, r]) => Math.hypot(lx - dx, lz - dz) < r) ?? false;
 		},
 		/** Places among the trees within `reach` of a point of the world, nearest first. */
-		treeLine: (x: number, z: number, reach: number) =>
-			edges
-				.map(([ex, ez]) => ({ x: ex, z: ez, d: Math.hypot(ex - x, ez - z) }))
+		treeLine(x: number, z: number, reach: number) {
+			const region = regionAt(x, z);
+			if (!region) return [];
+			return region.edges
+				.map(([ex, ez]) => {
+					const [wx, wz] = world(region, ex, ez);
+					return { x: wx, z: wz, d: Math.hypot(wx - x, wz - z) };
+				})
 				.filter((e) => e.d < reach)
-				.sort((a, b) => a.d - b.d),
+				.sort((a, b) => a.d - b.d);
+		},
 		/** The thickest seagrass within `reach` of a point of the world, and how deep it grows there; null where there is none. */
 		meadowNear(x: number, z: number, reach = 60) {
-			const [lx, lz] = local(x, z);
+			const region = regionAt(x, z);
+			if (!region) return null;
+			const [lx, lz] = local(region, x, z);
 			let best: [number, number, number, number] | null = null;
-			for (const spot of MEADOW) if (spot[3] > 0.7 && Math.hypot(spot[0] - lx, spot[1] - lz) < reach && (!best || Math.hypot(spot[0] - lx, spot[1] - lz) < Math.hypot(best[0] - lx, best[1] - lz))) best = spot;
+			for (const spot of region.meadow) if (spot[3] > 0.7 && Math.hypot(spot[0] - lx, spot[1] - lz) < reach && (!best || Math.hypot(spot[0] - lx, spot[1] - lz) < Math.hypot(best[0] - lx, best[1] - lz))) best = spot;
 			if (!best) return null;
-			const [wx, wz] = world(best[0], best[1]);
+			const [wx, wz] = world(region, best[0], best[1]);
 			return { x: wx, z: wz, y: best[2], thick: best[3] };
 		},
-		/** Every stretch of thick seagrass, in the world: where it is and how deep it grows. */
-		meadows: () =>
-			MEADOW.filter((spot) => spot[3] > 0.55).map(([x, z, y]) => {
-				const [wx, wz] = world(x, z);
-				return { x: wx, y, z: wz };
-			}),
-		/** How much seagrass the place has, and how much of it is standing round the eye now. */
-		meadowCount: () => ({ spots: MEADOW.length, grass: meadows?.grass.count ?? 0, schools: meadows?.school.count ?? 0, shown: meadows?.grass.visible ?? false }),
-		/** Whether the place has any land at all. */
-		hasLand: () => LAND.size > 0,
+		/** Every stretch of thick seagrass in the sea the world was begun in, in the world: where it is and how deep it grows. */
+		meadows() {
+			const region = regionAt(0, 0);
+			return region
+				? region.meadow
+						.filter((spot) => spot[3] > 0.55)
+						.map(([x, z, y]) => {
+							const [wx, wz] = world(region, x, z);
+							return { x: wx, y, z: wz };
+						})
+				: [];
+		},
+		/** How much seagrass the sea in view has, and how much of it is standing round the eye now. */
+		meadowCount: () => ({ spots: focus?.meadow.length ?? 0, grass: meadows?.grass.count ?? 0, schools: meadows?.school.count ?? 0, shown: meadows?.grass.visible ?? false }),
+		/** Whether the sea the world was begun in has any land at all. */
+		hasLand: () => (regionAt(0, 0)?.land.size ?? 0) > 0,
+		/** Whether land, or water too near it for a pontoon, lies at a point of the world: every sea's, built or not. */
+		blocked: (x: number, z: number) => landAt(x + origin[0], z + origin[1]),
 		/** Slides the land with the world under a town that has drifted `dx`, `dz`. */
 		shift(dx: number, dz: number) {
 			slid = [dx, dz];
-			for (const mesh of standing) mesh.position.set(home[0] - dx, 0, home[1] - dz);
-			floes?.position.set(home[0] - dx, 0, home[1] - dz);
-			if (meadows) for (const mesh of [meadows.grass, meadows.school]) mesh.position.set(home[0] - dx, 0, home[1] - dz);
+			for (const region of regions.values()) place(region);
 			look.uLandBox.value.x = boxAt[0] - dx;
 			look.uLandBox.value.y = boxAt[1] - dz;
 		},
-		/**
-		 * Puts a place's land in view, dressed for a climate (a `MAPS` id: `lagoon`, `high-seas` or `north-swell`); returns
-		 * what keeps pontoons off it.
-		 */
-		show(id: string, climate: string = DEFAULT_CLIMATE) {
-			const name = CLIMATES[climate] ? climate : DEFAULT_CLIMATE;
-			const clim = CLIMATES[name] as Climate;
-			if (`${id}/${name}` === shown) return blocked;
-			shown = `${id}/${name}`;
-			const began = performance.now();
-			clear();
-			floraUsed();
-			const built = (BUILDERS[id] ?? BUILDERS.ocean)?.(clim) ?? null;
-			for (const face of DECKS) LAND.deck(...face);
-			blocked = built?.blocked ?? (() => false);
-			home = built?.at ?? [0, 0];
-			turned = built?.turn ?? 0;
-			// A tree line is only somewhere to stand: dry, and clear of whatever is solid.
-			edges = EDGE.filter(([x, z]) => (LAND.at(x, z) ?? -1) > 0.1 && !blockedBy(x, z, 0.75)).map(([x, z]) => [...world(x, z)] as [number, number]);
-			filed = new Map();
-			for (const disc of SOLID) {
-				for (let x = Math.floor((disc[0] - disc[2]) / 4); x <= Math.floor((disc[0] + disc[2]) / 4); x++) {
-					for (let z = Math.floor((disc[1] - disc[2]) / 4); z <= Math.floor((disc[1] + disc[2]) / 4); z++) {
-						const k = (x + 2048) * 4096 + z + 2048;
-						const list = filed.get(k);
-						if (list) list.push(disc);
-						else filed.set(k, [disc]);
-					}
-				}
-			}
-			tally = { place: id, climate: name, triangles: 0, calls: 0, chunks: [], edges: edges.length, solids: SOLID.length, faces: LAND.size, ms: 0, flora: floraUsed(), signs: SIGNS };
-			if (built) {
-				for (const batch of built.chunks) {
-					if (!batch.triangles) continue;
-					const mesh = scene.adopt(new THREE.Mesh(batch.geometry(), material));
-					// Each stays where it is put, so one out of sight need not be drawn.
-					mesh.frustumCulled = true;
-					mesh.rotation.y = built.turn;
-					mesh.position.set(built.at[0] - slid[0], 0, built.at[1] - slid[1]);
-					standing.push(mesh);
-					tally.chunks.push(batch.triangles);
-					tally.triangles += batch.triangles;
-				}
-				tally.calls = standing.length;
-				const first = standing[0];
-				if (first) {
-					lay(clim, first);
-					if (shallows?.visible) tally.calls++;
-				}
-				if (FLOES.length) {
-					// A floe lies on the water as the water lies under it: tilted all the way with the swell, not half of it.
-					floeLook ??= scene.shader(vertexMany(1, 1), FRAGMENT);
-					const ice = scene.adopt(new THREE.InstancedMesh(floe(), floeLook, FLOES.length));
-					ice.name = "floe";
-					const [placing, turn, up] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(0, 1, 0)];
-					FLOES.forEach(([x, z, s, a], n) => ice.setMatrixAt(n, placing.compose(new THREE.Vector3(x, 0, z), turn.setFromAxisAngle(up, a), new THREE.Vector3(s, 1, s))));
-					ice.rotation.y = built.turn;
-					ice.position.set(built.at[0] - slid[0], 0, built.at[1] - slid[1]);
-					floes = ice;
-					tally.calls++;
-					tally.triangles += FLOES.length * 28;
-				}
-				if (MEADOW.length) {
-					const grass = scene.adopt(new THREE.InstancedMesh(grassPatch(clim.seagrass), scene.shader(rooted(), FRAGMENT, swaying(0.3)), GRASS_ROOM));
-					const school = scene.adopt(new THREE.InstancedMesh(meadowSchool(), scene.shader(SCHOOL, FRAGMENT), SCHOOL_ROOM));
-					for (const mesh of [grass, school]) {
-						mesh.count = 0;
-						mesh.rotation.y = built.turn;
-						mesh.position.set(built.at[0] - slid[0], 0, built.at[1] - slid[1]);
-					}
-					grass.geometry.computeBoundingBox();
-					// The top of the tallest blade that could be grown anywhere in the meadows, and of the fish over them.
-					const top = Math.max(...MEADOW.map(([, , my]) => my)) + Math.max(0.12 * (grass.geometry.boundingBox?.max.y ?? 1), 0.6);
-					for (const mesh of [grass, school]) scene.sink(mesh, top);
-					const grown = {
-						grass,
-						school,
-						spots: MEADOW,
-						laid: [1e9, 1e9] as [number, number],
-						top,
-						// The meadow is there for an eye near or under the water, and grown round it as it moves.
-						unwatch: scene.watch((eye) => {
-							const near = eye.y < 2.5;
-							grass.visible = school.visible = near;
-							// From above an open sea the meadow under it does not show, and is not grown: not until the eye is at the water.
-							if (!near || scene.hides(top)) return;
-							const [lx, lz] = local(eye.x + slid[0], eye.z + slid[1]);
-							if (Math.hypot(lx - grown.laid[0], lz - grown.laid[1]) > 1.8) growMeadow(grown, lx, lz);
-						}),
-					};
-					meadows = grown;
-					tally.calls += 2;
-				}
-			}
-			tally.ms = Math.round(performance.now() - began);
-			return blocked;
+		/** Whether the eye can see under the water (it is in it, or the sea here is clear enough to see into): what lies wholly under is drawn only then. */
+		below(can: boolean) {
+			if (can === seen) return;
+			seen = can;
+			for (const region of regions.values()) for (const mesh of region.under) mesh.visible = can;
 		},
-		/** For the gallery and for tests: what the place in view costs to draw, and how much there is to walk on. */
-		info: () => ({ ...tally, chunks: [...tally.chunks] }),
+		/** Sets where the world's own middle lies on the atlas. Whatever land stood for another world is taken down. */
+		frame(at: readonly [number, number]) {
+			if (at[0] === origin[0] && at[1] === origin[1]) return;
+			for (const region of [...regions.values()]) drop(region);
+			origin = [at[0], at[1]];
+		},
+		origin: () => origin,
+		/**
+		 * Keeps the land round a point of the world standing: a sea's land is built as it is neared (one sea a call, since
+		 * building takes a moment) and let go when it is far behind. Returns the sea built, if one was.
+		 */
+		near(x: number, z: number): string | null {
+			let built: string | null = null;
+			for (const biome of BIOMES) {
+				const plan = PLANS[biome.id];
+				if (!plan) continue;
+				const far = Math.hypot(x + origin[0] - biome.x, z + origin[1] - biome.z) - plan.reach;
+				const region = regions.get(biome.id);
+				// The sea the world was begun in is kept: the town is there, and what walks its land.
+				if (region && far > DROP_AT && regionAt(0, 0) !== region) drop(region);
+				else if (!region && far < BUILD_AT && !built) built = raiseRegion(biome)?.biome.id ?? null;
+			}
+			attend(x, z);
+			return built;
+		},
+		/**
+		 * Puts one sea's land in view round the world's middle, as the start screen and the gallery show it; returns what
+		 * keeps pontoons off it.
+		 */
+		show(id: string) {
+			const biome = biomeOf(id);
+			api.frame([biome.x, biome.z]);
+			for (const region of [...regions.values()]) if (region.biome !== biome) drop(region);
+			if (!regions.has(biome.id)) raiseRegion(biome);
+			attend(0, 0);
+			return api.blocked;
+		},
+		/** What each sea in view is known by and worth going to, in the world. */
+		marks: () =>
+			[...regions.values()].flatMap((region) =>
+				region.marks.map((mark) => {
+					const [x, z] = world(region, mark.x, mark.z);
+					return { ...mark, x, z, biome: region.biome.id };
+				}),
+			),
+		/** For the gallery and for tests: what the sea in view costs to draw, how much there is to walk on, and every sea whose land is standing. */
+		info: () => {
+			const tally = focus?.tally ?? emptyTally();
+			return { ...tally, chunks: [...tally.chunks], place: focus?.biome.id ?? "", climate: focus?.plan.palette ?? "", regions: [...regions.values()].map((region) => ({ id: region.biome.id, triangles: region.tally.triangles, calls: region.tally.calls, ms: region.tally.ms })) };
+		},
 	};
+	return api;
 };
+

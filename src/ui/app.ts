@@ -27,6 +27,8 @@ export interface Prefs {
 	muted?: boolean;
 	/** The first steps have been seen. */
 	walked?: boolean;
+	/** Whether the practice lake has been opened: until it has (and with no world saved), it is the first thing offered. */
+	practised?: boolean;
 	/** Loudness, 0 to 1: once the one level for everything, now only what the three below start from. */
 	volume?: number;
 	/** How loud the music, the effects and the ambience each are, 0 to 1. */

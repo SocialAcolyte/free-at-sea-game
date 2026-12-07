@@ -6,7 +6,8 @@ import type { WorldSave } from "../game/bases";
 import { siteLines } from "../game/economy";
 import { tierOfExperience } from "../game/survive";
 import { tierName } from "../game/tiers";
-import { type MapSpec, MAPS, SITE_COLUMNS, type Site } from "../game/world";
+import { biomeForSave } from "../game/biomes";
+import { type MapSpec, SITE_COLUMNS, type Site } from "../game/world";
 import { audio, esc } from "./app";
 
 const listed = (into: HTMLElement, title: string, lines: string[]) => {
@@ -43,6 +44,15 @@ export const chooser = <T extends { id: string; label: string }>(row: HTMLElemen
 	const tell = (item: T) => {
 		if (about && shared) listed(shared.into, `${shared.name} · ${item.label}`, about(item));
 	};
+	// The shared place is held open for the longest of every option's lines, unseen beside it: pointing at a row with
+	// fewer (a short difficulty after a long sea) does not move the rows over it, nor out from under the pointer.
+	if (about && shared)
+		for (const item of items) {
+			const ghost = document.createElement("p");
+			ghost.ariaHidden = "true";
+			listed(ghost, `${shared.name} · ${item.label}`, about(item));
+			shared.into.parentElement?.append(ghost);
+		}
 	const buttons = items.map((item) => {
 		const button = document.createElement("button");
 		button.type = "button";
@@ -96,8 +106,9 @@ export const savedLine = (world: WorldSave | null) => {
 	const body = world.body;
 	const day = world.shared?.day ?? base?.save?.day ?? 1;
 	const tier = world.shared?.tier ?? base?.save?.tier ?? Math.max(world.shared?.rank ?? base?.save?.rank ?? 0, tierOfExperience(body?.xp ?? 0));
-	const climate = MAPS.find((map) => map.id === world.map)?.label ?? "";
-	return [body?.name ?? "", `Day ${day}`, tierName(tier), world.bases.length > 1 ? `${world.bases.length} bases` : (base?.name ?? ""), climate].filter(Boolean).join(" · ");
+	// The sea it was begun in: a world from before there were seas is in the one its place and climate are now.
+	const sea = biomeForSave(world.place, world.map).label;
+	return [body?.name ?? "", `Day ${day}`, tierName(tier), world.bases.length > 1 ? `${world.bases.length} bases` : (base?.name ?? ""), sea].filter(Boolean).join(" · ");
 };
 
 const COLUMNS = SITE_COLUMNS;

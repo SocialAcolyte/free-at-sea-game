@@ -35,7 +35,7 @@ export default [
 			await game.click("[data-creative]");
 			equal(await game.dom(`document.querySelector("[data-creative]").getAttribute("aria-pressed")`), "true", "Creative switches on");
 			await game.click("[data-creative]");
-			await game.choose("places", "Islands");
+			await game.choose("seas", "Coral Isles");
 			await game.choose("modes", "Medium");
 			await shot(game, "03-world");
 			await game.click("[data-start]");

@@ -23,7 +23,7 @@ const REACH = 1.6;
 const PAPER = "#f4efe3";
 const INK = "rgba(18, 30, 52, 0.9)";
 const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-const KIND: Record<string, string> = { wreck: "Wreck", camp: "Camp", find: "Find", shoal: "Shoal", pod: "Pod", shark: "Shark", fire: "Fire", tug: "Tug", lane: "Lane", note: "Note", base: "Base", site: "Site", me: "You" };
+const KIND: Record<string, string> = { sea: "Sea", wreck: "Wreck", camp: "Camp", find: "Find", shoal: "Shoal", pod: "Pod", shark: "Shark", fire: "Fire", tug: "Tug", lane: "Lane", note: "Note", base: "Base", site: "Site", me: "You" };
 const WHERE: Record<string, string> = { deck: "On deck", water: "In the water", under: "Under water", land: "Ashore", boat: "Aboard your boat" };
 
 let base: HTMLCanvasElement | null = null;
@@ -33,6 +33,37 @@ fog.width = fog.height = F;
 let fogged = 0;
 const view = { x: 0, z: 0, scale: 1, fit: 1 };
 let picked: { kind: string; label: string; x: number; z: number } | null = null;
+/** How far a sea is drawn out from its middle on the atlas, and each found sea's land as a small picture of its own. */
+const SEA_REACH = 330;
+const LAND_CELLS = 96;
+const lands = new Map<string, HTMLCanvasElement>();
+/** How far the atlas reaches from the world's middle: every sea, and room round the furthest. */
+const atlasHalf = (chart: Chart) => (chart.seas?.length ? Math.max(chart.half, ...chart.seas.map((sea) => Math.max(Math.abs(sea.x), Math.abs(sea.z)) + SEA_REACH)) : chart.half);
+/** A found sea's land, as the atlas prints it: its coast in the chart's ink, the land inside it in its green. */
+const landOf = (chart: Chart, sea: NonNullable<Chart["seas"]>[number]) => {
+	const had = lands.get(sea.id);
+	if (had) return had;
+	const picture = document.createElement("canvas");
+	picture.width = picture.height = LAND_CELLS;
+	const pen = picture.getContext("2d");
+	if (pen && chart.land) {
+		const image = pen.createImageData(LAND_CELLS, LAND_CELLS);
+		const at = (i: number) => (((i + 0.5) / LAND_CELLS) * 2 - 1) * SEA_REACH;
+		const on = new Uint8Array(LAND_CELLS * LAND_CELLS);
+		for (let j = 0; j < LAND_CELLS; j++) for (let i = 0; i < LAND_CELLS; i++) on[j * LAND_CELLS + i] = chart.land(sea.x + at(i), sea.z + at(j)) ? 1 : 0;
+		for (let j = 0; j < LAND_CELLS; j++)
+			for (let i = 0; i < LAND_CELLS; i++) {
+				const k = j * LAND_CELLS + i;
+				if (!on[k]) continue;
+				const edge = !on[k - 1] || !on[k + 1] || !on[k - LAND_CELLS] || !on[k + LAND_CELLS];
+				const c = edge ? [34, 46, 66] : [150, 176, 110];
+				image.data.set([c[0] ?? 0, c[1] ?? 0, c[2] ?? 0, 255], k * 4);
+			}
+		pen.putImageData(image, 0, 0);
+	}
+	lands.set(sea.id, picture);
+	return picture;
+};
 let frame = 0;
 
 const mix = (a: number[], b: number[], t: number) => [0, 1, 2].map((i) => (a[i] ?? 0) + ((b[i] ?? 0) - (a[i] ?? 0)) * t);
@@ -132,10 +163,11 @@ const size = () => {
 	return { w, h, ratio };
 };
 
-const hold = (half: number) => {
-	view.scale = clamp(view.scale, view.fit * 0.9, view.fit * 14);
-	view.x = clamp(view.x, -half, half);
-	view.z = clamp(view.z, -half, half);
+/** `wide` is how far the atlas of seas reaches: the chart can be drawn back until all of it is in view. */
+const hold = (half: number, wide = half) => {
+	view.scale = clamp(view.scale, view.fit * 0.9 * (half / wide), view.fit * 14);
+	view.x = clamp(view.x, -wide, wide);
+	view.z = clamp(view.z, -wide, wide);
 };
 
 /** Small drawn signs, each a few strokes about its point. */
@@ -248,9 +280,17 @@ const glyph = (pen: CanvasRenderingContext2D, kind: string, x: number, y: number
 	pen.stroke();
 };
 
-const words = (pen: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = "left", big = false) => {
+const letter = (pen: CanvasRenderingContext2D, big: boolean) => {
 	pen.font = big ? `400 15px Anton, Impact, sans-serif` : `600 10px "Proxima Nova", system-ui, sans-serif`;
 	(pen as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = big ? "0.5px" : "1.4px";
+};
+/** How wide a name is written, with room for its outline. */
+const wordsWide = (pen: CanvasRenderingContext2D, text: string, big = false) => {
+	letter(pen, big);
+	return pen.measureText(text.toUpperCase()).width + 8;
+};
+const words = (pen: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = "left", big = false) => {
+	letter(pen, big);
 	pen.textAlign = align;
 	pen.textBaseline = "middle";
 	pen.lineJoin = "round";
@@ -263,6 +303,7 @@ const words = (pen: CanvasRenderingContext2D, text: string, x: number, y: number
 
 /** Everything that can be tapped, with where it is on the chart. */
 const things = (chart: Chart) => [
+	...(chart.seas ?? []).filter((sea) => sea.known).map((sea) => ({ kind: "sea", label: sea.label, x: sea.x, z: sea.z, show: true })),
 	...chart.bases.map((b) => ({ kind: "base", label: b.name, x: b.x, z: b.z, show: true })),
 	...chart.sites.filter((s) => !s.taken).map((s) => ({ kind: "site", label: `Site ${s.n + 1} · ${s.good}`, x: s.x, z: s.z, show: true })),
 	...chart.marks.filter((m) => m.kind !== "lane").map((m) => ({ kind: m.kind, label: m.label, x: m.x, z: m.z, show: !!m.told || chart.seen(m.x, m.z) })),
@@ -295,11 +336,36 @@ const draw = () => {
 		view.scale = view.fit === 1 ? Math.max(fit * 1.5, Math.min(w, h) / 190) : (view.scale / view.fit) * fit;
 		view.fit = fit;
 	}
-	hold(chart.half);
+	const wide = atlasHalf(chart);
+	hold(chart.half, wide);
 	const sx = (x: number) => w / 2 + (x - view.x) * view.scale;
 	const sy = (z: number) => h / 2 + (z - view.z) * view.scale;
 	ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 	ctx.clearRect(0, 0, w, h);
+	// The atlas: beyond the home waters' own picture the world lies under fog, and each sea that has been found shows
+	// through it as far as it was seen, with its land.
+	const known = (chart.seas ?? []).filter((sea) => sea.known);
+	if (chart.seas?.length && view.scale < view.fit * 3) {
+		const veil = clamp((view.fit * 3 - view.scale) / (view.fit * 1.6));
+		ctx.globalAlpha = veil;
+		ctx.fillStyle = "rgba(20, 34, 56, 0.84)";
+		ctx.fillRect(sx(-wide * 1.2), sy(-wide * 1.2), wide * 2.4 * view.scale, wide * 2.4 * view.scale);
+		for (const sea of known) {
+			const [x, y, r] = [sx(sea.x), sy(sea.z), SEA_REACH * view.scale];
+			const water = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+			water.addColorStop(0, "rgba(58, 128, 158, 0.96)");
+			water.addColorStop(0.7, "rgba(48, 104, 138, 0.9)");
+			water.addColorStop(1, "rgba(24, 56, 92, 0)");
+			ctx.fillStyle = water;
+			ctx.beginPath();
+			ctx.arc(x, y, r, 0, Math.PI * 2);
+			ctx.fill();
+		}
+		// Every sea's water first, then every sea's land: one sea's water is not laid over its neighbour's shore.
+		ctx.imageSmoothingEnabled = true;
+		for (const sea of known) ctx.drawImage(landOf(chart, sea), sx(sea.x - SEA_REACH), sy(sea.z - SEA_REACH), SEA_REACH * 2 * view.scale, SEA_REACH * 2 * view.scale);
+		ctx.globalAlpha = 1;
+	}
 	const [left, top, side] = [sx(-chart.half * REACH), sy(-chart.half * REACH), chart.half * REACH * 2 * view.scale];
 	ctx.imageSmoothingEnabled = true;
 	ctx.imageSmoothingQuality = "high";
@@ -332,16 +398,20 @@ const draw = () => {
 	// Signs first, then names: a name is left out where it would lie over one already written. Bases come first, then what is nearest the player.
 	const shown = things(chart)
 		.filter((thing) => thing.show)
-		.map((thing) => ({ thing, x: sx(thing.x), y: sy(thing.z), rank: thing.kind === "base" ? -2 : thing === picked || (picked && thing.x === picked.x && thing.z === picked.z) ? -1 : Math.hypot(thing.x - chart.me.x, thing.z - chart.me.z) }))
+		.map((thing) => ({ thing, x: sx(thing.x), y: sy(thing.z), rank: thing.kind === "sea" ? -3 : thing.kind === "base" ? -2 : thing === picked || (picked && thing.x === picked.x && thing.z === picked.z) ? -1 : Math.hypot(thing.x - chart.me.x, thing.z - chart.me.z) }))
 		.filter((each) => each.x > -40 && each.y > -40 && each.x < w + 40 && each.y < h + 40)
 		.sort((a, b) => a.rank - b.rank);
-	for (const each of shown) glyph(ctx, each.thing.kind, each.x, each.y);
+	for (const each of shown) if (each.thing.kind !== "sea") glyph(ctx, each.thing.kind, each.x, each.y);
 	const written: { x: number; y: number; w: number }[] = [];
 	for (const each of shown) {
-		const wide = each.thing.label.length * 8.6 + 16;
-		if (written.some((other) => Math.abs(other.y - each.y) < 13 && each.x < other.x + other.w && other.x < each.x + wide)) continue;
-		written.push({ x: each.x, y: each.y, w: wide });
-		words(ctx, each.thing.label, each.x + 12, each.y, "left", each.thing.kind === "base");
+		const wide = each.thing.kind === "sea" ? wordsWide(ctx, each.thing.label, true) : each.thing.label.length * 8.6 + 16;
+		// A sea's name is centred on its point; the rest are written from theirs.
+		const from = each.thing.kind === "sea" ? each.x - wide / 2 : each.x;
+		if (written.some((other) => Math.abs(other.y - each.y) < 13 && from < other.x + other.w && other.x < from + wide)) continue;
+		written.push({ x: from, y: each.y, w: wide });
+		// A sea's name is written over its middle; everything else beside its sign.
+		if (each.thing.kind === "sea") words(ctx, each.thing.label, each.x, each.y, "center", true);
+		else words(ctx, each.thing.label, each.x + 12, each.y, "left", each.thing.kind === "base");
 	}
 	if (picked) {
 		ctx.beginPath();
@@ -405,7 +475,10 @@ const draw = () => {
 	// The mark tapped can be steered for; the one that is says so, and the same word lets it go.
 	const to = app.game?.steeredFor() ?? null;
 	const steering = picked !== null && to !== null && same(to, picked);
-	const line = picked ? `${steering ? "Steered for · " : ""}${KIND[picked.kind] ?? ""} · ${picked.label} · ${far(chart, picked.x, picked.z)}` : `${WHERE[chart.me.where] ?? ""}`;
+	const sea = chart.seas?.find((one) => one.here);
+	const seas = chart.seas?.length ? `Seas found ${known.length} of ${chart.seas.length}` : "";
+	const about = picked?.kind === "sea" ? (chart.seas?.find((one) => one.label === picked?.label)?.landmark ?? "") : "";
+	const line = picked ? [`${steering ? "Steered for · " : ""}${KIND[picked.kind] ?? ""}`, picked.label, far(chart, picked.x, picked.z), about && about !== "None" ? `Steer by: ${about}` : ""].filter(Boolean).join(" · ") : [WHERE[chart.me.where] ?? "", sea?.label ?? "", seas].filter(Boolean).join(" · ");
 	if (note.textContent !== line) note.textContent = line;
 	steer.hidden = picked === null;
 	if (steer.getAttribute("aria-pressed") !== String(steering)) {
@@ -458,10 +531,11 @@ const zoom = (factor: number, px?: number, py?: number) => {
 	const [w, h] = [cv.clientWidth, cv.clientHeight];
 	const [ox, oy] = [(px ?? w / 2) - w / 2, (py ?? h / 2) - h / 2];
 	const [wx, wz] = [view.x + ox / view.scale, view.z + oy / view.scale];
-	view.scale = clamp(view.scale * factor, view.fit * 0.9, view.fit * 14);
+	const wide = atlasHalf(chart);
+	view.scale = clamp(view.scale * factor, view.fit * 0.9 * (chart.half / wide), view.fit * 14);
 	view.x = wx - ox / view.scale;
 	view.z = wz - oy / view.scale;
-	hold(chart.half);
+	hold(chart.half, wide);
 };
 
 /** A press that travels drags the chart; one that does not asks what is under it. */

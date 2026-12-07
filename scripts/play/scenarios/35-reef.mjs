@@ -68,8 +68,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.choose("maps", "Tropics");
-			await game.begin({ mode: "Creative", name: "Mara Voe" });
+			await game.begin({ mode: "Creative", name: "Mara Voe", map: "Tropics" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const counts = await toTheBottom(game);
 			more(counts.fish.chromis + counts.fish.tang + counts.fish.wrasse + counts.fish.sergeant, 20, "reef fish round the coral");
@@ -110,8 +109,7 @@ export default [
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.choose("maps", "Tropics");
-			await game.begin({ mode: "Creative", name: "Mara Voe" });
+			await game.begin({ mode: "Creative", name: "Mara Voe", map: "Tropics" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const deck = await game.call(`g.testLower()`);
 			more(deck, -1, "rooms under a deck");

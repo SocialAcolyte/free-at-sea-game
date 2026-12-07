@@ -32,6 +32,7 @@ import { createLurker, type LurkerState, type PropId, prop, STERN_LADDER_AT } fr
 import { RUBBISH, rubbishShape } from "./game/trash";
 import { createModels, FARM_BEDS, type LinkKind, type SeaFit, type Side, UPPER_HEIGHT, upperDeck } from "./game/models";
 import { createBody, createHand, type Gait, type GearId, type HandAction, type ToolId } from "./game/rig";
+import { biomeOf, climateAt } from "./game/biomes";
 import { createScenery } from "./game/scenery";
 import { createSeabed, fishParts, floorAt, SEABED } from "./game/seabed";
 import { FRAGMENT, painted, type Rgb, STILL, vertex } from "./game/shapes";
@@ -736,7 +737,10 @@ if (query.has("sheet")) {
 // `place` shows a place's land on its own, dressed for `climate` (a map's id). `eye=x,z` stands the camera on the land there
 // at a settler's eye height, looking along `yaw` (radians) and tipped by `pitch`; `night` is how dark, as the game's lurkers see it.
 const scenery = query.has("place") ? createScenery(scene) : null;
-scenery?.show(query.get("place") ?? "islands", query.get("climate") ?? undefined);
+scenery?.show(query.get("place") ?? "isles");
+// `far=x,z` shows the land from another point of the world, as a traveller nearing it sees it: every sea near there is built.
+const far = query.get("far")?.split(",").map(Number) as [number, number] | undefined;
+if (scenery && far) for (let n = 0; n < 6; n++) scenery.near(far[0], far[1]);
 if (scenery) {
 	Object.assign(window, { __scenery: scenery, __sceneryInfo: scenery.info() });
 	tally.push(JSON.stringify(scenery.info()));
@@ -748,7 +752,13 @@ const [az, el, distance, lookX, lookZ, cy] = seaRooms ? [num("az", 1.25), num("e
 const kind: WeatherKind = query.get("weather") === "storm" ? "Storm" : query.get("weather") === "windy" ? "Windy" : "Clear";
 // The game dims the day under weather and roughens the sea: the same here.
 const dim = kind === "Storm" ? 0.55 : kind === "Windy" ? 0.9 : 1;
-const clear = lightAt(num("p", 0.3));
+const raw = lightAt(num("p", 0.3));
+// A sea's land is seen in that sea's own light, mist and water.
+const sea = scenery ? climateAt(biomeOf(query.get("place") ?? "isles").x + (far?.[0] ?? 0), biomeOf(query.get("place") ?? "isles").z + (far?.[1] ?? 0), raw.night) : null;
+const by = (c: readonly [number, number, number], k: readonly [number, number, number]) => [c[0] * k[0], c[1] * k[1], c[2] * k[2]] as const;
+const clear = sea ? { ...raw, zenith: by(raw.zenith, sea.zenith), horizon: by(raw.horizon, sea.horizon), sun: by(raw.sun, sea.sun), deep: by(raw.deep, sea.deep) } : raw;
+if (sea) scene.weather({ mist: num("mist", sea.mist), murk: sea.murk });
+if (sea && sea.glass < 1) scene.seeBelow(sea.glass);
 const shadeBy = (c: readonly [number, number, number], by: number) => [c[0] * by, c[1] * by, c[2] * by] as const;
 const light = { ...clear, sun: shadeBy(clear.sun, dim * dim), zenith: shadeBy(clear.zenith, dim), horizon: shadeBy(clear.horizon, dim) };
 const rough = num("calm", 0.3) * (kind === "Storm" ? 2 : kind === "Windy" ? 1.35 : 1);

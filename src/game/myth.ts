@@ -136,14 +136,15 @@ export const moonOn = (day: number) => 0.5 - 0.5 * Math.cos((2 * Math.PI * (((da
 export const halfLight = (night: number) => (night > 0.02 && night < 0.97 ? Math.max(0.4, 1 - Math.abs(night - 0.5) / 0.38) : 0);
 
 /**
- * The biomes each keeps to, by id (biomes.ts on the biomes branch: the natural seas `blue`, `seas`, `ice`, `kelp`, the
- * mythical `maelstrom`, `graveyard`, `drift`, `cathedral`): read instead of the depth and the distance once a place says
- * which biome it is. St Elmo's fire keeps to none: it is the storm's, wherever the storm is.
+ * The biomes each keeps to, by id (biomes.ts: the natural seas `blue`, `seas`, `ice`, `kelp`, and every mythical one,
+ * `maelstrom`, `graveyard`, `drift`, `glow`, `drowned`, `cathedral`): read instead of the depth and the distance once a
+ * place says which biome it is. The coasts, the lake and the stone forest keep none. St Elmo's fire keeps to none: it
+ * is the storm's, wherever the storm is.
  */
 export const HOMES: Record<MythId, readonly string[]> = {
-	kraken: ["maelstrom", "graveyard", "blue", "seas"],
-	serpent: ["seas", "blue", "maelstrom", "cathedral"],
-	aspidochelone: ["blue", "drift", "seas"],
+	kraken: ["maelstrom", "graveyard", "drowned", "blue", "seas"],
+	serpent: ["seas", "blue", "maelstrom", "drowned", "cathedral"],
+	aspidochelone: ["blue", "drift", "glow", "seas"],
 	selkie: ["ice", "cathedral", "kelp"],
 	dutchman: ["graveyard", "maelstrom", "seas"],
 	stelmo: [],

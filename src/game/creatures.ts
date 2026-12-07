@@ -1198,6 +1198,8 @@ interface Focus {
 interface Hooks {
 	/** The climate now: "lagoon", "high-seas" or "north-swell". */
 	climate: () => string;
+	/** Whether the water here has none of the open sea's animals in it (a lake): none are shown, and nothing hunts. */
+	none?: () => boolean;
 	/** What they are heard to do, and where (in the scene's frame): a whale sings, a pod chatters, something comes down on the water. */
 	whale?: (x: number, z: number) => void;
 	dolphin?: (x: number, z: number) => void;
@@ -1575,6 +1577,10 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 		/** Moves everything on. `focus` is what the animals keep company with: the town, or the colonist. */
 		tick(dt: number, focus: Focus) {
 			time += dt;
+			if (hooks.none?.()) {
+				for (const animal of all) animal.group.visible = false;
+				return;
+			}
 			const cold = hooks.climate() === "north-swell";
 			const warm = hooks.climate() === "lagoon";
 			keepUp(focus, dt);

@@ -13,8 +13,7 @@ const SHOTS = process.env.VILLAGE_SHOTS ?? "test-results/shots";
 /** A Creative Colonist at midday in clear weather, the opening put away. */
 const colonist = async (ctx, map, mode = "Creative", slot) => {
 	const game = await ctx.open(slot ? { slot } : {});
-	if (map) await game.choose("maps", map);
-	await game.begin({ mode, name: "Mara Voe" });
+	await game.begin({ mode, name: "Mara Voe", map });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(1)]`);
 	await sleep(300);
 	return game;

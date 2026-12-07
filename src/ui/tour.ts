@@ -31,10 +31,23 @@ const STEPS: readonly Step[] = [
 	{ wait: "end", text: "The line under your readouts is what the next tier takes. ? lists every key.", touch: "The line under your readouts is what the next tier takes. Menu, Help lists the rest.", after: 10 },
 ];
 
+/** The practice lake: each thing there is to do, done once. Nothing here can go wrong, and nothing costs anything. */
+const GYM: readonly Step[] = [
+	{ wait: "look", text: "The lake: safe water, and everything is free. Drag to look around." },
+	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
+	{ wait: "swim", text: "Into the water: run at the rail, or press J.", touch: "Tap Vault the rail." },
+	{ wait: "climb", text: "Swim to the ladder. E climbs it.", touch: "Swim to the ladder and tap Climb." },
+	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. Shift click takes it away.", touch: "Tap Build, pick a part and tap to place it." },
+	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call the tug, then Board." },
+	{ wait: "buoys", text: "W drives, A D steer. Pass three of the buoys.", touch: "Push the stick to drive. Pass three of the buoys." },
+	{ wait: "rooms", text: "A deck carries rooms under it. On a deck, choose Lower Deck, and take the hatch down.", touch: "On a deck, tap Lower Deck, and take the hatch down." },
+	{ wait: "end", text: "The channel in the east shore runs out to the sea. Menu, New World begins for real.", after: 16 },
+];
+
 const el = $("[data-tour]");
 const text = $("[data-tour-text]");
 const count = $("[data-tour-count]");
-const steps = STEPS;
+let steps: readonly Step[] = STEPS;
 let at = -1;
 /** Asked for, and waiting for the cards to be put away: nothing is said under one. */
 let pending = false;
@@ -63,7 +76,8 @@ const show = () => {
 };
 
 const stop = () => {
-	prefs.walked = true;
+	// Practice teaches nothing off: the steps of a real world are still to come.
+	if (steps !== GYM) prefs.walked = true;
 	at = -1;
 	pending = false;
 	remember();
@@ -75,6 +89,8 @@ $("[data-tour-skip]").addEventListener("click", stop);
 /** Things the game does not announce are watched for: being in the water, back on a deck, a first thing learned, aboard the tug. */
 const learned = () => techOf(app.game)?.nodes.filter((node) => node.state === "owned").length ?? 0;
 let owned = 0;
+/** Parts standing when practice began: one more is a part placed. */
+let built = 0;
 const TICK = 0.3;
 setInterval(() => {
 	if (!pending && at < 0) return;
@@ -83,6 +99,12 @@ setInterval(() => {
 	else if (done.has("swim") && game && !game.ashore() && !game.aboard()) tour.did("climb");
 	if (learned() > owned) tour.did("learn");
 	if (game?.aboard()) tour.did("board");
+	if (steps === GYM && game) {
+		const gym = game.gym();
+		if (gym.parts > built) tour.did("kit");
+		if (gym.buoys >= 3) tour.did("buoys");
+		if (gym.rooms > 0) tour.did("rooms");
+	}
 	if (covered() || app.paused) return;
 	if (pending) {
 		// A new town's first card comes a moment in: the first line waits for it.
@@ -102,7 +124,10 @@ setInterval(() => {
 export const tour = {
 	/** Starts the steps; `fresh` only if they have not been through before. The first is said once no card is up. */
 	start(fresh = false) {
-		if (fresh && prefs.walked) return;
+		const gym = app.game?.gym().on ?? false;
+		if (fresh && !gym && prefs.walked) return;
+		steps = gym ? GYM : STEPS;
+		built = app.game?.gym().parts ?? 0;
 		at = -1;
 		done.clear();
 		owned = learned();
