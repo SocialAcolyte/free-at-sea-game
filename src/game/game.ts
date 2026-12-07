@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { createRenown } from "./renown";
 import { bodyAt, marksPassed, needsOf, openedBy, opensAt, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOf } from "./tiers";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
-import type { Look, SecondLook, TessellateScene } from "@/lab/tessellate/scene";
+import type { Look, TessellateScene } from "@/lab/tessellate/scene";
 import { type Area, areasOf, DARK_HOUSE, FOULED_MOOD, FOULED_MOST, foulAt, harbourOf, JAM_MOOD, type Node, previewOf, spoiled } from "./areas";
 import type { BoatHeard, GameAudio, Space, Surface } from "./audio";
 import { type createCreatures, SHARK, type Swimmer } from "./creatures";
@@ -24,7 +24,7 @@ import { backOf, BAR_SLOTS, barFind, barFrom, barPlaceFor, type BarSave, barSave
 import { KIT } from "./kit";
 import { createThumbs } from "./thumbs";
 import { GUIDE, grownAt, growthStage, guideGroups } from "./fieldguide";
-import { factOf, GLASS, glassLine, powerBy, powerStep, type Sight, under as underLens } from "./glass";
+import { AT_THE_EYE, drift, factOf, field, magnified, powerBy, powerStep, raised as eased, scopeFov, type Sight, sightLine, TELESCOPE, under as underScope } from "./telescope";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Rgb } from "./shapes";
 import {
@@ -361,7 +361,7 @@ export interface FuelView {
 	note: string;
 	tone: "" | "warn" | "bad";
 }
-export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "glass" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech" | "boat" | "chest" | "place" | "dig";
+export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "telescope" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech" | "boat" | "chest" | "place" | "dig";
 
 export interface Ui {
 	/** The line of readouts. */
@@ -442,12 +442,12 @@ export interface Ui {
 	 * it lacks), which place is chosen (-1: an empty hand), and why the mark is red just now (blocks.ts `REFUSALS`).
 	 * Null when there is no bar.
 	 */
-	hotbar?(state: { slots: ({ id: string; style: number; colour: number; n: number | null; lack: string[] } | null)[]; at: number; pass: boolean; turn: number; why: string } | null): void;
+	hotbar?(state: { slots: ({ id: string; style: number; colour: number; n: number | null; lack: string[] } | null)[]; at: number; pass: boolean; turn: number; why: string; tool?: { id: string; name: string; up: boolean } | null } | null): void;
 	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null; steer?: { label: string; degrees: number; point: string } | null; fuel?: FuelView | null } | null): void;
 	/** A line of news across the top for a few seconds. */
 	news(text: string, tone?: "good" | "bad"): void;
-	/** The magnifying glass at the eye: the line that names what is under its lens ("" for nothing), how strong it is, and where the lens is on the canvas; null with the glass down. */
-	glass?(state: { line: string; power: number; x: number; y: number; r: number } | null): void;
+	/** The telescope coming to the eye and at it: the line that names what is at the middle of its round ("" for nothing), how strong it is, and how far the eyepiece's round has closed in over the view (0 to 1); null with it down. */
+	telescope?(state: { line: string; power: number; closed: number; aperture: number } | null): void;
 	/** A sound with nothing to show for itself, for whoever plays without the sound: which, and the way it came from if it has one. */
 	heard?(sound: "thunder" | "conch" | "gasp" | "dusk", way?: string): void;
 	/** A short word by the pointer for a moment: why something can't be done. */
@@ -4788,29 +4788,30 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			return;
 		}
 	};
-	// ── The magnifying glass (glass.ts): held to the eye it shows a second, narrow look through its lens (the scene
-	// drawn again into a target of its own, only while it is up), names what is under the middle of the lens, and
-	// enters an animal in the guide from much further off than the bare eye does ───────────────────────────────────
+	// ── The telescope (telescope.ts): raised to the eye it is drawn out, and the view becomes the eyepiece's: the eye's
+	// own camera narrowed by its strength, masked by the page to the eyepiece's round. What is at the middle of the round
+	// is named from much further off than the bare eye can tell anything, and an animal at the surface is entered ──────
 	/** `tag` says what kind of thing it is to a mission that wants something looked at: left out, an animal is `guide:<id>`. */
 	type Looked = { name: string; guide?: string; fact?: string; tag?: string; key?: string };
-	const glass = {
+	const scope = {
 		/** Asked for: held (a key, the mouse's right button), or put up and left there (a tapped word, a pad's button). */
 		held: false,
 		latched: false,
-		/** How far through raising it is, 0 to 1 by the clock; the hand eases it. */
+		/** How far through raising it is, 0 to 1 by the clock; the hand and the view ease it. */
 		up: 0,
-		power: GLASS.start as number,
-		target: null as THREE.WebGLRenderTarget | null,
-		/** The lens's look as it was last drawn: the way it faces, the tangent of half its angle, and of half the angle the lens takes up in the view. */
+		power: TELESCOPE.start as number,
+		/** How many times larger the view is now (1, the bare eye's, until it is at the eye), and how far the eyepiece's round has closed in, 0 to 1. */
+		times: 1,
+		closed: 0,
+		/** The view through it as it was last drawn: the way it looks, and the tangent of half the angle the round takes in. */
 		way: new THREE.Vector3(0, 0, -1),
 		spread: 0,
-		span: 0,
-		drawn: false,
 		lookedAt: -10,
 		line: "",
 		keep: -10,
 		seen: null as (Looked & { far: number }) | null,
-		shown: false,
+		/** How far the hand and the swell have turned the view, radians. */
+		drift: { yaw: 0, pitch: 0 },
 	};
 	/** What stands under the water round the town and how far each is grown over, as the seabed was last told. */
 	let grownNow: { x: number; z: number; floor: number; stage?: number }[] = [];
@@ -4818,124 +4819,142 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let peerNames: { name: string; x: number; y: number; z: number }[] = [];
 	/** Animals too large for a point: about how far each reaches from its middle. */
 	const BIG: Record<string, number> = { whale: 0.6, whaleshark: 0.45, orca: 0.3, ray: 0.25, beluga: 0.2, narwhal: 0.2, shark: 0.14, hammerhead: 0.14, dolphin: 0.12, kraken: 0.5, serpent: 0.3, aspidochelone: 1.2, dutchman: 1, selkie: 0.08, stelmo: 0.1 };
-	/** The rim's outer edge, against the glass inside it. */
-	const RIM = 1.22;
 	const guideName = (id: string) => GUIDE.find((one) => one.id === id)?.title ?? id;
-	/** Whether the glass can be put to the eye now: in the hand, and the hand before their own eyes (not from above, asleep, at work, or shut in a sub that is under). */
-	const glassCan = () => living.held() === "glass" && !outside() && !fade && me.asleep < 0 && !me.move && !me.work && !building && hand.group.parent?.visible !== false;
-	const lens: SecondLook = {
-		target: null as unknown as THREE.WebGLRenderTarget,
-		// The hands are left out of the look through the glass: it is they that hold it.
-		hide: [hand.group.parent ?? hand.group],
-		aim(camera, look) {
-			const got = hand.look?.(camera, look, glass.power) ?? null;
-			if (!got) return false;
-			glass.way.copy(got.way);
-			[glass.spread, glass.span, glass.drawn] = [got.spread, got.span, true];
-			return true;
-		},
+	/** Under the water, swimming: no telescope is any use there, and one at the eye comes down. */
+	const submerged = () => me.wet && me.depth > 0.05;
+	/**
+	 * Whether the telescope can be put to the eye now: in the hand, and the hand before their own eyes (not from above,
+	 * asleep, at work, under the water or shut in a sub that is under). On deck, ashore, at a helm (one hand off it), in a
+	 * boat, swimming at the surface, and from a dome or a sea room through its panes, it can.
+	 */
+	const scopeCan = () => living.held() === "telescope" && !outside() && !fade && me.asleep < 0 && !me.move && !me.work && !building && !submerged() && hand.group.parent?.visible !== false;
+	/**
+	 * Raises and lowers the telescope with the clock, and from how far up it is, how many times larger the view is and how
+	 * far the eyepiece's round has closed in: the hand brings it to the eye first, and then the view narrows. Returns how
+	 * far up it is, for the hand.
+	 */
+	const scopeTick = (dt: number) => {
+		if (!scopeCan()) scope.latched = false;
+		const want = scopeCan() && (scope.held || scope.latched) && !telling;
+		scope.up = Math.max(0, Math.min(1, scope.up + ((want ? 1 : -1) * dt) / TELESCOPE.raise));
+		const up = eased(scope.up);
+		scope.times = living.held() === "telescope" ? magnified(up, scope.power) : 1;
+		const k = Math.min(1, Math.max(0, (up - AT_THE_EYE) / 0.3));
+		scope.closed = living.held() === "telescope" ? k * k * (3 - 2 * k) : 0;
+		follow.steadied(scope.times);
+		const swell = me.ashore ? 0 : Math.min(1, Math.max(0, (calm - 0.4) / 2.4));
+		const wander = drift(time, swell, keepStill?.() ?? false);
+		const on = scope.closed;
+		[scope.drift.yaw, scope.drift.pitch] = [wander.yaw * on, wander.pitch * on];
+		return scope.up;
 	};
 	/**
-	 * Raises and lowers the glass with the clock, and while it is near the eye has the scene draw the look through it:
-	 * into a square target half the view's height across (192 to 640 pixels), which is made the first time it is wanted.
-	 * Returns how far up it is, for the hand.
+	 * The view through it, put on the camera once the eyes have placed it: turned a little by the hand and the swell,
+	 * and narrowed. What way it then looks and how wide its round is are kept for naming what is at the middle.
 	 */
-	const glassTick = (dt: number) => {
-		if (!glassCan()) glass.latched = false;
-		const want = glassCan() && (glass.held || glass.latched) && !telling;
-		glass.up = Math.max(0, Math.min(1, glass.up + ((want ? 1 : -1) * dt) / GLASS.raise));
-		const on = glass.up > 0.4 && hand.look !== undefined && living.held() === "glass";
-		if (on) {
-			const side = Math.max(192, Math.min(640, 2 * Math.round(size.height / 4)));
-			if (!glass.target) {
-				glass.target = new THREE.WebGLRenderTarget(side, side, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
-				hand.show?.(glass.target.texture);
-			} else if (Math.abs(glass.target.width - side) > 32) glass.target.setSize(side, side);
-			lens.target = glass.target;
-		} else glass.drawn = false;
-		if (on !== glass.shown) scene.glass(on ? lens : null);
-		glass.shown = on;
-		return glass.up;
+	const scopeView = (cam: THREE.PerspectiveCamera) => {
+		if (scope.times <= 1.0001 && scope.closed === 0) return;
+		if (scope.drift.yaw) cam.rotateY(scope.drift.yaw);
+		if (scope.drift.pitch) cam.rotateX(scope.drift.pitch);
+		cam.fov = scopeFov(cam.fov, scope.times);
+		cam.updateProjectionMatrix();
+		cam.updateMatrixWorld();
+		cam.getWorldDirection(scope.way);
+		scope.spread = field(size.width, size.height, cam.fov).spread;
 	};
-	/** Everything about that the glass can name, in the scene's frame. */
-	const glassSights = (): Sight<Looked>[] => {
+	/** The land the middle of the round falls on, if any is there before `far`: where, and the place's word for it. */
+	const LAND_WORDS: Record<string, string> = { islands: "Island", coast: "The coast", canal: "The canal bank", lake: "The shore" };
+	const landAhead = (eye: THREE.Vector3, way: THREE.Vector3, far: number) => {
+		if (!scenery.hasLand()) return null;
+		for (let d = 0.6; d < far; d += Math.max(0.25, d * 0.015)) {
+			const [x, y, z] = [eye.x + way.x * d, eye.y + way.y * d, eye.z + way.z * d];
+			const high = scenery.ground(x + adrift.x, z + adrift.z);
+			if (high !== null && high > 0.02 && y <= high) {
+				// Its height: the highest of the land about where the look met it.
+				let top = high;
+				for (const out of [2, 5, 9]) for (let n = 0; n < 12; n++) top = Math.max(top, scenery.ground(x + adrift.x + Math.cos(n * 0.524) * out, z + adrift.z + Math.sin(n * 0.524) * out) ?? 0);
+				return { x, y, z, far: d, name: LAND_WORDS[place] ?? "Land", fact: `Rises to ${shown(top)} m` };
+			}
+		}
+		return null;
+	};
+	/** Everything about that the telescope can name, in the scene's frame. */
+	const scopeSights = (): Sight<Looked>[] => {
 		const eye = scene.camera.position;
 		const [wx, wz] = [eye.x + adrift.x, eye.z + adrift.z];
 		const list: Sight<Looked>[] = [];
 		const animal = (one: { id: string; x: number; y: number; z: number }, reach: number) => list.push({ x: one.x, y: one.y, z: one.z, size: BIG[one.id] ?? 0.07, reach, what: { name: guideName(one.id), guide: one.id, fact: factOf(one.id) } });
-		// The sea's animals answer for the nearest of each kind to a point: asked from the eye, and from points out along the lens's own line.
-		for (const [along, reach] of [[0, GLASS.reach], [2.5, 2], [6, 3.5], [10, 5]] as const) {
-			const [x, y, z] = [eye.x + glass.way.x * along, eye.y + glass.way.y * along, eye.z + glass.way.z * along];
-			// From over the water only what is at the top of it.
-			const from = eye.y >= 0 ? Math.max(y, 0.01) : y;
-			for (const one of creatures?.seen(x, from, z, reach) ?? []) animal(one, GLASS.reach);
-			for (const one of pelagic.seen(x, from, z, reach, adrift)) animal(one, GLASS.reach);
-			for (const one of seabed.seen(x, y, z, Math.min(reach, GLASS.reefReach))) animal(one, GLASS.reefReach);
+		// From over the water, what is at the top of it: whatever is awash, a fin, a back, a blow. The sea's animals answer
+		// for the nearest of each kind to a point: asked from points out along the line it looks, each for the stretch round it.
+		const dry = eye.y >= 0;
+		const reach = dry ? TELESCOPE.reach : TELESCOPE.murk;
+		// Something of it through the surface: a large animal's middle is further down than a fin or a fluke it shows.
+		const awash = (one: { id: string; y: number }) => one.y > -TELESCOPE.awash - 0.6 * (BIG[one.id] ?? 0);
+		for (let along = 0; along < reach; along += Math.max(2, along * 0.35)) {
+			const [x, z] = [eye.x + scope.way.x * along, eye.z + scope.way.z * along];
+			const round = Math.max(2.5, along * 0.4);
+			const y = dry ? 0 : eye.y + scope.way.y * along;
+			for (const one of creatures.seen(x, y, z, round)) if (!dry || awash(one)) animal(one, reach);
+			for (const one of pelagic.seen(x, y, z, round, adrift)) if (!dry || awash(one)) animal(one, reach);
+			// The reef's small things only from among them, through a dome's panes: from over the water they are not seen.
+			if (!dry) for (const one of seabed.seen(x, y, z, Math.min(round, TELESCOPE.murk))) animal(one, TELESCOPE.murk);
 		}
 		// The sea's legends are known through it from as far off as a ship is.
-		for (const one of myth.seen(eye.x, eye.y, eye.z, GLASS.far)) animal(one, GLASS.far);
-		// What has grown on the town's own modules under the water.
-		for (const st of grownNow) {
-			const id = (st.stage ?? 0) >= 3 ? (WARM ? "coral" : "kelp") : (st.stage ?? 0) >= 2 ? "mussel" : null;
-			if (id) list.push({ x: st.x, y: st.floor + 0.25, z: st.z, size: 0.45, reach: GLASS.reefReach, what: { name: guideName(id), guide: id, fact: factOf(id) } });
-		}
-		// What there is to take: from over the water, not what lies on the bottom under more than a few metres of it; from under it, not what is ashore.
-		const dry = eye.y >= 0;
-		for (const find of finds.around(wx, wz, GLASS.near, dry ? ["float", "bed", "land", "shoal"] : ["float", "bed", "shoal"]).slice(0, 60)) {
-			if (dry && find.lies !== "float" && find.lies !== "land" && find.y < -0.3) continue;
-			list.push({ x: find.x - adrift.x, y: find.y, z: find.z - adrift.z, size: find.lies === "shoal" ? 0.35 : 0.05, reach: GLASS.near, what: { name: find.lies === "shoal" ? "Shoal" : itemName(find.item, find.gives), ...(find.lies === "shoal" ? { tag: "shoal" } : {}) } });
-		}
-		for (const peer of peerNames) list.push({ x: peer.x, y: peer.y - 0.25, z: peer.z, size: 0.3, reach: dry ? GLASS.far : GLASS.near, what: { name: peer.name } });
-		// From under the water that is all that can be made out, and the barge on the bottom.
+		for (const one of myth.seen(eye.x, eye.y, eye.z, TELESCOPE.far)) animal(one, TELESCOPE.far);
 		if (!dry) {
-			list.push({ x: wreckAt.x - adrift.x, y: floorAt(wreckAt.x, wreckAt.z) + 0.4, z: wreckAt.z - adrift.z, size: 1.5, reach: GLASS.near, what: { name: "The barge" } });
+			// What has grown on the town's own modules, seen out of the panes.
+			for (const st of grownNow) {
+				const id = (st.stage ?? 0) >= 3 ? (WARM ? "coral" : "kelp") : (st.stage ?? 0) >= 2 ? "mussel" : null;
+				if (id) list.push({ x: st.x, y: st.floor + 0.25, z: st.z, size: 0.45, reach: TELESCOPE.murk, what: { name: guideName(id), guide: id, fact: factOf(id) } });
+			}
+			list.push({ x: wreckAt.x - adrift.x, y: floorAt(wreckAt.x, wreckAt.z) + 0.4, z: wreckAt.z - adrift.z, size: 1.5, reach: TELESCOPE.murk, what: { name: "The barge" } });
 			return list;
 		}
+		// What there is to take, adrift or ashore: not what lies on the bottom.
+		for (const find of finds.around(wx, wz, TELESCOPE.near, ["float", "land", "shoal"]).slice(0, 80)) {
+			list.push({ x: find.x - adrift.x, y: Math.max(find.y, 0), z: find.z - adrift.z, size: find.lies === "shoal" ? 0.35 : 0.05, reach: TELESCOPE.near, what: { name: find.lies === "shoal" ? "Shoal" : itemName(find.item, find.gives), ...(find.lies === "shoal" ? { tag: "shoal" } : {}) } });
+		}
+		for (const peer of peerNames) list.push({ x: peer.x, y: peer.y - 0.25, z: peer.z, size: 0.3, reach: TELESCOPE.far, what: { name: peer.name } });
 		// Boats: their own lying off, the rest of their fleet and the villages' boats.
 		const own = tugs[0];
-		if (own?.placed && me.aboard < 0) list.push({ x: own.x, y: 0.1, z: own.z, size: 0.3, reach: GLASS.far, what: { name: `Your ${VESSELS[me.vessel].name.toLowerCase()}` } });
-		for (const spare of spares) list.push({ x: spare.x - adrift.x, y: 0.1, z: spare.z - adrift.z, size: 0.3, reach: GLASS.far, what: { name: VESSELS[spare.kind].name, tag: "boat", key: `spare:${spare.kind}:${Math.round(spare.x)}:${Math.round(spare.z)}` } });
-		for (const boat of [...villageViews.values()].flatMap((one) => one.people.boats())) list.push({ x: boat.x - adrift.x, y: 0.1, z: boat.z - adrift.z, size: 0.25, reach: GLASS.far, what: { name: VESSELS[boat.kind].name, tag: "boat", key: boat.id } });
-		for (const sight of life.sights()) list.push({ x: sight.x - adrift.x, y: sight.y, z: sight.z - adrift.z, size: sight.size, reach: GLASS.far, what: { name: sight.name, tag: "boat", key: sight.name } });
+		if (own?.placed && me.aboard < 0) list.push({ x: own.x, y: 0.1, z: own.z, size: 0.3, reach: TELESCOPE.far, what: { name: `Your ${VESSELS[me.vessel].name.toLowerCase()}` } });
+		for (const spare of spares) list.push({ x: spare.x - adrift.x, y: 0.1, z: spare.z - adrift.z, size: 0.3, reach: TELESCOPE.far, what: { name: VESSELS[spare.kind].name, tag: "boat", key: `spare:${spare.kind}:${Math.round(spare.x)}:${Math.round(spare.z)}` } });
+		for (const boat of [...villageViews.values()].flatMap((one) => one.people.boats())) list.push({ x: boat.x - adrift.x, y: 0.1, z: boat.z - adrift.z, size: 0.25, reach: TELESCOPE.far, what: { name: VESSELS[boat.kind].name, tag: "boat", key: boat.id } });
+		for (const sight of life.sights()) list.push({ x: sight.x - adrift.x, y: sight.y, z: sight.z - adrift.z, size: sight.size, reach: TELESCOPE.far, what: { name: sight.name, tag: "boat", key: sight.name } });
 		// The places: the villages, the other bases, and the buoys over the sites not yet taken.
-		for (const { village } of villages.near(wx, wz, GLASS.far)) list.push({ x: village.x - adrift.x, y: 0.3, z: village.z - adrift.z, size: village.extent, reach: GLASS.far + village.extent, what: { name: village.name } });
+		for (const { village } of villages.near(wx, wz, TELESCOPE.far)) list.push({ x: village.x - adrift.x, y: 0.3, z: village.z - adrift.z, size: village.extent, reach: TELESCOPE.far + village.extent, what: { name: village.name } });
 		for (const { base, n } of others()) {
 			const at = whereIs(n);
-			list.push({ x: at.x - adrift.x, y: 0.3, z: at.z - adrift.z, size: at.radius, reach: GLASS.far, what: { name: base.name, fact: goodFor(base.at) } });
+			list.push({ x: at.x - adrift.x, y: 0.3, z: at.z - adrift.z, size: at.radius, reach: TELESCOPE.far, what: { name: base.name, fact: goodFor(base.at) } });
 		}
 		host.sites.forEach((site, n) => {
-			if (!siteTaken(n)) list.push({ x: site.x - adrift.x, y: 0.4, z: site.z - adrift.z, size: 0.5, reach: GLASS.far, what: { name: `Site ${n + 1}`, fact: goodFor(site) } });
+			if (!siteTaken(n)) list.push({ x: site.x - adrift.x, y: 0.4, z: site.z - adrift.z, size: 0.5, reach: TELESCOPE.far, what: { name: `Site ${n + 1}`, fact: goodFor(site) } });
 		});
 		return list;
 	};
-	/** With the glass at the eye: names what is under the middle of the lens, a few times a second, and enters an animal seen through it. */
-	const glassTell = () => {
-		if (!glass.drawn || (hand.atEye ?? 0) < 0.85) {
-			if (glass.seen || glass.line) [glass.seen, glass.line] = [null, ""];
-			return void ui.glass?.(null);
+	/** With the telescope at the eye: names what is at the middle of the round, a few times a second, and enters an animal seen through it. */
+	const scopeTell = () => {
+		const at = scope.closed >= 1 && scope.times > 1.0001;
+		if (!at) {
+			if (scope.seen || scope.line) [scope.seen, scope.line] = [null, ""];
+			return void ui.telescope?.(scope.closed > 0 ? { line: "", power: Math.round(scope.power), closed: scope.closed, aperture: TELESCOPE.aperture } : null);
 		}
-		if (time - glass.lookedAt >= 0.12 || time < glass.lookedAt) {
-			glass.lookedAt = time;
+		if (time - scope.lookedAt >= 0.12 || time < scope.lookedAt) {
+			scope.lookedAt = time;
 			const eye = scene.camera.position;
-			const found = underLens(glassSights(), eye, glass.way, glass.spread);
-			glass.seen = found ? { ...found.what, far: found.far } : null;
-			// The line stays a moment after the lens has left a thing, so it does not flicker as a hand moves.
-			if (found) [glass.line, glass.keep] = [glassLine(found.what.name, found.far, found.what.fact), time + 0.4];
-			else if (time > glass.keep) glass.line = "";
-			if (found?.what.guide && !guide.has(found.what.guide) && !telling && !fade) enter(found.what.guide, lensOn(-1.25 * RIM));
+			const found = underScope(scopeSights(), eye, scope.way, scope.spread);
+			// Nothing else there: the land it falls on, if it falls on any nearer than the eye can tell a coast from.
+			const land = found ? null : eye.y >= 0 ? landAhead(eye, scope.way, TELESCOPE.far) : null;
+			scope.seen = found ? { ...found.what, far: found.far } : land ? { name: land.name, fact: land.fact, tag: "land", far: land.far } : null;
+			// The line stays a moment after the round has left a thing, so it does not flicker as a hand moves.
+			if (scope.seen) [scope.line, scope.keep] = [sightLine(scope.seen.name, scope.seen.far, scope.seen.fact), time + 0.4];
+			else if (time > scope.keep) scope.line = "";
+			// An animal seen through it goes into the guide, its name said under the round.
+			if (found?.what.guide && !guide.has(found.what.guide) && !telling && !fade && !tierSaying()) enter(found.what.guide, { x: size.width / 2, y: size.height / 2 + field(size.width, size.height, scene.camera.fov).r * 0.6 });
 			// A mission may have been waiting for just this to be looked at: each thing counts once.
 			if (found) life.observed(found.what.tag ?? (found.what.guide ? `guide:${found.what.guide}` : ""), found.what.key ?? found.what.name);
 		}
-		const at = lensOn(0);
-		// The line stands clear of the rim, which is a fifth as wide again as the glass.
-		ui.glass?.({ line: glass.line, power: Math.round(glass.power * 10) / 10, x: at.x, y: at.y, r: at.r * RIM });
-	};
-	/** Where the lens is on the canvas, and how wide; `up` lens-radii above its middle. */
-	const lensOn = (up: number) => {
-		const eye = scene.camera.position;
-		spotOn.set(eye.x + glass.way.x, eye.y + glass.way.y, eye.z + glass.way.z).project(scene.camera);
-		const r = (glass.span * size.height) / 2 / Math.tan((scene.camera.fov * Math.PI) / 360);
-		return { x: ((spotOn.x + 1) / 2) * size.width, y: ((1 - spotOn.y) / 2) * size.height + up * r, r };
+		ui.telescope?.({ line: scope.line, power: Math.round(scope.power), closed: scope.closed, aperture: TELESCOPE.aperture });
 	};
 	const WARM = climate.id === "lagoon";
 	/** What has grown on the modules under the water: how many at each stage. */
@@ -6089,7 +6108,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (p.seg !== st.seg) {
 			const was = stairAt(flights.slice(0, st.seg).reduce((sum, d) => sum + d, 0) + 0.001).turn;
 			const turn = p.turn - was;
-			follow.turnBy(Math.atan2(Math.sin(turn), Math.cos(turn)) / 0.006, 0);
+			follow.turnBy(Math.atan2(Math.sin(turn), Math.cos(turn)) / 0.006, 0, false, true);
 			st.seg = p.seg;
 		}
 		if (end < 0) return;
@@ -6850,7 +6869,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			else if (fight.early !== null && h.mode === "charge" && time >= fight.cue.opens - 0.08) strike();
 			const bearing = Math.atan2(h.z - me.z, h.x - me.x) + Math.PI;
 			const turn = Math.atan2(Math.sin(bearing - follow.yaw()), Math.cos(bearing - follow.yaw()));
-			if (Math.abs(turn) > 0.05) follow.turnBy((turn * Math.min(1, dt * 3.5)) / 0.006, 0);
+			if (Math.abs(turn) > 0.05) follow.turnBy((turn * Math.min(1, dt * 3.5)) / 0.006, 0, false, true);
 		} else if (fight.cue) {
 			fight.cue = null;
 			fight.early = null;
@@ -7573,9 +7592,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			hand.play("raise", 0.3);
 			return ui.news(held ? `In hand: ${nodeOf(held)?.name ?? held}` : "Bare hands");
 		}
-		if (what === "glass") {
-			if (!glassCan()) return audio.deny();
-			glass.latched = !(glass.latched || glass.held);
+		if (what === "telescope") {
+			if (!scopeCan()) return audio.deny();
+			scope.latched = !(scope.latched || scope.held);
 			return;
 		}
 		if (what === "light") {
@@ -8313,7 +8332,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			// What each place can pay for is counted again a few times a second, and at once when the bar itself changes.
 			const key = barSave(bar).join("|");
 			if (key !== barView.key || time - barView.at > 0.2 || time < barView.at) Object.assign(barView, { key, at: time, slots: bar.map(barSeen) });
-			ui.hotbar?.({ slots: barView.slots, at: barAt, pass: making.pass, turn: making.turn, why: ghost.visible ? ghostGoal.refused : "" });
+			const inHand = living.held();
+			ui.hotbar?.({ slots: barView.slots, at: barAt, pass: making.pass, turn: making.turn, why: ghost.visible ? ghostGoal.refused : "", tool: inHand ? { id: inHand, name: nodeOf(inHand)?.name ?? inHand, up: inHand === "telescope" && scope.up > 0.5 } : null });
 		} else ui.hotbar?.(null);
 		placeChests();
 		placeFleet();
@@ -8724,8 +8744,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const food = ITEM_IDS.some((id) => foodOf(id) > 0 && (atHarbour() ? have(id) : (body.bag.get(id) ?? 0)) > 0);
 		const tooled = living.kit().tools.length > 0;
 		const inHandNow = living.held();
-		const glassKey: { key?: string; label: string; act?: Act }[] = inHandNow === "glass" && glassCan() ? (glass.up > 0.5 ? [{ key: "`", label: "Lower the glass", act: "glass" as const }, { key: "- =", label: `${Math.round(glass.power * 10) / 10}×` }] : [{ key: "`", label: "Raise the glass", act: "glass" as const }]) : [];
-		const toolKey: { key?: string; label: string; act?: Act }[] = tooled ? [{ key: "Q", label: inHandNow ? `In hand: ${nodeOf(inHandNow)?.name ?? inHandNow}` : "Bare hands", act: "tool" as const }, ...glassKey] : [];
+		const scopeKey: { key?: string; label: string; act?: Act }[] = inHandNow === "telescope" && scopeCan() ? (scope.up > 0.5 ? [{ key: "`", label: "Lower the telescope", act: "telescope" as const }, { key: "- =", label: `${Math.round(scope.power)}×` }] : [{ key: "`", label: "Raise the telescope", act: "telescope" as const }]) : [];
+		const toolKey: { key?: string; label: string; act?: Act }[] = tooled ? [{ key: "Q", label: inHandNow ? `In hand: ${nodeOf(inHandNow)?.name ?? inHandNow}` : "Bare hands", act: "tool" as const }, ...scopeKey] : [];
 		// At a drone dock: K builds another drone, as the workbench's K makes a tool.
 		const droneKey: { key?: string; label: string; act?: Act }[] = dockHere() && !atBench() ? [{ key: "K", label: `Build a drone${costText(droneCost()) ? ` · ${costText(droneCost())}` : ""}`, act: "make" as const }] : [];
 		const canLight = !me.wet && (living.has("torch") || living.owned("lamp"));
@@ -8829,7 +8849,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					...(ladder && deeper ? [{ key: "C", label: "Down the ladder", act: "dive" as const }] : []),
 					...(j >= 0 ? [{ key: "K", label: `Fit out: ${fit}`, act: "make" as const }] : []),
 					...(fit === "Bunks" ? [{ label: "Sleeps 4" }] : fit === "Garden" ? [{ label: "Greens under lamps: 1.2 kg a day for 6 kWh" }] : []),
-					...glassKey,
+					...scopeKey,
 					{ key: "W A S D", label: "Walk" },
 					{ key: "Drag", label: "Look" },
 				]);
@@ -8839,7 +8859,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				return ui.prompt([
 					{ label: me.level > 1 ? `Upper deck ${me.level}` : "Upper deck" },
 					...(rail ? [{ key: "J", label: "Jump from the rail", act: "jump" as const }] : []),
-					...glassKey,
+					...scopeKey,
 					{ key: "W A S D", label: "Walk" },
 					{ label: me.level < storeys(me.on) ? "Stairs: up by the rail, down inside it" : "Stair: walk onto its head" },
 				]);
@@ -8859,7 +8879,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				...(atHarbour() && carried() > 0 ? [{ key: "T", label: "Stow the bag", act: "stow" as const }] : []),
 				...chestKey(),
 				...lightKey,
-				...glassKey,
+				...scopeKey,
 				...droneKey,
 				{ key: "W A S D", label: "Walk" },
 				{ key: "Shift", label: "Run" },
@@ -8900,7 +8920,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					? [ready(lying) ? { key: "Space", label: "Take in tow", act: "hook" as const } : { label: `Yard needs ${Math.ceil(leftToBuild(lying))} s more` }]
 					: []),
 			...(ashore ? [{ key: "E", label: hauled ? "Step off, leave the tow" : "Step off", act: "use" as const }] : []),
-			...glassKey,
+			...scopeKey,
 			...(!hauled && lying < 0 && !ashore && !me.crane && !me.lift ? (me.vessel === "dinghy" ? [{ key: "A D", label: "Tiller" }, { key: "S", label: "Spill the wind" }] : [{ key: "W S", label: motorNow.rowing || (motorNow.dead && ENERGY[me.vessel].oars > 0 && !motorNow.limp) ? (me.vessel === "skiff" ? "Oars" : "Paddle") : "Engine" }, { key: "A D", label: "Rudder" }, { key: "Shift", label: "Full ahead" }]) : []),
 		]);
 		const compass = bearing(Math.cos(tug.heading), Math.sin(tug.heading));
@@ -9530,11 +9550,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const atHelm = tug && helmAt && !me.move && !above && sunkBy < 0.1 ? helmAt : null;
 			const [right, left] = [viewGrip(atHelm?.right ?? null), viewGrip(atHelm?.left ?? null)];
 			const sway = { moving: time - me.moving < 0.2 ? Math.min(1, going / 0.9) : 0, wet: me.wet, under: me.depth > 0.05, turn: Math.max(-1, Math.min(1, (yawNow - yawWas) / Math.max(dt, 1e-3) / 3)), alight: living.burning()?.id === "torch" };
-			// A glass put to the eye takes the right hand off whatever it held.
-			const lifting = glassTick(dt);
-			hand.update(time, dt, { ...sway, helm: lifting > 0 ? null : right, glass: lifting });
+			// A telescope put to the eye takes the right hand off whatever it held.
+			const lifting = scopeTick(dt);
+			hand.update(time, dt, { ...sway, helm: lifting > 0 ? null : right, telescope: lifting });
 			me.mesh?.raise?.(lifting > 0.5 ? 1 : 0);
-			glassTell();
+			scopeTell();
 			const other = left ? bodies.leftHand() : null;
 			if (other) other.update(time, dt, { ...sway, helm: left });
 			if (lefty) lefty.group.visible = left !== null;
@@ -9545,11 +9565,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			yawWas = yawNow;
 			bodies.tick(time, dt, me.wet && me.depth > 0.05 && !tug ? eye : null);
 			shine(look.light.night);
+			// Through a telescope at the eye, last of all: the view narrowed, and turned a little by the hand and the swell.
 			const leaning = above
 				? view
 				: (cam: THREE.PerspectiveCamera) => {
 						view(cam);
 						cam.quaternion.premultiply(eyeTilt);
+						scopeView(cam);
 					};
 			return { view: spy ? spyView : leaning, look };
 		},
@@ -9839,9 +9861,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			ladders: [...ladderOf].map(([i, edge]) => ({ i, edge, ...spotOf(i) })),
 			/** The tier the base stands at, what the next takes, and what is counted for it. */
 			tier: { n: tier, name: tierName(tier), next: tierGoals(tier + 1, tierView()), view: tierView(), built: [...builtOnce], upkeep: upkeep() },
+			/** The telescope: in the hand, how far up, how many times larger it makes the view and at what it is set, how far its round has closed in, the camera's look, and what is at the middle of the round. */
+			telescope: { held: living.held() === "telescope", up: scope.up, atEye: hand.atEye ?? 0, power: scope.power, times: scope.times, closed: scope.closed, fov: scene.camera.fov, eyeFov: 68, spread: scope.spread, way: scope.way.toArray(), drift: { ...scope.drift }, line: scope.line, seen: scope.seen, handShown: hand.group.visible, can: scopeCan() },
 			/** What is felt: the knock the view has taken and what it does to the eye, the hold a blow leaves, and the lens. */
-			glass: { held: living.held() === "glass", up: glass.up, atEye: hand.atEye ?? 0, power: glass.power, drawing: glass.shown, side: glass.target?.width ?? 0, line: glass.line, seen: glass.seen, fov: glass.drawn ? (2 * Math.atan(glass.spread) * 180) / Math.PI : 0, span: glass.span, eyeFov: scene.camera.fov, lens: glass.drawn ? lensOn(0) : null },
-			feel: { trauma: follow.trauma(), hitstop: Math.max(0, hitstop), ...follow.feel(), tool: living.held(), eyeLag, passing: passing !== null },
 			me: { x: me.x, z: me.z, aboard: me.aboard, towing: me.towing, level: me.level, y: me.y, on: me.on, stair: me.stair && { ...me.stair, of: stairLength }, cellar: me.cellar, deep: me.deep },
 			domes: [...domes.values()].map((d) => ({ ...d, id: domeId(d.q, d.r), ...bare.slot(d.q, d.r), joins: joinsAt(d.q, d.r, d.level).filter(Boolean).length })),
 			sea: [...lowers].map(([j, fits]) => ({ j, x: spotOf(j).x, z: spotOf(j).z, fits: [...fits], joins: fits.map((_, n) => seaJoins(j, n + 1).filter(Boolean).length) })),
@@ -10059,17 +10081,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		walk,
 		swim,
 		act,
-		/** The magnifying glass: held to the eye for as long as it is asked for (`true`), and whether it is at the eye now. */
-		glass(on: boolean) {
-			glass.held = on;
+		/** The telescope: held to the eye for as long as it is asked for (`true`). */
+		telescope(on: boolean) {
+			scope.held = on;
 		},
 		/** Whether it is in the hand and could be put up; and whether it is up. */
-		glassReady: () => glassCan(),
-		glassUp: () => glass.up > 0.5,
-		/** The glass's strength changed, by a wheel's `factor` or a key's step (1 stronger, −1 weaker). False with the glass down: the wheel is the view's. */
-		glassPower(by: { factor: number } | { step: 1 | -1 }) {
-			if (glass.up <= 0.5) return false;
-			glass.power = "factor" in by ? powerBy(glass.power, by.factor) : powerStep(glass.power, by.step);
+		telescopeReady: () => scopeCan(),
+		telescopeUp: () => scope.up > 0.5,
+		/** Its strength changed, by a wheel's `factor` or a key's step (1 stronger, −1 weaker). False with it down: the wheel is the view's. */
+		telescopePower(by: { factor: number } | { step: 1 | -1 }) {
+			if (scope.up <= 0.5) return false;
+			scope.power = "factor" in by ? powerBy(scope.power, by.factor) : powerStep(scope.power, by.step);
 			return true;
 		},
 		/** Whether the colonist has a module in hand, to build with; and takes module `n` (1 and up) in hand, or puts it away (the same again, or 0). */
@@ -10889,27 +10911,21 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			syncKit();
 			return living.kit();
 		},
-		/** For tests: a tool put in the hand; the glass put up and left there, or taken down; its strength set. */
+		/** For tests: a tool put in the hand; the telescope put up and left there, or taken down; its strength set. */
 		testHold(id: string | null) {
 			hold(id);
 			return living.held();
 		},
-		testGlass(up: boolean, power?: number) {
-			glass.latched = up && glassCan();
-			if (power) glass.power = powerBy(power, 1);
-			return glass.latched;
+		testTelescope(up: boolean, power?: number) {
+			scope.latched = up && scopeCan();
+			if (power) scope.power = powerBy(power, 1);
+			return scope.latched;
 		},
-		/** For tests: the look through the glass as it was last drawn, as `n` by `n` samples of its colour (red, green, blue, 0 to 255), top row first; null with the glass down. */
-		testLens(n = 8) {
-			if (!glass.target || !glass.shown) return null;
-			const side = glass.target.width;
-			const all = scene.pixels(glass.target);
-			const at = (k: number) => Math.min(side - 1, Math.floor(((k + 0.5) * side) / n));
-			return Array.from({ length: n * n }, (_, i) => {
-				const from = (at(n - 1 - Math.floor(i / n)) * side + at(i % n)) * 4;
-				return [all[from] ?? 0, all[from + 1] ?? 0, all[from + 2] ?? 0];
-			});
+		/** For tests: a whale brought on now, far off (one that breaches, or not, if it is said); and where each animal of a kind is drawn now, in the scene, within `reach` of the eye. */
+		testWhale(breach?: boolean) {
+			creatures.hurry(breach);
 		},
+		testSeen: (kind: string, reach = 60) => creatures.seen(scene.camera.position.x, 0, scene.camera.position.z, reach).filter((one) => one.id === kind),
 		testWarmth(value: number) {
 			warmth = value;
 		},
@@ -11306,8 +11322,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				heading: tug ? tug.heading : follow.yaw() + Math.PI,
 				vessel: tug ? me.vessel : null,
 				tint: [0.95, 0.72, 0.1] as [number, number, number],
-				// What is in the hand, for the others to see: a light only while it burns; and a glass held to the eye.
-				...(living.held() && (living.lit() || (living.held() !== "torch" && living.held() !== "lamp")) ? { tool: living.held() as string, ...(glass.up > 0.5 ? { up: true } : {}) } : {}),
+				// What is in the hand, for the others to see: a light only while it burns; and a telescope at the eye.
+				...(living.held() && (living.lit() || (living.held() !== "torch" && living.held() !== "lamp")) ? { tool: living.held() as string, ...(scope.up > 0.5 ? { up: true } : {}) } : {}),
 				base: townSaid.base,
 			};
 		},
@@ -11347,11 +11363,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					const lift = peer.on === "land" ? 0 : wet ? (at.y > -0.3 ? raft.heightAt(x, z, 1) : 0) - 0.09 : raft.nearestDeck(x, z).d < 1.02 ? raft.deckLift(x, z) : peer.base ? raft.heightAt(peer.base.x - adrift.x, peer.base.z - adrift.z, raft.deckChop()) : raft.heightAt(x, z, raft.deckChop());
 					drawn.figure.group.position.set(x, at.y + lift, z);
 					drawn.figure.group.rotation.y = -at.heading + Math.PI / 2;
-					// What is in their hand, and a glass at their eye.
+					// What is in their hand, and a telescope drawn out at their eye.
 					const tool = (TOOL_IDS as readonly string[]).includes(peer.tool ?? "") ? (peer.tool as (typeof TOOL_IDS)[number]) : null;
 					if (tool !== drawn.tool) drawn.figure.hold(tool);
 					drawn.tool = tool;
-					drawn.figure.raise?.(tool === "glass" && peer.up ? 1 : 0);
+					drawn.figure.raise?.(tool === "telescope" && peer.up ? 1 : 0);
 					drawn.figure.pose(time, wet ? (going > 0.1 ? "swim" : "tread") : going > 0.8 ? "run" : going > 0.06 ? "walk" : "idle", going);
 				}
 				// Their boat, lying where they left it.
@@ -11393,6 +11409,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				drawn.beacon.position.set(mx, head + 0.06 * size + 0.03 * Math.sin(time * 2), mz);
 				drawn.beacon.rotation.y = time * 1.5;
 				drawn.beacon.scale.setScalar(size);
+				// A marker is the page's, not the sea's: it is not seen through a telescope.
+				drawn.beacon.visible = scope.closed === 0;
 				anchors.push({ id: peer.id, name: peer.name, x: mx, y: head + 0.2 * size, z: mz });
 			}
 			for (const [id, drawn] of peers) {
@@ -11500,10 +11518,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			persist();
 			gone = true;
 			timers.clear();
-			scene.glass(null);
-			hand.show?.(null);
-			glass.target?.dispose();
-			ui.glass?.(null);
+			follow.steadied(1);
+			ui.telescope?.(null);
 			for (const tug of tugs) {
 				tug.boat.remove();
 				scene.drop(tug.line);

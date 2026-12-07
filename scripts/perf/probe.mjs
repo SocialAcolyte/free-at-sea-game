@@ -230,21 +230,21 @@ const SCENES = [
 	},
 	{
 		name: "quay",
-		about: "A Colonist on the quay by day, looking out over the town, the magnifying glass in hand",
+		about: "A Colonist on the quay by day, looking out over the town, the telescope in hand",
 		async set(game) {
 			await game.begin({ play: "Colonist", mode: "Creative", name: "Probe" });
-			await game.call(`[g.testOpening(true), g.testNight(0.3), g.testStand(0.5, -0.5), g.testHold("glass"), g.testRun(0.5), g.testTip(2.6, 0.1)]`);
-			await game.waitFor(`d.glass.held && d.glass.up === 0`);
+			await game.call(`[g.testOpening(true), g.testNight(0.3), g.testStand(0.5, -0.5), g.testHold("telescope"), g.testRun(0.5), g.testTip(2.6, 0.1)]`);
+			await game.waitFor(`d.telescope.held && d.telescope.up === 0`);
 		},
 	},
 	{
-		name: "quay-glass",
-		about: "The same, the glass at the eye: the scene is drawn a second time through its lens",
+		name: "quay-telescope",
+		about: "The same, the telescope at the eye at 8×: the eye's own camera narrowed, nothing drawn twice",
 		async set(game) {
 			await SCENES.find((scene) => scene.name === "quay").set(game);
-			await game.call(`g.testGlass(true)`);
-			await game.waitFor(`d.glass.atEye > 0.99 && d.glass.drawing`);
-			return `lens ${await game.g(`d.glass.side`)} px a side`;
+			await game.call(`g.testTelescope(true)`);
+			await game.waitFor(`d.telescope.closed >= 1 && d.telescope.times > 7.9`);
+			return `${(await game.g(`d.telescope.fov`)).toFixed(1)}° through it`;
 		},
 	},
 	// The sea's legends (mythworld.ts), each at the heaviest moment of its meeting: what a frame costs with one about.

@@ -1629,8 +1629,8 @@ body[data-sheet] .talk:not(.incident) {
 	background: radial-gradient(ellipse 70% 45% at 50% 32%, oklch(0.16 0.03 250 / 0.5), transparent 75%);
 }
 
-/* While it stands, nothing else comes and goes round it: the news line, tips, a banner, the name of a part in hand. */
-body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .hand) {
+/* While it stands, nothing else comes and goes round it: the news line, tips, a banner, the name of a part in hand, the line under the telescope. */
+body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .hand, .scope-line) {
 	visibility: hidden;
 }
 
@@ -2285,49 +2285,68 @@ body[data-sheet] .work {
 	letter-spacing: 0.12em;
 }
 
-/* The magnifying glass at the eye: what is under the lens, named beside it, and the glass's strength under the name. */
-.glass {
+/*
+ * The telescope at the eye: the eyepiece's field stop. Black round the round, its edge a little soft as an eye's own
+ * pupil makes it, and the image a little darker toward it. `--r` is the round's radius; it closes in from past the
+ * corners as the telescope comes up. Nothing else is laid over the view: no grain, no dirt, no fringes.
+ */
+.scope {
+	--r: 100vmax;
 	position: fixed;
-	left: 0;
-	top: 0;
-	z-index: 4;
-	display: grid;
-	gap: 0.25em;
-	justify-items: start;
-	margin: 0;
-	padding-left: 1.1rem;
-	max-width: min(22rem, calc(100vw - 1rem));
-	translate: 0 -50%;
-	line-height: 1.25;
-	text-transform: uppercase;
-	text-shadow: var(--glow);
+	inset: 0;
+	z-index: 5;
+	background: radial-gradient(circle var(--r) at 50% 50%, transparent 62%, rgb(0 0 0 / 0.06) 80%, rgb(0 0 0 / 0.16) 92%, rgb(0 0 0 / 0.42) 97.4%, rgb(0 0 0 / 0.9) 99.3%, #000 100%);
 	pointer-events: none;
 }
 
-.glass:is([data-at="under"], [data-at="over"]) {
-	justify-items: center;
-	padding: 0.5rem 0 0;
-	translate: -50% 0;
-	text-align: center;
+/* While it is up, the page's words round the view are put by: what is looked at, and the line that names it, are all there is. */
+body[data-scoped] :is(.status, .corner, .middle, .hand, .build, .stick, .boats, .hotbar, .turn, .helm, .work, .cue, .tip, .banner, .dot, .tour, .todo, [data-peers]),
+body:is([data-scoped="at"], [data-scoped="coming"]) :is(.prompt, .touch) {
+	visibility: hidden;
+	transition: none;
 }
 
-.glass[data-at="over"] {
-	padding: 0 0 0.5rem;
-	translate: -50% -100%;
+/* What is at the middle of the round, named in the black beside it (under it, on a screen held upright), and the telescope's strength. */
+.scope-line {
+	--r: 40vmin;
+	position: fixed;
+	top: 50%;
+	left: calc(50% + var(--r) + 1.4rem);
+	z-index: 6;
+	display: grid;
+	gap: 0.35em;
+	justify-items: start;
+	margin: 0;
+	max-width: max(8rem, calc(50% - var(--r) - 2.4rem));
+	translate: 0 -50%;
+	line-height: 1.25;
+	text-transform: uppercase;
+	pointer-events: none;
 }
 
-.glass b {
+@media (max-aspect-ratio: 5/4) {
+	.scope-line {
+		top: calc(50% + var(--r) + 0.9rem);
+		left: 50%;
+		justify-items: center;
+		max-width: calc(100vw - 2rem);
+		translate: -50% 0;
+		text-align: center;
+	}
+}
+
+.scope-line b {
 	font-family: var(--hero);
 	font-weight: 400;
 	font-size: 1.05rem;
 	letter-spacing: 0.04em;
 }
 
-.glass b:empty {
+.scope-line b:empty {
 	display: none;
 }
 
-.glass span {
+.scope-line span {
 	letter-spacing: 0.12em;
 	color: color-mix(in oklab, var(--paper) 72%, transparent);
 }
@@ -4601,6 +4620,21 @@ body[data-picker-open] .hotbar [data-slot]:not([aria-pressed="true"], [data-over
 	filter: drop-shadow(0 0 1px oklch(0.15 0.04 250 / 0.95)) drop-shadow(0 1px 2px oklch(0.15 0.04 250 / 0.8));
 }
 
+/* The tool in hand, drawn: gold while the telescope is at the eye. */
+.hotbar [data-bar-tool] {
+	flex: none;
+	align-self: center;
+	margin: 0 0.35rem 0.4rem 0;
+	padding: 0.5rem;
+	opacity: 0.85;
+}
+
+.hotbar [data-bar-tool]:hover,
+.hotbar [data-bar-tool][aria-pressed="true"] {
+	color: var(--gold);
+	opacity: 1;
+}
+
 .hotbar [data-picker-open] {
 	flex: none;
 	align-self: center;
@@ -4859,7 +4893,7 @@ body:not([data-screen="play"]) :is(.hotbar, .why, .picker) {
 }
 
 .picker .tile:focus-visible::after,
-.hotbar :is([data-slot], [data-picker-open], .hints button):focus-visible::after {
+.hotbar :is([data-slot], [data-picker-open], [data-bar-tool], .hints button):focus-visible::after {
 	content: "";
 	position: absolute;
 	left: 16%;
@@ -4870,7 +4904,7 @@ body:not([data-screen="play"]) :is(.hotbar, .why, .picker) {
 	opacity: 1;
 }
 
-.hotbar :is([data-picker-open], .hints button) {
+.hotbar :is([data-picker-open], [data-bar-tool], .hints button) {
 	position: relative;
 }
 

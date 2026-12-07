@@ -38,15 +38,30 @@ interface Ctx {
 	grandfather?: boolean;
 }
 
+/** Tools that have been replaced by another, and what a save that had them has now: the magnifying glass became the telescope. */
+const RENAMED: Record<string, string> = { glass: "telescope" };
+/** A save from before a tool was replaced: whatever it owned or held of the old one, it owns or holds of the new. Anything a save left out is empty. */
+export const migrateKit = (saved: Partial<KitSave>): KitSave => {
+	const to = (id: string) => RENAMED[id] ?? id;
+	return {
+		tech: [...new Set((saved.tech ?? []).map(to))],
+		left: (saved.left ?? []).map(([id, n]) => [to(id), n] as [string, number]),
+		worn: (saved.worn ?? []).map(to),
+		held: typeof saved.held === "string" ? to(saved.held) : null,
+		skills: saved.skills ?? [0, 0, 0],
+	};
+};
+
 const SLOT_NAMES: Record<string, string> = { face: "Face", feet: "Feet", back: "Back", body: "Body", chest: "Chest", head: "Head", legs: "Legs" };
 
 export const createLiving = (ctx: Ctx) => {
 	const tree = treeFor(ctx.climate);
-	const owned = new Set<string>(ctx.saved?.tech ?? []);
-	const left = new Map<string, number>(ctx.saved?.left ?? []);
-	const worn = new Set<string>(ctx.saved?.worn ?? []);
-	let held: HeldId | null = (TOOL_IDS as readonly string[]).includes(ctx.saved?.held ?? "") ? (ctx.saved?.held as HeldId) : null;
-	const skills = { swim: ctx.saved?.skills?.[0] ?? 0, dive: ctx.saved?.skills?.[1] ?? 0, forage: ctx.saved?.skills?.[2] ?? 0 };
+	const saved = ctx.saved ? migrateKit(ctx.saved) : null;
+	const owned = new Set<string>(saved?.tech ?? []);
+	const left = new Map<string, number>(saved?.left ?? []);
+	const worn = new Set<string>(saved?.worn ?? []);
+	let held: HeldId | null = (TOOL_IDS as readonly string[]).includes(saved?.held ?? "") ? (saved?.held as HeldId) : null;
+	const skills = { swim: saved?.skills[0] ?? 0, dive: saved?.skills[1] ?? 0, forage: saved?.skills[2] ?? 0 };
 	let lit = false;
 	if (ctx.grandfather && !ctx.saved) for (const n of tree) if (n.kind === "build" && n.at <= ctx.tier()) owned.add(n.id);
 

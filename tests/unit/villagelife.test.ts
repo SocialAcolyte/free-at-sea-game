@@ -431,7 +431,7 @@ describe("what a mission puts in the water", () => {
 });
 
 describe("what it hears from the game", () => {
-	it("counts each thing looked at through the glass once, and starts again when a mission is taken", () => {
+	it("counts each thing looked at through the telescope once, and starts again when a mission is taken", () => {
 		const w = world();
 		for (const id of ["light-burner"]) {
 			w.life.missions.take(id, 0);

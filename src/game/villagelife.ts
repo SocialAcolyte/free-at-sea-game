@@ -151,7 +151,7 @@ const propShape = (shape: Prop["shape"]): THREE.BufferGeometry => {
 
 export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 	const met = new Set(deps.save?.met ?? []);
-	/** What has been looked at through the glass since a mission was last taken: each thing counts once. */
+	/** What has been looked at through the telescope since a mission was last taken: each thing counts once. */
 	const sighted = new Set<string>();
 	const stories = () => deps.villages().filter((v) => v.story);
 	const villageOf = (id: string) => deps.villages().find((v) => v.id === id) ?? null;
@@ -607,7 +607,7 @@ export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 			const habitat = HABITATS.find((one) => (one.ids as readonly string[]).includes(id))?.id ?? "";
 			missions.note("species", habitat);
 		},
-		/** Something is under the magnifying glass: `tag` says what kind of thing, `key` which one. Each thing counts once. */
+		/** Something is at the middle of the telescope's round: `tag` says what kind of thing, `key` which one. Each thing counts once. */
 		observed(tag: string, key: string) {
 			if (!tag || sighted.has(`${tag}|${key}`)) return;
 			if (missions.note("observe", tag)) sighted.add(`${tag}|${key}`);
@@ -641,7 +641,7 @@ export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 			for (const [, one] of props) if (one.prop.lies === "afloat" && one.hitched) out.push({ kind: "mission", label: one.prop.label, x: one.x, z: one.z, told: true });
 			return out;
 		},
-		/** What the glass can be put on that is this file's: a mission's prop adrift. */
+		/** What the telescope can be put on that is this file's: a mission's prop adrift. */
 		sights() {
 			return [...props.values()].filter((one) => one.prop.lies === "afloat").map((one) => ({ x: one.x, y: 0.1, z: one.z, size: 0.4, name: one.prop.label }));
 		},

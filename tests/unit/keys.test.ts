@@ -76,18 +76,36 @@ describe("changing a key", () => {
 		expect(again.text("F")).toBe("<");
 	});
 
-	it("holds the magnifying glass up on whatever key it is given, and names that key in its prompt", () => {
+	it("holds the telescope up on whatever key it is given, and names that key in its prompt", () => {
 		const store = memoryStorage();
 		const keys = createKeys(store);
-		expect(keys.at("Backquote")?.hold).toBe("glass");
+		expect(keys.at("Backquote")?.hold).toBe("telescope");
+		expect(keys.at("Equal")?.id).toBe("telescopeMore");
+		expect(keys.at("Minus")?.id).toBe("telescopeLess");
 		expect(keys.text("`")).toBe("`");
 		expect(keys.text("- =")).toBe("- =");
 		// Moved to X, the key that worked the crane changes places with it.
-		expect(keys.set("glass", "KeyX")).toBe(true);
-		expect(keys.at("KeyX")?.hold).toBe("glass");
+		expect(keys.set("telescope", "KeyX")).toBe(true);
+		expect(keys.at("KeyX")?.hold).toBe("telescope");
 		expect(keys.at("Backquote")?.id).toBe("arm");
 		expect(keys.text("`")).toBe("X");
-		expect(createKeys(store).at("KeyX")?.id).toBe("glass");
+		expect(createKeys(store).at("KeyX")?.id).toBe("telescope");
+	});
+
+	it("keeps a key that was saved for the magnifying glass, as the telescope's", () => {
+		const store = memoryStorage();
+		store.setItem("free-at-sea:keys:1", JSON.stringify({ glass: "KeyX", arm: "Backquote", glassMore: "KeyU", journal: "Equal" }));
+		const keys = createKeys(store);
+		expect(keys.code("telescope")).toBe("KeyX");
+		expect(keys.at("KeyX")?.hold).toBe("telescope");
+		expect(keys.code("telescopeMore")).toBe("KeyU");
+		expect(keys.code("journal")).toBe("Equal");
+		expect(keys.code("arm")).toBe("Backquote");
+		// Saved again, it is saved under the telescope's name.
+		keys.set("fish", "KeyG");
+		const saved = JSON.parse(store.getItem("free-at-sea:keys:1") ?? "{}") as Record<string, string>;
+		expect(saved.telescope).toBe("KeyX");
+		expect(saved).not.toHaveProperty("glass");
 	});
 
 	it("changes places with whatever had the key, so nothing is left without one", () => {

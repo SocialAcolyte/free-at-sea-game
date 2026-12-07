@@ -135,17 +135,17 @@ describe("the words under the right thumb", () => {
 		expect(taps.map((tap) => tap.act)).toEqual(["counter", "use", "fish", "tool"]);
 	});
 
-	it("offer the magnifying glass while it is in the hand, ahead of the light and the bag", () => {
+	it("offer the telescope while it is in the hand, ahead of the light and the bag", () => {
 		const prompts: Prompt[] = [
 			{ key: "F", label: "Fish", act: "fish" },
 			{ key: "E", label: "Call the tug", act: "use" },
 			{ key: "J", label: "Vault the rail", act: "jump" },
 			{ key: "L", label: "Light the torch", act: "light" },
-			{ key: "`", label: "Raise the glass", act: "glass" },
-			{ key: "- =", label: "3×" },
+			{ key: "`", label: "Raise the telescope", act: "telescope" },
+			{ key: "- =", label: "8×" },
 			{ key: "B", label: "Bag", act: "bag" },
 		];
-		expect(buttonsFor(prompts).taps.map((tap) => tap.act)).toEqual(["fish", "use", "jump", "glass"]);
+		expect(buttonsFor(prompts).taps.map((tap) => tap.act)).toEqual(["fish", "use", "jump", "telescope"]);
 	});
 
 	it("keep a fight's strike as a word to press", () => {
