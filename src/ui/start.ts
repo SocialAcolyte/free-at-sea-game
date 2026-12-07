@@ -44,6 +44,15 @@ export const chooser = <T extends { id: string; label: string }>(row: HTMLElemen
 	const tell = (item: T) => {
 		if (about && shared) listed(shared.into, `${shared.name} · ${item.label}`, about(item));
 	};
+	// The shared place is held open for the longest of every option's lines, unseen beside it: pointing at a row with
+	// fewer (a short difficulty after a long sea) does not move the rows over it, nor out from under the pointer.
+	if (about && shared)
+		for (const item of items) {
+			const ghost = document.createElement("p");
+			ghost.ariaHidden = "true";
+			listed(ghost, `${shared.name} · ${item.label}`, about(item));
+			shared.into.parentElement?.append(ghost);
+		}
 	const buttons = items.map((item) => {
 		const button = document.createElement("button");
 		button.type = "button";
