@@ -5308,7 +5308,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const barChoose = (at: number) => {
 		barAt = Number.isInteger(at) && at >= 0 && at < BAR_SLOTS ? at : -1;
 		barSync();
-		dirty = true;
 	};
 	/** Puts a part in a place of the bar (null empties it). */
 	const barPut = (at: number, slot: BarSlot | null) => {

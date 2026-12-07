@@ -1857,6 +1857,11 @@ body[data-shop] .prompt :is([data-kind="move"], [data-kind="note"]) {
 	display: none;
 }
 
+/* With a part in hand the walking keys and the notes are left unsaid too: the part and the bar are what is looked at. */
+body[data-building] .prompt :is([data-kind="move"], [data-kind="note"]) {
+	display: none;
+}
+
 body[data-shop][data-play="colonist"] .hand {
 	bottom: calc(var(--shop-top) + 3.2rem);
 }

@@ -349,8 +349,14 @@ const start = async () => {
 		if (barOut && game.building() && fresh.includes(BUTTON.leftTrigger)) act("place");
 		if (barOut && game.building() && fresh.includes(BUTTON.rightTrigger)) act("dig");
 		// Otherwise the bumpers are Space and C: pressed, what those keys do; held, up and down in the water.
-		if (fresh.includes(BUTTON.rightBumper)) dry ? game.barStep(1) : act(cueUp() ? "counter" : "hook");
-		if (fresh.includes(BUTTON.leftBumper)) dry ? game.barStep(-1) : act("dive");
+		if (fresh.includes(BUTTON.rightBumper)) {
+			if (dry) game.barStep(1);
+			else act(cueUp() ? "counter" : "hook");
+		}
+		if (fresh.includes(BUTTON.leftBumper)) {
+			if (dry) game.barStep(-1);
+			else act("dive");
+		}
 		// The right stick pressed puts the magnifying glass up or down; with it up, the pad's up and down make it stronger and weaker.
 		if (fresh.includes(BUTTON.rightStick)) act("glass");
 		if (fresh.includes(BUTTON.padUp)) game.glassPower({ step: 1 });

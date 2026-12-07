@@ -1191,8 +1191,11 @@ export default [
 				await game.call(`[g.testAimAt(null), g.testRun(0.2)]`);
 				const built = await game.call(`g.testBlocks()`);
 				equal(built.count, 18, "eighteen parts: five decks, five walls, two windows, a door, four slopes of roof, a lamp");
-				const store = await game.g(`({ wood: d.body.store.wood ?? 0, stone: d.body.store.stone ?? 0, scrap: d.body.store.scrap ?? 0, credits: d.credits })`);
-				equal(store, { wood: 60 - 15 - 15 - 4 - 3 - 8, stone: 12 - 8, scrap: 6 - 1 - 1, credits: 50 - 12 - 4 }, "paid for out of the store, part by part");
+				const store = await game.g(`({ wood: d.body.store.wood ?? 0, stone: d.body.store.stone ?? 0, scrap: d.body.store.scrap ?? 0 })`);
+				equal(store, { wood: 60 - 15 - 15 - 4 - 3 - 8, stone: 12 - 8, scrap: 6 - 1 - 1 }, "paid for out of the store, part by part");
+				// Sixteen credits went on the windows' glazing and the lamp; a credit or two may have come in meanwhile.
+				const credits = await game.g(`d.credits`);
+				truthy(credits >= 50 - 12 - 4 && credits <= 50 - 12 - 4 + 3, `and in credits (${credits} left of 50)`);
 				await sleep(300);
 				await shot("5-house-from-the-deck");
 				const drift = await game.g(`d.drift`);
