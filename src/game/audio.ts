@@ -747,7 +747,7 @@ export const createAudio = (options: AudioOptions = {}) => {
 		setNight(value: number) {
 			if (ctx && music) music.gain.setTargetAtTime(0.85 - 0.25 * value, ctx.currentTime, 1);
 		},
-		/** What the music plays to: out sailing, in harbour, night, below the water, a storm, a Mayor's town, a celebration. Said every frame; it changes on a bar line. */
+		/** What the music plays to: out sailing, in harbour, night, below the water, a storm, the town, a celebration. Said every frame; it changes on a bar line. */
 		setMood(next: Mood, intensity = 0.5) {
 			if (next !== mood) {
 				mood = next;

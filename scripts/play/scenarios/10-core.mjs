@@ -26,7 +26,7 @@ export default [
 			matches(await game.text("[data-looks]"), /^[\d\s|]+$/, "the looks are numbered, not named for a job");
 			await game.click("[data-looks] button:nth-of-type(4)");
 			equal(await game.dom(`window.__stage.debug?.().look ?? JSON.parse(localStorage.getItem("free-at-sea:prefs:1")).skin`), "netmaker", "the look picked is kept");
-			await sleep(700);
+			await sleep(SHOTS ? 2500 : 700);
 			await shot(game, "02-look");
 			await game.click("[data-next]");
 			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the world step" });

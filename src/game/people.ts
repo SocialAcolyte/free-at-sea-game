@@ -351,7 +351,7 @@ export const FAVOURS: readonly Favour[] = [
 		sour: "He has stopped waving. I looked this morning.",
 	},
 
-	// ---- A town: things a mayor can build, or stop doing ----
+	// ---- A town: things it can build, or stop doing ----
 	{
 		id: "a-school",
 		who: ["Teacher"],

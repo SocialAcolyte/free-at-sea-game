@@ -1575,8 +1575,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		audio.levelUp();
 		audio.rise();
 		const opens = mode.creative ? [] : openedBy(tier).map(titleOf);
-		ui.news(tierLine(tier, mode.creative ? () => "" : titleOf), "good");
-		ui.tier?.({ tier, name: tierName(tier), opens });
+		// The name across the view says it; where there is none to show it, the news line does.
+		if (ui.tier) ui.tier({ tier, name: tierName(tier), opens });
+		else ui.news(tierLine(tier, mode.creative ? () => "" : titleOf), "good");
 		dirty = true;
 	};
 
@@ -3295,8 +3296,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** The weather is the region's (`weatherAt`): looked at every few seconds, and said when it changes. A held weather (Sea panel, tests) overrides it. */
 	/**
-	 * A new world's first weather is fair, wherever it was founded: a Colonist's until their second morning, a Mayor's
-	 * until the town is a Colony. A weather chosen on the start screen is held (`forced`), and is not this one's to change.
+	 * A new world's first weather is fair, wherever it was founded, until its second morning. A held weather (`forced`)
+	 * is not this one's to change.
 	 */
 	const fairStart = () => QUERY.get("weather") !== "storm" && day < 2;
 	/** The region's weather over a point of the world now. */
@@ -3736,25 +3737,22 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const errands = () => {
 		if (time - todoAt < 0.5) return;
 		todoAt = time;
-		const quiet = false;
-		if (!quiet) {
-			todo.set("housed", Math.max(settlers, residents));
-			todo.set("boat", FITTING_IDS.filter((id) => living.owned(id)).length);
-			for (const goal of todo.settle(todoView())) {
-				if (goal.renown) renown.gain(goal.renown, goal.label);
-				for (const [item, n] of goal.gift) body.store.set(item, (body.store.get(item) ?? 0) + n);
-				audio.coin();
-				ui.news(`Done: ${goal.label} · ${todo.rewardOf(goal)}${goal.gift.length ? " into the store" : ""}`, "good");
-				dirty = true;
-			}
+		todo.set("housed", Math.max(settlers, residents));
+		todo.set("boat", FITTING_IDS.filter((id) => living.owned(id)).length);
+		for (const goal of todo.settle(todoView())) {
+			if (goal.renown) renown.gain(goal.renown, goal.label);
+			for (const [item, n] of goal.gift) body.store.set(item, (body.store.get(item) ?? 0) + n);
+			audio.coin();
+			ui.news(`Done: ${goal.label} · ${todo.rewardOf(goal)}${goal.gift.length ? " into the store" : ""}`, "good");
+			dirty = true;
 		}
-		const list = quiet ? [] : todo.list();
+		const list = todo.list();
 		const said = JSON.stringify(list);
 		if (said === todoSaid) return;
 		todoSaid = said;
 		ui.todo?.(list);
 	};
-	/** What stands between a colonist and something the Supplier sells: its plan is not learned ("Workbench"), or their level is short ("Level 5"); "" when it is sold. */
+	/** What stands between the player and something the Supplier sells: its plan is not learned ("Workbench"), or the base's tier is short ("Outpost"); "" when it is sold. */
 	const lockOf = (what: string) => living.lock(what);
 	const titleOf = (id: string) => [...BUILDS, ...PLATFORMS, ...SEABED].find((kind) => kind.id === id)?.label ?? ({ upper: "Upper Deck", lower: "Lower Deck", dome: "Glass Dome", base: "A second base", lane: "Shipping lanes", grass: "Park", yardTug: "A yard tug", dinghy: "Sailboat", sub: "Mini-sub", drone: "Builder drones" } as Record<string, string>)[id] ?? id;
 	/**
@@ -4495,11 +4493,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const entry = GUIDE.find((one) => one.id === id);
 		if (!entry || guide.has(id)) return;
 		guide.add(id);
-		if (at) ui.float(entry.title, at.x, at.y, "good");
+		// Every entry adds to the Renown, said with its name rather than on a line of its own.
+		renown.gain(RENOWN.guide, entry.title, true);
+		const said = `${entry.title} · Renown +${RENOWN.guide}`;
+		if (at) ui.float(said, at.x, at.y, "good");
 		// Said when there is quiet for it: it does not talk over other news.
-		else toTell.push(entry.title);
-		// Every entry adds to the Renown.
-		renown.gain(RENOWN.guide, "Field Guide");
+		else toTell.push(said);
 		dirty = true;
 	};
 	/** How near an animal must be to be entered, world units (25 m); the reef's small things, a few strokes. */
@@ -6191,7 +6190,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const find = finds.around(x, z, 0.9, ["bed"]).find((f) => Math.abs(f.y + (tug.depth ?? 0)) < 1.4 && finds.ready(f.id));
 		return find ? { find, label: itemName(find.item, find.gives).toLowerCase() } : null;
 	};
-	/** What the music plays to, and how full: a celebration at the end, a storm, under the water, out on a boat, night, a Mayor's town, or the harbour. */
+	/** What the music plays to, and how full: a celebration at the end, a storm, under the water, out on a boat, night, the town, or the harbour. */
 	const moodNow = (night: number): ["festival" | "storm" | "below" | "sailing" | "night" | "town" | "harbour", number] => {
 		const tug = tugs[me.aboard];
 		// Well under the water a storm is somebody else's: the music goes below with the diver.
@@ -7975,7 +7974,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const boats: BoatHeard[] = [];
 		tugs.forEach((other, n) => {
 			if (other === tug || other.placed === false || Math.abs(other.speed) < 0.08) return;
-			// A Mayor hears a whole fleet at once, all day: theirs are kept further down.
+			// The town's own fleet is heard all day, a whole fleet at once: it is kept further down.
 			boats.push({ id: `tug${n}`, x: other.x, y: -(other.depth ?? 0), z: other.z, level: Math.min(1, Math.abs(other.speed) / 2.4 + 0.1), kind: "tug" });
 		});
 		const since = Math.max(0.001, time - hearing.at);

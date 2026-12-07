@@ -1,7 +1,7 @@
 /**
- * What a colonist can learn to make, and what a mayor's town can research. The colonist's tree is learned at the
- * workbench on the home quay and paid for in what has been gathered: tools for the hand, gear to wear, fittings for
- * the tug, and the plans for each thing the Supplier builds. The mayor's is paid in credits and takes time.
+ * What the player can learn to make, and what the town can research. The player's tree is learned at the workbench
+ * on the home quay and paid for in what has been gathered: tools for the hand, gear to wear, fittings for the tug,
+ * and the plans for each thing the Supplier builds. The town's is paid in credits and takes time.
  * Nothing here draws or keeps time: the game reads these tables.
  */
 import { GLASS } from "./glass";

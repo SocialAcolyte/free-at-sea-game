@@ -237,7 +237,7 @@ export const LARDER = 30;
 /** How long the yard takes to build one, in seconds. */
 export const BUILD_TIME = 4;
 
-/** Real seconds in one day of a Mayor's town. A Colonist's day is longer: see `DAY_PARTS`. */
+/** Real seconds in one day of the town's calendar. The day the player lives through is longer: see `DAY_PARTS`. */
 export const DAY_SECONDS = 210;
 
 /**

@@ -78,7 +78,7 @@ const fit = (text: string, wide: number) => {
 	return `${cut.trimEnd()}…`;
 };
 
-/** A Mayor's research under way: the seconds left, and the share of it done. */
+/** The town's research under way: the seconds left, and the share of it done. */
 const doing = (node: TechNode) => {
 	const left = /^Under way: (\d+) s/.exec(node.why);
 	if (!left) return null;
