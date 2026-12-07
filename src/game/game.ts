@@ -6630,7 +6630,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		return list;
 	};
 	/** G at the helm: the quay's pump into the tank when she lies beside it, else a can from aboard. */
-	const refuel = () => {
+	const fillUp = () => {
 		const tug = tugs[0];
 		const energy = ENERGY[me.vessel];
 		if (!tug || mode.creative) return audio.deny();
@@ -6720,6 +6720,32 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		if (took > 0) dirty = true;
 		return took;
+	};
+	/**
+	 * A village's pump: what a trading post sells as fuel (`{ fuel: 20 }`, villagelife.ts's `refuel` hook) is refined
+	 * oil. It goes into the boat out if she burns it, lies within a short row of the post, and has room for all of it;
+	 * else into a jerrycan in the bag; else into what room her tank has. False if none of it could be taken (an electric
+	 * boat and two cans carried, or a full tank and two cans), and then the post charges nothing.
+	 *
+	 * The villages' own line is `const refuel: ((litres: number) => boolean) | null = null`, above this in the closure:
+	 * where the two meet it becomes `const refuel = (litres: number) => villageFuel(litres)`, called only once talking.
+	 */
+	const villageFuel = (litres: number) => {
+		if (mode.creative || !(litres > 0)) return false;
+		const own = tugs[0];
+		const energy = ENERGY[me.vessel];
+		const near = own?.placed && (me.aboard === 0 || Math.hypot(own.x - me.x, own.z - me.z) < 12);
+		const tank = tankOf(me.vessel);
+		const room = near && energy.drive === "liquid" ? energy.holds - litresIn(tank) : 0;
+		let took = 0;
+		if (room >= litres) took = fill(me.vessel, tank, "oil", litres);
+		else if (litres >= CAN && cans.bio + cans.oil < CANS_MOST) took = takeFuel("oil", litres, "can");
+		else if (room >= 1) took = fill(me.vessel, tank, "oil", litres);
+		if (took > 0) {
+			dirty = true;
+			audio.pour();
+		}
+		return took > 0;
 	};
 	/**
 	 * H at the helm, low or dry and away from home: the Supplier's tug takes the boat's line and brings her in to the
@@ -7048,7 +7074,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		}
 		// At the helm G fills the tank (from the quay beside her, or a can aboard) and H whistles for a tow home; on
 		// the quay G fills a can at the fuel point and K runs the still.
-		if (what === "feed" && me.aboard === 0) return refuel();
+		if (what === "feed" && me.aboard === 0) return fillUp();
 		if (what === "hold" && me.aboard === 0) return towHome();
 		if (what === "feed" && atFuelPoint()) return fillCan();
 		if (what === "make" && atStill() && !atBench()) return pressFuel();
@@ -10085,6 +10111,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** Fuel from outside the base (a village's pump, a trader): into the boat the colonist is aboard, a can in the bag, or the quay's tank. Returns the litres taken. */
 		takeFuel,
+		/** A village's pump, as the villages' trading posts sell it: litres of oil into the boat out, or a can; false if nothing could be taken. */
+		villageFuel,
 		testShallows(over = 0.25) {
 			if (!colonist) return null;
 			const spot = scenery.meadowNear(me.x + adrift.x, me.z + adrift.z, 600);

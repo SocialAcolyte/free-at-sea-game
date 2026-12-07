@@ -286,6 +286,33 @@ export default [
 		},
 	},
 	{
+		name: "village-pump",
+		about: "A village's pump (the trading post's 20 L of fuel): oil into the boat out when she has room for it, else a jerrycan, else what room she has; nothing for an electric boat with two cans carried, and then the post charges nothing",
+		query,
+		timeout: 120000,
+		async run(ctx) {
+			const game = await colonist(ctx);
+			// The skiff burns nothing: the pump fills a can for the bag instead.
+			await game.call(`[g.testGo("wreck"), g.testRun(0.2)]`);
+			truthy(await game.call(`g.villageFuel(20)`), "the skiff's colonist takes a can");
+			equal((await game.call(`g.testFuel()`)).cans, { bio: 0, oil: 1 }, "a can of oil in the bag");
+			// A tug with room: into her tank.
+			await game.call(`[g.testVessel("tug"), g.testFuel({ level: 0.5, cans: { oil: 0 } }), g.testRun(0.2)]`);
+			truthy(await game.call(`g.villageFuel(20)`), "the tug takes it");
+			const half = await game.call(`g.testFuel()`);
+			equal(Math.round(half.oil), 270, "20 L on top of her 250");
+			equal(half.cans.oil, 0, "and no can");
+			// Nearly full: a can instead, and then, two cans carried, the last few litres of room.
+			await game.call(`g.testFuel({ level: 0.99 })`);
+			truthy(await game.call(`g.villageFuel(20)`), "a can when the tank has no room for it all");
+			equal((await game.call(`g.testFuel()`)).cans.oil, 1, "the can");
+			await game.call(`g.testFuel({ cans: { oil: 2 } })`);
+			truthy(await game.call(`g.villageFuel(20)`), "two cans carried: what room she has");
+			close((await game.call(`g.testFuel()`)).level, 1, 0.001, "topped up");
+			falsy(await game.call(`g.villageFuel(20)`), "full, and two cans: nothing to sell");
+		},
+	},
+	{
 		name: "plane",
 		about: "The seaplane takes a run to unstick, flies at 18 units a second flat out and 12.6 at the cruise (it was 7.7), burns 95 L an hour doing it, and with the tank dry glides down onto the water where a paddle moves her",
 		query,
