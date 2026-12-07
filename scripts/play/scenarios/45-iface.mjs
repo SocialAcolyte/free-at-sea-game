@@ -496,40 +496,73 @@ export default [
 	},
 	{
 		name: "kit-groups",
-		about: "The kit's picker shows one group of parts at a time, Build, Fit or Live, with the groups' names as its first row; the group a part in hand is in comes out by itself",
+		about:
+			"The bar of parts is nine pictures along the foot of the view with nothing written on it, clear of the prompts and the sticks on a desk and on a phone held sideways; a part in hand is marked and brings out drawn signs for what the hand can do; the picker shows every part as a picture in its groups (Build, Fit, Live) with nothing written but the name of the one pointed at, and a part picked or dragged from it goes into the bar",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
 				try {
 					const size = phone ? "phone" : "desk";
 					const game = await colonist(ctx, { phone });
-					await game.call(`g.pickBlock(2)`);
-					await game.waitVisible("[data-builder]");
+					await game.waitVisible("[data-hotbar] [data-slot]");
+					await game.waitDom(`[...document.querySelectorAll("[data-hotbar] [data-slot] img")].every((img) => img.complete && img.naturalWidth > 0)`, { what: "the bar's nine pictures to be drawn" });
 					await sleep(300);
-					await shot(game, `08-kit-${size}`);
-					const picker = () =>
+					await shot(game, `08-bar-idle-${size}`);
+					const bar = () =>
 						game.dom(
-							`(() => { const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; }; const bar = document.querySelector("[data-builder]"); return { first: [...(bar.firstElementChild?.querySelectorAll("[data-group]") ?? [])].map((b) => b.textContent), out: bar.querySelector('[data-group][aria-pressed="true"]')?.textContent ?? "", parts: [...bar.querySelectorAll('[data-row="build"] [data-pick], [data-row="fit"] [data-pick], [data-row="live"] [data-pick]')].filter(seen).length, all: bar.querySelectorAll('[data-row="build"] [data-pick], [data-row="fit"] [data-pick], [data-row="live"] [data-pick]').length, shown: [...bar.querySelectorAll("[data-row]")].filter(seen).map((row) => row.dataset.row), box: (() => { const b = bar.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, tall: innerHeight, wide: innerWidth }; })() }; })()`,
+							`(() => { const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; }; const nav = document.querySelector("[data-hotbar]"); const slots = [...nav.querySelectorAll("[data-slot]")]; return { slots: slots.length, onPage: slots.filter(seen).length, written: nav.querySelector(".slots").innerText.trim(), named: slots.filter((b) => b.getAttribute("aria-label")).length, pressed: slots.findIndex((b) => b.getAttribute("aria-pressed") === "true"), signs: [...nav.querySelectorAll(".hints button")].filter(seen).map((b) => b.dataset.do), boxed: slots.filter((b) => { const s = getComputedStyle(b); return s.borderTopWidth !== "0px" || (s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent"); }).length, more: seen(nav.querySelector("[data-picker-open]")) }; })()`,
 						);
-					const first = await picker();
-					await check(ctx, `one group out (${size})`, () => {
-						equal(first.first, ["Build", "Fit", "Live"], "the first row");
-						equal(first.out, "Build", "the group a wall is in");
-						equal(first.shown.slice(0, 1), ["build"], "the parts shown");
-						truthy(first.parts <= 13 && first.parts < first.all, `parts on show (${first.parts} of ${first.all})`);
-						truthy(first.box.left >= 0 && first.box.right <= first.box.wide && first.box.bottom <= first.box.tall, "the picker on the page");
+					const idle = await bar();
+					await check(ctx, `the bar with an empty hand (${size})`, async () => {
+						equal([idle.slots, idle.onPage, idle.named], [9, 9, 9], "nine places, all on the page, each named for a screen reader");
+						equal([idle.written, idle.pressed, idle.signs, idle.boxed], ["", -1, [], 0], "nothing written on it, none in hand, no signs yet, and no box round any place");
+						truthy(idle.more, "the way into the picker is on the page");
+						for (const other of ["[data-prompt]", ".touch-pad", ".touch-right", "[data-supplier]", "[data-news]"]) truthy(apart(await game.dom(box("[data-hotbar] .slots")), await game.dom(box(other))), `the bar is clear of ${other}`);
 					});
-					await game.click(`[data-builder] [data-group="live"]`);
-					await sleep(200);
-					await shot(game, `08-kit-live-${size}`);
-					const live = await picker();
-					await check(ctx, `another group asked for (${size})`, () => {
-						equal(live.out, "Live", "the group out");
-						equal(live.shown.slice(0, 1), ["live"], "the parts shown");
+					if (phone) await check(ctx, "a finger can press each place (phone)", async () => equal(await game.dom(LOW_HITS("[data-hotbar] [data-slot], [data-hotbar] [data-picker-open]")), [], "places too low to press"));
+					// A wall in hand: its place marked, the signs for what the hand can do above the bar.
+					await game.click(`[data-hotbar] [data-slot="1"]`);
+					await game.waitDom(`document.querySelector('[data-hotbar] [data-slot="1"]').getAttribute("aria-pressed") === "true"`, { what: "the wall's place to be marked" });
+					await sleep(300);
+					await shot(game, `08-bar-hand-${size}`);
+					const hand = await bar();
+					await check(ctx, `a part in hand (${size})`, async () => {
+						equal(await game.call(`g.testBlocks().building`), "wall", "a tap on the bar's second place takes the wall in hand");
+						equal(hand.signs, phone ? ["place", "dig", "turn", "style", "paint", "pass", "undo"] : ["turn", "style", "paint", "pass"], "the signs: turn, style, paint, solid; and for a finger, set down, take away and undo");
+						equal(hand.written, "", "still nothing written on the bar");
+						truthy(apart(await game.dom(box("nav[data-hotbar]")), await game.dom(box("[data-prompt]"))), "the bar and its signs clear of the prompts");
 					});
-					// A part of another group taken in hand brings its own group out.
-					await game.call(`g.builderPick("fit", 0)`);
+					// The picker: every part a picture, in its groups, nothing written but the name of the one pointed at.
+					await game.click(`[data-hotbar] [data-picker-open]`);
+					await game.waitVisible("[data-picker]");
+					await game.waitDom(`[...document.querySelectorAll('[data-picker] [data-part] img')].every((img) => img.complete && img.naturalWidth > 0)`, { what: "every part's picture to be drawn" });
+					await sleep(300);
+					await shot(game, `08-picker-${size}`);
+					const picker = await game.dom(
+						`(() => { const sheet = document.querySelector("[data-picker]"); const tiles = [...sheet.querySelectorAll("[data-part]")]; return { groups: [...sheet.querySelectorAll(".group")].filter((g) => !g.hidden).map((g) => g.getAttribute("aria-label")), parts: sheet.querySelectorAll(".groups [data-part]").length, wide: tiles.every((t) => { const b = t.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }), reach: sheet.scrollHeight <= sheet.clientHeight + 1 || getComputedStyle(sheet).overflowY === "auto", written: [...sheet.querySelectorAll(".groups, .variants, .paints")].map((el) => el.innerText.trim()).join(""), barUp: (() => { const b = document.querySelector("[data-hotbar] .slots").getBoundingClientRect(); const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!top?.closest("[data-hotbar]"); })() }; })()`,
+					);
+					await check(ctx, `the picker (${size})`, () => {
+						equal(picker.groups.slice(0, 3), ["Build", "Fit", "Live"], "the groups, in order, named for a screen reader");
+						equal([picker.parts, picker.written], [28, ""], "every part there is, and none of it written out");
+						truthy(picker.wide && picker.reach, "every picture within the page, or a scroll away");
+						truthy(picker.barUp, "the bar still on top, to be filled");
+					});
+					// A part of Live picked: it goes into the place of the bar that is chosen, and is in hand.
+					await game.click(`[data-picker] [data-part="tank"]`);
+					await check(ctx, `a part picked (${size})`, async () => {
+						const now = await game.call(`g.testBlocks()`);
+						equal([now.bar[1], now.building], ["tank", "tank"], "the water tank is in the bar's second place, in hand");
+						matches(await game.dom(`document.querySelector("[data-picker] .told b").textContent`), /Water tank/, "and it is named");
+					});
+					if (!phone) {
+						// Dragged from the picker onto the last place of the bar.
+						const [from, to] = [await game.centre(`[data-picker] [data-part="bunk"]`), await game.centre(`[data-hotbar] [data-slot="8"]`)];
+						await game.page.drag(from[0], from[1], to[0], to[1], 10);
+						await check(ctx, "a part dragged onto the bar (desk)", async () => equal((await game.call(`g.testBlocks()`)).bar[8], "bunk", "the bunk is in the last place"));
+					}
 					await sleep(200);
-					await check(ctx, `the group of the part in hand (${size})`, async () => equal((await picker()).out, "Fit", "the group out"));
+					await shot(game, `08-picker-picked-${size}`);
+					await game.click(`[data-picker] [data-picker-close]`);
+					await game.waitHidden("[data-picker]");
 					await game.close();
 				} catch (error) {
 					// Against an older build one size stopping short does not stop the other being pictured.

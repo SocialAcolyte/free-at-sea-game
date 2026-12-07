@@ -15,8 +15,9 @@ import { type Around, createPelagic, type Kind as LifeKind } from "./pelagic";
 import { LURKER_NAME, prop } from "./props";
 import { actGoals, ENDING, endingCounts, endingInSight, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
 import { DECK_CHOP, FRAGMENT, glassFragment, LAMP, painted, STILL, tinted, vertex, vertexDraped } from "./shapes";
-import { backOf, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
+import { backOf, BAR_SLOTS, barFind, barFrom, barPlaceFor, type BarSave, barSave, type BarSlot, barStep, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, madeOf, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, type Refusal, REFUSALS, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { KIT } from "./kit";
+import { createThumbs } from "./thumbs";
 import { GUIDE, grownAt, growthStage, guideGroups } from "./fieldguide";
 import { factOf, GLASS, glassLine, powerBy, powerStep, type Sight, under as underLens } from "./glass";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -78,7 +79,7 @@ import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESE
 import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createClock, createTimers, type Due, dueFrom } from "./timers";
-import { createModels, DOCK_DECK, DOME_RADIUS, extentOf, type Gap, RAIL_HALF, RAIL_OUT, SEA_FITS, type SeaFit, seaRoomSolid, turnOf, UPPER_HEIGHT } from "./models";
+import { buildParts, createModels, DOCK_DECK, DOME_RADIUS, extentOf, type Gap, RAIL_HALF, RAIL_OUT, SEA_FITS, type SeaFit, seaRoomSolid, turnOf, UPPER_HEIGHT, upperDeck } from "./models";
 import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
 import { createVillages, planVillages, styleFor, type Village, villageGround, villageSolid } from "./villages";
@@ -325,6 +326,8 @@ export interface Save {
 	domes?: [number, number, number, string][];
 	/** Modules built freely on the grid (blocks.ts): each one's cell and what it is. */
 	kit?: BlockSave;
+	/** The bar of parts kept to hand (blocks.ts `barSave`). */
+	bar?: BarSave;
 	/** What has been entered in the field guide (fieldguide.ts). */
 	guide?: string[];
 	/** Renown so far (renown.ts). */
@@ -423,8 +426,13 @@ export interface Ui {
 	/** Survival is finished: how it went, the closing line, and what can come next. */
 	closing(ending: Ending): void;
 	/** The tug's instruments while the colonist is aboard: knots, compass heading, what the engine is doing, and the tow; null ashore. */
-	/** The builder's rows while a module is in hand: what there is to build of, as, and in what paint, the one chosen marked. */
-	builder?(state: { rows: { name: string; list: { label: string; on: boolean }[] }[]; pass: boolean; cost?: { need: string; have: { text: string; short: boolean }[] } | null } | null): void;
+	/**
+	 * The bar of parts along the foot of the view, while a colonist is on foot or in the water: what each of its nine
+	 * places holds (a part, its style and paint, how many of it can be paid for, or null where parts are free, and what
+	 * it lacks), which place is chosen (-1: an empty hand), and why the mark is red just now (blocks.ts `REFUSALS`).
+	 * Null when there is no bar.
+	 */
+	hotbar?(state: { slots: ({ id: string; style: number; colour: number; n: number | null; lack: string[] } | null)[]; at: number; pass: boolean; turn: number; why: string } | null): void;
 	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null; steer?: { label: string; degrees: number; point: string } | null } | null): void;
 	/** A line of news across the top for a few seconds. */
 	news(text: string, tone?: "good" | "bad"): void;
@@ -3913,6 +3921,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			sea: [...lowers].filter(([j]) => stateOf(j) === "moored").map(([j, fits]) => [j, [...fits]] as [number, string[]]),
 			domes: [...domes.values()].map((d) => [d.q, d.r, d.level, d.fit] as [number, number, number, string]),
 			kit: blocks.save(),
+			bar: barSave(bar),
 			guide: [...guide],
 			renown: renown.total(),
 			since: [...since].map(([key, at]) => [key, Math.round(at)] as [string, number]),
@@ -4841,7 +4850,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let blocksDrawn = "";
 	/** Whether parts can be taken in hand to build with: on in every mode (outside Creative each part costs what it is made of). The tests can switch it. */
 	let freeBuild = true;
-	const MAC = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
 	const belowSlide = { x: 0, y: 0 };
 	/** How far the view below has been swum from over whoever is looking. */
 	const belowAt = { x: 0, z: 0 };
@@ -5411,9 +5419,37 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** The module in hand, while building; null when not. And the shape it is being set down as, turned and painted how. */
 	let building: PartId | null = null;
 	const making = { turn: 0, colour: 0, style: 0, pass: false };
+	/**
+	 * The bar: nine places of parts kept to hand, and which of them is chosen (-1 for none: an empty hand). The part in
+	 * hand, its style and its paint are the chosen place's; changing either changes the place.
+	 */
+	const bar = barFrom(save?.bar);
+	let barAt = -1;
+	const barSync = () => {
+		const slot = bar[barAt] ?? null;
+		building = slot?.id ?? null;
+		if (slot) Object.assign(making, { style: slot.style, colour: slot.colour });
+	};
+	/** Chooses a place of the bar (-1 for none): what is in it is in hand at once. */
+	const barChoose = (at: number) => {
+		barAt = Number.isInteger(at) && at >= 0 && at < BAR_SLOTS ? at : -1;
+		barSync();
+	};
+	/** Puts a part in a place of the bar (null empties it). */
+	const barPut = (at: number, slot: BarSlot | null) => {
+		if (!Number.isInteger(at) || at < 0 || at >= BAR_SLOTS) return;
+		const part = slot ? partOf(slot.id) : undefined;
+		bar[at] = slot && part ? { id: slot.id, style: slot.style >= 0 && slot.style < stylesOf(slot.id).length ? slot.style : 0, colour: COLOURS[slot.colour] ? slot.colour : 0 } : null;
+		barSync();
+		dirty = true;
+	};
+	/** A part's pictures, drawn once each (thumbs.ts). */
+	const thumbs = createThumbs(scene);
 	/** What was built and taken away, a step at a time, to be undone; and the last part set down, to fill on from. */
 	const undone: { put: Placed[]; took: Placed[] }[] = [];
 	let lastPut: Placed | null = null;
+	/** When a part was last set down or taken away by hand, by the game's clock. */
+	let partBuiltAt = -99;
 	const remember = (step: { put: Placed[]; took: Placed[] }) => {
 		if (!step.put.length && !step.took.length) return;
 		undone.push(step);
@@ -5423,17 +5459,78 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const restore = (one: Placed) => blocks.put(one.at[0], one.at[1], one.at[2], one.id, one.turn, one.colour, one.born, one.style, one.pass);
 	/** Takes the part in hand: its first style if the one in hand is not one it comes in. */
 	const takeUp = (id: PartId | null) => {
-		if (id !== building && id) making.style = making.style < stylesOf(id).length ? making.style : 0;
-		building = id;
+		if (!id) return barChoose(-1);
+		if (id === building) return;
+		const want = { id, style: 0, colour: making.colour };
+		const at = barPlaceFor(bar, barAt, bar.find((slot) => slot?.id === id) ?? want);
+		if (bar[at]?.id !== id) barPut(at, want);
+		barChoose(at);
 	};
 	/** Shows where the part in hand would go: a slab for a floor, a panel on the edge for a wall, the whole cell for what fills one. */
 	const ghost = (() => {
 		const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0).toNonIndexed();
 		g.deleteAttribute("uv");
-		const mesh = scene.adopt(new THREE.Mesh(painted(g, [1, 0.95, 0.6]), scene.shader(STILL, FRAGMENT)));
+		// Thin enough to see the part through: the part itself is drawn inside it (`preview`), as it will stand.
+		const thin = scene.shader(STILL, FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .34);"));
+		thin.transparent = true;
+		thin.depthWrite = false;
+		const mesh = scene.adopt(new THREE.Mesh(painted(g, [1, 0.95, 0.6]), thin));
+		mesh.renderOrder = 3;
 		mesh.visible = false;
 		return mesh;
 	})();
+	/** A part of the kit as one geometry with its paint on (what is glass left out): for the copy that shows where it will go, and the one that settles. */
+	const partShape = (id: PartId, style: number, tint: Rgb, all?: Rgb) => {
+		const kit = KIT[id](style);
+		const pieces = [...kit.paint.map((g) => [g, tint] as const), ...kit.fixed.map((g) => [g, [1, 1, 1] as Rgb] as const)].map(([g, by]) => {
+			const plain = g.index ? g.toNonIndexed() : g;
+			plain.deleteAttribute("uv");
+			const at = plain.getAttribute("aTint");
+			for (let i = 0; i < at.count; i++) at.setXYZ(i, all ? all[0] : at.getX(i) * by[0], all ? all[1] : at.getY(i) * by[1], all ? all[2] : at.getZ(i) * by[2]);
+			return plain;
+		});
+		return mergeGeometries(pieces);
+	};
+	/**
+	 * The part in hand, drawn where it would go, turned as it would stand and seen through: the thing itself, not a
+	 * box for it. Red all over where it cannot go. Made again only when another part, style or paint is in hand.
+	 */
+	const preview = (() => {
+		const seen = scene.shader(STILL, FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .62);"));
+		seen.transparent = true;
+		seen.depthWrite = false;
+		const mesh = scene.adopt(new THREE.Mesh(new THREE.BufferGeometry(), seen));
+		mesh.renderOrder = 4;
+		mesh.visible = false;
+		return { mesh, key: "", yes: null as THREE.BufferGeometry | null, no: null as THREE.BufferGeometry | null, shown: false };
+	})();
+	const previewStep = (cell: Cell | null, refused: boolean, dt: number) => {
+		const part = cell ? partInHand() : null;
+		if (!cell || !part) {
+			preview.mesh.visible = preview.shown = false;
+			return;
+		}
+		const key = `${part.id}:${part.style}:${part.colour}`;
+		if (key !== preview.key) {
+			preview.yes?.dispose();
+			preview.no?.dispose();
+			preview.yes = partShape(part.id, part.style, paintOf({ ...part, at: cell, slot: "c", born: 0 }));
+			preview.no = partShape(part.id, part.style, [1, 1, 1], [0.95, 0.24, 0.2]);
+			preview.key = key;
+		}
+		const shape = refused ? preview.no : preview.yes;
+		if (!shape) return;
+		preview.mesh.geometry = shape;
+		const c = cornerOf(cell, GRID);
+		// A deck's boards lie just under the foot of their cell, where a deck's own planks would hide them: shown a hair proud.
+		const proud = partOf(part.id)?.slot === "floor" ? 0.006 : 0;
+		const to = new THREE.Vector3(c.x + B / 2, c.y + proud + blockLift(c.x + B / 2, c.z + B / 2), c.z + B / 2);
+		// It slides to the next cell with the mark; from nowhere, or from far off, it is simply there.
+		if (preview.shown && preview.mesh.position.distanceTo(to) < 3 * B && dt > 0) preview.mesh.position.lerp(to, 1 - Math.exp(-GHOST_RATE * dt));
+		else preview.mesh.position.copy(to);
+		preview.mesh.rotation.y = (part.turn * Math.PI) / 2;
+		preview.mesh.visible = preview.shown = true;
+	};
 	/** The same shape in red, for where the part cannot go; and where the mark is on its way to, so that it slides from cell to cell. */
 	const ghostPaint = { yes: ghost.geometry, no: painted(ghost.geometry.clone(), [0.95, 0.24, 0.2]) };
 	const ghostGoal = { position: new THREE.Vector3(), scale: new THREE.Vector3(), shown: false, refused: "" };
@@ -5445,6 +5542,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Where the hand is pointing while building: the module looked at (to take away) and the empty cell before it (to build in). */
 	/** For tests: a cell the hand is made to point at. */
 	let aimedAt: Cell | null = null;
+	/** How high the ground is at a point of the town's frame: the land where there is any, else the seabed. */
+	const terrainAt = (x: number, z: number) => ground(x, z) ?? floorAt(x + adrift.x, z + adrift.z);
+	/** The storey of the cell that stands on the ground at a point: sunk in by no more than a sixth of itself. */
+	const onGround = (x: number, z: number) => Math.ceil((terrainAt(x, z) - FREEBOARD) / RISE - 0.15);
+	/** Whether a cell is in the ground: its middle under the land or the seabed there. Nothing is built inside either. */
+	const buried = (at: Cell) => {
+		const c = cornerOf(at, GRID);
+		return c.y + RISE / 2 < terrainAt(c.x + B / 2, c.z + B / 2);
+	};
 	const aimBlock = (): { hit: Placed | null; put: Cell | null } => {
 		if (aimedAt) return { hit: null, put: aimedAt };
 		if (below) {
@@ -5469,7 +5575,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				// On the seabed: the cell that stands on it there, sunk in by no more than a third of itself.
 				const [x, z] = [eye.x + d.x * bed, eye.z + d.z * bed];
 				const cell = cellAt(x, 0, z, GRID);
-				return { hit: null, put: [cell[0], Math.ceil((floorAt(x + adrift.x, z + adrift.z) - FREEBOARD) / RISE - 0.15), cell[2]] };
+				return { hit: null, put: [cell[0], onGround(x, z), cell[2]] };
 			}
 			return { hit: null, put: cellAt(eye.x + d.x * 1.2, Math.min(eye.y + d.y * 1.2, -0.02), eye.z + d.z * 1.2, GRID) };
 		}
@@ -5481,10 +5587,24 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const eye = { x: eyeAt.x, y: eyeAt.y - eyeLift, z: eyeAt.z };
 		const REACH = 1.7;
 		const seen = blocks.cast(eye, dir, REACH, GRID);
-		// The level of the decks is somewhere to start from, over a deck or over open water.
-		const t = dir.y < -0.02 && eye.y > FREEBOARD ? (FREEBOARD - eye.y) / dir.y : Infinity;
+		// The ground the look comes down on, ashore or under a swimmer: a part stands on the land, or on the seabed.
+		let bed = Infinity;
+		if (me.ashore || me.wet) {
+			for (let far = 0.08; far <= REACH; far += 0.04) {
+				if (eye.y + dir.y * far > terrainAt(eye.x + dir.x * far, eye.z + dir.z * far)) continue;
+				bed = far;
+				break;
+			}
+		}
+		// The level of the decks is somewhere to start from, over a deck or over open water (ashore, the land is).
+		const t = dir.y < -0.02 && eye.y > FREEBOARD && !me.ashore ? (FREEBOARD - eye.y) / dir.y : Infinity;
 		const level = t > 0 && t <= REACH ? cellAt(eye.x + dir.x * t, FREEBOARD + 0.01, eye.z + dir.z * t, GRID) : null;
-		if (seen && seen.far <= t) return { hit: seen.hit, put: seen.before };
+		if (seen && seen.far <= Math.min(t, bed)) return { hit: seen.hit, put: seen.before };
+		if (bed < t) {
+			const [x, z] = [eye.x + dir.x * bed, eye.z + dir.z * bed];
+			const cell = cellAt(x, 0, z, GRID);
+			return { hit: null, put: [cell[0], onGround(x, z), cell[2]] };
+		}
 		// A deck laid at the level of the decks lies in that plane: struck a hair past it, it is still what is looked at.
 		if (seen && level && seen.far <= t + 0.03) return { hit: seen.hit, put: level };
 		if (level) return { hit: null, put: level };
@@ -5505,14 +5625,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** What is lacking to pay a cost, said: "" when it can be paid. */
 	const lackOf = (cost: PartCost) => (isFree(cost) ? "" : costText(shortOf(cost, have, credits)));
 	/** Pays a cost: its items out of the store first, then the bag, and its credits. */
-	const payPart = (cost: PartCost) => {
+	const payPart = (cost: PartCost, quiet = false) => {
 		if (isFree(cost)) return;
 		for (const [id, n] of cost.items) draw(id, n);
 		if (cost.credits > 0) {
 			credits -= cost.credits;
 			ui.bump("credits");
 		}
-		ui.float(`−${costText(cost)}`, size.width / 2, size.height * 0.55);
+		// One part by hand is counted down on its place in the bar; anything more is said over the view.
+		if (!quiet) ui.float(`−${costText(cost)}`, size.width / 2, size.height * 0.55);
 		dirty = true;
 	};
 	/** Gives a cost back: its items into the store (the bag may be full), and its credits. */
@@ -5526,23 +5647,33 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		ui.float(`+${costText(cost)}`, size.width / 2, size.height * 0.55, "good");
 		dirty = true;
 	};
-	/** What the part in hand costs, and what is held of each thing it takes: for the builder's row. Null in Creative. */
-	const handCost = () => {
-		if (!building || mode.creative) return null;
-		const cost = partPrice(building, making.style);
-		return {
-			need: costText(cost) || "Free",
-			have: [...cost.items.map(([id, n]) => ({ text: `${have(id)} ${itemName(id, have(id))}`, short: have(id) < n })), ...(cost.credits > 0 ? [{ text: `${credits} credits`, short: credits < cost.credits }] : [])],
-		};
-	};
-	/** Why the part in hand cannot go in a cell, in a word; "" where it can. The mark shows it before any click does. */
-	const putRefused = (at: Cell) => {
-		if (!building) return "nothing";
-		if (!below && occupied(at)) return "standing";
+	/** A part as it would be set down: what it is, in which style and paint, turned how (a quarter turn each), solid or walked through. */
+	interface PartSpec {
+		id: PartId;
+		style: number;
+		colour: number;
+		turn: number;
+		pass: boolean;
+	}
+	/** The part in hand as it would go down now, or null with an empty hand. */
+	const partInHand = (): PartSpec | null => (building ? { id: building, style: making.style, colour: making.colour, turn: turnNow(), pass: making.pass } : null);
+	/**
+	 * Why a part cannot go in a cell, in a word (blocks.ts `REFUSALS` has the words); "" where it can. Any cell there
+	 * is may be asked about: in the air, under the water, on the seabed. `free` leaves what it costs out of it.
+	 */
+	const cellRefused = (at: Cell, part: Pick<PartSpec, "id" | "style" | "turn">, free = false): Refusal => {
 		if (blocks.size >= 20000) return "full";
-		const slot = slotOf(building, turnNow());
+		if (!at.every(Number.isInteger) || buried(at)) return "buried";
+		const slot = slotOf(part.id, part.turn);
 		if (!slot || blocks.at(at[0], at[1], at[2], slot)) return "taken";
-		return lackOf(partPrice(building, making.style)) ? "short" : "";
+		return !free && lackOf(partPrice(part.id, part.style)) ? "short" : "";
+	};
+	/** The same for the part in hand, by hand: nothing is built round the builder's own legs. The mark shows it before any click does. */
+	const putRefused = (at: Cell): Refusal => {
+		const part = partInHand();
+		if (!part) return "nothing";
+		if (!below && occupied(at)) return "standing";
+		return cellRefused(at, part);
 	};
 	/**
 	 * The button held with a part in hand: after a moment a part goes down where the hand points, and then another in
@@ -5563,29 +5694,74 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		laying.cells.add(key);
 		Object.assign(laying, { last: time, level: laying.level ?? put[1], yaw: follow.yaw(), pitch: follow.pitch(), x: me.x, z: me.z });
 	};
-	const placeBlock = () => {
-		const at = building ? aimBlock().put : null;
-		if (!building || !at || (!below && occupied(at)) || blocks.size >= 20000) return audio.deny();
-		const cost = partPrice(building, making.style);
-		const lacking = lackOf(cost);
-		if (lacking) {
-			ui.news(`${partOf(building)?.label ?? ""}: short ${lacking}`, "bad");
-			return audio.deny();
-		}
-		if (!blocks.put(at[0], at[1], at[2], building, turnNow(), making.colour, worldClock(), making.style, making.pass)) return audio.deny();
-		payPart(cost);
-		const slot = slotOf(building, turnNow());
+	/**
+	 * Sets a part down in a cell: any cell, whoever is doing it (the hand, or a builder drone under the water). It is
+	 * paid for unless `free`, can be undone, settles with a pop and sounds of what it is made of. Says why not
+	 * (`cellRefused`), or "" when it is down.
+	 */
+	const putPart = (at: Cell, part: PartSpec, free = false): Refusal => {
+		const why = cellRefused(at, part, free);
+		if (why) return why;
+		if (!blocks.put(at[0], at[1], at[2], part.id, part.turn, part.colour, worldClock(), part.style, part.pass)) return "taken";
+		if (!free) payPart(partPrice(part.id, part.style), true);
+		const slot = slotOf(part.id, part.turn);
 		lastPut = slot ? blocks.at(at[0], at[1], at[2], slot) : null;
-		if (lastPut) remember({ put: [lastPut], took: [] });
-		hand.play("reach", 0.25);
-		audio.plant();
+		if (lastPut) {
+			remember({ put: [lastPut], took: [] });
+			settlePart(lastPut);
+		}
+		const c = cornerOf(at, GRID);
+		partBuiltAt = time;
+		audio.plant({ x: c.x + B / 2, y: c.y + RISE / 2, z: c.z + B / 2 }, madeOf(part.id, part.style));
 		dirty = true;
+		return "";
+	};
+	const placeBlock = () => {
+		const [at, part] = [building ? aimBlock().put : null, partInHand()];
+		if (!part || !at) return audio.deny();
+		const why = putRefused(at) || putPart(at, part);
+		if (!why) return hand.play("reach", 0.25);
+		// Short of what it is made of: said once in words too, since a red mark alone does not say of what.
+		if (why === "short") ui.news(`${partOf(part.id)?.label ?? ""}: short ${lackOf(partPrice(part.id, part.style))}`, "bad");
+		audio.deny();
+	};
+	/**
+	 * A part just set down settles: a copy of it a little too big, drawn over it for a moment, shrinking onto it with
+	 * a small bounce. One mesh, used again for each.
+	 */
+	const SETTLE = 0.2;
+	const settling = { mesh: null as THREE.Mesh | null, key: "", since: -1, at: null as Placed | null };
+	const settlePart = (one: Placed) => {
+		const key = `${one.id}:${one.style}:${one.colour}`;
+		if (settling.key !== key) {
+			const merged = partShape(one.id, one.style, paintOf(one));
+			if (!merged) return;
+			settling.mesh?.geometry.dispose();
+			if (settling.mesh) settling.mesh.geometry = merged;
+			else settling.mesh = scene.adopt(new THREE.Mesh(merged, scene.shader(STILL, FRAGMENT)));
+			settling.key = key;
+		}
+		Object.assign(settling, { since: time, at: one });
+	};
+	const settleStep = () => {
+		const { mesh, at } = settling;
+		if (!mesh) return;
+		const through = at ? (time - settling.since) / SETTLE : 1;
+		mesh.visible = at !== null && through >= 0 && through < 1 && !keepStill?.();
+		if (!mesh.visible || !at) return;
+		const c = cornerOf(at.at, GRID);
+		// A little too big at first, a little too small on the way, then its own size: a pop, over in a fifth of a second.
+		const size = 1 + 0.16 * Math.cos(through * Math.PI * 1.5) * (1 - through);
+		mesh.position.set(c.x + B / 2, c.y + blockLift(c.x + B / 2, c.z + B / 2) + (RISE / 2) * (1 - size), c.z + B / 2);
+		mesh.rotation.y = (at.turn * Math.PI) / 2;
+		mesh.scale.setScalar(size);
 	};
 	const digBlock = () => {
-		const hit = building ? aimBlock().hit : null;
+		const hit = barShown() ? aimBlock().hit : null;
 		if (!hit || !blocks.take(hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
 		refundPart(backOf(partPrice(hit.id, hit.style)));
 		remember({ put: [], took: [hit] });
+		partBuiltAt = time;
 		hand.play("pull", 0.25);
 		audio.castOff();
 		dirty = true;
@@ -5651,12 +5827,45 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	/** Takes in hand the part looked at, in its style, paint and turn, solid or not as it is. */
 	const copyBlock = () => {
-		const hit = building ? aimBlock().hit : null;
+		const hit = barShown() ? aimBlock().hit : null;
 		if (!hit) return audio.deny();
-		building = hit.id;
-		Object.assign(making, { style: hit.style, colour: hit.colour, pass: hit.pass, turn: (((hit.turn - facing() - (hit.id === "roof" ? 2 : 0)) % 4) + 4) % 4 });
-		ui.news(`${partOf(hit.id)?.label ?? ""} · ${stylesOf(hit.id)[hit.style] ?? ""}${hit.pass ? " · walk-through" : ""}`, "good");
+		// Into the bar: the place that already holds exactly this, else the place chosen (the first empty one with an empty hand).
+		const want = { id: hit.id, style: hit.style, colour: hit.colour };
+		const at = barPlaceFor(bar, barAt, want);
+		barPut(at, want);
+		barChoose(at);
+		Object.assign(making, { pass: hit.pass, turn: (((hit.turn - facing() - (hit.id === "roof" ? 2 : 0)) % 4) + 4) % 4 });
 		audio.plant();
+	};
+	/** Whether the bar is out: for a colonist on their feet or in the water, wherever parts can be built. */
+	const barShown = () => colonist && freeBuild && me.aboard < 0 && !lost;
+	/** What a place of the bar holds, as the page draws it: how many of it can be paid for (null where parts are free), and what it is short of. */
+	const barSeen = (slot: BarSlot | null) => {
+		if (!slot) return null;
+		const cost = partPrice(slot.id, slot.style);
+		const free = mode.creative || isFree(cost);
+		const lack = free ? FREE : shortOf(cost, have, credits);
+		return { id: slot.id, style: slot.style, colour: slot.colour, n: free ? null : Math.min(999, howMany(cost, have, credits)), lack: [...lack.items.map(([id]) => id as string), ...(lack.credits > 0 ? ["credits"] : [])] };
+	};
+	const barView = { key: "", at: -1, slots: [] as ReturnType<typeof barSeen>[] };
+	/** What has been built, weighed and counted, in a few lines: for the picker, where there is room to read. */
+	const builtSaid = () => {
+		const b = blocks.buoyancy();
+		const s = blocks.systems();
+		const n1 = (v: number) => (v >= 100 ? Math.round(v).toLocaleString("en") : String(Math.round(v * 10) / 10));
+		// The town's units are small for one part: a mussel line is 0.03 food a shift.
+		const n2 = (v: number) => (v >= 10 ? n1(v) : String(Math.round(v * 100) / 100));
+		const grown = reef.slice(1).reduce((sum, v) => sum + v, 0);
+		const tonnes = (v: number) => `${Math.round(Math.abs(v)).toLocaleString("en")} t`;
+		const lines = [
+			...(b.count ? [`${b.count} parts${b.rooms ? ` · ${Math.round(b.rooms * 6.75)} m³ of room` : ""} · weigh ${tonnes(b.mass)} · sea lifts ${tonnes(b.lift)} · ${b.spare >= 0 ? "floats, spare" : "sinks, short"} ${tonnes(b.spare)}${b.lift > 0 ? (b.steady ? " · steady" : " · top-heavy") : ""}`] : []),
+			...(s.beds ? [`Bunks for ${s.beds}`] : []),
+			...(s.made || s.used || s.water || s.food || s.idle.length ? [`Power ${n1(s.made)} kWh a day, ${n1(s.used)} used · water ${n1(s.water)} m³ · food ${n1(s.food)} kg · keeps ${s.keeps} ${s.keeps === 1 ? "person" : "people"}${s.keeps < 1000 ? `, short of ${s.short}` : ""}${s.idle.length ? ` · idle: ${s.idle.join(", ").toLowerCase()}` : ""}`] : []),
+			// What of it goes to the town, in the town's own units a shift (economy.ts `kitSupply`): as its power, food and water readouts count it.
+			...(flow.powerBy.parts || flow.powerTo.parts || flow.foodBy.parts || flow.waterBy.parts || s.beds ? [`To the town a shift: power +${n2(flow.powerBy.parts)}${flow.powerTo.parts ? `, uses ${n2(flow.powerTo.parts)}` : ""} · food +${n2(flow.foodBy.parts)}${flow.waterBy.parts ? ` · water +${n2(flow.waterBy.parts)}` : ""}${s.beds ? ` · beds ${s.beds}` : ""}`] : []),
+			...(grown ? [`Grown over: ${grown} parts${reef[3] ? ` · ${reef[3]} with ${WARM ? "coral" : "kelp"}` : ""}`] : []),
+		];
+		return { lines, figures: { parts: b.count, spare: Math.round(b.spare), afloat: b.spare >= 0, steady: b.lift > 0 && b.steady, made: n1(s.made), used: n1(s.used), water: n1(s.water), food: n1(s.food), keeps: s.keeps, beds: s.beds } };
 	};
 	/** What the colonist would stand on at a point, as a height over a deck's planks: a deck (0), or the top of a module they are on or can step up to. Null where there is nothing under them, or something in the way. */
 	const standAt = (x: number, z: number): number | null => {
@@ -7550,21 +7759,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				ui.news(`Field guide: ${toTell.shift()}`, "good");
 			}
 		}
-		ui.builder?.(
-			building && colonist
-				? {
-						rows: (["build", "fit", "live"] as const).map((group): { name: string; list: { label: string; on: boolean }[] } => ({ name: group, list: PARTS.filter((m) => m.group === group).map((m) => ({ label: m.label, on: m.id === building })) })).concat([
-							{ name: "styles", list: stylesOf(building).map((label, n) => ({ label, on: n === making.style })) },
-							{ name: "colours", list: COLOURS.map((c, n) => ({ label: c.label, on: n === making.colour })) },
-						]),
-						pass: making.pass,
-						cost: handCost(),
-					}
-				: null,
-		);
 		{
 			// The cell the hand is on shows while building: where a module would go, or failing that the one looked at.
-			const aim = building && colonist && me.aboard < 0 ? aimBlock() : null;
+			const aim = building && barShown() ? aimBlock() : null;
 			const cell = aim?.put ?? aim?.hit?.at ?? null;
 			ghost.visible = cell !== null;
 			// Red where the part cannot go: somebody stands there, the place is taken, there is not the stuff for it, or no more can be built.
@@ -7597,7 +7794,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				}
 			}
 			ghostGoal.shown = ghost.visible;
+			previewStep(aim?.put ?? null, ghostGoal.refused !== "", dt);
 		}
+		settleStep();
+		// The bar of parts along the foot of the view: what each place holds, which is chosen, and why the mark is red.
+		if (barShown()) {
+			// What each place can pay for is counted again a few times a second, and at once when the bar itself changes.
+			const key = barSave(bar).join("|");
+			if (key !== barView.key || time - barView.at > 0.2 || time < barView.at) Object.assign(barView, { key, at: time, slots: bar.map(barSeen) });
+			ui.hotbar?.({ slots: barView.slots, at: barAt, pass: making.pass, turn: making.turn, why: ghost.visible ? ghostGoal.refused : "" });
+		} else ui.hotbar?.(null);
 		placeChests();
 		placeFleet();
 		// A capsized boat rolls over and lies keel up, drifting; after a while it comes back up on its own.
@@ -8000,7 +8206,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			if (fight.cue && time >= fight.cue.opens) return ui.prompt([{ key: "Space", label: living.held() === "spear" ? "Thrust" : "Strike", act: "counter" as const }]);
 			if (hunt === "charge" || hunt === "warn" || hunt === "reel") return ui.prompt([{ key: "Space", label: "Strike when the ring meets the mark", act: "counter" as const }, ...toolKey]);
 			return ui.prompt([
-				...(building ? [{ key: "Click", label: `Place ${partOf(building)?.label.toLowerCase() ?? ""}`, act: "place" as const }, { key: "Shift click", label: "Remove", act: "dig" as const }] : []),
 				...(me.towed ? [{ key: "H", label: "Let go", act: "hold" as const }, { label: "It goes where you look" }] : []),
 				...(poolOver() >= 0
 					? [{ key: "E", label: "Up into the dome", act: "use" as const }]
@@ -8057,38 +8262,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (!tug) {
 			const near = own ? Math.hypot(own.x - me.x, own.z - me.z) <= BOARD_REACH : false;
 			const casting = !me.level && !me.stair && fishingSpot() !== null;
-			if (below && me.aboard < 0 && !building) return ui.prompt([...(freeBuild ? [{ key: "1-9", label: "Build under the water: pick a part" }] : []), { key: "W A S D", label: "Swim the view" }, { key: "Drag", label: "Look" }, { key: "Scroll", label: "Depth" }, { label: "Supplier: seabed builds" }]);
+			if (below && me.aboard < 0) return ui.prompt([{ key: "W A S D", label: "Swim the view" }, { key: "Drag", label: "Look" }, { key: "Scroll", label: "Depth" }, { label: "Supplier: seabed builds" }]);
 			if (me.stair) return ui.prompt([{ key: "W", label: me.stair.dir > 0 ? "Up the stair" : "Down the stair" }, { key: "S", label: "Back" }]);
-			if (building) {
-				const b = blocks.buoyancy();
-				const s = blocks.systems();
-				const n1 = (v: number) => (v >= 100 ? Math.round(v).toLocaleString("en") : String(Math.round(v * 10) / 10));
-				// The town's units are small for one part: a mussel line is 0.03 food a shift.
-				const n2 = (v: number) => (v >= 10 ? n1(v) : String(Math.round(v * 100) / 100));
-				const grown = reef.slice(1).reduce((sum, v) => sum + v, 0);
-				const tonnes = (v: number) => `${Math.round(Math.abs(v)).toLocaleString("en")} t`;
-				return ui.prompt([
-					{ key: "Click", label: `Place ${partOf(building)?.label.toLowerCase() ?? ""}${mode.creative ? "" : ` · ${costText(partPrice(building, making.style)) || "free"}`}`, act: "place" as const },
-					{ key: "Shift click", label: "Remove", act: "dig" as const },
-					{ key: "[ ] ;", label: `Part · style: ${(stylesOf(building)[making.style] ?? "").toLowerCase()}` },
-					{ key: ", . /", label: "Paint · turn" },
-					{ key: "'", label: making.pass ? "Walk-through" : "Solid" },
-					{ key: `${MAC ? "Cmd" : "Ctrl"} · Alt click`, label: "Fill from the last · copy a part" },
-					{ key: `${MAC ? "Cmd" : "Ctrl"} Z`, label: "Undo" },
-					{ key: "0", label: "Put away" },
-					...(b.count ? [{ label: `${b.count} parts${b.rooms ? ` · ${Math.round(b.rooms * 6.75)} m³ of room` : ""} · weigh ${tonnes(b.mass)} · sea lifts ${tonnes(b.lift)} · ${b.spare >= 0 ? "floats, spare" : "sinks, short"} ${tonnes(b.spare)}${b.lift > 0 ? (b.steady ? " · steady" : " · top-heavy") : ""}` }] : []),
-					...(s.beds ? [{ label: `Bunks for ${s.beds}` }] : []),
-					...(s.made || s.used || s.water || s.food || s.idle.length
-						? [{ label: `Power ${n1(s.made)} kWh a day, ${n1(s.used)} used · water ${n1(s.water)} m³ · food ${n1(s.food)} kg · keeps ${s.keeps} ${s.keeps === 1 ? "person" : "people"}${s.keeps < 1000 ? `, short of ${s.short}` : ""}${s.idle.length ? ` · idle: ${s.idle.join(", ").toLowerCase()}` : ""}` }]
-						: []),
-					// What of it goes to the town, in the town's own units a shift (economy.ts `kitSupply`): as its power, food and water readouts count it.
-					...(flow.powerBy.parts || flow.powerTo.parts || flow.foodBy.parts || flow.waterBy.parts || s.beds
-						? [{ label: `To the town a shift: power +${n2(flow.powerBy.parts)}${flow.powerTo.parts ? `, uses ${n2(flow.powerTo.parts)}` : ""} · food +${n2(flow.foodBy.parts)}${flow.waterBy.parts ? ` · water +${n2(flow.waterBy.parts)}` : ""}${s.beds ? ` · beds ${s.beds}` : ""}` }]
-						: []),
-					...(grown ? [{ label: `Grown over: ${grown} parts${reef[3] ? ` · ${reef[3]} with ${WARM ? "coral" : "kelp"}` : ""}` }] : []),
-					...(below ? [{ key: "W A S D", label: "Swim the view" }, { key: "Drag · Scroll", label: "Look · depth" }] : [{ key: "W A S D", label: "Walk" }]),
-				]);
-			}
 			if (me.cellar) {
 				// Down in the rooms under the decks: which level, what this one is fitted out as, and the ladder.
 				const j = seaAt(me.x, me.z, me.deep);
@@ -8128,7 +8303,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				...(atBench() ? [ready ? { key: "K", label: `Make: ${ready.name}`, act: "make" as const } : { key: "Tab", label: "Workbench", act: "tech" as const }] : []),
 				...(atBunk() ? [sleepy() ? { key: "Z", label: "Sleep till morning", act: "sleep" as const } : { label: "Bunk: sleep here from evening" }] : []),
 				...(stairHere ? [{ label: "Stair: walk onto its foot" }] : []),
-				...(freeBuild ? [{ key: "1-9", label: "Build: pick a part" }] : []),
 				...(hatchHere() >= 0 ? [{ key: "E", label: "Down the hatch", act: "use" as const }] : lowers.has(raft.nearestDeck(me.x, me.z).i) ? [{ label: "Hatch: the yellow square" }] : []),
 				...(casting ? [netOut() > 0 ? { label: `Net is out · ${Math.ceil(netOut())} s` } : { key: "F", label: "Fish", act: "fish" as const }] : []),
 				near ? { key: "E", label: "Board the tug", act: "use" } : own?.called ? { key: "E", label: "Whistle again", act: "use" } : { key: "E", label: "Call the tug", act: "use" },
@@ -8582,9 +8756,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			}
 			for (let n = hanging.length - 1; n >= 0; n--) if (now > (hanging[n]?.until ?? 0)) hanging.splice(n, 1);
 			// Nobody is handed a card while they are in the water, over a rail or in the dark.
-			// Nor at the helm of a boat under way, nor with a part in hand to place: a card would cover what they are doing.
+			// Nor at the helm of a boat under way, nor in the middle of building: a card would cover what they are doing.
 			const underWay = Math.abs(tugs[me.aboard]?.speed ?? 0) > 0.15;
-			const busy = colonist && (me.wet || me.move !== null || fade !== null || (me.ashore && lit === "night") || underWay || building !== null);
+			const busy = colonist && (me.wet || me.move !== null || fade !== null || (me.ashore && lit === "night") || underWay || time - partBuiltAt < 8);
 			// The Mainland does not know a survivor is there: nobody calls until the end.
 			if (!lost && !asking && !telling && !calling && !busy && !survival && now > nextIncident) visit();
 			// The story is looked at once a second.
@@ -9406,17 +9580,86 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** The button is held, or let go, with a part in hand: held, parts are laid along a row as the hand moves. Let go, says how many were. */
 		builderHold(on: boolean) {
 			const laid = laying?.cells.size ?? 0;
-			laying = on && building && colonist && me.aboard < 0 ? { since: time, last: -1, cells: new Set(), level: null, yaw: follow.yaw(), pitch: follow.pitch(), x: me.x, z: me.z } : null;
+			laying = on && building && barShown() ? { since: time, last: -1, cells: new Set(), level: null, yaw: follow.yaw(), pitch: follow.pitch(), x: me.x, z: me.z } : null;
 			return on ? 0 : laid;
 		},
 		/** For tests: the mark that shows where a part would go: where it is, whether it is red and why. */
-		testGhost: () => ({ shown: ghost.visible, x: ghost.position.x, y: ghost.position.y, z: ghost.position.z, red: ghost.geometry === ghostPaint.no, why: ghostGoal.refused }),
+		testGhost: () => ({ part: preview.shown ? preview.key : "", shown: ghost.visible, x: ghost.position.x, y: ghost.position.y, z: ghost.position.z, red: ghost.geometry === ghostPaint.no, why: ghostGoal.refused }),
+		/**
+		 * A number key: takes the part in place `n` of the bar (1 to 9) in hand; the same again, or any other number,
+		 * empties the hand. False where there is no bar.
+		 */
 		pickBlock(n: number) {
-			if (!colonist || !freeBuild) return false;
-			const next = PARTS[n - 1]?.id ?? null;
-			building = next === building ? null : next;
-			if (building) ui.news(partOf(building)?.about ?? "", "good");
+			if (!barShown()) return false;
+			barChoose(n - 1 === barAt ? -1 : n - 1);
+			if (building) audio.ui();
 			return true;
+		},
+		/** The wheel, or a pad's bumper: the next place of the bar (`by` 1) or the one before (-1), the empty hand between the last and the first. */
+		barStep(by: number) {
+			if (!barShown()) return false;
+			barChoose(barStep(barAt, by));
+			if (building) audio.ui();
+			return true;
+		},
+		/** The bar as it is: its nine places, which is chosen, and how the part in hand would go down. */
+		bar: () => ({ slots: bar.map((slot) => (slot ? { ...slot } : null)), at: barAt, pass: making.pass, turn: making.turn, shown: barShown(), free: mode.creative }),
+		/** Chooses a place of the bar without taking a turn about it: from a tap on it, or the picker. -1 empties the hand. */
+		barChoose(at: number) {
+			if (barShown()) barChoose(at);
+		},
+		/** Puts a part in a place of the bar, in a style and a paint; null empties the place. */
+		barSet(at: number, slot: { id: string; style?: number; colour?: number } | null) {
+			if (!barShown()) return;
+			const part = slot ? partOf(slot.id) : undefined;
+			barPut(at, slot && part ? { id: part.id as PartId, style: slot.style ?? 0, colour: slot.colour ?? 0 } : null);
+		},
+		/** Two places of the bar change over: a part dragged from one to another. The chosen place stays where it is. */
+		barSwap(a: number, b: number) {
+			if (!barShown() || ![a, b].every((n) => Number.isInteger(n) && n >= 0 && n < BAR_SLOTS)) return;
+			[bar[a], bar[b]] = [bar[b] ?? null, bar[a] ?? null];
+			barSync();
+			dirty = true;
+		},
+		/** A part's picture, as an image's address: drawn the first time it is asked for and kept (thumbs.ts). */
+		thumb: (id: string, style = 0, colour = 0) => (partOf(id) ? thumbs.part(id as PartId, style, colour) : ""),
+		/**
+		 * The picture of one of the Supplier's deck-scale builds (a house, a farm, a platform), on a deck of its own: ""
+		 * for what has no model to draw.
+		 */
+		townThumb: (id: string) =>
+			thumbs.of(
+				`town:${id}`,
+				() => {
+					// The build alone, with no deck under it, so that it fills its picture; a bare platform is the deck itself.
+					const parts = id === "upper" ? upperDeck(1) : id === "flotation" ? [painted(new THREE.CylinderGeometry(1, 1, 0.07, 6).translate(0, -0.035, 0), [0.6, 0.44, 0.27])] : buildParts(id, 1);
+					const solid = (parts ?? []).filter((g) => g.getAttribute("aTint"));
+					return solid.length ? { solid } : null;
+				},
+				{ round: 0.5, up: 0.6 },
+			),
+		/** How many pictures have been drawn: for a test that each is drawn once. */
+		testThumbs: () => thumbs.count(),
+		/** What a part costs here in a style, as the page pictures it: each thing it takes and how many, credits last. Nothing in Creative. */
+		partBill(id: string, style = 0) {
+			const cost = partPrice(id, style);
+			return [...cost.items.map(([item, n]) => ({ item: item as string, n, have: have(item) })), ...(cost.credits > 0 ? [{ item: "credits", n: cost.credits, have: credits }] : [])];
+		},
+		/** What has been built, weighed and counted, a line each. */
+		builtSaid: () => builtSaid(),
+		/**
+		 * The builder, for whoever else sets parts down (a builder drone under the water): where the hand points, the
+		 * part in hand as it would go down, why a part cannot go in a cell (any cell: in the air, under the water, on
+		 * the seabed; "" where it can, and `REFUSALS` has each reason in words), and setting one down there. Who does
+		 * it and how long they take is the caller's affair: `place` builds at once, pays unless `free`, and can be undone.
+		 */
+		builder: {
+			aim: () => aimBlock(),
+			inHand: () => partInHand(),
+			refused: (at: Cell, part: { id: PartId; style: number; turn: number } | null = partInHand(), free = false): Refusal => (part ? cellRefused(at, part, free) : "nothing"),
+			why: (refusal: Refusal) => (refusal ? REFUSALS[refusal] : ""),
+			place: (at: Cell, part: { id: PartId; style: number; colour: number; turn: number; pass: boolean } | null = partInHand(), free = false): Refusal => (part ? putPart(at, part, free) : "nothing"),
+			onGround: (x: number, z: number) => onGround(x, z),
 		},
 		/** For tests: the colonist walks on a heading (radians, +x toward +z) for `seconds`; and the view tipped by `down` radians from level. */
 		testHead(heading: number, seconds: number) {
@@ -9445,33 +9688,30 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** From the builder's rows: the material, shape or paint with that place in its row; and a quarter turn more. */
 		builderPick(row: "build" | "fit" | "live" | "styles" | "colours" | "turn" | "pass", n = 0) {
-			if (!colonist || !freeBuild) return;
-			const was = building;
+			if (!barShown()) return;
 			if (row === "build" || row === "fit" || row === "live") takeUp(PARTS.filter((m) => m.group === row)[n]?.id ?? building);
-			if (row === "styles" && building) {
-				const kinds = stylesOf(building).length;
-				making.style = ((n % kinds) + kinds) % kinds;
+			const slot = bar[barAt];
+			if (row === "styles" && slot) {
+				const kinds = stylesOf(slot.id).length;
+				barPut(barAt, { ...slot, style: ((n % kinds) + kinds) % kinds });
 			}
-			if (row === "colours") making.colour = ((n % COLOURS.length) + COLOURS.length) % COLOURS.length;
+			if (row === "colours" && slot) barPut(barAt, { ...slot, colour: ((n % COLOURS.length) + COLOURS.length) % COLOURS.length });
 			if (row === "turn") making.turn = (making.turn + 1) % 4;
-			if (row === "pass") {
-				making.pass = !making.pass;
-				ui.news(making.pass ? "Walk-through: walked and swum through, keeps no sea out" : "Solid", "good");
-			}
-			if (building && building !== was) ui.news(partOf(building)?.about ?? "", "good");
+			if (row === "pass") making.pass = !making.pass;
+			if (row === "turn" || row === "pass" || row === "styles" || row === "colours") audio.ui();
 		},
 		/** The next (1) or last (-1) part, style or paint, from the keys. */
 		builderStep(row: "shapes" | "styles" | "colours", by: number) {
 			if (row === "colours") return this.builderPick("colours", making.colour + by);
 			if (row === "styles") return this.builderPick("styles", making.style + by);
-			if (!colonist || !freeBuild || !building) return;
-			takeUp(PARTS[(PARTS.findIndex((m) => m.id === building) + by + PARTS.length) % PARTS.length]?.id ?? building);
-			ui.news(partOf(building ?? "")?.about ?? "", "good");
+			this.barStep(by);
 		},
 		/** Undoes the last thing built or taken away; fills on from the last part to the hand; takes in hand the part looked at. */
-		builderUndo: () => (building && colonist ? (undoBlock(), true) : false),
-		builderFill: () => (building && colonist && me.aboard < 0 ? fillBlock() : undefined),
-		builderCopy: () => (building && colonist && me.aboard < 0 ? copyBlock() : undefined),
+		builderUndo: () => (barShown() ? (undoBlock(), true) : false),
+		builderFill: () => (building && barShown() ? fillBlock() : undefined),
+		builderCopy: () => (barShown() ? copyBlock() : undefined),
+		/** Takes away the part looked at, with or without one in hand. */
+		builderDig: () => (barShown() ? digBlock() : undefined),
 		/** For tests: a module put straight into a cell; what is built; and where the hand points. */
 		testBlock: (x: number, y: number, z: number, id: string, turn = 0, colour = 0, style = 0, pass = false) => blocks.put(x, y, z, id, turn, colour, 0, style, pass),
 		testDry: (x: number, y: number, z: number) => blocks.dry(x, y, z),
@@ -9497,7 +9737,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** For tests: the game's clock, and the clock the sea was last drawn by. They must be the same. */
 		testClocks: () => ({ game: time, drawn: scene.drawnAt() }),
 		testGuide: () => ({ entered: [...guide], reef: [...reef], systems: blocks.systems() }),
-		testBlocks: () => ({ lifts: { foot: footLift(), deck: raft.deckLift(me.x, me.z), grid: blockLift(me.x, me.z) }, ...blocks.buoyancy(), making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), y: me.y, building }),
+		testBlocks: () => ({ lifts: { foot: footLift(), deck: raft.deckLift(me.x, me.z), grid: blockLift(me.x, me.z) }, ...blocks.buoyancy(), making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, bar: bar.map((slot) => slot?.id ?? null), barAt, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), y: me.y, building }),
 		/** Takes out one boat by name, from the picker: where boats can be changed, and only one that is had. */
 		chooseBoat(id: string) {
 			const tug = tugs[0];

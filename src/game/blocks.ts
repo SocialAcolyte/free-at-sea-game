@@ -196,6 +196,74 @@ export const COLOURS = [
 	{ id: "slate", label: "Slate", tint: [0.4, 0.44, 0.5] },
 ] as const;
 
+/**
+ * The bar: nine places along the foot of the view, each holding a part in a style and a paint, ready to be set down.
+ * A number key or the wheel takes one in hand; the picker (every part there is, as pictures) fills them. A place may
+ * be empty: with it chosen the hand is empty too.
+ */
+export interface BarSlot {
+	id: PartId;
+	style: number;
+	colour: number;
+}
+export type Bar = (BarSlot | null)[];
+export const BAR_SLOTS = 9;
+/** What the bar holds to begin with: enough to build a house on the water. */
+export const BAR_START: readonly PartId[] = ["floor", "wall", "window", "door", "rail", "roof", "stair", "float", "lamp"];
+/** The bar as saved: each place a part's id, style and paint, or null. */
+export type BarSave = ([string, number?, number?] | null)[];
+const slotFrom = (id: unknown, style: unknown = 0, colour: unknown = 0): BarSlot | null => {
+	const part = typeof id === "string" ? partOf(id) : undefined;
+	if (!part) return null;
+	const [s, c] = [Number(style) || 0, Number(colour) || 0];
+	return { id: part.id as PartId, style: Number.isInteger(s) && s >= 0 && s < stylesOf(part.id).length ? s : 0, colour: Number.isInteger(c) && COLOURS[c] ? c : 0 };
+};
+/** A bar from a save: the starting one where there is none, and nothing in a place whose part is no longer made. */
+export const barFrom = (saved?: unknown): Bar => {
+	if (!Array.isArray(saved)) return BAR_START.map((id) => slotFrom(id));
+	return Array.from({ length: BAR_SLOTS }, (_, n) => {
+		const row: unknown = saved[n];
+		return Array.isArray(row) ? slotFrom(row[0], row[1], row[2]) : null;
+	});
+};
+export const barSave = (bar: Bar): BarSave => bar.map((slot) => (slot ? [slot.id, slot.style, slot.colour] : null));
+/** The place a part of exactly this look is in, or -1. */
+export const barFind = (bar: Bar, want: BarSlot) => bar.findIndex((slot) => slot !== null && slot.id === want.id && slot.style === want.style && slot.colour === want.colour);
+/**
+ * The place the wheel comes to from `at`, `by` places on: the nine round and round, with the empty hand (-1) between
+ * the last and the first, so the wheel alone can put a part away.
+ */
+export const barStep = (at: number, by: number) => ((((at + 1 + by) % (BAR_SLOTS + 1)) + BAR_SLOTS + 1) % (BAR_SLOTS + 1)) - 1;
+/**
+ * Where a part taken from the picker (or copied off what is built) goes: the place it is already in, else the place
+ * chosen, else the first empty one, else the first.
+ */
+export const barPlaceFor = (bar: Bar, at: number, want: BarSlot) => {
+	const had = barFind(bar, want);
+	if (had >= 0) return had;
+	if (at >= 0 && at < BAR_SLOTS) return at;
+	const empty = bar.findIndex((slot) => slot === null);
+	return empty >= 0 ? empty : 0;
+};
+/**
+ * What a part is mostly made of, for the sound it makes set down and the picture of what it lacks: the first thing on
+ * its bill, or "bought" for what is all credits.
+ */
+export const madeOf = (id: string, style = 0): ItemId | "bought" => partCost(id, style).items[0]?.[0] ?? "bought";
+/**
+ * Why a part cannot go in a cell, as the game says it in a word, and in words for whoever asks (a drone refused a
+ * cell says the same). "" is no refusal.
+ */
+export const REFUSALS = {
+	nothing: "No part in hand",
+	standing: "Somebody is standing there",
+	full: "No more parts can be built",
+	taken: "A part is there already",
+	buried: "That is inside the ground",
+	short: "Not enough to make it",
+} as const;
+export type Refusal = keyof typeof REFUSALS | "";
+
 export type Cell = readonly [number, number, number];
 /** Where in its cell a part is: the floor, the fill, or one of the four edges (0 is +z, 1 is +x, 2 is −z, 3 is −x). */
 export type Slot = "f" | "c" | "e0" | "e1" | "e2" | "e3";

@@ -66,6 +66,8 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 					throw new Error(`${error.message}; it reads "${lastText}"`);
 				},
 			),
+		/** The middle of an element, as [x, y] on the page: somewhere for the pointer to go. */
+		centre: (selector) => dom(`(() => { const box = document.querySelector(${js(selector)})?.getBoundingClientRect(); return box ? [box.x + box.width / 2, box.y + box.height / 2] : null; })()`),
 		exists: (selector) => dom(`!!document.querySelector(${js(selector)})`),
 		/** Whether an element is there and can be seen: laid out, not hidden, not transparent. */
 		visible: (selector) =>

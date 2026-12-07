@@ -2272,6 +2272,8 @@ const MAKERS = Object.fromEntries(
 		},
 	]),
 ) as Record<BuildId | ClimateBuild, (level: number) => Part[]>;
+/** A build's model at a level, as loose pieces newly made: for a picture of it (thumbs.ts). Null for what has no model of its own. */
+export const buildParts = (build: string, level = 1): Part[] | null => (build in MAKERS ? MAKERS[build as BuildId | ClimateBuild](level) : null);
 const RISE = 0.8;
 
 /** What joins two neighbouring decks: lawn between parks, road between streets, a path from a street to a door. */

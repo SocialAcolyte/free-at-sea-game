@@ -34,7 +34,7 @@ export const strideOf = (x: number, y: number, dead: number, run: number) => {
 };
 
 /** The standard pad's buttons, by their place in its list. */
-export const BUTTON = { south: 0, east: 1, west: 2, north: 3, leftBumper: 4, rightBumper: 5, leftTrigger: 6, rightTrigger: 7, back: 8, start: 9, leftStick: 10, rightStick: 11, padUp: 12, padDown: 13 } as const;
+export const BUTTON = { south: 0, east: 1, west: 2, north: 3, leftBumper: 4, rightBumper: 5, leftTrigger: 6, rightTrigger: 7, back: 8, start: 9, leftStick: 10, rightStick: 11, padUp: 12, padDown: 13, padLeft: 14, padRight: 15 } as const;
 /** The four face buttons, in the order the prompts are given to them: the nearest under the thumb first. */
 export const FACES = [BUTTON.south, BUTTON.west, BUTTON.east, BUTTON.north] as const;
 export const FACE_NAMES = ["A", "X", "B", "Y"] as const;
