@@ -458,6 +458,8 @@ export const createBlocks = (saved: BlockSave = []) => {
 		 * water, at a height): each step along it is then brought down by the lift there before the parts are asked, so
 		 * what the ray strikes is what is seen under it, whatever the wave between the eye and the part. Without `lift`
 		 * the ray is in the grid's own still frame. The lift is read every few steps (it changes over metres, not millimetres).
+		 * `reach` is how far from the eye a part is where it is built, not where the swell has it drawn: a part in reach
+		 * stays in reach as it rides up and down, and one out of it stays out.
 		 */
 		cast(from: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number, origin: { x: number; z: number }, lift?: (x: number, z: number, y: number) => number): { hit: Placed; before: Cell; far: number } | null {
 			if (!parts.size) return null;
@@ -467,10 +469,17 @@ export const createBlocks = (saved: BlockSave = []) => {
 			const EVERY = 6;
 			let up = lift ? lift(from.x, from.z, from.y) : 0;
 			let before = cellAt(from.x, from.y - up, from.z, origin);
-			for (let t = STEP, k = 1; t <= reach; t += STEP, k++) {
+			// However high the swell has a part drawn, it is not more than a few storeys from where it is built.
+			const most = lift ? reach + 3 : reach;
+			for (let t = STEP, k = 1; t <= most; t += STEP, k++) {
 				const [x, z] = [from.x + d[0] * t, from.z + d[2] * t];
 				if (lift && k % EVERY === 0) up = lift(x, z, from.y + d[1] * t);
 				const y = from.y + d[1] * t - up;
+				if (lift && Math.hypot(d[0] * t, y - from.y, d[2] * t) > reach) {
+					if (t > reach + Math.abs(up)) break;
+					before = cellAt(x, y, z, origin);
+					continue;
+				}
 				const hit = pointHit(x - origin.x, y, z - origin.z);
 				if (hit) return { hit, before, far: t };
 				before = cellAt(x, y, z, origin);
