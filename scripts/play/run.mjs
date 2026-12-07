@@ -65,7 +65,9 @@ const runOne = async (scenario, browser, base) => {
 		/** Opens the game in a page of its own. Everything opened is closed, and checked for console errors, at the end. */
 		async open(options = {}) {
 			// Tugs at ten times their pace, and the survey the older scenarios were written on: a scenario about the survey asks for the new one.
-			const game = await openGame(browser, base, { slot: slug, ...options, query: { fast: "10", survey: "1", settlers: "quiet", ...scenario.query, ...options.query } });
+			// A colonist is given the tug, with full tanks, as the scenarios written before the solar skiff expect: one about
+			// the boat a new game starts in asks for none (`query: { boat: "" }`).
+			const game = await openGame(browser, base, { slot: slug, ...options, query: { fast: "10", survey: "1", settlers: "quiet", boat: "tug", ...scenario.query, ...options.query } });
 			games.push(game);
 			await game.load();
 			return game;

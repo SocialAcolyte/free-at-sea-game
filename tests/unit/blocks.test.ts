@@ -105,6 +105,28 @@ describe("a ray of sight", () => {
 		expect(blocks.cast(eye, { x: -1, y: 0, z: 0 }, 3, origin)).toBe(null);
 	});
 
+	it("through a swell, strikes what is drawn under it: each point of the ray brought down by the lift there, not by the lift at the eye", () => {
+		const blocks = createBlocks();
+		// A floor five cells off, level with the eye's own cell row; the ray is level, a hair over its boards.
+		blocks.put(5, 0, 0, "float");
+		// A wave that is nothing at the eye and lifts the water (and the pontoon drawn on it) a third of a storey out where the pontoon is.
+		const far = 5.5 * BLOCK;
+		const lift = (x: number) => (RISE / 3) * Math.max(0, Math.min(1, (x - mid) / (far - mid)));
+		// In still water a level ray just over the pontoon's top misses it.
+		const over = { x: mid, y: DECK_Y + RISE + 0.02, z: mid };
+		expect(blocks.cast(over, { x: 1, y: 0, z: 0 }, 2, origin)).toBe(null);
+		// With the pontoon lifted into the ray by the wave, it is struck; and by the lift at the eye alone (none) it would not be.
+		const seen = blocks.cast(over, { x: 1, y: 0, z: 0 }, 2, origin, lift);
+		expect(seen?.hit).toMatchObject({ at: [5, 0, 0] });
+		expect(blocks.cast(over, { x: 1, y: 0, z: 0 }, 2, origin, () => lift(mid))).toBe(null);
+		// The other way about: a ray through the pontoon's still place passes under it when the wave has lifted it clear.
+		const under = { x: mid, y: DECK_Y + 0.03, z: mid };
+		expect(blocks.cast(under, { x: 1, y: 0, z: 0 }, 2, origin)?.hit).toMatchObject({ at: [5, 0, 0] });
+		expect(blocks.cast(under, { x: 1, y: 0, z: 0 }, 2, origin, (x) => 2 * RISE * Math.max(0, Math.min(1, (x - mid) / (far - mid))))).toBe(null);
+		// A flat sea is the still frame.
+		expect(blocks.cast(under, { x: 1, y: 0, z: 0 }, 2, origin, () => 0)).toEqual(blocks.cast(under, { x: 1, y: 0, z: 0 }, 2, origin));
+	});
+
 	it("looking down at a floor, it is the cell over the boards another part goes in", () => {
 		const blocks = createBlocks();
 		blocks.put(4, 0, 0, "floor");

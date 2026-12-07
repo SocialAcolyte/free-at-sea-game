@@ -3,7 +3,7 @@
  * island. The opening, the body's limits, the water and what lives in it, the land and what comes out on it after
  * dark, gathering, levels, and what the Supplier takes in place of credits.
  */
-import { atLeast, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
+import { atLeast, atMost, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
 import { sleep, until } from "../lib/game.mjs";
 
 /** A new Colonist, with the opening cards already told unless `opening` is asked for. */
@@ -344,32 +344,47 @@ export default [
 	},
 	{
 		name: "boats",
-		about: "The dinghy sails on the wind and says its point of sail; the skiff outruns the tug and cannot tow; the sub dives on its battery, says its depth, and comes up to charge",
+		about: "The dinghy sails on the wind and says its point of sail; the electric skiff is a little slower than the tug and the speedboat outruns both; the sub dives on its battery, says its depth, and is charged at the quay and nowhere else",
 		async run(ctx) {
 			const game = await colonist(ctx);
-			await game.call(`[g.setWeather("Windy"), g.testNight(0.2), g.testTech("dinghy"), g.testTech("skiff"), g.testTech("sub"), g.testGo("wreck")]`);
+			await game.call(`[g.setWeather("Windy"), g.testNight(0.2), g.testTech("dinghy"), g.testTech("speedboat"), g.testTech("sub"), g.testGo("wreck")]`);
 			equal(await game.call(`g.testVessel("dinghy")`), "dinghy", "out in the dinghy");
 			await game.call(`[g.testDrive(0, 1), g.testRun(5)]`);
 			const sailing = await game.g(`({ speed: d.boat.speed, boom: d.boat.boom, helm: document.querySelector("[data-helm]")?.innerText ?? "" })`);
 			more(sailing.speed, 0.3, "the dinghy under sail");
 			matches(sailing.helm, /IN IRONS|CLOSE-HAULED|BEAM REACH|BROAD REACH|RUNNING/i, "the point of sail at the helm");
+			falsy(/FUEL|BATTERY/i.test(sailing.helm), "no fuel readout under sail");
 			truthy(Math.abs(sailing.boom) > 0.1, "the boom swung out");
 			equal(await game.call(`g.testVessel("skiff")`), "skiff", "out in the skiff");
 			await game.call(`[g.testDrive(0, 1), g.testRun(4)]`);
 			const skiff = await game.g(`d.boat.speed`);
 			await game.call(`g.testVessel("tug")`);
+			await game.call(`[g.testDrive(0, 1), g.testRun(6)]`);
+			const tug = await game.g(`d.boat.speed`);
+			less(skiff, tug, "the electric skiff is slower than the tug");
+			more(skiff, 0.7 * tug, "but not by much");
+			// Back off the wreck first: the three of them run a long way between them, and there is land that way.
+			await game.call(`[g.testDrive(0, 0), g.testGo("wreck"), g.testVessel("speedboat")]`);
 			await game.call(`[g.testDrive(0, 1), g.testRun(4)]`);
-			more(skiff, await game.g(`d.boat.speed`), "the skiff outruns the tug");
-			equal(await game.call(`g.testVessel("sub")`), "sub", "out in the sub");
+			more(await game.g(`d.boat.speed`), 1.6 * tug, "the speedboat outruns them both");
+			equal(await game.call(`[g.testDrive(0, 0), g.testGo("wreck"), g.testVessel("sub")][2]`), "sub", "out in the sub");
 			await game.call(`[g.testDrive(0, 0), g.swim(-1), g.testRun(4), g.swim(0)]`);
 			const under = await game.g(`({ depth: d.boat.depth, battery: d.boat.battery, helm: document.querySelector("[data-helm]")?.innerText ?? "" })`);
 			more(under.depth, 1, "the sub under");
-			less(under.battery, 90, "its battery running down");
+			less(under.battery, 20, "its 20 kWh battery running down");
 			await game.waitText("[data-helm]", /M DOWN/i);
-			await game.call(`[g.swim(1), g.testRun(8), g.swim(0)]`);
+			await game.waitText("[data-helm]", /BATTERY/i);
+			await game.call(`[g.swim(1), g.testRun(8), g.swim(0), g.testRun(6)]`);
 			const up = await game.g(`({ depth: d.boat.depth, battery: d.boat.battery })`);
 			less(up.depth, 0.05, "back on the surface");
-			more(up.battery, under.battery, "charging again");
+			atMost(up.battery, under.battery, "and not charging there: a sub is charged at the quay");
+			// Flat under the water, she drops her weight and comes up of herself.
+			await game.call(`[g.swim(-1), g.testRun(4), g.swim(0), g.testFuel({ level: 0 }), g.testRun(1)]`);
+			await game.call(`g.testRun(8)`);
+			less(await game.g(`d.boat.depth`), 0.05, "flat, she comes up with no power");
+			// Beside the quay the shore lead charges her.
+			await game.call(`[g.testGo("quay"), g.testRun(6)]`);
+			if ((await game.g(`d.boat.fuel.shore`)) > 0) more(await game.g(`d.boat.battery`), 0.5, "charging at the quay");
 			await game.call(`g.testDrive(null)`);
 		},
 	},
@@ -378,8 +393,9 @@ export default [
 		about: "In the heart of a storm the seas are gigantic, and a fast boat taken flat out over them leaves the water and lands again",
 		async run(ctx) {
 			const game = await colonist(ctx);
-			await game.call(`[g.testNight(0.3), g.testTech("skiff"), g.testGo("wreck"), g.testStorm(1)]`);
-			equal(await game.call(`g.testVessel("skiff")`), "skiff", "out in the skiff");
+			// A fast boat: the jet ski (the skiff is electric now, and makes a hull's own five knots: she stays on the water).
+			await game.call(`[g.testNight(0.3), g.testTech("jetski"), g.testGo("wreck"), g.testStorm(1)]`);
+			equal(await game.call(`g.testVessel("jetski")`), "jetski", "out on the jet ski");
 			// On an everyday sea she stays on the water, flat out or not.
 			await game.call(`[g.testStorm(null), g.setWeather("Clear"), g.testRun(6), g.testDrive(0.15, 1), g.testRun(15), g.testDrive(0, 0), g.testRun(3)]`);
 			less(await game.call(`g.testAir().longest`), 0.3, "no flights on a clear day");
@@ -446,7 +462,7 @@ export default [
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 			await game.call(`g.testRun(0.5)`);
 			const kit = await game.g(`({ owned: d.living.owned, lives: d.body.lives })`);
-			for (const id of ["knife", "spear", "torch", "lamp", "boatArm", "boatNet", "dinghy", "skiff", "sub", "fins", "mask"]) includes(kit.owned, id, `${id} from the start`);
+			for (const id of ["knife", "spear", "torch", "lamp", "boatArm", "boatNet", "dinghy", "tug", "still", "sub", "fins", "mask"]) includes(kit.owned, id, `${id} from the start`);
 			await game.call(`[g.testSwim(true, 1), g.testBody({ breath: 0 }), g.testRun(3)]`);
 			equal(await game.g(`d.body.lives`), kit.lives, "no life lost to an empty breath");
 			await game.call(`g.testShark()`);
@@ -466,7 +482,8 @@ export default [
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
 			const names = await game.dom(`[...document.querySelectorAll("[data-boats] [data-boat]")].map((b) => b.textContent)`);
-			equal(names, ["Tug", "Sailboat", "Skiff", "Speedboat", "Jet ski", "Mini-sub", "Seaplane"], "every boat named over the instruments");
+			equal(names, ["Skiff", "Tug", "Sailboat", "Speedboat", "Jet ski", "Mini-sub", "Seaplane"], "every boat named over the instruments, the one they began with first");
+			falsy(await game.visible("[data-helm-fuel]"), "no fuel to mind in Creative: no readout");
 			const speeds = {};
 			for (const id of ["skiff", "speedboat", "jetski"]) {
 				await game.click(`[data-boat="${id}"]`);
@@ -1647,6 +1664,10 @@ export default [
 			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
 			await game.call(`g.testOpening(true)`);
 			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			// On a still sea. The view below does not ride the swell and what is built does, so in a sea a part set down
+			// under the middle of the view is carried up and down past it (more than its own height): three clicks at one
+			// spot of the screen are then at the mercy of the wave. That the aim strikes whatever is drawn under it in a
+			// swell is below-aim-swell's to show.
 			await game.call(`[g.setWeather("Clear"), g.setWaves(0), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -1710,6 +1731,70 @@ export default [
 			equal(await count(), 2, "a pontoon on the seabed");
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/below-seabed.png");
+		},
+	},
+	{
+		name: "below-aim-swell",
+		about:
+			"Looking below in a big swell, the view's aim strikes the part that is drawn under its middle: what is built rides the wave over it, the ray is brought down by the wave at each point along it, and over six seconds of sea every hit is on the cell the middle of the view is in",
+		timeout: 120000,
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
+			await game.call(`g.testOpening(true)`);
+			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
+			await clearCards(game);
+			await game.click(`[data-view="below"]`);
+			await game.call(`g.testRun(1.5)`);
+			await game.page.press("1");
+			await sleep(300);
+			// A block of pontoons four units out along the middle of the view: big enough that the swell cannot carry it out from under the aim.
+			const [BLOCK, RISE, DECK_Y] = [0.125, 0.25, 0.36];
+			const view = `(() => { const cam = window.__scene.camera; const d = new cam.position.constructor(); cam.getWorldDirection(d); return { x: cam.position.x, y: cam.position.y, z: cam.position.z, dx: d.x, dy: d.y, dz: d.z }; })()`;
+			const eye = await game.dom(view);
+			const mid = [Math.floor((eye.x + eye.dx * 4) / BLOCK), Math.floor((eye.y + eye.dy * 4 - DECK_Y) / RISE), Math.floor((eye.z + eye.dz * 4) / BLOCK)];
+			await game.call(`(() => { for (let x = -3; x <= 3; x++) for (let y = -3; y <= 3; y++) for (let z = -3; z <= 3; z++) g.testBlock(${mid[0]} + x, ${mid[1]} + y, ${mid[2]} + z, "float"); })()`);
+			await game.call(`[g.setWaves(2.5), g.testRun(2)]`);
+			const samples = [];
+			for (let n = 0; n < 30; n++) {
+				await game.call(`g.testRun(0.2)`);
+				await sleep(40);
+				// The view, its aim and the lift of the water over the cell struck, all at the one moment.
+				samples.push(
+					await game.page
+						.eval(
+							`JSON.stringify((() => { const g = window.__game(); const eye = ${view}; const aim = g.testBlocks().aim; const at = aim?.hit?.at ?? null; return { eye, at, lift: at ? g.testSea((at[0] + 0.5) * ${BLOCK}, (at[2] + 0.5) * ${BLOCK}, true) : 0, under: g.testSea(eye.x, eye.z, true) }; })())`,
+						)
+						.then(JSON.parse),
+				);
+			}
+			// How far the view's middle ray passes from the cell struck, as that cell is drawn (lifted by the water over it): 0 if it goes through it.
+			const miss = ({ eye, at, lift }) => {
+				const lo = [at[0] * BLOCK, DECK_Y + at[1] * RISE + lift, at[2] * BLOCK];
+				const hi = [lo[0] + BLOCK, lo[1] + RISE, lo[2] + BLOCK];
+				let best = Infinity;
+				for (let t = 0; t <= 6; t += 0.004) {
+					const p = [eye.x + eye.dx * t, eye.y + eye.dy * t, eye.z + eye.dz * t];
+					best = Math.min(best, Math.hypot(...p.map((v, k) => Math.max(lo[k] - v, 0, v - hi[k]))));
+				}
+				return best;
+			};
+			equal(samples.filter((s) => !s.at).length, 0, "the aim struck a part at every moment");
+			const worst = Math.max(...samples.map(miss));
+			const lifts = samples.map((s) => s.lift - s.under);
+			ctx.note(`the water over the part against the water over the view: ${Math.min(...lifts).toFixed(2)} to ${Math.max(...lifts).toFixed(2)}; the ray passed within ${worst.toFixed(3)} of the cell struck at worst`);
+			more(Math.max(...lifts.map(Math.abs)), 0.1, "there was a swell between the view and the part: more than a third of a cell's height");
+			less(worst, 0.03, "every hit was on the cell drawn under the middle of the view");
+			// And taking one away takes that one: Shift-click, and the cell struck is gone.
+			const before = samples.at(-1).at;
+			const box = await game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			const had = await count();
+			await game.page.click(box.x, box.y, 8);
+			await game.call(`g.testRun(0.1)`);
+			equal(await count(), had - 1, "Shift-click took a part away in the swell");
+			void before;
 		},
 	},
 	{

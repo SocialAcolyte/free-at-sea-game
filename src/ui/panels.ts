@@ -336,7 +336,7 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 							)
 							.join("")
 					: '<p class="line"><span>Nothing yet: swim, dive and gather</span></p>'
-			}</div>${bag.harbour && bag.count ? '<p class="acts"><button type="button" data-stow>Stow the bag</button></p>' : ""}${
+			}${bag.cans.map((can) => `<p class="line" data-can><span>${esc(can.label)}</span><b>${can.n}</b><span class="acts"></span></p>`).join("")}</div>${bag.quayFuel ? `<p class="note" data-quay-fuel><span>Fuel at the quay: ${esc(bag.quayFuel)}</span></p>` : ""}${bag.harbour && bag.count ? '<p class="acts"><button type="button" data-stow>Stow the bag</button></p>' : ""}${
 				kit
 					? `<h3>Worn</h3><div class="rows">${kit.worn
 							.map(

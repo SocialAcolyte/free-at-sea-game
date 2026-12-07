@@ -98,6 +98,9 @@ export const SOUNDS: Record<string, Sound> = {
 	dawn: { bus: "ui", spread: TUNED },
 	dusk: { bus: "ui", spread: TUNED },
 	hungry: { bus: "ui", priority: 2, spread: TUNED },
+	lowFuel: { bus: "ui", priority: 2, gap: 1, spread: TUNED },
+	stall: { bus: "ui", priority: 2, gap: 1, spread: 0.3 },
+	pour: { bus: "ui", gap: 0.3, spread: 0.5 },
 	lose: { bus: "ui", priority: 2, spread: 0 },
 	win: { bus: "ui", priority: 2, spread: 0 },
 	levelUp: { bus: "ui", priority: 2, spread: 0 },
@@ -186,7 +189,7 @@ export const createAudio = (options: AudioOptions = {}) => {
 	let combo = 0;
 	let lastHarvest = 0;
 	let tunes: GameMusic | null = null;
-	let hum: { amp: GainNode; tone: BiquadFilterNode; oscs: OscillatorNode[]; kind: "tug" | "skiff" | "sub" } | null = null;
+	let hum: { amp: GainNode; tone: BiquadFilterNode; oscs: OscillatorNode[]; kind: "tug" | "skiff" | "sub" | "electric" } | null = null;
 	let mood: Mood = "harbour";
 	let danger = 0;
 	const levels: Record<Level, number> = { music: 1, effects: 1, ambience: 1 };
@@ -651,7 +654,7 @@ export const createAudio = (options: AudioOptions = {}) => {
 	}
 	const motors = new Map<string, Motor>();
 	let motorsAt = 0;
-	const BASE = { tug: 46, skiff: 110, sub: 38 } as const;
+	const BASE = { tug: 46, skiff: 110, sub: 38, electric: 170 } as const;
 	/** The plane's engine while it is in the air, so that it can be followed across the sky. */
 	let flying: { pan: PannerNode; until: number } | null = null;
 	let foot = 0;
@@ -762,9 +765,10 @@ export const createAudio = (options: AudioOptions = {}) => {
 		},
 		/**
 		 * The colonist's own motor while it runs: `level` 0 (off) to 1 (flat out), `kind` the boat. A tug thuds, a skiff
-		 * whines, a sub hums low and muffled; the pitch rises with the speed. Said every frame.
+		 * whines, a sub hums low and muffled, an electric outboard sings thin and quiet; the pitch rises with the speed.
+		 * Said every frame.
 		 */
-		motor(level: number, kind: "tug" | "skiff" | "sub" | null) {
+		motor(level: number, kind: "tug" | "skiff" | "sub" | "electric" | null) {
 			if (!ctx || !world) return;
 			const t = ctx.currentTime;
 			if (!hum && kind && level > 0.01) {
@@ -788,7 +792,7 @@ export const createAudio = (options: AudioOptions = {}) => {
 			hum.oscs[0]?.frequency.setTargetAtTime(base * (1 + 0.8 * on), t, 0.2);
 			hum.oscs[1]?.frequency.setTargetAtTime(base * 0.5 * (1 + 0.8 * on) * 1.01, t, 0.2);
 			hum.tone.frequency.setTargetAtTime(kind === "sub" ? 260 + 260 * on : 420 + 900 * on, t, 0.2);
-			hum.amp.gain.setTargetAtTime(muted ? 0 : on * (kind === "skiff" ? 0.035 : 0.05), t, 0.25);
+			hum.amp.gain.setTargetAtTime(muted ? 0 : on * (kind === "electric" ? 0.014 : kind === "skiff" ? 0.035 : 0.05), t, 0.25);
 			if (kind) hum.kind = kind;
 		},
 		/**
@@ -1096,6 +1100,25 @@ export const createAudio = (options: AudioOptions = {}) => {
 			play("coin", (d, t) => {
 				note(d, t, hz(19), { gain: 0.035, decay: 0.12 });
 				note(d, t + 0.06, hz(24), { gain: 0.035, decay: 0.2 });
+			}),
+		/** An engine running dry: it coughs, misses, coughs and winds down to nothing. */
+		stall: () =>
+			play("stall", (d, t) => {
+				for (const [n, at] of [0, 0.16, 0.3, 0.52, 0.62].entries()) puff(d, t + at, 240 - n * 22, { gain: 0.11 - n * 0.012, decay: 0.07, type: "lowpass" });
+				note(d, t + 0.62, 92, { type: "sawtooth", gain: 0.07, attack: 0.02, decay: 1.1, slide: 34 });
+			}),
+		/** A tank or a battery low: two plain notes, the second lower, twice. */
+		lowFuel: () =>
+			play("lowFuel", (d, t) => {
+				for (const at of [0, 0.42]) {
+					note(d, t + at, hz(21), { gain: 0.05, decay: 0.12 });
+					note(d, t + at + 0.14, hz(16), { gain: 0.05, decay: 0.2 });
+				}
+			}),
+		/** Fuel going into a tank: a few glugs down a neck. */
+		pour: () =>
+			play("pour", (d, t) => {
+				for (let n = 0; n < 5; n++) note(d, t + n * 0.13, 170 + (n % 2) * 46 + n * 9, { gain: 0.06, attack: 0.012, decay: 0.09, slide: 120 + n * 9 });
 			}),
 		/** Not enough credits. */
 		deny: () => {

@@ -162,23 +162,37 @@ export const bearing = (dx: number, dz: number) => {
  * The colonist's boats: how much of the tug's speed each makes and how quickly it turns; whether it can take a
  * platform in tow; whether it sails (then its speed is the wind's, by `pointOfSail`); whether it dives; and how it
  * answers (`Response`): a tug is heavy, slow to gather way, long to lose it and slow on the wheel; a jet ski is
- * none of those.
+ * none of those. What each runs on, and how far that takes her, is in fuel.ts.
+ *
+ * The skiff is the boat a colonist starts with: an electric outboard on a displacement hull, so she makes a 5 m
+ * hull's own speed (1.34 × √16 ft is 5.4 kn) and no more, a little under the tug's.
+ *
+ * The seaplane is a Cessna 185 on floats: 140 kn flat out and 125 at the cruise against a runabout's 35, four times a
+ * speedboat's pace. The game's sea is small, so she is given two and a half times it: 18 units a second flat out
+ * (216 m of chart a second: the old chart from edge to edge in a quarter of a minute), 12.6 at the cruise. On the
+ * water her floats drag, and she is long gathering way (`answers`: three seconds and 140 m of chart to her lifting
+ * speed, flat out); in the air she answers as `FLIGHT.air` says.
  */
 export const VESSELS = {
 	tug: { name: "Tug", power: 1, turn: 1, tows: true, sails: false, dives: false, flies: false, answers: { gather: 1.8, coast: 3.5, brake: 1.2, helm: 0.45 } },
 	dinghy: { name: "Sailboat", power: 1.25, turn: 1.25, tows: false, sails: true, dives: false, flies: false, answers: { gather: 1.4, coast: 2.6, brake: 1, helm: 0.3 } },
-	skiff: { name: "Skiff", power: 1.6, turn: 1.5, tows: false, sails: false, dives: false, flies: false, answers: { gather: 0.9, coast: 1.8, brake: 0.6, helm: 0.22 } },
+	skiff: { name: "Skiff", power: 0.9, turn: 1.5, tows: false, sails: false, dives: false, flies: false, answers: { gather: 0.9, coast: 1.8, brake: 0.6, helm: 0.22 } },
 	speedboat: { name: "Speedboat", power: 2.2, turn: 1.3, tows: false, sails: false, dives: false, flies: false, answers: { gather: 1, coast: 2.2, brake: 0.65, helm: 0.2 } },
 	jetski: { name: "Jet ski", power: 1.9, turn: 2.3, tows: false, sails: false, dives: false, flies: false, answers: { gather: 0.5, coast: 1, brake: 0.4, helm: 0.12 } },
 	sub: { name: "Mini-sub", power: 0.8, turn: 0.9, tows: false, sails: false, dives: true, flies: false, answers: { gather: 1.6, coast: 3, brake: 1.1, helm: 0.4 } },
-	plane: { name: "Seaplane", power: 2.4, turn: 1, tows: false, sails: false, dives: false, flies: true, answers: { gather: 1.3, coast: 2.4, brake: 0.8, helm: 0.3 } },
+	plane: { name: "Seaplane", power: 5.625, turn: 1, tows: false, sails: false, dives: false, flies: true, answers: { gather: 6, coast: 2.4, brake: 0.9, helm: 0.3 } },
 } as const;
-/** A seaplane lifts off at this share of its top speed, climbs and dives as Space and C are held (world units a second),
- * and sinks back toward the sea if it is let slow below it. */
-export const FLIGHT = { lift: 0.5, climb: 1.1, ceiling: 14, sink: 0.6 } as const;
+/**
+ * A seaplane lifts off at this share of its top speed (a 185 on floats unsticks at 55 kn of its 140: 0.4), climbs and
+ * dives as Space and C are held (world units a second: 1,000 ft a minute against 125 kn is one up for twelve along),
+ * and sinks back toward the sea if it is let slow below it. In the air (`air`) she gathers speed quicker than on her
+ * floats, glides a long way with the throttle shut, and turns at `turn` of what the rudder gives her on the water: a
+ * banked turn 250 m across at the cruise, not a boat's swerve.
+ */
+export const FLIGHT = { lift: 0.4, climb: 1.5, ceiling: 14, sink: 0.6, turn: 0.55, air: { gather: 2.4, coast: 6, brake: 2.2, helm: 0.4 } } as const;
 export type VesselId = keyof typeof VESSELS;
-/** Seconds a sub can stay under on its battery, and how much faster it charges again on the surface. */
-export const SUB = { battery: 90, charge: 3, rate: 0.9 } as const;
+/** How fast a sub goes down and comes up (world units a second), and how fast she comes up of herself with the battery flat: the drop weight goes, no power needed. */
+export const SUB = { rate: 0.9, blown: 1.2 } as const;
 
 /**
  * What a sail makes of the wind at a heading. `windFrom` is the bearing the wind blows from. Returns the share of

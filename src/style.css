@@ -1988,6 +1988,42 @@ body[data-shop] .helm {
 	font-style: normal;
 }
 
+/* The tank or the battery, on the instruments' line: its name, a thin bar, how far it goes, what is going in. */
+.helm [data-helm-fuel] {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0 0.5rem;
+}
+
+.helm [data-helm-fuel] .bar {
+	width: 4.5rem;
+	align-self: center;
+}
+
+.helm [data-helm-fuel] > i:empty {
+	display: none;
+}
+
+.helm [data-helm-fuel][data-tone="warn"] [data-helm-range] {
+	color: var(--gold);
+}
+
+.helm [data-helm-fuel][data-tone="warn"] .bar i {
+	background: var(--gold);
+}
+
+.helm [data-helm-fuel][data-tone="bad"] .bar {
+	background: var(--bad);
+}
+
+.helm [data-helm-fuel][data-tone="bad"] [data-helm-range] {
+	color: var(--bad);
+}
+
+.helm [data-helm-fuel] [data-helm-sun] {
+	color: var(--gold);
+}
+
 /* The middle of the view on foot: a speck where the hand reaches, and the counter's ring. */
 .dot {
 	position: fixed;

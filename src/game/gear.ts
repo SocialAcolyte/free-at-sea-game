@@ -18,7 +18,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { GearId, ToolId } from "./rig";
 import { arc, beam, blob, box, cone, cut, dome, faces, LAMP, mix, painted, post, raised, type Rgb, ring, shade, smooth, spun, taper, tinted, tube, turned, wheel, type Xyz } from "./shapes";
 
-export type FitId = "bunk" | "workbench" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
+export type FitId = "bunk" | "workbench" | "fuelPoint" | "fuelStill" | "jerrycan" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
 
 type Part = THREE.BufferGeometry;
 const p = painted;
@@ -619,6 +619,136 @@ const workbench = (): Part[] => {
 		...set(grounded(set(hammer(), 0, 0, 0, 0, Math.PI / 2, 0)), -0.02, TOP, 0.012, 2.1),
 		p(post(0.0065, 0.009, 0.03, TOP + 0.0045, -0.012, 6), STEEL),
 		p(box(0.05, 0.004, 0.02, -0.055, TOP + 0.002, -0.014), PLANK),
+	];
+};
+
+/** The two fuels' colours, on drums and cans alike: oil's red, bio-fuel's green. */
+const OIL_RED: Rgb = [0.72, 0.16, 0.12];
+const BIO_GREEN: Rgb = [0.24, 0.52, 0.3];
+const COPPER: Rgb = [0.78, 0.44, 0.24];
+/**
+ * A 20 L jerrycan standing on its base, its broad face toward +z: the pressed can with its shoulder cut away under
+ * three bars of handle, the cross pressed into each face, and the cap on its spout. 0.028 long, 0.039 tall.
+ */
+const jerrycanParts = (tint: Rgb): Part[] => [
+	p(cut([[-0.014, 0], [0.014, 0], [0.014, 0.03], [0.006, 0.035], [-0.004, 0.035], [-0.014, 0.027]], 0.012), tint),
+	...[-1, 1].flatMap((side) => [0.6, -0.6].map((lean) => p(new THREE.BoxGeometry(0.03, 0.0022, 0.001).rotateZ(lean).translate(0, 0.0145, side * 0.0062), shade(tint, 0.78)))),
+	...[-0.004, 0, 0.004].map((z) => p(tube([-0.012, 0.0345, z], [0.004, 0.0385, z], 0.0011, 0.0011, 5), shade(tint, 0.85))),
+	p(tube([0.008, 0.034, 0], [0.012, 0.039, 0], 0.0028, 0.0026, 6), shade(tint, 0.7)),
+	p(blob(0.0032, 0.0125, 0.0396, 0, [1, 0.6, 1], 6, 3), DARK),
+];
+const jerrycan = (): Part[] => jerrycanParts(OIL_RED);
+/** A 200 L drum lying on its side along x, about its own middle: two rolling hoops, the rims, a bung, and a brass tap low on the end toward +x. */
+const drum = (tint: Rgb): Part[] => [
+	p(wheel(0.025, 0.074, 0, 0, 0, 12).rotateY(Math.PI / 2), tint),
+	...[-0.036, -0.012, 0.012, 0.036].map((x) => p(wheel(0.0262, 0.003, 0, 0, 0, 12).rotateY(Math.PI / 2).translate(x, 0, 0), shade(tint, 0.8))),
+	p(post(0.004, 0.003, -0.02, 0.0258, 0, 6), STEEL),
+	p(tube([0.037, -0.017, 0], [0.047, -0.017, 0], 0.003, 0.003, 6), [0.86, 0.68, 0.26]),
+	p(tube([0.047, -0.017, 0], [0.047, -0.026, 0], 0.0026, 0.0022, 6), [0.86, 0.68, 0.26]),
+	p(box(0.002, 0.008, 0.004, 0.044, -0.011, 0), RED),
+];
+/**
+ * The quay's fuel point, its front toward +z: two drums on a steel cradle, oil's red over bio-fuel's green, each with
+ * its tap; a rotary hand pump on a standpipe at the right-hand end with its crank, and the hose from it coiled on a
+ * hook with the nozzle hung up; a drip tray under the taps; and two jerrycans waiting at its foot. 0.2 long (x) by
+ * 0.09 (z), 0.16 tall.
+ */
+const fuelPoint = (): Part[] => {
+	const legs = [-0.05, 0.05].flatMap((x) => [-0.026, 0.026].map((z) => p(tube([x * 1.15, 0, z * 1.25], [x, 0.118, z], 0.0035, 0.003, 5), DARK)));
+	const cradle = (y: number) => [...[-0.05, 0.05].map((x) => p(box(0.006, 0.005, 0.06, x, y, 0), DARK)), ...[-0.022, 0.022].map((z) => p(box(0.106, 0.004, 0.005, 0, y + 0.001, z), DARK))];
+	return [
+		...legs,
+		...cradle(0.014),
+		...cradle(0.074),
+		...set(drum(BIO_GREEN), -0.004, 0.0445, 0),
+		...set(drum(OIL_RED), -0.004, 0.1045, 0),
+		// The drip tray, and a rag over the cradle's end.
+		p(box(0.05, 0.004, 0.05, 0.05, 0.004, 0), STEEL),
+		p(box(0.044, 0.002, 0.044, 0.05, 0.0065, 0), [0.1, 0.1, 0.12]),
+		// The pump: a standpipe, the round body with its crank, the suction pipe back to the drums, the hose and its nozzle.
+		p(tube([0.082, 0, 0.012], [0.082, 0.1, 0.012], 0.004, 0.004, 6), STEEL),
+		p(box(0.022, 0.004, 0.022, 0.082, 0.002, 0.012), DARK),
+		p(wheel(0.013, 0.012, 0.082, 0.104, 0.012, 10), YELLOW),
+		p(wheel(0.006, 0.016, 0.082, 0.104, 0.012, 8), DARK),
+		p(tube([0.082, 0.104, 0.021], [0.092, 0.116, 0.024], 0.0022, 0.0022, 5), STEEL),
+		p(blob(0.004, 0.093, 0.117, 0.0255, [1, 1, 1.3], 6, 4), RED),
+		...bent(
+			[
+				[0.07, 0.108, 0.012],
+				[0.052, 0.116, 0.004],
+				[0.04, 0.112, 0],
+			],
+			0.003,
+			STEEL,
+		),
+		p(ring(0.017, 0.0036, 0.082, 0.066, 0.018, 10), RUBBER),
+		p(ring(0.014, 0.0034, 0.082, 0.066, 0.022, 10), RUBBER),
+		p(tube([0.082, 0.085, 0.017], [0.082, 0.092, 0.012], 0.003, 0.003, 5), RUBBER),
+		p(tube([0.094, 0.07, 0.02], [0.097, 0.05, 0.02], 0.0034, 0.0026, 6), STEEL),
+		p(tube([0.097, 0.05, 0.02], [0.104, 0.044, 0.02], 0.0022, 0.0018, 5), STEEL),
+		// Two cans at its foot: one of each.
+		...set(jerrycanParts(OIL_RED), -0.078, 0, 0.03, 0.3),
+		...set(jerrycanParts(BIO_GREEN), -0.046, 0, 0.036, -0.2),
+	];
+};
+/**
+ * The fuel still, its front toward +z: a copper pot on a firebox of stones with its fire door, the helmet and the
+ * swan neck over to the worm tub (a coopered barrel the coil runs down through, cooled with sea water), the spout
+ * from the tub's foot into a green jerrycan, a heap of kelp waiting and a pail of fish oil. 0.2 long (x) by 0.09
+ * (z), 0.15 tall.
+ */
+const fuelStill = (): Part[] => {
+	const stones = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => {
+		const a = n * 0.628;
+		return p(blob(0.012, -0.045 + Math.cos(a) * 0.03, 0.009 + (n % 2) * 0.014, Math.sin(a) * 0.03, [1.1, 0.75, 1], 6, 4).rotateY(0), n % 3 ? STONE : shade(STONE, 0.82));
+	});
+	return [
+		...stones,
+		p(post(0.03, 0.006, -0.045, 0.033, 0, 10), DARK),
+		p(box(0.016, 0.014, 0.004, -0.045, 0.012, 0.031), DARK),
+		p(blob(0.005, -0.045, 0.012, 0.03, [1, 1, 0.4], 6, 4), FLAME),
+		// The pot, its shoulder and helmet, turned in copper; a band of rivets; the neck over to the worm.
+		p(
+			spun(
+				[
+					[0.004, 0.036],
+					[0.026, 0.038],
+					[0.033, 0.055],
+					[0.03, 0.078],
+					[0.016, 0.092],
+					[0.011, 0.1],
+					[0.016, 0.11],
+					[0.013, 0.122],
+					[0.004, 0.128],
+				],
+				10,
+			).translate(-0.045, 0, 0),
+			COPPER,
+		),
+		p(ring(0.0325, 0.0018, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(-0.045, 0.058, 0), shade(COPPER, 0.75)),
+		p(ring(0.0115, 0.0018, 0, 0, 0, 8).rotateX(Math.PI / 2).translate(-0.045, 0.1, 0), shade(COPPER, 0.75)),
+		...bent(
+			[
+				[-0.045, 0.126, 0],
+				[-0.03, 0.142, 0],
+				[0.02, 0.138, 0],
+				[0.048, 0.118, 0],
+				[0.05, 0.1, 0],
+			],
+			0.0042,
+			COPPER,
+		),
+		// The worm tub: staves and two hoops, water in its top, the coil's turns showing over it.
+		tinted(post(0.028, 0.086, 0.05, 0.043, 0, 10), (x, _y, z) => (Math.floor((Math.atan2(z, x - 0.05) + Math.PI) * 3.2) % 2 ? WOOD : shade(WOOD, 0.86))),
+		...[0.02, 0.066].map((y) => p(ring(0.0288, 0.002, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0.05, y, 0), DARK)),
+		p(post(0.025, 0.002, 0.05, 0.0865, 0, 10), [0.2, 0.42, 0.5]),
+		...[0.091, 0.097].map((y, n) => p(ring(0.014 - n * 0.003, 0.0024, 0, 0, 0, 8).rotateX(Math.PI / 2).translate(0.05, y, 0), COPPER)),
+		// The spout, and the can it runs into; a pail of fish oil; kelp heaped to go in.
+		p(tube([0.074, 0.014, 0.012], [0.09, 0.046, 0.02], 0.003, 0.0026, 5).translate(0, 0, 0), COPPER),
+		...set(jerrycanParts(BIO_GREEN), 0.096, 0, 0.026, 0.4),
+		p(taper(0.012, 0.009, 0.018, -0.006, 0.009, 0.034, 8), STEEL),
+		p(post(0.0105, 0.002, -0.006, 0.0175, 0.034, 8), [0.72, 0.6, 0.3]),
+		...[0, 1, 2, 3, 4].map((n) => p(blob(0.011, -0.088 + (n % 2) * 0.012, 0.006 + n * 0.004, 0.03 - n * 0.006, [1.5, 0.5, 0.8], 6, 4).rotateY(n * 0.7), n % 2 ? [0.2, 0.4, 0.22] : [0.3, 0.46, 0.2])),
 	];
 };
 
@@ -1257,7 +1387,7 @@ const wreck = (): Part[] => {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-const FITS: Record<FitId, () => Part[]> = { bunk, workbench, campfire, torchPost, boatArm: () => boatArm(), boatNet, boatNetOut, boatLamp, gangway, coupling, wreck, crate };
+const FITS: Record<FitId, () => Part[]> = { bunk, workbench, fuelPoint, fuelStill, jerrycan, campfire, torchPost, boatArm: () => boatArm(), boatNet, boatNetOut, boatLamp, gangway, coupling, wreck, crate };
 const made = new Map<string, THREE.BufferGeometry>();
 const merge = (key: string, make: () => Part[]) => {
 	let geometry = made.get(key);
@@ -1318,6 +1448,9 @@ export const GEAR_SIZE: Record<string, { radius: number; height: number }> = {
 	boots: { radius: 0.03, height: 0.023 },
 	bunk: { radius: 0.18, height: 0.167 },
 	workbench: { radius: 0.12, height: 0.152 },
+	fuelPoint: { radius: 0.115, height: 0.135 },
+	fuelStill: { radius: 0.115, height: 0.145 },
+	jerrycan: { radius: 0.016, height: 0.04 },
 	campfire: { radius: 0.05, height: 0.07 },
 	torchPost: { radius: 0.021, height: 0.17 },
 	boatArm: { radius: 0.115, height: 0.305 },

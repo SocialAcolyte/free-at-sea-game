@@ -461,7 +461,8 @@ export default [
 			equal(early.toolAfter, early.tool, "pressed 0.4 s before, it is not");
 
 			// Off a boat at speed: she carries on, and so do they.
-			await game.call(`[g.testGo("wreck"), g.testVessel("skiff"), g.setAbove(false), g.testDrive(0, 0.7), g.testRun(4, 1 / 60)]`);
+			// The skiff flat out: electric now, she makes 2.9 units a second at her best (it was a petrol skiff's 3.6 at the cruise).
+			await game.call(`[g.testGo("wreck"), g.testVessel("skiff"), g.setAbove(false), g.testDrive(0, 1), g.testRun(4, 1 / 60)]`);
 			const boat = await game.call(
 				`(() => { const b0 = g.debug().boat; g.testDrive(null); g.act("jump"); const rows = []; let landed = -1; for (let k = 0; k < 240; k++) { g.testRun(1 / 60, 1 / 60); const d = g.debug(); const t = d.tugs[0]; if (landed < 0 && !d.swimmer.moving) landed = k; rows.push([t.x, t.z, t.speed, d.me.x, d.me.z]); } return { speed: b0.speed, landed, rows }; })()`,
 			);
@@ -475,7 +476,7 @@ export default [
 				swimmerSpeedOnLanding: +swum.toFixed(2),
 				was: { boatSpeedAfter: 0, boatRanOn: 0, swimmerSpeedOnLanding: 0.5 },
 			});
-			more(boat.speed, 3, "the skiff was under way");
+			more(boat.speed, 2.6, "the skiff was under way");
 			more(b[30][2], 0.5 * boat.speed, "half a second on she still has most of her way");
 			more(ran, 3, "she runs on");
 			less(Math.abs(b.at(-1)[2]), 0.6, "and loses it, as a boat does with the engine stopped");
@@ -506,6 +507,9 @@ export default [
 			const tug = await ride("tug");
 			const fast = await ride("speedboat");
 			const ski = await ride("jetski");
+			// The seaplane, gathering way on her floats: five times the tug's pace by the end of it, and the view still with her.
+			const plane = await ride("plane");
+			say(ctx, "seaplane flat out, on the water", plane);
 			say(ctx, "tug flat out", { ...tug, was: { viewAheadOfHer: -2.3, secondsTo90: 2.5, lensOpenBy: 0 } });
 			say(ctx, "speedboat flat out", { ...fast, was: { viewAheadOfHer: -4, secondsTo90: 2.5, lensOpenBy: 0 } });
 			say(ctx, "jet ski flat out", { ...ski, was: { secondsTo90: 2.5 } });
@@ -517,6 +521,11 @@ export default [
 			atMost(tug.lensOpenBy, 7.5, "and no more");
 			atLeast(fast.lensOpenBy, 9, "and ten for the speedboat");
 			atMost(fast.lensOpenBy, 10.01, "at most");
+			more(plane.top, 12, "the seaplane is far the fastest");
+			more(plane.viewAheadOfHer, 0.8, "the view is ahead of the seaplane too");
+			more(plane.leastAhead, -0.6, "and never trails her");
+			atMost(plane.lensOpenBy, 10.01, "with the lens as wide as it goes, and no wider");
+			atLeast(plane.lensOpenBy, 9, "wide open");
 			less(ski.secondsTo90, 1.6, "a jet ski is at speed in a second or so");
 			more(tug.secondsTo90, 3.4, "a tug takes her time");
 

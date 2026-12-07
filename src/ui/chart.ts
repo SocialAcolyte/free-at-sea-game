@@ -24,7 +24,7 @@ const PAPER = "#f4efe3";
 const INK = "rgba(18, 30, 52, 0.9)";
 const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const KIND: Record<string, string> = { wreck: "Wreck", camp: "Camp", find: "Find", shoal: "Shoal", pod: "Pod", shark: "Shark", fire: "Fire", tug: "Tug", lane: "Lane", note: "Note", base: "Base", site: "Site", me: "You" };
-const WHERE: Record<string, string> = { deck: "On deck", water: "In the water", under: "Under water", land: "Ashore", boat: "Aboard the tug" };
+const WHERE: Record<string, string> = { deck: "On deck", water: "In the water", under: "Under water", land: "Ashore", boat: "Aboard your boat" };
 
 let base: HTMLCanvasElement | null = null;
 let baseHalf = 0;

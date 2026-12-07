@@ -322,7 +322,12 @@ export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 			(n) => {
 				const ware = page[n];
 				if (!ware) return more ? shop(v, who, from + 3) : close();
-				if (ware.fuel !== undefined && !deps.refuel?.(ware.fuel)) {
+				// The price is checked before anything goes into a tank: what is poured cannot be taken back.
+				const purse = deps.credits();
+				if (purse !== null && purse < ware.price) {
+					deps.sound?.("deny");
+					deps.news("Not enough credits", "bad");
+				} else if (ware.fuel !== undefined && !deps.refuel?.(ware.fuel)) {
 					deps.sound?.("deny");
 					deps.news("The tanks are full");
 				} else if (!deps.pay(ware.price)) {

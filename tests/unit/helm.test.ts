@@ -256,7 +256,10 @@ describe("sailing", () => {
 		expect(Math.abs(pointOfSail(-Math.PI / 2, WIND).boom)).toBeGreaterThan(Math.abs(pointOfSail(0, WIND).boom));
 	});
 	it("gives each boat its handling, and only the tug tows", () => {
-		expect(VESSELS.skiff.power).toBeGreaterThan(VESSELS.tug.power);
+		// The skiff is the starter, on an electric outboard: a little under the tug's pace. The petrol boats outrun both.
+		expect(VESSELS.skiff.power).toBeLessThan(VESSELS.tug.power);
+		expect(VESSELS.skiff.power).toBeGreaterThan(0.8 * VESSELS.tug.power);
+		expect(VESSELS.speedboat.power).toBeGreaterThan(VESSELS.tug.power);
 		expect(
 			Object.entries(VESSELS)
 				.filter(([, v]) => v.tows)
@@ -346,7 +349,8 @@ describe("each boat's own answer", () => {
 
 	it("leaves every boat its top speed and its rate of turn", () => {
 		for (const id of IDS) {
-			const h = run2(hull(), id, 1, 0, 30);
+			// A minute: the seaplane on her floats is long gathering way.
+			const h = run2(hull(), id, 1, 0, 60);
 			expect(h.speed).toBeCloseTo(FULL * VESSELS[id].power, 1);
 		}
 	});

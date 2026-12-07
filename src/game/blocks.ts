@@ -443,15 +443,25 @@ export const createBlocks = (saved: BlockSave = []) => {
 		/**
 		 * Along a ray from `from` in direction `dir` (need not be a unit), out to `reach`: the first part it meets and
 		 * the cell the ray was in just before it struck (where another would go). Null if it meets none.
+		 *
+		 * What is built is drawn draped over the swell, each point of it lifted by the water under that point. A ray
+		 * through the world as drawn is given `lift` (the swell's lift at a point of the water): each step along it is
+		 * then brought down by the lift there before the parts are asked, so what the ray strikes is what is seen
+		 * under it, whatever the wave between the eye and the part. Without `lift` the ray is in the grid's own still
+		 * frame. The lift is read every few steps (it changes over metres, not millimetres).
 		 */
-		cast(from: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number, origin: { x: number; z: number }): { hit: Placed; before: Cell; far: number } | null {
+		cast(from: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number, origin: { x: number; z: number }, lift?: (x: number, z: number) => number): { hit: Placed; before: Cell; far: number } | null {
 			if (!parts.size) return null;
 			const n = Math.hypot(dir.x, dir.y, dir.z) || 1;
 			const d = [dir.x / n, dir.y / n, dir.z / n] as const;
 			const STEP = 0.008;
-			let before = cellAt(from.x, from.y, from.z, origin);
-			for (let t = STEP; t <= reach; t += STEP) {
-				const [x, y, z] = [from.x + d[0] * t, from.y + d[1] * t, from.z + d[2] * t];
+			const EVERY = 6;
+			let up = lift ? lift(from.x, from.z) : 0;
+			let before = cellAt(from.x, from.y - up, from.z, origin);
+			for (let t = STEP, k = 1; t <= reach; t += STEP, k++) {
+				const [x, z] = [from.x + d[0] * t, from.z + d[2] * t];
+				if (lift && k % EVERY === 0) up = lift(x, z);
+				const y = from.y + d[1] * t - up;
 				const hit = pointHit(x - origin.x, y, z - origin.z);
 				if (hit) return { hit, before, far: t };
 				before = cellAt(x, y, z, origin);
