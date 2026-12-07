@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { callingOf, type Mood, TRADES } from "@/game/faces";
 import { bioOf, favourCards, favourFor, favourKey, favourMet, favourOpen, FAVOURS, type FavourView, mindOf, PATIENCE, SAYINGS, sayingOf } from "@/game/people";
-import { ITEMS, START, UNLOCK_AT } from "@/game/saga";
+import { ITEMS } from "@/game/saga";
 import { SEABED } from "@/game/seabed";
+import { START } from "@/game/tiers";
 import { BUILDS } from "@/game/world";
 
 const MOODS: Mood[] = ["happy", "fine", "sad"];
@@ -11,53 +12,30 @@ const JOBS = [...new Set([...Object.values(TRADES), ...Array.from({ length: 4000
 const BUILD_IDS = [...BUILDS, ...SEABED].map((b) => b.id as string);
 const ITEM_IDS = Object.keys(ITEMS);
 /** What the game says weighs on a household (`pressures` in game.ts), and things that hang over a town. */
-const LABELS = [
-	"Content",
-	"Unhappy",
-	"Hungry",
-	"No power",
-	"Off the grid",
-	"Taxes",
-	"Tax changes",
-	"Congestion",
-	"Neighbours",
-	"No work",
-	"Fouled water",
-	"Oil",
-	"Cold",
-	"Climate",
-	"Storm",
-	"Rules",
-	"No town hall",
-	"No services",
-	"Blockade",
-	"Bad press",
-	"Fever",
-	"Something nobody mapped",
-];
-const nothing = (play: "survival" | "mayor"): FavourView => ({ play, builds: {}, items: {}, level: 0, residents: 0, tax: 50, parkNear: false });
-const everything = (play: "survival" | "mayor"): FavourView => ({ play, builds: Object.fromEntries(BUILD_IDS.map((id) => [id, 9])), items: Object.fromEntries(ITEM_IDS.map((id) => [id, 99])), level: 100, residents: 2000, tax: 0, parkNear: true });
+const LABELS = ["Content", "Unhappy", "Hungry", "No power", "Off the grid", "Taxes", "Tax changes", "Congestion", "Neighbours", "No work", "Fouled water", "Oil", "Cold", "Climate", "Storm", "No town hall", "No services", "Something nobody mapped"];
+const nothing = (): FavourView => ({ builds: {}, items: {}, residents: 0, tax: 50, parkNear: false });
+const everything = (): FavourView => ({ builds: Object.fromEntries(BUILD_IDS.map((id) => [id, 9])), items: Object.fromEntries(ITEM_IDS.map((id) => [id, 99])), residents: 2000, tax: 0, parkNear: true });
 
 describe("a bio", () => {
-	it("is two whole lines for anybody, in a town or on the quay", () => {
-		for (let id = 0; id < 300; id++) {
-			for (const job of JOBS) {
-				for (const survival of [false, true]) {
-					const bio = bioOf(id, job, survival);
-					expect(bio).toHaveLength(2);
-					for (const line of bio) {
-						expect(line.length, `${id} ${job}`).toBeGreaterThan(3);
-						expect(line, `${id} ${job}`).not.toMatch(/undefined|null|\.\.$|[{}]/);
-						expect(line.endsWith(".")).toBe(true);
-					}
-				}
+	it("is two whole lines for anybody: how they reached the quay, and one small thing", () => {
+		for (let id = 0; id < 3000; id++) {
+			const bio = bioOf(id);
+			expect(bio).toHaveLength(2);
+			for (const line of bio) {
+				expect(line.length, `${id}`).toBeGreaterThan(3);
+				expect(line, `${id}`).not.toMatch(/undefined|null|\.\.$|[{}]/);
+				expect(line.endsWith(".")).toBe(true);
 			}
 		}
 	});
 
 	it("is the same for the same person every time, and differs between people", () => {
-		expect(bioOf(41, "Teacher")).toEqual(bioOf(41, "Teacher"));
-		expect(new Set(Array.from({ length: 200 }, (_, id) => bioOf(id, "Teacher").join(" "))).size).toBeGreaterThan(50);
+		expect(bioOf(41)).toEqual(bioOf(41));
+		const bios = new Set(Array.from({ length: 400 }, (_, id) => bioOf(id).join(" ")));
+		expect(bios.size).toBeGreaterThan(20);
+		// Both lines vary, each on its own.
+		expect(new Set(Array.from({ length: 400 }, (_, id) => bioOf(id)[0])).size).toBeGreaterThan(3);
+		expect(new Set(Array.from({ length: 400 }, (_, id) => bioOf(id)[1])).size).toBeGreaterThan(3);
 	});
 });
 
@@ -68,8 +46,8 @@ describe("what somebody says", () => {
 			for (const mood of MOODS) {
 				for (let id = 0; id < 30; id++) {
 					for (let turn = 0; turn < 4; turn++) {
-						for (const survival of [false, true]) {
-							const line = sayingOf({ id, mood, label, job: JOBS[id % JOBS.length], turn, survival, night: turn % 2 === 0 });
+						for (const night of [false, true]) {
+							const line = sayingOf({ id, mood, label, job: JOBS[id % JOBS.length], turn, night });
 							expect(line.length, `${label}/${mood}`).toBeGreaterThan(0);
 							expect(line).not.toMatch(/undefined|null/);
 							heard.add(line);
@@ -102,8 +80,30 @@ describe("what somebody says", () => {
 	it("is about what weighs on them when something does", () => {
 		expect(mindOf("Hungry", "sad")).toBe(mindOf("Hungry", "happy", { id: 99, turn: 4 }));
 		expect(mindOf("Hungry", "sad")).not.toBe(mindOf("Taxes", "sad"));
-		expect(["content", "proud", "film"]).toContain(mindOf("Content", "happy"));
-		expect(mindOf("Content", "fine", { survival: true, night: true })).toBe("gaunts");
+		expect(["content", "proud", "gaunts"]).toContain(mindOf("Content", "happy"));
+	});
+
+	it("is about the beach after dark, and now and then by day, when nothing else weighs on them", () => {
+		for (let id = 0; id < 200; id++) for (const mood of MOODS) expect(mindOf("Content", mood, { id, night: true })).toBe("gaunts");
+		const byDay = Array.from({ length: 2000 }, (_, id) => mindOf("Content", "happy", { id }));
+		const share = byDay.filter((mind) => mind === "gaunts").length / byDay.length;
+		expect(share).toBeGreaterThan(0.2);
+		expect(share).toBeLessThan(0.4);
+		expect(new Set(byDay)).toEqual(new Set(["gaunts", "proud"]));
+		expect(new Set(Array.from({ length: 2000 }, (_, id) => mindOf("Content", "sad", { id })))).toEqual(new Set(["gaunts", "content"]));
+		// What weighs on them comes first, even at night.
+		expect(mindOf("Hungry", "sad", { night: true })).toBe(mindOf("Hungry", "sad"));
+	});
+
+	it("has no mind left for the film, the press or the rules", () => {
+		for (const gone of ["film", "press", "rules"]) expect(Object.keys(SAYINGS)).not.toContain(gone);
+		for (const label of ["Rules", "Bad press", "Blockade", "Fever"]) expect(["content", "proud", "gaunts"]).toContain(mindOf(label, "fine"));
+	});
+
+	it("is now and then about their own work, when nothing is wrong and it is day", () => {
+		const said = (job: string) => new Set(Array.from({ length: 60 }, (_, n) => sayingOf({ id: n % 20, mood: "happy", label: "Content", job, turn: Math.floor(n / 20) })));
+		// A fisher and a teacher with nothing wrong do not say all the same things.
+		expect([...said("Fisher")].some((line) => !said("Teacher").has(line))).toBe(true);
 	});
 });
 
@@ -123,42 +123,63 @@ describe("favours", () => {
 		if (w.item) expect(ITEM_IDS).toContain(w.item);
 		for (const item of Object.keys(favour.reward.items ?? {})) expect(ITEM_IDS).toContain(item);
 		for (const job of favour.who ?? []) expect(JOBS, `${favour.id} is asked by a ${job}`).toContain(job);
-		if (favour.play === "mayor") {
-			// A town has no bag and no level.
-			expect(w.item ?? w.level ?? favour.reward.items ?? favour.reward.xp).toBeUndefined();
-		} else {
-			expect(favour.reward.credits).toBeUndefined();
-			if (w.build) expect(UNLOCK_AT[w.build] ?? 0, `asks for a ${w.build} before it is sold`).toBeLessThanOrEqual(favour.from ?? 0);
-			if (w.item) expect(w.n ?? 1, "more than a survivor can carry at the start").toBeLessThanOrEqual(START.carry);
-		}
+		if (w.item) expect(w.n ?? 1, "more than can be carried on a raft").toBeLessThanOrEqual(START.carry);
+		for (const sum of [favour.reward.credits, favour.reward.renown, favour.from]) if (sum !== undefined) expect(Number.isInteger(sum) && sum > 0, favour.id).toBe(true);
+		for (const n of Object.values(favour.reward.items ?? {})) expect(Number.isInteger(n) && n > 0, favour.id).toBe(true);
+		// All favours belong to the one game: none says which it is for, or pays in the old experience.
+		expect(favour).not.toHaveProperty("play");
+		expect(favour.reward).not.toHaveProperty("xp");
+		expect(w).not.toHaveProperty("level");
+	});
+
+	it("pay Renown for what is handed over, a fifth of the old experience", () => {
+		const renown = Object.fromEntries(FAVOURS.filter((f) => f.reward.renown !== undefined).map((f) => [f.id, f.reward.renown]));
+		expect(renown).toEqual({ "wood-for-a-bunk": 4, "a-shell-for-the-rail": 3, "fish-for-the-pot": 6, "stone-for-the-fire": 5, "a-lamp-on-the-far-quay": 6, "somewhere-green": 5, "a-pearl-to-send-home": 8, "ten-of-us": 12 });
+		// Whatever is handed over out of the bag earns some.
+		for (const favour of FAVOURS) if (favour.wants.item) expect(favour.reward.renown, favour.id).toBeGreaterThan(0);
 	});
 
 	it("can each be met, and are not met by a town with nothing", () => {
 		for (const favour of FAVOURS) {
-			expect(favourMet(favour, everything(favour.play)), favour.id).toBe(true);
-			expect(favourMet(favour, nothing(favour.play)), favour.id).toBe(false);
+			expect(favourMet(favour, everything()), favour.id).toBe(true);
+			expect(favourMet(favour, nothing()), favour.id).toBe(false);
 		}
 	});
 
-	it("are not asked for what is already so, in the wrong game, or of a town too small", () => {
+	it("are not asked for what is already so, by the wrong trade, or of a town too small", () => {
 		for (const favour of FAVOURS) {
 			const job = favour.who?.[0] ?? "Teacher";
-			const other = favour.play === "mayor" ? "survival" : "mayor";
-			expect(favourOpen(favour, job, { ...nothing(other), level: 100, residents: 2000 }), favour.id).toBe(false);
-			if (favour.wants.item === undefined) expect(favourOpen(favour, job, everything(favour.play)), favour.id).toBe(false);
-			if (favour.from) expect(favourOpen(favour, job, nothing(favour.play)), favour.id).toBe(false);
-			if (favour.who) expect(favourOpen(favour, "Nobody's Job", { ...nothing(favour.play), level: 100, residents: 2000 })).toBe(false);
+			if (favour.wants.item === undefined) expect(favourOpen(favour, job, everything()), favour.id).toBe(false);
+			if (favour.from) expect(favourOpen(favour, job, nothing()), favour.id).toBe(false);
+			if (favour.who) expect(favourOpen(favour, "Nobody's Job", { ...nothing(), residents: 2000 })).toBe(false);
 		}
 	});
 
-	it("give everybody something to ask, in either game", () => {
-		for (const play of ["survival", "mayor"] as const) {
-			for (const job of JOBS) expect(favourFor(7, job, { ...nothing(play), level: 50, residents: 300, tax: 40 }, new Set()), `${job} in ${play}`).toBeDefined();
+	it("wait only for the town to have enough residents, whatever else it has", () => {
+		for (const favour of FAVOURS.filter((f) => f.from)) {
+			const job = favour.who?.[0] ?? "Teacher";
+			const from = favour.from ?? 0;
+			// "Ten people aboard" is met by the ten it waits for; every other is open from its count on.
+			const town = (residents: number): FavourView => ({ ...nothing(), residents });
+			expect(favourOpen(favour, job, town(from - 1)), favour.id).toBe(false);
+			if (!favourMet(favour, town(from))) expect(favourOpen(favour, job, town(from)), favour.id).toBe(true);
+			// Everything in the store and every build standing does not stand in for residents.
+			expect(favourOpen(favour, job, { ...everything(), residents: from - 1 }), favour.id).toBe(false);
+		}
+	});
+
+	it("ask for things out of the bag again, however much is held", () => {
+		for (const favour of FAVOURS.filter((f) => f.wants.item !== undefined)) expect(favourOpen(favour, favour.who?.[0] ?? "Teacher", everything()), favour.id).toBe(true);
+	});
+
+	it("give everybody something to ask, on a raft and in a town", () => {
+		for (const residents of [0, 300]) {
+			for (const job of JOBS) expect(favourFor(7, job, { ...nothing(), residents, tax: 40 }, new Set()), `${job} among ${residents}`).toBeDefined();
 		}
 	});
 
 	it("are the same one for the same person until it is done, then another or none", () => {
-		const view = { ...nothing("mayor"), residents: 300, tax: 40 };
+		const view = { ...nothing(), residents: 300, tax: 40 };
 		const first = favourFor(7, "Teacher", view, new Set());
 		expect(favourFor(7, "Teacher", view, new Set())).toBe(first);
 		expect(favourFor(7, "Teacher", view, new Set([first?.id ?? ""]))).not.toBe(first);
@@ -182,7 +203,38 @@ describe("favours", () => {
 				expect(ids.has(card.id)).toBe(false);
 				ids.add(card.id);
 				expect(card.who).toBe(who);
+				// A favour's cards are brought by the game, not by a condition of their own.
+				expect(card).not.toHaveProperty("when");
 			}
 		}
+	});
+});
+
+describe("a favour's reward, on its card", () => {
+	const who = { id: 1, name: "Mara Lind", job: "Teacher" };
+	const noteOf = (id: string) => {
+		const favour = FAVOURS.find((f) => f.id === id);
+		if (!favour) throw new Error(`no favour ${id}`);
+		return favourCards(favour, who).thanks.choices[0]?.note;
+	};
+
+	it("reads as what comes into the store, then the Renown", () => {
+		expect(noteOf("wood-for-a-bunk")).toBe("+3 fish · Renown +4");
+		expect(noteOf("a-pearl-to-send-home")).toBe("+6 scrap · +6 wood · Renown +8");
+		expect(noteOf("ten-of-us")).toBe("Renown +12");
+	});
+
+	it("says Renown for every favour that pays it, and never experience", () => {
+		for (const favour of FAVOURS) {
+			const note = favourCards(favour, who).thanks.choices[0]?.note ?? "";
+			expect(note, favour.id).not.toMatch(/XP/);
+			if (favour.reward.renown) expect(note, favour.id).toContain(`Renown +${favour.reward.renown}`);
+			else expect(note, favour.id).not.toMatch(/Renown/);
+			if (favour.reward.credits) expect(note, favour.id).toContain(`+${favour.reward.credits}`);
+		}
+	});
+
+	it("asks on the first card for what is wanted, in a few words", () => {
+		for (const favour of FAVOURS) expect(favourCards(favour, who).asks.choices[0]?.note).toBe(favour.short);
 	});
 });

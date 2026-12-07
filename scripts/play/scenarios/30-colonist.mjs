@@ -1,61 +1,46 @@
 /**
- * The Colonist's game (inside the game it is called Survival): one person on a length of quay off a tropical
- * island. The opening, the body's limits, the water and what lives in it, the land and what comes out on it after
- * dark, gathering, levels, and what the Supplier takes in place of credits.
+ * The player's own body in the one game: one person on a length of quay off a tropical island. The body's limits, the
+ * water and what lives in it, the land and what comes out on it after dark, gathering, boats, the building kit, what
+ * a tier gives the body, and what the Supplier takes in place of credits.
  */
 import { atLeast, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
 import { sleep, until } from "../lib/game.mjs";
 
-/** A new Colonist, with the opening cards already told unless `opening` is asked for. */
-const colonist = async (ctx, { opening = false, ...options } = {}) => {
+/** A new world on Medium, in the Tropics, for a player called Mara Voe. */
+const newWorld = async (ctx, options = {}) => {
 	const game = await ctx.open(options);
-	await game.begin({ play: "Colonist", mode: "Medium", name: "Mara Voe" });
-	if (!opening) {
-		await game.call(`g.testOpening(true)`);
-		await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
-	}
+	await game.begin({ mode: "Medium", name: "Mara Voe" });
 	return game;
 };
 /** Answers any card that has come up, so that it does not sit over the next thing. */
 const clearCards = async (game) => {
 	for (let n = 0; n < 4 && (await game.card()); n++) await game.answer(0, { timeout: 2000 });
 };
-const BODY = `({ lives: d.body.lives, breath: d.body.breath, hunger: d.body.hunger, bag: d.body.bag, store: d.body.store, carried: d.body.carried, xp: d.body.xp, level: d.body.level, kit: d.body.kit, firsts: d.body.firsts, harvested: d.body.harvested, escaped: d.body.escaped, nights: d.body.nights, friends: d.body.friends })`;
+const BODY = `({ lives: d.body.lives, breath: d.body.breath, hunger: d.body.hunger, bag: d.body.bag, store: d.body.store, carried: d.body.carried, kit: d.body.kit, harvested: d.body.harvested, escaped: d.body.escaped, nights: d.body.nights, friends: d.body.friends })`;
 const WHERE = `({ wet: d.swimmer.wet, depth: d.swimmer.depth, ashore: d.swimmer.ashore, aboard: d.me.aboard, x: d.me.x, z: d.me.z, exit: d.swimmer.exit, floor: d.swimmer.floor, ground: d.swimmer.ground })`;
 
 export default [
 	{
-		name: "opening",
-		about: "New → Colonist → difficulty → survey → Establish: the Tropics, three lives, ten credits, a name, and four opening cards in order, which give no experience",
+		name: "start",
+		about: "A new world is playable at once: the Tropics, an island, ten credits, the name given, a Raft's body of three lives, a bag of sixteen and twenty-four seconds of breath, standing dry on the home quay with nothing told first",
 		async run(ctx) {
-			const game = await colonist(ctx, { opening: true });
-			const start = await game.g(`({ play: d.play, credits: d.credits, climate: g.town().climate, uses: d.areas.map((a) => a.use).sort(), name: d.body.name, land: d.shore.land, body: ${BODY} })`);
-			equal(start.play, "survival", "how the game is played");
-			equal(start.climate, "lagoon", "a colonist's story is always in the Tropics");
+			const game = await newWorld(ctx);
+			const start = await game.g(`({ credits: d.credits, climate: g.town().climate, uses: d.areas.map((a) => a.use).sort(), name: d.body.name, land: d.shore.land, tier: g.tier(), card: d.story.telling, where: ${WHERE}, body: ${BODY} })`);
+			equal(start.climate, "lagoon", "the Islands are in the Tropics");
 			equal(start.land, true, "there is an island");
-			equal(start.credits, 10, "credits a colonist begins with");
+			equal(start.credits, 10, "credits a new world begins with");
 			equal(start.name, "Mara Voe", "the name given on the start screen");
-			equal([start.body.lives, start.body.kit], [3, { life: 3, carry: 12, breath: 20, pace: 1 }], "lives and kit at level 1");
-			equal([start.body.level, start.body.xp, start.body.hunger], [1, 0, 100], "level, experience and hunger at the start");
+			equal(start.tier, { n: 0, name: "Raft" }, "a new base is a Raft");
+			equal([start.body.lives, start.body.kit], [3, { life: 3, carry: 16, breath: 24, pace: 1 }], "lives and what the body can do at Raft");
+			equal(start.body.carried, 0, "an empty bag at the start");
+			more(start.body.hunger, 99, "and a full stomach");
 			equal(start.uses, ["bare", "port"], "the quay and one deck");
-			// Four cards, each answered on the card itself. They are told, not earned: none is worth experience.
-			const told = [];
-			for (let n = 0; n < 4; n++) {
-				await game.waitFor(`d.saga.telling && d.saga.kind === "opening"`, { timeout: 20000, what: `opening card ${n + 1}` });
-				await game.waitVisible("[data-incident]");
-				const card = await game.text("[data-incident]");
-				if (n === 0) includes(card, "Mara Voe", "the first card is in the survivor's own name");
-				told.push(await game.answer(0, { click: true }));
-			}
-			equal(new Set(told).size, 4, `four different cards (${told})`);
-			await game.waitFor(`d.body.opened === 4`, { what: "the opening to be counted as told" });
-			const after = await game.g(`({ xp: d.body.xp, choices: d.story.choices, seen: d.story.seen })`);
-			equal(after.xp, 0, "experience for the opening's four cards");
-			atLeast(Object.keys(after.choices).length, 1, "the opening's last card asks something that is remembered");
-			// The readouts are a colonist's.
-			await game.waitText("[data-hud]", /COLONIST · MARA VOE/i);
-			// The first level is still to be earned.
-			matches(await game.waitText("[data-self]", /LEVEL \| 1/i), /LIVES \| 3 .*BAG \| 0 \/ 12/i, "the body's readouts");
+			// Nothing is told first: no card is up, and the player stands on the quay.
+			falsy(start.card, "no card to answer before playing");
+			equal([start.where.wet, start.where.ashore, start.where.aboard], [false, false, -1], "standing dry on the home quay");
+			// The body's readouts, with the tier among them.
+			matches(await game.waitText("[data-self]", /LIVES \| 3/i), /LIVES \| 3 .*BAG \| 0 \/ 16/i, "the body's readouts");
+			matches(await game.text("[data-self-tier]"), /RAFT/i, "the tier among them");
 			matches(await game.text("[data-prompt]"), /FISH/i, "what can be done on the quay");
 		},
 	},
@@ -63,12 +48,12 @@ export default [
 		name: "fish-eat",
 		about: "F casts the net off the quay for a fish, and not again until it is back in; hunger falls with time; R eats a fish and it feeds",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.page.press("f");
 			await game.waitFor(`(d.body.bag.fish ?? 0) >= 1`, { what: "a fish in the bag" });
-			const first = await game.g(`({ fish: d.body.bag.fish, out: d.netOut, xp: d.body.xp, harvested: d.body.harvested })`);
+			const first = await game.g(`({ fish: d.body.bag.fish, out: d.netOut, harvested: d.body.harvested })`);
 			more(first.out, 0, "seconds until the net is back in");
-			more(first.xp, 0, "experience for a fish landed");
+			atLeast(first.harvested, 1, "the fish counted as gathered");
 			matches(await game.text("[data-prompt]"), /NET IS OUT/i, "the prompt while the net is out");
 			await game.page.press("f");
 			await sleep(300);
@@ -89,8 +74,6 @@ export default [
 			await game.waitFor(`d.body.bag.fish === ${before.bag.fish - 1}`, { what: "a fish to be eaten" });
 			const after = await game.g(BODY);
 			close(after.hunger - before.hunger, 25, 0.5, "what a fish feeds");
-			// One for the meal; and six more if the first hour's "Eat a fish" was paid in the same moment.
-			truthy([1, 7].includes(after.xp - before.xp), `experience for a meal (${after.xp - before.xp})`);
 			// Hungry is slower, and it shows.
 			await game.call(`g.testBody({ hunger: 4 })`);
 			await game.waitText("[data-self]", /HUNGRY|STARV/i);
@@ -100,14 +83,13 @@ export default [
 		name: "swim",
 		about: "J vaults the rail into the water; W swims; E calls the tug and climbs aboard; the ladder's foot takes a swimmer back up",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			const dry = await game.g(WHERE);
 			equal([dry.wet, dry.ashore], [false, false], "on the quay at the start");
 			await game.page.press("j");
 			// The plunge takes them under for a moment; they come up by themselves.
 			await game.waitFor(`d.swimmer.wet && !d.swimmer.moving && d.swimmer.depth === 0`, { what: "to be in the water, at the surface" });
 			const wet = await game.g(WHERE);
-			truthy((await game.g(`d.body.firsts`)).includes("dive"), "going in is the first dive");
 			equal(wet.exit.kind, "ladder", "the nearest way out");
 			const afloat = await game.text("[data-prompt]");
 			truthy(/SWIM/i.test(afloat) && /DIVE/i.test(afloat), `what can be done in the water (${afloat})`);
@@ -162,14 +144,14 @@ export default [
 		name: "dive",
 		about: "C dives: breath runs down under water and the readout shows it; the seabed stops the dive; Space surfaces and breath comes back",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`g.testSwim(true)`);
 			await game.waitFor(`d.swimmer.wet`);
 			await game.page.press("c");
 			await game.waitFor(`d.swimmer.depth > 0.3`, { what: "to be under the water" });
 			matches(await game.waitText("[data-self]", /BREATH/i), /BREATH \| \d+ S/i, "the breath readout");
 			const b0 = await game.g(`d.body.breath`);
-			less(b0, 20, "breath once under");
+			less(b0, 24, "breath once under");
 			// Down as far as it goes: never through the bottom.
 			await game.hold("c", 2500);
 			const deep = await game.g(WHERE);
@@ -187,7 +169,7 @@ export default [
 			await game.call(`[g.testSwim(true, 3), g.testBody({ breath: 0.4 })]`);
 			await game.waitFor(`d.body.lives === 2`, { timeout: 15000, what: "a life to be lost to drowning" });
 			await game.waitFor(`!d.swimmer.wet && !d.body.fading`, { timeout: 20000, what: "to be brought back to the quay" });
-			truthy((await game.g(`d.body.firsts`)).includes("hurt"), "being hurt is a first");
+			close(await game.g(`d.body.breath`), 24, 0.5, "breath back, on the quay");
 		},
 	},
 	{
@@ -195,7 +177,7 @@ export default [
 		about: "Everything that can be gathered, wherever it lies: F takes it into the bag, it is gone from the world (a shoal after five throws), and the bag is stowed at the quay",
 		timeout: 150000,
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			const kinds = await game.g(`d.harvest.kinds`);
 			// What the island's water holds: every item there is, and each of the four places things lie.
 			const items = new Set(Object.keys(kinds).map((key) => key.split(":")[0]));
@@ -235,8 +217,6 @@ export default [
 				const after = await game.g(BODY);
 				atLeast(after.harvested - before.harvested, find.gives, `gathered count for ${item} (${lies})`);
 				atLeast(find.gives + bonus, after.harvested - before.harvested, `and no more than that for ${item} (${lies})`);
-				// At least: a shark that came by and went away while this was going on is worth experience too.
-				atLeast(after.xp - before.xp, 2 * find.gives, `experience for ${item} (${lies})`);
 				if (lies === "shoal") {
 					// A shoal gives five throws of the net, one every couple of seconds, and then scatters.
 					truthy((await game.g(`d.swimmer.reach?.id ?? null`)) === find.id, "the shoal is still there after one throw");
@@ -266,7 +246,7 @@ export default [
 		name: "shark",
 		about: "A shark circles, then closes, with a warning each time; out of the water in time it is escaped, and too late it costs a life and half the bag",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.testGive("wood", 6), g.testSwim(true)]`);
 			await game.waitFor(`d.swimmer.wet`);
 			await game.call(`g.testShark()`);
@@ -280,8 +260,6 @@ export default [
 			const safe = await game.g(BODY);
 			equal(safe.lives, 3, "lives after getting out in time");
 			equal(safe.bag.wood, 6, "the bag after getting out in time");
-			truthy(safe.firsts.includes("shark"), "meeting a shark is a first");
-			more(safe.xp, 0, "experience for a shark got away from");
 			await game.waitText("[data-self-warn]", /^$/);
 			// Too late.
 			await clearCards(game);
@@ -293,7 +271,6 @@ export default [
 			await game.waitFor(`!d.swimmer.wet && !d.body.fading`, { timeout: 20000, what: "to come to on the quay" });
 			const bitten = await game.g(BODY);
 			equal(bitten.bag.wood, 3, "half of each stack in the bag is lost with a life");
-			truthy(bitten.firsts.includes("hurt"), "being hurt is a first");
 			equal(await game.g(`d.body.escaped`), 1, "sharks got away from");
 		},
 	},
@@ -301,7 +278,7 @@ export default [
 		name: "shark-counter",
 		about: "The ring comes up as a shark closes, well before the moment; struck each time in the moment, it is driven off with no life lost",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`g.testSwim(true)`);
 			await game.waitFor(`d.swimmer.wet`);
 			await game.call(`g.testShark()`);
@@ -319,7 +296,7 @@ export default [
 		name: "crane",
 		about: "At the wreck, X takes the tug's crane in hand; swung and reached out over a crate with the wheel and throttle, Space hooks it, and it comes up into the locker",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.2), g.testTech("boatArm"), g.testGo("wreck")]`);
 			await game.call(`g.act("arm")`);
 			truthy(await game.g(`d.motion.crane !== null`), "the crane is in hand");
@@ -346,7 +323,7 @@ export default [
 		name: "boats",
 		about: "The dinghy sails on the wind and says its point of sail; the skiff outruns the tug and cannot tow; the sub dives on its battery, says its depth, and comes up to charge",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Windy"), g.testNight(0.2), g.testTech("dinghy"), g.testTech("skiff"), g.testTech("sub"), g.testGo("wreck")]`);
 			equal(await game.call(`g.testVessel("dinghy")`), "dinghy", "out in the dinghy");
 			await game.call(`[g.testDrive(0, 1), g.testRun(5)]`);
@@ -377,7 +354,7 @@ export default [
 		name: "airtime",
 		about: "In the heart of a storm the seas are gigantic, and a fast boat taken flat out over them leaves the water and lands again",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.testNight(0.3), g.testTech("skiff"), g.testGo("wreck"), g.testStorm(1)]`);
 			equal(await game.call(`g.testVessel("skiff")`), "skiff", "out in the skiff");
 			// On an everyday sea she stays on the water, flat out or not.
@@ -411,7 +388,7 @@ export default [
 		name: "villages",
 		about: "Stilt villages lie out on the water: one can be walked on from its jetty, is found with a card, and has caches whose things go into the bag; taken stays taken after a reload",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.25)]`);
 			atLeast(await game.g(`d.villages.count`), 5, "villages on the sea");
 			const on = await game.call(`g.testVillage(0)`);
@@ -438,12 +415,10 @@ export default [
 	},
 	{
 		name: "creative",
-		about: "A Creative colonist has every tool, piece of gear, fitting and boat from the start, and nothing kills them: a shark's bite and an empty breath cost no life",
+		about: "A Creative player has every tool, piece of gear, fitting and boat from the start, and nothing kills them: a shark's bite and an empty breath cost no life",
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`g.testRun(0.5)`);
 			const kit = await game.g(`({ owned: d.living.owned, lives: d.body.lives })`);
 			for (const id of ["knife", "spear", "torch", "lamp", "boatArm", "boatNet", "dinghy", "skiff", "sub", "fins", "mask"]) includes(kit.owned, id, `${id} from the start`);
@@ -461,9 +436,7 @@ export default [
 			"In Creative every boat is to hand anywhere on the water, picked by name over the instruments: tug, sailboat, skiff, speedboat, jet ski, mini-sub and seaplane; the speedboat is the fastest on the water; the seaplane lifts off at speed, climbs, and comes back down on the water",
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
 			const names = await game.dom(`[...document.querySelectorAll("[data-boats] [data-boat]")].map((b) => b.textContent)`);
 			equal(names, ["Tug", "Sailboat", "Skiff", "Speedboat", "Jet ski", "Mini-sub", "Seaplane"], "every boat named over the instruments");
@@ -498,9 +471,7 @@ export default [
 		about: "With the real keys: W and Shift gather speed in the seaplane, Space lifts her off and climbs, C brings her down again",
 		async run(ctx) {
 			const game = await ctx.open({ query: { fast: "1" } });
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testVessel("plane"), g.testRun(0.5)]`);
 			await clearCards(game);
 			await game.page.keyDown("w");
@@ -523,13 +494,11 @@ export default [
 	{
 		name: "helm",
 		about:
-			"Every boat is steered by a control a hand holds, the tug's wheel on its flying bridge, the sailboat's tiller, the skiff's, the speedboat's and the jet ski's wheel and bars, the sub's stick and the seaplane's yoke: through their eyes the fists close on it and stay on it as it is put hard over either way, and from above the colonist stands or sits at it",
+			"Every boat is steered by a control a hand holds, the tug's wheel on its flying bridge, the sailboat's tiller, the skiff's, the speedboat's and the jet ski's wheel and bars, the sub's stick and the seaplane's yoke: through their eyes the fists close on it and stay on it as it is put hard over either way, and from above the player stands or sits at it",
 		timeout: 180000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
 			await clearCards(game);
 			// One hand on the tiller's extension (the inboard one, whichever side the helm sits) and on the stick; both on the
@@ -578,9 +547,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.3)]`);
 			// Straight at a deck from open water: stopped with the bow against it, not a boat's length off.
 			const start = await game.call(`g.testAfloat()`);
@@ -626,13 +593,11 @@ export default [
 	},
 	{
 		name: "stack",
-		about: "Upper decks stack: four over a deck and no more; a house goes on each; the colonist walks up the stairs from the water deck to the top, storey by storey, and back down; taking the top one off leaves the rest; all of it is there after a reload",
+		about: "Upper decks stack: four over a deck and no more; a house goes on each; the player walks up the stairs from the water deck to the top, storey by storey, and back down; taking the top one off leaves the rest; all of it is there after a reload",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const first = await game.call(`g.testUpper()`);
 			more(first, 0, "an upper deck over the bare deck");
@@ -676,9 +641,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const first = await game.call(`g.testUpper()`);
 			more(first, 0, "an upper deck over the bare deck");
@@ -721,9 +684,7 @@ export default [
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const deck = await game.call(`g.testLower()`);
 			more(deck, -1, "a room under a deck");
@@ -800,9 +761,7 @@ export default [
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const deck = await game.call(`g.testLower()`);
 			more(deck, -1, "a room under a deck");
@@ -842,7 +801,7 @@ export default [
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/dome-outside.png");
 			await game.call(`g.testEye()`);
-			equal(await game.call(`g.testSinkDome(${dome})`), "Not with you in it", "not sunk with the colonist in it");
+			equal(await game.call(`g.testSinkDome(${dome})`), "Not with you in it", "not sunk with the player in it");
 			await game.call(`g.testUnderPool(${dome})`);
 			equal(await game.call(`g.testSinkDome(${dome})`), "", "tapped again: a level deeper");
 			await game.call(`g.testRun(0.1)`);
@@ -862,9 +821,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -925,9 +882,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -993,9 +948,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -1061,9 +1014,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -1100,7 +1051,7 @@ export default [
 			close(bed.draws, 0.6 / 15, 1e-6, "power the bed draws");
 			close(bed.used - built.used, 0.6 / 15, 1e-6, "the town's power used rises by as much");
 			close(bed.food - built.food, (0.2 / 9) * bed.powered, 1e-6, "the bed's lettuce, as far as the town's power runs it");
-			// Bunks are room for a colonist's settlers, beside the houses, and each sleeper draws a person's 3 kWh a day.
+			// Bunks are room for a player's settlers, beside the houses, and each sleeper draws a person's 3 kWh a day.
 			const room = await game.call(`g.testSettle(40)`);
 			await deckAt(24);
 			await deckAt(25);
@@ -1177,9 +1128,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -1279,9 +1228,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Storm"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -1328,9 +1275,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -1354,8 +1299,13 @@ export default [
 			less(built.aim.hit.at[1], -3, "down under the water");
 			await sleep(300);
 			await game.page.screenshot("test-results/shots/below-build.png");
-			await game.page.click(box.x, box.y, 8);
-			await game.call(`g.testRun(0.3)`);
+			// What is built rides the swell and the view below does not: a click made as a part passes out of the middle of
+			// the view takes nothing, and is made again once one is looked at.
+			for (let n = 0; n < 6 && (await count()) > 1; n++) {
+				await until(() => game.call(`[g.testRun(0.1), g.testBlocks().aim.hit !== null][1]`), { what: "a part to be looked at again" });
+				await game.page.click(box.x, box.y, 8);
+				await game.call(`g.testRun(0.3)`);
+			}
 			equal(await count(), 1, "Shift-click takes one away");
 			const before = await game.g(`d.camera`);
 			await game.hold("d", 700);
@@ -1383,9 +1333,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -1491,7 +1439,7 @@ export default [
 		about: "Rubbish drifts in patches on the sea: bottles, bags, polystyrene and lost net. A boat sailed through it takes it out for good, what was cleared is counted by weight, a ghost net is worth scrap, and after a reload it has not come back",
 		timeout: 120000,
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testKnown(), g.testRun(0.3)]`);
 			const before = await game.call(`g.testTrash()`);
 			more(before.left, 20, "rubbish adrift round about");
@@ -1522,9 +1470,7 @@ export default [
 		about: "Away from the quay a boat changed for another is left lying beside it, so a tug, a sub and a seaplane can all be out at once; asking for one that is lying takes it where it lies; a boat lying near a swimmer is climbed into with E",
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
 			await game.call(`[g.chooseBoat("sub"), g.testRun(0.3)]`);
 			equal(
@@ -1552,12 +1498,10 @@ export default [
 	},
 	{
 		name: "capsize",
-		about: "Thrown hard over at full speed on an everyday sea a jet ski stays up; in the heart of a storm she goes over, hull up, with the colonist in the water beside her, and E there rights her",
+		about: "Thrown hard over at full speed on an everyday sea a jet ski stays up; in the heart of a storm she goes over, hull up, with the player in the water beside her, and E there rights her",
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testVessel("jetski"), g.testRun(1)]`);
 			await game.call(`[g.testDrive(1, 1), g.testRun(10)]`);
 			equal(await game.call(`g.testUpset().upset`), false, "upright on a clear day");
@@ -1582,9 +1526,9 @@ export default [
 	},
 	{
 		name: "solid",
-		about: "What stands on a deck is solid: walked straight at, the crane's legs, the cargo and the rail stop the colonist, who goes round and never through, and never off the deck's edge",
+		about: "What stands on a deck is solid: walked straight at, the crane's legs, the cargo and the rail stop the player, who goes round and never through, and never off the deck's edge",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const cells = await game.call(`g.testSolids()`);
 			const solid = cells.filter((c) => c.solid);
@@ -1613,9 +1557,9 @@ export default [
 	{
 		name: "chests",
 		about:
-			"P puts a chest down wherever the colonist stands: on a deck, on the land, in a village and lashed on a boat, where it sails with the boat; P beside it fills it from the bag or empties it back; they are all still there after a reload, with what was put in them",
+			"P puts a chest down wherever the player stands: on a deck, on the land, in a village and lashed on a boat, where it sails with the boat; P beside it fills it from the bag or empties it back; they are all still there after a reload, with what was put in them",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGive("wood", 9), g.testGive("fish", 3), g.testRun(0.3)]`);
 			// On the deck where they start.
 			await game.call(`[g.act("chest"), g.testRun(0.2)]`);
@@ -1682,11 +1626,9 @@ export default [
 		async run(ctx) {
 			const a = await ctx.open({ slot: `tog-a${site}` });
 			if (!(await a.dom(`!!document.querySelector('meta[name="free-at-sea-net"]')`))) return ctx.note("not served by the relay: run with --url against npm run lan");
-			await a.begin({ play: "Colonist", mode: "Creative", name: "Ana Reef", site: 0 });
-			await a.call(`g.testOpening(true)`);
+			await a.begin({ mode: "Creative", name: "Ana Reef", site: 0 });
 			const b = await ctx.open({ slot: `tog-b${site}` });
-			await b.begin({ play: "Colonist", mode: "Creative", name: "Ben Shoal", site });
-			await b.call(`g.testOpening(true)`);
+			await b.begin({ mode: "Creative", name: "Ben Shoal", site });
 			for (const game of [a, b]) await game.call(`[g.setWeather("Windy"), g.testNight(0.3), g.testRun(0.3)]`);
 			await sleep(3500);
 			for (const [me, them, who] of [
@@ -1728,9 +1670,7 @@ export default [
 				[a, "Ana Reef", 0],
 				[b, "Ben Shoal", 1],
 			]) {
-				await game.begin({ play: "Colonist", mode: "Creative", name, site });
-				await game.call(`g.testOpening(true)`);
-				await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+				await game.begin({ mode: "Creative", name, site });
 				await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testVessel("speedboat"), g.testRun(0.3)]`);
 			}
 			// Their towns are put side by side on meeting, so each is already near the other.
@@ -1773,7 +1713,7 @@ export default [
 		name: "auto-view",
 		about: "Flat out in a boat the view lifts above, and comes down to the helm as the throttle eases; into the water it is back behind their own eyes, whatever it was; the corner marks the view in use",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testGo("wreck")]`);
 			await game.call(`[g.testDrive(0, 1), g.testRun(1)]`);
 			equal(await game.g(`d.camera.above`), true, "above at full speed");
@@ -1789,7 +1729,7 @@ export default [
 		name: "villagers",
 		about: "A lived-in village has people about its decks and boats at its jetty; one can be talked to with E, and says something",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.25)]`);
 			// The first home village somebody lives in.
 			const lived = await game.call(`(() => { for (let k = 0; k < 9; k++) { const r = g.testVillage(k); if (r) { for (let i = 0; i < 20; i++) g.testRun(0.1); const p = g.debug().npcs[0]; if (p && p.people && p.people.length) return k; } } return -1; })()`);
@@ -1810,19 +1750,18 @@ export default [
 		name: "dolphins",
 		about: "The pod comes to a swimmer; G feeds one a fish and they stay longer; with the pod there a shark does not get its bite; H takes a fin",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.testGive("fish", 3), g.testSwim(true)]`);
 			await game.waitFor(`d.swimmer.wet`);
 			await game.call(`g.testPod()`);
 			await game.waitFor(`d.pod.with && d.pod.far < 2.5`, { timeout: 30000, what: "the pod to come alongside" });
 			await until(async () => /FEED IT A FISH/i.test(await game.text("[data-prompt]")), { what: "Feed to be offered" });
-			const before = await game.g(`({ left: d.pod.left, friends: d.body.friends, fish: d.body.bag.fish, xp: d.body.xp })`);
+			const before = await game.g(`({ left: d.pod.left, friends: d.body.friends, fish: d.body.bag.fish })`);
 			await game.page.press("g");
 			await game.waitFor(`d.body.friends === ${before.friends + 1}`, { what: "a dolphin to be fed" });
-			const fed = await game.g(`({ left: d.pod.left, fish: d.body.bag.fish, firsts: d.body.firsts })`);
+			const fed = await game.g(`({ left: d.pod.left, fish: d.body.bag.fish })`);
 			equal(fed.fish, before.fish - 1, "fish after feeding one");
 			more(fed.left, before.left, "how long the pod stays, once fed");
-			truthy(fed.firsts.includes("dolphin"), "a dolphin's help is a first");
 			// With the pod guarding, a shark that comes is seen off.
 			equal(await game.g(`d.pod.guards`), true, "the pod guards a swimmer");
 			await clearCards(game);
@@ -1846,7 +1785,7 @@ export default [
 		name: "ashore-night",
 		about: "The island by day is safe; after dark the Gaunts come out, warn, chase, and take a life from anyone still on the sand; a night afloat is counted",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			equal(await game.call(`g.testAshore() !== false`), true, "there is land to stand on");
 			await game.waitFor(`d.swimmer.ashore`);
 			const day = await game.g(`({ where: ${WHERE}, shore: d.shore })`);
@@ -1862,53 +1801,47 @@ export default [
 			// Back to the tide line, wherever that walk went.
 			await game.call(`g.testAshore()`);
 			await game.waitFor(`d.swimmer.ashore && !d.swimmer.wet`);
-			// Night falls with the survivor on the sand.
+			// Night falls with the player on the sand.
 			await game.call(`g.testNight(0.74)`);
 			await game.waitFor(`d.shore.light === "night" && d.shore.out.length > 0`, { timeout: 15000, what: "the Gaunts to come out" });
 			await game.waitText("[data-self-warn]", /GAUNTS \d+ M: GET TO THE WATER/i);
 			const far = await game.waitFor(`d.shore.near`, { what: "a Gaunt in sight" });
 			await game.waitFor(`d.shore.near !== null && d.shore.near < ${far} - 1`, { timeout: 20000, what: "the Gaunts to come nearer" });
-			await game.waitFor(`d.body.lives === 2`, { timeout: 40000, what: "the Gaunts to reach the survivor" });
+			await game.waitFor(`d.body.lives === 2`, { timeout: 40000, what: "the Gaunts to reach the player" });
 			await game.waitFor(`!d.swimmer.ashore && !d.body.fading`, { timeout: 20000, what: "to come to on the quay" });
-			truthy((await game.g(`d.body.firsts`)).includes("hurt"), "being hurt is a first");
-			// A night seen out afloat is counted, and is worth experience.
+			// A night seen out afloat is counted, and is worth Renown.
 			await clearCards(game);
-			const before = await game.g(`({ nights: d.body.nights, xp: d.body.xp })`);
+			const before = await game.g(`({ nights: d.body.nights, renown: d.renown.total })`);
 			await game.call(`g.testNight(0.97)`);
 			await game.waitFor(`d.body.nights === ${before.nights + 1}`, { timeout: 30000, what: "the night to end" });
-			atLeast((await game.g(`d.body.xp`)) - before.xp, 60, "experience for a night afloat");
+			atLeast((await game.g(`d.renown.total`)) - before.renown, 6, "Renown for a night afloat");
 			equal(await game.g(`d.shore.light`), "day", "the light after dawn");
 		},
 	},
 	{
-		name: "level",
-		about: "Experience raises the level; a level brings what it says (carry at 5, breath at 10, a life at 20) and opens plans at the workbench, which the Supplier then builds from",
+		name: "tier",
+		about:
+			"A tier brings the body what it says (a bigger bag and more breath at Outpost, a life at Hamlet) and opens plans at the workbench, which the Supplier then builds from; the tier, the body, what was learned and what was built are all there after a reload",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.click("[data-supplier]");
-			// At level 1 a solar deck is not for sale, however much is in the store.
+			// At Raft a solar deck is not for sale, however much is in the store.
 			await game.call(`["scrap", "shell", "wood", "kelp", "stone", "ore", "fruit"].forEach((item) => g.testGive(item, 90, true)), g.testGive("pearl", 20, true)`);
 			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
-			includes(await game.words('[data-build] [data-id="solar"]'), "Level 5", "the Supplier's list says when Solar's plan can be learned");
+			includes(await game.words('[data-build] [data-id="solar"]'), "Outpost", "the Supplier's list says at which tier Solar's plan can be learned");
 			await game.click('[data-build] [data-id="solar"]', { dom: true });
 			await game.tapDeck(bare);
 			await sleep(400);
 			equal(await game.g(`d.areas.find((a) => a.i === ${bare}).use`), "bare", "the deck after trying to build what is not yet sold");
-			// One point short of level 2, then over.
-			await game.call(`g.testXp(10)`);
-			equal(await game.g(`[d.body.level, d.body.xp]`), [1, 10], "level at 10 experience");
-			await game.call(`g.testXp(1)`);
-			equal(await game.g(`d.body.level`), 2, "level at 11 experience");
-			await game.waitText("[data-news]", /LEVEL 2/i);
-			await game.waitText("[data-self]", /LEVEL \| 2/i);
-			// Level 5: four more to carry, and more to learn at the workbench.
-			await game.call(`g.testXp(84 - 11)`);
-			const five = await game.g(`({ level: d.body.level, kit: d.body.kit })`);
-			equal([five.level, five.kit.carry], [5, 16], "level and carry at 84 experience");
-			await game.waitText("[data-news]", /LEVEL 5 .*CARRY 4 MORE .*NOW AT THE WORKBENCH/i);
-			await game.waitText("[data-self]", /BAG \| 0 \/ 16/i);
-			// The level alone does not sell it: the plan has to be learned, and only at the bench on the home quay.
-			includes(await game.words('[data-build] [data-id="solar"]'), "Workbench", "the Supplier's list once the level is reached");
+			// Outpost: six more to carry, six more seconds of breath, and more to learn at the workbench.
+			equal(await game.call(`g.testTier(1)`), "Outpost", "the base put at Outpost");
+			const outpost = await game.g(`({ tier: g.tier(), kit: d.body.kit, lives: d.body.lives })`);
+			equal(outpost.tier, { n: 1, name: "Outpost" }, "the tier");
+			equal([outpost.kit.life, outpost.kit.carry, outpost.kit.breath, outpost.lives], [3, 22, 30, 3], "lives, carry and breath at Outpost");
+			await game.waitText("[data-self]", /BAG \| 0 \/ 22/i);
+			await game.waitText("[data-self-tier]", /OUTPOST/i);
+			// The tier alone does not sell it: the plan has to be learned, and only at the bench on the home quay.
+			await until(async () => /Workbench/.test(await game.words('[data-build] [data-id="solar"]')), { what: `the Supplier's list to send Solar to the workbench (it reads "${await game.words('[data-build] [data-id="solar"]')}")` });
 			await game.tapDeck(bare);
 			await sleep(400);
 			equal(await game.g(`d.areas.find((a) => a.i === ${bare}).use`), "bare", "the deck before the plan is learned");
@@ -1922,6 +1855,7 @@ export default [
 				if (!chain.includes(id)) chain.push(id);
 			};
 			need("solar");
+			equal(tree.find((n) => n.id === "solar").at, 1, "Solar's plan is an Outpost's");
 			await game.call(`g.testAshore()`);
 			equal(await game.call(`g.learn("${chain[0]}")`), false, "learning away from the workbench");
 			await game.call(`g.testGo("bench")`);
@@ -1933,29 +1867,41 @@ export default [
 			}
 			equal((await game.call(`g.tech()`)).nodes.find((n) => n.id === "solar").state, "owned", "Solar's plan in the tree");
 			ctx.note(`learned for Solar: ${chain.join(" → ")}`);
-			await until(async () => !/Workbench|Level/i.test(await game.words('[data-build] [data-id="solar"]')), { what: `the Supplier's list to price Solar (it reads "${await game.words('[data-build] [data-id="solar"]')}")` });
+			await until(async () => !/Workbench|Outpost/i.test(await game.words('[data-build] [data-id="solar"]')), { what: `the Supplier's list to price Solar (it reads "${await game.words('[data-build] [data-id="solar"]')}")` });
 			// From the bench the bare deck may be behind them: lift the view above, where every deck can be tapped.
-			await game.click("[data-play-switch]", { dom: true });
+			await game.call(`g.setAbove(true)`);
 			await game.waitFor(`g.above && d.camera.y > 2`, { what: "the view to lift above" });
+			// The view is still on its way up for a moment: a deck is tapped where it is once the view has come to rest.
+			let eye = await game.g(`d.camera`);
+			await until(
+				async () => {
+					await sleep(250);
+					const now = await game.g(`d.camera`);
+					const still = Math.hypot(now.x - eye.x, now.y - eye.y, now.z - eye.z) < 0.005 && Math.abs(now.yaw - eye.yaw) < 0.002;
+					eye = now;
+					return still;
+				},
+				{ what: "the view to come to rest above" },
+			);
 			// The tool may have been put away on the walk to the bench: take it up again if so.
 			if ((await game.dom(`document.querySelector('[data-build] [data-id="solar"]').getAttribute("aria-pressed")`)) !== "true") await game.click('[data-build] [data-id="solar"]', { dom: true });
+			const credits = await game.g(`d.credits`);
 			await game.tapDeck(bare);
 			await game.waitFor(`d.areas.find((a) => a.i === ${bare}).use === "solar"`, { timeout: 6000, what: "Solar to be built once its plan is learned" }).catch(async (error) => {
 				throw new Error(`${error.message}; the news reads "${await game.text("[data-news]")}", the store holds ${JSON.stringify(await game.g(`d.body.store`))}`);
 			});
-			// Level 10: breath. Level 20: a life, added to those left.
-			await game.call(`g.testXp(285 - 84)`);
-			atLeast((await game.g(`d.body.kit`)).breath, 25, "breath at level 10");
+			equal(await game.g(`d.credits`), credits, "with the whole bill in the store no credits are paid");
+			// Hamlet: a life, added to those left, and more again to carry and to breathe.
 			await game.call(`g.testBody({ lives: 2 })`);
-			await game.call(`g.testXp(874 - 285)`);
-			const twenty = await game.g(`({ level: d.body.level, kit: d.body.kit, lives: d.body.lives })`);
-			atLeast(twenty.level, 20, "level at 874 experience and what building earned");
-			equal([twenty.kit.life, twenty.lives], [4, 3], "most lives, and lives left, at level 20");
-			// It is all saved: the level, the kit, what was learned, and what was built.
+			await game.call(`g.testTier(2)`);
+			const hamlet = await game.g(`({ tier: d.tier.n, kit: d.body.kit, lives: d.body.lives })`);
+			equal([hamlet.tier, hamlet.kit.life, hamlet.lives], [2, 4, 3], "most lives, and lives left, at Hamlet");
+			equal([hamlet.kit.carry, hamlet.kit.breath], [30, 38], "carry and breath at Hamlet");
+			// It is all saved: the tier, the kit, what was learned, and what was built.
 			await game.reload();
 			await game.resume();
-			const back = await game.g(`({ level: d.body.level, kit: d.body.kit, lives: d.body.lives, uses: d.areas.map((a) => a.use).sort() })`);
-			equal([back.level, back.kit, back.lives], [twenty.level, twenty.kit, twenty.lives], "level, kit and lives after Continue");
+			const back = await game.g(`({ tier: d.tier.n, kit: d.body.kit, lives: d.body.lives, uses: d.areas.map((a) => a.use).sort() })`);
+			equal([back.tier, back.kit, back.lives], [hamlet.tier, hamlet.kit, hamlet.lives], "tier, kit and lives after Continue");
 			equal(back.uses, ["port", "solar"], "decks after Continue");
 			equal(
 				(await game.call(`g.tech()`)).nodes.filter((n) => chain.includes(n.id) && n.state !== "owned").map((n) => n.id),
@@ -1966,26 +1912,27 @@ export default [
 	},
 	{
 		name: "materials",
-		about: "The Supplier is paid in what has been gathered: the list shows the bill, the store pays it, and short of materials nothing is built",
+		about:
+			"The Supplier is paid in what has been gathered and in credits for the rest: the list shows what a build takes of each, short of both nothing is built, with the whole bill held no credits are touched, and with part of it held the rest is paid in credits at the same share of the price",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
+			const tag = (id) => game.words(`[data-build] [data-id="${id}"]`);
 			await game.click("[data-supplier]");
-			// The bill, in the Tropics' own words.
-			includes(await game.words('[data-build] [data-id="house"]'), "Driftwood", "the House's bill in the list");
+			// With nothing gathered a House is all credits, and more of them than a new world has.
+			matches(await tag("house"), /20 credits/i, "the House's price with nothing gathered");
 			await game.click('[data-build] [data-id="house"]', { dom: true });
-			// With nothing gathered, nothing is built.
 			await game.tapDeck(bare);
 			await sleep(400);
-			equal(await game.g(`d.areas.find((a) => a.i === ${bare}).use`), "bare", "the deck with nothing to pay with");
-			// With wood but no scrap, still nothing; with both, a house, and the store pays 3 driftwood and 2 scrap.
+			equal(await game.g(`[d.areas.find((a) => a.i === ${bare}).use, d.credits]`), ["bare", 10], "the deck and the purse with too little to pay with");
+			// With the driftwood but no scrap, three fifths of the bill is held: the list asks credits for the other two fifths.
 			await game.call(`g.testGive("wood", 10, true)`);
-			await game.tapDeck(bare);
-			await sleep(400);
-			equal(await game.g(`[d.areas.find((a) => a.i === ${bare}).use, d.body.store]`), ["bare", { wood: 10 }], "the deck and the store with only wood");
+			await until(async () => /3 driftwood · 8 credits/i.test(await tag("house")), { what: `the House's price with only driftwood held (it reads "${await tag("house")}")` });
+			// With the scrap too, one in the store and one in the bag, the whole bill is held and it costs no credits.
 			await game.call(`g.testGive("scrap", 1, true)`);
 			await game.call(`g.testGive("scrap", 1)`);
-			const before = await game.g(BODY);
+			await until(async () => /3 driftwood · 2 scrap$/i.test(await tag("house")), { what: `the House's price with the whole bill held (it reads "${await tag("house")}")` });
+			const before = await game.g(`d.renown.total`);
 			const at = await game.deckAt(bare);
 			await game.page.move(at.x, at.y);
 			await game.waitText("[data-tip]", /HOUSE · 3 DRIFTWOOD · 2 SCRAP/i);
@@ -1993,16 +1940,17 @@ export default [
 			await game.waitFor(`d.areas.find((a) => a.i === ${bare}).use === "house"`, { what: "a house paid for in materials" });
 			const after = await game.g(BODY);
 			equal([after.store.wood ?? 0, (after.store.scrap ?? 0) + (after.bag.scrap ?? 0)], [7, 0], "what is left: the bag and the store both pay");
-			equal(after.xp - before.xp, 25, "experience for a build");
 			equal(await game.g(`d.credits`), 10, "credits are not touched");
-			// A platform is ordered the same way.
-			await game.call(`[g.testGive("scrap", 4, true), g.testGive("kelp", 2, true)]`);
+			atLeast((await game.g(`d.renown.total`)) - before, 10, "Renown for the first House");
+			// A platform is ordered the same way: of a Flotation's 4 scrap, 2 driftwood and 2 seagrass the seagrass is not held, so a quarter of its 30 credits is paid.
+			await game.call(`g.testGive("scrap", 4, true)`);
+			await until(async () => /4 scrap · 2 driftwood · 8 credits/i.test(await tag("flotation")), { what: `the Flotation's price with no seagrass held (it reads "${await tag("flotation")}")` });
 			await game.click('[data-build] [data-id="flotation"]', { dom: true });
 			const berth = await game.g(`g.testPoint(d.berths[0].x + d.drift.x, d.berths[0].z + d.drift.z)`);
 			await game.tap(berth.x, berth.y);
-			await game.waitFor(`d.orders.length === 1`, { what: "a Flotation ordered for materials" });
-			const paid = await game.g(`d.body.store`);
-			equal([paid.scrap ?? 0, paid.wood ?? 0, paid.kelp ?? 0], [0, 5, 0], "the store after a Flotation's 4 scrap, 2 driftwood and 2 seagrass");
+			await game.waitFor(`d.orders.length === 1`, { what: "a Flotation ordered for materials and credits" });
+			const paid = await game.g(`({ store: d.body.store, credits: d.credits })`);
+			equal([paid.store.scrap ?? 0, paid.store.wood ?? 0, paid.credits], [0, 5, 2], "the store and the purse after a Flotation's 4 scrap, 2 driftwood and 8 credits");
 		},
 	},
 	{
@@ -2011,7 +1959,7 @@ export default [
 			"Outside Creative the builder's parts cost what they are made of: the picker shows a deck's driftwood and what is held, a click pays for it out of the store, Shift-click gives most of it back, undo gives back exactly, a fill is refused with how many could be paid for, and a foam pontoon wants credits",
 		timeout: 120000,
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			// The field guide is filled in beforehand, so that what is short is not talked over.
 			await game.call(`[g.testKnown(), g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			await clearCards(game);
@@ -2087,28 +2035,38 @@ export default [
 		},
 	},
 	{
-		name: "lost",
-		about: "From the second day starving costs a life and leaves the survivor half fed; the last life lost ends the run, and there is nothing to continue",
+		name: "last-life",
+		about:
+			"From the second day starving costs a life and leaves the player half fed; the last life lost ends nothing: they wake on the home quay with every life back, the whole bag gone and a fifth of the credits paid, and the world is still there to continue",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			// Nobody starves on their first day: on to the second morning.
 			await game.call(`[g.testNight(0.995), g.testRun(4)]`);
 			equal((await game.call(`g.testClock()`)).day, 2, "the day, after dawn");
-			await game.call(`g.testBody({ hunger: 0.3 })`);
+			await game.call(`[g.testGive("wood", 6), g.testBody({ hunger: 0.3 })]`);
 			await game.waitFor(`d.body.lives === 2`, { timeout: 20000, what: "starving to cost a life" });
 			await game.waitFor(`!d.body.fading`, { timeout: 20000, what: "to come round" });
 			close(await game.g(`d.body.hunger`), 50, 3, "hunger after starving");
-			equal(await game.g(`d.body.lost`), false, "the run goes on with two lives");
+			equal(await game.g(`d.body.bag.wood`), 3, "a life before the last costs half the bag");
 			await game.waitText("[data-self]", /LIVES \| 2/i);
-			// The last one.
+			// The last one: a hundred credits in the purse, and three driftwood still in the bag.
+			await game.call(`g.testCredits(90)`);
+			equal(await game.g(`d.credits`), 100, "credits before the last life goes");
 			await game.call(`g.testBody({ hunger: 0.3, lives: 1 })`);
-			await game.waitFor(`d.body.lost`, { timeout: 30000, what: "the run to be lost" });
-			await game.waitVisible("[data-over]", { timeout: 20000 });
-			matches(await game.text("[data-over]"), /MARA VOE|DAY \d+/i, "how it ended");
-			truthy(await game.visible("[data-over-again]"), "a way to begin again is offered");
-			// The save is gone: a lost run cannot be continued.
+			await game.waitFor(`d.credits < 100`, { timeout: 30000, what: "the last life to be lost and the rescue paid for" });
+			await game.waitFor(`!d.body.fading`, { timeout: 20000, what: "to come round on the quay" });
+			const woken = await game.g(`({ where: ${WHERE}, lives: d.body.lives, carried: d.body.carried, credits: d.credits, hunger: d.body.hunger })`);
+			equal([woken.where.wet, woken.where.ashore, woken.where.aboard], [false, false, -1], "awake on the home quay");
+			equal(woken.lives, 3, "every life back");
+			equal(woken.carried, 0, "the whole bag gone");
+			equal(woken.credits, 80, "a fifth of the credits paid");
+			close(woken.hunger, 50, 3, "half fed again");
+			falsy(await game.visible("[data-over]"), "nothing says the game is over");
+			await game.waitText("[data-self]", /LIVES \| 3/i);
+			// The world is still there: it can be continued, as it was left.
 			await game.reload();
-			equal(await game.visible("[data-continue]"), false, "Continue is offered after a lost run");
+			await game.resume();
+			equal(await game.g(`[d.body.lives, d.credits]`), [3, 80], "lives and credits after Continue");
 		},
 	},
 	{
@@ -2116,16 +2074,16 @@ export default [
 		about: "A night ashore with a torch, from dusk to burn-out: the Gaunts come to the edge of its light, a few body-lengths off; press in as it gutters; hang back a moment when it dies; then come",
 		timeout: 150000,
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testTech("torch"), g.testAshore()]`);
 			await game.waitFor(`d.swimmer.ashore`);
 			await clearCards(game);
-			// Dusk: 50 seconds of it for a colonist, and nothing hunts yet.
+			// Dusk: 50 seconds of it, and nothing hunts yet.
 			await game.call(`g.testNight(0.61)`);
 			const dusk = await game.call(`g.testClock()`);
 			await game.call(`g.testRun(20)`);
 			const later = await game.call(`g.testClock()`);
-			close((later.cycle - dusk.cycle) / (later.clock - dusk.clock), 0.12 / 50, 0.0003, "the pace of the day through a colonist's dusk");
+			close((later.cycle - dusk.cycle) / (later.clock - dusk.clock), 0.12 / 50, 0.0003, "the pace of the day through dusk");
 			equal(await game.g(`d.shore.light`), "dusk", "still dusk twenty seconds on");
 			// Lit just before dark.
 			await game.call(`g.testNight(0.715)`);
@@ -2172,7 +2130,7 @@ export default [
 		name: "reload-aboard",
 		about: "Leave the page at the tug's wheel, off the town: Continue puts them back aboard where the tug lay",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`g.testGo("wreck")`);
 			await game.waitFor(`d.me.aboard === 0`, { what: "to be aboard the tug" });
 			await game.call(`g.testRun(1)`);
@@ -2192,11 +2150,11 @@ export default [
 	},
 	{
 		name: "quay-delivery",
-		about: "The colonist's own tug left lying at the quay is not in the way: a fleet tug brings the platform in round it; and with no fleet tug an unclaimed platform is taken back, its mark cleared, and said",
+		about: "The player's own tug left lying at the quay is not in the way: a fleet tug brings the platform in round it; and with no fleet tug an unclaimed platform is taken back, its mark cleared, and said",
 		timeout: 240000,
 		query: { fast: "10" },
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.testCredits(100000), g.setWeather("Clear"), g.testNight(0.2)]`);
 			// With only their own tug: nobody will tow it for them. It is said, then taken back, and nothing stays marked.
 			const first = await game.call(`g.testOrder("flotation")`);
@@ -2207,27 +2165,27 @@ export default [
 			await game.call(`[g.testRun(95), g.testNight(0.2)]`);
 			equal(await game.g(`[d.orders.length, d.tows.length]`), [0, 0], "taken back after three minutes: no order, nothing on the water");
 			equal(await game.g(`d.areas.length`), 2, "the town's decks, unchanged");
-			// A second port keeps a fleet tug. The colonist's own lies where it was left, by the quay, right where platforms take shape.
+			// A second port keeps a fleet tug. The player's own lies where it was left, by the quay, right where platforms take shape.
 			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
 			equal(await game.call(`g.testBuildAt(${bare}, "port")`), true, "a second port");
 			await game.waitFor(`d.tugs.length === 2`, { what: "the port's tug" });
 			const parked = await game.g(`d.tugs[0]`);
 			const second = await game.call(`g.testOrder("flotation")`);
 			const lying = await game.g(`d.tows[0]`);
-			less(Math.hypot(lying.x - parked.x, lying.z - parked.z), 2.6, "the platform takes shape beside the colonist's tug");
+			less(Math.hypot(lying.x - parked.x, lying.z - parked.z), 2.6, "the platform takes shape beside the player's tug");
 			for (let n = 0; n < 12 && (await game.g(`d.areas.length`)) < 3; n++) await game.call(`[g.testRun(5), g.testNight(0.2)]`);
 			equal(await game.g(`[d.areas.length, d.orders.length]`), [3, 0], "the platform is moored and the order closed");
 			truthy((await game.g(`d.areas.map((a) => a.i)`)).includes(second), "it is the platform that was ordered");
 			const moved = await game.g(`d.tugs[0]`);
-			equal(moved.job, -1, "the colonist's tug was given no job");
-			more(Math.hypot(moved.x - lying.x, moved.z - lying.z), 1.5, "the colonist's tug was eased clear of where the platform lay");
+			equal(moved.job, -1, "the player's tug was given no job");
+			more(Math.hypot(moved.x - lying.x, moved.z - lying.z), 1.5, "the player's tug was eased clear of where the platform lay");
 		},
 	},
 	{
 		name: "reload-water",
 		about: "Leave the page while under water with things in the bag: Continue puts the swimmer back where they were, with what they had",
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await newWorld(ctx);
 			await game.call(`[g.testGive("shell", 3), g.testGive("wood", 2, true)]`);
 			const find = await game.call(`g.testFind("shell", "bed")`);
 			truthy(find, "a shell on the seabed");
@@ -2236,17 +2194,17 @@ export default [
 			await game.page.press("f");
 			await game.waitFor(`d.body.bag.shell === ${3 + find.gives}`, { what: "the shell to be taken" });
 			await clearCards(game);
-			const before = await game.g(`({ where: ${WHERE}, body: ${BODY}, taken: d.harvest.taken, play: d.play, name: d.body.name })`);
+			const before = await game.g(`({ where: ${WHERE}, body: ${BODY}, taken: d.harvest.taken, tier: d.tier.n, name: d.body.name })`);
 			more(before.where.depth, 0.5, "depth on the seabed");
 			await game.reload();
 			await game.resume();
-			const after = await game.g(`({ where: ${WHERE}, body: ${BODY}, taken: d.harvest.taken, play: d.play, name: d.body.name })`);
-			equal([after.play, after.name], [before.play, before.name], "the game and the name after Continue");
+			const after = await game.g(`({ where: ${WHERE}, body: ${BODY}, taken: d.harvest.taken, tier: d.tier.n, name: d.body.name })`);
+			equal([after.tier, after.name], [before.tier, before.name], "the tier and the name after Continue");
 			equal([after.where.wet, after.where.ashore], [true, false], "in the water after Continue");
 			close(after.where.x, before.where.x, 0.05, "east after Continue");
 			close(after.where.z, before.where.z, 0.05, "south after Continue");
 			close(after.where.depth, before.where.depth, 0.6, "depth after Continue");
-			equal([after.body.bag, after.body.store, after.body.lives, after.body.xp, after.body.firsts], [before.body.bag, before.body.store, before.body.lives, before.body.xp, before.body.firsts], "bag, store, lives, experience and firsts after Continue");
+			equal([after.body.bag, after.body.store, after.body.lives, after.body.kit], [before.body.bag, before.body.store, before.body.lives, before.body.kit], "bag, store, lives and what the body can do after Continue");
 			equal(after.taken, before.taken, "what is gone from the world after Continue");
 			// The shell that was taken is still gone.
 			const again = await game.call(`g.testFind("shell", "bed")`);

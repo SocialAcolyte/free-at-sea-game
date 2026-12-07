@@ -18,20 +18,20 @@ const BACKUP_KEY = `free-at-sea:bak:12${QUERY.get("slot") ?? ""}`;
 /** A save that could not be read, put by as it was found rather than thrown away. */
 const BROKEN_KEY = `free-at-sea:broken:12${QUERY.get("slot") ?? ""}`;
 
-/** What every base has in common: the purse, the calendar, the story and how the game is played. */
+/** What every base has in common: the purse, the calendar, the tier and the Renown, and what has been found. */
 export interface Shared {
 	credits: number;
 	day: number;
 	cycle: number;
-	won: boolean;
-	rank: number;
+	/** The tier the base has climbed to (tiers.ts) and the Renown earned (renown.ts). A save from before tiers has `rank` in their place. */
+	tier?: number;
+	renown?: number;
+	rank?: number;
 	/** Goods shipped through every base's ports since the founding. */
 	shipped: number;
 	story: { seen: string[]; choices: Record<string, string> };
-	play: string;
-	government: string;
-	/** A Survival carried on as a town: who founded it. */
-	founder?: string;
+	/** A save from when there were two ways to play says which it was: read once, to carry the world over. */
+	play?: string;
 }
 
 /** A base as it was last measured while it was played: what it makes and needs each shift. */
@@ -39,6 +39,8 @@ export interface Summary {
 	residents: number;
 	jobs: number;
 	platforms: number;
+	/** Things built: on the decks, on the seabed and under the water. Left out of a summary made before tiers counted them. */
+	builds?: number;
 	/** Power and food made and wanted each shift, without anything a lane brought. */
 	power: { made: number; used: number };
 	food: { made: number; eaten: number };
@@ -176,12 +178,10 @@ export const loadWorld = (): WorldSave | null => {
 				credits: town.credits,
 				day: town.day,
 				cycle: town.cycle,
-				won: town.won,
 				rank: town.rank ?? 0,
 				shipped: town.shipped ?? 0,
 				story: town.story ?? { seen: [], choices: {} },
 				play: town.play,
-				government: town.government,
 			},
 			active: 0,
 			bases: [{ site: -1, name: "Home", at: town.site, save: town, summary: null }],

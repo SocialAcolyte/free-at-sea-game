@@ -109,7 +109,7 @@ describe("the glass among the tools", () => {
 		const node = nodeOf("glass");
 		expect(node?.kind).toBe("tool");
 		expect(node?.needs).toEqual([]);
-		expect(node?.level).toBeLessThanOrEqual(2);
+		expect(node?.at).toBe(0);
 		expect(node?.bill).toEqual([
 			["shell", 1],
 			["scrap", 1],

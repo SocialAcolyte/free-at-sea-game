@@ -14,8 +14,12 @@ const load = async (search = "") => {
 };
 afterEach(() => Object.defineProperty(globalThis, "location", { value: { search: "" }, configurable: true, writable: true }));
 
+/** What a town saved when there were two ways to play, a government and laws: no save has these now, and old ones still do. */
+const LEGACY = { won: false, government: "republic", laws: [] };
+
 /** One town as it was saved before there were bases (save 10): only what the migration reads is filled in. */
 const oldTown = (extra: Partial<Save> = {}): Save => ({
+	...LEGACY,
 	map: "high-seas",
 	place: "islands",
 	mode: "medium",
@@ -23,14 +27,11 @@ const oldTown = (extra: Partial<Save> = {}): Save => ({
 	credits: 512,
 	day: 9,
 	cycle: 0.4,
-	won: false,
 	tax: 10,
 	fishTax: 10,
 	mineTax: 10,
 	site: SITE,
 	play: "mayor",
-	government: "republic",
-	laws: [],
 	berths: [[0, 0, 0, 0]],
 	uses: [[0, "house"]],
 	crops: [],
@@ -54,7 +55,7 @@ const world = (extra: Partial<WorldSave> = {}): WorldSave => ({
 	place: "ocean",
 	mode: "easy",
 	compact: false,
-	shared: { credits: 100, day: 3, cycle: 0.2, won: false, rank: 1, shipped: 0, story: { seen: [], choices: {} }, play: "mayor", government: "social" },
+	shared: { credits: 100, day: 3, cycle: 0.2, tier: 1, renown: 40, shipped: 0, story: { seen: [], choices: {} } },
 	active: 0,
 	bases: [{ site: 2, name: "Home", at: SITE, save: oldTown(), summary: null }],
 	lanes: [],
@@ -96,7 +97,10 @@ describe("loading a world", () => {
 		localStorage.setItem(KEY.old, JSON.stringify(town));
 		const got = loadWorld();
 		expect(got).toMatchObject({ v: 12, map: "high-seas", place: "islands", mode: "medium", compact: false, active: 0, lanes: [] });
-		expect(got?.shared).toEqual({ credits: 512, day: 9, cycle: 0.4, won: false, rank: 2, shipped: 77, story: { seen: ["founding"], choices: { pledge: "clean" } }, play: "mayor", government: "republic" });
+		// The purse, the calendar and the story come over, with the old rank and way to play for the game to read once; who governed and whether it was won do not.
+		expect(got?.shared).toEqual({ credits: 512, day: 9, cycle: 0.4, rank: 2, shipped: 77, story: { seen: ["founding"], choices: { pledge: "clean" } }, play: "mayor" });
+		expect(got?.shared).not.toHaveProperty("won");
+		expect(got?.shared).not.toHaveProperty("government");
 		expect(got?.bases).toHaveLength(1);
 		expect(got?.bases[0]).toMatchObject({ site: -1, name: "Home", at: SITE, summary: null });
 		expect(got?.bases[0]?.save).toEqual(town);

@@ -382,12 +382,12 @@ const draw = () => {
 	ctx.stroke();
 	words(ctx, "N", nx, ny - 24, "center", true);
 
-	// The mark tapped can be steered for by a Colonist; the one that is says so, and the same word lets it go.
+	// The mark tapped can be steered for; the one that is says so, and the same word lets it go.
 	const to = app.game?.steeredFor() ?? null;
 	const steering = picked !== null && to !== null && same(to, picked);
 	const line = picked ? `${steering ? "Steered for · " : ""}${KIND[picked.kind] ?? ""} · ${picked.label} · ${far(chart, picked.x, picked.z)}` : `${WHERE[chart.me.where] ?? ""}`;
 	if (note.textContent !== line) note.textContent = line;
-	steer.hidden = picked === null || !app.game?.colonist;
+	steer.hidden = picked === null;
 	if (steer.getAttribute("aria-pressed") !== String(steering)) {
 		steer.setAttribute("aria-pressed", String(steering));
 		steer.textContent = steering ? "Steered for" : "Steer for";

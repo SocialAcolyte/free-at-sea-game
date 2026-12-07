@@ -12,7 +12,6 @@
 export interface Presence {
 	id: string;
 	name: string;
-	play: "survival" | "mayor";
 	x: number;
 	y: number;
 	z: number;
@@ -250,15 +249,14 @@ export const readMessage = (m: Record<string, unknown>): RaceMessage | null => {
 
 /** A player as another page described them, or null if what came is not one. Only the known fields are kept. */
 const presence = (m: Record<string, unknown>): Presence | null => {
-	const { id, name, play, x, y, z, heading, vessel, tint, base, look, playing, on, craft } = m;
+	const { id, name, x, y, z, heading, vessel, tint, base, look, playing, on, craft } = m;
 	if (typeof id !== "string" || !id || typeof name !== "string") return null;
-	if (play !== "survival" && play !== "mayor") return null;
 	if (!finite(x) || !finite(y) || !finite(z) || !finite(heading)) return null;
 	if (vessel !== null && typeof vessel !== "string") return null;
 	if (!Array.isArray(tint) || tint.length !== 3) return null;
 	const [r, g, b] = tint as unknown[];
 	if (!finite(r) || !finite(g) || !finite(b)) return null;
-	const out: Presence = { id, name, play, x, y, z, heading, vessel, tint: [r, g, b] };
+	const out: Presence = { id, name, x, y, z, heading, vessel, tint: [r, g, b] };
 	if (base === null) out.base = null;
 	else if (base !== undefined) {
 		const town = base as Record<string, unknown>;

@@ -17,9 +17,9 @@ export type LoreWhere =
 	| "camp"
 	/** Along the tide line, with the driftwood. */
 	| "beach"
-	/** On the radio from the scrap, at night, afloat (after the `radio` beat). */
+	/** On the radio from the scrap, at night, afloat, once something from the wreck has been read. */
 	| "radio"
-	/** Handed over by somebody: `giver` says who. */
+	/** Handed over by somebody who lives in the town, when they are spoken to. */
 	| "gift";
 
 export interface Lore {
@@ -28,13 +28,8 @@ export interface Lore {
 	/** What it is, as the card's heading. */
 	title: string;
 	text: string;
-	/** Who wrote it, or handed it over (a `SAGA_CAST` or `CAST` key, for gifts). */
+	/** Who wrote it. */
 	by?: string;
-	giver?: string;
-	/** Survival: not found before this level, so the first things read are the plain ones. */
-	level?: number;
-	/** Gifts: the beat that must have been told first. */
-	after?: string;
 }
 
 export const LORE: readonly Lore[] = [
@@ -57,7 +52,6 @@ export const LORE: readonly Lore[] = [
 		where: "wreck",
 		title: "Barge log, a page",
 		by: "hesper",
-		level: 12,
 		text: "Raised the camp at dusk on the lamp. No answer. Raised them again at eight bells. A light on the beach, low, not moving. Several lights. They did not signal. Stood off for the night. Entered as: camp not keeping a watch.",
 	},
 	{
@@ -65,7 +59,6 @@ export const LORE: readonly Lore[] = [
 		where: "wreck",
 		title: "Galley book, a page",
 		by: "wren",
-		level: 20,
 		text: "Supper for the watch. Duff. Knocking from below at ten, slow, like somebody wanting to be let in. Stove pipe again. Banked the stove. Turned in.",
 	},
 	{
@@ -73,14 +66,12 @@ export const LORE: readonly Lore[] = [
 		where: "wreck",
 		title: "Barge log, the last page",
 		by: "hesper",
-		level: 30,
 		text: "Struck at twenty past eleven. Nothing on the chart. Sounded four fathoms where there are forty. Whatever we are on, it was not here on Tuesday. Crew to the raft. Cargo is breaking loose and floating, which is what it is for.",
 	},
 	{
 		id: "wage-book",
 		where: "wreck",
 		title: "Wage book, swollen shut",
-		level: 8,
 		text: "The pages have set like a brick. The last one that turns lists the crew and what each is owed. Yours is there. The total has been added up twice, in two inks, and comes to the same sum both times.",
 	},
 	{
@@ -107,42 +98,36 @@ export const LORE: readonly Lore[] = [
 		id: "camp-tide",
 		where: "camp",
 		title: "Survey notebook, a table of figures",
-		level: 10,
 		text: "Staked the beach at one-yard intervals and watched six nights. They do not stop at the water. They stop where the water has been that day. On the spring tide they stood eleven yards higher than on the neap. Abbot's theory is salt. Lisle's is manners.",
 	},
 	{
 		id: "camp-holes",
 		where: "camp",
 		title: "Survey notebook, day 9",
-		level: 15,
 		text: "The flat ground behind the trees is not flat. Holes, in rows, grown over. We did not dig them. Each is the length of a bunk. We counted and then Ferrow told us to stop counting, and then he went back in the evening and counted again.",
 	},
 	{
 		id: "camp-fifth",
 		where: "camp",
 		title: "Survey notebook, day 12",
-		level: 15,
 		text: "Abbot laid five places for supper. Said he had not noticed. We ate. In the morning the fifth plate had been moved a hand to the left and there was sand on the bench. The plate was clean. It was cleaner than ours.",
 	},
 	{
 		id: "camp-radio",
 		where: "camp",
 		title: "Carbon of a radio message",
-		level: 22,
 		text: "TO OTTO QUAY, YARD. AMEND ORDER. NOT TIMBER. DECKS. WE WILL SURVEY FROM THE WATER. SEND AS MANY AS YOU HAVE. DO NOT SEND ANYBODY WHO MEANS TO STAY ASHORE. FERROW.",
 	},
 	{
 		id: "camp-lisle",
 		where: "camp",
 		title: "Survey notebook, day 20",
-		level: 28,
 		text: "Lisle no longer comes down to the boat at dusk. She says the table is laid, and it would be rude. She is quite well. She eats. She says they have never once sat down, and she thinks nobody has ever asked them to.",
 	},
 	{
 		id: "camp-last",
 		where: "camp",
 		title: "Survey notebook, the last page",
-		level: 40,
 		text: "Three nights in the boat on my own. The decks have not come. They stand on the beach and Lisle and Abbot stand with them, I think. It is hard to pick them out now. I am very tired of treading water. I am going up to supper. Ferrow.",
 	},
 	{
@@ -163,28 +148,24 @@ export const LORE: readonly Lore[] = [
 		id: "boots",
 		where: "beach",
 		title: "A pair of boots",
-		level: 40,
 		text: "Side by side at the top of the wet sand, toes to the water. They are dry inside, and they have been cleaned. There is a name inked in the lining: T. HOLLIS. Nobody on the quay is called Hollis.",
 	},
 	{
 		id: "bottle",
 		where: "beach",
 		title: "A note in a bottle",
-		level: 45,
 		text: "B. I had the cans. I saw you look back, so do not carry it about. Do not come for me either. They have been very civil. I am not hungry and I do not think I am going to be. T.",
 	},
 	{
 		id: "shell-row",
 		where: "beach",
 		title: "A row of shells",
-		level: 6,
 		text: "Nineteen, along the top of the wet sand, largest first, each a finger apart. You pick up the smallest. In the morning there are nineteen again, and the row has closed up.",
 	},
 	{
 		id: "ketch-board",
 		where: "beach",
 		title: "A name board",
-		level: 35,
 		text: "KITTIWAKE, in gilt, off a ketch. On the back somebody small has drawn a mast with a figure at the top of it and a great many figures at the bottom. The one at the top is smiling. So, on inspection, are the others.",
 	},
 
@@ -199,21 +180,18 @@ export const LORE: readonly Lore[] = [
 		id: "radio-deepwater",
 		where: "radio",
 		title: "The radio, 03:40",
-		level: 55,
 		text: "Camp, this is Deepwater. Your last was unclear. Say again how many you are. You said four on Monday. On Thursday you said five. Camp, we need a number for the wage sheet.",
 	},
 	{
 		id: "radio-coastguard",
 		where: "radio",
 		title: "The radio, 23:55",
-		level: 60,
 		text: "Coastguard, Port Laurel. To the station calling nightly on the weather band: this frequency is for the forecast. The barge you name was lost with all hands. If this is a joke it has gone on a long time.",
 	},
 	{
 		id: "radio-places",
 		where: "radio",
 		title: "The radio, 04:00",
-		level: 70,
 		text: "A voice, very close, with no static on it at all. It reads no call sign. It says: how many are you. Then, after a while: and how many places. The cell dies. The voice goes on for some seconds after it has.",
 	},
 
@@ -221,40 +199,30 @@ export const LORE: readonly Lore[] = [
 	{
 		id: "pim-drawing",
 		where: "gift",
-		giver: "pim",
-		after: "pim-draws",
 		title: "Pim's drawing",
 		text: "Two sheets pinned edge to edge. A figure as tall as both, in pencil, pressed hard. Long hands. No face. Beside it, small, a child with an arm up. Not waving. Being measured against.",
 	},
 	{
 		id: "pim-table",
 		where: "gift",
-		giver: "pim",
-		after: "pim-shell",
 		title: "Pim's second drawing",
 		text: "A table seen from above. Plates all round it, more than there are sides to sit at. One plate is coloured in. Pim says that one is yours and will not say who told Pim so.",
 	},
 	{
 		id: "edda-valuation",
 		where: "gift",
-		giver: "edda",
-		after: "edda-back",
 		title: "Edda Mare's valuation",
 		text: "ISLAND. Fresh water: ample. Timber: ample. Soil: see overleaf. Residents: nil. Value: nil. Reason for nil value: see overleaf. Overleaf there is one line. 'I would not insure it.'",
 	},
 	{
 		id: "paz-tally",
 		where: "gift",
-		giver: "paz",
-		after: "paz-beans",
 		title: "Paz Reyes's seed book",
 		text: "Between the bean rows and the rainfall she has drawn the ground behind the trees. Rows of nine. She has marked which holes are grown over and which are fresh. The fresh ones are nearest the camp. Against them she has written: this year.",
 	},
 	{
 		id: "noor-clipping",
 		where: "gift",
-		giver: "noor",
-		after: "contact",
 		title: "A newspaper cutting",
 		text: "BARGE LOST WITH ALL HANDS. A column of names, yours among them. A spokesman for the Foreign Office, Minister Voss, said the route had been surveyed and was considered safe. Vane Deepwater declined to say what its party on the island had reported. It has not reported since.",
 	},
@@ -263,13 +231,10 @@ export const LORE: readonly Lore[] = [
 /** The fragments read so far, from the ids of the cards seen (`loreBeat`), or from a plain set of lore ids. */
 export const foundIn = (seen: ReadonlySet<string>): Set<string> => new Set(LORE.filter((l) => seen.has(`lore:${l.id}`) || seen.has(l.id)).map((l) => l.id));
 
-/**
- * The next fragment a place gives up, or nothing: one not yet found, whose level has been reached and (for gifts)
- * whose beat has been told. `pick` is a number from 0 up to 1 (say `Math.random()`): which of those it is.
- */
-export const loreAt = (where: LoreWhere, seen: ReadonlySet<string>, opts: { level?: number; pick?: number; giver?: string } = {}): Lore | undefined => {
+/** The next fragment a place gives up, or nothing: one not yet found. `pick` is a number from 0 up to 1 (say `Math.random()`): which of those it is. */
+export const loreAt = (where: LoreWhere, seen: ReadonlySet<string>, opts: { pick?: number } = {}): Lore | undefined => {
 	const found = foundIn(seen);
-	const open = LORE.filter((l) => l.where === where && !found.has(l.id) && (l.level ?? 0) <= (opts.level ?? Number.POSITIVE_INFINITY) && (!l.after || seen.has(l.after)) && (!opts.giver || l.giver === opts.giver));
+	const open = LORE.filter((l) => l.where === where && !found.has(l.id));
 	return open[Math.floor(Math.min(0.999999, Math.max(0, opts.pick ?? 0)) * open.length)];
 };
 
@@ -312,6 +277,5 @@ export const loreBeat = (lore: Lore, who: Cast = FINDER): Beat => ({
 	who,
 	mood: "fine",
 	says: `${lore.title}. ${lore.text}`,
-	when: () => true,
 	choices: [{ label: lore.where === "radio" ? "Switch it off" : lore.where === "gift" ? "Keep it" : "Put it in the log" }],
 });

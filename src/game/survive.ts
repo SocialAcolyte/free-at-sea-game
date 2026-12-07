@@ -1,11 +1,11 @@
 /**
- * The swimmer's side of the game: the body's limits (lives, breath, hunger), the bag and the store, what Survival
- * charges in materials, and what is kept of a finished run. The items, prices, levels and story are `saga.ts`'s;
- * this file is how the game reads them. Nothing here draws or keeps time.
+ * The swimmer's side of the game: the body's limits (lives, breath, hunger), the bag and the store, and what a build
+ * takes in materials. The items and prices are `saga.ts`'s; this file is how the game reads them. Nothing here draws
+ * or keeps time.
  */
 import type { KitSave } from "./living";
 import type { TodoSave } from "./todo";
-import { ITEMS, type ItemId, itemIn, levelOf as sagaLevel, materialsFor, MAX_LEVEL, START, statsAt, xpFor } from "./saga";
+import { ITEMS, type ItemId, itemIn, materialsFor } from "./saga";
 
 export type { ItemId };
 /** Every item, in the order the bag lists them. */
@@ -16,10 +16,6 @@ export const labelOf = (id: ItemId, map: string, n = 1) => (n === 1 ? itemIn(id,
 export const priceOf = (id: ItemId) => ITEMS[id].value;
 export const foodOf = (id: ItemId) => ITEMS[id].eat ?? 0;
 
-/** A colonist who is not levelling carries this much and holds their breath this long; Survival starts lower and earns more (`saga.ts`'s `START` and `UNLOCKS`). */
-export const COLONIST = { life: START.life, carry: 24, breath: 30, pace: 1 } as const;
-/** What the body can do: a colonist's fixed kit, or a survivor's at their level. */
-export const kitFor = (survival: boolean, level: number) => (survival ? statsAt(level) : { ...COLONIST });
 /** Breath a second that comes back at the surface, and seconds left when the warning comes. */
 export const BREATH_BACK = 6;
 export const BREATH_LOW = 7;
@@ -74,17 +70,19 @@ export const wreckNear = (home: { x: number; z: number }, ground: (x: number, z:
 };
 
 export type Bill = [ItemId, number][];
-/** What Survival charges for a build of `credits` price. */
+/** What a build of `credits` price takes in materials. */
 export const billFor = (id: string, credits: number): Bill => (Object.entries(materialsFor(id, credits)) as [ItemId, number][]).filter(([, n]) => n > 0);
 export const billText = (bill: Bill, map: string) => bill.map(([item, n]) => `${n} ${labelOf(item, map, n)}`).join(" · ");
 
-export const TOP_LEVEL = MAX_LEVEL;
-export const levelOf = (xp: number) => sagaLevel(xp);
-/** Experience into the level, and what the level takes: for the readout. */
-export const progressOf = (xp: number) => {
-	const level = levelOf(xp);
-	const [from, to] = [xpFor(level), xpFor(Math.min(MAX_LEVEL, level + 1))];
-	return { level, into: Math.max(0, Math.round(xp - from)), span: Math.max(0, Math.round(to - from)) };
+/**
+ * The tier an older save's experience had earned. Saves from before tiers kept a Colonist's experience, and a level
+ * of 1 to 100 worked out from it as 10,400 × ((level − 1) / 99)^1.5: this reads that once, to carry such a save over.
+ */
+export const tierOfExperience = (xp: number) => {
+	const at = (level: number) => Math.round(10400 * ((level - 1) / 99) ** 1.5);
+	let level = 1;
+	while (level < 100 && xp >= at(level + 1)) level++;
+	return level >= 50 ? 4 : level >= 30 ? 3 : level >= 16 ? 2 : level >= 6 ? 1 : 0;
 };
 
 /** The swimmer as saved: with the world, not with any one base. */
@@ -97,20 +95,17 @@ export interface BodySave {
 	store: [ItemId, number][];
 	/** Fish fed to the pod, ever. */
 	friends: number;
-	xp: number;
-	/** Survival's tally: nights ended alive and afloat, things gathered, sharks got away from, and what has happened once. */
+	/** Nights ended alive and afloat, things gathered, and sharks got away from. */
 	nights: number;
 	harvested: number;
 	escaped: number;
 	/** Whether the first shark's lesson has been had. */
 	taught?: boolean;
-	firsts: string[];
-	/** Who the survivor is. */
+	/** Who the player is. */
 	name: string;
-	/** How far through the opening the telling has got, and through the ending; the ending is over at `done`. */
-	opened: number;
-	ending: number;
-	done?: boolean;
+	/** Saves from before tiers: the experience earned, and what had happened once. Read to carry the save over, and not written again. */
+	xp?: number;
+	firsts?: string[];
 	/** What has been learned, what is held and worn and what each has left in it, and the skills. */
 	kit?: KitSave;
 	/** Where the player has been within sight of: the chart's fog, six cells to a character. */
@@ -119,26 +114,3 @@ export interface BodySave {
 	todo?: TodoSave;
 }
 
-/** A finished Survival, kept apart from any save: the story every later community is founded on. */
-export interface Legend {
-	name: string;
-	days: number;
-	residents: number;
-	detail: string;
-	/** What the survivor chose that a town founded after still turns on: who was told, and what is owed. */
-	choices?: Record<string, string>;
-}
-const LEGEND_KEY = "free-at-sea:legend:1";
-export const loadLegend = (): Legend | null => {
-	try {
-		const legend = JSON.parse(localStorage.getItem(LEGEND_KEY) ?? "null") as Legend | null;
-		return legend && typeof legend.name === "string" ? legend : null;
-	} catch {
-		return null;
-	}
-};
-export const storeLegend = (legend: Legend) => {
-	try {
-		localStorage.setItem(LEGEND_KEY, JSON.stringify(legend));
-	} catch {}
-};

@@ -11,10 +11,12 @@
 		<div aria-hidden="true" class="ground"></div>
 		<canvas data-tessellate aria-hidden="true"></canvas>
 
+		<!-- While something is being made: the part being made now, and a line that fills by the parts done. -->
+		<p class="loading" data-loading role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><span data-loading-word></span><i class="line"><b data-loading-fill></b></i></p>
+
 		<!-- The start screen: the title in the sky, one question at a time on the water. -->
 		<main class="menu" data-menu data-step="start">
 			<h1 class="title">Free at Sea</h1>
-			<p class="loading" role="status">Loading</p>
 			<button type="button" class="settings-open" data-settings-open>Settings</button>
 			<div class="choices">
 				<p class="step-name"><span data-step-name></span><i data-step-count></i></p>
@@ -25,21 +27,14 @@
 					</div>
 					<p class="saved" data-saved></p>
 				</div>
-				<div class="step" data-step-of="who">
-					<div class="row" role="radiogroup" aria-label="Who you are" data-plays></div>
+				<div class="step" data-step-of="look">
+					<label class="naming">Name <input type="text" data-name maxlength="18" placeholder="A name" autocomplete="off" spellcheck="false" /></label>
 				</div>
 				<div class="step world" data-step-of="world">
 					<p class="pick"><span>Place</span><span class="row" role="radiogroup" aria-label="Place" data-places></span></p>
 					<p class="pick"><span>Climate</span><span class="row" role="radiogroup" aria-label="Climate" data-maps></span></p>
-					<p class="pick"><span>Weather</span><span class="row" role="radiogroup" aria-label="Weather" data-weathers></span></p>
+					<p class="pick"><span>Difficulty</span><span class="row"><span class="row" role="radiogroup" aria-label="Difficulty" data-modes></span><button type="button" class="toggle" data-creative aria-pressed="false">Creative</button></span></p>
 					<div class="about"><p data-on data-world-about></p></div>
-				</div>
-				<div class="step" data-step-of="rule">
-					<div class="row" role="radiogroup" aria-label="Government" data-rules></div>
-				</div>
-				<div class="step" data-step-of="mode">
-					<div class="row" role="radiogroup" aria-label="Difficulty" data-modes></div>
-					<label class="naming" data-name-row hidden>Colonist <input type="text" data-name maxlength="18" placeholder="A name" autocomplete="off" spellcheck="false" /></label>
 				</div>
 				<div class="row nav">
 					<button type="button" data-back>Back</button>
@@ -59,12 +54,12 @@
 			</p>
 		</section>
 
-		<!-- Top left: the readouts. A Mayor's town; a Colonist's own body, with the town behind a word. -->
+		<!-- Top left: the readouts. The player's own body, the tier and the Renown; the town's numbers behind a word. -->
 		<div class="status" data-status>
 			<div class="hud" data-hud role="group" aria-label="Readouts">
 				<div class="town">
 					<p class="lead">
-						<span class="rank" data-explain="rank"><b data-rank></b></span>
+						<span class="rank" data-explain="tier"><b data-rank></b></span>
 						<span data-hud-credits data-explain="credits">Credits <b data-credits></b></span>
 						<span data-hud-residents data-explain="residents">Residents <b data-residents></b></span>
 						<span data-explain="mood">Mood <span class="mini" role="img" data-mood></span><em data-sad></em></span>
@@ -91,7 +86,8 @@
 						<span>Bag <b data-self-bag></b> <i data-self-store></i></span>
 						<span data-self-breath hidden>Breath <b data-self-seconds></b> <span class="bar"><i data-self-air></i></span></span>
 						<br />
-						<span data-self-levels hidden>Level <b data-self-level></b> <span class="bar"><i data-self-progress></i></span> <i data-self-xp></i></span>
+						<span class="tier" data-explain="tier"><b data-self-tier></b></span>
+						<span data-explain="renown">Renown <b data-self-renown></b></span>
 						<span class="when">Day <b data-self-day></b> <i data-self-phase></i></span>
 					</p>
 					<p class="meters" data-meters></p>
@@ -108,17 +104,15 @@
 		<!-- Top right: the words that open things. -->
 		<nav class="corner" data-corner aria-label="Lists">
 			<button type="button" data-town-open aria-expanded="false" data-about-title="Town" data-about="The town's readouts: credits, residents, power, food">Town</button>
-			<button type="button" data-hall-open aria-expanded="false" data-about-title="Town Hall" data-about="Tax rates, the government and laws">Town Hall</button>
-			<button type="button" data-bases-open aria-expanded="false" data-about-title="Bases" data-about="Every base: what it makes and needs|Go to another, found one on a surveyed site, open a shipping lane|Credits, rank and the story are shared">Bases</button>
+			<button type="button" data-hall-open aria-expanded="false" data-about-title="Town Hall" data-about="Tax rates, and what the decks cost to keep">Town Hall</button>
+			<button type="button" data-bases-open aria-expanded="false" data-about-title="Bases" data-about="Every base: what it makes and needs|Go to another, found one on a surveyed site, open a shipping lane|Credits, the tier and Renown are shared">Bases</button>
 			<button type="button" data-bag-open aria-expanded="false" data-about-title="Bag" data-about="What you carry and what is stowed at the quay|Eat, and at a Port or a Dock stow and sell|Half of what is carried is lost with a life; the store is safe">Bag</button>
 			<button type="button" data-fleet-open aria-expanded="false" data-about-title="Fleet" data-about="Every tug and what it is doing|The yard's orders: seconds left to build, which tug has each|Cancel an order, move it to the front, or send a tug to it">Fleet</button>
 			<button type="button" data-sea-open aria-expanded="false" data-about-title="Sea" data-about="Anchors and drift|Set the wave height and hold a weather">Sea</button>
 			<button type="button" data-tech-open hidden data-about="What can be learned, and what each thing needs">Tech</button>
 			<button type="button" data-journal-open hidden data-about-title="Journal" data-about="What has been found and read, and what is remembered">Journal</button>
 			<button type="button" data-chart-open hidden data-about-title="Map" data-about="A chart of the water and the land: the town, the bases, the sites, what has been found">Map</button>
-			<button type="button" data-below aria-pressed="false" data-about-title="Below" data-about="Takes the view under the water, mirrored in the surface|The same heading and angle from underneath: the hulls, the anchors|Drag up to tip the view down at the seabed|The Supplier then lists seabed builds: tap the bottom to place one|As a colonist on a deck it is a look below where you stand: scroll for depth|In the water it dives, and brings you back up">Below</button>
-			<button type="button" data-play-switch></button>
-			<span class="views" data-views hidden aria-label="View"><button type="button" data-view="eyes" aria-pressed="true" data-about-title="Eyes" data-about="Through your own eyes">Eyes</button><button type="button" data-view="above" aria-pressed="false" data-about-title="Above" data-about="The view lifts above you|It goes up by itself at full speed in a boat">Above</button><button type="button" data-view="below" aria-pressed="false" data-about-title="Below" data-about="Under the water: from a boat, down to just over the bottom|In the water it dives">Below</button></span>
+						<span class="views" data-views aria-label="View"><button type="button" data-view="eyes" aria-pressed="true" data-about-title="Eyes" data-about="Through your own eyes">Eyes</button><button type="button" data-view="above" aria-pressed="false" data-about-title="Above" data-about="The view lifts above you, to look the base over and plan it|A tap builds what the Supplier has in hand|It goes up by itself at full speed in a boat">Above</button><button type="button" data-view="below" aria-pressed="false" data-about-title="Below" data-about="Under the water: from a boat, down to just over the bottom|The Supplier then lists seabed builds: tap the bottom to place one|In the water it dives">Below</button></span>
 			<button type="button" data-menu-open aria-haspopup="dialog">Menu</button>
 		</nav>
 
@@ -137,7 +131,7 @@
 		</div>
 		<aside class="talk incident" data-incident aria-live="assertive" hidden></aside>
 
-		<!-- Bottom left: whoever is talking, the Supplier and his list, and for a Colonist what the keys do here. -->
+		<!-- Bottom left: whoever is talking, the Supplier and his list, and what the keys do here. -->
 		<aside class="talk" data-talk aria-live="polite">
 			<span class="who" data-talk-face></span>
 			<span class="said">
@@ -236,24 +230,8 @@
 		</section>
 
 		<div class="fade" data-fade aria-live="assertive"><p data-fade-text></p><p class="fade-when">Day <b data-fade-day></b> <i data-fade-phase></i></p></div>
-		<section class="over closing" data-closing hidden>
-			<p data-closing-day></p>
-			<p class="ending" data-closing-lines></p>
-			<h2 data-closing-line></h2>
-			<p class="next"><button type="button" data-closing-mayor>Carry on as Mayor</button><button type="button" data-closing-new>Start a new community</button></p>
-		</section>
-		<section class="over" data-over hidden>
-			<h2 data-over-title>Deserted</h2>
-			<p data-over-day></p>
-			<p class="ending" data-over-lines></p>
-			<button type="button" data-over-again>Start over</button>
-		</section>
-		<section class="over" data-won hidden>
-			<h2>Independence</h2>
-			<p data-won-day></p>
-			<p class="ending" data-won-lines></p>
-			<button type="button" data-won-on>Keep playing</button>
-		</section>
+		<!-- A tier reached: its name across the view, and what it opens. -->
+		<section class="tierup" data-tierup aria-live="polite" hidden><h2 data-tierup-name></h2><p data-tierup-opens></p></section>
 
 		<script type="module" src="/src/main.ts"></script>
 	</body>

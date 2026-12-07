@@ -9,6 +9,7 @@ import { $, again, app, audio, calm, esc, touch } from "./app";
 import { type TechNode, techOf } from "./fake";
 import { signOf } from "./glyphs";
 import { selfNow } from "./hud";
+import { tierName } from "../game/tiers";
 import { onSheet, sheetOpen, toggleSheet } from "./sheets";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -93,7 +94,7 @@ const noteOf = (node: TechNode) => {
 	if (node.why.startsWith("Short") || node.why.startsWith("Costs") || node.why.startsWith("Spent")) return node.why;
 	return node.cost || (node.can ? "Ready" : node.why);
 };
-const wordOf = (node: TechNode) => (node.state === "owned" ? (app.game?.colonist ? "Owned" : "Done") : doing(node) ? "Under way" : node.state === "locked" ? "Locked" : node.can ? "Ready" : "Open");
+const wordOf = (node: TechNode) => (node.state === "owned" ? (node.town ? "Done" : "Owned") : doing(node) ? "Under way" : node.state === "locked" ? "Locked" : node.can ? "Ready" : "Open");
 
 /**
  * Where everything goes. A branch is a tree of its own, laid out so that no two of its lines cross: each leaf takes
@@ -327,10 +328,10 @@ const frameOver = () => {
 	over.toggleAttribute("data-all", x0 <= box.x0 + 40 && y0 <= box.y0 + 20 && x1 >= box.x1 - 40 && y1 >= box.y1 - 20);
 };
 
-/** Why a thing cannot be learned just now, in a line; "" when it can. A Colonist learns at the workbench and nowhere else. */
+/** Why a thing cannot be learned just now, in a line; "" when it can. What is not the town's research is learned at the workbench and nowhere else. */
 const stops = (node: TechNode) => {
 	if (!node.can) return node.why || "Locked";
-	if (app.game?.colonist && !selfNow.bench && node.cost !== "") return "At the workbench on the home quay";
+	if (!node.town && !selfNow.bench && node.cost !== "") return "At the workbench on the home quay";
 	return "";
 };
 
@@ -339,10 +340,10 @@ let written = "";
 let writtenId = "";
 const write = (node: TechNode | undefined, all: TechNode[]) => {
 	if (!node) return void detail.replaceChildren();
-	const colonist = app.game?.colonist ?? false;
 	const under = doing(node);
 	const why = node.state === "owned" ? "" : stops(node);
-	const key = JSON.stringify([node, why, selfNow.level, colonist]);
+	const reached = app.game?.tier().n ?? 0;
+	const key = JSON.stringify([node, why, reached]);
 	if (key === written) return;
 	const fresh = node.id !== writtenId;
 	written = key;
@@ -364,8 +365,7 @@ const write = (node: TechNode | undefined, all: TechNode[]) => {
 		})
 		.join("");
 	const needs = node.needs.map((id) => all.find((other) => other.id === id)).filter((need): need is TechNode => need !== undefined);
-	const level = colonist && app.game?.survival && node.level > 1 ? node.level : 0;
-	const below = level > 0 && selfNow.level !== null && selfNow.level < level;
+	const below = reached < node.at;
 	const row = (label: string, inner: string) => (inner ? `<div><dt>${label}</dt><dd>${inner}</dd></div>` : "");
 	const head = `<p class="where">${esc(node.branch)}<i>${esc(wordOf(node))}</i></p>
 		<h3><svg viewBox="-13 -13 26 26" aria-hidden="true"><path d="${signOf(node.id, node.branch)}"/></svg><span>${esc(node.name)}</span></h3>
@@ -373,10 +373,10 @@ const write = (node: TechNode | undefined, all: TechNode[]) => {
 	const terms =
 		node.state === "owned"
 			? ""
-			: `<dl>${row("Level", level ? `<span ${below ? "data-short" : ""}>${level}${below ? `<i>You are ${selfNow.level}</i>` : ""}</span>` : "")}${row("Cost", bill)}${row("Takes", takes ? `<span>${esc(takes)}</span>` : "")}${row("Needs", needs.map((need) => `<span ${need.state === "owned" ? "" : "data-short"}>${esc(need.name)}</span>`).join(""))}</dl>`;
-	const word = colonist ? (node.why.startsWith("Spent") ? "Make" : "Learn") : "Begin";
+			: `<dl>${row("Tier", node.at ? `<span ${below ? "data-short" : ""}>${esc(tierName(node.at))}${below ? `<i>Now ${esc(tierName(reached))}</i>` : ""}</span>` : "")}${row("Cost", bill)}${row("Takes", takes ? `<span>${esc(takes)}</span>` : "")}${row("Needs", needs.map((need) => `<span ${need.state === "owned" ? "" : "data-short"}>${esc(need.name)}</span>`).join(""))}</dl>`;
+	const word = node.town ? "Begin" : node.why.startsWith("Spent") ? "Make" : "Learn";
 	// The reason is said once: where the list above already marks what is short, the line under the word need not repeat it.
-	const said = why.startsWith("Short ") || why.startsWith("Needs ") || (below && why.startsWith("Level")) ? "" : why;
+	const said = why.startsWith("Short ") || why.startsWith("Needs ") || (below && why.startsWith("At ")) ? "" : why;
 	const act =
 		node.state === "owned"
 			? ""
@@ -586,9 +586,6 @@ let timer = 0;
 onSheet("tech", (open) => {
 	clearInterval(timer);
 	if (!open) return;
-	// A Mayor's tree is research, paid for and waited on; a Colonist's is what their hands have learned.
-	const title = el.querySelector("h2");
-	if (title) title.textContent = app.game?.colonist ? "Tech" : "Research";
 	written = state = "";
 	const tech = techOf(app.game);
 	// It opens on what can be learned next.

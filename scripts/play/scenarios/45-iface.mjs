@@ -48,28 +48,28 @@ const SMALL = `(() => { const out = []; const walk = document.createTreeWalker(d
 const LOW_HITS = (selectors, least = 35) =>
 	`(() => { const out = []; for (const el of document.querySelectorAll(${JSON.stringify(selectors)})) { const b = el.getBoundingClientRect(); const s = getComputedStyle(el); if (b.width < 1 || b.height < 1 || s.visibility === "hidden" || s.pointerEvents === "none" || b.top < 0 || b.bottom > innerHeight) continue; const x = b.left + b.width / 2; const mid = b.top + b.height / 2; const mine = (y) => { const top = document.elementFromPoint(x, y); return !!top && (top === el || el.contains(top)); }; if (!mine(mid)) continue; let [up, down] = [0, 0]; while (up < 40 && mine(mid - up - 1)) up++; while (down < 40 && mine(mid + down + 1)) down++; if (up + down + 1 < ${least}) out.push((el.textContent.trim().slice(0, 18) || el.tagName) + " " + (up + down + 1)); } return out; })()`;
 
-const colonist = async (ctx, { phone = false, mode = "Creative" } = {}) => {
+/** The player on the home quay on a clear day, the words round the scene up. */
+const player = async (ctx, { phone = false, mode = "Creative" } = {}) => {
 	const game = await ctx.open();
 	if (phone) {
 		await game.page.phone(844, 390);
 		await game.reload();
 	}
-	await game.begin({ play: "Colonist", mode, name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode, name: "Mara Voe" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3)]`);
 	await game.waitDom(`getComputedStyle(document.querySelector("[data-corner]")).opacity === "1"`, { what: "the words round the scene to come up" });
 	return game;
 };
 
-const mayor = async (ctx, { phone = false } = {}) => {
+/** A town on open water with nothing of the land about it, the town's own tug kept to tow orders in. */
+const town = async (ctx, { phone = false } = {}) => {
 	const game = await ctx.open();
 	if (phone) {
 		await game.page.phone(844, 390);
 		await game.reload();
 	}
-	await game.begin({ play: "Mayor", mode: "Creative", place: "Open Ocean" });
-	await game.answer();
+	await game.begin({ mode: "Creative", place: "Open Ocean" });
+	await game.call(`g.testYardTug()`);
 	await game.waitDom(`getComputedStyle(document.querySelector("[data-corner]")).opacity === "1"`, { what: "the words round the scene to come up" });
 	return game;
 };
@@ -81,7 +81,7 @@ export default [
 		run: lenient(async (ctx) => {
 			for (const phone of [true, false]) {
 				try {
-					const game = await colonist(ctx, { phone });
+					const game = await player(ctx, { phone });
 					const size = phone ? "phone" : "desk";
 					// The tour again, from the Menu, and a long piece of news while its line is up.
 					await game.dom(`document.querySelector("[data-tour-open]").click()`);
@@ -115,10 +115,10 @@ export default [
 		about:
 			"A corner word reached by keyboard writes its lines under the corner, clear of the readouts; with a build in hand the pointer says only what that deck does to it, beside the deck, and nothing the Supplier has already written out; with a kit part in hand a deck says nothing",
 		run: lenient(async (ctx) => {
-			const game = await mayor(ctx);
+			const game = await town(ctx);
 			await game.order(1);
 			// Tab walks the corner's words from the first.
-			await game.dom(`document.querySelector("[data-hall-open]").focus()`);
+			await game.dom(`document.querySelector("[data-town-open]").focus()`);
 			for (let n = 0; n < 4; n++) {
 				await game.page.press("Tab");
 				await sleep(150);
@@ -136,7 +136,9 @@ export default [
 				});
 			}
 			await game.dom(`document.activeElement.blur()`);
-			// A House in hand, over the bare deck.
+			// A House in hand, over the bare deck, in the view the base is planned from.
+			await game.click(`[data-view="above"]`);
+			await game.waitFor(`g.above && d.camera.y > 2`, { what: "the view to lift above the player" });
 			await game.click("[data-supplier]");
 			await game.click(`[data-tab="homes"]`);
 			await game.click(`[data-build] button[data-id="house"]`);
@@ -167,8 +169,8 @@ export default [
 			});
 			await game.close();
 
-			// A Colonist with a part of the kit in hand: the deck under the pointer keeps quiet.
-			const afoot = await colonist(ctx);
+			// With a part of the kit in hand the deck under the pointer keeps quiet.
+			const afoot = await player(ctx);
 			await afoot.page.move(700, 520);
 			await afoot.page.move(720, 500);
 			await sleep(300);
@@ -185,14 +187,14 @@ export default [
 	},
 	{
 		name: "readouts",
-		about: "Breath has a place kept for it, so Level and the day are where they were above and under water; nothing written is under 12 px; a readout that is short says so in a word as well as in red",
+		about: "Breath has a place kept for it, so the tier and the day are where they were above and under water; nothing written is under 12 px; a readout that is short says so in a word as well as in red",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
 				try {
 					const size = phone ? "phone" : "desk";
-					const game = await colonist(ctx, { phone, mode: "Medium" });
+					const game = await player(ctx, { phone, mode: "Medium" });
 					await sleep(400);
-					const dry = { level: await game.dom(box("[data-self-levels]")), end: await game.dom(box("[data-status]")), breath: await game.visible("[data-self-breath]") };
+					const dry = { tier: await game.dom(box("[data-self] .tier")), end: await game.dom(box("[data-status]")), breath: await game.visible("[data-self-breath]") };
 					await shot(game, `03-readouts-${size}-dry`);
 					await check(ctx, `small text on foot (${size})`, async () => equal(await game.dom(SMALL), [], "text under 12 px"));
 					await game.call(`g.testSwim(true)`);
@@ -202,12 +204,12 @@ export default [
 					await game.waitFor(`d.swimmer.depth > 0.3`, { what: "to be under the water" });
 					await game.waitVisible("[data-self-breath]");
 					await sleep(300);
-					const wet = { level: await game.dom(box("[data-self-levels]")), end: await game.dom(box("[data-status]")) };
+					const wet = { tier: await game.dom(box("[data-self] .tier")), end: await game.dom(box("[data-status]")) };
 					await shot(game, `03-readouts-${size}-under`);
-					await check(ctx, `Level keeps its place (${size})`, () => {
+					await check(ctx, `the tier keeps its place (${size})`, () => {
 						falsy(dry.breath, "Breath shown on a dry deck");
-						truthy(dry.level?.shown, "Level shown");
-						equal(wet.level, dry.level, "the box of Level, under water against above it");
+						truthy(dry.tier?.shown, "the tier shown");
+						equal(wet.tier, dry.tier, "the box of the tier, under water against above it");
 					});
 					// Other lines come and go in the water (what is near, the air meter that Breath stands in for): Breath itself moves nothing.
 					await check(ctx, `Breath moves nothing (${size})`, async () => {
@@ -230,14 +232,21 @@ export default [
 					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
 				}
 			}
-			const game = await mayor(ctx);
+			const game = await town(ctx);
 			await game.waitDom(`!!document.querySelector('[data-explain="jobs"][data-short]')`, { what: "more jobs than residents" }).catch(() => {});
+			// The town's readouts are behind the corner's word; the Supplier's list and the Town Hall are out with them.
 			await game.click("[data-supplier]");
 			await game.click(`[data-build] button[data-id]:not([hidden])`);
-			await game.click("[data-hall-open]");
+			await game.click("[data-town-open]");
+			await game.waitVisible("[data-hud] .town", { what: "the town's readouts" });
 			await sleep(400);
-			await shot(game, "03-readouts-mayor-desk");
-			await check(ctx, "small text from above", async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+			await shot(game, "03-readouts-town-desk");
+			await check(ctx, "small text with the town's readouts out", async () => equal(await game.dom(SMALL), [], "text under 12 px"));
+			await game.click(`[data-town] [data-list="hall"]`);
+			await game.waitVisible("[data-hall]");
+			await sleep(400);
+			await shot(game, "03-readouts-hall-desk");
+			await check(ctx, "small text with the Town Hall out", async () => equal(await game.dom(SMALL), [], "text under 12 px"));
 			await check(ctx, "short, in a word", async () => {
 				const said = await game.dom(`(() => { const el = document.querySelector('[data-explain="jobs"][data-short]'); return el ? getComputedStyle(el, "::after").content : null; })()`);
 				matches(String(said), /Unfilled|Short/, "what a short readout says beside its red");
@@ -253,9 +262,7 @@ export default [
 			await game.page.phone(844, 390);
 			await game.page.send("Emulation.setSafeAreaInsetsOverride", { insets: inset });
 			await game.reload();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await sleep(500);
 			await check(ctx, "the notch", async () =>
 				equal(
@@ -290,7 +297,8 @@ export default [
 	},
 	{
 		name: "focus",
-		about: "A word reached by keyboard wears a heavy underline that nothing else on the page wears, and what is chosen is marked by a chevron and its colour; on a desk the corner's words, the readouts and the start screen's words take a press 36 px tall",
+		about:
+			"A word reached by keyboard wears a heavy underline that nothing else on the page wears, and what is chosen is marked by a chevron and its colour; on a desk the corner's words, the body's readouts and the start screen's words take a press 36 px tall, and the town's readouts a row each",
 		run: lenient(async (ctx) => {
 			const game = await ctx.open();
 			await shot(game, "05-start-desk");
@@ -304,9 +312,7 @@ export default [
 			// The characters stand here now, in rows one under another, like the worlds.
 			await check(ctx, "the characters", async () => equal(await game.dom(LOW_HITS(".lobby button", 29)), [], "words with less than a row to press"));
 			await game.reload();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.waitDom(`getComputedStyle(document.querySelector("[data-corner]")).opacity === "1"`, { what: "the words round the scene to come up" });
 			await check(ctx, "the corner's words", async () => equal(await game.dom(LOW_HITS("[data-corner] button")), [], "words with less than 36 px to press"));
 			// The view in use is marked by its chevron and its colour, and is not underlined; the word the keyboard is on is.
@@ -314,7 +320,7 @@ export default [
 			await game.page.press("Tab");
 			await game.page.press("Tab");
 			await sleep(200);
-			await shot(game, "05-focus-colonist-desk");
+			await shot(game, "05-focus-desk");
 			const marks = await game.dom(
 				`(() => { const line = (el) => { const s = getComputedStyle(el); return { line: s.textDecorationLine, thick: parseFloat(s.textDecorationThickness) || 0, mark: getComputedStyle(el, "::before").content, colour: s.color }; }; const on = document.activeElement; const chosen = document.querySelector('[data-view][aria-pressed="true"]'); const others = [...document.querySelectorAll("button")].filter((b) => b !== on && b.getBoundingClientRect().width > 0).map(line); return { focus: line(on), focused: on.textContent, chosen: line(chosen), plain: line(document.querySelector('[data-view][aria-pressed="false"]')), heaviest: Math.max(0, ...others.filter((o) => o.line.includes("underline")).map((o) => o.thick)) }; })()`,
 			);
@@ -327,18 +333,22 @@ export default [
 			});
 			await game.dom(`document.activeElement.blur()`);
 			await game.close();
-			const town = await mayor(ctx);
-			await town.click("[data-supplier]");
+			const base = await town(ctx);
+			await base.click("[data-supplier]");
+			await base.click("[data-town-open]");
+			await base.waitVisible("[data-hud] .town", { what: "the town's readouts" });
 			await sleep(300);
-			await shot(town, "05-focus-mayor-desk");
-			await check(ctx, "the Mayor's corner and readouts", async () => equal(await town.dom(LOW_HITS("[data-corner] button, [data-hud] [data-explain]")), [], "words with less than 36 px to press"));
-			const tab = await town.dom(
+			await shot(base, "05-focus-town-desk");
+			await check(ctx, "the corner's words and the body's readouts", async () => equal(await base.dom(LOW_HITS("[data-corner] button, [data-self] [data-explain]")), [], "words with less than 36 px to press"));
+			const tab = await base.dom(
 				`(() => { const s = getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]')); return { line: s.textDecorationLine, mark: getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]'), "::before").content }; })()`,
 			);
 			await check(ctx, "the open tab", () => {
 				falsy(tab.line.includes("underline"), "the open tab underlined");
 				includes(tab.mark, "›", "the open tab has its chevron");
 			});
+			// The town's readouts stand in rows one under another, behind the corner's word: each has its own row's height to itself.
+			await check(ctx, "the town's readouts", async () => equal(await base.dom(LOW_HITS("[data-hud] .town [data-explain]", 25)), [], "readouts with less than a row to press"));
 		}),
 	},
 	{
@@ -348,7 +358,7 @@ export default [
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
 				try {
-					const game = await colonist(ctx, { phone });
+					const game = await player(ctx, { phone });
 					const size = phone ? "phone" : "desk";
 					await game.click("[data-menu-open]");
 					await game.click("[data-help-open]");
@@ -367,7 +377,7 @@ export default [
 					const first = await rows();
 					await check(ctx, "the keys for on foot", () => {
 						equal(first.group, "On foot", "the group that is out, on the quay");
-						equal(first.groups, ["On foot", "In the water", "At the helm", "Building", "Lists"], "the groups");
+						equal(first.groups, ["On foot", "In the water", "At the helm", "Building", "From above", "Lists"], "the groups");
 						truthy(first.rows > 8 && first.rows < 30, `a group's lines, not the whole list (${first.rows})`);
 						equal(first.fish, "F", "Fish, as the table has it");
 					});
@@ -439,12 +449,13 @@ export default [
 	},
 	{
 		name: "journal",
-		about: "The journal lists what has been found by place and by habitat, each with its own count, and says of the rest only where to look, never its name; a Mayor's tree is Research on its word, in what the word says of itself and over the sheet",
+		about:
+			"The journal lists what has been found by place and by habitat, each with its own count, and says of the rest only where to look, never its name; the tree has one word for itself, on the corner, in what the word says of itself, over the sheet and in the Menu",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
 				try {
 					const size = phone ? "phone" : "desk";
-					const game = await colonist(ctx, { phone });
+					const game = await player(ctx, { phone });
 					// Two of the reef and one of the open water are seen; the rest are not.
 					await game.call(`g.testSee?.(["tang", "sergeant", "dolphin"])`).catch(() => {});
 					await game.click("[data-menu-open]");
@@ -484,11 +495,10 @@ export default [
 					ctx.note(`before: stopped (${phone ? "phone" : "desk"}): ${String(error.message).split("\n")[0].slice(0, 160)}`);
 				}
 			}
-			const town = await mayor(ctx);
-			await town.page.move(960, 22);
+			const base = await town(ctx);
 			await sleep(200);
-			await shot(town, "07-research-desk");
-			const word = await town.dom(
+			await shot(base, "07-tree-desk");
+			const word = await base.dom(
 				`({ word: document.querySelector("[data-tech-open]").textContent, title: document.querySelector("[data-tech-open]").dataset.aboutTitle, sheet: document.querySelector("[data-tech] h2").textContent, menu: document.querySelector('[data-list="tech"]').textContent })`,
 			);
 			await check(ctx, "one word for the tree", () => equal([word.title, word.sheet, word.menu], [word.word, word.word, word.word], "the tip's title, the sheet's and the Menu's, against the corner's word"));
@@ -501,7 +511,7 @@ export default [
 			for (const phone of [false, true]) {
 				try {
 					const size = phone ? "phone" : "desk";
-					const game = await colonist(ctx, { phone });
+					const game = await player(ctx, { phone });
 					await game.call(`g.pickBlock(2)`);
 					await game.waitVisible("[data-builder]");
 					await sleep(300);
@@ -547,7 +557,7 @@ export default [
 			for (const phone of [false, true]) {
 				try {
 					const size = phone ? "phone" : "desk";
-					const game = await colonist(ctx, { phone });
+					const game = await player(ctx, { phone });
 					// Off, as it is until asked for: a sound says nothing.
 					await game.dom(`window.__ui.news("")`);
 					await game.dom(`window.__ui.heard?.("thunder", "left")`);
@@ -595,7 +605,7 @@ export default [
 			for (const phone of [false, true]) {
 				try {
 					const size = phone ? "phone" : "desk";
-					const game = await colonist(ctx, { phone });
+					const game = await player(ctx, { phone });
 					// A picture is not let out of the browser's own folder by a test.
 					await game.page.send("Page.setDownloadBehavior", { behavior: "deny" }).catch(() => {});
 					const key = (code, name) => game.page.send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code }).then(() => game.page.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code }));
@@ -653,7 +663,7 @@ export default [
 			for (const phone of [false, true]) {
 				try {
 					const size = phone ? "phone" : "desk";
-					const game = await colonist(ctx, { phone });
+					const game = await player(ctx, { phone });
 					const openChart = async () => {
 						await game.click("[data-menu-open]");
 						await game.click(`[data-pause] [data-list="chart"]`, { dom: true });

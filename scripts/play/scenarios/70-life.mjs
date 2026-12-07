@@ -15,11 +15,10 @@ const KINDS = {
 	"north-swell": ["manes", "ball", "belugas", "narwhals", "seals"],
 };
 
-/** A Mayor's new town on open water in a climate, at midday, the first card answered. */
+/** A new town on open water in a climate, at midday. */
 const town = async (ctx, map) => {
 	const game = await ctx.open();
-	await game.begin({ play: "Mayor", mode: "Creative", map, place: "Open Ocean" });
-	await game.answer();
+	await game.begin({ mode: "Creative", map, place: "Open Ocean" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(1)]`);
 	return game;
 };
@@ -120,9 +119,7 @@ const SCENARIOS = [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testSwim(true, 0.6), g.testRun(0.5)]`);
 			const me = await game.g(`({ x: g.debug().swimmer.eye.x + d.drift.x, z: g.debug().swimmer.eye.z + d.drift.z })`);
 			// A whale shark six units off, out to sea.
@@ -158,12 +155,10 @@ function close3(actual, expected, what) {
 	if (Math.abs(actual - expected) > 0.05) throw new Error(`${what}: expected ${expected}, got ${actual}`);
 }
 
-/** A Creative colonist in the tropics, the opening over, at an hour of the day (0.3 midday, 0.8 night), swimming `out` units off the town in open water. */
+/** A Creative player in the tropics, at an hour of the day (0.3 midday, 0.8 night), swimming `out` units off the town in open water. */
 const colonist = async (ctx, hour = 0.3, out = 14) => {
 	const game = await ctx.open();
-	await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode: "Creative", name: "Mara Voe" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(${hour}), g.testRun(0.5)]`);
 	const at = await openWater(game, out);
 	await game.call(`[g.testSwimAt(${at.x}, -0.5, ${at.z}), g.testRun(0.3)]`);

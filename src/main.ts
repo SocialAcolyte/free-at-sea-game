@@ -2,7 +2,8 @@
  * Free at Sea, the game. The world is the lab's Tessellate scene (`src/lab/tessellate`); this file is its page
  * script: it brings up the scene, runs the loop, takes the pointer and the keys, and opens a world. The words around
  * the scene live in `src/ui`: the readouts and cards (`hud`), the corner's lists (`panels`), the Supplier
- * (`supplier`), the sheets (`sheets`, `chart`, `tech`), the first steps (`tour`) and the start screen's parts (`start`).
+ * (`supplier`), the sheets (`sheets`, `chart`, `tech`), the first steps (`tour`), the start screen's parts (`start`)
+ * and the line that says what is being made while it is (`loading`).
  */
 import "@fontsource/anton";
 import { Vector3 } from "three";
@@ -22,8 +23,8 @@ import { createRaceLine, racersNear } from "./ui/racing";
 import { createLobby } from "./ui/lobby";
 import { claimSave, clearWorld, exportWorld, loadBackup, loadWorld, newWorld, saveBroken, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
-import { climateLines, modeLines, placeLines, playLines, policyLines } from "./game/economy";
-import { bestSite, type BuildId, GOVERNMENTS, lookFor, MAPS, MODES, mixLook, shown, surveySites } from "./game/world";
+import { climateLines, modeLines, placeLines } from "./game/economy";
+import { bestSite, type BuildId, lookFor, MAPS, MODES, mixLook, shown, surveySites } from "./game/world";
 import { wreckNear } from "./game/survive";
 import { $, $$, app, audio, body, calm, canvas, keys, prefs, remember, touch as touchOnly } from "./ui/app";
 import { chartKey, chartPoint, toggleChart } from "./ui/chart";
@@ -40,6 +41,7 @@ import { bestAfoot, chooser, savedLine, siteAbout, siteAboutAfoot, siteTable, si
 import { putAway, shop, shopOpen, stock } from "./ui/supplier";
 import { techKey, toggleTech } from "./ui/tech";
 import { tour } from "./ui/tour";
+import { loading } from "./ui/loading";
 import { reportOf, watchErrors } from "./ui/report";
 
 const SLOW_FRAME = 1 / 38;
@@ -66,6 +68,8 @@ const act = (what: string) => {
 };
 
 const start = async () => {
+	// What is made before the start screen is made a part at a time, the screen drawn between: the line says which.
+	await loading.stage("The sea");
 	const { createScene } = await import("@/lab/tessellate/scene");
 	const compact = matchMedia("(max-width: 47.99rem)").matches;
 	// A phone, held either way: the lightest drawing the scene has.
@@ -93,8 +97,11 @@ const start = async () => {
 		(map) => climateLines(map, SEABED),
 		{ ...worldAbout, name: "Climate" },
 	);
+	await loading.stage("The land");
 	const scenery = createScenery(scene);
+	await loading.stage("The seabed");
 	const seabed = createSeabed(scene);
+	await loading.stage("Life in the water");
 	// Whales, dolphins, sharks and the rest: on the start screen they keep to the middle of the water, in a game to the town.
 	const creatures = createCreatures(scene, {
 		climate: () => game?.town().climate ?? theMap().id,
@@ -146,22 +153,6 @@ const start = async () => {
 		(place) => placeLines(place.id),
 		{ ...worldAbout, name: "Place" },
 	);
-	const rules = chooser(
-		$("[data-rules]"),
-		GOVERNMENTS,
-		prefs.rule,
-		(rule) => {
-			prefs.rule = rule.id;
-			remember();
-		},
-		policyLines,
-	);
-	// The colonist's own story comes first; a Mayor's towns are what came after it. (Inside, the colonist's game is "survival".)
-	const PLAYS = [
-		{ id: "survival", label: "Colonist" },
-		{ id: "mayor", label: "Mayor" },
-	] as const;
-	const naming = $("[data-name-row]");
 	const named = $<HTMLInputElement>("[data-name]");
 	named.value = prefs.name ?? "";
 	named.addEventListener("input", () => {
@@ -170,79 +161,76 @@ const start = async () => {
 	});
 	// Typing a name must not steer anything.
 	for (const kind of ["keydown", "keyup"] as const) named.addEventListener(kind, (event) => event.stopPropagation());
-	const plays = chooser(
-		$("[data-plays]"),
-		PLAYS,
-		prefs.play === "survival" ? "survival" : prefs.play ? "mayor" : undefined,
-		(play) => {
-			prefs.play = play.id;
-			remember();
-			naming.hidden = play.id !== "survival";
-			settle();
-			modes.retell();
-		},
-		(play) => playLines(play.id),
-	);
-	naming.hidden = plays.get().id !== "survival";
-	// A colonist's story is always the tropical islands; a Mayor picks the map.
-	const lone = () => plays.get().id === "survival";
-	const theMap = () => (lone() ? (MAPS.find((m) => m.id === "lagoon") ?? maps.get()) : maps.get());
-	const thePlace = () => (lone() ? "islands" : places.get().id);
+	/**
+	 * Where the world is: its climate and its place. This is the one seam the start screen's world step hangs on:
+	 * whatever chooses a biome or a site answers through these two, and the rest of the page asks nobody else.
+	 */
+	const theMap = () => maps.get();
+	const thePlace = () => places.get().id;
 	settle();
-	// The weather a Mayor's world opens in; "As it comes" leaves it to the climate.
-	const WEATHER_OPENS = [
-		{ id: "auto", label: "As it comes" },
-		{ id: "Clear", label: "Clear" },
-		{ id: "Windy", label: "Windy" },
-		{ id: "Storm", label: "Storm" },
-	] as const;
-	const WEATHER_LINES: Record<string, string[]> = {
-		auto: ["The weather follows the climate"],
-		Clear: ["Holds the weather clear", "Solar at full", "The current runs slow"],
-		Windy: ["Holds a steady wind", "Wind turbines at their best", "The current runs faster"],
-		Storm: ["Holds a storm", "Hard on residents and on anchors", "For those who want it rough"],
-	};
-	const weathers = chooser(
-		$("[data-weathers]"),
-		WEATHER_OPENS,
-		prefs.weather,
-		(weather) => {
-			prefs.weather = weather.id;
-			remember();
-		},
-		(weather) => WEATHER_LINES[weather.id] ?? [],
-		{ ...worldAbout, name: "Weather" },
-	);
 	places.tell();
-	// The start screen asks one thing at a time: who you are, then what that one chooses.
+	// The start screen asks one thing at a time: what you look like, then where and how hard.
 	const menu = $("[data-menu]");
-	const NAMES: Record<string, string> = { start: "", who: "Who you are", world: "The world", rule: "Government", mode: "Difficulty" };
-	const path = () => (lone() ? ["start", "who", "mode"] : ["start", "who", "world", "rule", "mode"]);
+	const STEPS = ["start", "look", "world"] as const;
+	const NAMES: Record<string, string> = { start: "", look: "Your look", world: "The world" };
 	const step = (by: number) => {
-		const steps = path();
-		const at = Math.max(0, steps.indexOf(menu.dataset.step ?? "start"));
-		const n = Math.min(steps.length - 1, Math.max(0, at + by));
-		const to = steps[n] ?? "start";
+		const at = Math.max(0, STEPS.indexOf((menu.dataset.step ?? "start") as (typeof STEPS)[number]));
+		const n = Math.min(STEPS.length - 1, Math.max(0, at + by));
+		const to = STEPS[n] ?? "start";
 		menu.dataset.step = to;
-		menu.toggleAttribute("data-last", to === steps[steps.length - 1]);
+		menu.toggleAttribute("data-last", to === STEPS[STEPS.length - 1]);
 		$("[data-step-name]").textContent = NAMES[to] ?? "";
-		$("[data-step-count]").textContent = n ? `${n} of ${steps.length - 1}` : "";
-		stage.show(to === "who", prefs.skin);
+		$("[data-step-count]").textContent = n ? `${n} of ${STEPS.length - 1}` : "";
+		stage.show(to === "look", prefs.skin);
 		audio.start().then(() => audio.ui());
 	};
 	$("[data-new]").addEventListener("click", () => step(1));
 	$("[data-next]").addEventListener("click", () => step(1));
 	$("[data-back]").addEventListener("click", () => step(-1));
+	// How hard: one of three. Creative is a switch beside them: on, everything is free and nothing can kill, whatever is marked.
 	const modes = chooser(
 		$("[data-modes]"),
-		MODES,
+		MODES.filter((mode) => !mode.creative),
 		prefs.mode,
 		(mode) => {
 			prefs.mode = mode.id;
 			remember();
 		},
-		(mode) => modeLines(mode, lone()),
+		(mode) => modeLines(mode),
+		{ ...worldAbout, name: "Difficulty" },
 	);
+	const creative = $<HTMLButtonElement>("[data-creative]");
+	const CREATIVE = MODES.find((mode) => mode.creative);
+	/** Creative's own lines, in the place the world's rows share. */
+	const tellCreative = () => {
+		if (!CREATIVE) return;
+		const head = document.createElement("b");
+		head.textContent = "Creative";
+		worldAbout.into.replaceChildren(
+			head,
+			...(prefs.creative ? modeLines(CREATIVE) : ["Off"]).map((line) => {
+				const span = document.createElement("span");
+				span.textContent = line;
+				return span;
+			}),
+		);
+	};
+	const markCreative = () => {
+		creative.setAttribute("aria-pressed", String(prefs.creative === true));
+		$("[data-modes]").toggleAttribute("data-off", prefs.creative === true);
+	};
+	creative.addEventListener("click", () => {
+		prefs.creative = !prefs.creative;
+		remember();
+		markCreative();
+		tellCreative();
+		audio.start().then(() => audio.choose());
+	});
+	for (const kind of ["pointerenter", "focus"] as const) creative.addEventListener(kind, tellCreative);
+	markCreative();
+	places.tell();
+	/** The difficulty a new world is made with. */
+	const theMode = () => (prefs.creative && CREATIVE ? CREATIVE : modes.get());
 
 	let look = lookFor(theMap(), theMap().opens);
 	/** False once another tab is found to have this world. */
@@ -302,7 +290,7 @@ const start = async () => {
 		});
 	})();
 	/** On foot the view turns as fast as the player has set it, and the other way up if they like. */
-	const afoot = () => (game?.colonist && !(game.survival && game.above)) ?? false;
+	const afoot = () => (game ? !game.above : false);
 	/** The left thumb's stick on a phone: a push like the corner stick's, as far as it is leaned. */
 	const thumb = { x: 0, y: 0 };
 	/** What the prompts' words ask for, from a finger or a pad's button: the bag and the tree are the page's own. */
@@ -332,7 +320,7 @@ const start = async () => {
 		pad.was = read.pressed;
 		if (body.dataset.screen !== "play" || !game) return padRest();
 		if (fresh.includes(BUTTON.start)) toggleSheet("pause");
-		if (sheetOpen() || shopOpen() || !game.colonist) return padRest();
+		if (sheetOpen() || shopOpen()) return padRest();
 		Object.assign(pad, { x: read.move.x, y: read.move.y, throttle: read.throttle, driven: read.driven, up: read.up, down: read.down });
 		const turn = lookRate(read.look.x, read.look.y, dt, PAD_DEAD, PAD_OUTER);
 		if (turn.dx || turn.dy) {
@@ -363,29 +351,20 @@ const start = async () => {
 	const unit = (v: number) => Math.max(-1, Math.min(1, v));
 	const steer = (dt: number) => {
 		pollPad(dt);
-		if (!eye() || sheetOpen()) return;
-		const x = Number(held.has("d") || held.has("arrowright")) - Number(held.has("a") || held.has("arrowleft"));
-		const y = Number(held.has("s") || held.has("arrowdown")) - Number(held.has("w") || held.has("arrowup"));
-		// A colonist's keys move them; a mayor's slide the view.
-		if (game?.colonist) {
-			// W and S are ahead and astern, A and D the rudder (on foot, a step to the side); the left and right arrows turn the head. Shift is full ahead.
-			const turn = Number(held.has("arrowright")) - Number(held.has("arrowleft"));
-			if (turn) game.camera.turnBy(turn * 260 * dt * (prefs.look ?? 1), 0);
-			const ahead = held.has("w") || held.has("arrowup") ? (held.has("shift") ? 1 : CRUISE) : 0;
-			const [sx, sy] = [Number(held.has("d")) - Number(held.has("a")), ahead - Number(held.has("s") || held.has("arrowdown"))];
-			// In the water Space is up and C is down, for as long as each is held.
-			game.swim(Number(held.has(" ") || pad.up) - Number(held.has("c") || pad.down));
-			// The magnifying glass is at the eye for as long as its key, or the mouse's right button, is down.
-			game.glass(held.has("glass") || glassButton);
-			// The keys come first; failing them, a stick's push goes to the legs or the wheel whole, as far as it is leaned.
-			const [ax, ay] = [sx || unit(push.x + thumb.x + pad.x), sy || (pad.driven && game.atHelm() ? pad.throttle : unit(push.y + thumb.y + pad.y))];
-			if (ax || ay) tour.did("walk");
-			return game.walk(ax, ay);
-		}
-		if (x || y) {
-			eye()?.slideBy(-x * 520 * dt, -y * 520 * dt);
-			tour.did("look");
-		}
+		if (!game || sheetOpen()) return;
+		// W and S are ahead and astern, A and D the rudder (on foot, a step to the side); the left and right arrows turn the head. Shift is full ahead.
+		const turn = Number(held.has("arrowright")) - Number(held.has("arrowleft"));
+		if (turn) game.camera.turnBy(turn * 260 * dt * (prefs.look ?? 1), 0);
+		const ahead = held.has("w") || held.has("arrowup") ? (held.has("shift") ? 1 : CRUISE) : 0;
+		const [sx, sy] = [Number(held.has("d")) - Number(held.has("a")), ahead - Number(held.has("s") || held.has("arrowdown"))];
+		// In the water Space is up and C is down, for as long as each is held.
+		game.swim(Number(held.has(" ") || pad.up) - Number(held.has("c") || pad.down));
+		// The magnifying glass is at the eye for as long as its key, or the mouse's right button, is down.
+		game.glass(held.has("glass") || glassButton);
+		// The keys come first; failing them, a stick's push goes to the legs or the wheel whole, as far as it is leaned.
+		const [ax, ay] = [sx || unit(push.x + thumb.x + pad.x), sy || (pad.driven && game.atHelm() ? pad.throttle : unit(push.y + thumb.y + pad.y))];
+		if (ax || ay) tour.did("walk");
+		game.walk(ax, ay);
 	};
 
 	// Others on the same network, when the game is served by the relay (scripts/net/serve.mjs): each one's boat or
@@ -405,7 +384,7 @@ const start = async () => {
 	const projected = new Vector3();
 	// Who you are, shown: the chosen character on a quay in the scene behind the step that asks.
 	const stage = createStage(scene);
-	createLobby(net, $("[data-step-of=start]"), $("[data-step-of=who]"), (look) => stage.show(menu.dataset.step === "who", look));
+	createLobby(net, $("[data-step-of=start]"), $("[data-step-of=look]"), (look) => stage.show(menu.dataset.step === "look", look));
 	// Racing another player: a course of buoys laid ahead of whoever challenges, a count, and the first round wins.
 	/**
 	 * Each player's world is their own, so their towns may be founded on the same spot, or far out of sight of each
@@ -453,13 +432,13 @@ const start = async () => {
 	/** The others as this game sees them. */
 	const peersHere = () => (aside.x || aside.z ? net.peers().map((p) => ({ ...p, x: p.x - aside.x, z: p.z - aside.z, craft: p.craft && { ...p.craft, x: p.craft.x - aside.x, z: p.craft.z - aside.z }, base: p.base ? movedTown(p.base, -1) : p.base })) : net.peers());
 	const racer = () => {
-		const p = game?.colonist ? game.presence() : null;
+		const p = game ? game.presence() : null;
 		return p ? { id: net.self(), name: prefs.player || p.name, x: p.x + aside.x, z: p.z + aside.z, heading: p.heading } : { id: null, name: "", x: 0, z: 0 };
 	};
 	// A race is run in the frame everybody shares: what this game is told of a course has `aside` taken off to draw it.
 	const race = createRace(scene, net, racer, { land: (x, z) => game?.blocked(x - aside.x, z - aside.z) ?? false });
 	const raceNear = () => {
-		if (!game?.colonist) return [];
+		if (!game) return [];
 		const p = game.presence();
 		return racersNear({ x: p.x + aside.x, z: p.z + aside.z }, net.peers().filter((peer) => peer.id !== net.self()));
 	};
@@ -481,7 +460,7 @@ const start = async () => {
 	};
 	const raceLine = createRaceLine($("[data-race]"), raceAct, (key) => keys.text(key));
 	/** On the start screen, still: the others see this one as choosing. */
-	const waiting = () => net.send({ name: prefs.player || "A player", play: "survival", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
+	const waiting = () => net.send({ name: prefs.player || "A player", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
 	const together = (playing: Game, box: DOMRect, away = false) => {
 		setAside(playing);
 		const me = playing.presence();
@@ -520,8 +499,8 @@ const start = async () => {
 		prompts: currentPrompts,
 	});
 	/**
-	 * Picture: the readouts, the prompts and every other word go, the view is freed from the body (a Colonist's lifts
-	 * above them, as Above does), the hour the scene is lit for can be stepped, and the same key again saves what is
+	 * Picture: the readouts, the prompts and every other word go, the view is freed from the body (it lifts above
+	 * them, as Above does), the hour the scene is lit for can be stepped, and the same key again saves what is
 	 * drawn as a PNG. Escape leaves. A finger has no keys: a tap saves the picture and leaves.
 	 */
 	let picture = false;
@@ -538,10 +517,10 @@ const start = async () => {
 			ui.tip(null);
 			wasAbove = game.above;
 		}
-		if (game.colonist) game.setAbove(on ? true : wasAbove);
+		game.setAbove(on ? true : wasAbove);
 		game.picture(on);
 		held.clear();
-		style(game.colonist, game.survival);
+		style();
 		audio.ui();
 		loop.redraw();
 	};
@@ -564,7 +543,7 @@ const start = async () => {
 	let shownView = "";
 	// What goes wrong is kept, for a report; and a game that goes on throwing says so, once, and saves what it has.
 	const faults = watchErrors();
-	app.report = () => reportOf({ userAgent: navigator.userAgent, mode: game ? `${game.survival ? "survival" : game.colonist ? "colonist" : "mayor"} ${host?.world.mode ?? ""} ${host?.world.map ?? ""}`.trim() : "start screen", errors: faults.list(), game: game ? game.debug() : null });
+	app.report = () => reportOf({ userAgent: navigator.userAgent, mode: game ? `${host?.world.mode ?? ""} ${host?.world.map ?? ""}`.trim() : "start screen", errors: faults.list(), game: game ? game.debug() : null });
 	let crashed = false;
 	const onError = (error: unknown, run: number) => {
 		// The first of a run is logged and told to the console; a frame that throws sixty times a second is not logged sixty times.
@@ -619,15 +598,15 @@ const start = async () => {
 		else waiting();
 		if (game) race.shift(game.drift().x + aside.x, game.drift().z + aside.z);
 		race.tick(t, dt);
-		raceLine.show(game?.colonist ? { state: race.state(), near: raceNear() } : null);
-		touch.show(Boolean(game?.colonist) && !sheetOpen() && !shopOpen());
+		raceLine.show(game ? { state: race.state(), near: raceNear() } : null);
+		touch.show(Boolean(game) && !sheetOpen() && !shopOpen());
 		touch.update();
 		// Anything over the scene, or a view that is not from the eyes, has the mouse back.
 		if (mouseHeld() && !eyesNow()) dropMouse();
 		// The game may change the view by itself (full speed, into the water): the marks follow.
-		if (game?.survival && `${game.above}${below}` !== shownView) {
+		if (game && `${game.above}${below}` !== shownView) {
 			shownView = `${game.above}${below}`;
-			style(game.colonist, game.survival);
+			style();
 		}
 
 		slow = dt > SLOW_FRAME ? slow + 1 : Math.max(slow - 1, 0);
@@ -642,9 +621,6 @@ const start = async () => {
 	let scouting: { camera: ReturnType<typeof createFollow>; step: (dt: number) => { view: (cam: import("three").PerspectiveCamera) => void; look: typeof look } } | null = null;
 	const eye = () => game?.camera ?? scouting?.camera ?? null;
 
-	/** How the game is being played shows in the corner as the other way, to change to. */
-	const swap = $<HTMLButtonElement>("[data-play-switch]");
-	const views = $("[data-views]");
 	const viewButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-view]")];
 	const markViews = () => {
 		const now = below ? "below" : game?.above ? "above" : "eyes";
@@ -675,30 +651,13 @@ const start = async () => {
 				if (below) lookBelow(false);
 				game.setAbove(want === "above");
 			}
-			style(game.colonist, game.survival);
+			style();
 			held.clear();
 		});
-	const style = (colonist: boolean, survival = false) => {
-		body.dataset.play = colonist ? "colonist" : "mayor";
-		body.toggleAttribute("data-survival", survival);
-		// Whoever is playing, the corner offers the other view: on foot, or from above.
-		const high = survival ? (game?.above ?? false) : !colonist;
-		body.toggleAttribute("data-above", survival && high);
-		// A Colonist picks a view by name, Eyes, Above or Below, the one in use marked; a Mayor keeps the one switch.
-		views.hidden = !survival;
-		for (const button of document.querySelectorAll<HTMLElement>("[data-corner] > [data-below]")) button.hidden = survival;
-		swap.hidden = survival;
+	/** Marks the page for the view in use: from the eyes, from above (the planning view, where a tap builds), or below. */
+	const style = () => {
+		body.toggleAttribute("data-above", game?.above ?? false);
 		markViews();
-		swap.textContent = high ? "On foot" : "Above";
-		swap.dataset.aboutTitle = high ? "See it on foot" : "See it from above";
-		swap.dataset.about = (survival
-			? high
-				? ["Back behind your own eyes"]
-				: ["The view lifts above you", "You still walk, swim and gather", "Drag turns it, the wheel brings it closer"]
-			: high
-				? ["Puts you on the home quay, on foot", "The first tug becomes yours to drive", "The town keeps who lives there now", "New residents come only when a friend visits"]
-				: ["The view goes back above the town", "Your tug rejoins the fleet", "A platform on your line waits for a tug", "Every house fills"]
-		).join("|");
 		// The map and the tech tree show their words once the game has them.
 		const extra = game as unknown as Record<string, unknown> | null;
 		for (const [name, on] of [
@@ -707,40 +666,17 @@ const start = async () => {
 			["journal", FAKE || typeof extra?.journal === "function"],
 		] as const) {
 			$(`[data-${name}-open]`).hidden = !on;
-			// One word for the tree wherever it is named: on its corner word and what that says of itself, in the Menu, and over the sheet.
-			if (name === "tech") $("[data-tech-open]").textContent = $("[data-tech-open]").dataset.aboutTitle = $('[data-list="tech"]').textContent = $("[data-tech] h2").textContent = colonist ? "Tech" : "Research";
-			if (name === "tech") $("[data-tech]").setAttribute("aria-label", colonist ? "Tech" : "Research");
 			$(`[data-list="${name}"]`).hidden = !on;
 		}
-		// The Menu lists only the lists this view has.
-		$('[data-list="town"]').hidden = $('[data-list="bag"]').hidden = !colonist;
 	};
-	swap.addEventListener("click", () => {
-		if (!game) return;
-		if (game.survival) game.setAbove(!game.above);
-		else game.setPlay(game.colonist ? "mayor" : "colonist");
-		style(game.colonist, game.survival);
-		held.clear();
-		panel(null);
-		// A Mayor stepping down, or back up, is shown that view's first steps; a Colonist lifting the view is still on their own.
-		if (!game.survival) {
-			tour.leave();
-			tour.start(true);
-		}
-		ui.tip(null);
-		audio.choose();
-		loop.redraw();
-	});
 	/** Opens the base the world says is the one in play. `fresh` is a world just founded. */
 	const enter = (fresh: boolean) => {
 		if (!host) return;
 		const world = host.world;
 		const base = world.bases[world.active];
 		if (!base) return;
-		const play = world.shared?.play ?? plays.get().id;
-		style(play === "colonist" || play === "survival", play === "survival");
 		const map = MAPS.find((m) => m.id === world.map) ?? theMap();
-		const mode = MODES.find((m) => m.id === world.mode) ?? modes.get();
+		const mode = MODES.find((m) => m.id === world.mode) ?? theMode();
 		audio.setSea(map.calm);
 		audio.rise();
 		// The lab's opening shot gives the camera its heading: draw it once more in case no frame has run yet.
@@ -748,17 +684,15 @@ const start = async () => {
 		scene.frame(clock, 0, undefined, look);
 		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
 		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
-		play_(createGame({ calm, scene, seabed, scenery, host, place: world.place, site: base.at, government: world.shared?.government ?? (play === "survival" ? (GOVERNMENTS[0]?.id ?? rules.get().id) : rules.get().id), play, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
+		play_(createGame({ calm, scene, seabed, scenery, host, place: world.place, site: base.at, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
 		// The Supplier lists only what this climate allows.
 		stock(map.id);
 		scouting = null;
 		body.dataset.screen = "play";
 		if (below) game?.setBelow(true);
-		// A Mayor's new world opens in the weather they chose.
-		if (fresh && play !== "survival" && weathers.get().id !== "auto") game?.setWeather(weathers.get().id as "Clear" | "Windy" | "Storm");
-		style(play === "colonist" || play === "survival", play === "survival");
+		style();
 		loop.redraw();
-		// The first steps, for whoever has not taken them: the town's for a Mayor, their own two feet for a Colonist.
+		// The first steps, for whoever has not taken them.
 		if (fresh) tour.start(true);
 	};
 	/** Saves the base in play, takes it out of the scene and opens another in its place. */
@@ -775,12 +709,18 @@ const start = async () => {
 		ui.banner(host.world.bases[n]?.name ?? "");
 	};
 
+	/** Set from the first press of New World's Start or of Continue: a second press while the world is being made does nothing. */
+	let making = false;
 	const play = async (resume: boolean) => {
-		if (game || scouting) return;
+		if (game || scouting || making) return;
+		making = true;
 		stage.strike();
 		await audio.start();
 		const from = resume ? saved : null;
 		const place = from?.place ?? thePlace();
+		// A world is made a part at a time, the line under the title saying which.
+		loading.begin("world");
+		await loading.stage("The land");
 		const blocked = scenery.show(place, from?.map ?? theMap().id);
 		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
 		clearWater(scene, blocked, true);
@@ -788,10 +728,13 @@ const start = async () => {
 		// one on the survey as it was before sites were chosen to differ: the browser suite's older scenarios were written
 		// on its first site.)
 		const surveyed = from ? (from.survey ?? 1) : Number(new URLSearchParams(location.search).get("survey")) || 2;
+		await loading.stage("The sites");
 		const sites = surveySites(blocked, surveyed);
 		if (from) {
 			host = { world: from, sites, blocked };
-			return enter(false);
+			await loading.stage("The town");
+			enter(false);
+			return loading.done();
 		}
 		clearWorld();
 
@@ -801,9 +744,9 @@ const start = async () => {
 		const camera = createFollow(scene.camera, { x: 0, z: 0, radius: 30 });
 		camera.turnBy(0, 70);
 		const map = theMap();
-		// A Colonist reads a site by what is in reach on foot: the island to swim to, the wreck to dive on, the shelter. A
-		// Mayor reads it by what the town will make there. Either opens on the best all round.
-		const walked = lone()
+		// With land in sight a site is read by what is in reach on foot: the island to swim to, the wreck to dive on, the
+		// shelter. On open ocean it is read by what a town will make there. Either opens on the best all round.
+		const walked = scenery.hasLand()
 			? sites.map((site) => {
 					const wreck = wreckNear(site, scenery.ground);
 					let island = 0;
@@ -849,15 +792,23 @@ const start = async () => {
 			to.focus();
 			choose(to);
 		};
-		$("[data-establish]").onclick = () => {
+		$("[data-establish]").onclick = async () => {
 			const site = sites[chosen];
-			if (!site) return;
+			if (!site || host) return;
 			survey.remove();
 			if (below) lookBelow(false);
 			// The first base, on the chosen site: the other five stay surveyed, to found later.
-			host = { world: newWorld(map.id, place, modes.get().id, compact, site, chosen, surveyed), sites, blocked };
-			enter(true);
+			host = { world: newWorld(map.id, place, theMode().id, compact, site, chosen, surveyed), sites, blocked };
+			loading.begin("world");
+			await loading.stage("The town");
+			try {
+				enter(true);
+			} catch (error) {
+				failed(error);
+			}
+			loading.done();
 		};
+		loading.done();
 		body.dataset.screen = "survey";
 		loop.redraw();
 	};
@@ -885,25 +836,6 @@ const start = async () => {
 		ui.news("Open in another tab: nothing is saved here", "bad");
 	});
 	resume.addEventListener("click", () => void play(true).catch(failed));
-	$("[data-over-again]").addEventListener("click", () => location.reload());
-	// After Survival: carry this world on as its Mayor, or found a new community from the start screen.
-	$("[data-closing-mayor]").addEventListener("click", () => {
-		if (!game?.retire() || !host) return;
-		game.dispose();
-		play_(null);
-		$("[data-closing]").hidden = true;
-		held.clear();
-		panel(null);
-		enter(false);
-		ui.banner("Mayor");
-	});
-	$("[data-closing-new]").addEventListener("click", () => {
-		game?.save();
-		location.reload();
-	});
-	$("[data-won-on]").addEventListener("click", () => {
-		$("[data-won]").hidden = true;
-	});
 
 	// Anything with numbers behind it says so when pointed at: the readouts, the Town Hall, the lists. (The Supplier's items are written out beside him instead.)
 	const hint = (target: Element): { title: string; lines: string[] } | null => {
@@ -1106,14 +1038,14 @@ const start = async () => {
 	addEventListener("keyup", (event) => {
 		const name = heldAs(event);
 		if (name) held.delete(name);
-		if (name === " " && game?.colonist && !(event.target instanceof HTMLButtonElement)) event.preventDefault();
+		if (name === " " && game && !(event.target instanceof HTMLButtonElement)) event.preventDefault();
 	});
 	addEventListener("blur", () => {
 		held.clear();
 		glassButton = false;
 	});
 
-	// What each key in the table (keys.ts) does when it is pressed, for a Colonist: most are a thing asked of the game.
+	// What each key in the table (keys.ts) does when it is pressed: most are a thing asked of the game.
 	const PRESSED: Record<string, () => void> = {
 		use: () => act("use"),
 		fish: () => act("fish"),
@@ -1205,9 +1137,9 @@ const start = async () => {
 		// A card's answers, by the number beside each.
 		if (/^[1-9]$/.test(event.key) && !event.repeat && answerCard(Number(event.key) - 1)) return;
 		// The number keys take a building module in hand; 0 puts it away.
-		if (/^[0-9]$/.test(event.key) && !event.repeat && game?.colonist && (event.key !== "0" || game.building()) && game.pickBlock(event.key === "0" ? 99 : Number(event.key))) return;
+		if (/^[0-9]$/.test(event.key) && !event.repeat && game && (event.key !== "0" || game.building()) && game.pickBlock(event.key === "0" ? 99 : Number(event.key))) return;
 		if (event.key === "Home") eye()?.home();
-		if (game?.colonist && !event.repeat && bound) {
+		if (game && !event.repeat && bound) {
 			if (bound === "up") event.preventDefault();
 			PRESSED[bound]?.();
 			if (game.building()) BUILDING[bound]?.(event.shiftKey);
@@ -1244,9 +1176,10 @@ const start = async () => {
 	});
 	canvas.addEventListener("webglcontextlost", () => canvas.removeAttribute("data-live"));
 
+	loading.done();
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __stage: stage, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __net: net, __saves: { export: exportWorld, import: importSave } });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __stage: stage, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __loading: loading, __net: net, __saves: { export: exportWorld, import: importSave } });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

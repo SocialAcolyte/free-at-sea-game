@@ -8,7 +8,7 @@ import { sleep, until } from "../lib/game.mjs";
 
 const total = (counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
 
-/** Puts the colonist down near the bottom at the richest spot of a few round the town, looking along it; the counts there. */
+/** Puts the player down near the bottom at the richest spot of a few round the town, looking along it; the counts there. */
 const toTheBottom = async (game) => {
 	let best = null;
 	for (const [dx, dz] of [
@@ -69,8 +69,8 @@ export default [
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.choose("maps", "Tropics");
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`[g.testOpening(true), g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const counts = await toTheBottom(game);
 			more(counts.fish.chromis + counts.fish.tang + counts.fish.wrasse + counts.fish.sergeant, 20, "reef fish round the coral");
 			more(total(counts.critters), 2, "animals on the bottom");
@@ -89,12 +89,11 @@ export default [
 	},
 	{
 		name: "cold",
-		about: "In the Arctic (a Mayor's view, put down near the bottom) there are kelp and boulders with saithe, cod and wrasse among them, crabs and other animals on the bottom, and no coral fish",
+		about: "In the Arctic (the view, put down near the bottom) there are kelp and boulders with saithe, cod and wrasse among them, crabs and other animals on the bottom, and no coral fish",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Mayor", mode: "Creative", map: "Arctic" });
-			await game.answer().catch(() => null);
+			await game.begin({ mode: "Creative", map: "Arctic", place: "Open Ocean" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const counts = await lookAlongTheBottom(game);
 			more(counts.fish.pollock + counts.fish.cod + counts.fish.cuckoo + counts.fish.ballan + counts.fish.lump, 8, "cold-water fish");
@@ -112,8 +111,8 @@ export default [
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.choose("maps", "Tropics");
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`[g.testOpening(true), g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const deck = await game.call(`g.testLower()`);
 			more(deck, -1, "rooms under a deck");
 			const dome = await game.call(`g.testDome(${deck}, undefined, "garden")`);

@@ -2,7 +2,7 @@
  * The start screen's lists. Other worlds: once a world is saved in this browser, the worlds saved here, each its own
  * sea, with the one in use marked; another is named and made. Multiplayer: who else is on this network now (when the
  * game is served by the relay, scripts/net/serve.mjs), what each is doing, and the name the others will see over you.
- * And, on the step that asks who you are, the characters by name: the one chosen stands on the quay behind.
+ * And, on the step that asks what you look like, the looks by number: the one chosen stands on the quay behind.
  */
 import type { Net } from "../game/net";
 import { LOOKS, lookOf } from "../game/skins";
@@ -49,7 +49,7 @@ export const createLobby = (net: Net, into: HTMLElement, who: HTMLElement, onLoo
 	into.append(root);
 	const cast = document.createElement("div");
 	cast.className = "lobby";
-	cast.innerHTML = `<p class="lobby-row"><span class="lobby-head">Character</span><span data-looks></span></p>`;
+	cast.innerHTML = `<p class="lobby-row"><span class="lobby-head">Look</span><span data-looks role="radiogroup" aria-label="Look"></span></p>`;
 	who.append(cast);
 	const q = <T extends Element>(sel: string) => (root.querySelector(sel) ?? cast.querySelector(sel)) as T;
 
@@ -87,15 +87,16 @@ export const createLobby = (net: Net, into: HTMLElement, who: HTMLElement, onLoo
 		if (event.key === "Enter") make();
 	});
 
-	// Who you are: each look by name, the one chosen marked; a new game starts in it, and the others see it.
+	// What you look like: each look by its number, the one chosen marked; a new game starts in it, and the others see it.
 	const looks = q<HTMLElement>("[data-looks]");
 	const drawLooks = () =>
 		looks.replaceChildren(
-			...LOOKS.map((look) => {
+			...LOOKS.map((look, n) => {
 				const button = document.createElement("button");
 				button.type = "button";
-				button.textContent = look.name;
-				button.title = look.build === "female" ? "Woman" : "Man";
+				button.textContent = String(n + 1);
+				button.setAttribute("aria-label", `Look ${n + 1}`);
+				button.dataset.look = look.id;
 				button.setAttribute("aria-pressed", String(look.id === lookOf(prefs.skin).id));
 				button.addEventListener("click", () => {
 					prefs.skin = look.id;

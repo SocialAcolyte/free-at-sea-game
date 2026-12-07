@@ -14,7 +14,7 @@ export default [
 			await game.page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 			await game.reload();
 			truthy(await game.dom(`matchMedia("(prefers-reduced-motion: reduce)").matches`), "the page is asked to reduce motion");
-			await game.begin({ play: "Mayor", mode: "Medium" });
+			await game.begin({ mode: "Medium" });
 			truthy(await game.dom(`document.body.hasAttribute("data-calm")`), "the page keeps its own things still");
 			const from = await game.g(`d.clock`);
 			await game.waitFor(`d.due.paid >= 1`, { timeout: 12000, what: "a shift to be paid" });
@@ -29,13 +29,14 @@ export default [
 	},
 	{
 		name: "menu-wait",
-		about: "A world carried on after a wait on the start screen opens with its clock at nought: no shift is paid for the wait, and the next visitor and disaster are as far off as when it was saved",
+		about: "A world carried on after a wait on the start screen opens with its clock at nought: no shift is paid for the wait, and the next disaster is as far off as when it was saved",
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Mayor", mode: "Creative" });
+			await game.begin({ mode: "Creative" });
+			const first = await game.g(`d.due.disaster`);
 			await game.call(`g.testRun(30)`);
 			const was = await game.g(`d.due`);
-			less(was.incident, 65, "half a minute nearer the first visitor");
+			close(first - was.disaster, 30, 2, "half a minute nearer the first disaster");
 			await game.call(`g.save()`);
 			await game.reload();
 			// Longer on the start screen than a shift is.
@@ -45,8 +46,7 @@ export default [
 			const now = await game.g(`({ clock: d.clock, due: d.due })`);
 			less(now.clock, 3, "the clock starts with the game, not with the page");
 			equal(now.due.paid, 0, "no shift is paid for the wait");
-			close(now.due.incident + now.clock, was.incident, 2, "the visitor is as far off as it was");
-			close(now.due.disaster + now.clock, was.disaster, 2, "and the disaster");
+			close(now.due.disaster + now.clock, was.disaster, 2, "the disaster is as far off as it was");
 			atLeast(now.due.shift + now.clock, 0, "the shift is still to come");
 		},
 	},
@@ -56,7 +56,7 @@ export default [
 		about: "A tidal wave comes on the game's clock: it waits under the Menu, a save made while it is coming keeps it, and it lands when the clock gets there",
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Mayor", mode: "Creative" });
+			await game.begin({ mode: "Creative" });
 			await game.call(`[g.testWave(), g.testRun(4)]`);
 			close(await game.g(`d.due.wave`), 12, 0.6, "the wave is twelve seconds off");
 			await game.dom(`window.__sheet("pause")`);

@@ -12,13 +12,10 @@ import {
 	dayLength,
 	DRONE_REACH,
 	DUSK,
-	effects,
 	fishAt,
 	FIXED,
-	GOVERNMENTS,
 	HOUSE_HOLDS,
 	inWeather,
-	LAWS,
 	LEVEL_WORTH,
 	lookFor,
 	MAPS,
@@ -31,7 +28,6 @@ import {
 	phaseAt,
 	pips,
 	PLATFORMS,
-	RANKS,
 	secondsBetween,
 	secondsInto,
 	shown,
@@ -120,33 +116,9 @@ describe("levels", () => {
 	});
 });
 
-describe("ranks", () => {
-	it("start at nothing and ask for more each time", () => {
-		expect(RANKS[0]).toMatchObject({ at: 0, needs: [], goods: 0 });
-		for (let n = 1; n < RANKS.length; n++) {
-			expect(RANKS[n]?.at).toBeGreaterThan(RANKS[n - 1]?.at as number);
-			expect(RANKS[n]?.goods).toBeGreaterThanOrEqual(RANKS[n - 1]?.goods as number);
-		}
-		expect(unique(RANKS.map((r) => r.label))).toBe(true);
-	});
-
-	it("ask only for builds that exist, and the last for recognition", () => {
-		const known = ["fed", "powered", "watered", "content", "wired", "harbour", "recognised", "collected", "taxed"];
-		const ids: string[] = BUILDS.map((b) => b.id);
-		for (const rank of RANKS) for (const need of rank.needs) expect(known.includes(need) || ids.includes(need), need).toBe(true);
-		expect(RANKS.at(-1)?.needs).toContain("recognised");
-		expect(RANKS.slice(0, -1).every((r) => !r.needs.includes("recognised"))).toBe(true);
-	});
-
-	it("can each be reached by the difficulty goals set", () => {
-		const top = RANKS.at(-1)?.at ?? 0;
-		for (const mode of MODES) expect(mode.goal).toBeLessThanOrEqual(top);
-	});
-});
-
-describe("modes, governments and laws", () => {
+describe("modes and maps", () => {
 	it("have unique ids", () => {
-		for (const list of [MODES, GOVERNMENTS, LAWS, MAPS]) expect(unique(list.map((x) => x.id))).toBe(true);
+		for (const list of [MODES, MAPS]) expect(unique(list.map((x) => x.id))).toBe(true);
 	});
 
 	it("make Creative free, and nothing else", () => {
@@ -171,21 +143,6 @@ describe("modes, governments and laws", () => {
 		expect(medium.prices).toBeLessThan(hard.prices);
 		expect(easy.patience).toBeGreaterThan(medium.patience);
 		expect(medium.patience).toBeGreaterThan(hard.patience);
-	});
-
-	it("keep every multiplier positive", () => {
-		for (const p of [...GOVERNMENTS, ...LAWS]) {
-			expect(p.income).toBeGreaterThan(0);
-			expect(p.prices).toBeGreaterThan(0);
-			expect(p.upkeep).toBeGreaterThanOrEqual(0);
-		}
-		for (const g of GOVERNMENTS) expect(g.sting).toBeGreaterThan(0);
-	});
-
-	it("describe a policy in words that match its numbers", () => {
-		expect(effects({ id: "x", label: "X", income: 0.85, mood: 0.1, prices: 1, upkeep: 0 })).toBe("Income −15% · Mood +10");
-		expect(effects({ id: "x", label: "X", income: 1.2, mood: -0.02, prices: 0.9, upkeep: 3 })).toBe("Income +20% · Mood −2 · Prices −10% · Costs 3");
-		expect(effects({ id: "x", label: "X", income: 1, mood: 0, prices: 1, upkeep: 0 })).toBe("");
 	});
 
 	it("step taxes evenly up to the most", () => {
@@ -363,56 +320,74 @@ describe("a metre, as the player is told it", () => {
 });
 
 describe("the day's shape", () => {
-	it("is the same turn of the sky for both, with dusk before night before dawn", () => {
+	it("is one turn of the sky in four parts, with dusk before night before dawn", () => {
 		expect(DUSK).toBeLessThan(NIGHT);
 		expect(NIGHT).toBeLessThan(DAWN);
-		for (const shape of ["mayor", "colonist"] as const) {
-			const parts = DAY_PARTS[shape];
-			expect(parts[0][0]).toBe(0);
-			expect(parts.at(-1)?.[1]).toBe(1);
-			parts.forEach(([from], n) => expect(from).toBe(n ? parts[n - 1]?.[1] : 0));
-		}
+		expect(DAY_PARTS).toHaveLength(4);
+		expect(DAY_PARTS[0]?.[0]).toBe(0);
+		expect(DAY_PARTS.at(-1)?.[1]).toBe(1);
+		DAY_PARTS.forEach(([from, to, seconds], n) => {
+			expect(from).toBe(n ? DAY_PARTS[n - 1]?.[1] : 0);
+			expect(to).toBeGreaterThan(from);
+			expect(seconds).toBeGreaterThan(0);
+		});
+		expect(DAY_PARTS.map(([from]) => from)).toEqual([0, DUSK, NIGHT, DAWN]);
 	});
 
-	it("leaves a Mayor's day as it was: 210 seconds, turning evenly", () => {
-		expect(dayLength("mayor")).toBeCloseTo(DAY_SECONDS);
-		for (const c of [0.1, 0.5, 0.65, 0.8, 0.95]) {
-			expect(secondsInto(c, "mayor")).toBeCloseTo(c * DAY_SECONDS);
-			expect(dayAfter(c, 7, "mayor")).toBeCloseTo(c + 7 / DAY_SECONDS);
-		}
+	it("has a dusk of 50 s, a night of 130 s and a dawn of 20 s, after a daylight that turns at the old pace", () => {
+		expect(secondsInto(DUSK)).toBeCloseTo(DUSK * DAY_SECONDS);
+		for (const c of [0.1, 0.3, 0.5]) expect(secondsInto(c)).toBeCloseTo(c * DAY_SECONDS);
+		expect(secondsBetween(DUSK, NIGHT)).toBeCloseTo(50);
+		expect(secondsBetween(NIGHT, DAWN)).toBeCloseTo(130);
+		expect(secondsBetween(DAWN, 1)).toBeCloseTo(20);
+		expect(dayLength()).toBeCloseTo(DUSK * DAY_SECONDS + 50 + 130 + 20);
+		expect(dayLength()).toBeCloseTo(126 + 50 + 130 + 20);
+		// The night is more than a third of the day.
+		expect(130 / dayLength()).toBeGreaterThan(0.38);
 	});
 
-	it("gives a Colonist a dusk of 50 s and a night of 130 s, with the daylight as long as it was", () => {
-		expect(secondsInto(DUSK, "colonist")).toBeCloseTo(DUSK * DAY_SECONDS);
-		expect(secondsBetween(DUSK, NIGHT, "colonist")).toBeCloseTo(50);
-		expect(secondsBetween(NIGHT, DAWN, "colonist")).toBeCloseTo(130);
-		expect(dayLength("colonist")).toBeCloseTo(126 + 50 + 130 + 20);
-		// The night is more than a third of the day, where it was a fifth.
-		expect(130 / dayLength("colonist")).toBeGreaterThan(0.38);
+	it("counts the seconds into the day from none at dawn to all of it, never backwards", () => {
+		expect(secondsInto(0)).toBe(0);
+		expect(secondsInto(1)).toBeCloseTo(dayLength());
+		expect(secondsInto(-0.5)).toBe(0);
+		expect(secondsInto(1.5)).toBeCloseTo(dayLength());
+		for (let c = 0.01; c <= 1; c += 0.01) expect(secondsInto(c)).toBeGreaterThan(secondsInto(c - 0.01));
 	});
 
 	it("moves on by real seconds, through the parts and over the turn of the day", () => {
-		for (const shape of ["mayor", "colonist"] as const) {
-			let c = 0;
-			let seconds = 0;
-			while (c < 1) {
-				c = dayAfter(c, 0.1, shape);
-				seconds += 0.1;
-			}
-			expect(seconds).toBeCloseTo(dayLength(shape), 0);
-			// One long step lands where many short ones do.
-			let fine = 0.55;
-			for (let n = 0; n < 900; n++) fine = dayAfter(fine, 0.1, shape);
-			expect(dayAfter(0.55, 90, shape)).toBeCloseTo(fine, 6);
+		let c = 0;
+		let seconds = 0;
+		while (c < 1) {
+			c = dayAfter(c, 0.1);
+			seconds += 0.1;
 		}
-		expect(dayAfter(DUSK, 50, "colonist")).toBeCloseTo(NIGHT);
-		expect(dayAfter(NIGHT, 65, "colonist")).toBeCloseTo((NIGHT + DAWN) / 2);
-		expect(dayAfter(0.99, 30, "colonist")).toBeGreaterThan(1);
+		expect(seconds).toBeCloseTo(dayLength(), 0);
+		// One long step lands where many short ones do.
+		let fine = 0.55;
+		for (let n = 0; n < 900; n++) fine = dayAfter(fine, 0.1);
+		expect(dayAfter(0.55, 90)).toBeCloseTo(fine, 6);
+		expect(dayAfter(0.2, 7)).toBeCloseTo(0.2 + 7 / DAY_SECONDS);
+		expect(dayAfter(DUSK, 50)).toBeCloseTo(NIGHT);
+		expect(dayAfter(NIGHT, 65)).toBeCloseTo((NIGHT + DAWN) / 2);
+		expect(dayAfter(0.99, 30)).toBeGreaterThan(1);
+		expect(dayAfter(0.4, 0)).toBe(0.4);
+		expect(dayAfter(0.4, -5)).toBe(0.4);
+	});
+
+	it("agrees with itself: moving on by the seconds between two hours lands on the second", () => {
+		for (const [from, to] of [
+			[0.1, 0.5],
+			[0.5, DUSK],
+			[0.55, NIGHT],
+			[DUSK, DAWN],
+			[0.2, 0.99],
+		] as const)
+			expect(dayAfter(from, secondsBetween(from, to))).toBeCloseTo(to, 6);
 	});
 
 	it("says how long a sleep is: from any hour to the next morning", () => {
-		expect(secondsBetween(NIGHT, 1.03, "colonist")).toBeCloseTo(130 + 20 + 0.03 * DAY_SECONDS);
-		expect(secondsBetween(0.55, 1.03, "mayor")).toBeCloseTo(0.48 * DAY_SECONDS);
+		expect(secondsBetween(NIGHT, 1.03)).toBeCloseTo(130 + 20 + 0.03 * DAY_SECONDS);
+		expect(secondsBetween(0.55, 1.03)).toBeCloseTo(dayLength() - secondsInto(0.55) + 0.03 * DAY_SECONDS);
 	});
 });
 

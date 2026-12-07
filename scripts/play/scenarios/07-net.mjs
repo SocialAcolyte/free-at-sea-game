@@ -14,8 +14,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			const at = (await game.call(`g.testBlocks()`)).at;
 			const key = async () => {
 				let base = null;
@@ -52,8 +51,7 @@ export default [
 				[a, "Ana Reef", 0],
 				[b, "Ben Shoal", 1],
 			]) {
-				await game.begin({ play: "Colonist", mode: "Creative", name, site });
-				await game.call(`g.testOpening(true)`);
+				await game.begin({ mode: "Creative", name, site });
 			}
 			const ana = await a.dom(`window.__net.self()`);
 			await b.waitDom(`window.__net.peers().some((p) => p.id === ${JSON.stringify(ana)} && p.playing !== false)`, { what: "Ben to see Ana", timeout: 15000 });

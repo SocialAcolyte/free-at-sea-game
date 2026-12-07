@@ -35,8 +35,8 @@ class FakeSocket {
 	}
 }
 
-const ME: Omit<Presence, "id"> = { name: "Ana", play: "survival", x: 1.23456, y: 0.5, z: -7.0004, heading: 3.14159265, vessel: null, tint: [0.12345, 0.5, 1], base: { x: 10.00049, z: 2, decks: [[1.11111, 2]] } };
-const other = (id: string, x = 0): Presence & { t: string } => ({ t: "me", id, name: id, play: "mayor", x, y: 0, z: 0, heading: 0, vessel: "tug", tint: [1, 0, 0], base: null });
+const ME: Omit<Presence, "id"> = { name: "Ana", x: 1.23456, y: 0.5, z: -7.0004, heading: 3.14159265, vessel: null, tint: [0.12345, 0.5, 1], base: { x: 10.00049, z: 2, decks: [[1.11111, 2]] } };
+const other = (id: string, x = 0): Presence & { t: string } => ({ t: "me", id, name: id, x, y: 0, z: 0, heading: 0, vessel: "tug", tint: [1, 0, 0], base: null });
 
 /** The address a page asks the relay at: the relay's, with the id it would like and the key that is its claim to it. */
 const ASKED = "ws://relay/net?id=aaaaaaaa&key=aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -82,7 +82,7 @@ describe("saying where we are", () => {
 		expect(SEND_EVERY).toBe(100);
 		expect(socket().sent).toHaveLength(10);
 		const sent = JSON.parse(socket().sent[0]!) as Record<string, unknown>;
-		expect(sent).toEqual({ t: "me", id: "me1", name: "Ana", play: "survival", x: 1.235, y: 0.5, z: -7, heading: 3.142, vessel: null, tint: [0.123, 0.5, 1], base: { x: 10, z: 2, decks: [[1.111, 2]] } });
+		expect(sent).toEqual({ t: "me", id: "me1", name: "Ana", x: 1.235, y: 0.5, z: -7, heading: 3.142, vessel: null, tint: [0.123, 0.5, 1], base: { x: 10, z: 2, decks: [[1.111, 2]] } });
 	});
 });
 
@@ -105,7 +105,7 @@ describe("the others", () => {
 		const { net, socket } = setup();
 		socket().open();
 		socket().hear({ ...other("b"), extra: "x" });
-		expect(net.peers()).toEqual([{ id: "b", name: "b", play: "mayor", x: 0, y: 0, z: 0, heading: 0, vessel: "tug", tint: [1, 0, 0], base: null }]);
+		expect(net.peers()).toEqual([{ id: "b", name: "b", x: 0, y: 0, z: 0, heading: 0, vessel: "tug", tint: [1, 0, 0], base: null }]);
 	});
 
 	it("says what is in a player's hand, and whether a glass is up at their eye", () => {
@@ -153,13 +153,43 @@ describe("the others", () => {
 	it("ignores what it cannot read", () => {
 		const { net, socket, joins } = setup();
 		socket().open();
-		for (const junk of ["{", "null", "[]", "42", '"me"', { t: "what" }, { t: "me" }, { ...other("b"), x: "far" }, { ...other("b"), play: "pirate" }, { ...other("b"), tint: [1, 2] }, { ...other("b"), base: { x: 1, z: 1, decks: [[1]] } }, { t: "gone" }])
+		for (const junk of [
+			"{",
+			"null",
+			"[]",
+			"42",
+			'"me"',
+			{ t: "what" },
+			{ t: "me" },
+			{ ...other("b"), x: "far" },
+			{ ...other("b"), name: 7 },
+			{ ...other("b"), vessel: 3 },
+			{ ...other("b"), tint: [1, 2] },
+			{ ...other("b"), base: { x: 1, z: 1, decks: [[1]] } },
+			{ t: "gone" },
+		])
 			socket().hear(junk);
 		socket().onmessage?.({ data: new ArrayBuffer(4) });
 		expect(net.peers()).toEqual([]);
 		expect(joins).toEqual([]);
 		expect(net.self()).toBe("me1");
 		expect(net.debug()).toMatchObject({ heard: 0 });
+	});
+
+	it("takes a player from a page that still says which way it plays, and drops the word", () => {
+		const { net, socket } = setup();
+		socket().open();
+		// An older page sends `play`; a newer one does not. Neither is turned away for it, whatever it says.
+		socket().hear({ ...other("b"), play: "mayor" });
+		socket().hear({ ...other("c"), play: "pirate" });
+		socket().hear(other("d"));
+		expect(
+			net
+				.peers()
+				.map((peer) => peer.id)
+				.sort(),
+		).toEqual(["b", "c", "d"]);
+		for (const peer of net.peers()) expect(peer).not.toHaveProperty("play");
 	});
 
 	it("lets everyone go when the game leaves the network, and stops trying", () => {

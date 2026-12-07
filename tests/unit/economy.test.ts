@@ -3,6 +3,7 @@ import { OFF_GRID } from "@/game/areas";
 import { createBlocks, NEEDS, PARTS } from "@/game/blocks";
 import {
 	type Books,
+	type Flow,
 	climateLines,
 	daylightOf,
 	HOUSE_RAIN,
@@ -21,11 +22,8 @@ import {
 	KWH_PER_POWER,
 	M3_PER_WATER,
 	modeLines,
-	needLine,
 	placeLines,
 	platformLines,
-	playLines,
-	policyLines,
 	powerOf,
 	seabedLines,
 	shortages,
@@ -40,6 +38,7 @@ import {
 	worthOf,
 } from "@/game/economy";
 import { SEABED } from "@/game/seabed";
+import { START, type TierView, tierGoals } from "@/game/tiers";
 import {
 	BLACKOUT,
 	BUILDS,
@@ -48,12 +47,10 @@ import {
 	FOOD_PRICE,
 	GOODS_FACTORY,
 	GOODS_PRICE,
-	GOVERNMENTS,
 	HABITAT_MOST,
 	HOUSE_HOLDS,
 	HUNGER,
 	KELP_FOOD,
-	LAWS,
 	LEVEL_WORTH,
 	MAPS,
 	MODES,
@@ -430,21 +427,29 @@ describe("the labels", () => {
 		clean(explain.food(flowOf(town([]))));
 	});
 
-	it("add the rows of the credits readout up to its total, less the laws", () => {
+	it("add the rows of the credits readout up to its total, less the upkeep of the decks", () => {
 		const t = town([deck("house", { holds: 20 }), deck("port")], { residents: 20, goods: 4 });
 		const lines = explain.credits(books(t, { tax: 50 }), 2);
 		const rows = lines.slice(1, -1).map((line) => Number(line.replace("−", "-").replace("+", "").split(" ").at(-1)));
 		const total = Number((lines[0] as string).split(" ")[0]?.replace("−", "-").replace("+", ""));
 		expect(rows.reduce((a, b) => a + b, 0)).toBeCloseTo(total, 0);
-		expect(lines).toContain("Laws −2");
+		expect(lines).toContain("Upkeep of the decks −2");
+		expect(lines.join()).not.toMatch(/Laws/);
+		// Decks that cost nothing to keep have no row.
+		expect(explain.credits(books(t, { tax: 50 }), 0).join()).not.toMatch(/Upkeep/);
 	});
 
-	it("put each government, law and tax into words", () => {
-		for (const p of [...GOVERNMENTS, ...LAWS]) clean(policyLines(p));
-		expect(policyLines(GOVERNMENTS.find((g) => g.lawless) as never)).toContain("No laws can be passed");
-		for (const g of GOVERNMENTS) expect(policyLines(g).length, g.id).toBeGreaterThan(0);
-		for (const which of ["tax", "fishTax", "mineTax"] as const) clean(taxLines(which, 1.5));
-		expect(taxLines("tax", 2)[1]).toBe("Each point above 10%: mood −3");
+	it("put each tax into words", () => {
+		for (const which of ["tax", "fishTax", "mineTax"] as const) {
+			clean(taxLines(which));
+			// What a point of tax costs in mood is the same for every town: nobody governs it otherwise.
+			expect(taxLines(which)[1]).toBe("Each point above 10%: mood −1.5");
+			expect(taxLines(which)[2]).toBe("Each point below 10%: mood +1");
+		}
+		expect(taxLines("tax")).toHaveLength(3);
+		expect(taxLines("fishTax").at(-1)).toBe("Felt by how much of the town works there");
+		expect(taxLines("mineTax").at(-1)).toBe("Felt by how much of the town works there");
+		expect(taxLines("fishTax")[0]).not.toBe(taxLines("mineTax")[0]);
 	});
 
 	it("put each climate, mode, place, platform, seabed build and site into words", () => {
@@ -459,14 +464,33 @@ describe("the labels", () => {
 			const only = [...BUILDS, ...SEABED].filter((b) => b.only === map.id).map((b) => b.label);
 			if (only.length) expect(climateLines(map, SEABED).at(-1)).toBe(`Only here: ${only.join(", ")}`);
 		}
+		// A difficulty is told as the one game meets it: lives, how long a meal lasts, when the shark comes, what a lost life costs, then how the town is priced, paid and kept.
 		for (const mode of MODES) clean(modeLines(mode));
-		// A Colonist is told their own difficulty: lives, how long a meal lasts, when the shark comes, what a lost life costs.
-		for (const mode of MODES) clean(modeLines(mode, true));
-		const told = (id: string) => modeLines(MODES.find((mode) => mode.id === id) as (typeof MODES)[number], true);
-		expect(told("easy")).toEqual(["3 lives · one back each dawn", "A fish lasts 88 s · Fed lasts 350 s", "A shark comes after 139 s in open water · the first only circles", "A lost life takes 50% of the bag"]);
-		expect(told("medium")).toEqual(["3 lives", "A fish lasts 53 s · Fed lasts 210 s", "A shark comes after 83 s in open water · the first only circles", "A lost life takes 50% of the bag"]);
+		const told = (id: string) => modeLines(MODES.find((mode) => mode.id === id) as (typeof MODES)[number]);
+		expect(told("easy")).toEqual([
+			"3 lives · one back each dawn",
+			"A fish lasts 88 s · Fed lasts 350 s",
+			"A shark comes after 139 s in open water · the first only circles",
+			"A lost life takes 50% of the bag · the last takes all of it",
+			"Prices ×0.8 · Income ×1.2",
+			"Mood +10 · A sad household leaves after 120 s",
+		]);
+		expect(told("medium")).toEqual([
+			"3 lives",
+			"A fish lasts 53 s · Fed lasts 210 s",
+			"A shark comes after 83 s in open water · the first only circles",
+			"A lost life takes 50% of the bag · the last takes all of it",
+			"Prices ×1 · Income ×1",
+			"A sad household leaves after 80 s",
+		]);
 		expect(told("hard")[1]).toBe("A fish lasts 40 s · Fed lasts 162 s");
-		for (const mode of MODES.filter((m) => !m.creative)) expect(modeLines(mode, true).join()).not.toMatch(/credits|Prices|household|Crops/);
+		expect(told("hard").slice(4)).toEqual(["Prices ×1.25 · Income ×0.9", "Mood −5 · A sad household leaves after 55 s"]);
+		expect(told("creative")).toEqual(["Everything is learned and free", "Nothing can kill", "Never hungry", "Nobody leaves"]);
+		for (const mode of MODES.filter((m) => !m.creative)) {
+			expect(modeLines(mode)).toHaveLength(6);
+			expect(modeLines(mode)[0]?.startsWith(`${START.life} lives`), mode.id).toBe(true);
+			expect(modeLines(mode).join()).not.toMatch(/Start with|Crops/);
+		}
 		expect(MODES.map((mode) => [mode.hunger, mode.shark])).toEqual([
 			[0.6, 0.6],
 			[1, 1],
@@ -480,7 +504,6 @@ describe("the labels", () => {
 			clean(lines);
 		}
 		for (const place of ["ocean", "islands", "canal", "coast", "lake"]) expect(placeLines(place).length).toBeGreaterThan(0);
-		for (const play of ["survival", "mayor", "colonist"]) expect(playLines(play).length).toBeGreaterThan(0);
 		expect(placeLines("nowhere")).toEqual([]);
 	});
 
@@ -489,35 +512,32 @@ describe("the labels", () => {
 	});
 });
 
-describe("what a rank needs", () => {
+/** A base as the tiers count it, with what this town makes and uses of each supply. */
+const tierView = (flow: Flow): TierView => ({
+	residents: 0,
+	platforms: 0,
+	builds: 0,
+	renown: 0,
+	food: { made: flow.foodMade, needed: flow.foodEaten },
+	power: { made: flow.powerMade, needed: flow.powerUsed },
+	water: { made: flow.waterMade, needed: flow.waterDrunk },
+});
+const supplyGoal = (flow: Flow, supply: "Food" | "Power" | "Water") => tierGoals(3, tierView(flow)).items.find((item) => item.label.startsWith(supply));
+
+describe("what a town is short of", () => {
 	const flow = flowOf(town([deck("solar"), deck("house"), deck("farm")], { residents: 5 }));
-	const none = () => false;
 
-	it("is met by food and power enough", () => {
-		expect(needLine("fed", flow, none, 0).done).toBe(true);
-		expect(needLine("powered", flow, none, 0).done).toBe(true);
+	it("meets a tier's goals for food and power when it makes enough of each", () => {
+		expect(supplyGoal(flow, "Food")?.done).toBe(true);
+		expect(supplyGoal(flow, "Power")?.done).toBe(true);
 		const starving = flowOf(town([deck("house")], { residents: 50 }));
-		expect(needLine("fed", starving, none, 0).done).toBe(false);
-		expect(needLine("powered", starving, none, 0).done).toBe(false);
+		expect(supplyGoal(starving, "Food")?.done).toBe(false);
+		expect(supplyGoal(starving, "Power")?.done).toBe(false);
 	});
 
-	it("is met by a build when the town has one", () => {
-		expect(needLine("school", flow, (use) => use === "school", 0)).toEqual({ label: "School", done: true });
-		expect(needLine("hall", flow, none, 0)).toEqual({ label: "Town Hall", done: false });
-	});
-
-	it("counts sad households, decks off the grid and a harbour over its berths", () => {
-		expect(needLine("content", flow, none, 0).done).toBe(true);
-		expect(needLine("content", flow, none, 3)).toEqual({ label: "No sad households (3 now)", done: false });
-		expect(needLine("wired", flow, none, 0).done).toBe(true);
-		expect(needLine("wired", flowOf(town([deck("house", { grid: false })])), none, 0).done).toBe(false);
-		expect(needLine("harbour", flow, none, 0, { traffic: 4, capacity: 4 }).done).toBe(true);
-		expect(needLine("harbour", flow, none, 0, { traffic: 4.1, capacity: 4 }).done).toBe(false);
-	});
-
-	it("leaves recognition to the story", () => {
-		const said = { label: "Treaty signed", done: false };
-		expect(needLine("recognised", flow, none, 0, undefined, said)).toBe(said);
+	it("counts the decks off the grid", () => {
+		expect(flow.offGrid).toBe(0);
+		expect(flowOf(town([deck("house", { grid: false })])).offGrid).toBe(1);
 	});
 
 	it("takes mood for a blackout by how short the power is", () => {
@@ -663,7 +683,7 @@ describe("water", () => {
 		expect(flowOf(town([])).watered).toBe(1);
 	});
 
-	it("short, every household's mood falls, and the rank's need says so", () => {
+	it("short, every household's mood falls, and a tier's goal says so", () => {
 		const dry = flowOf(town([], { residents: 10 }));
 		expect(dry.waterMade).toBe(0);
 		expect(shortages(dry).Thirsty).toBeCloseTo(-THIRST);
@@ -671,9 +691,8 @@ describe("water", () => {
 		expect(half.watered).toBeCloseTo(0.5, 9);
 		expect(shortages(half).Thirsty).toBeCloseTo(-THIRST / 2);
 		expect(shortages(flowOf(town([deck("house")], { residents: 5 }))).Thirsty).toBeCloseTo(0);
-		const none = () => false;
-		expect(needLine("watered", half, none, 0)).toEqual({ label: `Water ${fmt(half.waterMade)} / ${fmt(half.waterDrunk)}`, done: false });
-		expect(needLine("watered", flowOf(town([deck("house")], { residents: 5 })), none, 0).done).toBe(true);
+		expect(supplyGoal(half, "Water")).toEqual({ label: `Water ${fmt(half.waterMade)} / ${fmt(half.waterDrunk)}`, done: false });
+		expect(supplyGoal(flowOf(town([deck("house")], { residents: 5 })), "Water")?.done).toBe(true);
 		const lines = explain.water(half);
 		expect(lines[0]).toMatch(/^Made 1\.9: rain 1\.9$/);
 		expect(lines.some((line) => line.startsWith("Short: mood −15"))).toBe(true);

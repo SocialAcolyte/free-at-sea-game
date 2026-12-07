@@ -25,12 +25,15 @@ export interface TechNode {
 	branch: string;
 	tier: number;
 	needs: string[];
-	level: number;
+	/** The tier the base must have reached for it to open. */
+	at: number;
 	cost: string;
 	can: boolean;
 	why: string;
 	state: "locked" | "open" | "owned";
 	gives: string[];
+	/** The town's research, begun from anywhere and paid in credits; left out or false for what the workbench teaches. */
+	town?: boolean;
 }
 export interface Tech {
 	branches: string[];
@@ -48,11 +51,8 @@ export interface Kit {
 export interface Journal {
 	found: { id: string; title: string; text: string; where: string }[];
 	total: number;
-	remembered: string[];
 	/** Where things are found, place by place and habitat by habitat: which entries of each are in, of how many, and where to look for the rest. */
 	groups?: { id: string; label: string; look: string; found: string[]; of: number }[];
-	/** What a Colonist's ending waits for, each against what it takes. */
-	ending?: string[];
 }
 
 type Extra = Partial<{
@@ -125,11 +125,11 @@ const fakeTech = (): Tech => {
 		["lamp", "Tug Lamp", "Boat", 0, [], 6, "2 Scrap · 1 Pearl", ["Sharks keep off the tug at night"]],
 		["ram", "Bow Plate", "Boat", 1, ["lamp"], 14, "8 Scrap", ["The tug shrugs off a bump"]],
 	];
-	const nodes = raw.map(([id, name, branch, tier, needs, level, cost, gives]): TechNode => {
+	const nodes = raw.map(([id, name, branch, tier, needs, at, cost, gives]): TechNode => {
 		const have = owned.has(id);
 		const ready = needs.every((need) => owned.has(need));
-		const can = !have && ready && level <= 4;
-		return { id, name, branch, tier, needs, level, cost, can, why: have ? "" : !ready ? `Needs ${needs.filter((need) => !owned.has(need)).join(", ")}` : level > 4 ? `At level ${level}` : "", state: have ? "owned" : ready ? "open" : "locked", gives };
+		const can = !have && ready && at <= 4;
+		return { id, name, branch, tier, needs, at, cost, can, why: have ? "" : !ready ? `Needs ${needs.filter((need) => !owned.has(need)).join(", ")}` : at > 4 ? "At Nation" : "", state: have ? "owned" : ready ? "open" : "locked", gives };
 	});
 	return { branches: ["Tools", "Body", "Camp", "Boat"], nodes };
 };
@@ -193,7 +193,6 @@ export const journalOf = (game: Game | null): Journal | null => {
 					{ id: "b", title: "A child's drawing", text: "A town on the water, with a flag on every roof. Someone has written a name under it and rubbed it out.", where: "Beach camp" },
 				],
 				total: 24,
-				remembered: ["Slept aboard the first night", "Shared the fruit"],
 			}
 		: null;
 };

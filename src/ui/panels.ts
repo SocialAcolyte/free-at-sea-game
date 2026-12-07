@@ -2,9 +2,9 @@
  * The corner's lists: Town Hall, Sea, Fleet, Bases, Bag, and for a Colonist the Town's own readouts. One is open at a
  * time, each under its title with a Close beside it; Escape shuts whichever is open and gives the keyboard back.
  */
-import { fmt, policyLines, taxLines } from "../game/economy";
+import { fmt, taxLines } from "../game/economy";
 import type { ItemId } from "../game/survive";
-import { effects, GOVERNMENTS, LAWS, shown as metresOf, TAX_STEP } from "../game/world";
+import { shown as metresOf, TAX_STEP } from "../game/world";
 import { $, app, audio, body, esc, signed as sign } from "./app";
 import { kitOf } from "./fake";
 import { ui } from "./hud";
@@ -60,7 +60,7 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 		audio.ui();
 	});
 
-/** Town Hall: the tax, how the town is run, and its laws. */
+/** Town Hall: the three taxes, and what the decks cost to keep. */
 (() => {
 	const el = $("[data-hall]");
 	const into = inner(el);
@@ -69,14 +69,12 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 	const figures = () => {
 		const game = app.game;
 		if (!game || el.hidden) return;
-		const town = game.town();
-		const sting = GOVERNMENTS.find((g) => g.id === town.government)?.sting ?? 1;
 		const taxes = game.taxes();
 		const put = (selector: string, text: string) => {
 			const node = into.querySelector<HTMLElement>(selector);
 			if (node && node.textContent !== text) node.textContent = text;
 		};
-		put("[data-takings]", `Taxes ${fmt(taxes.income)} / shift${taxes.upkeep ? ` · Laws −${taxes.upkeep}` : ""}`);
+		put("[data-takings]", `Taxes ${fmt(taxes.income)} / shift${taxes.upkeep ? ` · Upkeep −${fmt(taxes.upkeep)}` : ""}`);
 		put("[data-unrest]", [taxes.unrest < -0.05 ? `Tax changes: mood ${signed(taxes.unrest)}` : "", taxes.wait ? `A change in the next ${taxes.wait} s: mood −${fmt(taxes.penalty)}` : ""].filter(Boolean).join(" · "));
 		for (const row of taxes.rows) {
 			const told = (step: typeof row.up, word: string) =>
@@ -84,7 +82,7 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 			put(`[data-yield="${row.key}"] [data-now]`, `Now ${fmt(row.income)} / shift`);
 			put(`[data-yield="${row.key}"] [data-down]`, told(row.down, "At"));
 			put(`[data-yield="${row.key}"] [data-up]`, told(row.up, "At"));
-			const about = [...taxLines(row.key, sting), row.key === "tax" ? `One hand harvest pays ${fmt(taxes.harvest)} on top` : "", `A change within ${taxes.rest} s of the last decision: mood −${fmt(taxes.penalty)} for a while`, "Steps a few seconds apart are one decision"].filter(Boolean).join("|");
+			const about = [...taxLines(row.key), row.key === "tax" ? `One hand harvest pays ${fmt(taxes.harvest)} on top` : "", `A change within ${taxes.rest} s of the last decision: mood −${fmt(taxes.penalty)} for a while`, "Steps a few seconds apart are one decision"].filter(Boolean).join("|");
 			const line = into.querySelector<HTMLElement>(`[data-rate="${row.key}"]`);
 			if (line && line.dataset.about !== about) line.dataset.about = about;
 		}
@@ -96,35 +94,22 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 		const rate = (key: "tax" | "fishTax" | "mineTax", value: number) =>
 			`<div class="stepper" data-rate="${key}" data-about-title="${LABELS[key]} ${value}%"><span>${LABELS[key]}</span><button type="button" data-tax="${key}" data-by="-1" aria-label="Lower ${LABELS[key]}">−</button><b>${value}%</b><button type="button" data-tax="${key}" data-by="1" aria-label="Raise ${LABELS[key]}">+</button></div>
 			<p class="note" data-yield="${key}"><span data-now></span><span data-down></span><span data-up></span></p>`;
-		const rule = GOVERNMENTS.find((g) => g.id === town.government);
 		const kept = document.activeElement instanceof HTMLElement && into.contains(document.activeElement) ? document.activeElement.dataset : null;
 		into.innerHTML = `
-			<h3>Government</h3>
-			<p class="line" data-about-title="${esc(rule?.label ?? "")}" data-about="${esc(rule ? policyLines(rule).join("|") : "")}"><b>${esc(rule?.label ?? "")}</b></p>
-			<p class="note"><span>${esc(rule ? effects(rule) : "")}</span></p>
 			<h3>Taxes</h3>
 			<p class="note"><span data-takings></span><span class="warn" data-unrest></span></p>
-			${rate("tax", town.tax)}${rate("fishTax", town.fishTax)}${rate("mineTax", town.mineTax)}
-			${
-				town.lawless
-					? ""
-					: `<h3>Laws</h3><div class="set">${LAWS.map((law) => {
-							const on = town.laws.includes(law.id);
-							return `<button type="button" data-law="${law.id}" data-about-title="${esc(law.label)}" data-about="${esc([...policyLines(law), on ? "In force: tap to repeal" : "Tap to pass"].join("|"))}" aria-pressed="${on}">${esc(law.label)}<small>${on ? "In force · " : ""}${esc(effects(law))}</small></button>`;
-						}).join("")}</div>`
-			}`;
+			${rate("tax", town.tax)}${rate("fishTax", town.fishTax)}${rate("mineTax", town.mineTax)}`;
 		// The button that was pressed keeps the keyboard through the redraw.
-		if (kept) into.querySelector<HTMLElement>(kept.tax ? `[data-tax="${kept.tax}"][data-by="${kept.by}"]` : `[data-law="${kept.law}"]`)?.focus();
+		if (kept?.tax) into.querySelector<HTMLElement>(`[data-tax="${kept.tax}"][data-by="${kept.by}"]`)?.focus();
 		figures();
 	};
 	into.addEventListener("click", (event) => {
 		const button = (event.target as Element).closest<HTMLButtonElement>("button");
 		const game = app.game;
 		if (!button || !game) return;
-		const { tax, by, law } = button.dataset;
+		const { tax, by } = button.dataset;
 		const town = game.town();
 		if (tax === "tax" || tax === "fishTax" || tax === "mineTax") game.setTax(tax, town[tax] + Number(by) * TAX_STEP);
-		if (law) game.toggleLaw(law);
 		audio.ui();
 		paint();
 	});
@@ -322,7 +307,6 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 	const paint = () => {
 		const game = app.game;
 		if (!game || el.hidden) return;
-		if (!game.colonist) return void panel(null);
 		const bag = game.bag();
 		const kit = kitOf(game);
 		const html = `<h3>${esc(bag.name)}</h3>

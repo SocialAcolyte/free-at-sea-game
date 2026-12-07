@@ -3,16 +3,16 @@
  * the Anton face for names and numbers, small spaced capitals for labels, a dark halo to hold them against bright sky
  * and night water alike. The page is a handful of regions that keep clear of one another:
  *
- *   top left      the readouts (.status): a Mayor's town, or a Colonist's own body, and the goal under them
+ *   top left      the readouts (.status): the player's own body, the tier and the Renown, and the next tier's needs under them
  *   top right     the words that open things (.corner), and under them the open list (.panel)
  *   upper middle  the news line, the tour's one instruction, a visitor's card
- *   bottom left   whoever is talking, the Supplier and his list, a Colonist's prompts (and the stick, on touch)
+ *   bottom left   whoever is talking, the Supplier and his list, the prompts (and the stick, on touch)
  *   bottom middle the tug's instruments
- *   lower right   left empty: the Colonist's hand is drawn there, in the scene
+ *   lower right   left empty: the hand is drawn there, in the scene
  *   over it all   the sheets: map, tech, Menu, controls
  *
  * Lengths the regions need of each other are measured by src/ui/layout.ts: --hud-end, --corner-w, --shop-top, --word-h,
- * --prompt-top (where the Colonist's prompts begin) and --talk-w (how wide the talking card is).
+ * --prompt-top (where the prompts begin) and --talk-w (how wide the talking card is).
  */
 :root {
 	--paper: oklch(0.965 0.008 85);
@@ -147,12 +147,27 @@ input:focus-visible {
 	transition: width 0.3s;
 }
 
-/* First paint, and the whole show without WebGL. */
+/* First paint, and the whole show without WebGL: the sky, and the sea coming up under it to where the scene's horizon will be. */
 .ground {
 	position: fixed;
 	inset: 0;
 	z-index: 0;
-	background-image: linear-gradient(oklch(0.5 0.07 250), oklch(0.82 0.03 235) 44%, oklch(0.32 0.06 245) 46%, var(--ocean));
+	overflow: hidden;
+	background-image: linear-gradient(oklch(0.5 0.07 250), oklch(0.82 0.03 235) 62%, oklch(0.88 0.03 225));
+}
+
+.ground::after {
+	content: "";
+	position: absolute;
+	inset: 45% 0 -2% 0;
+	background-image: linear-gradient(oklch(0.62 0.05 232), oklch(0.32 0.06 245) 5%, var(--ocean) 70%);
+	animation: tide 2.6s cubic-bezier(0.16, 0.8, 0.24, 1) both;
+}
+
+@keyframes tide {
+	from {
+		translate: 0 104%;
+	}
 }
 
 canvas[data-tessellate] {
@@ -250,10 +265,8 @@ canvas[data-live] {
 }
 
 [data-step="start"] [data-step-of="start"],
-[data-step="who"] [data-step-of="who"],
-[data-step="world"] [data-step-of="world"],
-[data-step="rule"] [data-step-of="rule"],
-[data-step="mode"] [data-step-of="mode"] {
+[data-step="look"] [data-step-of="look"],
+[data-step="world"] [data-step-of="world"] {
 	display: grid;
 }
 
@@ -410,6 +423,38 @@ p.about {
 	display: none;
 }
 
+/* Creative, beside the difficulties: a word that is marked when it is on, and the row it overrides goes quiet. */
+.pick .row .row {
+	padding: 0;
+	font-size: inherit;
+}
+
+.pick .toggle {
+	margin-left: 1.2rem;
+	font: inherit;
+	text-transform: uppercase;
+	opacity: 0.75;
+}
+
+.pick .toggle::before {
+	content: "+ ";
+	opacity: 0.6;
+}
+
+.pick .toggle[aria-pressed="true"] {
+	color: var(--good);
+	opacity: 1;
+}
+
+.pick .toggle[aria-pressed="true"]::before {
+	content: "› ";
+	opacity: 1;
+}
+
+.pick .row[data-off] {
+	opacity: 0.4;
+}
+
 .naming {
 	display: flex;
 	justify-content: center;
@@ -440,11 +485,6 @@ p.about {
 .naming input:focus-visible {
 	text-decoration: none;
 	border-bottom-width: 2px;
-}
-
-[data-screen="loading"] .choices {
-	opacity: 0;
-	pointer-events: none;
 }
 
 [data-screen="play"] .menu,
@@ -933,15 +973,15 @@ p.site-about {
 }
 
 /* On foot the town's readouts wait behind a word: asked for, they come as a list under it. */
-body[data-play="colonist"] .town {
+body .town {
 	display: none;
 }
 
-body[data-play="colonist"][data-panel="town"] .status {
+body[data-panel="town"] .status {
 	z-index: 5;
 }
 
-body[data-play="colonist"][data-panel="town"] .town {
+body[data-panel="town"] .town {
 	position: fixed;
 	z-index: 4;
 	top: 8.2rem;
@@ -954,22 +994,22 @@ body[data-play="colonist"][data-panel="town"] .town {
 	scrollbar-width: none;
 }
 
-body[data-play="colonist"][data-panel="town"] .town :is(.lead, .quiet) {
+body[data-panel="town"] .town :is(.lead, .quiet) {
 	display: grid;
 	gap: 0.1rem;
 	justify-items: end;
 	font-size: 0.75rem;
 }
 
-body[data-play="colonist"][data-panel="town"] .town .lead::before {
+body[data-panel="town"] .town .lead::before {
 	display: none;
 }
 
-body[data-play="colonist"][data-panel="town"] .town span {
+body[data-panel="town"] .town span {
 	margin: 0;
 }
 
-body[data-play="colonist"][data-panel="town"] .town b {
+body[data-panel="town"] .town b {
 	font-size: 1.25rem;
 }
 
@@ -1024,13 +1064,8 @@ body[data-play="colonist"][data-panel="town"] .town b {
 	content: "› ";
 }
 
-body:not([data-play="colonist"]) :is([data-bag-open], [data-town-open]) {
-	display: none;
-}
-
 /* On foot the town's own lists are reached through Town. */
-body[data-play="colonist"] .corner :is([data-hall-open], [data-bases-open], [data-fleet-open], [data-sea-open]),
-body:not([data-play="colonist"]) .corner [data-journal-open] {
+body .corner :is([data-hall-open], [data-bases-open], [data-fleet-open], [data-sea-open]) {
 	display: none;
 }
 
@@ -1378,7 +1413,7 @@ body[data-sheet] .middle {
 }
 
 /* On foot the lower left is the prompts': whoever talks does it from the upper right, under the corner's words. */
-body[data-play="colonist"] .talk:not(.incident) {
+body .talk:not(.incident) {
 	left: auto;
 	right: var(--edge-r);
 	bottom: auto;
@@ -1387,13 +1422,13 @@ body[data-play="colonist"] .talk:not(.incident) {
 }
 
 /* The news line keeps clear of them: it is as much narrower each side as the card is wide, and stays in the middle. */
-body[data-play="colonist"]:has(.talk[data-on]:not(.incident)) .news {
+body:has(.talk[data-on]:not(.incident)) .news {
 	max-width: calc(100vw - 2 * (var(--talk-w) + var(--edge-r) + 1rem));
 }
 
 /* While an item is written out beside the Supplier, or a list is open under the corner, the card steps back. */
 body[data-shop]:has(.hand[data-on]) .talk:not(.incident),
-body[data-play="colonist"][data-panel] .talk:not(.incident),
+body[data-panel] .talk:not(.incident),
 body[data-sheet] .talk:not(.incident) {
 	opacity: 0;
 }
@@ -1559,6 +1594,51 @@ body[data-sheet] .talk:not(.incident) {
 
 .banner[data-on] {
 	animation: show 5s both;
+}
+
+/* A tier reached: its name across the view in the title's face, and under it what it opens. It comes, stands, and goes. */
+.tierup {
+	position: fixed;
+	inset-inline: 0;
+	top: 22svh;
+	z-index: 4;
+	display: grid;
+	gap: 0.9rem;
+	justify-items: center;
+	text-align: center;
+	pointer-events: none;
+	opacity: 0;
+}
+
+.tierup[data-on] {
+	animation: show 7s both;
+}
+
+.tierup h2 {
+	font-family: var(--hero);
+	font-weight: 400;
+	font-size: min(17vw, 9.5rem);
+	line-height: 1;
+	text-transform: uppercase;
+	text-shadow: 0 0 1.5em oklch(0.12 0.03 250);
+}
+
+.tierup p {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.3rem 1.4rem;
+	max-width: min(52rem, calc(100vw - 2rem));
+	font-size: 0.8rem;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	text-shadow: var(--glow);
+}
+
+.tierup p i {
+	font-style: normal;
+	opacity: 0.7;
 }
 
 /* ───────────── Bottom left: the Supplier and his list. ───────────── */
@@ -1834,7 +1914,6 @@ body[data-shop] .hand[data-on] {
 	margin-top: 0;
 }
 
-body[data-play="mayor"] .prompt,
 body[data-sheet] :is(.prompt, .stick, .helm, .dot, .cue) {
 	display: none;
 }
@@ -1857,7 +1936,7 @@ body[data-shop] .prompt :is([data-kind="move"], [data-kind="note"]) {
 	display: none;
 }
 
-body[data-shop][data-play="colonist"] .hand {
+body[data-shop] .hand {
 	bottom: calc(var(--shop-top) + 3.2rem);
 }
 
@@ -1999,7 +2078,7 @@ body[data-shop] .helm {
 	pointer-events: none;
 }
 
-body[data-screen="play"][data-play="colonist"]:not([data-above]) .dot {
+body[data-screen="play"]:not([data-above]) .dot {
 	opacity: 0.6;
 }
 
@@ -3431,7 +3510,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 	/* A list takes the whole of a small screen: the news line, the prompts and the stick wait for it to shut. */
 	body[data-panel] :is(.middle, .prompt, .supplier, .build, .hand),
-	[data-screen="play"][data-play="colonist"][data-panel] .stick {
+	[data-screen="play"][data-panel] .stick {
 		display: none;
 	}
 
@@ -3446,7 +3525,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 		background: linear-gradient(to left, oklch(0.14 0.035 250 / 0.72), oklch(0.14 0.035 250 / 0.6) 70%, oklch(0.14 0.035 250 / 0.35));
 	}
 
-	body[data-play="colonist"][data-panel="town"] .town {
+	body[data-panel="town"] .town {
 		top: calc(var(--hud-end) + 5.8rem);
 	}
 
@@ -3465,13 +3544,13 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	/* On foot, only the next thing wanted: the rest is long work, and is in Town. */
-	body[data-play="colonist"] .goals span:not([data-done]) ~ span:not([data-done]) {
+	body .goals span:not([data-done]) ~ span:not([data-done]) {
 		display: none;
 	}
 
 	/* Whoever talks does it from the top, under the readouts, smaller. */
 	.talk:not(.incident),
-	body[data-play="colonist"] .talk:not(.incident) {
+	body .talk:not(.incident) {
 		left: var(--edge-l);
 		right: auto;
 		bottom: auto;
@@ -3482,16 +3561,16 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	/* The news line has the whole width here, and the card hangs under two lines of it. */
-	body[data-play="colonist"]:has(.talk[data-on]:not(.incident)) .news {
+	body:has(.talk[data-on]:not(.incident)) .news {
 		max-width: 100%;
 	}
 
 	/* On foot the card is in the way of the prompts: it keeps to a name and what was said. */
-	body[data-play="colonist"] .talk:not(.incident) :is(.bio, [data-talk-words]) {
+	body .talk:not(.incident) :is(.bio, [data-talk-words]) {
 		display: none;
 	}
 
-	body[data-play="colonist"] .talk:not(.incident) .said {
+	body .talk:not(.incident) .said {
 		width: min(15rem, calc(100vw - (var(--edge-l) + var(--edge-r)) - 5.4rem));
 	}
 
@@ -3722,12 +3801,12 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	/* On foot the left is the stick's and the prompts': whoever talks does it from the right. */
-	body[data-play="colonist"] .talk:not(.incident) {
+	body .talk:not(.incident) {
 		left: auto;
 		right: var(--edge-r);
 	}
 
-	body[data-play="colonist"] .talk:not(.incident) .said {
+	body .talk:not(.incident) .said {
 		width: 12.5rem;
 	}
 
@@ -3771,7 +3850,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 		padding-block: 0.2rem;
 	}
 
-	[data-screen="play"][data-play="colonist"] .stick {
+	[data-screen="play"] .stick {
 		display: grid;
 	}
 
@@ -3798,11 +3877,11 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	body[data-shop] :is(.prompt, .stick),
-	[data-screen="play"][data-play="colonist"][data-shop] .stick {
+	[data-screen="play"][data-shop] .stick {
 		display: none;
 	}
 
-	body[data-shop][data-play="colonist"] .hand {
+	body[data-shop] .hand {
 		bottom: calc(var(--shop-top) + 0.7rem);
 	}
 }
@@ -4032,7 +4111,7 @@ body:not([data-screen="play"]) [data-peers] {
 	display: none;
 }
 
-/* The Colonist's views: three words in the corner, the one in use bright behind its chevron. */
+/* The views: three words in the corner, the one in use bright behind its chevron. */
 .views {
 	display: inline-flex;
 	gap: 0.9rem;
@@ -4060,6 +4139,21 @@ body:not([data-screen="play"]) [data-peers] {
 	align-items: baseline;
 	gap: 0.65rem 1.1rem;
 	margin: 0;
+}
+
+/* The looks: fourteen numbers on one line, close set. */
+.lobby [data-looks] {
+	display: flex;
+	flex-wrap: nowrap;
+	gap: 0 0.95rem;
+}
+
+[data-step-of="look"] .lobby {
+	margin-top: 0;
+}
+
+[data-step-of="look"] .lobby-head {
+	min-width: 0;
 }
 
 .lobby-head {
@@ -4252,27 +4346,57 @@ body:not([data-screen="play"]) .race {
 	display: none;
 }
 
-/* Until the sea is drawing there is nothing to choose: the word says so, and the choices wait for it. */
+/*
+ * While something is being made: the part being made now in small capitals, and under it a hairline that fills by the
+ * parts done. It moves when the work does. Until the sea is drawing there is nothing to choose, and the choices wait.
+ */
 .loading {
-	position: absolute;
+	position: fixed;
+	z-index: 6;
 	inset-inline: 0;
-	top: 52svh;
+	top: 54svh;
+	display: none;
+	justify-items: center;
+	gap: 0.85rem;
 	margin: 0;
 	font-size: 0.75rem;
 	font-weight: 600;
 	letter-spacing: 0.3em;
 	text-transform: uppercase;
-	opacity: 0.8;
-	animation: wait 1.2s ease-in-out infinite alternate;
+	text-shadow: var(--glow);
+	pointer-events: none;
 }
 
-@keyframes wait {
-	to {
-		opacity: 0.35;
-	}
+body:is([data-screen="loading"], [data-making]) .loading {
+	display: grid;
+	animation: rise 0.5s both;
 }
 
-body:has(canvas[data-tessellate][data-live]) .loading,
+.loading .line {
+	width: min(15rem, 46vw);
+	height: 1px;
+	background: oklch(0.965 0.008 85 / 0.28);
+}
+
+.loading .line b {
+	display: block;
+	height: 100%;
+	background: var(--paper);
+	transform: scaleX(0);
+	transform-origin: left;
+	transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+body:is([data-screen="loading"], [data-making]) .choices {
+	opacity: 0;
+	pointer-events: none;
+}
+
+body[data-making] .survey {
+	opacity: 0;
+	pointer-events: none;
+}
+
 body:has(canvas[data-tessellate]:not([data-live])) .choices {
 	display: none;
 }
