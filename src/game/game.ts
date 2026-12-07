@@ -381,8 +381,11 @@ export interface Ui {
 		/** Bases founded, and lanes between them. */
 		bases: { count: number; lanes: number; name: string };
 	}): void;
-	/** What the next tier takes, each as "label have / need" and met or not. There is always a next. */
-	goals(next: { label: string; items: { label: string; done: boolean }[] }): void;
+	/**
+	 * The goal line: what the next tier takes, each as "label have / need" and met or not, under "To" and its name. A
+	 * tracked mission's next step takes its place, named in `chapter` with an empty `label`. Null clears it.
+	 */
+	goals(next: { label: string; chapter?: string; items: { label: string; done: boolean }[] } | null): void;
 	/** Which builds the credits stretch to. */
 	prices(costs: Record<string, number>, credits: number | null, bills?: Record<string, { text: string; short: boolean }>): void;
 	/** A number that floats up from a point on the canvas and fades. */
@@ -702,8 +705,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let churn = save?.unrest?.[0] ?? 0;
 	let rested = save?.unrest?.[1] ?? TAX_REST;
 	let flurry: { from: Rates; quiet: number; charged: boolean } | null = null;
-	/** A save from when there were two ways to play: a Mayor's town, whose houses were all full, or a Colonist's with levels. */
-	const old = save && save.tier === undefined ? { mayor: (shared?.play ?? save.play ?? "mayor") !== "survival", tier: tierOfExperience(world.body?.xp ?? 0) } : null;
+	/** A save from when there were two ways to play: a Mayor's town with its rank, or a Colonist's with levels, whose experience is taken for a tier. */
+	const old = save && save.tier === undefined ? { tier: tierOfExperience(world.body?.xp ?? 0) } : null;
 	/** The tier the base has climbed to (tiers.ts): it only goes up. An older save's rank, or its Colonist's level, is taken for the tier it had earned. */
 	let tier = shared?.tier ?? save?.tier ?? Math.max(shared?.rank ?? save?.rank ?? 0, old?.tier ?? 0);
 	/** The kinds of thing built once already: the first of each is marked with Renown. */
@@ -4495,6 +4498,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (at) ui.float(entry.title, at.x, at.y, "good");
 		// Said when there is quiet for it: it does not talk over other news.
 		else toTell.push(entry.title);
+		// Every entry adds to the Renown.
+		renown.gain(RENOWN.guide, "Field Guide");
 		dirty = true;
 	};
 	/** How near an animal must be to be entered, world units (25 m); the reef's small things, a few strokes. */

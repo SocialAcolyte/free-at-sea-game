@@ -76,6 +76,15 @@ export default [
 			equal(fills[fills.length - 1], 1, "and is full when everything is made");
 			falsy(await game.visible("[data-loading]"), "the line is put away on the start screen");
 			truthy(await game.visible("[data-new]"), "and the choices are there");
+			if (SHOTS) {
+				// A picture of the making part way through: the page slowed, so that there is time to take it.
+				await game.page.send("Emulation.setCPUThrottlingRate", { rate: 8 });
+				await game.page.send("Page.reload", {});
+				await game.waitDom(`document.querySelector("[data-loading-word]")?.textContent === "The seabed"`, { timeout: 30000, what: "the seabed to be made" }).catch(() => {});
+				await shot(game, "00-loading");
+				await game.page.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+				await game.waitDom(`document.body.dataset.screen === "menu"`, { timeout: 30000, what: "the start screen" });
+			}
 		},
 	},
 	{

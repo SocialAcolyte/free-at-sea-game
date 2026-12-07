@@ -281,6 +281,8 @@ export default [
 			// Past what the port and the rain give, water runs short: mood falls, and the next tier's need says so.
 			await bunks(10, 100);
 			await game.call(`[g.testRun(0.3), g.testSettle(999)]`);
+			// The town's flow is worked out again on the frame after the newcomers settle.
+			await game.waitFor(`d.flow.watered < 1`, { what: "the water to run short" });
 			const dry = await game.g(WATER);
 			equal(dry.residents, homes.residents + 224, "a hundred and ten bunks and the bunk room");
 			less(dry.watered, 1, "short of water");

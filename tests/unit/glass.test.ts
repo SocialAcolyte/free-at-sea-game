@@ -66,6 +66,10 @@ describe("what is under the lens", () => {
 		expect(under([at(40, 0.06, { reach: 200 })], eye, ahead, spread)).toBeNull();
 	});
 
+	it("takes a boat in the middle over a village it stands in front of", () => {
+		expect(under([at(80, 0.06, { reach: 200, size: 9, what: "village" }), at(9, 0.01, { what: "boat" })], eye, ahead, spread)?.what).toBe("boat");
+	});
+
 	it("takes the nearer of two in line", () => {
 		expect(under([at(12, 0, { what: "far" }), at(4, 0, { what: "near" })], eye, ahead, spread)?.what).toBe("near");
 	});

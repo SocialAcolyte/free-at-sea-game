@@ -384,13 +384,14 @@ export const ui: Ui & Extras = {
 		drift(span, x, y);
 	},
 	goals(next) {
-		const key = `${next.label}|${next.items.map((item) => `${item.label}${item.done}`).join()}`;
+		const key = next ? `${next.chapter}|${next.label}|${next.items.map((item) => `${item.label}${item.done}`).join()}` : "";
 		if (key === goaled) return;
 		goaled = key;
 		const row = $("[data-goals]");
 		row.replaceChildren();
+		if (!next) return;
 		const head = document.createElement("i");
-		head.textContent = `To ${next.label}`;
+		head.textContent = [next.chapter, next.label ? `To ${next.label}` : ""].filter(Boolean).join(" · ");
 		row.append(head);
 		const met = next.items.filter((item) => item.done).length;
 		// On a small screen the met ones fold into a count.

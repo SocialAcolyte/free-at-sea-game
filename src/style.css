@@ -1009,6 +1009,11 @@ body[data-panel="town"] .town span {
 	margin: 0;
 }
 
+/* The tier's name has no label beside it: it is given the height of a row that has one, to press. */
+body[data-panel="town"] .town .rank {
+	padding-block: 0.15rem;
+}
+
 body[data-panel="town"] .town b {
 	font-size: 1.25rem;
 }
