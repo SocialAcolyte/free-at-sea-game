@@ -330,7 +330,7 @@ export interface Save {
 	guide?: string[];
 	/** Renown so far (renown.ts). */
 	renown?: number;
-	/** What has been brought away from the sea's legends, by id (myth.ts). */
+	/** What has been brought away from the sea's legends, by id (myth.ts `RELICS`); and, as `feat:` and a legend's id, each meeting that has been had to the full. */
 	relics?: string[];
 	/** When each dome (`dome:q,r`) and each deck's rooms (`sea:j`) went under the water, on the world's clock: what grows on them grows from then. */
 	since?: [string, number][];
@@ -719,7 +719,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const mythAround = (night: number): MythAround => {
 		const home = raft.bounds();
 		scene.camera.getWorldDirection(gazing);
-		return { time, drift: adrift, eye: scene.camera.position, gaze: { x: gazing.x, z: gazing.z }, night, storm: stormNow, day, climate: climate.id, home: { x: home.x + adrift.x, z: home.z + adrift.z }, who: mythWho(), depthAt: (x, z) => -floorAt(x, z), land: (x, z) => ground(x - adrift.x, z - adrift.z) !== null };
+		return { time, drift: adrift, eye: scene.camera.position, gaze: { x: gazing.x, z: gazing.z }, night, storm: stormNow, day, climate: climate.id, home: { x: home.x + adrift.x, z: home.z + adrift.z }, who: mythWho(), depthAt: (x, z) => -floorAt(x, z), land: (x, z) => ground(x - adrift.x, z - adrift.z) !== null, still: keepStill?.() ?? false };
 	};
 	/** Deck → the edge its boarding ladder hangs on. */
 	const ladderOf = new Map<number, number>();
@@ -4870,7 +4870,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		dirty = true;
 	};
 	/** What has been brought away from the legends (myth.ts): each once. */
-	const relics = new Set<string>(save?.relics ?? []);
+	const relics = new Set<string>((save?.relics ?? []).filter((id) => !id.startsWith("feat:")));
 	const takeRelic = (from: MythId) => {
 		const relic = mythOf(from)?.relic;
 		if (!relic || relics.has(relic.id)) return;

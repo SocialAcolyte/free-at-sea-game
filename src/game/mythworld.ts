@@ -91,6 +91,8 @@ export interface MythAround {
 	land: (x: number, z: number) => boolean;
 	/** The biome at a point of the world, once the world has them. */
 	biome?: (x: number, z: number) => string | undefined;
+	/** Motion reduced (the player's setting): flames burn steady, and the island's shudder is a slow heave, not a shake. */
+	still?: boolean;
 }
 /** What a meeting says to the game as it goes. */
 export type MythSaid =
@@ -470,7 +472,7 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 		}
 		const lie = isleLie(v);
 		const [x, z] = [v.x - ctx.drift.x + fx * lie.forward, v.z - ctx.drift.z + fz * lie.forward];
-		layIsle(body, x, z, v.heading, lie.sink, lie.pitch, time, lie.shake, lie.arch);
+		layIsle(body, x, z, v.heading, lie.sink, lie.pitch, around?.still ? time * 0.15 : time, around?.still ? lie.shake * 0.35 : lie.shake, lie.arch);
 		body.mesh.visible = true;
 		// It breathes: a low bushy blow from among the rocks at its head, every half minute or so. The one sign, before it wakes.
 		if (v.s.phase === "asleep" && time > v.blew) {
@@ -657,7 +659,7 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 			fire.group.visible = size > 0.02;
 			fire.group.rotation.y = time * 0.7 + n;
 			// It wavers as a flame does, in its light and not its place.
-			fire.body.y = 0.8 + 0.3 * Math.sin(time * 23 + n * 2) * Math.sin(time * 7.1 + n);
+			fire.body.y = around?.still ? 0.8 : 0.8 + 0.3 * Math.sin(time * 23 + n * 2) * Math.sin(time * 7.1 + n);
 		});
 		if (v.s.phase === "gone" && (!seenAt(x, 2.7 - 3.1, z) || v.s.since > 40)) {
 			ship.group.visible = false;
@@ -670,6 +672,8 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 
 	// ── St Elmo's fire ──
 	const BURNS = 45;
+	/** How big it stands on a boat's masthead: a brush of pale flame a little taller than a man, over the masthead light. */
+	const MASTFIRE = 0.85;
 	const stelmoTick = (dt: number, ctx: MythAround) => {
 		const v = stelmo;
 		if (!v) return;
@@ -680,12 +684,12 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 		const on = who !== null && who.afloat === "boat" && ctx.storm >= 0.6 && v.since < BURNS;
 		const fire = lit[0];
 		if (!fire) return;
-		const size = fire.group.scale.x + ((on ? 0.6 : 0) - fire.group.scale.x) * (1 - Math.exp(-dt * (on ? 0.9 : 1.6)));
+		const size = fire.group.scale.x + ((on ? MASTFIRE : 0) - fire.group.scale.x) * (1 - Math.exp(-dt * (on ? 0.9 : 1.6)));
 		if (who) fire.group.position.set(who.x + Math.cos(who.heading) * (who.stepped ?? 0), who.mast + surface(who.x, who.z), who.z + Math.sin(who.heading) * (who.stepped ?? 0));
 		fire.group.scale.setScalar(Math.max(size, 1e-4));
 		fire.group.rotation.y = time * 0.9;
 		fire.group.visible = size > 0.02;
-		fire.body.y = 0.8 + 0.3 * Math.sin(time * 23) * Math.sin(time * 7.1);
+		fire.body.y = ctx.still ? 0.8 : 0.8 + 0.3 * Math.sin(time * 23) * Math.sin(time * 7.1);
 		for (const other of lit.slice(1)) other.group.visible = false;
 		if (on && time > v.hissed) {
 			v.hissed = time + 1.7;
@@ -878,7 +882,7 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 			island: island && { phase: island.s.phase, since: island.s.since, borne: island.s.borne, landed: island.s.landed, x: island.x - (around?.drift.x ?? 0), z: island.z - (around?.drift.z ?? 0), heading: island.heading, ...isleLie(island) },
 			selkies: selkies && { phase: selkies.s.phase, since: selkies.s.since, still: selkies.s.still, met: selkies.s.met, seals: selkies.seals.map((seal) => ({ x: seal.x - (around?.drift.x ?? 0), z: seal.z - (around?.drift.z ?? 0), high: seal.high })) },
 			dutchman: dutchman && { phase: dutchman.rising < RISES ? "rise" : dutchman.s.phase, since: dutchman.s.since, touched: dutchman.s.touched, lit: dutchman.lit, x: dutchman.x - (around?.drift.x ?? 0), z: dutchman.z - (around?.drift.z ?? 0), heading: dutchman.heading, down: dutchman.rising < RISES ? 1 - smooth(0, RISES, dutchman.rising) : dutchmanLie(dutchman.s).down },
-			stelmo: stelmo && { since: stelmo.since, size: fireBodies?.[0]?.group.scale.x ?? 0 },
+			stelmo: stelmo && { since: stelmo.since, size: fireBodies?.[0]?.group.scale.x ?? 0, x: (fireBodies?.[0]?.group.position.x ?? 0) - (around?.drift.x ?? 0), y: fireBodies?.[0]?.group.position.y ?? 0, z: (fireBodies?.[0]?.group.position.z ?? 0) - (around?.drift.z ?? 0) },
 		}),
 		/** For tests: no waiting between them. */
 		hurry() {

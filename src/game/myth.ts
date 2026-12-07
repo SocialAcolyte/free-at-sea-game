@@ -135,15 +135,35 @@ export const moonOn = (day: number) => 0.5 - 0.5 * Math.cos((2 * Math.PI * (((da
 /** The half-light: 1 in the middle of dusk or dawn, less toward either end of them, 0 in full day or night. */
 export const halfLight = (night: number) => (night > 0.02 && night < 0.97 ? Math.max(0.4, 1 - Math.abs(night - 0.5) / 0.38) : 0);
 
-/** The biomes each keeps to, by id: read instead of the depth and the distance once a place says which biome it is. */
+/**
+ * The biomes each keeps to, by id (biomes.ts on the biomes branch: the natural seas `blue`, `seas`, `ice`, `kelp`, the
+ * mythical `maelstrom`, `graveyard`, `drift`, `cathedral`): read instead of the depth and the distance once a place says
+ * which biome it is. St Elmo's fire keeps to none: it is the storm's, wherever the storm is.
+ */
 export const HOMES: Record<MythId, readonly string[]> = {
-	kraken: ["maelstrom", "abyss", "ship-graveyard"],
-	serpent: ["open-ocean", "maelstrom", "iceberg-cathedral"],
-	aspidochelone: ["open-ocean", "floating-islands", "weed-sea"],
-	selkie: ["iceberg-cathedral", "skerries", "sunken-city"],
-	dutchman: ["ship-graveyard", "weed-sea", "maelstrom"],
+	kraken: ["maelstrom", "graveyard", "blue", "seas"],
+	serpent: ["seas", "blue", "maelstrom", "cathedral"],
+	aspidochelone: ["blue", "drift", "seas"],
+	selkie: ["ice", "cathedral", "kelp"],
+	dutchman: ["graveyard", "maelstrom", "seas"],
 	stelmo: [],
 };
+
+/**
+ * Every legend as a mission can ask for it (missions.ts on the villages branch): its id and name, where and when it
+ * is met in a line, the biomes it keeps to, and what a mission can want of it. `target` is what the magnifying glass
+ * (or the bare eye) enters it as, `guide:<id>`, for an `observe` objective; `feat` is the Save's `feat:<id>`, set once
+ * the meeting has been had to the full; `relic` is what is brought away from that, if anything.
+ */
+export const MYTH_SIGHTS = MYTHS.map((one) => ({
+	id: one.id,
+	name: one.name,
+	found: one.found,
+	biomes: HOMES[one.id],
+	target: `guide:${one.id}`,
+	feat: one.feat ? { id: `feat:${one.id}`, label: one.feat.label } : null,
+	relic: one.relic?.id ?? null,
+}));
 
 /** The place: deep enough, far enough, the right sea. */
 const place = (id: MythId, at: Haunted): boolean => {

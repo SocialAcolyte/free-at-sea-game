@@ -26,6 +26,7 @@ import {
 	MONTH,
 	moonOn,
 	MYTH_IDS,
+	MYTH_SIGHTS,
 	MYTHS,
 	mythOf,
 	RELICS,
@@ -111,6 +112,26 @@ describe("where and when each legend is met", () => {
 		expect(haunt("kraken", { ...at({ night: 1, moon: 0 }), biome: "a-quiet-bay" })).toBe(0);
 		// The hour still has to be right.
 		expect(haunt("kraken", { ...open, biome: HOMES.kraken[0] ?? "" })).toBe(0);
+		// The Dutchman and the kraken keep to the ship graveyard and the maelstrom; the seals to the ice; the island fish is not met in the ice.
+		expect(haunt("dutchman", { ...at({ storm: 0.8 }), biome: "graveyard" })).toBe(0.8);
+		expect(haunt("selkie", { ...at({ night: 0.5 }), biome: "ice" })).toBe(1);
+		expect(haunt("aspidochelone", { ...open, biome: "ice" })).toBe(0);
+	});
+
+	it("lists each for a mission: its id, name, where it is found, and the guide entry the glass makes of it", () => {
+		expect(MYTH_SIGHTS.map((one) => one.id)).toEqual(MYTH_IDS);
+		for (const one of MYTH_SIGHTS) {
+			expect(one.target).toBe(`guide:${one.id}`);
+			expect(
+				GUIDE.some((entry) => `guide:${entry.id}` === one.target),
+				one.id,
+			).toBe(true);
+			expect(one.name.length).toBeGreaterThan(0);
+			expect(one.found.length).toBeGreaterThan(0);
+			if (one.relic) expect(RELICS.some((relic) => relic.id === one.relic)).toBe(true);
+		}
+		expect(MYTH_SIGHTS.find((one) => one.id === "kraken")?.feat?.id).toBe("feat:kraken");
+		expect(MYTH_SIGHTS.find((one) => one.id === "stelmo")?.feat).toBeNull();
 	});
 
 	it("has a moon that goes from new to full and back in a month", () => {
