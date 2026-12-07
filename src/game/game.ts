@@ -10017,6 +10017,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		testSettle(n: number) {
 			settlers = Math.max(1, Math.round(n));
 			census();
+			// What they make and eat is counted again at once, not at the next frame.
+			flow = flowOf(townNow());
 			return residents;
 		},
 		/** Whether the colonist is being watched from above. */
