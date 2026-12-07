@@ -1985,3 +1985,6 @@ export const createZoo = (scene: TessellateScene, only?: readonly string[]) => {
 		},
 	};
 };
+
+/** The modelling tools the sea's stranger animals share (mythmodels.ts): a fin with a body to it, and a ball. */
+export { flat, orb };

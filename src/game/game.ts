@@ -11,6 +11,8 @@ import type { BoatHeard, GameAudio, Space, Surface } from "./audio";
 import { type createCreatures, SHARK, type Swimmer } from "./creatures";
 import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, type Light } from "./lurkers";
+import { isMyth, type MythId, mythOf, RELICS } from "./myth";
+import { createMyth, type MythAround, type MythSaid, type Witness } from "./mythworld";
 import { type Around, createPelagic, type Kind as LifeKind } from "./pelagic";
 import { LURKER_NAME, prop } from "./props";
 import { actGoals, ENDING, endingCounts, endingInSight, type First, LARGE_BASE, mayorOpening, named, nextSagaBeat, NIGHT_LINES, sagaAct, SAGA_ACTS, SAGA_CAST, sagaComplete, sagaRemembered, SURVIVAL_OPENING, survivalEnding, survivorDetail, unlockedBetween, WATCH_LINES, XP, xpFor } from "./saga";
@@ -333,6 +335,8 @@ export interface Save {
 	guide?: string[];
 	/** Renown so far (renown.ts). */
 	renown?: number;
+	/** What has been brought away from the sea's legends, by id (myth.ts `RELICS`); and, as `feat:` and a legend's id, each meeting that has been had to the full. */
+	relics?: string[];
 	/** When each dome (`dome:q,r`) and each deck's rooms (`sea:j`) went under the water, on the world's clock: what grows on them grows from then. */
 	since?: [string, number][];
 	/** Where the colonist is when they are off the decks: x, z in the town's metres, 1 in the water or 2 on land, and how deep. */
@@ -574,7 +578,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		for (const deck of peerDecks) if (Math.abs(deck.x - x - adrift.x) < 0.95 && Math.abs(deck.z - z - adrift.z) < 0.95 && Math.hypot(deck.x - x - adrift.x, deck.z - z - adrift.z) < 0.93) return FREEBOARD + 0.03 + raft.deckLiftAt(deck.x - adrift.x, deck.z - adrift.z, x, z);
 		return null;
 	};
-	const ground = (x: number, z: number) => scenery.ground(x + adrift.x, z + adrift.z) ?? villageGround(allVillages(), x + adrift.x, z + adrift.z) ?? peerGround(x, z);
+	/** The island fish's back, while it lies asleep (mythworld.ts): set once the legends are made. */
+	let mythGround: (x: number, z: number) => number | null = () => null;
+	const ground = (x: number, z: number) => scenery.ground(x + adrift.x, z + adrift.z) ?? villageGround(allVillages(), x + adrift.x, z + adrift.z) ?? peerGround(x, z) ?? mythGround(x, z);
 	const walled = (x: number, z: number) => scenery.solid(x + adrift.x, z + adrift.z) || villageSolid(allVillages(), x + adrift.x, z + adrift.z);
 	/** Things to gather, in the world's metres; and what lives on the land. */
 	/** Where the supply barge went down: on the seabed a little way off the first quay, clear of the land. In the world's metres. */
@@ -720,6 +726,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const lurkers = createLurkers(scene, { ground: scenery.ground, solid: scenery.solid, treeLine: scenery.treeLine });
 	// The open water's own life, out in the world about the town (pelagic.ts).
 	const pelagic = createPelagic(scene, { climate: climate.id, splash: (size, x, z) => audio.splash(size, { x: x - adrift.x, y: 0, z: z - adrift.z }) });
+	// The sea's legends (mythworld.ts): what each meeting says is answered further down, once there is news to say it with.
+	let mythSaid: (event: MythSaid) => void = () => {};
+	const myth = createMyth(scene, { said: (event) => mythSaid(event), sound: (what, at) => audio.myth(what, at) });
+	mythGround = myth.ground;
 	/** What that life goes by this frame: the clock, the drift, the eye, the town, any swimmer and boats, the night and the sea. */
 	const lifeAround = (night: number): Around => {
 		const home = raft.bounds();
@@ -736,6 +746,28 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			boats: tugs.filter((tug) => tug.placed !== false).map((tug) => ({ x: tug.x, z: tug.z, heading: tug.heading, speed: Math.abs(tug.speed) })),
 			land: (x, z) => ground(x - adrift.x, z - adrift.z) !== null,
 		};
+	};
+	/** How high each boat's masthead stands over the sea, world units: where the storm's fire shows. */
+	const MASTHEAD: Record<string, readonly [up: number, forward: number]> = { tug: [0.735, 0.084], dinghy: [0.48, 0.07], skiff: [0.3, 0], speedboat: [0.32, 0], jetski: [0.24, 0], sub: [0.3, 0], plane: [0.34, 0] };
+	/** How hard it is blowing, 0 fair to 1 the heart of a storm: a storm is half of that anywhere, and all of it at its heart. */
+	let stormNow = 0;
+	/** Whoever might meet one of the sea's legends: the colonist, wherever they are; or, for a Mayor, the town. */
+	const mythWho = (): Witness | null => {
+		if (lost) return null;
+		if (!colonist) {
+			const home = raft.bounds();
+			return { x: home.x, z: home.z, heading: 0, speed: 0, afloat: "deck", depth: 0, mast: 0 };
+		}
+		const tug = tugs[me.aboard];
+		if (tug) return (tug.alt ?? 0) > 0.05 ? null : { x: tug.x, z: tug.z, heading: tug.heading, speed: Math.abs(tug.speed), afloat: (tug.depth ?? 0) > 0.05 ? "sub" : "boat", depth: tug.depth ?? 0, mast: MASTHEAD[me.vessel]?.[0] ?? 0.4, stepped: MASTHEAD[me.vessel]?.[1] ?? 0 };
+		if (me.move || me.level || me.cellar) return null;
+		return { x: me.x, z: me.z, heading: 0, speed: me.wet ? Math.hypot(me.vx, me.vz) : Math.hypot(me.wx, me.wz), afloat: me.wet ? "swim" : me.ashore ? "shore" : "deck", depth: me.wet ? me.depth : 0, mast: 0 };
+	};
+	const gazing = new THREE.Vector3();
+	const mythAround = (night: number): MythAround => {
+		const home = raft.bounds();
+		scene.camera.getWorldDirection(gazing);
+		return { time, drift: adrift, eye: scene.camera.position, gaze: { x: gazing.x, z: gazing.z }, night, storm: stormNow, day, climate: climate.id, home: { x: home.x + adrift.x, z: home.z + adrift.z }, who: mythWho(), depthAt: (x, z) => -floorAt(x, z), land: (x, z) => ground(x - adrift.x, z - adrift.z) !== null, still: keepStill?.() ?? false };
 	};
 	/** Deck → the edge its boarding ladder hangs on. */
 	const ladderOf = new Map<number, number>();
@@ -3753,6 +3785,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				list.push({ x: own.x + Math.cos(own.heading) * ahead, y: lamp ? 0.3 : 0.55, z: own.z + Math.sin(own.heading) * ahead, r: 1.2 * dim, g: 1.05 * dim, b: 0.8 * dim, reach: lamp ? 1.2 * wet : 0.6 });
 			}
 		}
+		// What the sea's legends carry: a ghost ship's lanterns, the storm's fire on a masthead.
+		list.push(...myth.lights());
 		// The renderer takes eight: the nearest to the eye.
 		const eye = scene.camera.position;
 		list.sort((p, q) => Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) - Math.hypot(q.x - eye.x, q.y - eye.y, q.z - eye.z));
@@ -3768,6 +3802,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const open = colonist && !forced ? Math.min(1, Math.max(0, (Math.hypot(spot.x - adrift.x - home.x, spot.z - adrift.z - home.z) - 15) / 40)) : 0;
 		const fury = stormForce ?? (weather === "Storm" ? stormFury(spot.x, spot.z, clock(), map.storms) * open : 0);
 		const [rough, dim] = weather === "Storm" ? [2 + 4 * fury, 0.55 - 0.15 * fury] : weather === "Windy" ? [1.35, 0.9] : [1, 1];
+		stormNow = weather === "Storm" ? 0.5 + 0.5 * fury : 0;
 		const shade = (c: readonly [number, number, number], by: number) => [c[0] * by, c[1] * by, c[2] * by] as const;
 		const wanted = map.calm * rough * waves * (time < surge ? 3.4 : 1);
 		// About two seconds to build or ease: a storm's heart is felt coming.
@@ -3948,6 +3983,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			bar: barSave(bar),
 			guide: [...guide],
 			renown: renown.total(),
+			relics: [...relics, ...feats],
 			since: [...since].map(([key, at]) => [key, Math.round(at)] as [string, number]),
 			firsts: [...firsts].filter(([j]) => uppers.has(j)),
 			settlers,
@@ -4178,6 +4214,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	};
 	/** Something that has now happened once: the story may be waiting on it. */
 	const first = (what: First) => {
+		// The island fish's back is not the land the story means.
+		if (what === "ashore" && mythGround(me.x, me.z) !== null) return;
 		if (!survival || body.firsts.has(what)) return;
 		body.firsts.add(what);
 		dirty = true;
@@ -5018,8 +5056,32 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (at) ui.float(entry.title, at.x, at.y, "good");
 		// Said when there is quiet for it: it does not talk over other news.
 		else toTell.push(entry.title);
+		// One of the sea's legends, seen: that is a thing to have seen.
+		const legend = mythOf(id);
+		if (legend) renown.gain(legend.renown, `${legend.name} sighted`);
 		dirty = true;
 	};
+	/** What has been brought away from the legends (myth.ts): each once. */
+	const relics = new Set<string>((save?.relics ?? []).filter((id) => !id.startsWith("feat:")));
+	const takeRelic = (from: MythId) => {
+		const relic = mythOf(from)?.relic;
+		if (!relic || relics.has(relic.id)) return;
+		relics.add(relic.id);
+		ui.news(`Brought away: ${relic.name.toLowerCase()}`, "good");
+		dirty = true;
+	};
+	/** The most that can be had of a meeting, done: its Renown, once a save, and what is brought away from it. */
+	const feats = new Set<string>((save?.relics ?? []).filter((id) => id.startsWith("feat:")));
+	const feat = (id: MythId) => {
+		const legend = mythOf(id);
+		if (!legend?.feat || feats.has(`feat:${id}`)) return;
+		feats.add(`feat:${id}`);
+		renown.gain(legend.feat.renown, legend.feat.label);
+		takeRelic(id);
+		dirty = true;
+	};
+	/** How far off a legend is known for what it is by the bare eye: they are large, and like nothing else. */
+	const MYTH_REACH = 22;
 	/** How near an animal must be to be entered, world units (25 m); the reef's small things, a few strokes. */
 	const GUIDE_REACH = 25 / METRE;
 	const REEF_REACH = 1.4;
@@ -5031,7 +5093,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Looks for animals to enter: only what is in the view and near, one at a time, and never under a card. */
 	const spotAnimals = () => {
 		if (asking || telling || fade) return;
-		const near = [...(creatures?.seen(eyeAt.x, eyeAt.y, eyeAt.z, GUIDE_REACH) ?? []), ...pelagic.seen(eyeAt.x, eyeAt.y, eyeAt.z, GUIDE_REACH, adrift), ...seabed.seen(eyeAt.x, eyeAt.y, eyeAt.z, REEF_REACH)];
+		const near = [...(creatures?.seen(eyeAt.x, eyeAt.y, eyeAt.z, GUIDE_REACH) ?? []), ...pelagic.seen(eyeAt.x, eyeAt.y, eyeAt.z, GUIDE_REACH, adrift), ...seabed.seen(eyeAt.x, eyeAt.y, eyeAt.z, REEF_REACH), ...myth.seen(eyeAt.x, eyeAt.y, eyeAt.z, MYTH_REACH)];
 		for (const one of near) {
 			if (guide.has(one.id)) continue;
 			const at = inView(one.x, one.y, one.z);
@@ -5069,7 +5131,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	/** Where each of the other players' names stood when they were last drawn. */
 	let peerNames: { name: string; x: number; y: number; z: number }[] = [];
 	/** Animals too large for a point: about how far each reaches from its middle. */
-	const BIG: Record<string, number> = { whale: 0.6, whaleshark: 0.45, orca: 0.3, ray: 0.25, beluga: 0.2, narwhal: 0.2, shark: 0.14, hammerhead: 0.14, dolphin: 0.12 };
+	const BIG: Record<string, number> = { whale: 0.6, whaleshark: 0.45, orca: 0.3, ray: 0.25, beluga: 0.2, narwhal: 0.2, shark: 0.14, hammerhead: 0.14, dolphin: 0.12, kraken: 0.5, serpent: 0.3, aspidochelone: 1.2, dutchman: 1, selkie: 0.08, stelmo: 0.1 };
 	/** The rim's outer edge, against the glass inside it. */
 	const RIM = 1.22;
 	const guideName = (id: string) => GUIDE.find((one) => one.id === id)?.title ?? id;
@@ -5124,6 +5186,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			for (const one of pelagic.seen(x, from, z, reach, adrift)) animal(one, GLASS.reach);
 			for (const one of seabed.seen(x, y, z, Math.min(reach, GLASS.reefReach))) animal(one, GLASS.reefReach);
 		}
+		// The sea's legends are known through it from as far off as a ship is.
+		for (const one of myth.seen(eye.x, eye.y, eye.z, GLASS.far)) animal(one, GLASS.far);
 		// What has grown on the town's own modules under the water.
 		for (const st of grownNow) {
 			const id = (st.stage ?? 0) >= 3 ? (WARM ? "coral" : "kelp") : (st.stage ?? 0) >= 2 ? "mussel" : null;
@@ -6395,6 +6459,88 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			ui.news(`${clean ? "A clean blow" : "A glancing blow"}: it swings wide and comes again · ${left} more`, "good");
 		}
 	};
+	/**
+	 * A kraken's arm rearing over the boat: the ring is up for it as it is for a shark, and a blow in its moment turns
+	 * the arm. `open` while the moment is.
+	 */
+	const armCue = { up: false, open: false };
+	const armRing = () => {
+		const cue = me.aboard >= 0 ? myth.cue() : null;
+		if (cue) {
+			ui.counter?.({ opens: time + cue.opens, closes: time + cue.closes, now: time });
+			const open = cue.opens <= 0 && cue.closes >= 0;
+			if (open && !armCue.open) audio.cue();
+			Object.assign(armCue, { up: true, open });
+		} else if (armCue.up) {
+			Object.assign(armCue, { up: false, open: false });
+			if (!fight.cue) ui.counter?.(null);
+		}
+	};
+	/** A blow at the arm that is coming down: with whatever is in the hand, or the boathook. */
+	const fendArm = () => {
+		const got = myth.strike();
+		if (got === null) return;
+		hand.play(living.held() === "spear" ? "thrust" : "swing", 0.28);
+		if (got === "miss") {
+			ui.news("Too soon: strike when the ring meets the mark", "bad");
+			return audio.deny();
+		}
+		const hold = myth.hold();
+		audio.strike(true, hold ? { x: hold.x, y: 0.4, z: hold.z } : null);
+		follow.kick(0.5);
+		hitstop = HITSTOP;
+	};
+	mythSaid = (event) => {
+		const hold = myth.hold();
+		const left = hold ? Math.max(0, 3 - hold.struck) : 0;
+		if (event.id === "kraken") {
+			if (event.what === "stir") ui.news("The sea is boiling ahead: something is coming up under her", "bad");
+			else if (event.what === "rise") {
+				audio.fin(true, hold ? { x: hold.x, y: 0, z: hold.z } : null);
+				ui.news("It has her by the keel, and its arms are coming up round her", "bad");
+			} else if (event.what === "rear") audio.tell();
+			else if (event.what === "hold") {
+				follow.kick(0.8);
+				ui.news(`An arm is across her · ${hold?.holding ?? 1} on`, "bad");
+			} else if (event.what === "struck" && left > 0) ui.news(`The arm lets go and slides under · ${left} more`, "good");
+			else if (event.what === "driven") {
+				ui.news("The kraken has had enough: it lets her go", "good");
+				feat("kraken");
+				gain("shark", 3);
+			} else if (event.what === "rolled") {
+				const tug = tugs[me.aboard];
+				if (tug) capsize(tug);
+			} else if (event.what === "escaped") ui.news((hold?.torn ?? 0) > 0.5 ? "She tears free of it" : "Whatever it was is astern, and gone down", "good");
+			else if (event.what === "spent") ui.news("The arms slide back under, one after another", "good");
+			else if (event.what === "passed") {
+				follow.kick(0.25);
+				ui.news("Something vast went under you. It looked.");
+			}
+		} else if (event.id === "serpent") {
+			if (event.what === "close") feat("serpent");
+			else if (event.what === "sound") ui.news("The coils go under, one after another");
+		} else if (event.id === "aspidochelone") {
+			if (event.what === "landed") {
+				ui.news("The ground here is warm, and it gives a little underfoot");
+				feat("aspidochelone");
+			} else if (event.what === "shudder") {
+				follow.kick(0.35);
+				ui.news("The island shudders: get off it", "bad");
+			} else if (event.what === "dive") ui.news("The island is going down");
+		} else if (event.id === "selkie") {
+			if (event.what === "come") ui.news("One of the seals is coming in: keep still");
+			else if (event.what === "met") {
+				ui.news("It held your eye a long moment, and went under", "good");
+				feat("selkie");
+			} else if (event.what === "startled") ui.news("The seals are gone, without a ring on the water");
+		} else if (event.id === "dutchman") {
+			if (event.what === "founder") ui.news("She is going down as she went down then: all standing");
+			else if (event.what === "touched") {
+				follow.kick(0.2);
+				feat("dutchman");
+			}
+		} else if (event.what === "lit") ui.news("St Elmo's fire on the masthead: the storm is at its height");
+	};
 	/** Something made at the workbench for the first time: it is counted, and in Survival it is experience. */
 	const made = () => {
 		todo.add("made");
@@ -6679,6 +6825,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				loseLife("cold");
 			}
 		}
+		armRing();
 		// A shark coming in. The ring comes up as it starts its run (or swings round to come again) and closes on the
 		// moment it rolls to bite: from then until the jaws, a blow counts, and the sea slows while it can be struck.
 		// The view comes round to it, so the blow is not lost for want of looking.
@@ -7405,6 +7552,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		// Building is done on foot, in the water and under it alike.
 		if (what === "place") return me.aboard < 0 ? placeBlock() : audio.deny();
 		if (what === "dig") return me.aboard < 0 ? digBlock() : audio.deny();
+		if (me.aboard >= 0 && myth.cue() && (what === "counter" || what === "hook")) return fendArm();
 		if (what === "counter" || (me.wet && fight.cue && (what === "hook" || what === "fish"))) return strike();
 		// Somebody on the decks to talk to: E has a word with them, even beside a cache (F opens that).
 		if (what === "use" && me.aboard < 0 && !me.wet && life.use()) return;
@@ -7589,7 +7737,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 					// Bow on the sand: over it and ashore.
 					unhook();
 					Object.assign(me, { ...shore, aboard: -1, ashore: true, wet: false, trip: lightOf(cycle) === "day", wx: 0, wz: 0 });
-					lurkers.landed(shore.x + adrift.x, shore.z + adrift.z);
+					if (mythGround(shore.x, shore.z) === null) lurkers.landed(shore.x + adrift.x, shore.z + adrift.z);
 					Object.assign(tug, { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
 					ui.helm(null);
 					audio.dock();
@@ -7804,7 +7952,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				if (depth <= 0.05 && land > WADE) {
 					// Shallow enough to stand: they wade out, keeping the way they had.
 					Object.assign(me, { x: nx, z: nz, wet: false, ashore: true, depth: 0, rising: false, towed: false, trip: lightOf(cycle) === "day", wx: me.vx * 0.6, wz: me.vz * 0.6, vx: 0, vy: 0, vz: 0, work: null });
-					lurkers.landed(nx + adrift.x, nz + adrift.z);
+					if (mythGround(nx, nz) === null) lurkers.landed(nx + adrift.x, nz + adrift.z);
 					audio.water();
 					first("ashore");
 					return;
@@ -8355,6 +8503,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				}
 				// Pushing is slow work.
 				if (shoved > 0) tug.speed *= Math.max(0, 1 - 2.2 * dt);
+				// In a kraken's hold she makes what way she can against it.
+				const kept = myth.drag();
+				if (kept < 1) tug.speed *= Math.max(0, 1 - 3.4 * (1 - kept) * dt);
 			}
 			const hit = aloftNow
 				? 0
@@ -8732,6 +8883,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const beach = ashore ? null : shoreSpot(tug);
 		const crane = hauled ? null : craneTarget();
 		ui.prompt([
+			...(myth.cue() ? [{ key: "Space", label: armCue.open ? "Strike" : "Strike when the ring meets the mark", act: "counter" as const }] : []),
 			...(beach ? [{ key: "E", label: "Step ashore", act: "use" as const }] : []),
 			...chestKey(),
 			...fuelKeys(tug),
@@ -8953,6 +9105,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	let ringShown = false;
 	/** What hangs over the colonist just now, in a few words. */
 	const warning = () => {
+		const hold = me.aboard >= 0 ? myth.hold() : null;
+		if (hold?.phase === "stir") return "The sea is boiling: get clear of it";
+		if (hold && armCue.open) return "Strike";
+		if (hold?.phase === "rise" || hold?.phase === "grasp") return `Kraken: strike each arm as the ring meets the mark, or keep way on and tear free${hold.holding ? ` · ${hold.holding} on her` : ""}`;
 		const hunt = creatures.hunt().mode;
 		if (me.wet && hunt === "circle") return "Shark circling";
 		if (me.wet && fight.cue && time >= fight.cue.opens) return "Strike";
@@ -9180,6 +9336,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			// For a picture the light is whatever hour has been asked for; the day itself goes on as it was.
 			const look = under(lookFor(map, pictureAt ?? cycle), dt);
 			pelagic.tick(dt, lifeAround(look.light.night));
+			myth.tick(dt, mythAround(look.light.night));
 			const night = look.light.night > 0.5;
 			if (night && !wasNight && pictureAt === null) {
 				audio.dusk();
@@ -9705,6 +9862,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			renown: { total: renown.total(), recent: renown.recent() },
 			onboard: { taught: body.taught, learnt: { ...learnt }, fair: fairStart(), nextDisaster, wave: omen ? { since: time - omen.since, off: Math.hypot(ridge.position.x - raft.bounds().x, ridge.position.z - raft.bounds().z), shown: ridge.visible } : null, surge: Math.max(0, surge - time), zoom: follow.zoom(), opening, guide: [...guide] },
 			life: pelagic.debug(),
+			myth: { ...myth.debug(), about: myth.about(), relics: [...relics], feats: [...feats], storm: stormNow, cue: armCue.open, who: mythWho()?.afloat ?? null },
 			shark: creatures.hunt(),
 			/** What moves on the builds: the crane's hook, a farm's trolley; each about its deck's middle. */
 			movers: models.movers(),
@@ -10549,6 +10707,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		testAudit: () => pelagic.audit(),
 		testFlush: () => pelagic.testFlush(lifeAround(lookFor(map, cycle).light.night)),
 		testPod: () => creatures.testPod(),
+		/** For tests: one of the sea's legends now, whatever the hour (`near` close by: the serpent alongside, the island a short sail off); every body of theirs as drawn; and what has been brought away. */
+		testMyth(id: MythId, near = false) {
+			myth.hurry();
+			return myth.summon(id, mythAround(lookFor(map, cycle).light.night), near);
+		},
+		testMythCensus: () => myth.census(),
+		/** For tests: the view turned to look along a bearing. */
+		testFace: (heading: number) => follow.face(heading),
+		/** For tests: the colonist put in the water at a point of the world's frame. */
+		testPut(x: number, z: number, depth = 0) {
+			if (colonist) Object.assign(me, { x: x - adrift.x, z: z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, wet: true, ashore: false, depth, rising: false, move: null, vx: 0, vy: 0, vz: 0 });
+		},
+		/** What has been brought away from the sea's legends, by id (myth.ts `RELICS`). */
+		relics: () => [...relics],
 		testGive(item: ItemId, n = 1, stowed = false) {
 			if (stowed) body.store.set(item, (body.store.get(item) ?? 0) + n);
 			else put(item, n);
@@ -10645,14 +10817,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			const log = life.log();
 			const [inHand, done] = [log.entries.filter((one) => one.state === "active"), log.entries.filter((one) => one.state === "done")];
 			return {
-				found: [...log.entries.map(({ id, title, text, where }) => ({ id, title, text, where })), ...loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), ...GUIDE.filter((one) => guide.has(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` }))],
-				total: loreCount(story.seen).of + GUIDE.length + log.entries.length,
+				found: [...log.entries.map(({ id, title, text, where }) => ({ id, title, text, where })), ...loreRead(story.seen).map((l) => ({ id: l.id, title: l.title, text: l.text, where: l.where as string })), ...GUIDE.filter((one) => guide.has(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` })), ...RELICS.filter((one) => relics.has(one.id)).map((one) => ({ id: `relic:${one.id}`, title: one.name, text: one.text, where: `Brought away · ${mythOf(one.from)?.name ?? ""}` }))],
+				total: loreCount(story.seen).of + GUIDE.length + RELICS.length + log.entries.length,
 				remembered: sagaRemembered(story.choices),
 				groups: [
 					...(inHand.length ? [{ id: "missions", label: "Missions in hand", look: "", found: inHand.map((one) => one.id), of: inHand.length }] : []),
 					{ id: "missions-done", label: "Missions done", look: "Ask in the villages, at their notice boards, and at home", found: done.map((one) => one.id), of: Math.max(log.of, done.length) },
 					...loreGroups(story.seen),
 					...guideGroups(guide),
+					{ id: "relics", label: "Brought away", look: "What a legend leaves with whoever meets it well", found: RELICS.filter((one) => relics.has(one.id)).map((one) => `relic:${one.id}`), of: RELICS.length },
 				],
 				ending: survival ? endingCounts(sagaView()).map((thing) => thing.label) : [],
 				/** Which entries are missions in hand, and the one the goal line follows. */
@@ -11318,7 +11491,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** How fast the sea's animals run against the clock: slowed while a shark can be struck. */
 		/** The game's own clock, in seconds: it falls behind the frames' after a stall, and the sea must be drawn by it, since everything that rides the sea is placed by it. */
 		clockNow: () => time,
-		pace: () => (hitstop > 0 ? HITSTOP_PACE : fight.cue && time >= fight.cue.opens && time <= fight.cue.closes ? COUNTER_PACE : 1),
+		pace: () => (hitstop > 0 ? HITSTOP_PACE : (fight.cue && time >= fight.cue.opens && time <= fight.cue.closes) || armCue.open ? COUNTER_PACE : 1),
 		focus() {
 			if (colonist) {
 				const at = tugs[me.aboard] ?? me;
@@ -11443,6 +11616,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			finds.dispose();
 			lurkers.dispose();
 			pelagic.dispose();
+			myth.dispose();
 			weatherFx?.dispose();
 			weatherFx = null;
 			(scene as unknown as { lights?: (list: never[]) => void }).lights?.([]);

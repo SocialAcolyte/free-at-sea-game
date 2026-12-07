@@ -247,6 +247,25 @@ const SCENES = [
 			return `lens ${await game.g(`d.glass.side`)} px a side`;
 		},
 	},
+	// The sea's legends (mythworld.ts), each at the heaviest moment of its meeting: what a frame costs with one about.
+	...[
+		["myth-none", "The same tug by the wreck at night with none of the legends about: what the four below are measured against", null, "true", false],
+		["myth-kraken", "A tug at night in a kraken's arms: eight arms up round her and its body under her", "kraken", `d.myth.kraken?.phase === "grasp"`, false],
+		["myth-serpent", "A sea serpent alongside a tug at dusk: eight lengths of it, its coils out", "serpent", `d.myth.serpent?.phase === "show"`, true],
+		["myth-island", "The island fish asleep a short way off a tug by day, its back out", "aspidochelone", `d.myth.island?.phase === "asleep"`, true],
+		["myth-dutchman", "The Flying Dutchman under sail near a tug in a storm at night, lanterns lit", "dutchman", `d.myth.dutchman?.phase === "sail"`, true],
+	].map(([name, about, id, ready, near]) => ({
+		name,
+		about,
+		async set(game) {
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Probe" });
+			await game.call(`[g.testOpening(true), g.setWeather(${id === "dutchman" ? '"Storm"' : '"Clear"'}), g.testNight(${id === "aspidochelone" ? 0.3 : id === "serpent" ? 0.652 : 0.78}), g.testGo("wreck"), g.setAbove(true), g.testRun(0.5)]`);
+			if (!id) return;
+			if (!(await game.call(`g.testMyth(${JSON.stringify(id)}, ${near})`))) throw new Error(`The ${id} did not come`);
+			for (let t = 0; t < 60 && !(await game.g(ready)); t++) await game.call(`g.testRun(1)`);
+			if (!(await game.g(ready))) throw new Error(`The ${id} never got to ${ready}`);
+		},
+	})),
 	{
 		name: "island-night",
 		about: "A Colonist ashore on the island at night, with the Gaunts out",

@@ -139,6 +139,20 @@ export const SOUNDS: Record<string, Sound> = {
 	gull: { priority: 0, gap: 2, ref: 6, spread: 2 },
 	creak: { priority: 0, gap: 2, ref: 6, spread: 2.5 },
 	crackle: { priority: 0, gap: 0.08, spread: 3 },
+	// The sea's legends (mythworld.ts): each from where it is, and the large ones heard from far off.
+	mythStir: { gap: 0.9, ref: 6, spread: 1.5 },
+	mythHeave: { priority: 2, ref: 10, spread: 0.3 },
+	mythRear: { priority: 2, gap: 0.5, ref: 8, spread: 0.3 },
+	mythSlam: { priority: 2, gap: 0.3, ref: 8 },
+	mythGroan: { priority: 2, gap: 2, ref: 14, spread: 0.4 },
+	mythCoils: { gap: 3, ref: 16, spread: 0.5 },
+	mythBlow: { gap: 2, ref: 12, spread: 0.6 },
+	mythShudder: { priority: 2, gap: 2, ref: 12 },
+	mythWash: { priority: 2, gap: 2, ref: 14 },
+	mythSong: { gap: 4, ref: 9, spread: 0.2 },
+	mythBell: { gap: 4, ref: 18, spread: 0.1 },
+	mythCreak: { priority: 0, gap: 3, ref: 12, spread: 2 },
+	mythCorposant: { priority: 0, gap: 1, ref: 4, spread: 2 },
 };
 
 export interface AudioOptions {
@@ -1446,6 +1460,89 @@ export const createAudio = (options: AudioOptions = {}) => {
 		},
 		/** A shark has turned to come in: one soft, low tick, well before the moment to strike. */
 		tell: () => play("tell", (d, t) => note(d, t, 330, { gain: 0.045, decay: 0.07 })),
+		/**
+		 * The sea's legends, each sound from where it is made: the water boiling over a kraken, its arms heaving out, one
+		 * rearing, one coming down, its going; a serpent's coils pouring; the island's breath, its shudder, and the sea
+		 * closing over something large; the seal folk singing; the Dutchman's bell and her timbers; the storm's fire.
+		 */
+		myth(what: "stir" | "heave" | "rear" | "slam" | "groan" | "coils" | "blow" | "shudder" | "wash" | "song" | "bell" | "creak" | "corposant", at?: Point | null) {
+			const name = `myth${what.charAt(0).toUpperCase()}${what.slice(1)}`;
+			const heard = play(
+				name,
+				(d, t) => {
+					if (what === "stir") {
+						// Air coming up from deep: a low roll with bubbles breaking in it.
+						puff(d, t, 140, { gain: 0.16, decay: 0.9, type: "lowpass" });
+						for (let n = 0; n < 5; n++) note(d, t + 0.1 + random() * 0.6, 240 + random() * 260, { gain: 0.035, decay: 0.07, slide: 520 + random() * 300 });
+					} else if (what === "heave") {
+						// Something very large lifting out of the water: a swell of noise that opens, and the water running off it.
+						puff(d, t, 220, { gain: 0.22, decay: 1.6, type: "lowpass" });
+						puff(d, t + 0.5, 1400, { gain: 0.07, decay: 1.4, q: 0.6 });
+						note(d, t, 46, { type: "sawtooth", gain: 0.1, attack: 0.5, decay: 1.6, slide: 58 });
+					} else if (what === "rear") {
+						// The sign: a strained rising creak, as of a great rope taking load.
+						note(d, t, 62, { type: "sawtooth", gain: 0.085, attack: 0.25, decay: 1.5, slide: 104 });
+						note(d, t + 0.05, 93, { type: "triangle", gain: 0.04, attack: 0.3, decay: 1.4, slide: 158 });
+						puff(d, t + 0.2, 2400, { gain: 0.03, decay: 1.1, type: "highpass" });
+					} else if (what === "slam") {
+						puff(d, t, 180, { gain: 0.34, decay: 0.3, type: "lowpass" });
+						note(d, t, 70, { type: "triangle", gain: 0.2, decay: 0.35, slide: 38 });
+						puff(d, t + 0.06, 2600, { gain: 0.1, decay: 0.7, type: "highpass" });
+					} else if (what === "groan") {
+						// Its going, or its passing under: a long low note that sags, felt as much as heard.
+						note(d, t, 58, { type: "sawtooth", gain: 0.09, attack: 0.6, decay: 2.6, slide: 36 });
+						note(d, t + 0.3, 87, { gain: 0.05, attack: 0.8, decay: 2.2, slide: 52 });
+						puff(d, t + 0.4, 160, { gain: 0.1, decay: 2, type: "lowpass" });
+					} else if (what === "coils") {
+						// Water pouring off a long back, over and over, and a breath like a slow bellows.
+						for (let n = 0; n < 4; n++) puff(d, t + n * 0.55, 1100 - n * 120, { gain: 0.06 - n * 0.008, decay: 0.9, q: 0.5 });
+						note(d, t + 0.2, 98, { gain: 0.06, attack: 0.7, decay: 2.2, slide: 82 });
+					} else if (what === "blow") {
+						// A whale's breath, the size of a hill's: out, and the long draw in after it.
+						puff(d, t, 900, { gain: 0.16, decay: 1.1, q: 0.4 });
+						puff(d, t + 0.05, 260, { gain: 0.14, decay: 1.3, type: "lowpass" });
+						puff(d, t + 1.5, 520, { gain: 0.05, decay: 1.6, q: 0.7 });
+					} else if (what === "shudder") {
+						for (let n = 0; n < 6; n++) puff(d, t + n * 0.22, 90 + random() * 40, { gain: 0.2, decay: 0.3, type: "lowpass" });
+						note(d, t, 34, { type: "sawtooth", gain: 0.1, attack: 0.3, decay: 1.6, slide: 42 });
+					} else if (what === "wash") {
+						// The sea closing over something that was standing in it.
+						puff(d, t, 320, { gain: 0.2, decay: 2.4, type: "lowpass" });
+						puff(d, t + 0.4, 1800, { gain: 0.08, decay: 2.6, q: 0.5 });
+						for (let n = 0; n < 6; n++) note(d, t + 0.8 + random() * 1.6, 200 + random() * 240, { gain: 0.03, decay: 0.08, slide: 480 + random() * 260 });
+					} else if (what === "song") {
+						// A voice over the water with no words in it: five notes of an old northern mode, each leaned into from below.
+						[0, 3, 5, 3, -2].forEach((step, n) => {
+							const at0 = t + n * 0.78;
+							const f = hz(step - 9);
+							note(d, at0, f * 0.97, { gain: 0.05, attack: 0.22, decay: 0.75, slide: f });
+							note(d, at0, f * 1.94, { gain: 0.012, attack: 0.25, decay: 0.6, slide: f * 2 });
+							note(d, at0 + 0.02, f * 3.01, { gain: 0.005, attack: 0.3, decay: 0.4 });
+						});
+					} else if (what === "bell") {
+						// A ship's bell, struck twice: its partials are a bell's, not a chord's.
+						for (const when of [0, 0.62])
+							for (const [ratio, level, rings] of [
+								[1, 1, 2.4],
+								[2.0, 0.5, 1.8],
+								[2.76, 0.42, 1.3],
+								[5.4, 0.2, 0.7],
+								[8.9, 0.1, 0.4],
+							] as const)
+								note(d, t + when, 392 * ratio, { gain: 0.05 * level, attack: 0.002, decay: rings });
+					} else if (what === "creak") {
+						for (let n = 0; n < 3; n++) note(d, t + n * 0.5 + random() * 0.2, 150 + random() * 60, { type: "sawtooth", gain: 0.022, attack: 0.08, decay: 0.3, slide: 110 + random() * 50 });
+					} else {
+						// The corposant: a thin dry hiss with a tick in it, as the real thing has.
+						puff(d, t, 6200, { gain: 0.035, decay: 1.5, type: "highpass" });
+						for (let n = 0; n < 7; n++) puff(d, t + random() * 1.4, 3800 + random() * 2400, { gain: 0.03, decay: 0.03, q: 3 });
+					}
+				},
+				at,
+			);
+			if (heard && (what === "rear" || what === "heave")) duck(0.4, 1.4);
+			return heard;
+		},
 		stop() {
 			tunes?.dispose();
 			tunes = null;

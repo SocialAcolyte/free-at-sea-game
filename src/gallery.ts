@@ -10,6 +10,8 @@
  * `lights` stands flames about: `x,y,z,r,g,b,reach` for each, with `;` between (colour and reach may be left off: a torch's).
  * `weather` is `storm` or `windy`, from the first frame (`strike=2` holds a lightning flash from that second on, `under` in
  * metres puts the eye below the surface). With `p` for the hour: `p=1` is night.
+ * `myth` shows one of the sea's legends as it is met (`kraken`, `krakenbody`, `serpent`, `aspidochelone`, `selkie`, `dutchman`,
+ * `stelmo`): `lift` holds it over the water, `out`, `head`, `rear`, `hold`, `sink`, `pitch`, `stand`, `high`, `fire` pose it.
  * `reef=warm` (or `cold`, or `mixed`) swims the eye over the bottom at `ex`, `ez`, `up` over it, looking `yaw` and `pitch`;
  * with `dome` a glass dome and a stack of sea rooms stand there, grown over to `stage`, and `inside` puts the eye in the dome.
  */
@@ -19,6 +21,7 @@ import { FREEBOARD } from "@/lab/tessellate/layout";
 import { createScene, lightAt } from "@/lab/tessellate/scene";
 import { createBoat } from "./game/boat";
 import { createCreatures, createZoo } from "./game/creatures";
+import { createMythZoo } from "./game/mythworld";
 import { createPelagic, createPelagicZoo, type Kind as LifeKind } from "./game/pelagic";
 import { SPECIES } from "./game/species";
 import { clearWater } from "./game/raft";
@@ -101,8 +104,11 @@ const pelagicZoo = query.has("zoo") && (!zooNames.length || openWater.length) ? 
 // the game, in `climate`'s sea; `t` runs it on that far and holds it there. Seen best from under the water (`under`).
 const school = query.has("school") ? createPelagic(scene, { climate: query.get("climate") ?? "lagoon", keep: false }) : null;
 Object.assign(window, { __school: school });
+// `myth` shows one of the sea's legends (`mythworld.ts`) as it is met, in the water: `lift` holds it that far over the sea,
+// `out` is how far its coils or arms stand out of it, `head` how high a serpent's head is held, `turn` the way it faces.
+const mythZoo = query.has("myth") ? createMythZoo(scene, query.get("myth") ?? "") : null;
 // `dress` lays out a small town to walk through, `upper` shows the upper decks, `water` puts boats and splashes on open sea.
-const special = zoo || school || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet", "kit", "reef"].some((key) => query.has(key));
+const special = zoo || school || mythZoo || ["dress", "upper", "water", "life", "props", "place", "rig", "hand", "gear", "sheet", "kit", "reef"].some((key) => query.has(key));
 const builds = special && !query.has("sheet") ? [] : ((query.get("b")?.split(",") as BuildId[] | undefined) ?? ALL);
 const GAP = 2.5;
 const deck = painted(new THREE.CylinderGeometry(0.955, 0.955, FREEBOARD + 0.5, 6).translate(0, (FREEBOARD - 0.5) / 2, 0), [0.74, 0.75, 0.74]);
@@ -785,6 +791,7 @@ const draw = (time: number) => {
 	// `zy` lifts the zoo's animals that much higher, for room to look up at them from below without going under the water.
 	if (zoo && query.has("zy")) for (const animal of zoo.animals) animal.group.position.y += num("zy", 0);
 	pelagicZoo?.tick(query.has("t") ? num("t", 0) : time, num("turn", 0), num("pose", 1), num("roll", 0), num("zy", 1.2), num("glow", 1));
+	mythZoo?.tick(query.has("t") ? num("t", 0) : time, Object.fromEntries([...query].filter(([, value]) => value !== "" && Number.isFinite(Number(value))).map(([key, value]) => [key, Number(value)])));
 	if (school) {
 		const eyeAt = scene.camera.position;
 		const around = (at: number) => ({ time: at, drift: { x: 0, z: 0 }, eye: { x: eyeAt.x, y: eyeAt.y, z: eyeAt.z }, focus: { x: num("sx", 0), z: num("sz", 0), radius: 2 }, town: { x: 1e4, z: 1e4, radius: 0 }, night: light.night, calm: rough, swimmer: query.has("diver") ? { x: num("dx", 0), y: -num("dy", 0.6), z: num("dz", 0) } : null, boats: query.has("boat") ? [{ x: num("bx", 0), z: num("bz", 0), heading: num("bh", 0), speed: 2 }] : [], land: () => false });
