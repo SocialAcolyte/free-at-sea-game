@@ -1,6 +1,6 @@
 /**
  * The first few minutes, taught by doing: one line at a time, each waiting for the player to do the thing it says.
- * A Mayor's steps are the town's; a Colonist's are their own two feet. Either can be skipped, and neither stops play.
+ * They can be skipped, and they never stop play.
  */
 import { $, app, audio, prefs, remember, touch } from "./app";
 import { techOf } from "./fake";
@@ -15,23 +15,9 @@ interface Step {
 	after?: number;
 }
 
-const MAYOR: readonly Step[] = [
-	{ wait: "look", text: "Drag to turn the view. Scroll to zoom.", touch: "Drag to turn the view. Pinch to zoom." },
-	{ wait: "fish", text: "Tap open water beside the quay to cast a net." },
-	{ wait: "shop", text: "Open the Supplier and pick Flotation." },
-	{ wait: "order", text: "Tap a marked berth. The yard builds the platform." },
-	{ wait: "moor", text: "A tug tows it in. Wait for it to moor." },
-	{ wait: "build", text: "Supplier, Homes: pick House and tap the bare deck." },
-	{ wait: "talk", text: "Tap the house to ask how they are." },
-	{ wait: "collect", text: "Order another deck and build Fish. When its flag goes up, tap the pen." },
-	{ wait: "hall", text: "Open Town Hall. Tax is the town's income." },
-	{ wait: "place", text: "With a build in hand, point at a deck. The lines by the pointer say how it would do there.", touch: "With a build in hand, tap a deck. A bad spot says why.", after: 14 },
-	{ wait: "end", text: "The line under the readouts is this chapter's goal. Menu, Help lists the rest.", after: 12 },
-];
-
-/** Survival's first minutes: over the rail, the first finds, the first thing made. After that the story's own cards lead. */
-const COLONIST: readonly Step[] = [
-	{ wait: "aim", text: "You are alone on a quay at sea. Gather what the water gives, make tools at the workbench, build a town of floating decks, and be found.", after: 10 },
+/** The first minutes: over the rail, the first finds, the first thing made, the tug, and the first platform. After that the line under the readouts leads. */
+const STEPS: readonly Step[] = [
+	{ wait: "aim", text: "You are alone on a quay at sea. Gather what the water gives, make tools at the workbench, and grow the quay into a town.", after: 10 },
 	{ wait: "look", text: "Drag to look around.", touch: "Drag to look around." },
 	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
 	{ wait: "swim", text: "Into the sea: run at the rail, or press J.", touch: "Tap Vault the rail." },
@@ -40,21 +26,15 @@ const COLONIST: readonly Step[] = [
 	{ wait: "learn", text: "At the workbench, K makes the first thing you can.", touch: "At the workbench, Menu, Tech: learn the first thing." },
 	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call, then Board." },
 	{ wait: "drive", text: "W drives. A D steer. Shift is full speed.", touch: "Push the stick to drive.", after: 10 },
-	{ wait: "end", text: "The line under your readouts is what to do next. ? lists every key.", touch: "The line under your readouts is what to do next. Menu, Help lists the rest.", after: 10 },
-];
-
-/** A Mayor who goes on foot gets the short of it. */
-const AFOOT: readonly Step[] = [
-	{ wait: "look", text: "Drag to look around." },
-	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
-	{ wait: "act", text: "The list at the lower left is what the keys do here. Press one.", touch: "The list over the stick is what can be done here. Tap one." },
-	{ wait: "end", text: "? lists every key.", touch: "Menu, Help lists every control.", after: 8 },
+	{ wait: "shop", text: "Open the Supplier and pick Flotation. Above lifts the view to plan.", after: 14 },
+	{ wait: "order", text: "Tap a marked berth. The yard builds the platform, and your tug tows it in.", after: 14 },
+	{ wait: "end", text: "The line under your readouts is what the next tier takes. ? lists every key.", touch: "The line under your readouts is what the next tier takes. Menu, Help lists the rest.", after: 10 },
 ];
 
 const el = $("[data-tour]");
 const text = $("[data-tour-text]");
 const count = $("[data-tour-count]");
-let steps: readonly Step[] = MAYOR;
+const steps = STEPS;
 let at = -1;
 /** Asked for, and waiting for the cards to be put away: nothing is said under one. */
 let pending = false;
@@ -64,8 +44,8 @@ let asked = 0;
 /** Seconds the step that is up has been read: its `after` is counted only while it can be seen. */
 let read = 0;
 
-/** A card is up, or the Colonist's opening is still being told: the tour's line is hidden under it. */
-const covered = () => "card" in document.body.dataset || app.game?.opened() === false;
+/** A card is up: the tour's line is hidden under it. */
+const covered = () => "card" in document.body.dataset;
 
 const show = () => {
 	// What was done on the way here is not asked for.
@@ -83,8 +63,7 @@ const show = () => {
 };
 
 const stop = () => {
-	if (steps === MAYOR) prefs.toured = true;
-	else prefs.walked = true;
+	prefs.walked = true;
 	at = -1;
 	pending = false;
 	remember();
@@ -121,11 +100,9 @@ setInterval(() => {
 }, TICK * 1000);
 
 export const tour = {
-	/** Starts the steps for whoever is playing; `fresh` only if they have not been through them. The first is said once no card is up. */
+	/** Starts the steps; `fresh` only if they have not been through before. The first is said once no card is up. */
 	start(fresh = false) {
-		const colonist = app.game?.colonist ?? false;
-		if (fresh && (colonist ? prefs.walked : prefs.toured)) return;
-		steps = !colonist ? MAYOR : app.game?.survival ? COLONIST : AFOOT;
+		if (fresh && prefs.walked) return;
 		at = -1;
 		done.clear();
 		owned = learned();

@@ -12,9 +12,7 @@ const SHOTS = process.env.MYTH_SHOTS ?? "test-results/shots";
 /** A Creative colonist at the helm of the tug, out by the wreck: `hour` the share of the day (0.3 morning, 0.75 night), `weather` what it is doing. */
 const afloat = async (ctx, { hour = 0.3, weather = "Clear", map, vessel } = {}) => {
 	const game = await ctx.open();
-	await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe", ...(map ? { map } : {}) });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode: "Creative", name: "Mara Voe", ...(map ? { map } : {}) });
 	await game.call(`[g.setWeather(${JSON.stringify(weather)}), g.testNight(${hour}), g.testGo("wreck"), g.testRun(0.5)]`);
 	if (vessel) await game.call(`g.testVessel(${JSON.stringify(vessel)})`);
 	await game.call(`[g.setAbove(true), g.testRun(0.5)]`);

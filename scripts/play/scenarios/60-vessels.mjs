@@ -10,9 +10,7 @@ const VESSELS = ["tug", "dinghy", "skiff", "speedboat", "jetski", "sub", "plane"
 /** A Creative colonist out by the wreck on a clear midday sea. */
 const creative = async (ctx) => {
 	const game = await ctx.open();
-	await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode: "Creative", name: "Mara Voe" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
 	return game;
 };

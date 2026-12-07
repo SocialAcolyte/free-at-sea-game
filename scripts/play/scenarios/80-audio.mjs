@@ -7,12 +7,10 @@
 import { atLeast, equal, less, more, truthy } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
-/** A Colonist in Creative, the opening told, on a clear morning, with the sound running. */
+/** The player in Creative on a clear morning, with the sound running. */
 const colonist = async (ctx) => {
 	const game = await ctx.open();
-	await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode: "Creative", name: "Mara Voe" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 	for (let n = 0; n < 4 && (await game.card()); n++) await game.answer(0, { timeout: 2000 });
 	await game.waitDom(`window.__audio.debug().state === "running"`, { what: "the sound to be running" });
@@ -161,9 +159,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Medium", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Medium", name: "Mara Voe" });
 			await game.waitDom(`window.__audio.debug().state === "running"`, { what: "the sound to be running" });
 			equal((await heard(game)).danger, 0, "nothing after anybody on the quay");
 			const fins = await count(game, "fin");

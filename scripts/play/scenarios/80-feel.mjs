@@ -5,12 +5,10 @@
 import { atLeast, atMost, close, equal, falsy, less, more, truthy } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
-/** A colonist on the home quay in Creative, the opening over, in clear weather by day. */
+/** The player on the home quay in Creative, in clear weather by day. */
 const colonist = async (ctx, mode = "Creative") => {
 	const game = await ctx.open();
-	await game.begin({ play: "Colonist", mode, name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode, name: "Mara Voe" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("bench"), g.testStand(0, 0), g.testRun(0.3)]`);
 	return game;
 };

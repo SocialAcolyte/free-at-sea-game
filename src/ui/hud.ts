@@ -43,16 +43,6 @@ const put = (selector: string, text: string) => {
 	return node;
 };
 
-/** An ending's lines, one under another. */
-const told = (into: HTMLElement, lines: string[]) =>
-	into.replaceChildren(
-		...lines.map((line) => {
-			const span = document.createElement("span");
-			span.textContent = line;
-			return span;
-		}),
-	);
-
 const drift = (node: HTMLElement, x: number, y: number) => {
 	const box = canvas.getBoundingClientRect();
 	node.style.left = `${box.left + x}px`;
@@ -114,8 +104,8 @@ interface Todo {
 	reward: string;
 }
 
-/** What the tech tree asks of the Colonist's readouts: their level, and whether the workbench is in reach just now. */
-export const selfNow = { level: null as number | null, bench: false };
+/** What the tech tree asks of the readouts: whether the workbench is in reach just now. */
+export const selfNow = { bench: false };
 
 /**
  * The small standing goals, under the goal line: each a name, a thin line that fills and "2 of 3". One that is met
@@ -287,9 +277,9 @@ export const ui: Ui & Extras = {
 		// The game's own air line stands in for the one kept here.
 		body.toggleAttribute("data-air-meter", list.some((each) => each.id === "air"));
 	},
-	hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, rank, orders, effects: hanging, power, food, water, stock, harbour, collect, larder, drift, bases }) {
+	hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, tier, renown, orders, effects: hanging, power, food, water, stock, harbour, collect, larder, drift, bases }) {
 		const pair = (of: { made: number; needed: number }) => `${fmt(of.made)} / ${fmt(of.needed)}`;
-		const key = `${drift.state}${Math.round(drift.knots * 100)}${drift.point}${drift.hold}/${drift.need}|${bases.count}/${bases.lanes}/${bases.name}|${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${rank}|${orders}|${hanging.join()}|${pair(power)}|${pair(food)}|${pair(water)}|${stock ? `${fmt(stock.ore)}/${fmt(stock.goods)}/${stock.store}` : ""}|${fmt(harbour.traffic)}/${fmt(harbour.capacity)}|${collect}|${Math.round(larder)}`;
+		const key = `${drift.state}${Math.round(drift.knots * 100)}${drift.point}${drift.hold}/${drift.need}|${bases.count}/${bases.lanes}/${bases.name}|${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${tier}|${renown}|${orders}|${hanging.join()}|${pair(power)}|${pair(food)}|${pair(water)}|${stock ? `${fmt(stock.ore)}/${fmt(stock.goods)}/${stock.store}` : ""}|${fmt(harbour.traffic)}/${fmt(harbour.capacity)}|${collect}|${Math.round(larder)}`;
 		if (mood !== mooded) {
 			mooded = mood;
 			el.mood.innerHTML = face(7, mood);
@@ -322,7 +312,9 @@ export const ui: Ui & Extras = {
 		const berths = put("[data-harbour]", `${fmt(harbour.traffic)} / ${fmt(harbour.capacity)}`);
 		berths.parentElement?.toggleAttribute("data-short", jammed);
 		put("[data-jam]", jammed ? `Congested ×${fmt(harbour.jam)}` : "");
-		put("[data-rank]", rank);
+		put("[data-rank]", tier);
+		put("[data-self-tier]", tier);
+		put("[data-self-renown]", String(renown));
 		put("[data-orders]", orders ? `${orders} on order` : "");
 		put("[data-effects]", hanging.join(" · "));
 		el.platforms.textContent = String(platforms);
@@ -354,12 +346,12 @@ export const ui: Ui & Extras = {
 		for (const button of $$<HTMLButtonElement>("button[data-id]", build)) {
 			const id = button.dataset.id ?? "";
 			const cost = costs[id];
-			// In Survival each price is the materials it takes, or the level it waits for.
+			// Each price is what it takes: the materials held, and credits for the rest; or the tier it waits for.
 			const bill = bills?.[id];
 			const tag = button.querySelector("b");
 			const text = bill ? bill.text : credits === null || cost === undefined ? "" : String(cost);
 			if (tag && tag.textContent !== text) tag.textContent = text;
-			// A bill that is not a list of materials is a lock: the level it waits for, or the workbench it is learned at.
+			// A bill that does not begin with a number is a lock: the tier it waits for, or the workbench it is learned at.
 			const locked = bill ? bill.text !== "" && !/^\d/.test(bill.text) : false;
 			button.toggleAttribute("data-locked", locked);
 			button.toggleAttribute("data-dear", bill ? bill.short : credits !== null && cost !== undefined && cost > credits);
@@ -614,9 +606,7 @@ export const ui: Ui & Extras = {
 		window.setTimeout(() => ui.tip(null), 1400);
 	},
 	body(state) {
-		el.self.hidden = state === null;
-		selfNow.level = state?.level?.level ?? null;
-		if (!state) return;
+		el.self.hidden = false;
 		put("[data-self-lives]", `${state.lives}`);
 		$("[data-self-lives]").parentElement?.toggleAttribute("data-short", state.lives <= 1);
 		const air = $("[data-self-breath]");
@@ -632,10 +622,6 @@ export const ui: Ui & Extras = {
 		put("[data-self-bag]", `${state.bag.count} / ${state.bag.limit}`);
 		$("[data-self-bag]").parentElement?.toggleAttribute("data-short", state.bag.count >= state.bag.limit);
 		put("[data-self-store]", [state.bag.count >= state.bag.limit ? "Full" : "", state.bag.stored ? `Store ${state.bag.stored}` : ""].filter(Boolean).join(" · "));
-		$("[data-self-levels]").hidden = state.level === null;
-		put("[data-self-level]", `${state.level?.level ?? ""}`);
-		$("[data-self-progress]").style.width = `${state.level?.span ? Math.round((100 * state.level.into) / state.level.span) : 0}%`;
-		put("[data-self-xp]", state.level?.span ? `${state.level.into} / ${state.level.span}` : "");
 		put("[data-self-warn]", state.warn);
 		put("[data-self-hint]", state.hint);
 	},
@@ -644,22 +630,19 @@ export const ui: Ui & Extras = {
 		into.toggleAttribute("data-on", text !== null);
 		if (text !== null) put("[data-fade-text]", text);
 	},
-	closing(ending) {
-		put("[data-closing-day]", ending.lines[0] ?? "");
-		told($("[data-closing-lines]"), ending.lines.slice(1, -1));
-		put("[data-closing-line]", ending.lines[ending.lines.length - 1] ?? "");
-		$("[data-closing]").hidden = false;
-	},
-	lost(_day, ending) {
-		put("[data-over-title]", ending.title);
-		put("[data-over-day]", ending.lines[0] ?? "");
-		told($("[data-over-lines]"), ending.lines.slice(1));
-		$("[data-over]").hidden = false;
-	},
-	won(_day, ending) {
-		put("[data-won-day]", `${ending.title.replace("Independence ", "")} · ${ending.lines[0] ?? ""}`);
-		told($("[data-won-lines]"), ending.lines.slice(1));
-		$("[data-won]").hidden = false;
+	tier(reached) {
+		const into = $("[data-tierup]");
+		put("[data-tierup-name]", reached.name);
+		const opens = $("[data-tierup-opens]");
+		opens.replaceChildren(
+			...(reached.opens.length ? ["Opens", ...reached.opens] : []).map((word, n) => {
+				const part = document.createElement(n ? "span" : "i");
+				part.textContent = word;
+				return part;
+			}),
+		);
+		into.hidden = false;
+		again(into);
 	},
 };
 

@@ -11,7 +11,6 @@ const journal = (guide: string[], lore: string[]): Journal => ({
 		...GUIDE.filter((one) => guide.includes(one.id)).map((one) => ({ id: `guide:${one.id}`, title: one.title, text: one.text, where: `Field guide · ${one.latin}` })),
 	],
 	total: LORE.length + GUIDE.length,
-	remembered: [],
 	groups: [...loreGroups(new Set(lore)), ...guideGroups(new Set(guide))],
 });
 
@@ -67,6 +66,6 @@ describe("the journal's list", () => {
 	it("lists a journal that does not say where things are found as one list", () => {
 		const plain = { ...journal(["tang"], []), groups: undefined };
 		expect(journalList(plain)).toEqual([{ id: "found", label: "Found", count: `1 of ${plain.total}`, entries: plain.found, more: "" }]);
-		expect(journalList({ found: [], total: 24, remembered: [] })[0]?.more).toBe("Nothing found yet");
+		expect(journalList({ found: [], total: 24 })[0]?.more).toBe("Nothing found yet");
 	});
 });

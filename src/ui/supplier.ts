@@ -1,8 +1,9 @@
 /**
  * The Supplier: call him up and his list comes with him, sorted into a few groups, one group out at a time. Every
- * item carries its price; what is locked says the level it waits for, what cannot be paid for is dimmed, and the item
+ * item carries its price; what is locked says the tier it waits for, what cannot be paid for is dimmed, and the item
  * in hand (or under the pointer) is written out beside him: what it does, what it takes, what is missing.
  */
+import { TIER_NAMES } from "../game/tiers";
 import { face } from "../game/faces";
 import { SUPPLIER } from "../game/game";
 import { SEABED, type SeabedId } from "../game/seabed";
@@ -53,6 +54,20 @@ export const putAway = () => {
 	write();
 };
 
+/**
+ * One of his builds taken in hand without his list out: picked from the parts picker's Town group by somebody on
+ * their feet, who sets it down with a click on the deck they look at. Nothing, where it is not on sale here.
+ */
+export const holdBuild = (id: string) => {
+	const button = items().find((one) => one.dataset.id === id);
+	putAway();
+	if (!button || button.hidden) return false;
+	button.setAttribute("aria-pressed", "true");
+	app.game?.setTool(id as ToolId);
+	write();
+	return true;
+};
+
 /** Which group is out; with none asked for, the one holding what is in hand, else the first with anything in it. */
 const pick = (group?: string) => {
 	const open = $$<HTMLElement>("[data-group]", shelf).filter((each) => !each.hasAttribute("data-empty"));
@@ -74,12 +89,12 @@ export const stock = (climate?: string) => {
 		const tab = tabs.querySelector<HTMLButtonElement>(`[data-tab="${group.dataset.group}"]`);
 		if (!tab) continue;
 		tab.hidden = kept.length === 0;
-		// A group with everything in it still locked says the first level that opens any of it.
+		// A group with everything in it still locked says the first tier that opens any of it.
 		const shut = kept.length > 0 && kept.every((button) => button.hasAttribute("data-locked"));
-		const levels = kept.map((button) => Number(/^Level (\d+)$/.exec(button.querySelector("b")?.textContent ?? "")?.[1] ?? 0)).filter((level) => level > 0);
+		const tiers = kept.map((button) => (TIER_NAMES as readonly string[]).indexOf(button.querySelector("b")?.textContent ?? "")).filter((at) => at > 0);
 		tab.toggleAttribute("data-locked", shut);
 		const note = tab.querySelector("small");
-		if (note) note.textContent = shut ? (levels.length ? `Level ${Math.min(...levels)}` : "Locked") : "";
+		if (note) note.textContent = shut ? (tiers.length ? (TIER_NAMES[Math.min(...tiers)] ?? "Locked") : "Locked") : "";
 	}
 	pick();
 	write();
@@ -88,7 +103,7 @@ export const stock = (climate?: string) => {
 /** What a bill is short of, against what is carried and stowed. */
 const missing = (bill: string) => {
 	const game = app.game;
-	if (!game?.colonist) return "";
+	if (!game) return "";
 	const rows = game.bag().rows;
 	const short = bill
 		.split("·")
@@ -114,7 +129,7 @@ const write = () => {
 	const tag = button.querySelector("b")?.textContent ?? "";
 	const credits = Number(build.dataset.credits || NaN);
 	const cost = Number(button.dataset.cost || NaN);
-	const why = button.hasAttribute("data-locked") ? (/^Level \d+$/.test(tag) ? `Locked until ${tag.toLowerCase()}` : `Locked: ${tag.toLowerCase()}`) : !button.hasAttribute("data-dear") ? "" : body.hasAttribute("data-bills") ? missing(tag) || "Missing materials" : Number.isFinite(credits) && Number.isFinite(cost) ? `Short by ${cost - credits} credits` : "";
+	const why = button.hasAttribute("data-locked") ? (tag === "Workbench" ? "Locked: learn it at the workbench" : `Locked until ${tag}`) : !button.hasAttribute("data-dear") ? "" : "Short of credits";
 	const key = `${told.title}|${told.lines.join("|")}|${why}|${id === inHand()}`;
 	if (hand.dataset.key === key) return;
 	hand.dataset.key = key;
@@ -218,5 +233,5 @@ build.addEventListener("focusout", () => {
 	peeked = null;
 	write();
 });
-// Prices and locks change as the purse and the level do.
+// Prices and locks change as the purse and the tier do.
 build.addEventListener("priced", () => stock());

@@ -11,10 +11,9 @@ const DECK_Y = 0.36;
 /** A new Colonist with the opening told, a clear day, stood on the home quay, with the squid kept away unless asked for. */
 const start = async (ctx, mode = "Medium", options = {}) => {
 	const game = await ctx.open(options);
-	await game.begin({ play: "Colonist", mode, name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
-	await game.call(`[g.testKnown(), g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3), g.testSquidOff()]`);
+	await game.begin({ mode, name: "Mara Voe" });
+	// The drones are a Hamlet's: outside Creative the base is put there.
+	await game.call(`[g.testTier(2), g.testKnown(), g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3), g.testSquidOff()]`);
 	for (let n = 0; n < 4 && (await game.card()); n++) await game.answer(0, { timeout: 2000 });
 	return game;
 };

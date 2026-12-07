@@ -39,10 +39,10 @@ export interface FixedDef {
 }
 
 export const KEYS: readonly KeyDef[] = [
-	{ id: "ahead", code: "KeyW", hold: "w", says: { foot: "Walk ahead", water: "Swim where you look", helm: "Ahead", above: "Slide the view up" } },
-	{ id: "back", code: "KeyS", hold: "s", says: { foot: "Walk back", water: "Swim back", helm: "Astern", above: "Slide the view down" } },
-	{ id: "left", code: "KeyA", hold: "a", says: { foot: "Step left", water: "Swim left", helm: "Rudder left", above: "Slide the view left" } },
-	{ id: "right", code: "KeyD", hold: "d", says: { foot: "Step right", water: "Swim right", helm: "Rudder right", above: "Slide the view right" } },
+	{ id: "ahead", code: "KeyW", hold: "w", says: { foot: "Walk ahead", water: "Swim where you look", helm: "Ahead" } },
+	{ id: "back", code: "KeyS", hold: "s", says: { foot: "Walk back", water: "Swim back", helm: "Astern" } },
+	{ id: "left", code: "KeyA", hold: "a", says: { foot: "Step left", water: "Swim left", helm: "Rudder left" } },
+	{ id: "right", code: "KeyD", hold: "d", says: { foot: "Step right", water: "Swim right", helm: "Rudder right" } },
 	{ id: "up", code: "Space", hold: " ", says: { water: "Up; strike a shark when the ring meets the mark", helm: "Tow and moor; at the crane, drop the hook" } },
 	{ id: "dive", code: "KeyC", hold: "c", says: { water: "Dive, down", helm: "In the sub, go down" } },
 	{ id: "use", code: "KeyE", says: { foot: "Use: board, climb, call your boat", water: "Call your boat, climb out", helm: "Step off" } },
@@ -89,7 +89,6 @@ export const FIXED: readonly FixedDef[] = [
 	{ keys: "Drag", says: { foot: "Look", water: "Look", helm: "Look", above: "Turn the view" } },
 	{ keys: "Shift drag", says: { above: "Slide the view" } },
 	{ keys: "Scroll", says: { above: "Zoom" } },
-	{ keys: "Home", says: { above: "Back to the town" } },
 	{ keys: "Tap", says: { above: "Build what is in hand, ask a house, collect, cast a net" } },
 	{ keys: "Alt tap", says: { above: "The deck under an upper deck" } },
 	{ keys: "Right button", says: { foot: "Held: the magnifying glass to the eye" } },
@@ -258,7 +257,7 @@ export const createKeys = (store: KeyStore | null) => {
 export type Keys = ReturnType<typeof createKeys>;
 
 /** Which group of Controls applies now. */
-export const whereNow = (game: { colonist: boolean; building(): boolean; aboard(): boolean; swimming(): boolean } | null): Where => (!game?.colonist ? "above" : game.building() ? "build" : game.aboard() ? "helm" : game.swimming() ? "water" : "foot");
+export const whereNow = (game: { above: boolean; building(): boolean; aboard(): boolean; swimming(): boolean } | null): Where => (!game ? "foot" : game.building() ? "build" : game.aboard() ? "helm" : game.swimming() ? "water" : game.above ? "above" : "foot");
 
 /** The lines of one group: the keys that can be changed, then the ones that cannot. */
 export const linesFor = (where: Where) => ({

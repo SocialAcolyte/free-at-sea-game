@@ -150,19 +150,31 @@ describe("changing a key", () => {
 });
 
 describe("which keys Controls opens on", () => {
-	const game = (over: Partial<{ colonist: boolean; building: boolean; aboard: boolean; swimming: boolean }>) => ({
-		colonist: over.colonist ?? true,
+	const game = (over: Partial<{ above: boolean; building: boolean; aboard: boolean; swimming: boolean }>) => ({
+		above: over.above ?? false,
 		building: () => over.building ?? false,
 		aboard: () => over.aboard ?? false,
 		swimming: () => over.swimming ?? false,
 	});
 	it("is where the player is", () => {
-		expect(whereNow(null)).toBe("above");
-		expect(whereNow(game({ colonist: false }))).toBe("above");
+		expect(whereNow(null)).toBe("foot");
 		expect(whereNow(game({}))).toBe("foot");
+		expect(whereNow(game({ above: true }))).toBe("above");
 		expect(whereNow(game({ swimming: true }))).toBe("water");
 		expect(whereNow(game({ aboard: true }))).toBe("helm");
 		expect(whereNow(game({ building: true, aboard: true }))).toBe("build");
+	});
+
+	it("is the view from above only when the player is not building, aboard or in the water", () => {
+		expect(whereNow(game({ above: true, building: true }))).toBe("build");
+		expect(whereNow(game({ above: true, aboard: true }))).toBe("helm");
+		expect(whereNow(game({ above: true, swimming: true }))).toBe("water");
+	});
+
+	it("has no line from above for the walking keys or Home: the player is always on foot", () => {
+		for (const id of ["ahead", "back", "left", "right"]) expect(KEYS.find((def) => def.id === id)?.says, id).not.toHaveProperty("above");
+		expect(FIXED.some((def) => def.keys === "Home")).toBe(false);
+		expect(linesFor("above").keys.map((def) => def.id)).not.toEqual(expect.arrayContaining(["ahead"]));
 	});
 
 	it("names a place on the keyboard as a QWERTY board prints it", () => {

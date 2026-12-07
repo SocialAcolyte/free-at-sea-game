@@ -16,7 +16,8 @@
  */
 import { DOCK_BERTHS, JAM_MOOD, OFF_GRID, PORT_BERTHS, POWER_REACH, TRAFFIC_PER_CARGO, TRAFFIC_PER_RESIDENT } from "./areas";
 import { NEEDS, RAIN_ROOF } from "./blocks";
-import { ITEMS, START } from "./saga";
+import { ITEMS } from "./saga";
+import { START } from "./tiers";
 import { FED, LOSS, SHARK_IDLE } from "./survive";
 import {
 	AQUARIUM_MOOD,
@@ -56,13 +57,11 @@ import {
 	type MapSpec,
 	MAX_LEVEL,
 	type ModeSpec,
-	type Need,
 	NIGHT,
 	ORE_MINE,
 	ORE_PER_GOODS,
 	ORE_PRICE,
 	type PlatformId,
-	type Policy,
 	PORT_SHIPS,
 	PORT_STORE,
 	RENT,
@@ -415,7 +414,6 @@ export const shortages = (flow: Flow) => ({
 /** A number for a label: whole above ten, one decimal under. */
 export const fmt = (v: number) => String(Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
 const times = (v: number) => `×${(Math.round(v * 100) / 100).toString()}`;
-const pct = (v: number) => `${v > 1 ? "+" : "−"}${Math.round(Math.abs(v - 1) * 100)}%`;
 const mood = (v: number) => `${v > 0 ? "+" : "−"}${fmt(Math.abs(v) * 100)}`;
 const lines = (list: (string | false | 0 | null | undefined)[]) => list.filter(Boolean) as string[];
 
@@ -565,22 +563,10 @@ const seabedBase = (kind: string, fish: number, ore: number, books: Books, where
 	return [];
 };
 
-/** A government or a law. */
-export const policyLines = (p: Policy & { sting?: number; lawless?: boolean }): string[] =>
-	lines([
-		p.income !== 1 && `All income ${pct(p.income)}`,
-		p.mood !== 0 && `Mood ${mood(p.mood)}`,
-		p.prices !== 1 && `Build prices ${pct(p.prices)}`,
-		p.upkeep > 0 && `Costs ${p.upkeep} credits / shift`,
-		p.sting !== undefined && p.sting !== 1 && `Tax above 10% hurts mood ${times(p.sting)}`,
-		p.lawless && "No laws can be passed",
-		p.sting !== undefined && p.income === 1 && p.prices === 1 && p.sting === 1 && "Nothing else changes",
-	]);
-
 /** The three tax rates. */
-export const taxLines = (which: "tax" | "fishTax" | "mineTax", sting: number): string[] => [
+export const taxLines = (which: "tax" | "fishTax" | "mineTax"): string[] => [
 	which === "tax" ? "The town's share of rent, harbour dues, goods shipped, harvests and spare food" : which === "fishTax" ? "The town's share of fish-pen catches and kelp" : "The town's share of ore shipped and oil",
-	`Each point above 10%: mood −${fmt(1.5 * sting)}`,
+	"Each point above 10%: mood −1.5",
 	"Each point below 10%: mood +1",
 	which === "tax" ? "" : "Felt by how much of the town works there",
 ].filter(Boolean);
@@ -596,22 +582,18 @@ export const climateLines = (map: MapSpec, seabed: readonly { label: string; onl
 	]);
 };
 
-/** A difficulty, as a Colonist meets it: lives, how long a meal lasts, when the shark comes, and what a lost life costs. */
-export const colonistModeLines = (mode: ModeSpec): string[] =>
+/** A difficulty: lives, how long a meal lasts, when the shark comes, what a lost life costs, and how the town is priced and paid. */
+export const modeLines = (mode: ModeSpec): string[] =>
 	mode.creative
-		? ["Everything is learned and free", "Nothing can kill", "Never hungry"]
+		? ["Everything is learned and free", "Nothing can kill", "Never hungry", "Nobody leaves"]
 		: [
 				`${START.life} lives${mode.mends ? " · one back each dawn" : ""}`,
 				`A fish lasts ${Math.round(((ITEMS.fish.eat ?? 0) / FED) * (DAY_SECONDS / mode.hunger))} s · Fed lasts ${Math.round(DAY_SECONDS / mode.hunger)} s`,
 				`A shark comes after ${Math.round(1 / (SHARK_IDLE * mode.shark))} s in open water · the first only circles`,
-				`A lost life takes ${Math.round(LOSS * 100)}% of the bag`,
+				`A lost life takes ${Math.round(LOSS * 100)}% of the bag · the last takes all of it`,
+				`Prices ${times(mode.prices)} · Income ${times(mode.wages)}`,
+				lines([mode.mood !== 0 && `Mood ${mood(mode.mood)}`, `A sad household leaves after ${mode.patience} s`]).join(" · "),
 			];
-export const modeLines = (mode: ModeSpec, colonist = false): string[] =>
-	colonist
-		? colonistModeLines(mode)
-		: mode.creative
-		? ["Everything is free", "Nobody leaves", "No income"]
-		: [`Start with ${mode.credits} credits`, `Prices ${times(mode.prices)} · Income ${times(mode.wages)}`, lines([mode.mood !== 0 && `Mood ${mood(mode.mood)}`, `A sad household leaves after ${mode.patience} s`]).join(" · "), `Crops ripen in ${mode.grow} s`];
 
 const PLACE_LINES: Record<string, string[]> = {
 	ocean: ["No land in sight", "No sheltered sites"],
@@ -621,13 +603,6 @@ const PLACE_LINES: Record<string, string[]> = {
 	lake: ["Water ringed by land", "Sites near land: waves ×0.6, more ore and soil"],
 };
 export const placeLines = (id: string): string[] => PLACE_LINES[id] ?? [];
-
-const PLAY_LINES: Record<string, string[]> = {
-	survival: ["Alone on a quay off a tropical island, with three lives", "Swim, dive and gather: the Supplier is paid in materials", "Eat or starve, and be off the land by dark", "Seen through your own eyes, or from above"],
-	mayor: ["What came after: found a town on the map you choose", "Pick its government, climate and weather", "Run it from above, or walk its decks"],
-	colonist: ["Walk the decks as one resident", "Drive the tug and tow platforms yourself, swim and gather", "Residents come only when a friend visits and likes the town"],
-};
-export const playLines = (id: string): string[] => PLAY_LINES[id] ?? [];
 
 /** A survey site: what its water, ground and soil make of a level-1 build in this climate. */
 export const siteLines = (site: Site, map: MapSpec): string[] => {
@@ -639,20 +614,6 @@ export const siteLines = (site: Site, map: MapSpec): string[] => {
 		`Soil ${times(site.soil * map.crops)}: a farm grows ${fmt(farm * site.soil * map.crops)} food / shift`,
 		`Waves ${times(site.calm * map.calm)}${site.calm < 0.7 ? " · sheltered by land" : ""}`,
 	];
-};
-
-/** How a rank's need reads, and whether the town meets it. */
-export const needLine = (need: Need, flow: Flow, has: (use: BuildId) => boolean, sad: number, harbour = { traffic: 0, capacity: 1 }, recognised = { label: "", done: true }): { label: string; done: boolean } => {
-	if (need === "wired") return { label: flow.offGrid ? `Every deck on a power line (${flow.offGrid} off)` : "Every deck on a power line", done: flow.offGrid === 0 };
-	if (need === "harbour") return { label: `Harbour ${fmt(harbour.traffic)} / ${fmt(harbour.capacity)} berths`, done: harbour.traffic <= harbour.capacity + 1e-6 };
-	if (need === "recognised") return recognised;
-	if (need === "fed") return { label: `Food ${fmt(flow.foodMade)} / ${fmt(flow.foodEaten)}`, done: flow.foodMade >= flow.foodEaten };
-	if (need === "powered") return { label: `Power ${fmt(flow.powerMade)} / ${fmt(flow.powerUsed)}`, done: flow.powerMade >= flow.powerUsed };
-	if (need === "watered") return { label: `Water ${fmt(flow.waterMade)} / ${fmt(flow.waterDrunk)}`, done: flow.waterMade >= flow.waterDrunk };
-	if (need === "collected") return { label: "A catch collected", done: has(need as BuildId) };
-	if (need === "taxed") return { label: "A tax set", done: has(need as BuildId) };
-	if (need === "content") return { label: sad ? `No sad households (${sad} now)` : "No sad households", done: sad === 0 };
-	return { label: specOf(need as BuildId)?.label ?? need, done: has(need as BuildId) };
 };
 
 /** The sun a solar deck gets: the climate's, less in a storm. */
@@ -675,7 +636,7 @@ export const explain = {
 			["Spare food sold", take(flow.foodSpare * FOOD_PRICE, books.tax)],
 			["Kelp", take(town.kelp * KELP_FOOD, books.fishTax)],
 			["Oil", take(town.rigOre * RIG_PAY, books.mineTax)],
-			["Laws", -upkeep],
+			["Upkeep of the decks", -upkeep],
 		];
 		const total = rows.reduce((sum, [, v]) => sum + v, 0);
 		return [`${total < 0 ? "−" : "+"}${fmt(Math.abs(total))} credits / shift at today's taxes`, ...rows.filter(([, v]) => Math.abs(v) >= 0.05).map(([label, v]) => `${label} ${v < 0 ? "−" : "+"}${fmt(Math.abs(v))}`), "Fish catches and oil are paid when collected; farm harvests when picked"];

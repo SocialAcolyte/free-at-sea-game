@@ -64,6 +64,8 @@ type Xyz = { x: number; y: number; z: number };
 export const under = <T>(sights: readonly Sight<T>[], eye: Xyz, axis: Xyz, spread: number): (Sight<T> & { far: number }) | null => {
 	let best: (Sight<T> & { far: number }) | null = null;
 	let least = Infinity;
+	/** The nearest thing in the middle of the lens that is not a broad thing it falls within (a village, a base). */
+	let front: (Sight<T> & { far: number }) | null = null;
 	const within = Math.atan(spread) * GLASS.middle;
 	for (const one of sights) {
 		const [dx, dy, dz] = [one.x - eye.x, one.y - eye.y, one.z - eye.z];
@@ -71,11 +73,15 @@ export const under = <T>(sights: readonly Sight<T>[], eye: Xyz, axis: Xyz, sprea
 		if (far > one.reach || far < 1e-4) continue;
 		const along = (dx * axis.x + dy * axis.y + dz * axis.z) / far;
 		if (along <= 0) continue;
-		const off = Math.max(0, Math.acos(Math.min(1, along)) - Math.atan((one.size ?? 0) / far));
+		const angle = Math.acos(Math.min(1, along));
+		const off = Math.max(0, angle - Math.atan((one.size ?? 0) / far));
 		if (off > within) continue;
 		const score = off + far * 1e-4;
 		if (score < least) [best, least] = [{ ...one, far }, score];
+		if (angle <= within && (!front || far < front.far)) front = { ...one, far };
 	}
+	// A broad thing far off is looked at only where nothing nearer stands in front of it in the middle of the lens.
+	if (best && front && front.far < best.far && Math.acos(Math.min(1, ((best.x - eye.x) * axis.x + (best.y - eye.y) * axis.y + (best.z - eye.z) * axis.z) / best.far)) > within) return front;
 	return best;
 };
 

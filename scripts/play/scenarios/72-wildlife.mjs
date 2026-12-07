@@ -10,12 +10,10 @@ import { sleep, until } from "../lib/game.mjs";
 const census = (game) => game.dom(`window.__creatures.census()`);
 const shown = async (game, kind) => (await census(game)).filter((a) => a.shown && (!kind || a.kind === kind));
 
-/** A Colonist in the water off the quay, on a clear day. */
+/** The player in the water off the quay, on a clear day. */
 const swimmer = async (ctx) => {
 	const game = await ctx.open();
-	await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode: "Creative", name: "Mara Voe" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testSwim(true), g.testRun(1)]`);
 	await game.waitFor(`d.swimmer.wet`);
 	return game;
@@ -32,10 +30,10 @@ const lookAt = async (game, x, y, z, back = 2.2, up = 0.7) => {
 	await sleep(250);
 };
 
-/** A Mayor's town in a climate, the opening cards put away. */
+/** A town on open water in a climate, any card that is up put away. */
 const town = async (ctx, map) => {
 	const game = await ctx.open();
-	await game.begin({ play: "Mayor", mode: "Creative", map });
+	await game.begin({ mode: "Creative", map, place: "Open Ocean" });
 	for (let n = 0; n < 4 && (await game.card()); n++) await game.answer(0, { timeout: 3000 }).catch(() => {});
 	return game;
 };

@@ -119,30 +119,25 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			await game.waitDom(`document.body.dataset.screen === "menu"`, { timeout: 30000, what: "the start screen after a reload" });
 		},
 		/**
-		 * A new world through the menus, as a player makes one: New → who you are → (for a Mayor: the world, the
-		 * government) → difficulty → Start → a site on the survey → Establish. `play` is "Mayor" or "Colonist". A Mayor's
-		 * world is on the open ocean unless a `place` is asked for: the start screen's own choice is the Islands, and the
-		 * scenarios that say nothing of land were written for none.
+		 * A new world through the menus, as a player makes one: New World → your look → the world (place, climate,
+		 * difficulty) → Start → a site on the survey → Establish. `mode` is "Easy", "Medium", "Hard" or "Creative"
+		 * (Creative is the switch beside the three). The place is the Islands and the climate the start screen's own
+		 * unless one is asked for. `look` is a look's number, from 1.
 		 */
-		async begin({ play = "Mayor", mode = "Medium", map, place, government, weather, site = 0, name } = {}) {
+		async begin({ mode = "Medium", map, place = "Islands", site = 0, name, look } = {}) {
 			await game.click("[data-new]");
-			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "who"`, { what: "the who-you-are step" });
-			await game.choose("plays", play);
+			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "look"`, { what: "the step that asks for a look" });
+			if (look) await game.click(`[data-looks] button:nth-of-type(${look})`);
 			if (name) await dom(`(() => { const input = document.querySelector("[data-name]"); input.value = ${js(name)}; input.dispatchEvent(new Event("input")); })()`);
-			const steps = play === "Mayor" ? ["world", "rule", "mode"] : ["mode"];
-			for (const step of steps) {
-				await game.click("[data-next]");
-				await game.waitDom(`document.querySelector("[data-menu]").dataset.step === ${js(step)}`, { what: `the ${step} step` });
-				if (step === "world") {
-					await game.choose("places", place ?? "Open Ocean");
-					if (map) await game.choose("maps", map);
-					if (weather) await game.choose("weathers", weather);
-				}
-				if (step === "rule" && government) await game.choose("rules", government);
-				if (step === "mode") await game.choose("modes", mode);
-			}
+			await game.click("[data-next]");
+			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the step that asks for the world" });
+			await game.choose("places", place);
+			if (map) await game.choose("maps", map);
+			const creative = mode === "Creative";
+			if ((await dom(`document.querySelector("[data-creative]").getAttribute("aria-pressed") === "true"`)) !== creative) await game.click("[data-creative]");
+			if (!creative) await game.choose("modes", mode);
 			await game.click("[data-start]");
-			await game.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });
+			await game.waitDom(`document.body.dataset.screen === "survey"`, { timeout: 20000, what: "the survey" });
 			await game.click(`[data-site="${site}"]`, { dom: true });
 			await game.click("[data-establish]");
 			await game.started();
@@ -153,27 +148,17 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			await game.click("[data-continue]");
 			await game.started();
 		},
-		/**
-		 * Waits for a game to be running and drawing, and puts the tour away if it came up. A new Mayor's view opens close
-		 * on the quay and eases out over some seconds: it is put where it comes to rest at once, so that a place worked
-		 * out on the canvas is still there when it is clicked. `{ opening: true }` leaves the view to open as it does.
-		 */
-		async started({ opening = false } = {}) {
+		/** Waits for a game to be running and drawing, and puts the tour away if it came up. */
+		async started() {
 			await game.waitDom(`document.body.dataset.screen === "play" && !!window.__game?.()`, { timeout: 20000, what: "the game to start" });
 			await dom(`document.querySelector("[data-tour-skip]")?.click()`);
 			const t0 = await call("g.debug().time");
 			await until(async () => (await call("g.debug().time")) > t0, { what: "the game's clock to run" });
-			if (!opening && !(await call(`g.colonist`))) {
-				const near = await call(`g.debug().camera.y`);
-				await call(`g.camera.zoomTo(1, true)`);
-				// A frame drawn from there, so that what is asked of the canvas next is asked of this view.
-				await until(async () => Math.abs((await call(`g.debug().camera.y`)) - near) > 0.3, { timeout: 3000, what: "the view to be drawn from where it rests" }).catch(() => {});
-			}
 		},
-		/** The card that is up, if one is: a story beat's or a visitor's id. */
-		card: () => g(`d.story.telling ?? d.story.asking ?? d.saga?.telling ?? null`),
+		/** The card that is up, if one is: a fragment found, or a favour asked. */
+		card: () => g(`d.story.telling ?? null`),
 		/**
-		 * Waits for a card to come up (a new town's first comes a second or two in), answers it with choice `n`,
+		 * Waits for a card to come up, answers it with choice `n`,
 		 * and returns its id. With `{ click: true }` the answer is a click on the card's own button.
 		 */
 		async answer(n = 0, { timeout = 15000, click = false } = {}) {

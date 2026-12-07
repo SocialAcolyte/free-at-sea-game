@@ -13,7 +13,7 @@ export default [
 		about: "Frames that throw do not stop the game: the picture goes on when they stop, the player is told once, the error is kept with the build, and Settings has the build and a report to copy",
 		async run(ctx) {
 			const game = await ctx.open({ quiet: [/a frame failed/, /test crash/] });
-			await game.begin({ play: "Mayor", mode: "Creative" });
+			await game.begin({ mode: "Creative" });
 			// Forty frames in a row throw from inside the game's own tick.
 			await game.dom(`(() => { const g = window.__game(); const tick = g.tick; let n = 0; g.tick = function (...args) { if (n++ < 40) throw new Error("test crash"); return tick.apply(this, args); }; })()`);
 			await game.waitText("[data-news]", /hit an error/i, { timeout: 8000 });
@@ -26,9 +26,9 @@ export default [
 			const report = JSON.parse(await game.dom(`window.__report()`));
 			matches(report.build, /^\S+ \S+ \d{4}-\d\d-\d\d$/, "the build: version, commit, day");
 			truthy(report.userAgent.includes("Chrome"), "the browser");
-			includes(report.mode, "mayor", "how it is being played");
+			matches(report.mode, /^creative \S+/i, "the world it is played in");
 			equal(report.errors.length, 1, "the errors");
-			equal([report.game.play, typeof report.game.clock, Array.isArray(report.game.areas)], ["mayor", "number", true], "and the game's account of itself");
+			equal([typeof report.game.clock, Array.isArray(report.game.areas), report.game.tier?.name], ["number", true, "Raft"], "and the game's account of itself");
 			more(60000, JSON.stringify(report).length, "short enough to paste");
 			ctx.note(`the report is ${JSON.stringify(report).length} characters`);
 			// A promise nobody caught is kept too.
@@ -47,7 +47,7 @@ export default [
 		async run(ctx) {
 			const game = await ctx.open();
 			const slot = new URL(game.url).searchParams.get("slot");
-			await game.begin({ play: "Mayor", mode: "Creative" });
+			await game.begin({ mode: "Creative" });
 			await game.call(`[g.testCredits(1111), g.save()]`);
 			// A second visit: its first save puts the first visit's by.
 			await game.reload();
@@ -77,7 +77,7 @@ export default [
 			await game.page.preload(`navigator.locks.request(${JSON.stringify(SAVE(slot))}, () => new Promise(() => {}));`);
 			await game.reload();
 			await game.waitText("[data-saved]", /another tab/i);
-			await game.begin({ play: "Mayor", mode: "Creative" });
+			await game.begin({ mode: "Creative" });
 			await game.call(`g.save()`);
 			truthy(await game.g(`d.unsaved`), "the game knows it did not save");
 			matches(await game.text("[data-news]"), /another tab/i, "and has said why");
@@ -90,7 +90,7 @@ export default [
 		async run(ctx) {
 			const game = await ctx.open();
 			const slot = new URL(game.url).searchParams.get("slot");
-			await game.begin({ play: "Mayor", mode: "Creative" });
+			await game.begin({ mode: "Creative" });
 			await game.call(`g.testCredits(3333)`);
 			await game.dom(`(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.hidden; document.dispatchEvent(new Event("visibilitychange")); })()`);
 			equal(await game.dom(`JSON.parse(localStorage.getItem(${JSON.stringify(SAVE(slot))})).shared.credits`), 3333, "hiding the tab saves");

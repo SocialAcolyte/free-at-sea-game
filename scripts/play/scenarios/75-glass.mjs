@@ -9,13 +9,10 @@ import { sleep, until } from "../lib/game.mjs";
 
 const SHOTS = "test-results/shots";
 
-/** A Creative Colonist on the quay at midday in clear weather, the opening put away. */
+/** The player in Creative on the quay at midday in clear weather. */
 const colonist = async (ctx, map) => {
 	const game = await ctx.open();
-	if (map) await game.choose("maps", map);
-	await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode: "Creative", name: "Mara Voe", map });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(1)]`);
 	await sleep(400);
 	return game;
@@ -80,7 +77,7 @@ export default [
 			// A sailing boat a hundred metres off the quay, for something to look at.
 			const [me, drift] = [await game.g(`d.me`), await game.g(`d.drift`)];
 			const boat = { x: me.x + Math.cos(-0.6) * 9, z: me.z + Math.sin(-0.6) * 9 };
-			await game.call(`g.testPlant([{ id: "p1", name: "Ana Ruiz", x: ${boat.x + drift.x}, y: 0, z: ${boat.z + drift.z}, heading: 0.9, vessel: "dinghy", tint: [0.2, 0.5, 0.8], play: "survival" }])`);
+			await game.call(`g.testPlant([{ id: "p1", name: "Ana Ruiz", x: ${boat.x + drift.x}, y: 0, z: ${boat.z + drift.z}, heading: 0.9, vessel: "dinghy", tint: [0.2, 0.5, 0.8] }])`);
 			await game.call(`g.testRun(0.2)`);
 			await face(game, boat.x, 0.25, boat.z);
 			await sleep(500);
@@ -318,8 +315,7 @@ export default [
 			const [me, drift, mine] = [await game.g(`d.me`), await game.g(`d.drift`), await game.call(`g.presence()`)];
 			falsy("tool" in mine, "said of an empty hand");
 			const at = { x: me.x + Math.cos(-0.6) * 0.32, z: me.z + Math.sin(-0.6) * 0.32 };
-			const friend = (up) =>
-				game.call(`g.testPlant([{ id: "p1", name: "Ana Ruiz", x: ${at.x + drift.x}, y: ${mine.y}, z: ${at.z + drift.z}, heading: ${-0.6 + Math.PI + 0.7}, vessel: null, on: "deck", tint: [0.2, 0.5, 0.8], play: "survival", tool: "glass", up: ${up} }])`);
+			const friend = (up) => game.call(`g.testPlant([{ id: "p1", name: "Ana Ruiz", x: ${at.x + drift.x}, y: ${mine.y}, z: ${at.z + drift.z}, heading: ${-0.6 + Math.PI + 0.7}, vessel: null, on: "deck", tint: [0.2, 0.5, 0.8], tool: "glass", up: ${up} }])`);
 			await friend(false);
 			await game.call(`g.testRun(0.2)`);
 			await sleep(300);

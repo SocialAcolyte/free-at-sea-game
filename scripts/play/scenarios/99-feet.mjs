@@ -8,9 +8,7 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Storm"), g.testNight(0.3), g.testStand(0.5, 0.35), g.testRun(0.3)]`);
 			await game.click(`[data-view="above"]`);
 			// The game's clock is run on by seconds the frames never saw, as a stall leaves it.

@@ -17,17 +17,15 @@ export interface Prefs {
 	map?: string;
 	place?: string;
 	mode?: string;
-	rule?: string;
-	play?: string;
-	weather?: string;
+	/** Creative: everything free and nothing to fear, whatever the difficulty marked. */
+	creative?: boolean;
 	name?: string;
 	/** The name other players on the network see over this one. */
 	player?: string;
 	/** Who this player looks like: a look's id (skins.ts). */
 	skin?: string;
 	muted?: boolean;
-	/** The Mayor's tour has been seen; the Colonist's first steps have. */
-	toured?: boolean;
+	/** The first steps have been seen. */
 	walked?: boolean;
 	/** Loudness, 0 to 1: once the one level for everything, now only what the three below start from. */
 	volume?: number;

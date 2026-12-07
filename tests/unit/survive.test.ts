@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ITEMS, MAX_LEVEL, START, statsAt, xpFor } from "@/game/saga";
-import { AFTER_STARVING, billFor, billText, BREATH_LOW, COLONIST, DIVE, FED, FINE, foodOf, HUNGRY_BREATH, HUNGRY_PACE, ITEM_IDS, kitFor, labelOf, levelOf, loadLegend, LOSS, priceOf, progressOf, storeLegend, SWIM, TOP_LEVEL, TOW } from "@/game/survive";
+import { ITEMS } from "@/game/saga";
+import { AFTER_STARVING, billFor, billText, type BodySave, BREATH_LOW, DIVE, FED, FINE, foodOf, HUNGRY_BREATH, HUNGRY_PACE, ITEM_IDS, labelOf, LOSS, priceOf, SWIM, tierOfExperience, TOW } from "@/game/survive";
+import { bodyAt, START } from "@/game/tiers";
 import { MAPS } from "@/game/world";
 
 describe("the bag", () => {
@@ -27,20 +28,8 @@ describe("the bag", () => {
 });
 
 describe("the body", () => {
-	it("gives a colonist a fixed kit, and a survivor theirs by level", () => {
-		expect(kitFor(false, 1)).toEqual({ ...COLONIST });
-		expect(kitFor(false, 90)).toEqual({ ...COLONIST });
-		expect(kitFor(true, 1)).toEqual({ ...START });
-		expect(kitFor(true, 60)).toEqual(statsAt(60));
-		// A copy each time: the game changes what it is handed.
-		expect(kitFor(false, 1)).not.toBe(kitFor(false, 1));
-	});
-
-	it("starts a survivor below a colonist, and ends them above", () => {
-		expect(START.carry).toBeLessThan(COLONIST.carry);
-		expect(START.breath).toBeLessThan(COLONIST.breath);
-		expect(statsAt(MAX_LEVEL).carry).toBeGreaterThan(COLONIST.carry);
-		expect(statsAt(MAX_LEVEL).breath).toBeGreaterThan(COLONIST.breath);
+	it("warns of low breath with breath still to spare at every tier", () => {
+		for (let tier = 0; tier <= 8; tier++) expect(BREATH_LOW).toBeLessThan(bodyAt(tier).breath);
 	});
 
 	it("keeps its limits in a sane order", () => {
@@ -92,66 +81,42 @@ describe("a bill", () => {
 	});
 });
 
-describe("the level readout", () => {
-	it("agrees with the saga about the level", () => {
-		expect(TOP_LEVEL).toBe(MAX_LEVEL);
-		for (const xp of [0, 10, 11, 500, 5000, 10399, 10400, 99999]) expect(progressOf(xp).level).toBe(levelOf(xp));
+describe("a save from before tiers", () => {
+	it("is a raft with no experience, or with too little for the old level 6", () => {
+		expect(tierOfExperience(0)).toBe(0);
+		expect(tierOfExperience(117)).toBe(0);
 	});
 
-	it("shows how far into the level, out of what the level takes", () => {
-		for (let level = 1; level < MAX_LEVEL; level++) {
-			const [from, to] = [xpFor(level), xpFor(level + 1)];
-			expect(progressOf(from)).toEqual({ level, into: 0, span: to - from });
-			expect(progressOf(to - 1)).toEqual({ level, into: to - from - 1, span: to - from });
-		}
+	it("is carried over to the tier its old level had earned, to the very point each level began at", () => {
+		// The old curve: level n began at 10,400 × ((n − 1) / 99)^1.5, rounded. Level 6 began at 118, 16 at 613, 30 at 1,649 and 50 at 3,621.
+		expect([117, 118].map(tierOfExperience)).toEqual([0, 1]);
+		expect([612, 613].map(tierOfExperience)).toEqual([1, 2]);
+		expect([1648, 1649].map(tierOfExperience)).toEqual([2, 3]);
+		expect([3620, 3621].map(tierOfExperience)).toEqual([3, 4]);
+		expect(tierOfExperience(10400)).toBe(4);
 	});
 
-	it("has nothing left to earn at the top", () => {
-		expect(progressOf(xpFor(MAX_LEVEL))).toEqual({ level: MAX_LEVEL, into: 0, span: 0 });
-	});
-});
-
-describe("a finished Survival", () => {
-	const legend = { name: "Mara Voe", days: 31, residents: 64, detail: "They never once slept ashore." };
-
-	it("is kept and read back", () => {
-		expect(loadLegend()).toBeNull();
-		storeLegend(legend);
-		expect(loadLegend()).toEqual(legend);
+	it("changes tier only where an old level began", () => {
+		const began = (level: number) => Math.round(10400 * ((level - 1) / 99) ** 1.5);
+		const steps: number[] = [];
+		for (let xp = 1; xp <= 11000; xp++) if (tierOfExperience(xp) !== tierOfExperience(xp - 1)) steps.push(xp);
+		expect(steps).toEqual([6, 16, 30, 50].map(began));
 	});
 
-	it("is kept apart from any save", () => {
-		storeLegend(legend);
-		expect(Object.keys({ ...Array.from({ length: localStorage.length }, (_, n) => localStorage.key(n)) }).length).toBe(1);
-		expect(localStorage.key(0)).toMatch(/legend/);
-		expect(localStorage.key(0)).not.toMatch(/save/);
+	it("is never placed above City, however much was earned, nor below Raft", () => {
+		expect(tierOfExperience(99999)).toBe(4);
+		expect(tierOfExperience(Number.POSITIVE_INFINITY)).toBe(4);
+		expect(tierOfExperience(-50)).toBe(0);
 	});
 
-	it("is nothing when what is stored is not one", () => {
-		const key = (storeLegend(legend), localStorage.key(0) as string);
-		for (const junk of ["", "{", "null", "42", '"text"', "{}", '{"name": 7}', "[]"]) {
-			localStorage.setItem(key, junk);
-			expect(loadLegend(), junk).toBeNull();
-		}
+	it("never places more experience at a lower tier", () => {
+		for (let xp = 10; xp <= 11000; xp += 10) expect(tierOfExperience(xp)).toBeGreaterThanOrEqual(tierOfExperience(xp - 10));
 	});
 
-	it("does not stop the game when the store cannot be written or read", () => {
-		const real = globalThis.localStorage;
-		const broken = {
-			...real,
-			getItem: () => {
-				throw new Error("blocked");
-			},
-			setItem: () => {
-				throw new Error("full");
-			},
-		};
-		Object.defineProperty(globalThis, "localStorage", { value: broken, configurable: true, writable: true });
-		try {
-			expect(() => storeLegend(legend)).not.toThrow();
-			expect(loadLegend()).toBeNull();
-		} finally {
-			Object.defineProperty(globalThis, "localStorage", { value: real, configurable: true, writable: true });
-		}
+	it("may still carry its experience and its firsts, and a new one need not", () => {
+		const body: BodySave = { lives: 3, breath: 24, hunger: 100, bag: [], store: [], friends: 0, nights: 0, harvested: 0, escaped: 0, name: "Mara Voe" };
+		const old: BodySave = { ...body, xp: 700, firsts: ["dive"] };
+		expect(body.xp).toBeUndefined();
+		expect(tierOfExperience(old.xp ?? 0)).toBe(2);
 	});
 });

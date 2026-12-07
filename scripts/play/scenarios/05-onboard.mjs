@@ -1,33 +1,28 @@
 /**
  * The first ten minutes, for somebody who has never played: fair weather on the first day, the premise read, a goal
  * that is the next step, hunger and a shark that teach before they cost, finds that can be seen, a field guide that
- * is filled by looking, levels that are earned, a start screen that asks one thing at a time, a survey that is a
- * choice, and a Mayor's first rank that asks for what the first steps teach.
+ * is filled by looking, a start screen that asks one thing at a time, a survey that is a choice, and a sea that
+ * leaves a new base alone until it is an Outpost.
  */
 import { atLeast, atMost, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
 import { sleep, until } from "../lib/game.mjs";
 
 /** A new world through the menus without putting the first steps away: `game.begin` skips them. */
-const enter = async (game, play, { mode } = {}) => {
+const enter = async (game, { mode } = {}) => {
 	await game.click("[data-new]");
-	await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "who"`, { what: "the who-you-are step" });
-	await game.choose("plays", play);
-	for (const step of play === "Mayor" ? ["world", "rule", "mode"] : ["mode"]) {
-		await game.click("[data-next]");
-		await game.waitDom(`document.querySelector("[data-menu]").dataset.step === ${JSON.stringify(step)}`, { what: `the ${step} step` });
-	}
+	await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "look"`, { what: "the step that asks for a look" });
+	await game.click("[data-next]");
+	await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the step that asks for the world" });
 	if (mode) await game.choose("modes", mode);
 	await game.click("[data-start]");
-	await game.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });
+	await game.waitDom(`document.body.dataset.screen === "survey"`, { timeout: 20000, what: "the survey" });
 	await game.click("[data-establish]");
 	await game.waitDom(`document.body.dataset.screen === "play" && !!window.__game?.()`, { timeout: 20000, what: "the game to start" });
 };
-/** A new Colonist with the opening told and the first steps put away. */
-const colonist = async (ctx, { mode = "Medium", site = 0, ...options } = {}) => {
+/** A new world with the first steps put away: somebody standing on the home quay. */
+const fresh = async (ctx, { mode = "Medium", site = 0, map, place, ...options } = {}) => {
 	const game = await ctx.open(options);
-	await game.begin({ play: "Colonist", mode, name: "Mara Voe", site });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode, name: "Mara Voe", site, map, place });
 	return game;
 };
 /** The weather every ten seconds of `seconds` of the game's clock, as the kinds seen. */
@@ -40,16 +35,25 @@ const skies = async (game, seconds) => {
 	return [...seen];
 };
 const TOUR = `(() => { const el = document.querySelector("[data-tour]"); return el.hidden || getComputedStyle(el).display === "none" ? "" : el.innerText.replace(/\\s*\\n+\\s*/g, " | "); })()`;
+/** Waits for the tour's line to be at step `n`, and returns the line. */
+const step = (game, n, what) =>
+	until(
+		async () => {
+			const said = await game.dom(TOUR);
+			return new RegExp(`^${n} OF \\d+`, "i").test(said) ? said : false;
+		},
+		{ timeout: 15000, what },
+	);
 
 const SCENARIOS = [
 	{
 		name: "clear-first-day",
-		about: "A new world is in fair weather wherever it is founded: a Colonist's for the first 240 s on every site, a Mayor's in every climate until Colony; a weather chosen on the start screen is held instead",
+		about: "A new world is in fair weather wherever it is founded, on every site and in every climate, until its second morning; a storm asked for in the address is held instead",
 		timeout: 420000,
 		async run(ctx) {
 			for (let site = 0; site < 6; site++) {
-				const game = await colonist(ctx, { site, slot: `clear-colonist-${site}` });
-				equal(await skies(game, 240), ["Clear"], `the weather over a Colonist's first 240 s on site ${site + 1}`);
+				const game = await fresh(ctx, { site, slot: `clear-site-${site}` });
+				equal(await skies(game, 240), ["Clear"], `the weather over the first 240 s on site ${site + 1}`);
 				truthy(await game.g(`d.onboard.fair`), "still the first day");
 				if (site === 0) {
 					// From the second morning the weather is the region's again.
@@ -61,45 +65,35 @@ const SCENARIOS = [
 			}
 			for (const map of ["Tropics", "High Seas", "Arctic"]) {
 				for (const site of [0, 3]) {
-					const game = await ctx.open({ slot: `clear-mayor-${map}-${site}` });
-					await game.begin({ play: "Mayor", map, site });
-					equal(await skies(game, 240), ["Clear"], `the weather over a Mayor's first 240 s in the ${map}, site ${site + 1}`);
-					if (site === 0) {
-						await game.call(`g.testRank(1)`);
-						falsy(await game.g(`d.onboard.fair`), "the fair start is over at Colony");
-					}
+					const game = await fresh(ctx, { map, site, place: "Open Ocean", slot: `clear-${map}-${site}` });
+					equal(await skies(game, 240), ["Clear"], `the weather over the first 240 s in the ${map} on open ocean, site ${site + 1}`);
+					truthy(await game.g(`d.onboard.fair`), "still the first day");
 					await game.close();
 				}
 			}
-			// A Mayor who asked for a storm on the start screen has one from the first second.
-			const stormy = await ctx.open({ slot: "clear-storm" });
-			await stormy.begin({ play: "Mayor", weather: "Storm" });
-			await stormy.waitFor(`d.weather.kind === "Storm"`, { what: "the storm that was chosen" });
+			// A world opened with a storm asked for has one from the first second.
+			const stormy = await fresh(ctx, { slot: "clear-storm", query: { weather: "storm" } });
+			await stormy.waitFor(`d.weather.kind === "Storm"`, { what: "the storm that was asked for" });
+			falsy(await stormy.g(`d.onboard.fair`), "and its first day is not held fair");
 		},
 	},
 	{
 		name: "premise",
-		about: "A Colonist's first line is said when the opening has been told, and stays ten seconds of being seen; what was done before its step is not asked for; a Mayor's first line waits for Otto's card",
+		about: "A new player's first line is the premise, said once the game is up, and it stays ten seconds of being seen; what was done before its step is not asked for; each step after waits for the thing it says; and nothing of it is said over a card",
 		timeout: 150000,
 		query: { fast: "1" },
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.load();
-			await enter(game, "Colonist");
-			// Four cards, and nothing of the tour under them. The view is turned while the third is up.
-			for (let n = 0; n < 4; n++) {
-				await game.waitFor(`d.saga.telling && d.saga.kind === "opening"`, { timeout: 20000, what: `opening card ${n + 1}` });
-				await game.waitVisible("[data-incident]");
-				await sleep(900);
-				equal(await game.dom(TOUR), "", `the tour under opening card ${n + 1}`);
-				if (n === 2) await game.page.drag(1040, 420, 1120, 420);
-				await game.answer(0, { click: true });
-			}
-			const premise = await until(async () => (await game.dom(TOUR)) || false, { timeout: 8000, what: "the premise, once the opening is told" });
-			matches(premise, /1 OF 10 \| You are alone on a quay at sea\. Gather what the water gives, make tools at the workbench, build a town of floating decks, and be found\./i, "the first line");
+			await enter(game);
+			equal(await game.dom(TOUR), "", "the tour in the game's first moment");
+			const premise = await until(async () => (await game.dom(TOUR)) || false, { timeout: 8000, what: "the premise" });
+			matches(premise, /^1 OF 12 \| You are alone on a quay at sea\. Gather what the water gives, make tools at the workbench, and grow the quay into a town\./i, "the first line");
+			// The view is turned while the premise is up.
+			await game.page.drag(1040, 420, 1120, 420);
 			await sleep(7000);
 			matches(await game.dom(TOUR), /You are alone on a quay/i, "the premise, seven seconds on");
-			// The view was turned under a card: that step is passed over, and the next is to walk.
+			// The view was turned under the premise: that step is passed over, and the next is to walk.
 			const next = await until(
 				async () => {
 					const said = await game.dom(TOUR);
@@ -107,145 +101,88 @@ const SCENARIOS = [
 				},
 				{ timeout: 8000, what: "the line after the premise" },
 			);
-			matches(next, /3 OF 10 \| W A S D to walk/i, "the step after the premise, the look already done");
+			matches(next, /^3 OF 12 \| W A S D to walk/i, "the step after the premise, the look already done");
 			await game.hold("w", 500);
-			matches(
-				await until(
-					async () => {
-						const said = await game.dom(TOUR);
-						return /4 OF 10/.test(said) ? said : false;
-					},
-					{ what: "the step into the sea" },
-				),
-				/Into the sea/i,
-				"after walking",
-			);
+			matches(await step(game, 4, "the step into the sea"), /Into the sea/i, "after walking");
+			// A card found is read with nothing of the tour under it, and the step is there again when it is put away.
+			await game.call(`g.testBeat()`);
+			await game.waitVisible("[data-incident]");
+			await sleep(600);
+			falsy(await game.visible("[data-tour]"), "the tour under a card");
+			await game.answer(0, { click: true });
+			await game.waitVisible("[data-tour]", { what: "the tour again once the card is put away" });
+			matches(await game.dom(TOUR), /^4 OF 12/i, "the same step as before the card");
 			await game.page.press("j");
-			matches(
-				await until(
-					async () => {
-						const said = await game.dom(TOUR);
-						return /5 OF 10/.test(said) ? said : false;
-					},
-					{ what: "the step to take something" },
-				),
-				/F takes it/i,
-				"in the water",
-			);
+			matches(await step(game, 5, "the step to take something"), /F takes it/i, "in the water");
 			// One thing to do in each line from here: the ladder, the workbench, the tug, its helm.
 			await game.call(`[g.testFind("wood", "float"), g.camera.face(Math.PI)]`);
 			await until(async () => /TAKE/i.test(await game.text("[data-prompt]")), { what: "Take to be offered" });
 			await game.page.press("f");
-			equal(
-				await until(
-					async () => {
-						const said = await game.dom(TOUR);
-						return /6 OF 10/.test(said) ? said : false;
-					},
-					{ what: "the ladder's step" },
-				),
-				"6 OF 10 | Swim to the ladder. E climbs it. | SKIP",
-				"the ladder has a line of its own",
-			);
+			matches(await step(game, 6, "the ladder's step"), /^6 OF 12 \| Swim to the ladder\. E climbs it\. \| SKIP$/i, "the ladder has a line of its own");
 			await game.call(`g.testSwim(false)`);
-			equal(
-				await until(
-					async () => {
-						const said = await game.dom(TOUR);
-						return /7 OF 10/.test(said) ? said : false;
-					},
-					{ what: "the workbench's step" },
-				),
-				"7 OF 10 | At the workbench, K makes the first thing you can. | SKIP",
-				"the workbench has a line of its own",
-			);
-			await game.close();
-
-			// A Mayor: the first line is not said under Otto's card.
-			const mayor = await ctx.open({ slot: "premise-mayor" });
-			await mayor.load();
-			await enter(mayor, "Mayor");
-			await until(() => mayor.card(), { timeout: 15000, what: "Otto's card" });
-			await sleep(3500);
-			equal(await mayor.dom(TOUR), "", "the tour under Otto's card");
-			await mayor.answer(0, { click: true });
-			matches(await until(async () => (await mayor.dom(TOUR)) || false, { timeout: 8000, what: "a Mayor's first line" }), /1 OF 11 \| Drag to turn the view/i, "a Mayor's first line, after the card");
+			matches(await step(game, 7, "the workbench's step"), /^7 OF 12 \| At the workbench, K makes the first thing you can\. \| SKIP$/i, "the workbench has a line of its own");
+			// The first thing made moves it on to the tug.
+			await game.call(`[g.testGive("shell", 2), g.testGive("wood", 1), g.testGo("bench")]`);
+			await until(async () => /MAKE/i.test(await game.text("[data-prompt]")), { what: "Make to be offered at the workbench" });
+			await game.page.press("k");
+			matches(await step(game, 8, "the tug's step"), /E calls your boat/i, "with the first thing made");
+			// Skipped, the steps are not said again to the same player.
+			await game.click("[data-tour-skip]");
+			equal(await game.dom(TOUR), "", "the tour once skipped");
+			truthy(await game.dom(`JSON.parse(localStorage.getItem("free-at-sea:prefs:1")).walked`), "and it is remembered as walked");
 		},
 	},
 	{
-		name: "act-line",
-		about: "The line under a Colonist's readouts is the act's next things as label have / need; the ending's five counts are in the Journal until the third act; the standing goals open with the first hour",
+		name: "first-goals",
+		about: "The line under the readouts is what Outpost takes, each as have / need; the first hour's three goals stand beside it, counted as they are done, and the first tool made brings the next on",
 		async run(ctx) {
-			const game = await colonist(ctx);
-			const line = await game.waitText("[data-goals]", /THE WRECK/i);
-			matches(line, /^COLONIST · MARA VOE · THE WRECK \| DRIFTWOOD 0 \/ 1 \| SHELLS 0 \/ 2 \| SHELL KNIFE$/i, "the first act's line");
-			falsy(/\/ (100|60|40|30)\b|TO BE FOUND/i.test(line), `the ending's counts in the first act (${line})`);
-			equal((await game.call(`g.journal()`)).ending, ["Level 1 / 100", "People 0 / 60", "Platforms 2 / 40", "Bases 1 / 2", "Nights 0 / 30"], "the ending's counts, in the Journal");
-			await game.page.press("u");
-			includes(await game.waitText("[data-journal-list]", /TO BE FOUND/i), "Nights 0 / 30", "the Journal's list");
-			await game.page.press("Escape");
+			const game = await fresh(ctx);
+			const line = await game.waitText("[data-goals]", /TO OUTPOST/i);
+			matches(line, /^TO OUTPOST \| PLATFORMS 2 \/ 3 \| BUILDS \d+ \/ 2 \| RENOWN 0 \/ 20$/i, "the line at the founding");
+			const needs = Object.fromEntries((await game.g(`d.tier.next.items`)).map((item) => [item.label.split(" ")[0], item.done]));
+			equal([needs.Platforms, needs.Renown], [false, false], "a new quay has neither the platforms nor the Renown Outpost takes");
 			matches(await game.waitText("[data-todo]", /TAKE 3 THINGS/i), /TAKE 3 THINGS \| 0 OF 3 \| MAKE THE FIRST TOOL \| 0 OF 1 \| EAT A FISH \| 0 OF 1/i, "the first hour's goals");
-			// What the knife takes is counted as it is gathered, and the knife made moves the line on.
-			await game.call(`[g.testGive("shell", 2), g.testGive("wood", 1)]`);
-			matches(await game.waitText("[data-goals]", /SHELLS 2 \/ 2/i), /DRIFTWOOD 1 \/ 1 \| SHELLS 2 \/ 2 \| SHELL KNIFE$/i, "with the shells and the wood in the bag");
-			await game.call(`g.testGo("bench")`);
+			// The knife made is the first tool: its goal is done, and the night afloat takes its place.
+			await game.call(`[g.testGive("shell", 2), g.testGive("wood", 1), g.testGo("bench")]`);
 			await until(async () => /MAKE/i.test(await game.text("[data-prompt]")), { what: "Make to be offered at the workbench" });
 			await game.page.press("k");
 			await game.waitFor(`d.living.owned.includes("knife")`, { what: "the knife to be made" });
-			matches(await game.waitText("[data-goals]", /NIGHTS/i), /THE WRECK \| NIGHTS 0 \/ 1 \| PEOPLE 0 \/ 1$/i, "the line once the knife is made");
 			await game.waitText("[data-todo]", /SLEEP AFLOAT/i);
 			falsy(/MAKE THE FIRST TOOL/i.test(await game.text("[data-todo]")), "the tool's goal, once it is made");
-			// A card does not come over somebody building: it waits until they have stopped.
-			await game.call(`[g.testFreeBuild(), g.pickBlock(1)]`);
-			truthy(await game.call(`g.building()`), "a part in hand");
-			await game.call(`[g.testSwim(true), g.testRun(0.5)]`);
-			await game.page.press("j").catch(() => {});
-			await game.call(`[g.testSwim(false), g.testRun(0.2)]`);
-			if (!(await game.g(`d.body.firsts.includes("dive")`))) {
-				await game.call(`g.pickBlock(1)`);
-				await game.page.press("j");
-				await game.waitFor(`d.swimmer.wet && !d.swimmer.moving && d.body.firsts.includes("dive")`, { what: "the first time in the water" });
-				await game.call(`[g.testSwim(false), g.pickBlock(1)]`);
-			}
-			// A part set down this moment: the card that is due waits while they are at it, and comes once they have stopped (a part merely held in the hand, as one now always may be, keeps no card away).
-			const cell = (await game.call(`g.testBlocks()`)).at;
-			equal(await game.call(`g.builder.place([${cell[0] + 3}, 0, ${cell[2]}], { id: "floor", style: 0, colour: 0, turn: 0, pass: false }, true)`), "", "a deck set down");
-			await game.call(`g.testRun(4)`);
-			equal(await game.g(`[d.saga.telling, !!g.building()]`), [null, true], "the card that is due, in the middle of building");
-			await game.waitFor(`d.saga.telling === "dive"`, { timeout: 15000, what: "the card, once the building has stopped" });
-			truthy(await game.call(`g.building()`), "the part still in hand");
+			atLeast(await game.g(`d.renown.total`), 2, "the goal done gave its Renown");
+			matches(await game.waitText("[data-goals]", /RENOWN [1-9]/i), /RENOWN \d+ \/ 20/i, "and the line under the readouts counts it");
+			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Platforms 2 / 3", "the tier's own account says the same");
 		},
 	},
 	{
 		name: "easy-idle",
-		about: "The difficulty step tells a Colonist their own difficulty; on Easy hunger comes on at 0.6 of the pace, the first day never goes under hungry, and somebody who only stands on the quay is alive at 600 s",
+		about: "The world step says what Easy means for the body and for the town; on Easy hunger comes on at 0.6 of the pace, the first day never goes under hungry, and somebody who only stands on the quay is alive at 600 s",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.load();
 			await game.click("[data-new]");
-			await game.choose("plays", "Colonist");
 			await game.click("[data-next]");
-			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "mode"`, { what: "the difficulty step" });
+			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the world step" });
 			await game.choose("modes", "Easy");
-			const lines = await game.text('[data-step-of="mode"] .about [data-on]');
-			matches(lines, /3 LIVES · ONE BACK EACH DAWN \| A FISH LASTS 88 S · FED LASTS 350 S \| A SHARK COMES AFTER 139 S IN OPEN WATER · THE FIRST ONLY CIRCLES \| A LOST LIFE TAKES 50% OF THE BAG/i, "Easy, as a Colonist is told it");
-			falsy(/CREDITS|PRICES|HOUSEHOLD|CROPS/i.test(lines), `a Mayor's lines shown to a Colonist (${lines})`);
-			await game.click("[data-back]");
-			await game.choose("plays", "Mayor");
-			for (let n = 0; n < 3; n++) await game.click("[data-next]");
-			matches(await game.text('[data-step-of="mode"] .about [data-on]'), /START WITH 450 CREDITS/i, "Easy, as a Mayor is told it");
+			const lines = await game.text("[data-world-about]");
+			matches(
+				lines,
+				/DIFFICULTY · EASY \| 3 LIVES · ONE BACK EACH DAWN \| A FISH LASTS 88 S · FED LASTS 350 S \| A SHARK COMES AFTER 139 S IN OPEN WATER · THE FIRST ONLY CIRCLES \| A LOST LIFE TAKES 50% OF THE BAG · THE LAST TAKES ALL OF IT \| PRICES ×[\d.]+ · INCOME ×[\d.]+/i,
+				"Easy, as it is told",
+			);
+			falsy(/START WITH \d+ CREDITS/i.test(lines), `a purse to start with is promised (${lines})`);
 			await game.close();
 
-			const idle = await colonist(ctx, { mode: "Easy", slot: "easy-idle-play" });
+			const idle = await fresh(ctx, { mode: "Easy", slot: "easy-idle-play" });
 			const log = [];
 			for (let t = 20; t <= 600; t += 20) {
 				await idle.call(`g.testRun(20, 0.1)`);
-				const s = await idle.g(`({ lives: d.body.lives, hunger: d.body.hunger, lost: d.lost, day: g.testClock().day })`);
+				const s = await idle.g(`({ lives: d.body.lives, hunger: d.body.hunger, fading: d.body.fading, day: g.testClock().day })`);
 				if (t % 120 === 0) log.push(`${t} s: day ${s.day}, fed ${Math.round(s.hunger)}, ${s.lives} lives`);
 				if (s.day < 2) atLeast(s.hunger, 20, `Fed on the first day, at ${t} s`);
 				if (t === 200) close(s.hunger, 100 - (200 * 100 * 0.6) / 210, 3, "Fed after 200 s on Easy");
-				falsy(s.lost, `lost at ${t} s`);
+				falsy(s.fading, `a life being lost at ${t} s`);
 				more(s.lives, 0, `lives at ${t} s`);
 			}
 			ctx.note(log.join(" · "));
@@ -256,18 +193,18 @@ const SCENARIOS = [
 	},
 	{
 		name: "first-shark",
-		about: "The first shark of a save comes in under the ring, bumps and goes: no life lost. The second is real",
+		about: "The first shark of a save comes in under the ring, bumps and goes: no life lost and nothing taken from the bag. The second is real",
 		timeout: 120000,
 		async run(ctx) {
-			const game = await colonist(ctx);
-			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testSwim(true), g.testRun(0.3)]`);
-			equal(await game.g(`[d.onboard.taught, d.body.lives]`), [false, 3], "before any shark");
+			const game = await fresh(ctx);
+			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGive("shell", 4), g.testSwim(true), g.testRun(0.3)]`);
+			equal(await game.g(`[d.onboard.taught, d.body.lives, d.body.carried]`), [false, 3, 4], "before any shark");
 			const hunt = async () => {
 				await game.call(`g.testShark()`);
 				const seen = { ring: false, modes: new Set() };
 				for (let k = 0; k < 400; k++) {
 					await game.call(`g.testRun(0.1)`);
-					const s = await game.g(`({ mode: d.shark.mode, cue: !!d.fight.cue, card: d.saga.telling })`);
+					const s = await game.g(`({ mode: d.shark.mode, cue: !!d.fight.cue })`);
 					seen.modes.add(s.mode);
 					seen.ring ||= s.cue;
 					if (seen.modes.has("charge") && (s.mode === "away" || s.mode === "none")) break;
@@ -278,21 +215,15 @@ const SCENARIOS = [
 			truthy(first.ring, "the ring came up for the first shark");
 			truthy(first.modes.has("circle") && first.modes.has("warn") && first.modes.has("charge"), `it circled, closed and came in (${[...first.modes]})`);
 			await game.waitFor(`d.onboard.taught`, { what: "the lesson to be had" });
-			const after = await game.g(`({ lives: d.body.lives, hurt: d.body.firsts.includes("hurt"), wet: d.swimmer.wet, escaped: d.body.escaped, xp: d.body.xp })`);
-			equal([after.lives, after.hurt, after.wet], [3, false, true], "lives, and still in the water, after the first shark");
+			const after = await game.g(`({ lives: d.body.lives, wet: d.swimmer.wet, carried: d.body.carried, card: d.story.telling ?? null })`);
+			equal([after.lives, after.wet, after.carried], [3, true, 4], "lives, still in the water, and the bag, after the first shark");
+			equal(after.card, null, "no card is put up about it");
 			matches(await game.text("[data-news]"), /BUMPED YOU AND TURNED AWAY/i, "what the first shark did");
-			// The card that tells of it comes after, back on the quay, with nothing lost.
-			await game.call(`g.testSwim(false)`);
-			const cards = [];
-			for (let n = 0; n < 4 && !cards.includes("shark"); n++) cards.push(await game.answer(0, { timeout: 30000 }));
-			truthy(cards.includes("shark"), `the shark's card (${cards})`);
-			equal(await game.g(`d.body.lives`), 3, "lives when the card is read");
-			await sleep(300);
-			for (let n = 0; n < 3 && (await game.card()); n++) await game.answer(0, { timeout: 2000 });
-			await game.call(`[g.testSwim(true), g.testRun(0.3)]`);
 			const second = await hunt();
 			truthy(second.modes.has("charge"), "the second shark came in");
 			await game.waitFor(`d.body.lives === 2`, { timeout: 20000, what: "the second shark to take a life" });
+			await game.waitFor(`!d.body.fading`, { timeout: 12000, what: "to come round" });
+			equal(await game.g(`d.body.carried`), 2, "a life before the last costs half the bag");
 			// A save from before knew sharks already: no lesson is owed.
 			await game.reload();
 			await game.resume();
@@ -305,7 +236,7 @@ const SCENARIOS = [
 		timeout: 150000,
 		query: { fast: "1" },
 		async run(ctx) {
-			const game = await colonist(ctx);
+			const game = await fresh(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testRun(0.3)]`);
 			const laid = await game.g(
 				`({ flotsam: d.marks.flotsam, ladder: d.ladders.find((l) => l.i === d.areas.find((a) => a.use === "port").i) ?? d.ladders[0], gulls: d.marks.gulls, sitting: d.marks.sitting, drift: d.drift, decks: d.areas.map((a) => ({ x: a.x, z: a.z })) })`,
@@ -402,15 +333,14 @@ const SCENARIOS = [
 		timeout: 120000,
 		query: { fast: "1" },
 		async run(ctx) {
-			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Medium", name: "Mara Voe" });
-			// Under the opening's cards nothing is entered, whatever swims past.
-			await game.waitFor(`d.saga.telling && d.saga.kind === "opening"`, { timeout: 20000, what: "the first opening card" });
+			const game = await fresh(ctx);
+			// Under a card nothing is entered, whatever swims past.
+			await game.call(`g.testBeat()`);
+			await game.waitFor(`d.story.telling`, { what: "a card to be up" });
 			const eye0 = await game.g(`({ x: d.swimmer.eye.x + d.drift.x, z: d.swimmer.eye.z + d.drift.z })`);
 			await game.call(`[g.testLife("ball", ${eye0.x + 1}, ${eye0.z + 0.5}), g.testRun(6)]`);
-			equal(await game.g(`d.onboard.guide`), [], "entries made under an opening card");
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			equal(await game.g(`d.onboard.guide`), [], "entries made under a card");
+			await game.answer(0);
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.2)]`);
 			const out = async () => {
 				const home = await game.g(`({ x: d.swimmer.eye.x, z: d.swimmer.eye.z, dx: d.drift.x, dz: d.drift.z })`);
@@ -456,39 +386,13 @@ const SCENARIOS = [
 				(await game.call(`g.journal()`)).found.some((each) => each.id === "guide:barracuda"),
 				"the entry is in the Journal",
 			);
+			atLeast(await game.g(`d.renown.total`), 5, "and the entry gave its Renown");
 			ctx.note(`whale shark group ${far} left unentered at 60 m; barracuda entered at 18 m once faced`);
 		},
 	},
 	{
-		name: "levels",
-		about: "The opening's cards give no experience; the first of a thing made does; the level line names one new thing",
-		async run(ctx) {
-			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Medium", name: "Mara Voe" });
-			for (let n = 0; n < 4; n++) {
-				await game.waitFor(`d.saga.telling && d.saga.kind === "opening"`, { timeout: 20000, what: `opening card ${n + 1}` });
-				await game.answer(0);
-			}
-			await game.waitFor(`d.body.opened === 4`, { what: "the opening to be told" });
-			equal(await game.g(`[d.body.xp, d.body.level]`), [0, 1], "experience and level after the opening");
-			// The knife, made: the first thing made is worth a level.
-			await game.call(`[g.testGive("shell", 2), g.testGive("wood", 1), g.testGo("bench")]`);
-			await until(async () => /MAKE/i.test(await game.text("[data-prompt]")), { what: "Make to be offered" });
-			await game.page.press("k");
-			await game.waitFor(`d.living.owned.includes("knife")`, { what: "the knife to be made" });
-			const made = await game.g(`[d.body.xp, d.body.level]`);
-			equal(made, [12, 2], "experience and level with the knife made");
-			const line = await game.waitText("[data-news]", /LEVEL 2/i);
-			matches(line, /^LEVEL 2 · NOW AT THE WORKBENCH: [^,·]+$/i, "the level line");
-			// Many levels at once still name one thing.
-			await game.call(`g.testXp(400)`);
-			const many = await game.waitText("[data-news]", /LEVEL 1\d/i);
-			falsy(/ MORE$|AND \d+ MORE|, /i.test(many.replace(/^.*NOW AT THE WORKBENCH: /i, "")), `the level line lists more than one thing (${many})`);
-		},
-	},
-	{
 		name: "start-flow",
-		about: "The first screen is New World alone, and with a save Continue, its line and Other worlds; the character is chosen under Who you are, and stands on the quay behind",
+		about: "The first screen is New World alone, and with a save Continue, its line and Other worlds; the look is chosen on its own step, with the figure standing on the quay behind",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -497,36 +401,38 @@ const SCENARIOS = [
 				game.dom(`[...document.querySelectorAll('[data-step-of="start"] *')].filter((el) => el.children.length === 0 && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden" && el.textContent.trim()).map((el) => el.textContent.trim())`);
 			equal(await first(), ["New World"], "what the first screen offers with nothing saved");
 			await game.click("[data-new]");
-			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "who"`, { what: "the who-you-are step" });
-			const names = await game.dom(`[...document.querySelectorAll('[data-step-of="who"] [data-looks] button')].map((b) => b.textContent)`);
-			equal(names.length, 14, "characters to choose from, under Who you are");
+			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "look"`, { what: "the step that asks for a look" });
+			equal(await game.dom(`document.querySelectorAll('[data-looks] button').length`), 14, "looks to choose from");
 			await until(async () => (await game.dom(`window.__stage.debug().shown`)) >= 1, { what: "the view to come to the figure" });
 			const stood = await game.dom(`window.__stage.debug()`);
 			equal([stood.on, stood.look, Array.isArray(stood.figure)], [true, "deckhand", true], "the figure on the quay");
 			// On the canvas, in the upper half of the picture.
 			const where = await game.dom(`(() => { const s = window.__scene; const v = s.camera.position.clone().set(...window.__stage.debug().figure).project(s.camera); return { x: v.x, y: v.y, z: v.z }; })()`);
 			truthy(where.z < 1 && Math.abs(where.x) < 0.3 && where.y > -0.2 && where.y < 0.6, `where the figure stands in the view (${JSON.stringify(where)})`);
-			await game.dom(`[...document.querySelectorAll("[data-looks] button")].find((b) => b.textContent === "Pilot").click()`);
-			equal((await game.dom(`window.__stage.debug()`)).look, "pilot", "the figure wears the look picked");
-			await game.choose("plays", "Colonist");
+			await game.click("[data-looks] button:nth-of-type(4)");
+			const worn = (await game.dom(`window.__stage.debug()`)).look;
+			truthy(worn && worn !== "deckhand", `the figure wears the look picked (${worn})`);
+			equal(await game.dom(`JSON.parse(localStorage.getItem("free-at-sea:prefs:1")).skin`), worn, "and it is the look that is kept");
+			await game.dom(`(() => { const input = document.querySelector("[data-name]"); input.value = "Mara Voe"; input.dispatchEvent(new Event("input")); })()`);
 			await game.click("[data-next]");
 			await until(async () => (await game.dom(`window.__stage.debug().shown`)) === 0, { what: "the view to go back from the figure" });
 			await game.click("[data-start]");
 			await game.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });
 			await game.click("[data-establish]");
 			await game.started();
+			equal(await game.g(`d.body.name`), "Mara Voe", "the name given is the player's");
 			await game.reload();
 			const again = await first();
 			equal(again.slice(0, 2), ["New World", "Continue"], "the first screen with a save");
-			matches(again[2], /^Colonist/, "the saved line");
+			matches(again[2], /^Mara Voe · Day 1 · Raft/, "the saved line");
 			equal(again.slice(3, 4), ["Other worlds"], "the worlds, once there is one");
 			equal(again.filter((text) => /^new world$/i.test(text)).length, 1, "things called New World");
-			equal(again.filter((text) => /character|deckhand/i.test(text)).length, 0, "the character on the first screen");
+			equal(again.filter((text) => /character|deckhand/i.test(text)).length, 0, "the look on the first screen");
 		},
 	},
 	{
 		name: "survey",
-		about: "A Colonist's survey is the island, the wreck and the shelter; a Mayor's opens on the best site all round, and no site is as good as another in everything and better in something",
+		about: "With land in sight the survey is the island, the wreck and the shelter, in metres; on open ocean it is what a town makes there and opens on the best site all round, and no site is as good as another in everything and better in something",
 		timeout: 120000,
 		async run(ctx) {
 			const rows = (game) =>
@@ -534,98 +440,78 @@ const SCENARIOS = [
 					`[...document.querySelectorAll("[data-sites] [data-site]")].map((row) => ({ pressed: row.getAttribute("aria-pressed") === "true", cells: [...row.querySelectorAll(".cell b")].map((b) => b.textContent), best: [...row.querySelectorAll(".cell")].map((cell) => cell.hasAttribute("data-best")) }))`,
 				);
 			const head = (game) => game.dom(`[...document.querySelectorAll("[data-sites] .head span")].map((span) => span.textContent).filter(Boolean)`);
+			const survey = async (game, place) => {
+				await game.load();
+				await game.click("[data-new]");
+				await game.click("[data-next]");
+				await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the world step" });
+				if (place) await game.choose("places", place);
+				await game.click("[data-start]");
+				await game.waitDom(`document.body.dataset.screen === "survey"`, { timeout: 20000, what: "the survey" });
+			};
 			const game = await ctx.open();
-			await game.load();
-			await game.click("[data-new]");
-			await game.choose("plays", "Colonist");
-			await game.click("[data-next]");
-			await game.click("[data-start]");
-			await game.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });
-			equal(await head(game), ["Island", "Wreck", "Shelter"], "a Colonist's columns");
+			await survey(game);
+			equal(await head(game), ["Island", "Wreck", "Shelter"], "the columns among the islands");
 			const afoot = await rows(game);
 			atLeast(afoot.length, 3, "sites surveyed");
 			for (const row of afoot) truthy(/^\d+ m$/.test(row.cells[0]) && /^\d+ m$/.test(row.cells[1]) && /^[1-5]$/.test(row.cells[2]), `a row reads in metres and a rating (${row.cells})`);
 			equal(afoot.filter((row) => row.pressed).length, 1, "one site chosen to begin with");
-			matches(await game.text("[data-site-about]"), /ISLAND \d+ M OFF \| WRECK \d+ M DOWN · \d+ M OFF \| WAVES/i, "the chosen site, as a Colonist reads it");
+			for (let c = 0; c < 3; c++)
+				truthy(
+					afoot.some((row) => row.best[c]),
+					`somebody leads column ${c + 1} among the islands`,
+				);
+			matches(await game.text("[data-site-about]"), /ISLAND \d+ M OFF \| WRECK \d+ M DOWN · \d+ M OFF \| WAVES/i, "the chosen site, as it is read on foot");
 			await game.close();
 
-			for (const place of ["Islands", "Open Ocean"]) {
-				const mayor = await ctx.open({ slot: `survey-${place}` });
-				await mayor.load();
-				await mayor.click("[data-new]");
-				await mayor.choose("plays", "Mayor");
-				await mayor.click("[data-next]");
-				await mayor.choose("places", place);
-				for (let n = 0; n < 2; n++) await mayor.click("[data-next]");
-				await mayor.click("[data-start]");
-				await mayor.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });
-				equal(await head(mayor), ["Fish", "Ore", "Soil", "Shelter"], "a Mayor's columns");
-				const sites = (await rows(mayor)).map((row) => ({ ...row, v: row.cells.map(Number) }));
-				atLeast(sites.length, 4, `sites surveyed on ${place}`);
-				for (const a of sites) for (const b of sites) falsy(a !== b && a.v.every((v, c) => v >= b.v[c]) && a.v.some((v, c) => v > b.v[c]), `${place}: site ${a.v} is as good as ${b.v} in everything and better in something`);
-				for (let c = 0; c < 4; c++)
-					truthy(
-						sites.some((site) => site.best[c]),
-						`${place}: somebody leads column ${c + 1}`,
-					);
-				const sums = sites.map((site) => site.v.reduce((sum, v) => sum + v, 0));
-				equal(sums[sites.findIndex((site) => site.pressed)], Math.max(...sums), `${place}: the site the survey opens on is the best all round (${sums})`);
-				ctx.note(`${place}: ${sites.map((site) => site.v.join("")).join(" ")}, opens on site ${sites.findIndex((site) => site.pressed) + 1}`);
-				await mayor.close();
-			}
+			const ocean = await ctx.open({ slot: "survey-ocean" });
+			await survey(ocean, "Open Ocean");
+			equal(await head(ocean), ["Fish", "Ore", "Soil", "Shelter"], "the columns on open ocean");
+			const sites = (await rows(ocean)).map((row) => ({ ...row, v: row.cells.map(Number) }));
+			atLeast(sites.length, 4, "sites surveyed on open ocean");
+			for (const a of sites) for (const b of sites) falsy(a !== b && a.v.every((v, c) => v >= b.v[c]) && a.v.some((v, c) => v > b.v[c]), `site ${a.v} is as good as ${b.v} in everything and better in something`);
+			for (let c = 0; c < 4; c++)
+				truthy(
+					sites.some((site) => site.best[c]),
+					`somebody leads column ${c + 1}`,
+				);
+			const sums = sites.map((site) => site.v.reduce((sum, v) => sum + v, 0));
+			equal(sums[sites.findIndex((site) => site.pressed)], Math.max(...sums), `the site the survey opens on is the best all round (${sums})`);
+			matches(await ocean.text("[data-site-about]"), /FISH ×[\d.]+: A PEN LANDS .* \| ORE .* \| SOIL .* \| WAVES/i, "the chosen site, as a town reads it");
+			ctx.note(`open ocean: ${sites.map((site) => site.v.join("")).join(" ")}, opens on site ${sites.findIndex((site) => site.pressed) + 1}`);
 		},
 	},
 	{
-		name: "mayor-pacing",
-		about: "A Mayor's world is the Islands unless another is picked, and opens close on the quay; Colony also asks for a catch collected and a tax set; the first wave is a day after Colony at the soonest, and is seen coming; no card comes with a part in hand",
+		name: "first-wave",
+		about: "A new world is the Islands unless another place is picked; the sea leaves a Raft alone, the first wave is a day after Outpost at the soonest, and it is seen coming before it breaks",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.load();
 			await game.click("[data-new]");
-			await game.choose("plays", "Mayor");
 			await game.click("[data-next]");
-			equal(await game.dom(`document.querySelector('[data-places] [aria-checked="true"]').textContent`), "Islands", "the place a Mayor's world is in unless another is picked");
-			for (let n = 0; n < 2; n++) await game.click("[data-next]");
+			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the world step" });
+			equal(await game.dom(`document.querySelector('[data-places] [aria-checked="true"]').textContent`), "Islands", "the place a world is in unless another is picked");
 			await game.click("[data-start]");
-			await game.waitDom(`document.body.dataset.screen === "survey"`, { what: "the survey" });
+			await game.waitDom(`document.body.dataset.screen === "survey"`, { timeout: 20000, what: "the survey" });
 			await game.click("[data-establish]");
-			await game.started({ opening: true });
-			// Close on the quay, then out to the whole of it.
-			const zoom0 = await game.g(`d.onboard.zoom`);
-			less(zoom0, 0.6, "how close the view opens");
-			await game.call(`g.testRun(12)`);
-			close(await game.g(`d.onboard.zoom`), 1, 0.02, "the view eased out after the first card's reading");
-			if (await game.card()) await game.answer(0);
+			await game.started();
+			close(await game.g(`d.onboard.zoom`), 1, 0.02, "the view is not held close on the quay");
 
-			// Colony asks for the two things the first steps teach.
-			const asked = async () => Object.fromEntries((await game.g(`d.goals.items`)).map((item) => [item.label, item.done]));
-			equal([(await asked())["A catch collected"], (await asked())["A tax set"]], [false, false], "what Colony asks, at the founding");
-			await game.call(`g.setTax("tax", 12)`);
-			equal((await asked())["A tax set"], true, "a tax set");
-			equal(await game.g(`d.onboard.learnt`), { collected: false, taxed: true }, "what has been done once");
-			await game.call(`g.testCredits(2000)`);
-			const bare = await game.order(3);
-			await game.call(`[g.testBuildAt(${bare[0]}, "house"), g.testBuildAt(${bare[1]}, "house"), g.testBuildAt(${bare[2]}, "fish")]`);
-			await game.shifts(10);
-			const pen = await game.g(`d.stock.find((s) => s.use === "fish")`);
-			more(pen.have, 0, "a pen's catch after ten shifts");
-			equal((await asked())["A catch collected"], false, "a catch waiting is not a catch collected");
-			equal(await game.call(`g.testCollect(${pen.i})`), [pen.i], "what was collected");
-			equal((await asked())["A catch collected"], true, "a catch collected");
-			matches((await game.call(`g.explain("rank")`)).lines.join(" | "), /Done: A catch collected \| Done: A tax set/, "the rank's own account");
+			// A Raft is left alone however long it stays one: a day and a half on, nothing has come.
+			await game.call(`[g.testBody({ hunger: 100 }), g.testRun(320, 0.1)]`);
+			equal(await game.g(`[d.tier.n, d.onboard.wave, d.onboard.surge]`), [0, null, 0], "no wave over a Raft after 320 s");
+			falsy(/TIDAL WAVE/i.test(await game.text("[data-news]")), "and no news of one");
 
-			equal(await game.g(`d.rank`), "Base", "the rank before the town has grown");
-
-			// At Colony the sea leaves the town alone for a day; then a wave is seen coming before it breaks.
+			// At Outpost the sea leaves the town alone for a day; then a wave is seen coming before it breaks.
 			const t0 = await game.g(`d.time`);
-			await game.call(`g.testRank(1)`);
-			atLeast((await game.g(`d.onboard.nextDisaster`)) - t0, 209, "seconds from Colony to the first wave, at the soonest");
-			await game.call(`[g.testRun(150), 0]`);
-			equal(await game.g(`[d.onboard.wave, d.onboard.surge]`), [null, 0], "no wave 150 s after Colony");
+			equal(await game.call(`g.testTier(1)`), "Outpost", "the base is put at Outpost");
+			atLeast((await game.g(`d.onboard.nextDisaster`)) - t0, 209, "seconds from Outpost to the first wave, at the soonest");
+			await game.call(`[g.testBody({ hunger: 100 }), g.testRun(150), 0]`);
+			equal(await game.g(`[d.onboard.wave, d.onboard.surge]`), [null, 0], "no wave 150 s after Outpost");
 			// Brought on: the front is out on the water, coming in, for twenty-four seconds before anything breaks.
 			for (let k = 0; k < 6 && !(await game.g(`d.onboard.wave`)); k++) await game.call(`[g.testDisaster(), g.testRun(0.2)]`);
-			const sighted = await game.g(`({ wave: d.onboard.wave, surge: d.onboard.surge, banner: document.querySelector("[data-banner]")?.textContent ?? "" })`);
+			const sighted = await game.g(`({ wave: d.onboard.wave, surge: d.onboard.surge })`);
 			truthy(sighted.wave?.shown, "the wave's front is drawn");
 			more(sighted.wave.off, 35, "how far off the front is when first seen");
 			equal(sighted.surge, 0, "nothing has broken yet");

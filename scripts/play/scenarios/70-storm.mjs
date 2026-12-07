@@ -100,9 +100,7 @@ export default [
 		timeout: 240000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Mara Voe" });
-			await game.call(`g.testOpening(true)`);
-			await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			// Kit off the quay: a deck on pontoons, a wave float at the waterline beside it, mussel and kelp lines under the water.
 			await game.call(`[g.setWeather("Clear"), g.testStand(0, 0), g.testRun(0.3)]`);
 			const at = (await game.call(`g.testBlocks()`)).at;
@@ -173,7 +171,9 @@ export default [
 		timeout: 240000,
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Mayor", mode: "Creative", map: "Arctic" });
+			await game.begin({ mode: "Creative", map: "Arctic", place: "Open Ocean" });
+			// The town's own tug tows the orders in.
+			await game.call(`g.testYardTug()`);
 			const bare = await game.order(6);
 			await game.call(`[g.testBuildAt(${bare[0]}, "fish"), g.testBuildAt(${bare[1]}, "tidal"), g.testBuildAt(${bare[2]}, "port"), g.testBuildAt(${bare[3]}, "station"), g.testBuildAt(${bare[4]}, "house")]`);
 			more(await game.call(`g.testLower(${bare[4]}, "lounge")`), -1, "rooms hung under a deck");

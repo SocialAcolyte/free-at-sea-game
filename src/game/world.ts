@@ -237,7 +237,7 @@ export const LARDER = 30;
 /** How long the yard takes to build one, in seconds. */
 export const BUILD_TIME = 4;
 
-/** Real seconds in one day of a Mayor's town. A Colonist's day is longer: see `DAY_PARTS`. */
+/** Real seconds in one day of the town's calendar. The day the player lives through is longer: see `DAY_PARTS`. */
 export const DAY_SECONDS = 210;
 
 /**
@@ -258,42 +258,33 @@ export const DUSK = 0.6;
 export const NIGHT = 0.72;
 export const DAWN = 0.93;
 /**
- * The day's shape: real seconds each part takes. A Mayor's day turns evenly (the sky's own pace). A Colonist's dusk and
- * night are held: 50 s of dusk to get off the land or lay a fire, then 130 s of dark, against 126 s of daylight. The
- * turn of the sky is the same; only how long it takes to get through each part differs.
+ * The day's shape: real seconds each part takes. Dusk and night are held: 50 s of dusk to get off the land or lay a
+ * fire, then 130 s of dark, against 126 s of daylight. The sky turns evenly; only how long it takes to get through
+ * each part differs.
  */
-export const DAY_PARTS = {
-	mayor: [
-		[0, DUSK, DUSK * DAY_SECONDS],
-		[DUSK, NIGHT, (NIGHT - DUSK) * DAY_SECONDS],
-		[NIGHT, DAWN, (DAWN - NIGHT) * DAY_SECONDS],
-		[DAWN, 1, (1 - DAWN) * DAY_SECONDS],
-	],
-	colonist: [
-		[0, DUSK, DUSK * DAY_SECONDS],
-		[DUSK, NIGHT, 50],
-		[NIGHT, DAWN, 130],
-		[DAWN, 1, 20],
-	],
-} as const satisfies Record<string, readonly (readonly [number, number, number])[]>;
-export type DayShape = keyof typeof DAY_PARTS;
-/** Real seconds in a whole day of a shape. */
-export const dayLength = (shape: DayShape) => DAY_PARTS[shape].reduce((sum, [, , seconds]) => sum + seconds, 0);
+export const DAY_PARTS: readonly (readonly [number, number, number])[] = [
+	[0, DUSK, DUSK * DAY_SECONDS],
+	[DUSK, NIGHT, 50],
+	[NIGHT, DAWN, 130],
+	[DAWN, 1, 20],
+];
+/** Real seconds in a whole day. */
+export const dayLength = () => DAY_PARTS.reduce((sum, [, , seconds]) => sum + seconds, 0);
 /** Real seconds from dawn to a point of the day (0 to 1). */
-export const secondsInto = (cycle: number, shape: DayShape) => {
+export const secondsInto = (cycle: number) => {
 	const c = Math.max(0, Math.min(1, cycle));
 	let sum = 0;
-	for (const [from, to, seconds] of DAY_PARTS[shape]) sum += (seconds * Math.max(0, Math.min(c, to) - from)) / (to - from);
+	for (const [from, to, seconds] of DAY_PARTS) sum += (seconds * Math.max(0, Math.min(c, to) - from)) / (to - from);
 	return sum;
 };
 /** Real seconds from one point of the day on to another, which may be in the next day (`to` past 1). */
-export const secondsBetween = (from: number, to: number, shape: DayShape) => (to >= 1 ? dayLength(shape) - secondsInto(from, shape) + secondsInto(to - 1, shape) : secondsInto(to, shape) - secondsInto(from, shape));
+export const secondsBetween = (from: number, to: number) => (to >= 1 ? dayLength() - secondsInto(from) + secondsInto(to - 1) : secondsInto(to) - secondsInto(from));
 /** The day moved on by `dt` real seconds from a point of it: the new point, which is 1 or more once the day has turned. */
-export const dayAfter = (cycle: number, dt: number, shape: DayShape) => {
+export const dayAfter = (cycle: number, dt: number) => {
 	let [c, left] = [cycle, Math.max(0, dt)];
 	for (let guard = 0; guard < 64 && left > 0; guard++) {
 		const at = ((c % 1) + 1) % 1;
-		const part = DAY_PARTS[shape].find(([from, to]) => at >= from && at < to) ?? DAY_PARTS[shape][0];
+		const part = DAY_PARTS.find(([from, to]) => at >= from && at < to) ?? (DAY_PARTS[0] as (typeof DAY_PARTS)[number]);
 		const rate = (part[1] - part[0]) / part[2];
 		const room = (part[1] - at) / rate;
 		if (left < room) return c + left * rate;
@@ -375,50 +366,6 @@ export const phaseAt = (cycle: number) => {
 	return "Dawn";
 };
 
-export interface Policy {
-	id: string;
-	label: string;
-	/** Multiplies what the town takes in. */
-	income: number;
-	/** Added to everyone's mood. */
-	mood: number;
-	/** Multiplies build prices. */
-	prices: number;
-	/** Credits it costs each shift. */
-	upkeep: number;
-}
-
-/** How the town is run: chosen at the founding. `sting` is how hard taxes land on people; `lawless` allows no laws. */
-export const GOVERNMENTS: readonly (Policy & { sting: number; lawless?: boolean })[] = [
-	{ id: "republic", label: "Representative Democracy", income: 1, mood: 0.05, prices: 1, upkeep: 0, sting: 1 },
-	{ id: "social", label: "Social Democracy", income: 0.85, mood: 0.14, prices: 1, upkeep: 0, sting: 0.7 },
-	{ id: "libertarian", label: "Libertarian", income: 1.2, mood: -0.02, prices: 0.9, upkeep: 0, sting: 2 },
-	{ id: "anarchy", label: "Anarchy", income: 0.6, mood: 0.09, prices: 0.8, upkeep: 0, sting: 1.5, lawless: true },
-	{ id: "communist", label: "Communist", income: 1.25, mood: -0.12, prices: 1, upkeep: 0, sting: 0.3 },
-	{ id: "monarchy", label: "Monarchy", income: 1.1, mood: -0.06, prices: 1, upkeep: 0, sting: 1.2 },
-];
-
-/** Laws: any number at once. */
-export const LAWS: readonly Policy[] = [
-	{ id: "rest", label: "Day of Rest", income: 0.85, mood: 0.1, prices: 1, upkeep: 0 },
-	{ id: "clinic", label: "Free Clinic", income: 1, mood: 0.12, prices: 1, upkeep: 2 },
-	{ id: "school", label: "Free School", income: 1.05, mood: 0.06, prices: 1, upkeep: 3 },
-	{ id: "curfew", label: "Curfew", income: 1.1, mood: -0.1, prices: 1, upkeep: 0 },
-];
-
-/** What a policy does, as a short label. */
-export const effects = (p: Policy) => {
-	const pct = (v: number) => `${v > 1 ? "+" : "−"}${Math.round(Math.abs(v - 1) * 100)}%`;
-	return [
-		p.income !== 1 && `Income ${pct(p.income)}`,
-		p.mood !== 0 && `Mood ${p.mood > 0 ? "+" : "−"}${Math.round(Math.abs(p.mood) * 100)}`,
-		p.prices !== 1 && `Prices ${pct(p.prices)}`,
-		p.upkeep > 0 && `Costs ${p.upkeep}`,
-	]
-		.filter(Boolean)
-		.join(" · ");
-};
-
 export const TAX_STEP = 5;
 export const TAX_MAX = 60;
 
@@ -431,24 +378,6 @@ export const MAX_LEVEL = 5;
 /** What each resident's household pays in before tax, each shift. */
 export const RENT = 1;
 
-/** Something a rank asks for beyond its residents. */
-/** `wired`: every consumer has a power line. `harbour`: docks and ports enough for the traffic. `recognised`: the story's last step. `collected` and `taxed`: a catch taken in by hand and a tax rate set, once each, which is how a Mayor learns the town's two incomes. */
-export type Need = "fed" | "powered" | "watered" | "school" | "clinic" | "hall" | "comms" | "content" | "wired" | "harbour" | "recognised" | "collected" | "taxed";
-
-/**
- * What a town is called as it grows. Each rank takes its residents, everything in `needs`, and `goods` shipped
- * through the ports since the founding. `opens` is what changes when it is reached. The last is the goal.
- */
-export const RANKS: readonly { at: number; label: string; needs: readonly Need[]; goods: number; opens: string }[] = [
-	{ at: 0, label: "Base", needs: [], goods: 0, opens: "" },
-	{ at: 20, label: "Colony", needs: ["fed", "powered", "watered", "collected", "taxed"], goods: 0, opens: "Tidal waves and visitors from the mainland can now arrive" },
-	{ at: 60, label: "Settlement", needs: ["fed", "powered", "watered", "school", "wired"], goods: 0, opens: "Envoys now demand tribute: Lawyers and Diplomats can refuse them" },
-	{ at: 150, label: "Town", needs: ["fed", "powered", "watered", "clinic", "harbour"], goods: 40, opens: "The mainland now contests your independence" },
-	{ at: 400, label: "City", needs: ["fed", "powered", "watered", "hall", "comms", "harbour"], goods: 600, opens: "One rank left: Country, and independence" },
-	{ at: 1000, label: "Country", needs: ["fed", "powered", "watered", "content", "harbour", "recognised"], goods: 3000, opens: "Recognised as a country" },
-];
-/** The banner when the last rank is reached. */
-export const WON = "Independence";
 
 /** A place to found the town: where it is and what the water there is good for (1 is ordinary). */
 export interface Site {
@@ -609,9 +538,8 @@ export const LOWER_COST = 90;
 export const MOST_STOREYS = 4;
 /** What can be built on an upper deck: nothing that needs the water, the ground or a hull of its own. */
 export const UPPER_BUILDS: readonly BuildId[] = ["house", "solar", "comms", "drones", "school", "clinic", "hall", "lighthouse", "station", "aquarium", "factory", "wind"];
-/** Founding another base: its price for the second (each one after costs as much again), and the rank it takes. */
+/** Founding another base: its price for the second (each one after costs as much again). The tier it opens at is tiers.ts's. */
 export const BASE_COST = 300;
-export const BASE_RANK = 2;
 /** A shipping lane: what it costs, and what one carries each way each shift of power, food, ore and goods. */
 export const LANE_COST = 120;
 export const LANE_CARRIES = { power: 20, food: 20, ore: 10, goods: 10 } as const;

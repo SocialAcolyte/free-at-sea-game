@@ -15,8 +15,8 @@ export interface Goal {
 	label: string;
 	count: Count;
 	of: number;
-	/** Experience (Survival only) and things into the store. */
-	xp: number;
+	/** Renown, and things into the store. */
+	renown: number;
 	gift: [ItemId, number][];
 	/** Offered once only. */
 	once?: boolean;
@@ -30,24 +30,22 @@ export interface TodoView {
 	boatLeft: number;
 	/** Whether there is land to go ashore on. */
 	land: boolean;
-	/** Whether this is a Colonist's own story: the first hour's ladder is theirs. */
-	ladder?: boolean;
 }
 
 /** The pool, in the order it is drawn from. */
 export const GOALS: readonly Goal[] = [
-	{ id: "take", label: "Take 3 things", count: "gathered", of: 3, xp: 6, gift: [["shell", 1]], once: true, when: (view) => view.ladder === true },
-	{ id: "tool", label: "Make the first tool", count: "made", of: 1, xp: 10, gift: [["wood", 1]], once: true, when: (view) => view.ladder === true },
-	{ id: "eat", label: "Eat a fish", count: "eaten", of: 1, xp: 6, gift: [["fish", 1]], once: true, when: (view) => view.ladder === true },
-	{ id: "sleep", label: "Sleep afloat", count: "nights", of: 1, xp: 20, gift: [["wood", 2]], once: true, when: (view) => view.ladder === true },
-	{ id: "fish", label: "Land 5 fish", count: "fish", of: 5, xp: 20, gift: [["wood", 1]] },
-	{ id: "pearls", label: "Bring up 3 pearls", count: "pearls", of: 3, xp: 40, gift: [["scrap", 3]] },
-	{ id: "second", label: "House a second person", count: "housed", of: 2, xp: 40, gift: [["wood", 3]], once: true },
-	{ id: "afloat", label: "Sleep afloat 3 nights running", count: "streak", of: 3, xp: 60, gift: [["fish", 2]] },
-	{ id: "boat", label: "Learn a fitting for your boat", count: "boat", of: 1, xp: 30, gift: [["kelp", 2]], when: (view) => view.boatLeft > 0 },
-	{ id: "shark", label: "Turn a shark with the knife", count: "turned", of: 1, xp: 40, gift: [["pearl", 1]], when: (view) => view.knife },
-	{ id: "trip", label: "Go ashore and be afloat again by dark", count: "trips", of: 1, xp: 25, gift: [["fruit", 2]], when: (view) => view.land },
-	{ id: "gather", label: "Gather 12 things", count: "gathered", of: 12, xp: 20, gift: [["shell", 1]] },
+	{ id: "take", label: "Take 3 things", count: "gathered", of: 3, renown: 1, gift: [["shell", 1]], once: true },
+	{ id: "tool", label: "Make the first tool", count: "made", of: 1, renown: 2, gift: [["wood", 1]], once: true },
+	{ id: "eat", label: "Eat a fish", count: "eaten", of: 1, renown: 1, gift: [["fish", 1]], once: true },
+	{ id: "sleep", label: "Sleep afloat", count: "nights", of: 1, renown: 4, gift: [["wood", 2]], once: true },
+	{ id: "fish", label: "Land 5 fish", count: "fish", of: 5, renown: 4, gift: [["wood", 1]] },
+	{ id: "pearls", label: "Bring up 3 pearls", count: "pearls", of: 3, renown: 8, gift: [["scrap", 3]] },
+	{ id: "second", label: "House a second person", count: "housed", of: 2, renown: 8, gift: [["wood", 3]], once: true },
+	{ id: "afloat", label: "Sleep afloat 3 nights running", count: "streak", of: 3, renown: 12, gift: [["fish", 2]] },
+	{ id: "boat", label: "Learn a fitting for your boat", count: "boat", of: 1, renown: 6, gift: [["kelp", 2]], when: (view) => view.boatLeft > 0 },
+	{ id: "shark", label: "Turn a shark with the knife", count: "turned", of: 1, renown: 8, gift: [["pearl", 1]], when: (view) => view.knife },
+	{ id: "trip", label: "Go ashore and be afloat again by dark", count: "trips", of: 1, renown: 5, gift: [["fruit", 2]], when: (view) => view.land },
+	{ id: "gather", label: "Gather 12 things", count: "gathered", of: 12, renown: 4, gift: [["shell", 1]] },
 ];
 /** How many stand at a time. */
 export const STANDING = 3;
@@ -67,12 +65,12 @@ export interface TodoItem {
 	reward: string;
 }
 
-export const createTodo = (saved: TodoSave | null | undefined, options: { survival: boolean; label: (item: ItemId, n: number) => string }) => {
+export const createTodo = (saved: TodoSave | null | undefined, options: { label: (item: ItemId, n: number) => string }) => {
 	const counts = new Map<Count, number>(saved?.counts ?? []);
 	let standing = (saved?.standing ?? []).filter(([id]) => GOALS.some((goal) => goal.id === id));
 	const done = [...(saved?.done ?? [])];
 	const have = (count: Count) => counts.get(count) ?? 0;
-	const rewardOf = (goal: Goal) => [...(options.survival ? [`${goal.xp} XP`] : []), ...goal.gift.map(([item, n]) => `${n} ${options.label(item, n)}`)].join(" · ");
+	const rewardOf = (goal: Goal) => [`Renown ${goal.renown}`, ...goal.gift.map(([item, n]) => `${n} ${options.label(item, n)}`)].join(" · ");
 	const progress = (goal: Goal, from: number) => Math.max(0, Math.min(goal.of, AS_IT_STANDS.includes(goal.count) ? have(goal.count) : have(goal.count) - from));
 	/** Fills the list up to three from the pool: the next after the one last done, skipping what stands, what is done for good, what cannot be offered, and what is already so. */
 	const draw = (view: TodoView) => {

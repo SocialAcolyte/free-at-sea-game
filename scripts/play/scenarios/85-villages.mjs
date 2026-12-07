@@ -14,9 +14,7 @@ const SHOTS = process.env.VILLAGE_SHOTS ?? "test-results/shots";
 const colonist = async (ctx, map, mode = "Creative", slot) => {
 	const game = await ctx.open(slot ? { slot } : {});
 	if (map) await game.choose("maps", map);
-	await game.begin({ play: "Colonist", mode, name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode, name: "Mara Voe" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(1)]`);
 	await sleep(300);
 	return game;
@@ -123,7 +121,7 @@ export default [
 			]) {
 				if (process.env.VILLAGE_PICTURES && !want.includes(tag)) continue;
 				const other = await ctx.open({ slot: `villages-${tag}` });
-				await other.begin({ play: "Mayor", mode: "Creative", map });
+				await other.begin({ mode: "Creative", map });
 				await other.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(1)]`);
 				await clear(other);
 				for (const kind of ["fishing", "post"]) {

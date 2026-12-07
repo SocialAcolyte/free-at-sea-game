@@ -1,23 +1,41 @@
 /**
- * The wider world of a Mayor's town: saving and coming back, drifting and anchoring, a second base and the lane
- * to it, a second storey, and the view from under the water.
+ * The wider world of the town: saving and coming back, drifting and anchoring, a second base and the lane to it, a
+ * second storey, and the view from under the water.
  */
 import { atLeast, atMost, close, equal, falsy, less, more, truthy } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
-/** A Medium town with money, six decks and something on most of them. */
-const town = async (ctx, world = {}) => {
+/**
+ * A Medium town with money, six decks and something on most of them, and the people its two houses have room for.
+ * It is put at Hamlet from the start, which is what a town of this size comes to by itself, so that no tier is
+ * reached part of the way through a scenario; `tier` puts it higher, and `plans` gives it plans learned.
+ */
+const town = async (ctx, { tier = 2, plans = [], ...world } = {}) => {
 	const game = await ctx.open();
-	await game.begin({ play: "Mayor", mode: "Medium", map: "High Seas", ...world });
-	await game.answer();
-	// No taxes: the purse then moves only when something is bought, so prices can be checked to the credit.
-	await game.call(`[g.testCredits(5000), g.setTax("tax", 0), g.setTax("fishTax", 0), g.setTax("mineTax", 0)]`);
+	await game.begin({ mode: "Medium", map: "High Seas", ...world });
+	// No taxes, and nothing in the store: the purse then moves only when something is bought, and all of a price is
+	// paid in credits, so prices can be checked to the credit. A yard tug tows what is ordered in.
+	await game.call(`[g.testCredits(5000 - g.debug().credits), g.setTax("tax", 0), g.setTax("fishTax", 0), g.setTax("mineTax", 0), g.testYardTug(), g.testTier(${tier}), ${JSON.stringify(plans)}.map((id) => g.testTech(id))]`);
 	const bare = await game.order(5);
-	await game.call(`[g.testBuildAt(${bare[0]}, "house"), g.testBuildAt(${bare[1]}, "house"), g.testBuildAt(${bare[2]}, "solar"), g.testBuildAt(${bare[3]}, "farm"), g.testBuildAt(${bare[4]}, "fish")]`);
+	await game.call(`[g.testBuildAt(${bare[0]}, "house"), g.testBuildAt(${bare[1]}, "house"), g.testBuildAt(${bare[2]}, "solar"), g.testBuildAt(${bare[3]}, "farm"), g.testBuildAt(${bare[4]}, "fish"), g.testSettle(99)]`);
 	return game;
 };
+/** Opens one of the town's lists (hall, bases, fleet, sea) the way a player does: the corner's Town word, then the list's own. */
+const list = async (game, name) => {
+	if (await game.visible(`[data-${name}]`)) return;
+	if (!(await game.dom(`document.querySelector("[data-town-open]").getAttribute("aria-expanded") === "true"`))) await game.click("[data-town-open]");
+	await game.click(`[data-town] [data-list="${name}"]`);
+	await game.waitVisible(`[data-${name}]`);
+};
+/** The purse, with how many shifts have been paid and what the decks cost to keep each shift. */
+const purseOf = (game) => game.g(`({ credits: d.credits, paid: d.due.paid, keep: d.tier.upkeep })`);
+/** What has been spent since `was`, leaving out the decks' upkeep for the shifts paid meanwhile: within a credit, as fractions of upkeep are carried. */
+const spentSince = async (game, was) => {
+	const now = await purseOf(game);
+	return was.credits - now.credits - Math.max(was.keep, now.keep) * (now.paid - was.paid);
+};
 /** What a save must bring back. */
-const SNAPSHOT = `({ play: d.play, credits: d.credits, residents: d.residents, decks: d.areas.map((a) => [a.i, a.use, a.level]).sort(), town: g.town(), rank: d.rank, seen: d.story.seen, choices: d.story.choices, uppers: d.layers.map((l) => [l.under, l.above]), seabed: d.sunk, drift: [Math.round(d.drift.x), Math.round(d.drift.z)], anchorsUp: d.anchoring.up, bases: d.bases.length, tugs: d.tugs.length, ore: d.ore, goods: d.goods })`;
+const SNAPSHOT = `({ residents: d.residents, decks: d.areas.map((a) => [a.i, a.use, a.level]).sort(), town: g.town(), tier: d.tier.n, renown: d.renown.total, built: [...d.tier.built].sort(), seen: d.story.seen, choices: d.story.choices, uppers: d.layers.map((l) => [l.under, l.above]), seabed: d.sunk, drift: [Math.round(d.drift.x), Math.round(d.drift.z)], anchorsUp: d.anchoring.up, bases: d.bases.length, tugs: d.tugs.length, ore: d.ore, goods: d.goods })`;
 
 export default [
 	{
@@ -25,10 +43,10 @@ export default [
 		about: "In the Arctic, where the seas run big, the villages are rigs: decks on steel legs well clear of the waves",
 		async run(ctx) {
 			const game = await ctx.open();
-			await game.begin({ play: "Mayor", mode: "Creative", map: "Arctic" });
-			const list = await game.g(`d.villages.list`);
-			more(list.length, 2, "villages in the Arctic");
-			const v = list[0];
+			await game.begin({ mode: "Creative", map: "Arctic" });
+			const rigs = await game.g(`d.villages.list`);
+			more(rigs.length, 2, "villages in the Arctic");
+			const v = rigs[0];
 			await game.call(`[g.setWeather("Windy"), g.testNight(0.3), g.testEye?.(${v.x + v.extent + 2.5}, 1.6, ${v.z + v.extent + 1.5}, ${v.x}, 1.2, ${v.z}), g.testRun(0.2)]`);
 			await sleep(400);
 			await game.page.screenshot("test-results/shots/rig.png");
@@ -36,15 +54,24 @@ export default [
 	},
 	{
 		name: "save",
-		about: "Leave the page and come back: Continue is offered and the town is as it was, decks, levels, taxes, story and all",
+		about: "Leave the page and come back: Continue is offered and the town is as it was, decks, levels, taxes, residents, tier, Renown, what was read and all",
 		async run(ctx) {
 			const game = await town(ctx);
 			const mine = await game.g(`d.areas.find((a) => a.use === "house").i`);
+			await game.call(`g.setAbove(true)`);
+			await sleep(700);
 			const at = await game.deckAt(mine);
-			await game.call(`[g.setTool("upgrade"), g.tap(${at.x}, ${at.y}), g.setTool(null), g.setTax("fishTax", 35), g.toggleLaw("rest"), g.testUpper(), g.testShift()]`);
+			await game.call(`[g.setTool("upgrade"), g.tap(${at.x}, ${at.y}), g.setTool(null), g.setAbove(false), g.setTax("fishTax", 35), g.testUpper(), g.testRenown(7), g.testBeat()]`);
+			// Something found and read is kept with the town.
+			const read = await game.answer(0);
+			await game.call(`g.testShift()`);
 			const before = await game.g(SNAPSHOT);
+			const purse = await game.g(`d.credits`);
 			equal(before.town.fishTax, 35, "the fish tax set");
-			equal(before.town.laws, ["rest"], "the law passed");
+			equal(before.tier, 2, "a Hamlet");
+			atLeast(before.renown, 7, "the Renown earned");
+			atLeast(before.residents, 10, "the people who have come");
+			truthy(before.seen.includes(read), `what was read is remembered (${before.seen})`);
 			truthy(
 				before.decks.some(([, use, level]) => use === "house" && level === 2),
 				"a house was raised to level 2",
@@ -56,10 +83,13 @@ export default [
 			await game.resume();
 			const after = await game.g(SNAPSHOT);
 			equal(after, before, "the town after Continue");
+			// With no tax set the purse only pays the decks' upkeep, a shift at a time: it is what it was, less a shift or two of that.
+			const kept = await game.g(`d.credits`);
+			truthy(kept <= purse && kept >= purse - 6, `the purse after Continue (${kept} of ${purse})`);
 			// It goes on from where it was, not from the start.
 			await game.call(`g.setTax("tax", 20)`);
 			await game.shifts(2);
-			more(await game.g(`d.credits`), before.credits, "credits after two shifts in the continued town");
+			more(await game.g(`d.credits`), kept, "credits after two shifts in the continued town");
 			truthy(day > 0, "the clock ran");
 			// A second reload, without playing, is the same again.
 			const again = await game.g(SNAPSHOT);
@@ -77,8 +107,8 @@ export default [
 			await game.click("[data-quit]", { dom: true });
 			await game.waitDom(`document.body.dataset.screen === "menu" && !window.__game?.()`, { timeout: 30000, what: "the start screen after Quit" });
 			await game.waitVisible("[data-continue]");
-			await game.begin({ play: "Mayor", mode: "Easy" });
-			equal(await game.g(`[d.areas.length, d.credits]`), [2, 450], "a new world's decks and credits");
+			await game.begin({ mode: "Easy" });
+			equal(await game.g(`[d.areas.length, d.credits, d.tier.n]`), [2, 10, 0], "a new world's decks, credits and tier");
 			less(2, decks, "the old town was bigger");
 			await game.reload();
 			await game.resume();
@@ -94,14 +124,14 @@ export default [
 			// Seven decks on one anchor that holds four: it drags.
 			equal(held.need, 7, "platforms to hold");
 			equal(held.state, "Dragging", "a town with less hold than platforms");
+			await game.click("[data-town-open]");
 			await game.waitText("[data-hud]", /KN [NESW]+ · HOLD 4 \/ 7/i);
 			// Through the Sea list: another anchor, and it holds.
-			await game.click("[data-sea-open]");
-			await game.waitVisible("[data-sea]");
-			const purse = await game.g(`d.credits`);
+			await list(game, "sea");
+			const purse = await purseOf(game);
 			await game.click("[data-sea] [data-anchor-add]", { dom: true });
 			await game.waitFor(`d.anchoring.anchors === 2`, { what: "a second anchor" });
-			equal(purse - (await game.g(`d.credits`)), 20, "what an anchor costs");
+			close(await spentSince(game, purse), 20, 1.5, "what an anchor costs");
 			await game.waitFor(`d.drift.state === "Anchored"`, { what: "the town to hold" });
 			const still = await game.g(`[d.drift.x, d.drift.z]`);
 			await sleep(1200);
@@ -138,22 +168,29 @@ export default [
 		timeout: 200000,
 		async run(ctx) {
 			const game = await town(ctx, { place: "Open Ocean" });
-			// Refused below the rank it takes.
+			// Refused below the tier it takes, and the list says which that is.
 			const site = await game.g(`g.bases().sites.find((s) => !s.taken).n`);
-			equal(await game.call(`g.found(${site})`), -1, "founding below the rank of Settlement");
+			equal(await game.call(`g.found(${site})`), -1, "founding below a City");
 			equal(await game.g(`d.bases.length`), 1, "bases after a refusal");
-			await game.call(`g.testRank(2)`);
-			const home = await game.g(`({ credits: d.credits, decks: d.areas.length, residents: d.residents, objects: d.objects })`);
+			equal(await game.g(`g.bases().sites.find((s) => s.n === ${site}).why`), "At City", "why it is refused");
+			equal(await game.call(`g.testTier(4)`), "City", "the base is put at City");
+			// The plans for a base and for a lane are learned at the workbench: here they are given.
+			equal(await game.g(`g.bases().sites.find((s) => s.n === ${site}).cost`), "Workbench", "a City without the plan is told where it is learned");
+			await game.call(`[g.testTech("base"), g.testTech("lane")]`);
+			const home = await game.g(`({ decks: d.areas.length, residents: d.residents, objects: d.objects })`);
 			// Founded through the Bases list: the view goes to the new base.
-			await game.click("[data-bases-open]");
-			await game.waitVisible("[data-bases]");
+			await list(game, "bases");
+			const purse = await game.g(`d.credits`);
 			await game.click(`[data-bases] [data-found="${site}"]`, { dom: true });
 			await game.waitFor(`d.bases.length === 2 && d.bases[1].active`, { timeout: 20000, what: "the second base to open" });
-			const second = await game.g(`({ credits: d.credits, uses: d.areas.map((a) => a.use).sort(), residents: d.residents, state: d.drift.state, rank: d.rank })`);
-			equal(home.credits - second.credits, 300, "what a second base costs, from the shared purse");
+			const second = await game.g(`({ credits: d.credits, uses: d.areas.map((a) => a.use).sort(), residents: d.residents, state: d.drift.state, tier: d.tier.name, wet: d.swimmer.wet })`);
+			// A shift's upkeep of the home decks may be paid between the two readings.
+			const cost = purse - second.credits;
+			truthy(cost >= 300 && cost <= 303, `what a second base costs, from the shared purse (${cost})`);
 			equal(second.uses, ["bare", "port"], "a new base's decks");
 			equal(second.residents, 0, "a new base's residents");
-			equal(second.rank, "Settlement", "the rank is shared");
+			equal(second.tier, "City", "the tier is shared");
+			falsy(second.wet, "the player stands on the new base's quay");
 			// Build it up: power to spare.
 			const bare = await game.order(3);
 			await game.call(`[g.testBuildAt(${bare[0]}, "solar"), g.testBuildAt(${bare[1]}, "solar"), g.testBuildAt(${bare[2]}, "solar"), g.testBuildAt(${bare[3]}, "farm")]`);
@@ -161,7 +198,7 @@ export default [
 			const spare = await game.g(`d.flow.powerMade - d.flow.powerUsed`);
 			more(spare, 10, "power the second base has to spare");
 			// Home again through the list: it is as it was left.
-			if (!(await game.visible("[data-bases]"))) await game.click("[data-bases-open]");
+			await list(game, "bases");
 			await game.click(`[data-bases] [data-go="0"]`, { dom: true });
 			await game.waitFor(`d.bases[0].active && d.areas.length === ${home.decks}`, { timeout: 20000, what: "the home base to open" });
 			equal(await game.g(`d.residents`), home.residents, "residents at home");
@@ -173,7 +210,7 @@ export default [
 					[1, 5],
 					[0, home.decks],
 				]) {
-					if (!(await game.visible("[data-bases]"))) await game.click("[data-bases-open]");
+					await list(game, "bases");
 					await game.click(`[data-bases] [data-go="${n}"]`, { dom: true });
 					await game.waitFor(`d.bases[${n}].active && d.areas.length === ${decks}`, { timeout: 20000, what: `base ${n} to open` });
 				}
@@ -188,10 +225,8 @@ export default [
 			const sun = await game.g(`d.areas.find((a) => a.use === "solar").i`);
 			await game.call(`[g.testBuildAt(${sun}, "bare"), g.testBuildAt(${sun}, "mine")]`);
 			less(await game.g(`d.flow.powered`), 1, "power at home with a mine in place of the solar deck");
-			const before = await game.g(`({ credits: d.credits, lanes: d.flow.powerBy.lanes })`);
-			equal(before.lanes, 0, "power by lane before there is one");
-			equal(await game.call(`g.connect(0, 1)`), true, "the lane is opened");
-			equal(before.credits - (await game.g(`d.credits`)), 120, "what a lane costs");
+			equal(await game.g(`d.flow.powerBy.lanes`), 0, "power by lane before there is one");
+			equal(await game.call(`(() => { const was = g.debug().credits; return [g.connect(0, 1), was - g.debug().credits]; })()`), [true, 120], "the lane is opened, for what a lane costs");
 			equal(await game.g(`d.lanes.pairs`), [[0, 1]], "lanes");
 			await game.shifts(1);
 			more(await game.g(`d.flow.powerBy.lanes`), 0, "power the lane brings");
@@ -207,13 +242,11 @@ export default [
 		about: "Another base, seen from the one in play, is drawn as what is built there: its decks, its builds at their real heights, where it lies; and the lane's boats go round the land between",
 		timeout: 200000,
 		async run(ctx) {
-			const game = await town(ctx, { place: "Islands", map: undefined });
-			await game.call(`g.testRank(2)`);
+			const game = await town(ctx, { place: "Islands", map: undefined, tier: 4, plans: ["base", "lane"] });
 			const home = await game.g(`({ decks: d.areas.length, tallest: Math.max(...d.areas.map((a) => (a.use === "bare" ? 0 : g.testExtents()[a.use]?.[a.level - 1]?.height ?? 0))) })`);
 			equal(await game.g(`d.outposts`), [], "nothing else to draw with one base");
 			const site = await game.g(`g.bases().sites.find((s) => !s.taken).n`);
-			await game.click("[data-bases-open]");
-			await game.waitVisible("[data-bases]");
+			await list(game, "bases");
 			await game.click(`[data-bases] [data-found="${site}"]`, { dom: true });
 			await game.waitFor(`d.bases.length === 2 && d.bases[1].active`, { timeout: 20000, what: "the second base to open" });
 			// From the new base, home is drawn from its save.
@@ -245,7 +278,7 @@ export default [
 			}
 			less(highest, -0.3, "the shallowest water under a cargo boat over two minutes");
 			// Home again: the second base, two decks of it, is what is drawn now.
-			if (!(await game.visible("[data-bases]"))) await game.click("[data-bases-open]");
+			await list(game, "bases");
 			await game.click(`[data-bases] [data-go="0"]`, { dom: true });
 			await game.waitFor(`d.bases[0].active && d.areas.length === ${home.decks}`, { timeout: 20000, what: "the home base to open" });
 			const back = await game.g(`d.outposts`);
@@ -263,14 +296,21 @@ export default [
 		async run(ctx) {
 			const game = await town(ctx);
 			const decks = await game.g(`Object.fromEntries(d.areas.map((a) => [a.use, a.i]))`);
-			const purse = await game.g(`d.credits`);
-			// Through the Supplier: Upper Deck, then tap the farm.
+			// A Hamlet may have one, once its plan is learned: until then the Supplier says where that is done.
 			await game.click("[data-supplier]");
+			await game.waitDom(`document.querySelector('[data-build] [data-id="upper"] b').textContent === "Workbench"`, { what: "the Supplier to say where the plan is learned" });
+			equal(await game.dom(`document.querySelector('[data-build] [data-id="upper"]').hasAttribute("data-locked")`), true, "an upper deck without its plan is marked locked");
+			await game.call(`g.testTech("upper")`);
+			await game.waitDom(`document.querySelector('[data-build] [data-id="upper"] b').textContent === "60 credits"`, { what: "the Supplier to price an upper deck once its plan is learned" });
+			// Through the Supplier, from above: Upper Deck, then tap the farm.
+			await game.call(`g.setAbove(true)`);
+			await sleep(700);
 			await game.click('[data-build] [data-id="upper"]', { dom: true });
 			const farm = await game.deckAt(decks.farm);
-			await game.page.click(farm.x, farm.y);
+			const purse = await purseOf(game);
+			await game.tap(farm.x, farm.y);
 			await game.waitFor(`d.layers.length === 1`, { what: "an upper deck over the farm" });
-			equal(purse - (await game.g(`d.credits`)), 60, "what an upper deck costs");
+			close(await spentSince(game, purse), 60, 1.5, "what an upper deck costs");
 			const layer = await game.g(`d.layers[0]`);
 			equal([layer.under, layer.below, layer.above], [decks.farm, "farm", "bare"], "the layer");
 			// Nothing that stands taller than the clearance can go under one. Which builds those are is the models' business:
@@ -285,9 +325,9 @@ export default [
 			equal(await game.call(`g.testBuildAt(${layer.upper}, "fish")`), false, "a fish pen on an upper deck");
 			await game.click('[data-build] [data-id="house"]', { dom: true });
 			const up = await game.deckAt(layer.upper);
-			less(up.y, farm.y, "the upper deck is drawn above the deck under it");
-			await game.page.click(up.x, up.y);
+			await game.tap(up.x, up.y);
 			await game.waitFor(`d.layers[0].above === "house"`, { what: "a house on the upper deck" });
+			await game.call(`g.testSettle(99)`);
 			const flow = await game.g(`({ jobs: d.flow.jobs, residents: d.residents, farms: d.flow.foodBy.farms })`);
 			more(flow.farms, 0, "the farm underneath still grows");
 			atLeast(flow.residents, 15, "three houses' residents");
@@ -300,11 +340,11 @@ export default [
 		name: "below",
 		about: "Below takes the view under the water and back; the Supplier then lists seabed builds, and a tap on the bottom places one",
 		async run(ctx) {
-			const game = await town(ctx);
+			const game = await town(ctx, { plans: ["habitat"] });
 			const above = await game.g(`d.camera`);
 			equal(above.below, false, "the view at first");
 			more(above.y, 0, "the camera's height above the water");
-			await game.click('[data-about-title="Below"]');
+			await game.click('[data-view="below"]');
 			await game.waitFor(`d.camera.below && d.camera.y < 0 && d.camera.plunge > 0.99`, { what: "the view to go under" });
 			const under = await game.g(`d.camera`);
 			more(under.y, under.floor, "the camera stays above the seabed");
@@ -314,13 +354,14 @@ export default [
 			const listed = await game.dom(`[...document.querySelectorAll("[data-build] button")].filter((b) => getComputedStyle(b).display !== "none" && !b.hidden).map((b) => b.dataset.id)`);
 			for (const id of ["habitat", "foundation", "anchor"]) truthy(listed.includes(id), `${id} is listed below (${listed})`);
 			falsy(listed.includes("house"), "a house is listed below");
+			equal(await game.dom(`document.querySelector('[data-build] [data-id="foundation"] b').textContent`), "Town", "what a Hamlet is told of foundations: the tier they wait for");
 			// A habitat on the bottom, clear of the town: tap the water's floor.
-			const purse = await game.g(`d.credits`);
 			await game.click('[data-build] [data-id="habitat"]', { dom: true });
-			// From under the town the view looks up at the hulls: drag up to tip it down at the bottom, then tap there.
+			// From under the town the view looks up at the hulls: it is tipped down at the bottom, and tapped there.
 			const before = await game.g(`d.sunk.length`);
-			await game.page.drag(900, 300, 900, 120);
+			await game.call(`g.testTip(0.6, 0.7)`);
 			await sleep(600);
+			const purse = await purseOf(game);
 			for (const [x, y] of [
 				[900, 520],
 				[1000, 440],
@@ -334,9 +375,9 @@ export default [
 				if ((await game.g(`d.sunk.length`)) > before) break;
 			}
 			equal(await game.g(`d.sunk.filter((kind) => kind === "habitat").length`), 1, "habitats on the seabed");
-			equal(purse - (await game.g(`d.credits`)), 50, "what a habitat costs");
+			close(await spentSince(game, purse), 50, 1.5, "what a habitat costs");
 			// And back up.
-			await game.click('[data-about-title="Below"]');
+			await game.click('[data-view="eyes"]');
 			await game.waitFor(`!d.camera.below && d.camera.y > 0`, { what: "the view to come back up" });
 			const listedAbove = await game.dom(`[...document.querySelectorAll("[data-build] button")].filter((b) => getComputedStyle(b).display !== "none" && !b.hidden).map((b) => b.dataset.id)`);
 			truthy(listedAbove.includes("house") && !listedAbove.includes("habitat"), `the list above is the decks' again (${listedAbove})`);

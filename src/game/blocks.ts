@@ -268,6 +268,8 @@ export const REFUSALS = {
 	// Under the water the drones build (drones.ts): not inside a room or dome, nor out of their reach.
 	room: "In a room under the water",
 	far: "Out of the drones' reach: build a Drone dock nearer",
+	// The drones are a Hamlet's (tiers.ts): before then nothing is built under the water.
+	drones: "Builder drones come with a Hamlet",
 } as const;
 export type Refusal = keyof typeof REFUSALS | "";
 

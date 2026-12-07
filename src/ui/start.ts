@@ -4,8 +4,9 @@
  */
 import type { WorldSave } from "../game/bases";
 import { siteLines } from "../game/economy";
-import { levelOf } from "../game/saga";
-import { type MapSpec, MAPS, RANKS, SITE_COLUMNS, type Site } from "../game/world";
+import { tierOfExperience } from "../game/survive";
+import { tierName } from "../game/tiers";
+import { type MapSpec, MAPS, SITE_COLUMNS, type Site } from "../game/world";
 import { audio, esc } from "./app";
 
 const listed = (into: HTMLElement, title: string, lines: string[]) => {
@@ -88,24 +89,15 @@ export const chooser = <T extends { id: string; label: string }>(row: HTMLElemen
 	};
 };
 
-/** What Continue would open: who, the day, the level or rank, and how many bases. */
+/** What Continue would open: who, the day, the tier, and how many bases. A save from before tiers says the tier it will open at. */
 export const savedLine = (world: WorldSave | null) => {
 	if (!world) return "";
 	const base = world.bases[world.active];
-	const play = world.shared?.play ?? base?.save?.play ?? "mayor";
-	const body = world.body as { name?: string; xp?: number } | undefined;
+	const body = world.body;
 	const day = world.shared?.day ?? base?.save?.day ?? 1;
-	const rank = RANKS[world.shared?.rank ?? base?.save?.rank ?? 0]?.label ?? "";
+	const tier = world.shared?.tier ?? base?.save?.tier ?? Math.max(world.shared?.rank ?? base?.save?.rank ?? 0, tierOfExperience(body?.xp ?? 0));
 	const climate = MAPS.find((map) => map.id === world.map)?.label ?? "";
-	return [
-		play === "survival" ? `Colonist${body?.name ? ` ${body.name}` : ""}` : play === "colonist" ? "Mayor, on foot" : "Mayor",
-		`Day ${day}`,
-		play === "survival" ? `Level ${levelOf(body?.xp ?? 0)}` : rank,
-		world.bases.length > 1 ? `${world.bases.length} bases` : (base?.name ?? ""),
-		climate,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	return [body?.name ?? "", `Day ${day}`, tierName(tier), world.bases.length > 1 ? `${world.bases.length} bases` : (base?.name ?? ""), climate].filter(Boolean).join(" · ");
 };
 
 const COLUMNS = SITE_COLUMNS;
@@ -131,19 +123,19 @@ export interface Afoot {
 	wreck: number;
 }
 const SHELTER = SITE_COLUMNS[SITE_COLUMNS.length - 1] as (typeof SITE_COLUMNS)[number];
-/** How good each of a Colonist's three is, 0 to 1, against the other sites: a near island, a shallow wreck, shelter. */
+/** How good each of the three is on foot, 0 to 1, against the other sites: a near island, a shallow wreck, shelter. */
 const afootShares = (sites: readonly Site[], afoot: readonly Afoot[]) => {
 	const span = (values: number[]) => [Math.min(...values), Math.max(...values)] as const;
 	const [island, depth] = [span(afoot.map((a) => a.island)), span(afoot.map((a) => a.depth))];
 	const share = (v: number, [least, most]: readonly [number, number]) => (most > least ? 1 - (v - least) / (most - least) : 1);
 	return sites.map((site, n) => [share(afoot[n]?.island ?? 0, island), share(afoot[n]?.depth ?? 0, depth), SHELTER.of(site) / 5] as const);
 };
-/** The site a Colonist would do best on: the highest of the three taken together, the earliest of equals. */
+/** The site somebody on foot would do best on: the highest of the three taken together, the earliest of equals. */
 export const bestAfoot = (sites: readonly Site[], afoot: readonly Afoot[]) => {
 	const sums = afootShares(sites, afoot).map((shares) => shares.reduce((sum, v) => sum + v, 0));
 	return Math.max(0, sums.indexOf(Math.max(...sums)));
 };
-/** The survey as a Colonist reads it: for each site the swim to the island, the dive to the wreck, and the shelter. The best in a column is marked. */
+/** The survey as it is read on foot: for each site the swim to the island, the dive to the wreck, and the shelter. The best in a column is marked. */
 export const siteTableAfoot = (sites: readonly Site[], afoot: readonly Afoot[], chosen: number) => {
 	const shares = afootShares(sites, afoot);
 	const best = [0, 1, 2].map((c) => Math.max(...shares.map((row) => row[c] ?? 0)));
@@ -157,7 +149,7 @@ export const siteTableAfoot = (sites: readonly Site[], afoot: readonly Afoot[], 
 		)
 		.join("")}`;
 };
-/** The chosen site's own numbers for a Colonist, under the table. */
+/** The chosen site's own numbers on foot, under the table. */
 export const siteAboutAfoot = (site: Site | undefined, afoot: Afoot | undefined, n: number, map: MapSpec) =>
 	site && afoot
 		? `<b>Site ${n + 1}</b>${[`Island ${afoot.island} m off`, `Wreck ${afoot.depth} m down · ${afoot.wreck} m off`, `Waves ×${Math.round(site.calm * map.calm * 100) / 100}${site.calm < 0.7 ? " · sheltered by land" : ""}`].map((line) => `<span>${esc(line)}</span>`).join("")}`

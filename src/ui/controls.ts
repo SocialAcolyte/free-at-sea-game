@@ -7,17 +7,13 @@ import { $, app, audio, esc, keys } from "./app";
 import { bindable, linesFor, type Where, whereNow, WHERES } from "./keys";
 import { controlsFor, onSheet, sheetOpen } from "./sheets";
 
-const MAYOR_TOUCH: [string, string][] = [
-	["Drag", "Turn the view"],
-	["Two fingers", "Slide and zoom"],
-	["Tap", "Build what is in hand, ask a house, collect, cast a net"],
-];
-const COLONIST_TOUCH: [string, string][] = [
+const TOUCH: [string, string][] = [
 	["Stick", "Walk; on the tug, the wheel and throttle"],
 	["Drag", "Look"],
 	["The list by the stick", "What can be done here: tap one"],
+	["Tap, from Above", "Build what is in hand, ask a house, collect"],
 ];
-const TOWN = ["Power reaches 3 decks from Solar or a Port; Streets carry it further", "Docks on the town's edge keep the Harbour clear", "Each anchor holds 4 platforms: a town with too few drifts", "Mining beside Fish or a House is bad", "Reach Country to win"];
+const TOWN = ["Power reaches 3 decks from Solar or a Port; Streets carry it further", "Docks on the town's edge keep the Harbour clear", "Each anchor holds 4 platforms: a town with too few drifts", "Mining beside Fish or a House is bad"];
 const SELF = ["The hand takes what you look at: the mark turns over it and the list names it", "Half of what is carried is lost with a life; the store is safe", "A lit torch keeps the island's night off; it burns out", "Sleep in the bunk brings the morning"];
 
 const groups = $("[data-help-view]");
@@ -30,24 +26,23 @@ let waiting: string | null = null;
 const paint = () => {
 	const page = controlsFor();
 	const row = (key: string, does: string) => `<div><dt>${key}</dt><dd>${esc(does)}</dd></div>`;
-	$("[data-help-notes]").innerHTML = (page.colonist ? SELF : TOWN).map((line) => `<span>${line}</span>`).join("");
+	$("[data-help-notes]").innerHTML = [...SELF, ...TOWN].map((line) => `<span>${line}</span>`).join("");
 	// A finger has no keys to change: what it does, in three lines.
 	if (page.touch) {
 		groups.replaceChildren();
 		acts.hidden = true;
-		list.innerHTML = (page.colonist ? COLONIST_TOUCH : MAYOR_TOUCH).map(([key, does]) => row(esc(key), does)).join("");
+		list.innerHTML = TOUCH.map(([key, does]) => row(esc(key), does)).join("");
 		return;
 	}
-	const offered = WHERES.filter(({ id }) => (page.colonist ? id !== "above" : id === "above" || id === "lists"));
-	if (!offered.some(({ id }) => id === shown)) shown = offered[0]?.id ?? "lists";
+	const offered = WHERES;
 	const kept = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : null;
 	groups.innerHTML = offered.map(({ id, label }) => `<button type="button" role="tab" data-help-group="${id}" aria-selected="${id === shown}">${label}</button>`).join("");
 	const lines = linesFor(shown);
-	// The lists this game does not have are left out, and a Mayor's tree is Research.
-	const has = (id: string) => (id === "bag" ? page.colonist : id === "map" ? page.chart : id === "tech" ? page.tech : id === "journal" ? page.journal : true);
+	// The lists this game does not have are left out.
+	const has = (id: string) => (id === "map" ? page.chart : id === "tech" ? page.tech : id === "journal" ? page.journal : true);
 	list.innerHTML = [
 		...lines.keys.filter(({ id }) => has(id)).map(({ id, does }) => {
-			const says = id === "tech" && !page.colonist ? "Research" : does;
+			const says = does;
 			const name = waiting === id ? "Press a key" : esc(keys.name(id));
 			return row(`<button type="button" data-rebind="${id}" ${waiting === id ? "data-waiting" : ""} aria-label="${esc(says)}: ${name}">${name}</button>`, says);
 		}),

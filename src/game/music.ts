@@ -1,6 +1,6 @@
 /**
  * The game's music: a written piece for each mood of play (out sailing, in the harbour, at night, below the water,
- * in a storm, in a Mayor's town, at a festival), played by small synthesised instruments into audio.ts's music bus
+ * in a storm, in the town, at a festival), played by small synthesised instruments into audio.ts's music bus
  * and echo. A change of mood crossfades on a bar line; intensity brings the arrangement's layers in and out.
  */
 

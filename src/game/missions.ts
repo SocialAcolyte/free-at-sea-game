@@ -25,7 +25,7 @@ export type Objective =
 	| { kind: "deliver"; item: ItemId; n: number; label: string }
 	/** Have `n` (1 if left out) of a build, module or plan at the base: `what` is its id there. */
 	| { kind: "build"; what: string; n?: number; label: string }
-	/** The base has reached tier `n`. */
+	/** The base has reached tier `n`, counted from 1 for a Raft (tiers.ts counts it 0): 2 is Outpost, 3 Hamlet. */
 	| { kind: "tier"; n: number; label: string }
 	/** Come within reach of a place; `within` is seconds from taking the mission (a race against the clock). */
 	| { kind: "reach"; place: string; within?: number; label: string }
@@ -173,7 +173,7 @@ export const MISSIONS: readonly Mission[] = [
 		ask: "People ask whether there is room, and I say there is, and then I count the beds. Bring the base up a tier and I can stop counting.",
 		waiting: "Somebody slept on the nets last night. They said it was fine. It was not fine.",
 		thanks: "A second tier. I have counted the beds again and for once I ran out of people first.",
-		objectives: [{ kind: "tier", n: 2, label: "Bring your base to tier 2" }],
+		objectives: [{ kind: "tier", n: 2, label: "Bring your base to Outpost" }],
 		reward: { renown: 30, items: [["wood", 6]] },
 		after: "home-night",
 		auto: true,
@@ -383,7 +383,7 @@ export const MISSIONS: readonly Mission[] = [
 		ask: "I have swept this yard for three years and I can scarf a plank better than the sawyer, and he knows it. If your place had room for a bench I would come and build you things. Tier two would do. I would not sweep.",
 		waiting: "Tier two. I will bring my own tools. I have been keeping them where he cannot see them.",
 		thanks: "I told the shipwright. He said good, and then he said who will sweep. I am coming on the next tide.",
-		objectives: [{ kind: "tier", n: 2, label: "Bring your base to tier 2" }],
+		objectives: [{ kind: "tier", n: 2, label: "Bring your base to Outpost" }],
 		reward: { renown: 40, settler: "Apprentice" },
 		after: "yard-trial",
 	},
@@ -633,10 +633,10 @@ export const MISSIONS: readonly Mission[] = [
 		chain: "station",
 		title: "Somewhere warmer to count",
 		giver: { at: "station", trade: "Station chief" },
-		ask: "The grant ends with the season and they will take the station away in pieces. My biologist would rather stay out here than go home and teach. If your place were at tier three it would have room for a bench and a bucket. She needs very little else.",
+		ask: "The grant ends with the season and they will take the station away in pieces. My biologist would rather stay out here than go home and teach. If your place were a Hamlet it would have room for a bench and a bucket. She needs very little else.",
 		waiting: "Tier three. She has started packing the notebooks, which is how I know she means it.",
 		thanks: "She has gone ahead with nine boxes. Eight are notebooks. Look after her. She will not notice if you do not.",
-		objectives: [{ kind: "tier", n: 3, label: "Bring your base to tier 3" }],
+		objectives: [{ kind: "tier", n: 3, label: "Bring your base to Hamlet" }],
 		reward: { renown: 60, settler: "Biologist" },
 		after: "station-wings",
 	},

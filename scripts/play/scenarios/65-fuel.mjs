@@ -18,9 +18,7 @@ const query = { boat: "" };
 /** A new Colonist, the opening told, on a clear midday sea. */
 const colonist = async (ctx, mode = "Medium") => {
 	const game = await ctx.open();
-	await game.begin({ play: "Colonist", mode, name: "Mara Voe" });
-	await game.call(`g.testOpening(true)`);
-	await game.waitFor(`d.body.opened >= 4 && !d.saga.telling`, { what: "the opening to be over" });
+	await game.begin({ mode, name: "Mara Voe" });
 	await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.2)]`);
 	for (let n = 0; n < 4 && (await game.card()); n++) await game.answer(0, { timeout: 2000 });
 	return game;

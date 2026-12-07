@@ -276,22 +276,21 @@ $("[data-settings]").addEventListener("click", (event) => {
 		eraseWorld();
 		const slot = new URLSearchParams(location.search).get("slot") ?? "";
 		try {
-			for (const key of [`free-at-sea:save:12${slot}`, `free-at-sea:save:11${slot}`, `free-at-sea:save:10${slot}`, "free-at-sea:legend:1"]) localStorage.removeItem(key);
+			for (const key of [`free-at-sea:save:12${slot}`, `free-at-sea:save:11${slot}`, `free-at-sea:save:10${slot}`]) localStorage.removeItem(key);
 		} catch {}
 		// The settings stay; the first steps are shown again.
-		prefs.toured = prefs.walked = false;
+		prefs.walked = false;
 		remember();
 		location.reload();
 	});
 })();
 
-/** What the Controls sheet (controls.ts) asks of the page: who is playing and with what, and which lists this game has. */
+/** What the Controls sheet (controls.ts) asks of the page: whether it is played by touch, and which lists this game has. */
 export const controlsFor = () => {
 	const game = app.game;
 	const extra = game as unknown as Record<string, unknown> | null;
 	return {
 		touch: touch(),
-		colonist: game?.colonist ?? false,
 		chart: FAKE || typeof extra?.chart === "function",
 		tech: FAKE || typeof extra?.tech === "function",
 		journal: FAKE || typeof extra?.journal === "function",

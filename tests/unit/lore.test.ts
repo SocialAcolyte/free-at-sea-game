@@ -1,18 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { foundIn, LORE, loreAt, loreBeat, loreCount, loreRead, type LoreWhere } from "@/game/lore";
-import { ENDING, MAX_LEVEL, SAGA_CAST, SURVIVAL_BEATS, SURVIVAL_OPENING } from "@/game/saga";
-import { BEATS, CAST } from "@/game/story";
+import type { Cast } from "@/game/story";
 import { seeded } from "./helpers";
 
 const PLACES: LoreWhere[] = ["wreck", "camp", "beach", "radio", "gift"];
-const BEAT_IDS = new Set([...SURVIVAL_OPENING, ...SURVIVAL_BEATS.map((b) => b.beat), ...ENDING, ...BEATS].map((b) => b.id));
-const PEOPLE = new Set([...Object.keys(SAGA_CAST), ...Object.keys(CAST)]);
 
 describe("the fragments", () => {
-	it("have unique ids, none of them a story card's", () => {
+	it("have unique ids, plainly spelled", () => {
 		const ids = LORE.map((l) => l.id);
 		expect(ids.filter((id, n) => ids.indexOf(id) !== n)).toEqual([]);
-		for (const lore of LORE) expect(BEAT_IDS.has(`lore:${lore.id}`)).toBe(false);
+		for (const id of ids) expect(id).toMatch(/^[a-z0-9-]+$/);
 	});
 
 	it.each(LORE.map((l) => [l.id, l] as const))("%s has a title, a text and a place it turns up", (_id, lore) => {
@@ -20,17 +17,11 @@ describe("the fragments", () => {
 		expect(lore.title.trim().length).toBeGreaterThan(0);
 		expect(lore.text.trim().length).toBeGreaterThan(20);
 		expect(`${lore.title} ${lore.text}`).not.toMatch(/undefined|[{}]/);
-		expect(lore.level ?? 1).toBeGreaterThanOrEqual(1);
-		expect(lore.level ?? 1).toBeLessThanOrEqual(MAX_LEVEL);
+		if (lore.by !== undefined) expect(lore.by.trim().length).toBeGreaterThan(0);
 	});
 
-	it("are handed over only by somebody in the cast, after a card that exists", () => {
-		for (const lore of LORE) {
-			if (lore.where === "gift") expect(PEOPLE.has(lore.giver ?? ""), `${lore.id} is given by ${lore.giver}`).toBe(true);
-			else expect(lore.giver, `${lore.id} is not a gift`).toBeUndefined();
-			if (lore.after) expect(BEAT_IDS.has(lore.after), `${lore.id} comes after ${lore.after}`).toBe(true);
-			if (lore.by && lore.where === "gift") expect(PEOPLE.has(lore.by) || lore.by.length > 0).toBe(true);
-		}
+	it("wait on nothing but being found: no level, no card told first, nobody named to give them", () => {
+		for (const lore of LORE) for (const gone of ["level", "after", "giver"]) expect(lore, lore.id).not.toHaveProperty(gone);
 	});
 
 	it("turn up in every kind of place", () => {
@@ -42,26 +33,36 @@ describe("the fragments", () => {
 });
 
 describe("finding them", () => {
-	it("gives something up at level 1, before any card has been told", () => {
-		expect(loreAt("wreck", new Set(), { level: 1 })).toBeDefined();
+	it("gives something up in every place from the start, with nothing read", () => {
+		for (const place of PLACES) expect(loreAt(place, new Set())?.where, place).toBe(place);
 	});
 
-	it("gives up nothing below its level, and no gift before its card", () => {
-		for (const lore of LORE) {
-			if ((lore.level ?? 0) > 1) {
-				for (let pick = 0; pick < 1; pick += 0.05) expect(loreAt(lore.where, new Set(lore.after ? [lore.after] : []), { level: (lore.level ?? 0) - 1, pick })?.id).not.toBe(lore.id);
-			}
-			if (lore.after) for (let pick = 0; pick < 1; pick += 0.05) expect(loreAt(lore.where, new Set(), { level: MAX_LEVEL, pick })?.id).not.toBe(lore.id);
+	it("gives up any fragment of the place that has not been found, and none of another place", () => {
+		const open = (where: LoreWhere, seen: ReadonlySet<string>) => new Set(Array.from({ length: 200 }, (_, n) => loreAt(where, seen, { pick: n / 200 })?.id));
+		for (const place of PLACES) {
+			const there = LORE.filter((l) => l.where === place).map((l) => l.id);
+			expect([...open(place, new Set())].sort(), place).toEqual([...there].sort());
+			// One read is not given again; the rest still are.
+			const read = there[0] as string;
+			expect([...open(place, new Set([`lore:${read}`]))].sort(), place).toEqual(there.filter((id) => id !== read).sort());
+		}
+	});
+
+	it("gives the first not yet found when no pick is made, and nothing once the place is read out", () => {
+		for (const place of PLACES) {
+			const there = LORE.filter((l) => l.where === place);
+			expect(loreAt(place, new Set())).toBe(there[0]);
+			expect(loreAt(place, new Set(there.map((l) => l.id)))).toBeUndefined();
 		}
 	});
 
 	it("never gives the same one twice, and every one can be found", () => {
 		const next = seeded(3);
-		const seen = new Set<string>(BEAT_IDS);
+		const seen = new Set<string>();
 		const got: string[] = [];
 		for (const place of PLACES) {
 			for (let guard = 0; guard <= LORE.length; guard++) {
-				const lore = loreAt(place, seen, { level: MAX_LEVEL, pick: next() });
+				const lore = loreAt(place, seen, { pick: next() });
 				if (!lore) break;
 				expect(lore.where).toBe(place);
 				expect(got).not.toContain(lore.id);
@@ -74,17 +75,9 @@ describe("finding them", () => {
 		expect(loreRead(seen)).toEqual([...LORE]);
 	});
 
-	it("asks one giver only for what is theirs to give", () => {
-		const seen = new Set<string>(BEAT_IDS);
-		for (const giver of new Set(LORE.filter((l) => l.where === "gift").map((l) => l.giver ?? ""))) {
-			for (let pick = 0; pick < 1; pick += 0.1) expect(loreAt("gift", seen, { level: MAX_LEVEL, pick, giver })?.giver).toBe(giver);
-		}
-		expect(loreAt("gift", seen, { level: MAX_LEVEL, giver: "nobody at all" })).toBeUndefined();
-	});
-
 	it("takes any pick, even one off either end", () => {
 		for (const pick of [-3, 0, 0.5, 1, 7, Number.NaN]) {
-			const lore = loreAt("wreck", new Set(), { level: MAX_LEVEL, pick: Number.isNaN(pick) ? undefined : pick });
+			const lore = loreAt("wreck", new Set(), { pick: Number.isNaN(pick) ? undefined : pick });
 			expect(lore?.where).toBe("wreck");
 		}
 	});
@@ -105,7 +98,9 @@ describe("a fragment's card", () => {
 			expect(card.id).toBe(`lore:${lore.id}`);
 			expect(card.says).toBe(`${lore.title}. ${lore.text}`);
 			expect(card.choices).toHaveLength(1);
-			expect(card.when({ rank: 0, houses: 0, residents: 0, fouled: false, blockaded: false, choices: {} })).toBe(true);
+			// It is shown when it is found: it has no condition of its own.
+			expect(card).not.toHaveProperty("when");
+			expect(card.choices[0]?.label).toBe(lore.where === "radio" ? "Switch it off" : lore.where === "gift" ? "Keep it" : "Put it in the log");
 			expect(foundIn(new Set([card.id])).has(lore.id)).toBe(true);
 		}
 	});
@@ -114,6 +109,7 @@ describe("a fragment's card", () => {
 		const first = LORE[0];
 		if (!first) throw new Error("no lore");
 		expect(loreBeat(first).who.name).toBe("You");
-		expect(loreBeat(first, CAST.otto).who).toBe(CAST.otto);
+		const otto: Cast = { id: 12, name: "Otto Brandt", job: "Sailor" };
+		expect(loreBeat(first, otto).who).toBe(otto);
 	});
 });
