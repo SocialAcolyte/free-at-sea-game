@@ -11504,8 +11504,25 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			(scene as unknown as { lights?: (list: never[]) => void }).lights?.([]);
 			for (const gone of [hookRing?.plain, hookRing?.lit, ...bubbles.map((b) => b.mesh)]) if (gone) scene.drop(gone);
 			audio.motor(0, null);
-			for (const drawn of peers.values()) dropPeer(drawn);
+			// Each with its id: its parked boat, its beacon and what it has built go too.
+			for (const [id, drawn] of peers) dropPeer(drawn, id);
 			peers.clear();
+			// What this base drew of its own that is not anyone else's to clear: the wave's front, the marks of where a part
+			// would go and of a part settling, every built part, and the chests. Left, each base visited added them again.
+			for (const set of [pieces, planPieces])
+				for (const { mesh } of set.values()) {
+					scene.drop(mesh);
+					mesh.geometry.dispose();
+				}
+			pieces.clear();
+			planPieces.clear();
+			for (const chest of chests) scene.drop(chest.mesh);
+			chests.length = 0;
+			for (const mesh of [ridge, ghost, preview.mesh, settling.mesh]) if (mesh) scene.drop(mesh);
+			preview.yes?.dispose();
+			preview.no?.dispose();
+			settling.mesh?.geometry.dispose();
+			ridge.geometry.dispose();
 			peerTowns.dispose();
 			villages.dispose();
 			life.dispose();

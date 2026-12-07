@@ -1001,7 +1001,9 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		hides: (top: number) => sees.dry && top < sees.low,
 		drop(object: THREE.Object3D) {
 			scene.remove(object);
-			extras.splice(extras.indexOf(object), 1);
+			// Something dropped twice, or never adopted, takes nothing else with it.
+			const at = extras.indexOf(object);
+			if (at >= 0) extras.splice(at, 1);
 		},
 		/**
 		 * Game: has every program the scene as it stands will be drawn with compiled and linked, for the picture and for
