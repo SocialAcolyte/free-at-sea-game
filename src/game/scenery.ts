@@ -449,9 +449,12 @@ const paintOf = (land: Land, clim: Climate, x: number, z: number, y: number, ny:
 		// Always under the water: sand or rock, going to the seabed's silt with depth.
 		paint = mix(sandy && slope < 1.3 ? clim.shoal : clim.rockWet, DEEP, smoothstep(0.8, 5, -y));
 	} else if (land.stack && land.cap) {
-		// A tower: green wherever a ledge will hold a root, and streaked dark down its faces where the rain runs.
-		const ledge = y > 0.7 + 1.5 * patch && (slope < 2.4 || noise(x / 2.6, z / 2.6, land.seed + 3) + 0.25 * noise(x / 0.9, y / 1.3, land.seed + 9) > 0.56);
-		paint = y < clim.wash * 0.7 ? clim.rockWet : ledge ? shade(land.cap, 0.8 + 0.45 * patch) : mix(strata, clim.rockWet, 0.55 * smoothstep(0.55, 0.8, noise(x / 0.8, z / 0.8, land.seed)));
+		// A tower: pale limestone streaked dark down its faces where the rain runs, undercut black at the waterline where
+		// the sea has eaten a notch, and green only where a ledge will hold a root and over its crown.
+		const crown = y > land.peak * (0.8 + 0.1 * patch);
+		const ledge = y > 1.2 + 1.5 * patch && (slope < 1.5 || crown || (slope < 3 && noise(x / 3.5, y / 1.6, land.seed + 3) > 0.62));
+		const streak = smoothstep(0.5, 0.75, noise(x / 1.7, z / 1.7, land.seed));
+		paint = y < clim.wash * 1.6 ? shade(clim.rockWet, 0.6) : ledge ? shade(land.cap, 0.8 + 0.45 * patch) : mix(mix(strata, WHITE, 0.12), clim.rockWet, 0.65 * streak);
 	} else if (land.stack) paint = slope > 0.8 || y < 0.3 ? (y < clim.wash * 0.7 ? clim.rockWet : strata) : mix(clim.rock[0], WHITE, 0.45);
 	else if (land.lava && land.lava(x, z) > 0.5) {
 		// Old lava: black and ropy, and near where it came out of the ground still lit in its cracks.
@@ -2158,20 +2161,26 @@ const maelstrom: Plan = {
 					const w = (0.07 + 0.006 * r) * (0.5 + noise(r / 3, arm, 7));
 					return [(r + side * w) * Math.cos(a), 0.03, (r + side * w) * Math.sin(a)];
 				};
-				if (noise(d / 2.2, arm * 3, 5) < 0.24) continue;
-				const tone = shade([0.86, 0.92, 0.94], 0.85 + 0.15 * hash2(d, arm));
+				if (noise(d / 1.6, arm * 3, 5) < 0.36) continue;
+				const tone = shade([0.74, 0.82, 0.86], 0.85 + 0.15 * hash2(d, arm));
 				foam.tri(at(d, -1), at(d, 1), at(d + 1.1, 1), tone, true);
 				foam.tri(at(d, -1), at(d + 1.1, 1), at(d + 1.1, -1), tone, true);
 			}
 		}
-		// The wall of cloud that stands round the eye: seen from inside it as a ring, and from a long way off as a tower.
+		// The wall of cloud that stands round the eye, as a hurricane's does: from the sea up, leaning outward as it rises
+		// like the sides of a bowl, dark where the rain comes out of its foot and white at its rim in the sun. Seen from
+		// inside it as a ring, and from a long way off as a tower.
 		const wall = new Batch();
-		for (let n = 0; n < 34; n++) {
-			const a = (n / 34) * TAU;
-			for (let row = 0; row < 3; row++) {
-				const d = 96 + 16 * row + 10 * hash2(n, row + 91);
-				const s = 30 + 14 * hash2(n + 5, row);
-				wall.put(flora("puff", n + row), d * Math.cos(a + row * 0.09), 26 + row * 17 + 6 * hash2(row, n), d * Math.sin(a + row * 0.09), n * 1.3, s, s * 0.55, shade([0.36, 0.38, 0.43], 0.8 + 0.25 * row));
+		const ROWS = 6;
+		for (let row = 0; row < ROWS; row++) {
+			const up = row / (ROWS - 1);
+			const ring = 30 + 8 * row;
+			for (let n = 0; n < ring; n++) {
+				const a = ((n + 0.5 * (row % 2)) / ring) * TAU;
+				const d = 92 + 9 * row + 26 * up * up + 8 * hash2(n, row + 91);
+				const s = 22 + 10 * up + 10 * hash2(n + 5, row);
+				const tone = mix([0.28, 0.31, 0.36], [0.86, 0.88, 0.9], smoothstep(0.1, 1, up) * (0.82 + 0.18 * hash2(n, row + 7)));
+				wall.put(flora("billow", n + row), d * Math.cos(a), 4 + row * 13 + 5 * hash2(row, n), d * Math.sin(a), n * 1.3, s, s * (0.75 - 0.2 * up), tone);
 			}
 		}
 		heap.parts([p(tube([0, y, 0], [0.5, y + 6, 0.2], 0.16, 0.09, 6), TIMBER), p(tube([-1.2, y + 4.4, 0], [1.6, y + 4.9, 0.3], 0.07, 0.06, 5), TIMBER), p(box(0.9, 0.6, 0.02, 0.9, y + 5.4, 0.2), [0.7, 0.16, 0.12])]);

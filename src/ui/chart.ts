@@ -260,9 +260,17 @@ const glyph = (pen: CanvasRenderingContext2D, kind: string, x: number, y: number
 	pen.stroke();
 };
 
-const words = (pen: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = "left", big = false) => {
+const letter = (pen: CanvasRenderingContext2D, big: boolean) => {
 	pen.font = big ? `400 15px Anton, Impact, sans-serif` : `600 10px "Proxima Nova", system-ui, sans-serif`;
 	(pen as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = big ? "0.5px" : "1.4px";
+};
+/** How wide a name is written, with room for its outline. */
+const wordsWide = (pen: CanvasRenderingContext2D, text: string, big = false) => {
+	letter(pen, big);
+	return pen.measureText(text.toUpperCase()).width + 8;
+};
+const words = (pen: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = "left", big = false) => {
+	letter(pen, big);
 	pen.textAlign = align;
 	pen.textBaseline = "middle";
 	pen.lineJoin = "round";
@@ -376,7 +384,7 @@ const draw = () => {
 	for (const each of shown) if (each.thing.kind !== "sea") glyph(ctx, each.thing.kind, each.x, each.y);
 	const written: { x: number; y: number; w: number }[] = [];
 	for (const each of shown) {
-		const wide = each.thing.label.length * 8.6 + 16;
+		const wide = each.thing.kind === "sea" ? wordsWide(ctx, each.thing.label, true) : each.thing.label.length * 8.6 + 16;
 		// A sea's name is centred on its point; the rest are written from theirs.
 		const from = each.thing.kind === "sea" ? each.x - wide / 2 : each.x;
 		if (written.some((other) => Math.abs(other.y - each.y) < 13 && from < other.x + other.w && other.x < from + wide)) continue;

@@ -17,6 +17,8 @@ import { type MapSpec, MAPS, type Weather } from "./world";
 type Rgb = readonly [number, number, number];
 export type Family = "lagoon" | "high-seas" | "north-swell";
 export type BiomeKind = "natural" | "mythical" | "gym";
+/** How a sea's villages are built (villages.ts `STYLE_FOR`, `planVillages(seed, { style })`): huts on stilts over a lagoon, boardwalks through roots and weed, a stone harbour, huts on the ice. */
+export type VillageStyle = "stilt" | "boardwalk" | "harbour" | "ice";
 
 export interface BiomeSpec {
 	id: string;
@@ -50,6 +52,8 @@ export interface BiomeSpec {
 	landmark: string;
 	/** A mythical sea is found, not chosen: how, in a line, and within how far of its middle it counts as reached. */
 	found?: { when: "night" | "moon" | "fog" | "storm" | "far"; line: string; reach: number };
+	/** How its villages are built, or null where nobody could live: open water with nowhere to stand, a standing storm. */
+	village: VillageStyle | null;
 	/** Renown for the first time it is entered. */
 	renown: number;
 	/** Whether a new world can be begun in it. */
@@ -84,6 +88,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		yields: "Fruit, timber and shells ashore; seagrass and pearls on the shelf",
 		hazards: "Gaunts ashore after dark; reef sharks",
 		landmark: "The lighthouse",
+		village: "stilt",
 		renown: 10,
 		start: true,
 	},
@@ -104,6 +109,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		yields: "Tuna and sailfish under the bait balls; whatever drifts",
 		hazards: "No shelter, and nothing to stand on",
 		landmark: "None",
+		village: null,
 		renown: 10,
 		start: true,
 	},
@@ -123,6 +129,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		yields: "Ore and stone thick on the black shelf; the richest soil there is",
 		hazards: "Scalding vents; ash squalls",
 		landmark: "The smoke over the crater",
+		village: "stilt",
 		renown: 15,
 		start: true,
 	},
@@ -142,6 +149,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		yields: "Fish in the roots: the nursery of the whole sea; timber",
 		hazards: "Murky water; afternoon squalls",
 		landmark: "The long green line of the shore",
+		village: "boardwalk",
 		renown: 15,
 		start: true,
 	},
@@ -162,6 +170,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		yields: "Everything is free to build, change and test",
 		hazards: "None: no sharks, no storms, no hunger, no current",
 		landmark: "The snow peaks",
+		village: "harbour",
 		renown: 5,
 		start: true,
 	},
@@ -181,6 +190,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		yields: "Kelp by the boatload and the fish that live in it; pine",
 		hazards: "Swell on the rocks; fog",
 		landmark: "The arch and the tall stack",
+		village: "harbour",
 		renown: 15,
 		start: true,
 	},
@@ -200,6 +210,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		yields: "Wind for turbines; ore on the deep floor; whales",
 		hazards: "Storms a quarter of the time, and nowhere to hide from them",
 		landmark: "None",
+		village: null,
 		renown: 10,
 		start: true,
 	},
@@ -219,6 +230,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		yields: "Stone; sheltered water behind every tower; pearls in the coves",
 		hazards: "A maze in the mist",
 		landmark: "The tallest tower",
+		village: "stilt",
 		renown: 20,
 		start: true,
 	},
@@ -238,6 +250,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		yields: "Ore and oil under the cold floor; herring; seals and whales",
 		hazards: "The cold kills a swimmer; big seas",
 		landmark: "The great tabular berg",
+		village: "ice",
 		renown: 20,
 		start: true,
 	},
@@ -259,6 +272,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		hazards: "Whatever else comes to the light",
 		landmark: "The ring of standing stones",
 		found: { when: "night", line: "Found by night: the sea lights up", reach: 260 },
+		village: "stilt",
 		renown: 40,
 		start: false,
 	},
@@ -279,6 +293,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		hazards: "Nothing under them but the deep",
 		landmark: "The great raft and its trees",
 		found: { when: "far", line: "Found far to the south, down-current of the volcano", reach: 230 },
+		village: "stilt",
 		renown: 40,
 		start: false,
 	},
@@ -300,6 +315,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		hazards: "No wind, thick weed, fog that hides the way out",
 		landmark: "The liner's bow standing out of the fog",
 		found: { when: "fog", line: "Found in the fog bank east of Blue Water", reach: 240 },
+		village: "boardwalk",
 		renown: 50,
 		start: false,
 	},
@@ -321,6 +337,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		hazards: "The storm, the turning current and the rocks",
 		landmark: "The wall of cloud; the teeth round the eye",
 		found: { when: "storm", line: "Found through the storm: the eye is calm", reach: 60 },
+		village: null,
 		renown: 60,
 		start: false,
 	},
@@ -342,6 +359,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		hazards: "Deep dives; a long way from anywhere",
 		landmark: "The colossus",
 		found: { when: "far", line: "Found far to the south-east, beyond the Glowing Sea", reach: 230 },
+		village: null,
 		renown: 60,
 		start: false,
 	},
@@ -362,6 +380,7 @@ export const BIOMES: readonly BiomeSpec[] = [
 		hazards: "The cold; ice falling",
 		landmark: "The spires: they shine under a full moon",
 		found: { when: "moon", line: "Found beyond the Ice Field: its spires shine under a full moon", reach: 230 },
+		village: "ice",
 		renown: 60,
 		start: false,
 	},
@@ -482,16 +501,17 @@ export const biomeForSave = (place: string | undefined, climate: string | undefi
 };
 
 /**
- * What each far sea keeps for whoever gets there: taken once from each of its stores (the temple, the altar, a ship's
- * hold), in things the rest of the game already has a use for, with Renown for the taking.
+ * What each far sea keeps for whoever gets there: in each of its stores (the temple, the altar, a ship's hold), in
+ * things the rest of the game already has a use for, the rarest first; what a bag cannot carry is left for another
+ * trip, and Renown comes with the first taking.
  */
 export const HOARDS: Record<string, { items: readonly (readonly [string, number])[]; renown: number }> = {
 	glow: { items: [["pearl", 6], ["shell", 8]], renown: 15 },
 	drift: { items: [["fruit", 10], ["stone", 8], ["wood", 6]], renown: 15 },
 	graveyard: { items: [["scrap", 12], ["wood", 8]], renown: 10 },
-	maelstrom: { items: [["ore", 10], ["scrap", 8], ["pearl", 4]], renown: 20 },
-	drowned: { items: [["stone", 12], ["pearl", 8], ["ore", 6]], renown: 20 },
-	cathedral: { items: [["ore", 12], ["pearl", 6], ["scrap", 6]], renown: 20 },
+	maelstrom: { items: [["pearl", 4], ["ore", 10], ["scrap", 8]], renown: 20 },
+	drowned: { items: [["pearl", 8], ["ore", 6], ["stone", 12]], renown: 20 },
+	cathedral: { items: [["pearl", 6], ["ore", 12], ["scrap", 6]], renown: 20 },
 };
 
 /** The lines the start screen writes under a sea. */

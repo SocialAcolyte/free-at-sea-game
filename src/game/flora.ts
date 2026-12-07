@@ -432,6 +432,20 @@ const weedMat = (seed: number): Part[] => {
 	}
 	return parts;
 };
+/** A billow of cloud a unit across: rounder than a puff of smoke, flat underneath, for a wall of storm cloud. */
+const billow = (seed: number): Part[] => {
+	const ball = (r: number, x: number, y: number, z: number, n: number) => {
+		const g = new THREE.IcosahedronGeometry(r, 1);
+		const at = g.getAttribute("position");
+		for (let i = 0; i < at.count; i++) {
+			const [vx, vy, vz] = [at.getX(i), at.getY(i), at.getZ(i)];
+			const k = 1 + (hash(Math.round((vx * 53) / r) * 7 + Math.round((vy * 53) / r) * 131 + Math.round((vz * 53) / r) * 1009 + n * 17) - 0.5) * 0.16;
+			at.setXYZ(i, vx * k, Math.max(vy * k, -r * 0.35), vz * k);
+		}
+		return g.translate(x, y, z);
+	};
+	return [p(ball(0.5, 0, 0, 0, seed), [1, 1, 1]), p(ball(0.34, 0.32, 0.1, 0.12, seed + 3), [0.96, 0.96, 0.96]), p(ball(0.3, -0.3, 0.02, -0.16, seed + 5), [0.93, 0.93, 0.93])];
+};
 /** A puff of steam or smoke a unit across: stacked into a plume. */
 const puff = (seed: number): Part[] => [p(lump(0.5, seed, 0.8, 0.3, true), [1, 1, 1]), p(lump(0.32, seed + 3, 0.8, 0.3, true).translate(0.3, 0.12, 0.1), [0.94, 0.94, 0.94]), p(lump(0.28, seed + 5, 0.8, 0.3, true).translate(-0.26, -0.06, 0.18), [0.9, 0.9, 0.9])];
 
@@ -473,6 +487,7 @@ const make = () => ({
 	giantKelp: several(giantKelp, 3, 0.85),
 	weedMat: several(weedMat, 3, 1),
 	puff: several(puff, 3, 0.85),
+	billow: several(billow, 3, 0.85),
 	fireRing: [proto(fireRing(), 0.8)],
 	shelter: [proto(shelter(), 0.8)],
 	upturned: [proto(upturned(), 0.7)],

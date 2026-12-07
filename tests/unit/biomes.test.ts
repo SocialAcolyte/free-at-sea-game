@@ -173,6 +173,48 @@ describe("what a far sea does to whoever is in it", () => {
 				expect(ITEMS[item as keyof typeof ITEMS], `${biome.id}: ${item}`).toBeDefined();
 				expect(n).toBeGreaterThan(0);
 			}
+			// The rarest first: a bag too small for the whole store comes away with the best of it.
+			const pearls = hoard?.items.findIndex(([item]) => item === "pearl") ?? -1;
+			expect(pearls, biome.id).toBeLessThanOrEqual(0);
+		}
+	});
+});
+
+describe("who lives in each sea", () => {
+	it("every sea with land to stand on has villages of a style the villages know, and open water has none", () => {
+		const styles = new Set(["stilt", "boardwalk", "harbour", "ice"]);
+		for (const biome of BIOMES) {
+			if (biome.village) expect(styles.has(biome.village), biome.id).toBe(true);
+			if (landReach(biome.id) === 0) expect(biome.village, `${biome.id}: nowhere to stand`).toBeNull();
+		}
+		expect(biomeOf("mangrove").village).toBe("boardwalk");
+		expect(biomeOf("ice").village).toBe("ice");
+		expect(biomeOf("kelp").village).toBe("harbour");
+		expect(biomeOf(HOME).village).toBe("stilt");
+	});
+	it("the open sea's animals live in every sea but the lake and the becalmed graveyard, each sea's of its own family", () => {
+		for (const biome of BIOMES) {
+			if (biome.life) expect(biome.life, biome.id).toBe(biome.family);
+		}
+		expect(BIOMES.filter((biome) => biome.life === null).map((biome) => biome.id)).toEqual(["lake", "graveyard"]);
+	});
+});
+
+describe("how far the seas are", () => {
+	it("the natural seas are a short run from home, the mythical ones a long one: the farther, the better the vessel it takes", () => {
+		const home = biomeOf(HOME);
+		const near = BIOMES.filter((biome) => biome.kind !== "mythical" && biome !== home).map((biome) => seaDistance(biome, home));
+		const far = BIOMES.filter((biome) => biome.kind === "mythical").map((biome) => seaDistance(biome, home));
+		expect(Math.max(...near)).toBeLessThan(Math.min(...far) + 200);
+		expect(Math.max(...far)).toBeGreaterThan(1500);
+		const from = seasFrom(home.x, home.z);
+		expect(from[0]?.biome).toBe(home);
+		expect(from.at(-1)?.biome.kind).toBe("mythical");
+	});
+	it("each mythical sea has a landmark to steer by, and is found well inside its own water", () => {
+		for (const biome of BIOMES.filter((one) => one.kind === "mythical")) {
+			expect(biome.landmark.length, biome.id).toBeGreaterThan(5);
+			expect(biome.found?.reach ?? 0, biome.id).toBeLessThan(BORDER * 2);
 		}
 	});
 });

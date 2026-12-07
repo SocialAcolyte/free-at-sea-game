@@ -95,6 +95,8 @@ export interface WorldSave {
 	seas?: string[];
 	/** What has been taken from the far seas' own stores (the temple, the altar, a ship's hold), each by its sea and name. */
 	hoards?: string[];
+	/** What is left in a store begun on but not emptied (more than a bag holds), by its sea and name. */
+	hoardsLeft?: Record<string, Record<string, number>>;
 	/** The practice lake: everything free, nothing saved. */
 	gym?: boolean;
 	/** Which survey its sites are numbered by (`surveySites`): left out for a world from before sites were chosen to differ. */

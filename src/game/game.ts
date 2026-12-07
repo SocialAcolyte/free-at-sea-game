@@ -4033,7 +4033,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		world.active = index;
 		// A save that does not go is said once, not every few seconds; and again if it fails after going.
 		const kept = storeWorld(world);
-		if (!kept && !unsaved) ui.news(saveElsewhere() ? "Open in another tab: not saved here" : "Could not save", "bad");
+		// Practice is never kept, and that is not news.
+		if (!kept && !unsaved && !world.gym) ui.news(saveElsewhere() ? "Open in another tab: not saved here" : "Could not save", "bad");
 		unsaved = !kept;
 	};
 	let unsaved = false;
@@ -4131,7 +4132,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 				dirty = true;
 			}
 		}
-		const list = quiet ? [] : todo.list();
+		// Practice has its own steps (tour.ts): the real world's are not shown over them.
+		const list = quiet || world.gym ? [] : todo.list();
 		const said = JSON.stringify(list);
 		if (said === todoSaid) return;
 		todoSaid = said;
@@ -6616,24 +6618,46 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		const cache = me.aboard < 0 ? (near.loot.find((c) => !villageLog.taken.has(c.id) && Math.hypot(c.x - wx, c.z - wz) < CACHE_REACH) ?? null) : null;
 		return { village: near.village, cache };
 	};
-	/** A far sea's own store within reach of the colonist, on foot or in the water, that has not been taken: the temple, the altar, a ship's hold. */
+	/** A far sea's own store within reach of the colonist, on foot or in the water, that has not been emptied: the temple, the altar, a ship's hold. */
 	const hoardsTaken = new Set<string>(world.hoards ?? []);
+	/** What is still in a store begun on: more than a bag holds is left for another trip. */
+	const hoardsLeft = new Map<string, Record<string, number>>(Object.entries(world.hoardsLeft ?? {}));
 	const hoardHere = () => {
 		if (!colonist || me.aboard >= 0) return null;
 		const [wx, wz] = [me.x + adrift.x, me.z + adrift.z];
 		const mark = scenery.marks().find((one) => one.kind === "cache" && HOARDS[one.biome] && !hoardsTaken.has(`${one.biome}/${one.label}`) && Math.hypot(one.x - wx, one.z - wz) < one.r + 1.5);
-		return mark ? { mark, hoard: HOARDS[mark.biome] as (typeof HOARDS)[string] } : null;
+		if (!mark) return null;
+		const key = `${mark.biome}/${mark.label}`;
+		const hoard = HOARDS[mark.biome] as (typeof HOARDS)[string];
+		return { mark, key, hoard, left: hoardsLeft.get(key) ?? Object.fromEntries(hoard.items) };
 	};
 	const takeHoard = () => {
 		const here = hoardHere();
 		if (!here) return false;
-		for (const [item, n] of here.hoard.items) put(item as ItemId, n);
-		hoardsTaken.add(`${here.mark.biome}/${here.mark.label}`);
+		if (kit().carry - carried() <= 0) {
+			ui.news("The bag is full", "bad");
+			audio.deny();
+			return true;
+		}
+		const first = !hoardsLeft.has(here.key);
+		const got: string[] = [];
+		const left: Record<string, number> = {};
+		for (const [item, n] of Object.entries(here.left)) {
+			const add = put(item as ItemId, n);
+			if (add > 0) got.push(`${add} ${itemName(item as ItemId, add).toLowerCase()}`);
+			if (n - add > 0) left[item] = n - add;
+		}
+		if (Object.keys(left).length) hoardsLeft.set(here.key, left);
+		else {
+			hoardsLeft.delete(here.key);
+			hoardsTaken.add(here.key);
+		}
 		world.hoards = [...hoardsTaken];
+		world.hoardsLeft = Object.fromEntries(hoardsLeft);
 		hand.play("grab", 0.4);
 		audio.seat();
-		ui.news(`${here.mark.label}: ${here.hoard.items.map(([item, n]) => `${n} ${itemName(item as ItemId, n).toLowerCase()}`).join(", ")}`, "good");
-		renown.gain(here.hoard.renown, here.mark.label);
+		ui.news(`${here.mark.label}: ${got.join(", ")}${Object.keys(left).length ? "; more is left" : ""}`, "good");
+		if (first) renown.gain(here.hoard.renown, here.mark.label);
 		dirty = true;
 		return true;
 	};
@@ -8616,7 +8640,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 
 			flow = flowOf(townNow());
 			const moods = [...homes.values()].map((home) => home.mood);
-			ui.goals(survival ? sagaGoals() : goalsFor(rank + 1));
+			ui.goals(world.gym ? null : survival ? sagaGoals() : goalsFor(rank + 1));
 			ui.body(
 				colonist
 					? {
@@ -9828,6 +9852,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			else put(item, n);
 			return have(item);
 		},
+		/** For tests: the bag emptied, as if what was in it had been put away. */
+		testEmptyBag() {
+			body.bag.clear();
+		},
 		testBody(set: { lives?: number; hunger?: number; breath?: number }) {
 			Object.assign(body, set);
 		},
@@ -10310,9 +10338,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		},
 		/** The town's settings, for the town hall. */
 		town: () => ({ climate: climate.id, tax, fishTax, mineTax, government, laws: [...laws], lawless: rule().lawless ?? false }),
-		/** The practice lake: whether this world is practice, the targets reached, and how much has been built and hung under the decks. */
 		/** A far sea's own store in reach, for tests and for whatever shows it: its name, or null. */
 		hoard: () => hoardHere()?.mark.label ?? null,
+		/** The practice lake: whether this world is practice, the targets reached, and how much has been built and hung under the decks. */
 		gym: () => ({ on: world.gym === true, lake: seaNow.first.id === GYM, reached: [...practised], buoys: [...practised].filter((label) => label.startsWith("Buoy")).length, parts: blocks.size, rooms: [...lowers.values()].reduce((sum, fits) => sum + fits.length, 0) }),
 		/** For tests: the colonist put in the water of a sea, `dx`, `dz` from its middle, with its land built round them. Returns where that is in the world. */
 		testBiome(id: string, dx = 0, dz = 0) {

@@ -405,8 +405,13 @@ export default [
 			const [pearls, renown] = [await game.g(`d.body.bag.pearl ?? 0`), await game.g(`d.renown.total`)];
 			await game.call(`[g.act("fish"), g.testRun(0.3)]`);
 			more(await game.g(`d.body.bag.pearl ?? 0`), pearls, "pearls out of the temple");
-			more(await game.g(`d.renown.total`), renown, "and Renown for it");
-			equal(await game.call(`g.hoard()`), null, "taken once");
+			const worth = await game.g(`d.renown.total`);
+			more(worth, renown, "and Renown for it");
+			// More than a bag holds: the rest waits for another trip, and the Renown is not given twice.
+			equal(await game.call(`g.hoard()`), "The temple", "what the bag cannot carry is left in it");
+			for (let trip = 0; trip < 4 && (await game.call(`g.hoard()`)); trip++) await game.call(`[g.testEmptyBag(), g.act("fish"), g.testRun(0.3)]`);
+			equal(await game.call(`g.hoard()`), null, "emptied in a few trips");
+			equal(await game.g(`d.renown.total`), worth, "Renown once");
 			includes((await game.g(`d.biome.hoards`)).join(" "), "drowned/The temple", "and kept as taken");
 		},
 	},
@@ -432,6 +437,9 @@ export default [
 			await game.waitDom(`!document.querySelector("[data-tour]").hidden`, { timeout: 15000, what: "the practice prompts" });
 			matches(await game.text("[data-tour-text]"), /lake/i, "the first prompt says where this is");
 			matches(await game.text("[data-tour-count]"), /1 of 9/i, "nine things to do");
+			mkdirSync(SHOTS, { recursive: true });
+			await sleep(500);
+			await game.page.screenshot(`${SHOTS}/sea-gym.png`);
 
 			// No shark comes for a swimmer, in any weather the sky has elsewhere.
 			await game.call(`[g.testSwim(true), g.testRun(40)]`);
@@ -458,6 +466,12 @@ export default [
 			const out = await game.g(`d.biome`);
 			equal(out.id, "isles", "through the channel and on: the Coral Isles");
 			falsy(out.safe, "which are not safe water");
+			// The chart drawn back: the two seas found, the rest under fog.
+			await game.dom(`(window.dispatchEvent(new KeyboardEvent("keydown", { key: "m", code: "KeyM", bubbles: true })), true)`);
+			await sleep(600);
+			for (let n = 0; n < 9; n++) await game.dom(`(window.dispatchEvent(new KeyboardEvent("keydown", { key: "-", code: "Minus", bubbles: true })), true)`);
+			await sleep(600);
+			await game.page.screenshot(`${SHOTS}/sea-chart-fog.png`);
 		},
 	},
 	{
