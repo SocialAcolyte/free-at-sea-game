@@ -2,7 +2,7 @@
  * The builder drones: what is wanted under the water is marked, and small ROVs from the dock under the home quay
  * build it; more of them build faster; now and then a squid wrecks one, and it lies on the seabed as salvage.
  */
-import { atLeast, close, equal, less, matches, more, truthy } from "../lib/expect.mjs";
+import { atLeast, close, equal, falsy, less, matches, more, truthy } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
 const B = 0.125;
@@ -217,14 +217,20 @@ export default [
 	},
 	{
 		name: "fleet",
-		about: "Delete with a part in hand builds another drone for scrap and credits; the quay's cradle houses four and a fifth wants a Drone dock; four drones build a floor on the seabed in under half the time one takes",
+		about: "At a drone dock (the cradle under the middle of the home quay, or a Drone dock built) K builds another drone for scrap and credits, and no other key does; the quay's cradle houses four and a fifth wants a Drone dock; four drones build a floor on the seabed in under half the time one takes",
 		timeout: 300000,
 		async run(ctx) {
 			const game = await start(ctx);
 			const at = (await game.call(`g.testBlocks()`)).at;
 			await game.call(`[g.testGive("wood", 120, true), g.testGive("scrap", 60, true), g.testCredits(400)]`);
+			// Stood over the quay's cradle, with or without a part in hand.
+			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE · 6 SCRAP · 30 CREDITS/i, "what another drone costs, at the quay's cradle");
 			await game.page.press("1");
-			matches(await game.text("[data-prompt]"), /DELETE \| BUILD A DRONE · 6 SCRAP · 30 CREDITS/i, "what another drone costs, with a part in hand");
+			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE · 6 SCRAP · 30 CREDITS/i, "and with a part in hand");
+			// Away from it, no key builds one.
+			await game.call(`[g.testStand(0.6, -0.1), g.testRun(0.2)]`);
+			falsy(/BUILD A DRONE/i.test(await game.text("[data-prompt]")), "away from the dock, nothing offers a drone");
+			await game.call(`[g.testStand(0, 0), g.testRun(0.2)]`);
 			const floorOf = async (dz) => {
 				for (let x = 0; x < 6; x++) for (let z = 0; z < 2; z++) truthy(await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, dz + z))[1]}, ${at[2] + dz + z}, "floor")`), "marked");
 			};
@@ -233,7 +239,7 @@ export default [
 			equal(await count(game), 12, "twelve boards laid by one drone");
 			// Three more: one bought with K, two given.
 			const [scrap, credits] = [await held(game, "scrap"), await game.g(`d.credits`)];
-			await game.call(`g.act("drone")`);
+			await game.page.press("k");
 			equal([await held(game, "scrap"), await game.g(`d.credits`)], [scrap - 6, credits - 30], "a drone paid for");
 			matches(await game.text("[data-news]"), /DRONE 2 LAUNCHED/i, "and launched");
 			await game.call(`[g.testDroneAdd(), g.testDroneAdd(), g.testRun(0.2)]`);
@@ -241,11 +247,11 @@ export default [
 			equal([fleet.drones.length, fleet.berths], [4, 4], "four drones, and the quay's cradle is full");
 			matches(fleet.line, /^Drones 4 · 0 working · 0 parts queued$/, "the fleet's line");
 			// A fifth has nowhere to live until a Drone dock is built.
-			await game.call(`g.act("drone")`);
+			await game.call(`g.act("make")`);
 			matches(await game.text("[data-news]"), /NO BERTH FREE: A DRONE DOCK HOUSES 4 MORE/i, "no berth, said");
 			equal((await drones(game)).drones.length, 4, "and none bought");
 			truthy(await game.call(`g.testBlock(${at[0] + 14}, 0, ${at[2] + 1}, "dock")`), "a Drone dock out at the water's edge");
-			await game.call(`[g.act("drone"), g.testRun(0.2)]`);
+			await game.call(`[g.act("make"), g.testRun(0.2)]`);
 			fleet = await drones(game);
 			equal([fleet.drones.length, fleet.berths], [5, 8], "the fifth lives at the new dock");
 			equal(fleet.drones.filter((one) => one.dock !== "quay").length, 1, "housed there");

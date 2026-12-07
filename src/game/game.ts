@@ -361,7 +361,7 @@ export interface FuelView {
 	note: string;
 	tone: "" | "warn" | "bad";
 }
-export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "glass" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech" | "boat" | "chest" | "place" | "dig" | "drone";
+export type Act = "use" | "hook" | "fish" | "jump" | "dive" | "rise" | "hold" | "feed" | "eat" | "stow" | "sell" | "bag" | "counter" | "tool" | "glass" | "light" | "fire" | "sleep" | "make" | "trawl" | "arm" | "horn" | "map" | "tech" | "boat" | "chest" | "place" | "dig";
 
 export interface Ui {
 	/** The line of readouts. */
@@ -5414,6 +5414,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** How dark it is, 0 by day to 1 at night, as the scene was last lit; and (for tests) whether squid are kept away. */
 	let nightShare = 0;
 	let noSquid = false;
+	/**
+	 * The drone dock the player is at, where drones are built: the cradle under the middle of the home quay, stood over;
+	 * or a Drone dock built at the water's edge, stood or swum beside. Null before a Hamlet, and anywhere else.
+	 */
+	const DOCK_REACH_AT = 0.36;
+	const dockHere = () => {
+		if (!dronesOpen() || me.aboard >= 0 || me.move || me.level || me.stair || me.cellar || me.ashore || (me.wet && me.depth > 0.4)) return null;
+		return docks().find((dock) => Math.hypot(dock.x - me.x, dock.z - me.z) < DOCK_REACH_AT) ?? null;
+	};
 	const droneEnv = (): DroneEnv => ({
 		docks: docks(),
 		supply: supplyAt(),
@@ -7517,7 +7526,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (fade || me.move || me.asleep >= 0) return;
 		// Building is done on foot, in the water and under it alike.
 		// With the bar out, or looking below: another drone; and below with nothing in hand, the view goes with one.
-		if (what === "drone") return me.aboard < 0 && (building || barShown() || below) ? buyDrone() : audio.deny();
 		if (what === "fish" && below && me.aboard < 0 && !building) return followNext();
 		// A blow at a squid within reach sends it off whatever it has hold of.
 		if (me.wet && me.aboard < 0 && (what === "counter" || what === "hook" || what === "fish") && rovFleet.scare(me.x, -me.depth, me.z)) {
@@ -7574,6 +7582,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (what === "sleep") return sleep();
 		// Down in the rooms under the decks, making is fitting out the room stood in.
 		if (what === "make" && me.cellar) return void refit();
+		// At a drone dock (the cradle in the middle of the home quay, or a Drone dock built at the water's edge), K builds a drone.
+		if (what === "make" && dockHere() && !atBench()) return buyDrone();
 		if (what === "make") return make();
 		if (what === "horn") {
 			if (!me.wet || !living.owned("horn") || time - horned < 120) return audio.deny();
@@ -8706,8 +8716,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const inHandNow = living.held();
 		const glassKey: { key?: string; label: string; act?: Act }[] = inHandNow === "glass" && glassCan() ? (glass.up > 0.5 ? [{ key: "`", label: "Lower the glass", act: "glass" as const }, { key: "- =", label: `${Math.round(glass.power * 10) / 10}×` }] : [{ key: "`", label: "Raise the glass", act: "glass" as const }]) : [];
 		const toolKey: { key?: string; label: string; act?: Act }[] = tooled ? [{ key: "Q", label: inHandNow ? `In hand: ${nodeOf(inHandNow)?.name ?? inHandNow}` : "Bare hands", act: "tool" as const }, ...glassKey] : [];
-		// Another builder drone, with a part in hand or looking below: its own key, not the workbench's.
-		const droneKey: { key?: string; label: string; act?: Act }[] = dronesOpen() && me.aboard < 0 && (building || below) ? [{ key: "Delete", label: `Build a drone${costText(droneCost()) ? ` · ${costText(droneCost())}` : ""}`, act: "drone" as const }] : [];
+		// At a drone dock: K builds another drone, as the workbench's K makes a tool.
+		const droneKey: { key?: string; label: string; act?: Act }[] = dockHere() && !atBench() ? [{ key: "K", label: `Build a drone${costText(droneCost()) ? ` · ${costText(droneCost())}` : ""}`, act: "make" as const }] : [];
 		const canLight = !me.wet && (living.has("torch") || living.owned("lamp"));
 		const lightKey: { key?: string; label: string; act?: Act }[] = canLight ? [{ key: "L", label: living.lit() ? "Put the light out" : living.held() === "lamp" || !living.has("torch") ? "Light the lamp" : "Light the torch", act: "light" as const }] : [];
 		const kitchen: { key?: string; label: string; act?: Act }[] = [...((food || (!me.wet && !me.ashore && larder >= 1)) && body.hunger <= FED - 4 ? [{ key: "R", label: "Eat", act: "eat" as const }] : []), { key: "B", label: "Bag", act: "bag" as const }];

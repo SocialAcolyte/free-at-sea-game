@@ -1155,7 +1155,6 @@ const start = async () => {
 		fire: () => act("fire"),
 		sleep: () => act("sleep"),
 		make: () => act("make"),
-		drone: () => act("drone"),
 		arm: () => act("arm"),
 		boat: () => act("boat"),
 		chest: () => act("chest"),
