@@ -395,6 +395,60 @@ const marker = (): Part[] => [p(beam([0, -0.03, 0], [0.012, 0.24, 0], 0.012), PL
 const coral = (seed: number): Part[] => [p(lump(0.2, seed, 0.75, 0.3, true).translate(0, 0.08, 0), ([[0.95, 0.45, 0.5], [0.98, 0.64, 0.32], [0.72, 0.42, 0.85]] as Rgb[])[seed % 3] as Rgb), p(lump(0.11, seed + 1, 0.9, 0.3).translate(0.18, 0.05, 0.07), ([[0.98, 0.64, 0.32], [0.72, 0.42, 0.85], [0.95, 0.45, 0.5]] as Rgb[])[seed % 3] as Rgb)];
 const kelp = (seed: number): Part[] => Array.from({ length: 3 }, (_, n) => p(leaf(n * 2.1 + hash(seed + n), 0.16, 0.5 + hash(seed + n * 3) * 0.3, -0.35, 0.1), n % 2 ? [0.2, 0.42, 0.2] : [0.16, 0.34, 0.2]));
 
+/** A mangrove: a short trunk held clear of the mud on arching prop roots, and a low wide crown. */
+const mangrove = (seed: number): Part[] => {
+	const roots = 5 + (seed % 2);
+	const lift = 0.16 + 0.05 * hash(seed);
+	const parts: Part[] = [p(stem([[0, lift, 0], [0.015, lift + 0.12, 0.01], [0.01, lift + 0.2, -0.01]], 0.022, 0.014, 5), [0.36, 0.27, 0.2])];
+	for (let n = 0; n < roots; n++) {
+		const a = (n / roots) * TAU + hash(seed + n) * 0.5;
+		const r = 0.13 + 0.07 * hash(seed + n * 3);
+		parts.push(p(stem([[0, lift + 0.02, 0], [r * 0.55 * Math.cos(a), lift * 0.85, r * 0.55 * Math.sin(a)], [r * Math.cos(a), -0.08, r * Math.sin(a)]], 0.011, 0.007, 3), [0.3, 0.23, 0.18]));
+	}
+	parts.push(p(lump(0.2, seed, 0.5, 0.26, true).translate(0, lift + 0.25, 0), JUNGLE2), p(lump(0.13, seed + 2, 0.55, 0.3).translate(0.13, lift + 0.2, 0.06), JUNGLE), p(lump(0.12, seed + 4, 0.55, 0.3).translate(-0.11, lift + 0.22, -0.08), JUNGLE3));
+	return parts;
+};
+/** Giant kelp: a stalk a unit tall with blades and floats up its length, hanging from the surface or rising from the floor. */
+const giantKelp = (seed: number): Part[] => {
+	const parts: Part[] = [];
+	// Three stalks from one holdfast, each leaning its own way, with broad blades all up it.
+	for (let k = 0; k < 3; k++) {
+		const [ox, oz] = [0.22 * Math.cos(k * 2.1 + seed), 0.22 * Math.sin(k * 2.1 + seed)];
+		const lean = (y: number) => [ox * y + 0.07 * Math.sin(y * 5 + seed + k), y, oz * y + 0.06 * Math.cos(y * 4 + seed * 2 + k)] as Xyz;
+		parts.push(p(stem([lean(0), lean(0.33), lean(0.66), lean(1)], 0.014, 0.009, 3), [0.3, 0.3, 0.12]));
+		for (let n = 0; n < 10; n++) {
+			const from = lean(0.08 + n * 0.092);
+			parts.push(p(leaf(n * 2.4 + k + hash(seed + n), 0.3 + 0.12 * hash(seed + n * 5), 0.012, 0.03, 0.16, from), (n + k) % 2 ? [0.4, 0.42, 0.12] : [0.28, 0.36, 0.12]));
+		}
+	}
+	return parts;
+};
+/** A mat of sargassum afloat: a ragged flat tangle a unit across, with its berries. */
+const weedMat = (seed: number): Part[] => {
+	const parts: Part[] = [];
+	for (let n = 0; n < 6; n++) {
+		const [a, r] = [n * 2.4 + hash(seed + n), 0.32 * Math.sqrt(hash(seed + n * 7))];
+		parts.push(p(lump(0.2 + 0.1 * hash(seed + n * 3), seed + n, 0.07, 0.4).translate(r * Math.cos(a), 0.004, r * Math.sin(a)), ([[0.42, 0.4, 0.1], [0.5, 0.44, 0.12], [0.34, 0.36, 0.1]] as Rgb[])[n % 3] as Rgb));
+	}
+	return parts;
+};
+/** A billow of cloud a unit across: rounder than a puff of smoke, flat underneath, for a wall of storm cloud. */
+const billow = (seed: number): Part[] => {
+	const ball = (r: number, x: number, y: number, z: number, n: number) => {
+		const g = new THREE.IcosahedronGeometry(r, 1);
+		const at = g.getAttribute("position");
+		for (let i = 0; i < at.count; i++) {
+			const [vx, vy, vz] = [at.getX(i), at.getY(i), at.getZ(i)];
+			const k = 1 + (hash(Math.round((vx * 53) / r) * 7 + Math.round((vy * 53) / r) * 131 + Math.round((vz * 53) / r) * 1009 + n * 17) - 0.5) * 0.16;
+			at.setXYZ(i, vx * k, Math.max(vy * k, -r * 0.35), vz * k);
+		}
+		return g.translate(x, y, z);
+	};
+	return [p(ball(0.5, 0, 0, 0, seed), [1, 1, 1]), p(ball(0.34, 0.32, 0.1, 0.12, seed + 3), [0.96, 0.96, 0.96]), p(ball(0.3, -0.3, 0.02, -0.16, seed + 5), [0.93, 0.93, 0.93])];
+};
+/** A puff of steam or smoke a unit across: stacked into a plume. */
+const puff = (seed: number): Part[] => [p(lump(0.5, seed, 0.8, 0.3, true), [1, 1, 1]), p(lump(0.32, seed + 3, 0.8, 0.3, true).translate(0.3, 0.12, 0.1), [0.94, 0.94, 0.94]), p(lump(0.28, seed + 5, 0.8, 0.3, true).translate(-0.26, -0.06, 0.18), [0.9, 0.9, 0.9])];
+
 const TROPIC: readonly [Rgb, Rgb, Rgb] = [JUNGLE, JUNGLE2, JUNGLE3];
 const TEMPERATE: readonly [Rgb, Rgb, Rgb] = [OAK, OAK2, shade(OAK, 0.82)];
 const several = (make: (seed: number) => Part[], count = 3, under = 0.62) => Array.from({ length: count }, (_, n) => proto(make(n * 13 + 5), under));
@@ -429,6 +483,11 @@ const make = () => ({
 	ice: several(ice, 3, 0.85),
 	coral: several(coral, 3, 0.7),
 	kelp: several(kelp, 2, 0.8),
+	mangrove: several(mangrove, 4, 0.6),
+	giantKelp: several(giantKelp, 3, 0.85),
+	weedMat: several(weedMat, 3, 1),
+	puff: several(puff, 3, 0.85),
+	billow: several(billow, 3, 0.85),
 	fireRing: [proto(fireRing(), 0.8)],
 	shelter: [proto(shelter(), 0.8)],
 	upturned: [proto(upturned(), 0.7)],

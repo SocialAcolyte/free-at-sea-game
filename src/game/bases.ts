@@ -82,6 +82,7 @@ export interface BaseRecord {
 
 export interface WorldSave {
 	v: 12;
+	/** The climate its builds and names go by (`MAPS`), and the sea it was begun in (`BIOMES`; a place, in a world from before there were seas). */
 	map: string;
 	place: string;
 	mode: string;
@@ -90,6 +91,16 @@ export interface WorldSave {
 	active: number;
 	bases: BaseRecord[];
 	lanes: [number, number][];
+	/** Where the world's own middle lies on the atlas of seas (biomes.ts): left out for a world from before there was one, and worked out when it is opened. */
+	origin?: [number, number];
+	/** The seas found so far, by id: what the chart shows from under its fog. */
+	seas?: string[];
+	/** What has been taken from the far seas' own stores (the temple, the altar, a ship's hold), each by its sea and name. */
+	hoards?: string[];
+	/** What is left in a store begun on but not emptied (more than a bag holds), by its sea and name. */
+	hoardsLeft?: Record<string, Record<string, number>>;
+	/** The practice lake: everything free, nothing saved. */
+	gym?: boolean;
 	/** Which survey its sites are numbered by (`surveySites`): left out for a world from before sites were chosen to differ. */
 	survey?: number;
 	/** The colonist's own body and bag: lives, breath, hunger, what they carry and what they have done. */
@@ -255,7 +266,8 @@ const backUp = () => {
 
 /** Saves the world. False if it could not be: the store is full or shut, or another tab has this world. */
 export const storeWorld = (world: WorldSave): boolean => {
-	if (elsewhere) return false;
+	// Practice is not kept: it never takes the place of a world that is.
+	if (elsewhere || world.gym) return false;
 	try {
 		const text = JSON.stringify(world);
 		try {

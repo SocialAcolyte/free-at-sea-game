@@ -22,7 +22,6 @@ import {
 	KWH_PER_POWER,
 	M3_PER_WATER,
 	modeLines,
-	placeLines,
 	platformLines,
 	powerOf,
 	seabedLines,
@@ -452,7 +451,7 @@ describe("the labels", () => {
 		expect(taxLines("fishTax")[0]).not.toBe(taxLines("mineTax")[0]);
 	});
 
-	it("put each climate, mode, place, platform, seabed build and site into words", () => {
+	it("put each climate, mode, platform, seabed build and site into words", () => {
 		for (const map of MAPS) {
 			clean(climateLines(map, SEABED));
 			clean(
@@ -503,8 +502,6 @@ describe("the labels", () => {
 			expect(lines.length, s.id).toBeGreaterThan(0);
 			clean(lines);
 		}
-		for (const place of ["ocean", "islands", "canal", "coast", "lake"]) expect(placeLines(place).length).toBeGreaterThan(0);
-		expect(placeLines("nowhere")).toEqual([]);
 	});
 
 	it("round for a label: whole above ten, one decimal under", () => {

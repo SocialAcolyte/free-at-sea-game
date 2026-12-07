@@ -170,7 +170,7 @@ export const open = async (url, { port = 9460, width = 1280, height = 720, scale
 			// Each later step: make any picks asked for, then Next until Start is the one showing.
 			for (let n = 0; n < 5; n++) {
 				const step = await page.eval(`document.querySelector('[data-menu]').dataset.step`);
-				const group = { world: ["places", "maps", "weathers"], rule: ["rules"], mode: ["modes"] }[step] ?? [];
+				const group = { world: ["seas", "modes"] }[step] ?? [];
 				for (const name of group) if (picks[name]) await pick(name, picks[name]);
 				if (await page.eval(`document.querySelector('[data-menu]').hasAttribute('data-last')`)) break;
 				await click("[data-next]");

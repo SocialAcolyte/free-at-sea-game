@@ -11,6 +11,8 @@ uniform float uCalm;
 // Game: the weather. Cloud cover (0 clear, about .35 a windy day's broken cloud, 1 a storm's lid), how hard it blows
 // (0 to 1), how hard it rains (0 to 1), and how far the cloud has been carried.
 uniform float uOvercast;
+// Game: standing mist, 0 to 1: a fog bank, which veils what is near as well as what is far and low.
+uniform float uMist;
 uniform float uWind;
 uniform float uRain;
 uniform float uWet;
@@ -94,7 +96,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	vec3 v = world - eye;
 	float d = length(v);
 	float level = pow(1. - abs(v.y / d), mix(6., 2.6, uOvercast));
-	return mix(col, veil(), 1. - exp(-d * .0036 * (1. + 3. * uOvercast * uOvercast + 2. * uRain) * level));
+	return mix(col, veil(), 1. - exp(-d * (.0036 * (1. + 3. * uOvercast * uOvercast + 2. * uRain) * level + .028 * uMist * uMist * exp(-max(world.y, 0.) * .05))));
 }
 
 vec3 grade(vec3 c) {

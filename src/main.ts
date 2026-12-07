@@ -10,7 +10,8 @@ import { Vector3 } from "three";
 import { onFrame } from "@/lab/lib/motion";
 import type { Mood } from "./game/faces";
 import { clearWater, thinOut } from "./game/raft";
-import { createScenery, PLACES } from "./game/scenery";
+import { type BiomeSpec, BIOMES, biomeForSave, biomeLines, biomeOf, GYM, HOME } from "./game/biomes";
+import { clearOrigin, createScenery } from "./game/scenery";
 import { createSeabed, floorAt, SEABED } from "./game/seabed";
 import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
@@ -23,7 +24,7 @@ import { createRaceLine, racersNear } from "./ui/racing";
 import { createLobby } from "./ui/lobby";
 import { claimSave, clearWorld, exportWorld, loadBackup, loadWorld, newWorld, saveBroken, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
-import { climateLines, modeLines, placeLines } from "./game/economy";
+import { climateLines, modeLines } from "./game/economy";
 import { bestSite, type BuildId, lookFor, MAPS, MODES, mixLook, shown, surveySites } from "./game/world";
 import { wreckNear } from "./game/survive";
 import { $, $$, app, audio, body, calm, canvas, keys, prefs, remember, touch as touchOnly } from "./ui/app";
@@ -94,19 +95,6 @@ const start = async () => {
 	let host: WorldHost | null = null;
 
 	const worldAbout = { into: $("[data-world-about]") };
-	const maps = chooser(
-		$("[data-maps]"),
-		MAPS,
-		prefs.map,
-		(map) => {
-			prefs.map = map.id;
-			remember();
-			audio.setSea(map.calm);
-			settle();
-		},
-		(map) => climateLines(map, SEABED),
-		{ ...worldAbout, name: "Climate" },
-	);
 	await loading.stage("The land");
 	const scenery = createScenery(scene);
 	await loading.stage("The seabed");
@@ -114,7 +102,9 @@ const start = async () => {
 	await loading.stage("Life in the water");
 	// Whales, dolphins, sharks and the rest: on the start screen they keep to the middle of the water, in a game to the town.
 	const creatures = createCreatures(scene, {
-		climate: () => game?.town().climate ?? theMap().id,
+		climate: () => game?.waters() ?? theMap().id,
+		// A lake has none of the sea's animals: not in a game there, and not behind the start screen while it is the sea shown.
+		none: () => (game ? game.seas().here.life === null && game.seas().share > 0.6 : theSea().life === null),
 		// In a game they are heard from where they are; on the start screen, where nobody is listening from anywhere, as they are.
 		whale: (x, z) => audio.whale(game ? { x, y: 0, z } : null),
 		dolphin: (x, z) => audio.dolphin(game ? { x, y: 0, z } : null),
@@ -145,23 +135,25 @@ const start = async () => {
 	// The land in the preview is dressed for the place and the climate chosen. Dressing it takes a moment, so it is done only when one of them has changed.
 	let settled = "";
 	const settle = () => {
-		const key = `${thePlace()}|${theMap().id}`;
+		const key = thePlace();
 		if (key === settled) return;
 		settled = key;
-		clearWater(scene, scenery.show(thePlace(), theMap().id));
+		clearWater(scene, scenery.show(thePlace()));
 	};
-	const places = chooser(
-		$("[data-places]"),
-		PLACES,
-		// Land in sight unless open ocean is asked for: a first town is easier to read against an island.
-		prefs.place ?? "islands",
-		(place) => {
-			prefs.place = place.id;
+	// The sea a world is begun in: every natural one, the gentlest first. The mythical ones are found, not chosen, and the lake is the practice button's.
+	const seas = chooser(
+		$("[data-seas]"),
+		BIOMES.filter((biome) => biome.start && biome.kind === "natural"),
+		// Land in sight unless open water is asked for: a first town is easier to read against an island.
+		BIOMES.some((biome) => biome.id === prefs.place && biome.start) ? prefs.place : HOME,
+		(sea) => {
+			prefs.place = sea.id;
 			remember();
+			audio.setSea(sea.map.calm);
 			settle();
 		},
-		(place) => placeLines(place.id),
-		{ ...worldAbout, name: "Place" },
+		(sea) => [...biomeLines(sea), ...climateLines(sea.map, SEABED)],
+		{ ...worldAbout, name: "Sea" },
 	);
 	const named = $<HTMLInputElement>("[data-name]");
 	named.value = prefs.name ?? "";
@@ -171,14 +163,17 @@ const start = async () => {
 	});
 	// Typing a name must not steer anything.
 	for (const kind of ["keydown", "keyup"] as const) named.addEventListener(kind, (event) => event.stopPropagation());
+	/** Set while the practice lake is being opened: the sea is the lake, whatever is chosen. */
+	let practising = false;
 	/**
-	 * Where the world is: its climate and its place. This is the one seam the start screen's world step hangs on:
-	 * whatever chooses a biome or a site answers through these two, and the rest of the page asks nobody else.
+	 * Where the world is: its sea (biomes.ts), and the climate that sea goes by. This is the one seam the start screen's
+	 * world step hangs on: whatever chooses a sea or a site answers through these, and the rest of the page asks nobody else.
 	 */
-	const theMap = () => maps.get();
-	const thePlace = () => places.get().id;
+	const theSea = (): BiomeSpec => (practising ? biomeOf(GYM) : seas.get());
+	const theMap = () => theSea().map;
+	const thePlace = () => theSea().id;
 	settle();
-	places.tell();
+	seas.tell();
 	// The start screen asks one thing at a time: what you look like, then where and how hard.
 	const menu = $("[data-menu]");
 	const STEPS = ["start", "look", "world"] as const;
@@ -238,7 +233,7 @@ const start = async () => {
 	});
 	for (const kind of ["pointerenter", "focus"] as const) creative.addEventListener(kind, tellCreative);
 	markCreative();
-	places.tell();
+	seas.tell();
 	/** The difficulty a new world is made with. */
 	const theMode = () => (prefs.creative && CREATIVE ? CREATIVE : modes.get());
 
@@ -744,7 +739,9 @@ const start = async () => {
 		const world = host.world;
 		const base = world.bases[world.active];
 		if (!base) return;
-		const map = MAPS.find((m) => m.id === world.map) ?? theMap();
+		// The sea it was begun in, and the climate its builds and names go by: a world from before there were seas keeps its own.
+		const sea = biomeForSave(world.place, world.map);
+		const map = { ...sea.map, id: MAPS.some((m) => m.id === world.map) ? world.map : sea.family };
 		const mode = MODES.find((m) => m.id === world.mode) ?? theMode();
 		audio.setSea(map.calm);
 		audio.rise();
@@ -790,11 +787,16 @@ const start = async () => {
 		stage.strike();
 		await audio.start();
 		const from = resume ? saved : null;
-		const place = from?.place ?? thePlace();
+		const sea = from ? biomeForSave(from.place, from.map) : theSea();
+		const place = sea.id;
 		// A world is made a part at a time, the line under the title saying which.
 		loading.begin("world");
 		await loading.stage("The land");
-		const blocked = scenery.show(place, from?.map ?? theMap().id);
+		// A world from before there were seas is set down in its sea wherever none of its towns would stand on the land.
+		if (from && !from.origin) from.origin = clearOrigin(sea, from.bases.map((base) => [base.summary?.x ?? base.at.x + (base.save?.drift?.[0] ?? 0), base.summary?.z ?? base.at.z + (base.save?.drift?.[1] ?? 0), (base.summary?.radius ?? 12) + 14] as const));
+		scenery.frame(from?.origin ?? [sea.x, sea.z]);
+		for (let n = 0; n < 4 && scenery.near(0, 0); n++);
+		const blocked = (x: number, z: number) => scenery.blocked(x, z);
 		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
 		clearWater(scene, blocked, true);
 		// A world keeps the survey it was founded from: its bases know their sites by number. (`?survey=1` founds a new
@@ -809,7 +811,8 @@ const start = async () => {
 			enter(false);
 			return loading.done();
 		}
-		clearWorld();
+		// Practice is not kept, and does not take the place of a world that is.
+		if (!practising) clearWorld();
 
 		const survey = createSurvey(scene, sites);
 		scene.resize();
@@ -871,7 +874,7 @@ const start = async () => {
 			survey.remove();
 			if (below) lookBelow(false);
 			// The first base, on the chosen site: the other five stay surveyed, to found later.
-			host = { world: newWorld(map.id, place, theMode().id, compact, site, chosen, surveyed), sites, blocked };
+			host = { world: { ...newWorld(sea.family, place, theMode().id, compact, site, chosen, surveyed), origin: [sea.x, sea.z], seas: [sea.id] }, sites, blocked };
 			loading.begin("world");
 			await loading.stage("The town");
 			try {
@@ -881,6 +884,21 @@ const start = async () => {
 			}
 			loading.done();
 		};
+		// The practice lake is not surveyed: it opens on its first site, with everything free.
+		if (practising) {
+			const site = sites[0];
+			practising = false;
+			if (!site) return loading.done();
+			survey.remove();
+			host = { world: { ...newWorld(sea.family, place, "creative", compact, site, 0, surveyed), origin: [sea.x, sea.z], seas: [sea.id], gym: true, shared: null }, sites, blocked };
+			await loading.stage("The town");
+			try {
+				enter(true);
+			} catch (error) {
+				failed(error);
+			}
+			return loading.done();
+		}
 		loading.done();
 		body.dataset.screen = "survey";
 		loop.redraw();
@@ -892,6 +910,22 @@ const start = async () => {
 		ui.news("Could not open the world: reload and try again", "bad");
 	};
 	$("[data-start]").addEventListener("click", () => void play(false).catch(failed));
+	// The lake: practice, as a Colonist in safe fresh water with everything free. Nothing of it is saved.
+	const practice = $<HTMLButtonElement>("[data-practice]");
+	// A new player's first start is the lake: calm, safe water to learn in, before a world of their own on the open sea.
+	if (!saved && !prefs.walked && !prefs.practised) {
+		practice.parentElement?.prepend(practice);
+		practice.toggleAttribute("data-first", true);
+	}
+	practice.addEventListener("click", () => {
+		prefs.practised = true;
+		remember();
+		practising = true;
+		void play(false).catch((error: unknown) => {
+			practising = false;
+			failed(error);
+		});
+	});
 	const resume = $<HTMLButtonElement>("[data-continue]");
 	resume.hidden = !saved;
 	const savedNote = () => {

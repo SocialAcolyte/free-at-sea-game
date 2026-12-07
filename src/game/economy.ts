@@ -595,14 +595,7 @@ export const modeLines = (mode: ModeSpec): string[] =>
 				lines([mode.mood !== 0 && `Mood ${mood(mode.mood)}`, `A sad household leaves after ${mode.patience} s`]).join(" · "),
 			];
 
-const PLACE_LINES: Record<string, string[]> = {
-	ocean: ["No land in sight", "No sheltered sites"],
-	islands: ["Scattered islands", "Sites near land: waves ×0.6, more ore and soil"],
-	canal: ["A channel between two shores", "Sites near land: waves ×0.6, more ore and soil"],
-	coast: ["A city shoreline", "Sites near land: waves ×0.6, more ore and soil"],
-	lake: ["Water ringed by land", "Sites near land: waves ×0.6, more ore and soil"],
-};
-export const placeLines = (id: string): string[] => PLACE_LINES[id] ?? [];
+
 
 /** A survey site: what its water, ground and soil make of a level-1 build in this climate. */
 export const siteLines = (site: Site, map: MapSpec): string[] => {

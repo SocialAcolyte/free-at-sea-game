@@ -18,6 +18,12 @@ const QUIET = [
 ];
 
 const js = (value) => JSON.stringify(value);
+/**
+ * The sea (biomes.ts) a scenario written for a place and a climate means: "Islands" is the sea with land in it of that
+ * climate, "Open Ocean" the open one. The climate is the Tropics unless another is named.
+ */
+export const seaFor = (place = "Islands", map = "Tropics") =>
+	({ "Open Ocean": { Tropics: "Blue Water", "High Seas": "High Seas", Arctic: "Ice Field" }, Islands: { Tropics: "Coral Isles", "High Seas": "Kelp Coast", Arctic: "Ice Field" } })[place]?.[map] ?? "Coral Isles";
 
 export const openGame = async (browser, base, { slot = "play", query = {}, quiet = [] } = {}) => {
 	const page = await browser.newPage();
@@ -101,7 +107,7 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			);
 			if (!at.direct) await page.click(at.x, at.y);
 		},
-		/** Picks an option, by its label, in one of the start screen's rows (`[data-places]`, `[data-modes]`…). */
+		/** Picks an option, by its label, in one of the start screen's rows (`[data-seas]`, `[data-modes]`…). */
 		async choose(group, label) {
 			const done = await dom(
 				`(() => { const row = document.querySelector('[data-${group}]'); const b = [...(row?.querySelectorAll("button") ?? [])].find((b) => b.firstChild?.textContent?.trim().toLowerCase() === ${js(label)}.toLowerCase() || b.textContent.trim().toLowerCase() === ${js(label)}.toLowerCase()); if (!b) return [...(row?.querySelectorAll("button") ?? [])].map((b) => b.textContent.trim()); b.click(); return true; })()`,
@@ -119,20 +125,21 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			await game.waitDom(`document.body.dataset.screen === "menu"`, { timeout: 30000, what: "the start screen after a reload" });
 		},
 		/**
-		 * A new world through the menus, as a player makes one: New World → your look → the world (place, climate,
-		 * difficulty) → Start → a site on the survey → Establish. `mode` is "Easy", "Medium", "Hard" or "Creative"
-		 * (Creative is the switch beside the three). The place is the Islands and the climate the start screen's own
-		 * unless one is asked for. `look` is a look's number, from 1.
+		 * A new world through the menus, as a player makes one: New World → your look → the world (sea, difficulty) →
+		 * Start → a site on the survey → Establish. `mode` is "Easy", "Medium", "Hard" or "Creative" (Creative is the
+		 * switch beside the three). The sea is `sea` if one is named; else, as the scenarios were first written, the one
+		 * for a `place` ("Islands", the default, or "Open Ocean") and a climate `map` ("Tropics", "High Seas", "Arctic"):
+		 * the Coral Isles unless one is asked for. `look` is a look's number, from 1.
 		 */
-		async begin({ mode = "Medium", map, place = "Islands", site = 0, name, look } = {}) {
+		async begin({ mode = "Medium", map, place = "Islands", sea, site = 0, name, look } = {}) {
+			const wanted = sea ?? seaFor(place, map);
 			await game.click("[data-new]");
 			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "look"`, { what: "the step that asks for a look" });
 			if (look) await game.click(`[data-looks] button:nth-of-type(${look})`);
 			if (name) await dom(`(() => { const input = document.querySelector("[data-name]"); input.value = ${js(name)}; input.dispatchEvent(new Event("input")); })()`);
 			await game.click("[data-next]");
 			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the step that asks for the world" });
-			await game.choose("places", place);
-			if (map) await game.choose("maps", map);
+			await game.choose("seas", wanted);
 			const creative = mode === "Creative";
 			if ((await dom(`document.querySelector("[data-creative]").getAttribute("aria-pressed") === "true"`)) !== creative) await game.click("[data-creative]");
 			if (!creative) await game.choose("modes", mode);

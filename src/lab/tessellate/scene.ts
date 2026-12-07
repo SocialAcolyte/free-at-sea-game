@@ -46,6 +46,9 @@ export interface Weathered {
 	/** Lightning this frame, 0 to 1, and the way it lies from the eye (x, z). */
 	flash?: number;
 	flashFrom?: readonly [number, number];
+	/** A sea's standing mist, 0 to 1, and how far a diver sees in its water against ordinary water (under 1 is clearer). */
+	mist?: number;
+	murk?: number;
 }
 
 /** Game: the height of the sea at a point, as `swell()` in the shaders has it (all three trains). */
@@ -290,6 +293,9 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 		// Game: flames, lamps and lightning (shared with the few materials that keep uniforms of their own), and the weather.
 		...lightUniforms,
 		uOvercast: { value: 0 },
+		// Game: a sea's standing mist, and how far a diver sees in its water against ordinary water (under 1 is clearer).
+		uMist: { value: 0 },
+		uMurk: { value: 1 },
 		uWind: { value: 0 },
 		uRain: { value: 0 },
 		// Game: how wet the rain has left what faces the sky, 0 to 1: it comes on over some twenty seconds of hard rain and dries in a minute or two.
@@ -315,12 +321,13 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 	const submerged = `${common.replace("vec3 haze(", "vec3 hazeAir(").replace("vec3 grade(vec3 c)", "vec3 gradeBare(vec3 c)")}
 vec3 grade(vec3 c) { return gradeBare(c) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.; }
 uniform float uUnder;
+uniform float uMurk;
 vec3 murk() { return (uDeep * 4.2 + uHorizon * .06) * (1. - .5 * uOvercast); }
 vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	if (uUnder < .5) return hazeAir(col, eye, world);
 	float d = length(world - eye);
-	vec3 seen = col * vec3(exp(-d * .05), exp(-d * .018), exp(-d * .01));
-	return mix(murk(), seen, exp(-d * .03));
+	vec3 seen = col * vec3(exp(-d * .05 * uMurk), exp(-d * .018 * uMurk), exp(-d * .01 * uMurk));
+	return mix(murk(), seen, exp(-d * .03 * uMurk));
 }`;
 	const material = (vertex: string, fragment: string, extra: THREE.ShaderMaterialParameters = {}) =>
 		new THREE.ShaderMaterial({
@@ -890,6 +897,8 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			if (now.drift) uniforms.uCloud.value.set(now.drift[0], now.drift[1]);
 			if (now.flash !== undefined) uniforms.uFlash.value = clamp(now.flash);
 			if (now.flashFrom) uniforms.uFlashDir.value.set(now.flashFrom[0], now.flashFrom[1]).normalize();
+			if (now.mist !== undefined) uniforms.uMist.value = clamp(now.mist);
+			if (now.murk !== undefined) uniforms.uMurk.value = Math.max(0.1, now.murk);
 		},
 		/** Game: a material of the game's own making, sharing the scene's uniforms and lit however it likes; it casts no shadow. */
 		plain(vertex: string, fragment: string, extra: THREE.ShaderMaterialParameters = {}) {

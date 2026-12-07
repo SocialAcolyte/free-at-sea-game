@@ -401,9 +401,15 @@ const TURF: Rgb = [0.26, 0.3, 0.16];
 const PALE_SAND: Rgb = [0.78, 0.78, 0.64];
 const DARK_SAND: Rgb = [0.4, 0.46, 0.42];
 /** What the ground is at a point: how much of it is bare rock, shell grit, a mat of weed; and the sand's ripples (-1 trough to 1 crest). */
+/** Rock come down from the land onto the floor, 0 to 1 at a point of the world: the foot of a karst tower. Set by the scenery. */
+let footing: (x: number, z: number) => number = () => 0;
+/** Tells the seabed where the land's rock lies on the floor, so that what lives on rock (and the reef's fish) keeps to it. */
+export const rockAround = (at: (x: number, z: number) => number) => {
+	footing = at;
+};
 const groundAt = (x: number, z: number) => {
 	const ore = oreAt(x, z);
-	const rock = Math.max(ramp(0.55, 0.7, ore), ramp(0.66, 0.8, noise(x * 0.09, z * 0.09, 3)));
+	const rock = Math.max(ramp(0.55, 0.7, ore), ramp(0.66, 0.8, noise(x * 0.09, z * 0.09, 3)), footing(x, z));
 	const silt = ramp(0.35, 0.7, noise(x * 0.06, z * 0.06, 1));
 	const grit = ramp(0.68, 0.85, noise(x * 0.5, z * 0.5, 5)) * (1 - rock);
 	const mat = ramp(0.62, 0.8, noise(x * 0.3, z * 0.3, 7) * 0.7 + 0.3 * fishAt(x, z)) * (1 - rock);

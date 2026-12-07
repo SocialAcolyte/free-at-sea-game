@@ -18,6 +18,10 @@ export interface Chart {
 	/** `told` marks a place heard of: it shows whether or not the water there has been seen. */
 	marks: { kind: "wreck" | "camp" | "find" | "shoal" | "pod" | "shark" | "fire" | "tug" | "lane" | "note" | "village" | "mission"; x: number; z: number; label: string; to?: { x: number; z: number }; told?: boolean }[];
 	seen(x: number, z: number): boolean;
+	/** Every sea of the world (biomes.ts): where its middle is, whether it has been found, and how far off it is. Only those found are drawn; the rest lie under the fog. */
+	seas?: { id: string; label: string; kind: string; x: number; z: number; known: boolean; here: boolean; far: number; landmark: string; found: string }[];
+	/** Whether land, or water too near it for a pontoon, lies at a point: any sea's. */
+	land?(x: number, z: number): boolean;
 }
 
 export interface TechNode {

@@ -5,7 +5,7 @@
  * leaves a new base alone until it is an Outpost.
  */
 import { atLeast, atMost, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
-import { sleep, until } from "../lib/game.mjs";
+import { seaFor, sleep, until } from "../lib/game.mjs";
 
 /** A new world through the menus without putting the first steps away: `game.begin` skips them. */
 const enter = async (game, { mode } = {}) => {
@@ -403,7 +403,7 @@ const SCENARIOS = [
 			await game.load();
 			const first = async () =>
 				game.dom(`[...document.querySelectorAll('[data-step-of="start"] *')].filter((el) => el.children.length === 0 && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden" && el.textContent.trim()).map((el) => el.textContent.trim())`);
-			equal(await first(), ["New World"], "what the first screen offers with nothing saved");
+			equal(await first(), ["Lake", "New World"], "what the first screen offers a new player: practice on the lake first, or a world");
 			await game.click("[data-new]");
 			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "look"`, { what: "the step that asks for a look" });
 			equal(await game.dom(`document.querySelectorAll('[data-looks] button').length`), 14, "looks to choose from");
@@ -427,9 +427,9 @@ const SCENARIOS = [
 			equal(await game.g(`d.body.name`), "Mara Voe", "the name given is the player's");
 			await game.reload();
 			const again = await first();
-			equal(again.slice(0, 2), ["New World", "Continue"], "the first screen with a save");
-			matches(again[2], /^Mara Voe · Day 1 · Raft/, "the saved line");
-			equal(again.slice(3, 4), ["Other worlds"], "the worlds, once there is one");
+			equal(again.slice(0, 3), ["New World", "Continue", "Lake"], "the first screen with a save");
+			matches(again[3], /^Mara Voe · Day 1 · Raft/, "the saved line");
+			equal(again.slice(4, 5), ["Other worlds"], "the worlds, once there is one");
 			equal(again.filter((text) => /^new world$/i.test(text)).length, 1, "things called New World");
 			equal(again.filter((text) => /character|deckhand/i.test(text)).length, 0, "the look on the first screen");
 		},
@@ -449,7 +449,7 @@ const SCENARIOS = [
 				await game.click("[data-new]");
 				await game.click("[data-next]");
 				await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the world step" });
-				if (place) await game.choose("places", place);
+				if (place) await game.choose("seas", seaFor(place));
 				await game.click("[data-start]");
 				await game.waitDom(`document.body.dataset.screen === "survey"`, { timeout: 20000, what: "the survey" });
 			};
@@ -495,7 +495,7 @@ const SCENARIOS = [
 			await game.click("[data-new]");
 			await game.click("[data-next]");
 			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the world step" });
-			equal(await game.dom(`document.querySelector('[data-places] [aria-checked="true"]').textContent`), "Islands", "the place a world is in unless another is picked");
+			equal(await game.dom(`document.querySelector('[data-seas] [aria-checked="true"]').textContent`), "Coral Isles", "the sea a world is in unless another is picked");
 			await game.click("[data-start]");
 			await game.waitDom(`document.body.dataset.screen === "survey"`, { timeout: 20000, what: "the survey" });
 			await game.click("[data-establish]");
