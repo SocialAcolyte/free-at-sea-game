@@ -58,7 +58,7 @@ export default [
 			await game.call(`g.testTip(0.6, 0.5)`);
 			equal((await game.call(`g.testBlocks()`)).aim.put[1], 0, "from the deck, a deck at the level of the decks");
 			matches((await game.call(`g.builtSaid()`)).lines.join(" | "), /Drones 1 · 0 working · 0 parts queued/i, "the fleet, said in the builder's figures");
-			matches(await game.text("[data-prompt]"), /DELETE \| BUILD A DRONE/i, "and the key for another, with a part in hand");
+			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE/i, "and the key for another, stood over the quay's cradle");
 			// From below, tipped down: the cell that stands on the seabed, marked plainly.
 			await game.click(`[data-view="below"]`);
 			await game.call(`g.testRun(1.5)`);
