@@ -190,6 +190,19 @@ const SCENES = [
 		},
 	},
 	{
+		name: "karst",
+		about: "A Colonist in a boat among the Stone Forest's towers by day, the giants, the arch and the hong in view",
+		async set(game) {
+			await game.begin({ play: "Colonist", mode: "Creative", name: "Probe", sea: "Stone Forest" });
+			await game.call(`[g.testOpening(true), g.testNight(0.3), g.testBiome("karst", -18, -16), g.testRun(1.5)]`);
+			const at = await game.call(`g.testBiome("karst", -18, -16)`);
+			const middle = await game.call(`g.testBiome("karst", 0, 0)`);
+			await game.call(`[g.testBiome("karst", -18, -16), g.testEye(${at.x}, 1.4, ${at.z}, ${middle.x - 64}, 8, ${middle.z - 70}), g.testRun(1)]`);
+			const land = await game.g(`d.biome.land.find((r) => r.id === "karst")`);
+			return `land ${land.triangles} triangles in ${land.calls} draws, built in ${land.ms} ms`;
+		},
+	},
+	{
 		name: "island-night",
 		about: "A Colonist ashore on the island at night, with the Gaunts out",
 		async set(game) {

@@ -9782,6 +9782,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** Stands in for players on the network: drawn with the rest until taken away. And the height of what is underfoot at a point. */
 		testPlant: (list: PeerSeen[]) => void planted.splice(0, planted.length, ...list),
 		testGround: (x: number, z: number) => ground(x - adrift.x, z - adrift.z),
+		/** For tests: the underside of the rock over a point of the world (an overhang's roof, an arch), or null under open sky. */
+		testRoof: (x: number, z: number) => scenery.roof(x, z),
+		/** For tests: the ways to steer through the land standing (an arch, a cave into a lagoon), in the world's frame. */
+		testWays: () => scenery.ways(),
 		testPeers: () => ({ builds: [...peerBuilds.values()].map((b) => ({ count: b.store.size, x: b.base.x + b.o[0], z: b.base.z + b.o[1] })), towns: peerTowns.debug(), peers: [...peers].map(([id, p]) => ({ id, kind: p.kind, tool: p.tool ?? null, crew: Boolean(p.crew?.group.visible), x: (p.figure?.group.position.x ?? p.glide.x - adrift.x) + adrift.x, y: p.figure?.group.position.y ?? null, z: (p.figure?.group.position.z ?? p.glide.z - adrift.z) + adrift.z })) }),
 		/** For tests: turns the view from the helm by `turn` radians off the bow (π looks aft). */
 		testLook(turn: number) {
