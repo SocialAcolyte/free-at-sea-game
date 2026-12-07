@@ -54,7 +54,9 @@ export interface TierNeeds {
 const ALL: readonly Supply[] = ["food", "power", "water"];
 const NEEDS: readonly TierNeeds[] = [
 	{ residents: 0, platforms: 0, builds: 0, renown: 0, supplies: [] },
-	{ residents: 0, platforms: 3, builds: 2, renown: 20, supplies: [] },
+	// Outpost: a new base's quay and its anchor are two builds; a house on each of two decks more. (Two was met at the
+	// founding.)
+	{ residents: 0, platforms: 3, builds: 4, renown: 20, supplies: [] },
 	{ residents: 5, platforms: 6, builds: 5, renown: 80, supplies: ["food"] },
 	{ residents: 15, platforms: 12, builds: 10, renown: 220, supplies: ALL },
 	{ residents: 40, platforms: 24, builds: 20, renown: 520, supplies: ALL },

@@ -102,8 +102,10 @@ export default [
 			await game.call(`g.setTool("house")`);
 			await game.call(`g.setAbove(true)`);
 			await sleep(600);
+			// Outpost takes four builds: the quay, its anchor, and a house on each of two decks.
 			await game.tapDeck(decks[0]);
-			await game.waitFor(`d.areas.some((a) => a.use === "house")`, { what: "a house built by a tap from above" });
+			await game.tapDeck(decks[1]);
+			await game.waitFor(`d.areas.filter((a) => a.use === "house").length >= 2`, { what: "two houses built by taps from above" });
 			await game.call(`[g.setTool(null), g.testShift()]`);
 			const reached = await game.waitFor(`d.tier.n >= 1 && d.tier`, { what: "the base to reach Outpost" });
 			equal(reached.name, "Outpost", "the second tier is Outpost");

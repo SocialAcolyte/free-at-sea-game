@@ -37,7 +37,7 @@ describe("what a tier takes", () => {
 	});
 
 	it("asks an Outpost for platforms, builds and Renown but no residents", () => {
-		expect(needsOf(1)).toEqual({ residents: 0, platforms: 3, builds: 2, renown: 20, supplies: [] });
+		expect(needsOf(1)).toEqual({ residents: 0, platforms: 3, builds: 4, renown: 20, supplies: [] });
 	});
 
 	it("never asks less of a higher tier", () => {
@@ -91,10 +91,10 @@ describe("a tier's goals", () => {
 	});
 
 	it("read as a label, what the base has and what the tier takes", () => {
-		const goals = tierGoals(1, view({ platforms: 1, builds: 2, renown: 7 }));
+		const goals = tierGoals(1, view({ platforms: 1, builds: 4, renown: 7 }));
 		expect(goals.items).toEqual([
 			{ label: "Platforms 1 / 3", done: false },
-			{ label: "Builds 2 / 2", done: true },
+			{ label: "Builds 4 / 4", done: true },
 			{ label: "Renown 7 / 20", done: false },
 		]);
 	});
