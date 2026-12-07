@@ -26,7 +26,8 @@ const held = async (game, item) => (await game.g(`d.body.store.${item} ?? 0`)) +
 const runUntil = async (game, done, { most = 600, step = 2, what = "the drones" } = {}) => {
 	for (let t = 0; t <= most; t += step) {
 		if (await done(await drones(game))) return t;
-		await game.call(`g.testRun(${step})`);
+		// (A long wait would starve a Colonist outside Creative: they are kept fed, since it is the drones that are looked at.)
+		await game.call(`[g.testBody({ lives: 3, hunger: 100 }), g.testRun(${step})]`);
 	}
 	throw new Error(`${what} took longer than ${most} s of the game's clock: ${JSON.stringify(await drones(game)).slice(0, 900)}`);
 };
@@ -94,7 +95,7 @@ export default [
 			equal(await game.call(`g.testMark(${aim.put[0]}, ${aim.put[1] - 2}, ${aim.put[2]}, "floor")`), false, "not under the seabed");
 			equal(await game.call(`g.testMark(${aim.put[0] + 400}, -4, ${aim.put[2]}, "floor")`), false, "not out of reach of any dock");
 			// A room of hull plate on the seabed: a floor, four walls and a floor over it.
-			const room = await onBed(game, at, 6, 3);
+			const room = await onBed(game, at, 11, -8);
 			const scrap = await held(game, "scrap");
 			truthy(await game.call(`g.testMark(${room[0]}, ${room[1]}, ${room[2]}, "floor")`), "its floor marked");
 			for (const turn of [0, 1, 2, 3]) truthy(await game.call(`g.testMark(${room[0]}, ${room[1]}, ${room[2]}, "hull", ${turn}, 1)`), `a wall marked on side ${turn}`);
@@ -167,6 +168,54 @@ export default [
 		},
 	},
 	{
+		name: "swell-aim",
+		about: "From the view below with a swell running, a pontoon near the top rides the swell up and down; looked at where it is drawn, moment by moment for eight seconds, it is the part aimed at every time, and Shift-click marks that one to come away",
+		timeout: 180000,
+		async run(ctx) {
+			const game = await start(ctx, "Creative");
+			await game.page.press("1");
+			await game.click(`[data-view="below"]`);
+			await game.call(`g.testRun(1.5)`);
+			await sleep(300);
+			const cam = await game.g(`d.camera`);
+			equal(cam.below, true, "looking below");
+			// A pontoon up near the top, a little way off along the line the view looks: high enough to ride most of the swell.
+			const flat = Math.hypot(cam.dir[0], cam.dir[2]) || 1;
+			const [hx, hz] = [cam.dir[0] / flat, cam.dir[2] / flat];
+			const cell = [Math.floor((cam.x + hx * 1.6) / B), -9, Math.floor((cam.z + hz * 1.6) / B)];
+			const mid = midOf(cell);
+			more(mid[1], -2, "near enough the top to ride the swell");
+			less(mid[1], -1.5, "and well under it: a drone's part");
+			less(Math.hypot(mid[0] - cam.x, mid[1] - cam.y, mid[2] - cam.z), 7.8, "within sight of the view below");
+			truthy(await game.call(`g.testBlock(${cell.join(", ")}, "float")`), "a pontoon set there");
+			// A swell gets up; the view below is turned on the pontoon where it is drawn, again and again for eight seconds.
+			await game.call(`[g.setWaves(3), g.testRun(6)]`);
+			const [lifts, seen, eyes] = [[], [], []];
+			for (let n = 0; n < 32; n++) {
+				const [, look] = await game.call(`[g.testRun(0.25), g.testLookAtDrawn(${cell.join(", ")})]`);
+				lifts.push(look.lift);
+				eyes.push(look.eye[1]);
+				seen.push(look.aim?.hit ? `${look.aim.hit.at.join(",")}${look.aim.plan ? " marked" : ""}` : `nothing: ${JSON.stringify(look.aim?.put)}`);
+			}
+			const range = Math.max(...lifts) - Math.min(...lifts);
+			more(range, 0.5, "the swell lifts and drops the pontoon by two storeys and more");
+			less(Math.max(...eyes) - Math.min(...eyes), 0.02, "while the view below stays where it is");
+			const misses = seen.filter((one) => one !== cell.join(","));
+			equal(misses.length, 0, `the pontoon every moment of the swell (${JSON.stringify(misses.slice(0, 3))})`);
+			// Shift-click on it, so aimed: under the water it is marked to come away, for a drone to take out.
+			await game.call(`[g.testLookAtDrawn(${cell.join(", ")}), g.act("dig")]`);
+			const fleet = await drones(game);
+			equal([fleet.queued, fleet.jobs[0]?.kind, fleet.jobs[0]?.at.join(",")], [1, "take", cell.join(",")], "Shift-click marks that pontoon to come away, in the swell");
+			equal(await count(game), 1, "it is still there until a drone comes for it");
+			// The picture: the view tipped up at it.
+			const to = [mid[0] - cam.x, mid[1] - cam.y, mid[2] - cam.z];
+			await game.call(`g.testTip(${Math.atan2(to[2], to[0])}, ${-Math.asin(to[1] / Math.hypot(...to))})`);
+			await sleep(400);
+			await game.page.screenshot("test-results/shots/drones-swell-aim.png");
+			ctx.note(`a pontoon ${Math.round(-mid[1] * 12)} m down rose and fell ${Math.round(range * 1200) / 100} m in the swell, and was aimed at every moment for eight seconds`);
+		},
+	},
+	{
 		name: "fleet",
 		about: "K with a part in hand builds another drone for scrap and credits; the quay's cradle houses four and a fifth wants a Drone dock; four drones build a floor on the seabed in under half the time one takes",
 		timeout: 300000,
@@ -179,7 +228,7 @@ export default [
 			const floorOf = async (dz) => {
 				for (let x = 0; x < 6; x++) for (let z = 0; z < 2; z++) truthy(await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, dz + z))[1]}, ${at[2] + dz + z}, "floor")`), "marked");
 			};
-			await floorOf(0);
+			await floorOf(-9);
 			const one = await runUntil(game, (d) => d.queued === 0, { what: "one drone's floor" });
 			equal(await count(game), 12, "twelve boards laid by one drone");
 			// Three more: one bought with K, two given.
@@ -195,15 +244,16 @@ export default [
 			await game.call(`g.act("make")`);
 			matches(await game.text("[data-news]"), /NO BERTH FREE: A DRONE DOCK HOUSES 4 MORE/i, "no berth, said");
 			equal((await drones(game)).drones.length, 4, "and none bought");
-			truthy(await game.call(`g.testBlock(${at[0] + 3}, 0, ${at[2] + 4}, "dock")`), "a Drone dock on the deck's edge");
+			truthy(await game.call(`g.testBlock(${at[0] + 14}, 0, ${at[2] + 1}, "dock")`), "a Drone dock out at the water's edge");
 			await game.call(`[g.act("make"), g.testRun(0.2)]`);
 			fleet = await drones(game);
 			equal([fleet.drones.length, fleet.berths], [5, 8], "the fifth lives at the new dock");
 			equal(fleet.drones.filter((one) => one.dock !== "quay").length, 1, "housed there");
-			const dock = [(at[0] + 3.5) * B, DECK_Y, (at[2] + 4.5) * B];
-			await look(game, [dock[0] + 0.3, dock[1] + 0.12, dock[2] + 0.34], [dock[0], dock[1] - 0.08, dock[2]], "drone-dock");
+			const dock = [(at[0] + 14.5) * B, DECK_Y, (at[2] + 1.5) * B];
+			await game.call(`[g.pickBlock(0), g.testNight(0.3), g.testRun(0.1)]`);
+			await look(game, [dock[0] + 0.36, dock[1] + 0.2, dock[2] + 0.42], [dock[0], dock[1] - 0.05, dock[2]], "drone-dock");
 			// The same floor again beside the first, with five: far quicker.
-			await floorOf(3);
+			await floorOf(-6);
 			const many = await runUntil(game, (d) => d.queued === 0, { what: "five drones' floor" });
 			equal(await count(game), 25, "twelve more boards");
 			less(many, one * 0.5, `five drones (${many} s) take under half the time one does (${one} s)`);
@@ -219,7 +269,7 @@ export default [
 			const game = await start(ctx);
 			const at = (await game.call(`g.testBlocks()`)).at;
 			await game.call(`[g.testGive("wood", 200, true), g.testDroneAdd(), g.testRun(0.2)]`);
-			for (let x = 0; x < 8; x++) for (let z = 0; z < 4; z++) await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, z))[1]}, ${at[2] + z}, "floor")`);
+			for (let x = 0; x < 8; x++) for (let z = 0; z < 4; z++) await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, z - 10))[1]}, ${at[2] + z - 10}, "floor")`);
 			await runUntil(game, (d) => d.drones.some((one) => one.state === "work"), { step: 1, what: "a drone to be at work" });
 			const before = await drones(game);
 			equal(before.drones.length, 2, "two drones");
@@ -250,7 +300,7 @@ export default [
 			equal(await held(game, "scrap"), scrap + 3, "three scrap from the wreck");
 			// Another drone, and another squid: this time somebody is there to drive it off.
 			await game.call(`[g.testDroneAdd(), g.testRun(0.3)]`);
-			for (let x = 0; x < 6; x++) await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, 5))[1]}, ${at[2] + 5}, "floor")`);
+			for (let x = 0; x < 6; x++) await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, -5))[1]}, ${at[2] - 5}, "floor")`);
 			await runUntil(game, (d) => d.drones.some((one) => one.state === "work"), { step: 1, what: "a drone to be at work again" });
 			truthy(await game.call(`g.testSquid(2.5)`), "a second squid");
 			await runUntil(game, (d) => d.squid?.state === "grab", { step: 0.5, most: 60, what: "the second squid to take hold" });
@@ -274,7 +324,7 @@ export default [
 			const game = await start(ctx);
 			const at = (await game.call(`g.testBlocks()`)).at;
 			await game.call(`[g.testGive("wood", 60, true), g.testDroneAdd(), g.testRun(0.2)]`);
-			for (let x = 0; x < 8; x++) truthy(await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, 0))[1]}, ${at[2]}, "floor")`), "marked");
+			for (let x = 0; x < 8; x++) truthy(await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, -8))[1]}, ${at[2] - 8}, "floor")`), "marked");
 			equal(await held(game, "wood"), 36, "eight decks' driftwood held");
 			await runUntil(game, async () => (await count(game)) >= 3, { step: 1, what: "the first three boards" });
 			const [built, was] = [await count(game), await drones(game)];
@@ -301,17 +351,19 @@ export default [
 			await game.call(`[g.testDroneAdd(), g.testDroneAdd(), g.testRun(0.3)]`);
 			const first = (await drones(game)).drones[0];
 			await look(game, [first.x + 0.14, first.y + 0.03, first.z + 0.12], [first.x, first.y - 0.01, first.z], "drone-docked");
-			for (let x = 0; x < 6; x++) for (let z = 0; z < 5; z++) await game.call(`g.testMark(${at[0] + 6 + x}, ${(await onBed(game, at, 6 + x, 2 + z))[1]}, ${at[2] + 2 + z}, "floor")`);
-			const spot = midOf(await onBed(game, at, 9, 4));
+			for (let x = 0; x < 6; x++) for (let z = 0; z < 5; z++) truthy(await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, z - 11))[1]}, ${at[2] + z - 11}, "floor")`), "marked");
+			const spot = midOf(await onBed(game, at, 11, -9));
 			await runUntil(game, (d) => d.drones.filter((one) => one.state === "work").length >= 2, { step: 0.5, what: "two drones at work together" });
 			let fleet = await drones(game);
 			const working = fleet.drones.find((one) => one.state === "work");
-			await look(game, [working.x + 0.12, working.y + 0.05, working.z + 0.14], [working.x, working.y - 0.01, working.z], "drone-close");
-			// From out beyond them, looking back toward the quay's anchor.
+			// From out beyond them, looking back toward the quay's anchor; then one of them close to.
 			const quay = fleet.docks[0];
 			const off = Math.hypot(spot[0] - quay.x, spot[2] - quay.z);
 			const [ox, oz] = [(spot[0] - quay.x) / off, (spot[2] - quay.z) / off];
-			await look(game, [spot[0] + ox * 0.75 - oz * 0.25, spot[1] + 0.4, spot[2] + oz * 0.75 + ox * 0.25], spot, "drones-working");
+			await look(game, [working.x + ox * 0.5 - oz * 0.2, working.y + 0.22, working.z + oz * 0.5 + ox * 0.2], [working.x, working.y, working.z], "drones-working");
+			await runUntil(game, (d) => d.drones.some((one) => one.state === "work"), { step: 0.25, what: "a drone at work" });
+			const near = (await drones(game)).drones.find((one) => one.state === "work");
+			await look(game, [near.x + ox * 0.13 - oz * 0.1, near.y + 0.05, near.z + oz * 0.13 + ox * 0.1], [near.x, near.y - 0.01, near.z], "drone-close");
 			// Below, F goes along with one of them.
 			await game.click(`[data-view="below"]`);
 			await game.call(`g.testRun(1.5)`);
@@ -349,7 +401,7 @@ export default [
 			const room = await game.g(`d.sea.find((s) => s.j === ${deck})`);
 			const apart = Math.hypot(one.x - room.x, one.z - room.z);
 			const [ux, uz] = [(one.x - room.x) / apart, (one.z - room.z) / apart];
-			const out = [Math.floor((one.x + ux * 1.7) / B), -5, Math.floor((one.z + uz * 1.7) / B)];
+			const out = [Math.floor((one.x + ux * 1.15) / B), -5, Math.floor((one.z + uz * 1.15) / B)];
 			for (let a = -2; a <= 2; a++) for (let b = 0; b < 3; b++) await game.call(`g.testMark(${out[0] + Math.round(-uz * a + ux * b)}, ${out[1]}, ${out[2] + Math.round(ux * a + uz * b)}, "floor")`);
 			equal(await game.call(`g.testInSea(${dome}, 1, ${-ux * 0.2}, ${-uz * 0.2})`), dome, "standing in the dome");
 			await game.call(`g.testTip(${Math.atan2(uz, ux)}, 0.05)`);

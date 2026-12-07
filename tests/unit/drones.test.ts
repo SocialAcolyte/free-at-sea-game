@@ -97,6 +97,41 @@ describe("a drone at work", () => {
 			return built(so) === 6;
 		});
 	});
+	it("hovers where the water is open, and goes over what stands in its way", () => {
+		const fleet = createFleet();
+		// A block of something a storey and more high on the seabed, right against the work on the side the parts come from.
+		const clear = (x: number, y: number, z: number) => !(x > 1 && x < 2 && Math.abs(z) < 1 && y < -3.4);
+		const e = env({ clear });
+		const job = fleet.mark("put", [16, bedStorey(-4), 0], "f", part, FREE);
+		let worked: { x: number; z: number } | null = null;
+		const { all } = run(fleet, e, (so) => {
+			for (const d of fleet.drones()) {
+				if (d.state !== "docked") expect(clear(d.x, d.y, d.z), `at ${d.x}, ${d.y}, ${d.z}`).toBe(true);
+				if (d.state === "work") worked = { x: d.x, z: d.z };
+			}
+			return built(so) === 1;
+		});
+		expect(built(all)).toBe(1);
+		// It worked from one hand of the cell, not from inside the block.
+		expect(Math.abs(((worked as { x: number; z: number } | null)?.z ?? 0) - job.z)).toBeGreaterThan(0.1);
+	});
+	it("goes under a room hung from the top across its way, there and back, never through it", () => {
+		const fleet = createFleet();
+		// Rooms under a deck, from the top of the sea down to 2.5 units, a wall of them across the way out to the work.
+		const clear = (x: number, y: number, z: number) => !(x > 0.5 && x < 1.5 && Math.abs(z) < 3 && y > -2.5);
+		const e = env({ clear });
+		for (const at of row(3)) fleet.mark("put", at, "f", part, FREE);
+		let deepest = 0;
+		const { all } = run(fleet, e, (so) => {
+			for (const d of fleet.drones()) {
+				if (d.state !== "docked") expect(clear(d.x, d.y, d.z), `at ${d.x}, ${d.y}, ${d.z}`).toBe(true);
+				if (d.x > 0.5 && d.x < 1.5) deepest = Math.min(deepest, d.y);
+			}
+			return built(so) === 3 && fleet.drones().every((d) => d.state === "docked");
+		});
+		expect(built(all)).toBe(3);
+		expect(deepest).toBeLessThan(-2.5);
+	});
 	it("takes a part away when one is marked to come away, with nothing to carry out", () => {
 		const fleet = createFleet();
 		const e = env();

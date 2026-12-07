@@ -233,6 +233,18 @@ export const createDroneView = (scene: TessellateScene) => {
 	delete moteMesh.material.userData.depth;
 	moteMesh.count = 0;
 	moteMesh.visible = false;
+	// Ink is a cloud, not a thing: the same shapes, drawn thin so that what is in it is still seen through it.
+	const INKS = 40;
+	const inkGeometry = new THREE.IcosahedronGeometry(1, 1);
+	inkGeometry.deleteAttribute("uv");
+	inkGeometry.setAttribute("aTint", new THREE.InstancedBufferAttribute(new Float32Array(INKS * 3).fill(0.03), 3));
+	const inkMaterial = scene.shader(vertexDraped(DECK_CHOP), FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .34);"));
+	delete inkMaterial.userData.depth;
+	Object.assign(inkMaterial, { transparent: true, depthWrite: false });
+	const inkMesh = scene.adopt(new THREE.InstancedMesh(inkGeometry, inkMaterial, INKS));
+	inkMesh.renderOrder = 4;
+	inkMesh.count = 0;
+	inkMesh.visible = false;
 	const motes: Mote[] = [];
 	const emit = (kind: Mote["kind"], x: number, y: number, z: number, spread: number, n: number) => {
 		for (let k = 0; k < n && motes.length < MOTES; k++) {
@@ -240,7 +252,7 @@ export const createDroneView = (scene: TessellateScene) => {
 			const out = spread * (0.3 + 0.7 * Math.random());
 			if (kind === 0) motes.push({ kind, x, y, z, vx: Math.cos(a) * out, vy: b * out + 0.05, vz: Math.sin(a) * out, life: 0, lasts: 0.25 + 0.3 * Math.random(), size: 0.0035 + 0.003 * Math.random() });
 			else if (kind === 1) motes.push({ kind, x: x + Math.cos(a) * 0.02, y, z: z + Math.sin(a) * 0.02, vx: Math.cos(a) * 0.01, vy: 0.1 + 0.08 * Math.random(), vz: Math.sin(a) * 0.01, life: 0, lasts: 1.6 + 1.2 * Math.random(), size: 0.0018 + 0.0028 * Math.random() });
-			else motes.push({ kind, x: x + Math.cos(a) * out * 0.3, y: y + b * out * 0.2, z: z + Math.sin(a) * out * 0.3, vx: Math.cos(a) * out * 0.25, vy: b * out * 0.12, vz: Math.sin(a) * out * 0.25, life: 0, lasts: 5 + 3 * Math.random(), size: 0.05 + 0.05 * Math.random() });
+			else motes.push({ kind, x: x + Math.cos(a) * out * 0.3, y: y + b * out * 0.2, z: z + Math.sin(a) * out * 0.3, vx: Math.cos(a) * out * 0.25, vy: b * out * 0.12, vz: Math.sin(a) * out * 0.25, life: 0, lasts: 4 + 3 * Math.random(), size: 0.025 + 0.03 * Math.random() });
 		}
 	};
 	// The glow on the water over each drone, for an eye above it: the sea is not seen through, but lamps under it show.
@@ -327,7 +339,7 @@ export const createDroneView = (scene: TessellateScene) => {
 				shine.needsUpdate = true;
 			}
 			// Sparks fly and die, bubbles go up, ink spreads and thins.
-			let n = 0;
+			let [n, inks] = [0, 0];
 			for (let k = motes.length - 1; k >= 0; k--) {
 				const m = motes[k];
 				if (!m) continue;
@@ -349,6 +361,10 @@ export const createDroneView = (scene: TessellateScene) => {
 				dummy.scale.setScalar(Math.max(size, 1e-5));
 				dummy.rotation.set(m.life * 2, m.x * 40, 0);
 				dummy.updateMatrix();
+				if (m.kind === 2) {
+					if (inks < INKS) inkMesh.setMatrixAt(inks++, dummy.matrix);
+					continue;
+				}
 				moteMesh.setMatrixAt(n, dummy.matrix);
 				const tint = MOTE_TINT[m.kind] ?? MOTE_TINT[0];
 				if (tint) moteTint.setXYZ(n, tint[0], tint[1], tint[2]);
@@ -360,9 +376,12 @@ export const createDroneView = (scene: TessellateScene) => {
 				moteMesh.instanceMatrix.needsUpdate = true;
 				moteTint.needsUpdate = true;
 			}
+			inkMesh.count = inks;
+			inkMesh.visible = inks > 0;
+			if (inks) inkMesh.instanceMatrix.needsUpdate = true;
 		},
 		/** A squid's ink, let go at a point. */
-		ink: (x: number, y: number, z: number) => emit(2, x, y, z, 0.5, 26),
+		ink: (x: number, y: number, z: number) => emit(2, x, y, z, 0.4, 22),
 		/** A burst of sparks and bubbles: a shock plate going off, a frame giving way. */
 		burst(x: number, y: number, z: number) {
 			emit(0, x, y, z, 0.5, 30);
@@ -388,8 +407,10 @@ export const createDroneView = (scene: TessellateScene) => {
 			rovs.dispose();
 			squids.dispose();
 			scene.drop(moteMesh);
+			scene.drop(inkMesh);
 			scene.drop(glowMesh);
 			moteGeometry.dispose();
+			inkGeometry.dispose();
 			disc.dispose();
 		},
 	};

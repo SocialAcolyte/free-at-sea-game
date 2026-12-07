@@ -5419,6 +5419,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		calm: noSquid,
 		// In Creative nothing is waited for long.
 		pace: mode.creative ? 3 : 1,
+		// Open water: not in what is built, nor in the rooms and domes under the water, nor in what stands on the seabed (a
+		// mooring's sinker is a block of concrete ten metres across).
+		clear: (x, y, z) => !blocks.solidAt(x, y, z, GRID) && !seaSolid(x, z, y) && !sunk.some((b) => Math.abs(b.x + 0.5 - x) < 0.54 && Math.abs(b.z + 0.4 - z) < 0.54 && y < floorAt(b.wx, b.wz) + 0.72),
 	});
 	const droneScene = (dt: number): DroneScene => ({ time, dt, lift: (x, y, z) => blockLift(x, z, y), sea: (x, z) => raft.heightAt(x, z, 1), night: nightShare, eye: scene.camera.position, under: scene.camera.position.y < 0 });
 	/** Whether a part set in a cell goes down by hand now, or is marked for the drones to build: under the water it is theirs. */
@@ -5429,7 +5432,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 	const BED_AT = [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]] as const;
 	const overBed = (cell: Cell): Cell => (cell[1] < bedLevel(cell[0], cell[2]) ? [cell[0], bedLevel(cell[0], cell[2]), cell[2]] : cell);
 	/** Why the drones cannot build in a cell, said; "" where they can. */
-	const markRefused = (at: Cell) => (at[1] < bedLevel(at[0], at[2]) ? "Under the seabed" : !rovFleet.reached(middleOf(at), docks()) ? "Out of the drones' reach: build a Drone dock nearer" : "");
+	const markRefused = (at: Cell) => {
+		const m = middleOf(at);
+		if (at[1] < bedLevel(at[0], at[2])) return "Under the seabed";
+		if (seaSolid(m.x, m.z, m.y)) return "In a room under the water";
+		return !rovFleet.reached(m, docks()) ? "Out of the drones' reach: build a Drone dock nearer" : "";
+	};
 	const fleetLine = () => {
 		const c = rovFleet.counts(docks().length);
 		return `Drones ${c.drones} · ${c.working} working · ${c.queued} ${c.queued === 1 ? "part" : "parts"} queued`;
@@ -5552,8 +5560,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		droneView.draw(rovFleet, droneScene(dt));
 	};
 	/** A ray's nearest strike on what is built or what is marked to be, and which of the two it was. */
-	const castBoth = (eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number) => {
-		const [real, plan] = [blocks.cast(eye, dir, reach, GRID), plans.size ? plans.cast(eye, dir, reach, GRID) : null];
+	const castBoth = (eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number, lift?: (x: number, z: number, y: number) => number) => {
+		const [real, plan] = [blocks.cast(eye, dir, reach, GRID, lift), plans.size ? plans.cast(eye, dir, reach, GRID, lift) : null];
 		if (plan && (!real || plan.far < real.far)) return { ...plan, plan: true };
 		return real ? { ...real, plan: false } : null;
 	};
@@ -5585,17 +5593,22 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		if (below) {
 			// Looking below, it is the view that builds: where its middle points, far further than an arm reaches. A
 			// module looked at is built against; failing that the seabed is built on; failing that, open water a little ahead.
+			// The ray is the view's own, through the world as it is drawn: the parts are draped over the swell, each lifted
+			// by the water under it (less of it the deeper it is), so the ray is brought down by the lift at each point
+			// along it (`blocks.cast`), not by the lift under the camera, which is some other wave's. The seabed does not
+			// ride the swell: it is met where the ray itself goes under it.
 			const cam = scene.camera;
 			const d = cam.getWorldDirection(new THREE.Vector3());
-			const lift = blockLift(cam.position.x, cam.position.z, cam.position.y);
-			const eye = { x: cam.position.x, y: cam.position.y - lift, z: cam.position.z };
+			const eye = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
 			const REACH = 8;
-			const seen = castBoth(eye, d, REACH);
+			const seen = castBoth(eye, d, REACH, blockLift);
 			const bed = bedAlong(eye, d, REACH);
 			if (seen && seen.far <= bed) return { hit: seen.hit, put: overBed(seen.before), plan: seen.plan };
 			// On the seabed: the cell that stands on it there.
 			if (Number.isFinite(bed)) return bedCell(eye.x + d.x * bed, eye.z + d.z * bed);
-			return { hit: null, put: overBed(cellAt(eye.x + d.x * 1.2, Math.min(eye.y + d.y * 1.2, -0.02), eye.z + d.z * 1.2, GRID)) };
+			// Open water a little ahead: the cell that is drawn there, under the wave that is over it.
+			const [ax, ay, az] = [eye.x + d.x * 1.2, eye.y + d.y * 1.2, eye.z + d.z * 1.2];
+			return { hit: null, put: overBed(cellAt(ax, Math.min(ay - blockLift(ax, az, ay), -0.02), az, GRID)) };
 		}
 		const [yaw, pitch] = [follow.yaw(), follow.pitch()];
 		const dir = { x: -Math.cos(pitch) * Math.cos(yaw), y: -Math.sin(pitch), z: -Math.cos(pitch) * Math.sin(yaw) };
@@ -9333,7 +9346,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 			/** Layers: each upper deck, the deck under it, its stair's edge, and what stands on each level. */
 			layers: [...uppers].map(([j, edge]) => ({ storeys: storeys(j), top: up(j, storeys(j)), under: j, upper: UP + j, edge, below: uses.get(j) ?? "bare", above: uses.get(UP + j) ?? "bare", ...spotOf(j) })),
 			/** The camera: whether it is below, how far through the surface, and where it is. */
-			camera: { below, above, sunk: follow.sunk(), plunge: follow.plunge(), x: scene.camera.position.x, y: scene.camera.position.y, z: scene.camera.position.z, yaw: follow.yaw(), floor: floorAt(scene.camera.position.x + adrift.x, scene.camera.position.z + adrift.z) },
+			camera: { below, above, sunk: follow.sunk(), plunge: follow.plunge(), x: scene.camera.position.x, y: scene.camera.position.y, z: scene.camera.position.z, yaw: follow.yaw(), floor: floorAt(scene.camera.position.x + adrift.x, scene.camera.position.z + adrift.z), dir: scene.camera.getWorldDirection(new THREE.Vector3()).toArray() },
 			tugs: tugs.map((t) => ({ x: t.x, z: t.z, job: t.job, heading: t.heading, speed: t.speed, sent: t.sent, called: t.called, offDeck: raft.nearestDeck(t.x, t.z).d })),
 			/** The colonist's tug at the wheel: how it is moving, what is on the line and how far that is from the nearest deck, and the berth it would take. */
 			boat: (() => {
@@ -9697,6 +9710,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, governme
 		/** For tests: the last part set down, to fill on from; the hand made to point at a cell; and a fill to it. */
 		testLastPut: (x: number, y: number, z: number, slot: "f" | "c" | "e0" | "e1" | "e2" | "e3") => void (lastPut = blocks.at(x, y, z, slot)),
 		testAimAt: (x: number | null, y = 0, z = 0) => void (aimedAt = x === null ? null : [x, y, z]),
+		/** For tests: the view turned on the middle of a cell as it is drawn this moment (lifted by the swell over it), and where the hand points then. */
+		testLookAtDrawn(x: number, y: number, z: number) {
+			const m = middleOf([x, y, z]);
+			const lift = blockLift(m.x, m.z, m.y);
+			scene.camera.lookAt(m.x, m.y + lift, m.z);
+			scene.camera.updateMatrixWorld();
+			return { lift, eye: scene.camera.position.toArray(), aim: building ? aimBlock() : null };
+		},
 		testFill: () => {
 			fillBlock();
 			aimedAt = null;

@@ -126,6 +126,8 @@ export interface Env {
 	calm?: boolean;
 	/** How many times faster than their pace they work and swim (Creative). */
 	pace?: number;
+	/** Whether a point is open water: not inside something built, or something standing on the seabed. They hover and swim only where it is. */
+	clear?: (x: number, y: number, z: number) => boolean;
 }
 export type Happened =
 	| { type: "built"; job: Job }
@@ -272,9 +274,20 @@ export const createFleet = (saved?: FleetSave | null) => {
 		const [dx, dz] = [env.supply.x - job.x, env.supply.z - job.z];
 		const d = Math.hypot(dx, dz);
 		const [ux, uz] = d > 1e-3 ? [dx / d, dz / d] : [1, 0];
-		const [x, z] = [job.x + ux * DRONES.stand, job.z + uz * DRONES.stand];
-		return { x, y: Math.max(job.y, env.floor(x, z) + 0.06), z, face: Math.atan2(-uz, -ux) };
+		// On the side the parts come from if the water is open there; failing that on either hand, or the far side.
+		const sides = [[ux, uz], [-uz, ux], [uz, -ux], [-ux, -uz]] as const;
+		const at = (sx: number, sz: number) => {
+			const [x, z] = [job.x + sx * DRONES.stand, job.z + sz * DRONES.stand];
+			return { x, y: Math.max(job.y, env.floor(x, z) + 0.06), z, face: Math.atan2(-sz, -sx) };
+		};
+		for (const [sx, sz] of sides) {
+			const spot = at(sx, sz);
+			if (!env.clear || env.clear(spot.x, spot.y, spot.z)) return spot;
+		}
+		return at(ux, uz);
 	};
+	/** Which way, up (1) or down (-1), each drone that has met something in its way is going round it. */
+	const detours = new Map<number, number>();
 	/** Swims a drone toward a point: it gathers way and eases off as it comes up, and turns to face the way it goes. How far it still has to go. */
 	const swim = (drone: Drone, tx: number, ty: number, tz: number, most: number, dt: number, env: Env) => {
 		const [dx, dy, dz] = [tx - drone.x, ty - drone.y, tz - drone.z];
@@ -283,9 +296,31 @@ export const createFleet = (saved?: FleetSave | null) => {
 		drone.speed += Math.max(-1.6 * dt, Math.min(0.9 * dt, want - drone.speed));
 		const step = Math.min(dist, Math.max(0, drone.speed) * dt);
 		if (dist > 1e-5) {
-			drone.x += (dx / dist) * step;
-			drone.y += (dy / dist) * step;
-			drone.z += (dz / dist) * step;
+			const [nx, ny, nz] = [drone.x + (dx / dist) * step, drone.y + (dy / dist) * step, drone.z + (dz / dist) * step];
+			// Something stands in the way: it goes along level past it, or over or under it until it can. Over or under is
+			// kept to once chosen (under, if where it is going is lower or the top of the sea is near), and turned about only
+			// when that way is shut: a room hung under a deck is gone under, a dome on the seabed gone over. (Close in, it is
+			// the work itself, and it goes to it. Unless where it is going is itself shut in, by something built round the
+			// work since: then it goes straight there.)
+			const open = env.clear?.(tx, ty, tz) ? env.clear : undefined;
+			const flat = Math.hypot(dx, dz);
+			const level = flat > 1e-4 ? ([drone.x + (dx / flat) * Math.min(step, flat), drone.z + (dz / flat) * Math.min(step, flat)] as const) : null;
+			if (dist <= 0.3 || !open || open(nx, ny, nz)) {
+				[drone.x, drone.y, drone.z] = [nx, ny, nz];
+				detours.delete(drone.id);
+			} else if (level && open(level[0], drone.y, level[1])) [drone.x, drone.z] = level;
+			else {
+				const room = (way: number) => {
+					const y = drone.y + way * step;
+					return y < -0.05 && y > env.floor(drone.x, drone.z) + 0.06 && open(drone.x, y, drone.z);
+				};
+				let way = detours.get(drone.id) ?? (dy < 0 || drone.y > -0.15 ? -1 : 1);
+				if (!room(way)) way = -way;
+				if (room(way)) {
+					detours.set(drone.id, way);
+					drone.y += way * step;
+				} else [drone.x, drone.y, drone.z] = [nx, ny, nz];
+			}
 			if (Math.hypot(dx, dz) > 0.02) drone.heading = turnTo(drone.heading, Math.atan2(dz, dx), DRONES.turn * dt);
 			const tip = Math.max(-0.6, Math.min(0.6, Math.asin(dy / dist))) * Math.min(1, dist * 3);
 			drone.pitch += (tip - drone.pitch) * Math.min(1, 4 * dt);
