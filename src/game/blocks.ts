@@ -80,6 +80,8 @@ export const PARTS = [
 	{ id: "bed", label: "Hydroponic bed", slot: "fill", kg: 180, m3: 0.3, seals: false, walk: "stop", group: "live", about: "Lettuce under cover, 32 kg per m² a year: 0.2 kg a day, for 0.6 kWh of pumps and light", power: -0.6, food: 0.2 },
 	{ id: "mussel", label: "Mussel line", slot: "fill", kg: 60, m3: 0.05, seals: false, walk: "none", group: "live", about: "Rope under the water, 11 kg of mussels a metre a year: 0.25 kg a day, and they clean the water they feed from", food: 0.25, needs: "under" },
 	{ id: "kelp", label: "Kelp line", slot: "fill", kg: 40, m3: 0.05, seals: false, walk: "none", group: "live", about: "Sugar kelp, 6 to 9 kg a metre of line a year: 0.18 kg a day, under the water", food: 0.18, needs: "under" },
+	// ── What builds where no hand can. ──
+	{ id: "dock", label: "Drone dock", slot: "fill", kg: 650, m3: 0.4, seals: false, walk: "stop", group: "live", about: "A gantry and cradle at the water's edge: houses four builder drones and charges them, 2 kWh a day; they build what is marked under the water", power: -2 },
 ] as const;
 /**
  * What one person needs in a day, to live out there: water, power, and food. Water is 100 litres: twice the basic
@@ -148,6 +150,8 @@ export const COSTS: Record<PartId, readonly Price[]> = {
 	// Rope laid from kelp, held down by a stone.
 	mussel: [{ kelp: 3, stone: 1 }],
 	kelp: [{ kelp: 2, stone: 1 }],
+	// A welded gantry, with its winch and chargers bought in.
+	dock: [{ scrap: 8, credits: 40 }],
 };
 /** A part's cost: the items it takes, in the order they are listed, and credits. */
 export interface PartCost {
@@ -261,6 +265,9 @@ export const REFUSALS = {
 	taken: "A part is there already",
 	buried: "That is inside the ground",
 	short: "Not enough to make it",
+	// Under the water the drones build (drones.ts): not inside a room or dome, nor out of their reach.
+	room: "In a room under the water",
+	far: "Out of the drones' reach: build a Drone dock nearer",
 } as const;
 export type Refusal = keyof typeof REFUSALS | "";
 
@@ -444,23 +451,23 @@ export const createBlocks = (saved: BlockSave = []) => {
 		 * Along a ray from `from` in direction `dir` (need not be a unit), out to `reach`: the first part it meets and
 		 * the cell the ray was in just before it struck (where another would go). Null if it meets none.
 		 *
-		 * What is built is drawn draped over the swell, each point of it lifted by the water under that point. A ray
-		 * through the world as drawn is given `lift` (the swell's lift at a point of the water): each step along it is
-		 * then brought down by the lift there before the parts are asked, so what the ray strikes is what is seen
-		 * under it, whatever the wave between the eye and the part. Without `lift` the ray is in the grid's own still
-		 * frame. The lift is read every few steps (it changes over metres, not millimetres).
+		 * What is built is drawn draped over the swell, each point of it lifted by the water under that point (less of
+		 * it the deeper it is). A ray through the world as drawn is given `lift` (the swell's lift at a point of the
+		 * water, at a height): each step along it is then brought down by the lift there before the parts are asked, so
+		 * what the ray strikes is what is seen under it, whatever the wave between the eye and the part. Without `lift`
+		 * the ray is in the grid's own still frame. The lift is read every few steps (it changes over metres, not millimetres).
 		 */
-		cast(from: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number, origin: { x: number; z: number }, lift?: (x: number, z: number) => number): { hit: Placed; before: Cell; far: number } | null {
+		cast(from: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number, origin: { x: number; z: number }, lift?: (x: number, z: number, y: number) => number): { hit: Placed; before: Cell; far: number } | null {
 			if (!parts.size) return null;
 			const n = Math.hypot(dir.x, dir.y, dir.z) || 1;
 			const d = [dir.x / n, dir.y / n, dir.z / n] as const;
 			const STEP = 0.008;
 			const EVERY = 6;
-			let up = lift ? lift(from.x, from.z) : 0;
+			let up = lift ? lift(from.x, from.z, from.y) : 0;
 			let before = cellAt(from.x, from.y - up, from.z, origin);
 			for (let t = STEP, k = 1; t <= reach; t += STEP, k++) {
 				const [x, z] = [from.x + d[0] * t, from.z + d[2] * t];
-				if (lift && k % EVERY === 0) up = lift(x, z);
+				if (lift && k % EVERY === 0) up = lift(x, z, from.y + d[1] * t);
 				const y = from.y + d[1] * t - up;
 				const hit = pointHit(x - origin.x, y, z - origin.z);
 				if (hit) return { hit, before, far: t };

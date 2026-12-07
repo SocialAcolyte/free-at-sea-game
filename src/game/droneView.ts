@@ -1,0 +1,418 @@
+/**
+ * What the builder drones (drones.ts) look like: the drone itself, the squid that takes one now and then, the sparks
+ * and bubbles of a part going together, a squid's ink, and the glow that shows on the water over a drone at work.
+ *
+ * The drone is a small work ROV as they are built: an open frame of tube on skids, a block of yellow syntactic foam
+ * on top to float it, ducted thrusters (two astern, one each side lifting), an electronics bottle slung in the frame,
+ * a camera dome between two floodlights, and a manipulator at the bow that folds back under the frame when it swims.
+ * The squid is a Humboldt (Dosidicus gigas): two metres and more, deep red, with broad rhomboid fins.
+ *
+ * Both are drawn as the fish are (pelagic.ts): every copy in one mesh, kept under the swell where it is.
+ */
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { TessellateScene } from "@/lab/tessellate/scene";
+import type { Drone, Fleet } from "./drones";
+import { createHerd, type Pose } from "./pelagic";
+import { beam, box, DECK_CHOP, FRAGMENT, mix, post, type Rgb, vertexDraped } from "./shapes";
+import { build, countershade, eyes, flat, METRE, Move, orb, type Part, part, side, type Species, tube, turned } from "./species";
+
+const FOAM: Rgb = [1, 0.66, 0.06];
+const FRAME: Rgb = [0.82, 0.84, 0.86];
+const DARK: Rgb = [0.1, 0.11, 0.13];
+const STEEL: Rgb = [0.5, 0.54, 0.58];
+const HAZARD: Rgb = [0.95, 0.42, 0.1];
+const LENS: Rgb = [0.05, 0.08, 0.12];
+
+/** How far back the manipulator folds under the frame (radians): it is modelled reached out, and laid back by this. */
+const FOLD = 2.85;
+const SHOULDER = [0.34, -0.17, 0.13] as const;
+
+/**
+ * The drone, 1.3 m long, in its own frame: one unit bow (+x) to stern, y up. Its arm is one moving part, turned out
+ * about the shoulder as it works; the part it carries hangs under the frame and is drawn only while it has one.
+ */
+export const rov = (): Species => {
+	const tubeOf = (a: readonly [number, number, number], b: readonly [number, number, number], t = 0.026) => beam(a, b, t).toNonIndexed();
+	const [X, Y, Z] = [0.4, 0.3, 0.27];
+	const frame: THREE.BufferGeometry[] = [];
+	for (const s of [1, -1]) {
+		// Each side: a skid, a top rail, and three posts between them; the skid's ends turned up.
+		frame.push(tubeOf([-X, -Y, Z * s], [X, -Y, Z * s], 0.034), tubeOf([-X, 0.1, Z * s], [X, 0.1, Z * s]));
+		for (const x of [-X, 0, X]) frame.push(tubeOf([x, -Y, Z * s], [x, 0.1, Z * s]));
+		frame.push(tubeOf([X, -Y, Z * s], [X + 0.06, -Y + 0.07, Z * s], 0.034), tubeOf([-X, -Y, Z * s], [-X - 0.06, -Y + 0.07, Z * s], 0.034));
+		// A brace across each bay.
+		frame.push(tubeOf([-X, -Y, Z * s], [0, 0.1, Z * s], 0.018), tubeOf([X, -Y, Z * s], [0, 0.1, Z * s], 0.018));
+	}
+	for (const x of [-X, 0, X]) frame.push(tubeOf([x, -Y, -Z], [x, -Y, Z]), tubeOf([x, 0.1, -Z], [x, 0.1, Z]));
+	// The foam: a block the length of the frame with its top edges taken off, and the lifting thrusters' ducts through it.
+	const foam = [box(0.9, 0.13, 0.62, 0, 0.175, 0), box(0.8, 0.07, 0.5, 0, 0.27, 0), box(0.1, 0.1, 0.5, 0.46, 0.16, 0)].map((g) => g.toNonIndexed());
+	const stripe = [box(0.905, 0.035, 0.625, 0, 0.135, 0)].map((g) => g.toNonIndexed());
+	const duct = (x: number, y: number, z: number, turn: "x" | "y") => {
+		const shroud = new THREE.CylinderGeometry(0.075, 0.085, 0.09, 10, 1, true);
+		const hub = new THREE.CylinderGeometry(0.028, 0.02, 0.1, 6);
+		const blades = [0, 1, 2].map((n) => box(0.14, 0.008, 0.035, 0, 0, 0).rotateY((n * Math.PI) / 1.5));
+		const all = [shroud, hub, ...blades].map((g) => (turn === "x" ? g.rotateZ(Math.PI / 2) : g).translate(x, y, z).toNonIndexed());
+		return all;
+	};
+	const thrusters = [...[1, -1].flatMap((s) => duct(-0.43, -0.08, 0.17 * s, "x")), ...[1, -1].flatMap((s) => duct(0.02, 0.2, 0.33 * s, "y"))];
+	// The electronics bottle and the battery pod, slung low in the frame; a junction box between them.
+	const bottle = [post(0.075, 0.5, 0, 0, 0, 10).rotateZ(Math.PI / 2).translate(-0.02, -0.02, 0.09), post(0.06, 0.46, 0, 0, 0, 10).rotateZ(Math.PI / 2).translate(-0.04, -0.06, -0.11), box(0.16, 0.1, 0.12, 0.12, -0.2, -0.08)].map((g) => g.toNonIndexed());
+	const caps = [-0.27, 0.23].map((x) => post(0.079, 0.02, 0, 0, 0, 10).rotateZ(Math.PI / 2).translate(x, -0.02, 0.09).toNonIndexed());
+	// The camera dome between its two floodlights, on a bar across the bow.
+	const lampAt = (s: number) => [post(0.05, 0.07, 0, 0, 0, 8).rotateZ(Math.PI / 2).translate(0.42, 0.02, 0.17 * s).toNonIndexed()];
+	const lens = (s: number) => post(0.04, 0.012, 0, 0, 0, 8).rotateZ(Math.PI / 2).translate(0.462, 0.02, 0.17 * s).toNonIndexed();
+	const camera = orb(0.07, 0.4, 0.0, 0, 1, 1, 1, 8, 6).toNonIndexed();
+	// The arm, reached out ahead and a little down: upper arm, elbow, forearm, a wrist and two jaws; a torch at the wrist.
+	const [sx, sy, sz] = SHOULDER;
+	const elbow = [sx + 0.2, sy - 0.02, sz] as const;
+	const wrist = [sx + 0.38, sy - 0.1, sz] as const;
+	const laid = (g: THREE.BufferGeometry) => g.translate(-sx, -sy, -sz).rotateZ(-FOLD).translate(sx, sy, sz).toNonIndexed();
+	const arm = [
+		tubeOf([sx, sy, sz], elbow, 0.04),
+		tubeOf(elbow, wrist, 0.032),
+		orb(0.034, elbow[0], elbow[1], elbow[2], 1, 1, 1, 6, 4).toNonIndexed(),
+		orb(0.03, sx, sy, sz, 1, 1, 1, 6, 4).toNonIndexed(),
+		tubeOf(wrist, [wrist[0] + 0.07, wrist[1] + 0.012, wrist[2] + 0.03], 0.016),
+		tubeOf(wrist, [wrist[0] + 0.07, wrist[1] - 0.012, wrist[2] - 0.03], 0.016),
+	].map(laid);
+	const torch = [orb(0.02, wrist[0] + 0.05, wrist[1], wrist[2], 1, 1, 1, 5, 4)].map(laid);
+	// What it carries: a part crated on a frame under the skids.
+	const crate = [box(0.5, 0.14, 0.4, 0, -0.42, 0), box(0.52, 0.02, 0.05, 0, -0.34, 0.15), box(0.52, 0.02, 0.05, 0, -0.34, -0.15)].map((g) => g.toNonIndexed());
+	const strobe = orb(0.022, -0.36, 0.33, 0, 1, 1, 1, 5, 4).toNonIndexed();
+	const armRig = { move: Move.TurnZ, pivot: SHOULDER, swing: [0.07, 0, 1, FOLD] } as const;
+	return build(
+		[
+			// (The foam is lit a little by the drone's own lamps: yellow goes olive a few metres down, and it is its yellow that says what it is.)
+			part(mergeGeometries(foam), FOAM, { glow: 0.26 }),
+			part(mergeGeometries(stripe), HAZARD),
+			part(mergeGeometries(frame), FRAME),
+			part(mergeGeometries(thrusters), DARK),
+			part(mergeGeometries(bottle), STEEL),
+			part(mergeGeometries(caps), DARK),
+			part(mergeGeometries([...lampAt(1), ...lampAt(-1)]), DARK),
+			part(mergeGeometries([lens(1), lens(-1)]), [1, 0.96, 0.8], { glow: 1 }),
+			part(camera, LENS),
+			part(strobe, [1, 0.5, 0.2], { glow: 0.6 }),
+			part(mergeGeometries(arm), mix(STEEL, DARK, 0.35), { rig: armRig }),
+			part(mergeGeometries(torch), [0.8, 0.9, 1], { rig: armRig, glow: 0.5 }),
+			part(mergeGeometries(crate), [0.74, 0.6, 0.4], { rig: { move: Move.Grown, pivot: [0, -0.34, 0], swing: [0, 0, 0, 0] } }),
+		],
+		{ length: 1.3 * METRE, beat: 0, cruise: 0.55, bend: "none", reach: [0, 0, 0], wave: 0, glow: [1.5, 1.4, 1.05] },
+	);
+};
+
+/**
+ * A Humboldt squid, 2.4 m from the point of its mantle (+x: it jets tail first) to the tips of its arms: a long
+ * muscular mantle, broad rhomboid fins that take up the last two fifths of it, a great eye each side, eight thick
+ * arms and two longer tentacles with clubs. Deep red above and paler below; it flushes pale and dark as it hunts.
+ */
+export const humboldt = (): Species => {
+	const [TOP, LOW] = [
+		[0.52, 0.07, 0.06],
+		[0.8, 0.5, 0.44],
+	] as const;
+	const paint = countershade(TOP, LOW, 0.08, 0.0, 0.5, (x, y, z, base) => (Math.sin(x * 90 + z * 50) * Math.sin(y * 110 - x * 40) > 0.6 ? mix(base, [0.3, 0.03, 0.04], 0.5) : base));
+	const mantle = turned(
+		[
+			[-0.02, 0.07],
+			[0.08, 0.082],
+			[0.22, 0.078],
+			[0.36, 0.056],
+			[0.45, 0.026],
+			[0.5, 0.004],
+		],
+		1,
+		1,
+		12,
+		3,
+	);
+	const head = turned(
+		[
+			[-0.15, 0.045],
+			[-0.1, 0.066],
+			[-0.04, 0.066],
+			[-0.01, 0.058],
+		],
+		0.92,
+		1.05,
+		10,
+		2,
+	);
+	// The fins: one rhomboid across the tail, each half a triangle with its point well out.
+	const FIN = [
+		[0.5, 0.0],
+		[0.44, 0.07],
+		[0.37, 0.17],
+		[0.3, 0.09],
+		[0.24, 0.0],
+	] as const;
+	const arms: THREE.BufferGeometry[] = [];
+	for (let n = 0; n < 8; n++) {
+		const a = (n / 8) * Math.PI * 2 + 0.2;
+		const [y, z] = [Math.cos(a) * 0.036, Math.sin(a) * 0.036];
+		const tip = -0.42 - 0.05 * Math.sin(n * 1.7);
+		arms.push(tube([-0.14, y, z], [tip, y * 2.2, z * 2.2], 0.017, 0.003, 4, 6, 0.012).toNonIndexed());
+	}
+	for (const s of [1, -1]) arms.push(tube([-0.14, -0.012, 0.014 * s], [-0.5, -0.02, 0.05 * s], 0.008, 0.004, 3, 7, 0.012).toNonIndexed(), orb(0.016, -0.49, -0.02, 0.05 * s, 2.6, 0.7, 1, 6, 4).toNonIndexed());
+	const armPaint = mix(TOP, LOW, 0.35);
+	return build(
+		[
+			{ ...part(mantle, paint), rig: { move: Move.Bell, pivot: [0.5, 0.0, 0], swing: [0.14, -0.02, 0, 0] } },
+			part(head, paint),
+			...eyes(0.03, -0.07, 0.02, 0.058, [0.8, 0.82, 0.78]),
+			{ ...part(flat(side(FIN, 1), 0.01), mix(TOP, LOW, 0.15)), rig: { move: Move.TurnX, pivot: [0.37, 0, 0.0], swing: [0.4, 0, 1, 0] } },
+			{ ...part(flat(side(FIN, -1), 0.01), mix(TOP, LOW, 0.15)), rig: { move: Move.TurnX, pivot: [0.37, 0, 0.0], swing: [0.4, 0, -1, 0] } },
+			{ ...part(mergeGeometries(arms), armPaint), rig: { move: Move.Trail, pivot: [-0.14, 0, 0], swing: [0.06, 5, 0, 0.3] }, along: (x: number) => (-0.14 - x) / 0.36 } satisfies Part,
+		],
+		{ length: 2.4 * METRE, beat: 1.2, cruise: 0.9, bend: "none", reach: [0, 0, 0], wave: 0, glow: [0.9, 0.3, 0.25] },
+	);
+};
+
+/** What the view needs of the world each frame. */
+export interface DroneScene {
+	time: number;
+	dt: number;
+	/** How far the swell lifts what is built at a point, and how far it lifts the open sea there: a drone rides with what it builds. */
+	lift: (x: number, y: number, z: number) => number;
+	sea: (x: number, z: number) => number;
+	night: number;
+	eye: { x: number; y: number; z: number };
+	/** Whether the eye is under the water. */
+	under: boolean;
+}
+
+/** A spark, a bubble or a puff of ink: where it is, how it moves, how long it has lived of how long it will. */
+interface Mote {
+	kind: 0 | 1 | 2;
+	x: number;
+	y: number;
+	z: number;
+	vx: number;
+	vy: number;
+	vz: number;
+	life: number;
+	lasts: number;
+	size: number;
+}
+const MOTE_TINT: readonly Rgb[] = [
+	[1.7, 1.35, 0.6],
+	[1.25, 1.3, 1.3],
+	[0.04, 0.03, 0.05],
+];
+
+const GLOW_VERTEX = `
+attribute float aShine;
+varying vec2 vAt;
+varying float vShine;
+void main() {
+	vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.);
+	w.y += swell(w.xz, 1.).x + .015;
+	vAt = position.xz;
+	vShine = aShine;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const GLOW_FRAGMENT = `
+varying vec2 vAt;
+varying float vShine;
+void main() {
+	float r = length(vAt);
+	float soft = pow(max(0., 1. - r), 2.2);
+	gl_FragColor = vec4(vec3(.75, .95, .8) * soft * vShine, 1.);
+}`;
+
+export const createDroneView = (scene: TessellateScene) => {
+	const rovs = createHerd(scene, "rov", rov(), 48, true);
+	const squids = createHerd(scene, "humboldt", humboldt(), 2, true);
+	const MOTES = 360;
+	const moteGeometry = new THREE.IcosahedronGeometry(1, 0);
+	moteGeometry.deleteAttribute("uv");
+	const moteTint = new THREE.InstancedBufferAttribute(new Float32Array(MOTES * 3), 3);
+	moteGeometry.setAttribute("aTint", moteTint);
+	const moteMesh = scene.adopt(new THREE.InstancedMesh(moteGeometry, scene.shader(vertexDraped(DECK_CHOP), FRAGMENT), MOTES));
+	delete moteMesh.material.userData.depth;
+	moteMesh.count = 0;
+	moteMesh.visible = false;
+	// Ink is a cloud, not a thing: the same shapes, drawn thin so that what is in it is still seen through it.
+	const INKS = 40;
+	const inkGeometry = new THREE.IcosahedronGeometry(1, 1);
+	inkGeometry.deleteAttribute("uv");
+	inkGeometry.setAttribute("aTint", new THREE.InstancedBufferAttribute(new Float32Array(INKS * 3).fill(0.03), 3));
+	const inkMaterial = scene.shader(vertexDraped(DECK_CHOP), FRAGMENT.replace("vWorld)), 1.);", "vWorld)), .34);"));
+	delete inkMaterial.userData.depth;
+	Object.assign(inkMaterial, { transparent: true, depthWrite: false });
+	const inkMesh = scene.adopt(new THREE.InstancedMesh(inkGeometry, inkMaterial, INKS));
+	inkMesh.renderOrder = 4;
+	inkMesh.count = 0;
+	inkMesh.visible = false;
+	const motes: Mote[] = [];
+	const emit = (kind: Mote["kind"], x: number, y: number, z: number, spread: number, n: number) => {
+		for (let k = 0; k < n && motes.length < MOTES; k++) {
+			const [a, b] = [Math.random() * Math.PI * 2, Math.random() * 2 - 1];
+			const out = spread * (0.3 + 0.7 * Math.random());
+			if (kind === 0) motes.push({ kind, x, y, z, vx: Math.cos(a) * out, vy: b * out + 0.05, vz: Math.sin(a) * out, life: 0, lasts: 0.25 + 0.3 * Math.random(), size: 0.0035 + 0.003 * Math.random() });
+			else if (kind === 1) motes.push({ kind, x: x + Math.cos(a) * 0.02, y, z: z + Math.sin(a) * 0.02, vx: Math.cos(a) * 0.01, vy: 0.1 + 0.08 * Math.random(), vz: Math.sin(a) * 0.01, life: 0, lasts: 1.6 + 1.2 * Math.random(), size: 0.0018 + 0.0028 * Math.random() });
+			else motes.push({ kind, x: x + Math.cos(a) * out * 0.3, y: y + b * out * 0.2, z: z + Math.sin(a) * out * 0.3, vx: Math.cos(a) * out * 0.25, vy: b * out * 0.12, vz: Math.sin(a) * out * 0.25, life: 0, lasts: 4 + 3 * Math.random(), size: 0.025 + 0.03 * Math.random() });
+		}
+	};
+	// The glow on the water over each drone, for an eye above it: the sea is not seen through, but lamps under it show.
+	const GLOWS = 48;
+	const disc = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
+	const shine = new THREE.InstancedBufferAttribute(new Float32Array(GLOWS), 1);
+	disc.setAttribute("aShine", shine);
+	const glowMaterial = scene.shader(GLOW_VERTEX, GLOW_FRAGMENT);
+	delete glowMaterial.userData.depth;
+	Object.assign(glowMaterial, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+	const glowMesh = scene.adopt(new THREE.InstancedMesh(disc, glowMaterial, GLOWS));
+	glowMesh.renderOrder = 6;
+	glowMesh.count = 0;
+	glowMesh.visible = false;
+	const dummy = new THREE.Object3D();
+	const poseOf = (x: number, y: number, z: number, heading: number, pitch: number, more: Partial<Pose>): Pose => ({ x, y, z, heading, pitch, roll: 0, size: 1, phase: 0, effort: 0, out: 0, pose: 0, glow: 0, dark: 0, grown: 0, ...more });
+	/** How bright a drone's lamps are: full at night and in the deep, low near the top by day; stuttering when a squid is on it. */
+	const lampOf = (drone: Drone, ctx: DroneScene) => {
+		const dark = Math.max(ctx.night, Math.min(1, -drone.y / 2.5));
+		const steady = drone.state === "docked" ? 0.25 : 0.45 + 0.55 * dark;
+		const stutter = drone.fear > 0 ? (Math.sin(ctx.time * 37 + drone.id) * Math.sin(ctx.time * 23.3) > 0.1 - 0.5 * drone.fear ? 0.12 : 1) : 1;
+		return steady * stutter;
+	};
+	let sparkOwed = 0;
+	return {
+		/** One frame: every drone, the squid, the wrecks, and what flies off the work. */
+		draw(fleet: Fleet, ctx: DroneScene) {
+			const seen = (x: number, y: number, z: number) => Math.hypot(x - ctx.eye.x, z - ctx.eye.z) < 70 && (ctx.under || y > -0.6);
+			const drawnY = (x: number, y: number, z: number) => y + ctx.lift(x, y, z) - ctx.sea(x, z);
+			rovs.begin();
+			squids.begin();
+			let glows = 0;
+			sparkOwed += ctx.dt;
+			const spark = sparkOwed > 0.05;
+			if (spark) sparkOwed = 0;
+			for (const drone of fleet.drones()) {
+				const lamp = lampOf(drone, ctx);
+				if (seen(drone.x, drone.y, drone.z)) {
+					// It rolls a little into its turns and with the water; at work its arm trembles with the tool.
+					rovs.put(poseOf(drone.x, drawnY(drone.x, drone.y, drone.z), drone.z, drone.heading, drone.pitch, { roll: 0.05 * Math.sin(ctx.time * 1.3 + drone.id * 2.1), phase: ctx.time * 31, effort: drone.state === "work" && drone.arm >= 1 ? 1 : 0, pose: drone.arm, glow: lamp, grown: drone.cargo ? 1 : 0.001 }));
+				}
+				if (drone.state === "work" && drone.arm >= 1 && spark && Math.hypot(drone.x - ctx.eye.x, drone.y - ctx.eye.y, drone.z - ctx.eye.z) < 30) {
+					// The tool is at the wrist, a reach ahead of the bow.
+					const reach = 0.095;
+					const [tx, ty, tz] = [drone.x + Math.cos(drone.heading) * reach, drone.y - 0.022, drone.z + Math.sin(drone.heading) * reach];
+					emit(0, tx, ty, tz, 0.16, 2);
+					if (Math.random() < 0.5) emit(1, tx, ty + 0.01, tz, 0, 1);
+				}
+				// From above the water its lamps show as a glow on the surface, fainter the deeper it is.
+				if (!ctx.under && glows < GLOWS && Math.hypot(drone.x - ctx.eye.x, drone.z - ctx.eye.z) < 60) {
+					const depth = Math.max(0, -drone.y);
+					const k = lamp * (0.25 + 0.75 * ctx.night) * Math.exp(-depth * 0.16);
+					if (k > 0.02) {
+						dummy.position.set(drone.x, 0, drone.z);
+						const r = 0.12 + depth * 0.09;
+						dummy.scale.set(r, 1, r);
+						dummy.updateMatrix();
+						glowMesh.setMatrixAt(glows, dummy.matrix);
+						shine.setX(glows++, Math.min(1.2, k * 1.6));
+					}
+				}
+			}
+			for (const wreck of fleet.wrecks()) {
+				if (!seen(wreck.x, wreck.y, wreck.z)) continue;
+				// Dead in the water: lamps out, canted over, darkened; it turns as it falls.
+				const turn = wreck.down ? 0 : ctx.time * 0.8;
+				rovs.put(poseOf(wreck.x, drawnY(wreck.x, wreck.y, wreck.z) + 0.012, wreck.z, wreck.heading + turn, wreck.down ? 0.12 : 0.5, { roll: wreck.down ? 0.5 : 0.9 + turn, dark: 1, grown: 0.001, pose: 0.4 }));
+				if (!wreck.down && spark) emit(1, wreck.x, wreck.y, wreck.z, 0, 1);
+			}
+			const squid = fleet.squid();
+			if (squid && seen(squid.x, squid.y, squid.z)) {
+				// It comes arms first and leaves tail first; its arms are spread to take hold.
+				const heading = squid.state === "flee" ? squid.heading : squid.heading + Math.PI;
+				const pitch = squid.state === "flee" ? -0.3 : -squid.pitch;
+				const flush = 0.5 + 0.5 * Math.sin(ctx.time * (squid.state === "grab" ? 9 : 3));
+				squids.put(poseOf(squid.x, drawnY(squid.x, squid.y, squid.z), squid.z, heading, pitch, { phase: ctx.time * (squid.state === "stalk" || squid.state === "flee" ? 7.5 : 3), effort: squid.state === "grab" ? 0.3 : 1, glow: 0.25 * flush, dark: squid.state === "grab" ? flush * 0.6 : 0 }));
+			}
+			rovs.end();
+			squids.end();
+			glowMesh.count = glows;
+			glowMesh.visible = glows > 0;
+			if (glows) {
+				glowMesh.instanceMatrix.needsUpdate = true;
+				shine.needsUpdate = true;
+			}
+			// Sparks fly and die, bubbles go up, ink spreads and thins.
+			let [n, inks] = [0, 0];
+			for (let k = motes.length - 1; k >= 0; k--) {
+				const m = motes[k];
+				if (!m) continue;
+				m.life += ctx.dt;
+				if (m.life >= m.lasts || (m.kind === 1 && m.y > -0.02)) {
+					motes.splice(k, 1);
+					continue;
+				}
+				const drag = Math.exp(-ctx.dt * (m.kind === 0 ? 5 : m.kind === 2 ? 0.9 : 0.4));
+				m.vx *= drag;
+				m.vz *= drag;
+				if (m.kind !== 1) m.vy *= drag;
+				m.x += m.vx * ctx.dt;
+				m.y += m.vy * ctx.dt;
+				m.z += m.vz * ctx.dt;
+				const u = m.life / m.lasts;
+				const size = m.kind === 0 ? m.size * (1 - u) : m.kind === 1 ? m.size : m.size * (0.5 + 1.6 * Math.sqrt(u)) * (u > 0.7 ? (1 - u) / 0.3 : 1);
+				dummy.position.set(m.x, m.y, m.z);
+				dummy.scale.setScalar(Math.max(size, 1e-5));
+				dummy.rotation.set(m.life * 2, m.x * 40, 0);
+				dummy.updateMatrix();
+				if (m.kind === 2) {
+					if (inks < INKS) inkMesh.setMatrixAt(inks++, dummy.matrix);
+					continue;
+				}
+				moteMesh.setMatrixAt(n, dummy.matrix);
+				const tint = MOTE_TINT[m.kind] ?? MOTE_TINT[0];
+				if (tint) moteTint.setXYZ(n, tint[0], tint[1], tint[2]);
+				n++;
+			}
+			moteMesh.count = n;
+			moteMesh.visible = n > 0;
+			if (n) {
+				moteMesh.instanceMatrix.needsUpdate = true;
+				moteTint.needsUpdate = true;
+			}
+			inkMesh.count = inks;
+			inkMesh.visible = inks > 0;
+			if (inks) inkMesh.instanceMatrix.needsUpdate = true;
+		},
+		/** A squid's ink, let go at a point. */
+		ink: (x: number, y: number, z: number) => emit(2, x, y, z, 0.4, 22),
+		/** A burst of sparks and bubbles: a shock plate going off, a frame giving way. */
+		burst(x: number, y: number, z: number) {
+			emit(0, x, y, z, 0.5, 30);
+			emit(1, x, y, z, 0, 12);
+		},
+		/** The lamps of the drones nearest the eye, as lights for the scene: what they work on is lit by them. */
+		lamps(fleet: Fleet, ctx: DroneScene, most: number) {
+			return fleet
+				.drones()
+				.filter((drone) => drone.state !== "docked")
+				.map((drone) => ({ drone, d: Math.hypot(drone.x - ctx.eye.x, drone.y - ctx.eye.y, drone.z - ctx.eye.z) }))
+				.filter((one) => one.d < 25)
+				.sort((a, b) => a.d - b.d)
+				.slice(0, most)
+				.map(({ drone }) => {
+					const k = lampOf(drone, ctx);
+					return { x: drone.x + Math.cos(drone.heading) * 0.12, y: drone.y + ctx.lift(drone.x, drone.y, drone.z), z: drone.z + Math.sin(drone.heading) * 0.12, r: 1.2 * k, g: 1.1 * k, b: 0.8 * k, reach: 0.9 };
+				});
+		},
+		/** For tests: how many of each thing are drawn. */
+		debug: () => ({ rovs: rovs.mesh.count, squids: squids.mesh.count, motes: moteMesh.count, glows: glowMesh.count }),
+		dispose() {
+			rovs.dispose();
+			squids.dispose();
+			scene.drop(moteMesh);
+			scene.drop(inkMesh);
+			scene.drop(glowMesh);
+			moteGeometry.dispose();
+			inkGeometry.dispose();
+			disc.dispose();
+		},
+	};
+};
+export type DroneView = ReturnType<typeof createDroneView>;

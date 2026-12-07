@@ -542,7 +542,7 @@ export default [
 					);
 					await check(ctx, `the picker (${size})`, () => {
 						equal(picker.groups.slice(0, 3), ["Build", "Fit", "Live"], "the groups, in order, named for a screen reader");
-						equal([picker.parts, picker.written], [28, ""], "every part there is, and none of it written out");
+						equal([picker.parts, picker.written], [29, ""], "every part there is (the Drone dock among them), and none of it written out");
 						truthy(picker.wide && picker.reach, "every picture within the page, or a scroll away");
 						truthy(picker.barUp, "the bar still on top, to be filled");
 					});

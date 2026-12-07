@@ -91,7 +91,7 @@ const ROOM: Record<SpeciesId, number> = { sardine: 460, herring: 460, tuna: 16, 
 // ── Drawing ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** One animal as it is drawn this frame: where it is (its height a depth under the swell), how it is turned, and how it moves. */
-interface Pose {
+export interface Pose {
 	x: number;
 	y: number;
 	z: number;
@@ -109,133 +109,138 @@ interface Pose {
 	grown: number;
 }
 
+/**
+ * One kind of thing that swims, drawn as many times as it has room for in one mesh: an animal, or a machine built the
+ * same way (droneView.ts). `afloat` false holds the copies where they are put (the gallery).
+ */
+export const createHerd = <Id extends string>(scene: TessellateScene, id: Id, species: Species, room: number, afloat: boolean) => {
+	const material = scene.shader(SWIMMING, SWIMMING_FRAGMENT);
+	// Kept out of the sun's view: they cast no shadow, and the shadow pass is spared drawing them.
+	delete material.userData.depth;
+	const pivot = Array.from({ length: 8 }, () => new THREE.Vector4());
+	const swing = Array.from({ length: 8 }, () => new THREE.Vector4());
+	species.rigs.forEach((rig, n) => {
+		pivot[n + 1]?.set(rig.pivot[0], rig.pivot[1], rig.pivot[2], rig.move);
+		swing[n + 1]?.set(...rig.swing);
+	});
+	const bend = species.bend;
+	material.uniforms = {
+		...material.uniforms,
+		uPivot: { value: pivot },
+		uSwing: { value: swing },
+		uBody: { value: new THREE.Vector4(bend === "side" ? 1 : 0, bend === "up" ? 1 : 0, species.wave, 0.5) },
+		uReach: { value: new THREE.Vector4(...species.reach, 0) },
+		uGlowCol: { value: new THREE.Vector3(...species.glow) },
+		uAfloat: { value: afloat ? 1 : 0 },
+	};
+	const state = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
+	const look = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
+	state.setUsage(THREE.DynamicDrawUsage);
+	look.setUsage(THREE.DynamicDrawUsage);
+	species.geometry.setAttribute("aState", state);
+	species.geometry.setAttribute("aLook", look);
+	const mesh = scene.adopt(new THREE.InstancedMesh(species.geometry, material, room));
+	mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+	mesh.count = 0;
+	mesh.visible = false;
+	let n = 0;
+	// Where this frame's copies are, all told: the scene leaves the mesh out when none of them is in view.
+	const ball = new THREE.Sphere();
+	const [least, most] = [new THREE.Vector3(), new THREE.Vector3()];
+	let long = 0;
+	species.geometry.computeBoundingSphere();
+	const girth = (species.geometry.boundingSphere?.radius ?? 1) + (species.geometry.boundingSphere?.center.length() ?? 0);
+	const matrix = mesh.instanceMatrix.array as Float32Array;
+	const states = state.array as Float32Array;
+	const looks = look.array as Float32Array;
+	/** What was drawn, for the audit: each copy's pose, as far as the mesh's count (it is written over each frame, not emptied, which would let its store go). */
+	const drawn: Pose[] = [];
+	return {
+		id,
+		species,
+		mesh,
+		material,
+		drawn,
+		begin() {
+			n = 0;
+			least.setScalar(Infinity);
+			most.setScalar(-Infinity);
+			long = 0;
+		},
+		/** Draws one copy: `p` as it is, but at `x`, `z` in the scene. */
+		put(p: Pose, x = p.x, z = p.z) {
+			if (n >= room) return;
+			// The frame: turned to its heading (about y), pitched (about z), rolled (about x), as three.js's "YZX" Euler.
+			// Hundreds of copies a frame: plain numbers, nothing made to be thrown away.
+			const a = Math.cos(p.roll);
+			const b = Math.sin(p.roll);
+			const c = Math.cos(-p.heading);
+			const d = Math.sin(-p.heading);
+			const e = Math.cos(p.pitch);
+			const f = Math.sin(p.pitch);
+			const s = species.length * p.size;
+			const o = n * 16;
+			matrix[o] = c * e * s;
+			matrix[o + 1] = f * s;
+			matrix[o + 2] = -d * e * s;
+			matrix[o + 3] = 0;
+			matrix[o + 4] = (b * d - a * c * f) * s;
+			matrix[o + 5] = a * e * s;
+			matrix[o + 6] = (a * d * f + b * c) * s;
+			matrix[o + 7] = 0;
+			matrix[o + 8] = (b * c * f + a * d) * s;
+			matrix[o + 9] = -b * e * s;
+			matrix[o + 10] = (a * c - b * d * f) * s;
+			matrix[o + 11] = 0;
+			matrix[o + 12] = x;
+			matrix[o + 13] = p.y;
+			matrix[o + 14] = z;
+			matrix[o + 15] = 1;
+			const k = n * 4;
+			states[k] = p.phase;
+			states[k + 1] = p.effort;
+			states[k + 2] = p.out;
+			states[k + 3] = p.pose;
+			looks[k] = p.glow;
+			looks[k + 1] = p.dark;
+			looks[k + 2] = p.grown;
+			drawn[n] = p;
+			n++;
+			least.set(Math.min(least.x, x), Math.min(least.y, p.y), Math.min(least.z, z));
+			most.set(Math.max(most.x, x), Math.max(most.y, p.y), Math.max(most.z, z));
+			long = Math.max(long, s);
+		},
+		end() {
+			mesh.count = n;
+			mesh.visible = n > 0;
+			if (!n) return;
+			// As far from the middle of them all as the farthest of them, and then as far again as any part of one reaches
+			// from its own middle (a jelly's arms trail and sway: half as much again); and they ride the swell.
+			ball.center.addVectors(least, most).multiplyScalar(0.5);
+			ball.radius = least.distanceTo(most) / 2 + 1.5 * girth * long + 0.5;
+			scene.bound(mesh, { ball, rides: true });
+			mesh.instanceMatrix.clearUpdateRanges();
+			mesh.instanceMatrix.addUpdateRange(0, n * 16);
+			mesh.instanceMatrix.needsUpdate = true;
+			state.clearUpdateRanges();
+			state.addUpdateRange(0, n * 4);
+			state.needsUpdate = true;
+			look.clearUpdateRanges();
+			look.addUpdateRange(0, n * 4);
+			look.needsUpdate = true;
+		},
+		dispose() {
+			scene.drop(mesh);
+			species.geometry.dispose();
+			material.dispose();
+		},
+	};
+};
+
 /** Every species drawn at once, each with as many copies as it has room for. `afloat` false holds them where they are put (the gallery). */
 const stock = (scene: TessellateScene, afloat: boolean) => {
 	const herds = new Map<SpeciesId, ReturnType<typeof herdOf>>();
-	const herdOf = (id: SpeciesId, room: number) => {
-		const species: Species = SPECIES[id]();
-		const material = scene.shader(SWIMMING, SWIMMING_FRAGMENT);
-		// Kept out of the sun's view: they cast no shadow, and the shadow pass is spared drawing them.
-		delete material.userData.depth;
-		const pivot = Array.from({ length: 8 }, () => new THREE.Vector4());
-		const swing = Array.from({ length: 8 }, () => new THREE.Vector4());
-		species.rigs.forEach((rig, n) => {
-			pivot[n + 1]?.set(rig.pivot[0], rig.pivot[1], rig.pivot[2], rig.move);
-			swing[n + 1]?.set(...rig.swing);
-		});
-		const bend = species.bend;
-		material.uniforms = {
-			...material.uniforms,
-			uPivot: { value: pivot },
-			uSwing: { value: swing },
-			uBody: { value: new THREE.Vector4(bend === "side" ? 1 : 0, bend === "up" ? 1 : 0, species.wave, 0.5) },
-			uReach: { value: new THREE.Vector4(...species.reach, 0) },
-			uGlowCol: { value: new THREE.Vector3(...species.glow) },
-			uAfloat: { value: afloat ? 1 : 0 },
-		};
-		const state = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
-		const look = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
-		state.setUsage(THREE.DynamicDrawUsage);
-		look.setUsage(THREE.DynamicDrawUsage);
-		species.geometry.setAttribute("aState", state);
-		species.geometry.setAttribute("aLook", look);
-		const mesh = scene.adopt(new THREE.InstancedMesh(species.geometry, material, room));
-		mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-		mesh.count = 0;
-		mesh.visible = false;
-		let n = 0;
-		// Where this frame's copies are, all told: the scene leaves the mesh out when none of them is in view.
-		const ball = new THREE.Sphere();
-		const [least, most] = [new THREE.Vector3(), new THREE.Vector3()];
-		let long = 0;
-		species.geometry.computeBoundingSphere();
-		const girth = (species.geometry.boundingSphere?.radius ?? 1) + (species.geometry.boundingSphere?.center.length() ?? 0);
-		const matrix = mesh.instanceMatrix.array as Float32Array;
-		const states = state.array as Float32Array;
-		const looks = look.array as Float32Array;
-		/** What was drawn, for the audit: each copy's pose, as far as the mesh's count (it is written over each frame, not emptied, which would let its store go). */
-		const drawn: Pose[] = [];
-		return {
-			id,
-			species,
-			mesh,
-			material,
-			drawn,
-			begin() {
-				n = 0;
-				least.setScalar(Infinity);
-				most.setScalar(-Infinity);
-				long = 0;
-			},
-			/** Draws one copy: `p` as it is, but at `x`, `z` in the scene. */
-			put(p: Pose, x = p.x, z = p.z) {
-				if (n >= room) return;
-				// The frame: turned to its heading (about y), pitched (about z), rolled (about x), as three.js's "YZX" Euler.
-				// Hundreds of copies a frame: plain numbers, nothing made to be thrown away.
-				const a = Math.cos(p.roll);
-				const b = Math.sin(p.roll);
-				const c = Math.cos(-p.heading);
-				const d = Math.sin(-p.heading);
-				const e = Math.cos(p.pitch);
-				const f = Math.sin(p.pitch);
-				const s = species.length * p.size;
-				const o = n * 16;
-				matrix[o] = c * e * s;
-				matrix[o + 1] = f * s;
-				matrix[o + 2] = -d * e * s;
-				matrix[o + 3] = 0;
-				matrix[o + 4] = (b * d - a * c * f) * s;
-				matrix[o + 5] = a * e * s;
-				matrix[o + 6] = (a * d * f + b * c) * s;
-				matrix[o + 7] = 0;
-				matrix[o + 8] = (b * c * f + a * d) * s;
-				matrix[o + 9] = -b * e * s;
-				matrix[o + 10] = (a * c - b * d * f) * s;
-				matrix[o + 11] = 0;
-				matrix[o + 12] = x;
-				matrix[o + 13] = p.y;
-				matrix[o + 14] = z;
-				matrix[o + 15] = 1;
-				const k = n * 4;
-				states[k] = p.phase;
-				states[k + 1] = p.effort;
-				states[k + 2] = p.out;
-				states[k + 3] = p.pose;
-				looks[k] = p.glow;
-				looks[k + 1] = p.dark;
-				looks[k + 2] = p.grown;
-				drawn[n] = p;
-				n++;
-				least.set(Math.min(least.x, x), Math.min(least.y, p.y), Math.min(least.z, z));
-				most.set(Math.max(most.x, x), Math.max(most.y, p.y), Math.max(most.z, z));
-				long = Math.max(long, s);
-			},
-			end() {
-				mesh.count = n;
-				mesh.visible = n > 0;
-				if (!n) return;
-				// As far from the middle of them all as the farthest of them, and then as far again as any part of one reaches
-				// from its own middle (a jelly's arms trail and sway: half as much again); and they ride the swell.
-				ball.center.addVectors(least, most).multiplyScalar(0.5);
-				ball.radius = least.distanceTo(most) / 2 + 1.5 * girth * long + 0.5;
-				scene.bound(mesh, { ball, rides: true });
-				mesh.instanceMatrix.clearUpdateRanges();
-				mesh.instanceMatrix.addUpdateRange(0, n * 16);
-				mesh.instanceMatrix.needsUpdate = true;
-				state.clearUpdateRanges();
-				state.addUpdateRange(0, n * 4);
-				state.needsUpdate = true;
-				look.clearUpdateRanges();
-				look.addUpdateRange(0, n * 4);
-				look.needsUpdate = true;
-			},
-			dispose() {
-				scene.drop(mesh);
-				species.geometry.dispose();
-				material.dispose();
-			},
-		};
-	};
+	const herdOf = (id: SpeciesId, room: number) => createHerd(scene, id, SPECIES[id](), room, afloat);
 	return {
 		herds,
 		herd: (id: SpeciesId) => {

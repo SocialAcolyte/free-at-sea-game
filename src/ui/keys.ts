@@ -67,6 +67,7 @@ export const KEYS: readonly KeyDef[] = [
 	{ id: "race", code: "KeyO", says: { foot: "Near another player: challenge them to a race, or say yes to theirs" } },
 	{ id: "raceNo", code: "KeyI", says: { foot: "Say no to a race" } },
 	{ id: "parts", code: "Backspace", says: { build: "Every part: the picker" } },
+	{ id: "drone", code: "Delete", says: { build: "Another builder drone: they build what is marked under the water" } },
 	{ id: "shapePrev", code: "BracketLeft", says: { build: "The bar: the part before" } },
 	{ id: "shapeNext", code: "BracketRight", says: { build: "The bar: the part after" } },
 	{ id: "style", code: "Semicolon", says: { build: "Style" } },
