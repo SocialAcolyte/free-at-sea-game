@@ -1593,7 +1593,8 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				const a = turn * ((time * (0.42 + 0.08 * n)) / Math.max(r, 2) + n * 2.2);
 				const spot = circling[n];
 				// Now and then one comes up on its round until its fin cuts the surface, and goes down again: seen from a deck or a boat.
-				const finned = finUp(time, n);
+				// In a storm's swell they keep down: no fin is shown through a running sea.
+				const finned = finUp(time, n) * Math.min(1, Math.max(0, (3 - (uCalm?.value ?? 1)) / 1.5));
 				const deep = -0.7 - n * 0.45 + 0.15 * Math.sin(time * 0.4 + n);
 				if (spot) Object.assign(spot, { x: haunt.x + r * Math.cos(a), y: deep + (-0.05 - deep) * finned, z: haunt.z + r * Math.sin(a), heading: a + (turn * Math.PI) / 2 });
 				if (spot && finned > 0.9 && animal.group.visible && Math.floor(time * 3) !== Math.floor((time - dt) * 3)) scene.ripple(spot.x, spot.z, 0.2);

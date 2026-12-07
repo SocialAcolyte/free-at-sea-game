@@ -10000,6 +10000,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			tier: { n: tier, name: tierName(tier), next: tierGoals(tier + 1, tierView()), view: tierView(), built: [...builtOnce], upkeep: upkeep() },
 			/** The telescope: in the hand, how far up, how many times larger it makes the view and at what it is set, how far its round has closed in, the camera's look, and what is at the middle of the round. */
 			telescope: { held: living.held() === "telescope", up: scope.up, atEye: hand.atEye ?? 0, power: scope.power, times: scope.times, closed: scope.closed, fov: scene.camera.fov, eyeFov: 68, spread: scope.spread, way: scope.way.toArray(), drift: { ...scope.drift }, line: scope.line, seen: scope.seen, handShown: hand.group.visible, can: scopeCan() },
+			/** What is felt: the knock the view has taken and what it does to the eye, and the hold a blow leaves. */
+			feel: { trauma: follow.trauma(), hitstop: Math.max(0, hitstop), ...follow.feel(), tool: living.held(), eyeLag, passing: passing !== null },
 			/** What is felt: the knock the view has taken and what it does to the eye, the hold a blow leaves, and the lens. */
 			me: { x: me.x, z: me.z, aboard: me.aboard, towing: me.towing, level: me.level, y: me.y, on: me.on, stair: me.stair && { ...me.stair, of: stairLength }, cellar: me.cellar, deep: me.deep },
 			domes: [...domes.values()].map((d) => ({ ...d, id: domeId(d.q, d.r), ...bare.slot(d.q, d.r), joins: joinsAt(d.q, d.r, d.level).filter(Boolean).length })),
