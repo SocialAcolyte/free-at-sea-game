@@ -90,7 +90,8 @@ export default [
 			equal(start.bases, 1, "bases");
 			equal([start.wet, start.card], [false, null], "the player stands on the quay, with no card to read first");
 			// The readouts say what the game says: the body's own at once, the town's behind the Town word.
-			matches(await game.waitText("[data-goals]", /TO OUTPOST/i), /PLATFORMS 2 \/ 3/i, "the goal line");
+			matches(await game.waitText("[data-goals]", /FIRST STEPS/i), /TAKE 3 THINGS/i, "the goal line: the first step");
+			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Platforms 2 / 3", "and what Outpost takes in the tier's account");
 			matches(await game.text("[data-self]"), /RAFT/i, "the tier among the body's readouts");
 			await game.click("[data-town-open]");
 			const hud = await game.waitText("[data-hud]", /CREDITS \| 10/i);

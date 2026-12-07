@@ -104,6 +104,10 @@ interface Todo {
 	reward: string;
 }
 
+/** How long a tier reached has the view to itself: as long as its name stands (style.css, `.tierup[data-on]`). */
+const TIER_UP_MS = 7000;
+let tierUpTimer = 0;
+
 /** What the tech tree asks of the readouts: whether the workbench is in reach just now. */
 export const selfNow = { bench: false };
 
@@ -643,6 +647,11 @@ export const ui: Ui & Extras = {
 		);
 		into.hidden = false;
 		again(into);
+		// The moment is the tier's own: for as long as its name stands, the lines that come and go round it (news,
+		// tips, a banner, the name of a part) are held back, and the game holds its cards.
+		body.setAttribute("data-tierup-on", "");
+		window.clearTimeout(tierUpTimer);
+		tierUpTimer = window.setTimeout(() => body.removeAttribute("data-tierup-on"), TIER_UP_MS);
 	},
 };
 

@@ -1620,11 +1620,26 @@ body[data-sheet] .talk:not(.incident) {
 	animation: show 7s both;
 }
 
+/* Behind the name, the view is dimmed toward its middle, so the words stand on their own and not on the scene. */
+.tierup::before {
+	content: "";
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	background: radial-gradient(ellipse 70% 45% at 50% 32%, oklch(0.16 0.03 250 / 0.5), transparent 75%);
+}
+
+/* While it stands, nothing else comes and goes round it: the news line, tips, a banner, the name of a part in hand. */
+body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .hand) {
+	visibility: hidden;
+}
+
 .tierup h2 {
 	font-family: var(--hero);
 	font-weight: 400;
 	font-size: min(17vw, 9.5rem);
-	line-height: 1;
+	line-height: 1.05;
+	margin-block-end: 0.5rem;
 	text-transform: uppercase;
 	text-shadow: 0 0 1.5em oklch(0.12 0.03 250);
 }

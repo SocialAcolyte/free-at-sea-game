@@ -94,7 +94,7 @@ import { floorAt, SEABED } from "./seabed";
 import { type BaseRecord, goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
 import { seaway } from "./lanes";
-import { createTodo } from "./todo";
+import { createTodo, FIRST_STEPS } from "./todo";
 import type { createScenery } from "./scenery";
 import { createSurvey } from "./survey";
 import { createStructures, DECK, FINISH, type Prism } from "./structures";
@@ -1642,6 +1642,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			marks.platforms = decks;
 		}
 	};
+	/** When a tier reached was last said across the view: for as long as its name stands no card is handed over it. */
+	let tierSaidAt = -99;
+	const TIER_SAYING = 7;
+	const tierSaying = () => time - tierSaidAt < TIER_SAYING;
 	/** The base climbs when it meets everything the next tier takes. There is no last tier. */
 	const settle = () => {
 		flow = flowOf(townNow());
@@ -1661,6 +1665,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		audio.rise();
 		const opens = mode.creative ? [] : openedBy(tier).map(titleOf);
 		// The name across the view says it; where there is none to show it, the news line does.
+		tierSaidAt = time;
 		if (ui.tier) ui.tier({ tier, name: tierName(tier), opens });
 		else ui.news(tierLine(tier, mode.creative ? () => "" : titleOf), "good");
 		dirty = true;
@@ -3294,8 +3299,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** Something found that has a few lines to read: it goes on a card when they next have a hand free. */
 	let pendingLore: Lore | null = null;
 	const tell = () => {
-		// Nothing to read while a shark is coming: the card would sit over the fight.
-		if (time < nextBeat || hunted || fight.cue || !pendingLore) return;
+		// Nothing to read while a shark is coming: the card would sit over the fight. Nor over a tier's name.
+		if (time < nextBeat || hunted || fight.cue || !pendingLore || tierSaying()) return;
 		const lore = pendingLore;
 		pendingLore = null;
 		showBeat(loreBeat(lore));
@@ -3835,7 +3840,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			life.counted(count, by);
 		};
 	}
-	let todoSaid = "";
 	let todoAt = -10;
 	const todoView = () => ({ knife: living.has("knife"), boatLeft: FITTING_IDS.filter((id) => !living.owned(id)).length, land: scenery.hasLand() });
 	/** Looked at twice a second: what stands is counted, what is done is paid and replaced, and the page is told when the list changes. */
@@ -3851,11 +3855,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			ui.news(`Done: ${goal.label} · ${todo.rewardOf(goal)}${goal.gift.length ? " into the store" : ""}`, "good");
 			dirty = true;
 		}
-		const list = todo.list();
-		const said = JSON.stringify(list);
-		if (said === todoSaid) return;
-		todoSaid = said;
-		ui.todo?.(list);
+	};
+	/**
+	 * The world's first hour, while the base is still a Raft: as long as it lasts and one of its steps is left (todo.ts
+	 * `FIRST_STEPS`), that step is what the goal line asks for, one at a time. The other standing goals are paid as
+	 * they are met, and not listed.
+	 */
+	const FIRST_HOUR = 3600;
+	const firstStep = () => {
+		if (clock() >= FIRST_HOUR || tier >= 1) return null;
+		const step = todo.list().find((one) => FIRST_STEPS.includes(one.id));
+		return step ? { label: "", chapter: "First steps", items: [{ label: `${step.label} · ${step.done} / ${step.of}`, done: false }] } : null;
 	};
 	/** What stands between the player and something the Supplier sells: its plan is not learned ("Workbench"), or the base's tier is short ("Outpost"); "" when it is sold. */
 	const lockOf = (what: string) => living.lock(what);
@@ -4713,7 +4723,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		},
 		lookAt: (x, z) => follow.face(Math.atan2(z - adrift.z - me.z, x - adrift.x - me.x), -0.16),
 		refuel,
-		busy: () => !!telling || !!fade || calling,
+		busy: () => !!telling || !!fade || calling || tierSaying(),
 		// The settlers wait until the base is more than a raft, or the first night is behind it, for a quiet moment a little way into a sitting, and say nothing where they are asked to keep quiet.
 		settlersAsk: () => (tier >= 1 || day >= 1) && time > 40 && QUERY.get("settlers") !== "quiet",
 		settlerFace: () => ({ id: 8200 + index, name: nameOf(8200 + index), job: `${callingOf(8200 + index)} · ${world.bases[index]?.name ?? "Home"}` }),
@@ -9342,8 +9352,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 
 			flow = flowOf(townNow());
 			const moods = [...homes.values()].map((home) => home.mood);
-			// The goal line: the tracked mission's next step where there is one, else what the next tier takes.
-			ui.goals(missionGoal() ?? tierGoals(tier + 1, tierView()));
+			// The goal line says one thing: the tracked mission's next step; else, in the first hour, its next step; else
+			// what the next tier takes.
+			ui.goals(missionGoal() ?? firstStep() ?? tierGoals(tier + 1, tierView()));
 			ui.body(
 				{
 							lives: body.lives,

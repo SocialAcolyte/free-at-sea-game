@@ -134,24 +134,28 @@ const SCENARIOS = [
 	},
 	{
 		name: "first-goals",
-		about: "The line under the readouts is what Outpost takes, each as have / need; the first hour's three goals stand beside it, counted as they are done, and the first tool made brings the next on",
+		about: "The goal line says one thing: in the first hour, its next step, counted as it is done, with no list of goals under it; each step done brings the next on, and once the base is an Outpost the line is the next tier's needs",
 		async run(ctx) {
 			const game = await fresh(ctx);
-			const line = await game.waitText("[data-goals]", /TO OUTPOST/i);
-			matches(line, /^TO OUTPOST \| PLATFORMS 2 \/ 3 \| BUILDS \d+ \/ 2 \| RENOWN 0 \/ 20$/i, "the line at the founding");
+			matches(await game.waitText("[data-goals]", /FIRST STEPS/i), /^FIRST STEPS \| TAKE 3 THINGS · 0 \/ 3$/i, "the line at the founding: the first step, and only that");
+			equal(await game.text("[data-todo]"), "", "no list of goals under it");
+			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Platforms 2 / 3", "what Outpost takes is in the tier's own account");
 			const needs = Object.fromEntries((await game.g(`d.tier.next.items`)).map((item) => [item.label.split(" ")[0], item.done]));
-			equal([needs.Platforms, needs.Renown], [false, false], "a new quay has neither the platforms nor the Renown Outpost takes");
-			matches(await game.waitText("[data-todo]", /TAKE 3 THINGS/i), /TAKE 3 THINGS \| 0 OF 3 \| MAKE THE FIRST TOOL \| 0 OF 1 \| EAT A FISH \| 0 OF 1/i, "the first hour's goals");
-			// The knife made is the first tool: its goal is done, and the night afloat takes its place.
+			equal([needs.Platforms, needs.Builds, needs.Renown], [false, false, false], "a new quay has neither the platforms, the builds nor the Renown Outpost takes");
+			// Three things taken: the step is done, paid in Renown, and the next is the first tool.
+			await game.call(`g.testCount("gathered", 3)`);
+			matches(await game.waitText("[data-goals]", /FIRST TOOL/i), /^FIRST STEPS \| MAKE THE FIRST TOOL · 0 \/ 1$/i, "the next step");
+			// The knife made is the first tool, and a meal is next.
 			await game.call(`[g.testGive("shell", 2), g.testGive("wood", 1), g.testGo("bench")]`);
 			await until(async () => /MAKE/i.test(await game.text("[data-prompt]")), { what: "Make to be offered at the workbench" });
 			await game.page.press("k");
 			await game.waitFor(`d.living.owned.includes("knife")`, { what: "the knife to be made" });
-			await game.waitText("[data-todo]", /SLEEP AFLOAT/i);
-			falsy(/MAKE THE FIRST TOOL/i.test(await game.text("[data-todo]")), "the tool's goal, once it is made");
-			atLeast(await game.g(`d.renown.total`), 2, "the goal done gave its Renown");
-			matches(await game.waitText("[data-goals]", /RENOWN [1-9]/i), /RENOWN \d+ \/ 20/i, "and the line under the readouts counts it");
-			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Platforms 2 / 3", "the tier's own account says the same");
+			matches(await game.waitText("[data-goals]", /EAT A FISH/i), /^FIRST STEPS \| EAT A FISH · 0 \/ 1$/i, "the step after the tool");
+			atLeast(await game.g(`d.renown.total`), 3, "the steps done gave their Renown");
+			equal(await game.text("[data-todo]"), "", "and still no list under the line");
+			// An Outpost is past the first steps: the line is what Hamlet takes.
+			equal(await game.call(`g.testTier(1)`), "Outpost", "the base is put at Outpost");
+			matches(await game.waitText("[data-goals]", /TO HAMLET/i), /RESIDENTS \d+ \/ 5/i, "the next tier's needs");
 		},
 	},
 	{

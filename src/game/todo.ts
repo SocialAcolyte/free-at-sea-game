@@ -49,6 +49,8 @@ export const GOALS: readonly Goal[] = [
 ];
 /** How many stand at a time. */
 export const STANDING = 3;
+/** The first hour's steps, in the order they are lived: while one is left, it is what the goal line asks for. */
+export const FIRST_STEPS: readonly string[] = ["take", "tool", "eat", "sleep"];
 
 export interface TodoSave {
 	counts: [Count, number][];

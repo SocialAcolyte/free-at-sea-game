@@ -14,7 +14,7 @@ const shot = async (game, name) => {
 export default [
 	{
 		name: "start-flow",
-		about: "New World asks for a look, then the world and how hard, then a site: nothing asks who you are or how the town is governed, and the game opens on foot at Raft with the next tier's needs under the readouts",
+		about: "New World asks for a look, then the world and how hard, then a site: nothing asks who you are or how the town is governed, and the game opens on foot at Raft with the first step under the readouts",
 		async run(ctx) {
 			const game = await ctx.open();
 			await shot(game, "01-start");
@@ -48,7 +48,9 @@ export default [
 			equal([d.tier, d.name], [0, "Raft"], "a new base is a Raft");
 			falsy(d.above, "seen through the player's own eyes");
 			equal(d.lives, 3, "three lives");
-			matches(await game.waitText("[data-goals]", /To Outpost/i), /Platforms \d+ \/ 3.*Builds \d+ \/ 2.*Renown 0 \/ 20/i, "the goal line is the next tier's needs, each as have / need");
+			// The goal line says one thing: the first hour's first step. What Outpost takes is the tier's own account.
+			matches(await game.waitText("[data-goals]", /First steps/i), /^First steps \| Take 3 things · 0 \/ 3$/i, "the goal line is the first step, and only that");
+			matches((await game.call(`g.explain("tier")`)).lines.join(" | "), /Platforms \d+ \/ 3.*Builds \d+ \/ 4.*Renown 0 \/ 20/i, "the next tier's needs, each as have / need");
 			matches(await game.text("[data-self]"), /Raft[\s|]*Renown[\s|]*0/i, "the tier and the Renown are among the readouts");
 			falsy(await game.exists("[data-play-switch]"), "there is no other way of playing to switch to");
 			await sleep(1500);
