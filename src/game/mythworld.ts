@@ -802,7 +802,7 @@ export const createMyth = (scene: TessellateScene, hooks: Hooks = {}) => {
 			if (stelmo && fire?.group.visible && Math.hypot(fire.group.position.x - x, fire.group.position.y - y, fire.group.position.z - z) <= reach) list.push({ id: "stelmo", x: fire.group.position.x, y: fire.group.position.y, z: fire.group.position.z });
 			return list;
 		},
-		/** How far each reaches from the points `seen` gives of it, for a glass looked through: world units. */
+		/** How far each reaches from the points `seen` gives of it, for a telescope looked through: world units. */
 		size: (id: MythId) => ({ kraken: 0.5, serpent: 0.3, aspidochelone: 1.2, selkie: 0.08, dutchman: 1, stelmo: 0.1 })[id],
 		/** The lights they carry, for the renderer: the Dutchman's lanterns, the fire on a masthead. */
 		lights() {

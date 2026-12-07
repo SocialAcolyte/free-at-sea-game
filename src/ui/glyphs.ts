@@ -9,6 +9,14 @@ const ring = (x: number, y: number, r: number) => `M${x - r} ${y}a${r} ${r} 0 1 
 /** A deck, seen from above. */
 const hex = (x: number, y: number, r: number) => `${[0, 1, 2, 3, 4, 5].map((n) => `${n ? "L" : "M"}${(x + Math.cos((n * Math.PI) / 3) * r).toFixed(1)} ${(y + Math.sin((n * Math.PI) / 3) * r).toFixed(1)}`).join("")}Z`;
 
+/** A round tube seen side on, along a line leaning up to the right: from `a` to `b` along it, `r` either side, as a closed outline. */
+const draw = (a: number, b: number, r: number, lean = -0.52) => {
+	const [c, s] = [Math.cos(lean), Math.sin(lean)];
+	const at = (u: number, v: number) => `${(u * c - v * s).toFixed(1)} ${(u * s + v * c).toFixed(1)}`;
+	return `M${at(a, -r)}L${at(b, -r)}L${at(b, r)}L${at(a, r)}Z`;
+};
+/** A telescope drawn out: the eyepiece's draw, the middle one, and the barrel with its shade. */
+const SCOPE = `${draw(-9.6, -5, 1.3)}${draw(-5, -0.4, 2)}${draw(-0.4, 6.6, 2.7)}${draw(6.6, 9, 3.2)}`;
 const VEST = "M-4-8L-8-4.5L-5.5-1.5V8H5.5V-1.5L8-4.5L4-8Q0-4.5-4-8ZM0-5.2V8M-5.5 2H5.5";
 const SPEAR = "M-8 8L8-8M8-8L2.5-7M8-8L7-2.5M-5 2.5L-2.5 5";
 const CRANE = "M-5.5 8.5V-6.5L7-3.5M-5.5-1L.6-5M7-3.5V2.5M7 2.5Q4.5 2.5 4.5 5Q4.5 7.2 7 7.2M-8.5 8.5H-2.5";
@@ -29,7 +37,7 @@ const SIGNS: Record<string, string> = {
 	tank: TANK,
 	belt: "M-9.5-1.5H-6.5M-9.5 1.5H-6.5M-2.5-1.5H2.5M-2.5 1.5H2.5M6.5-1.5H9.5M6.5 1.5H9.5M-6.5-3.8H-2.5V3.8H-6.5ZM2.5-3.8H6.5V3.8H2.5Z",
 	trust: "M-9.5 2.5Q-5.5-5 1.5-4.8Q6.5-4.5 9.8-.8Q6.5-.6 3.8 1Q-.5 3.6-5.5 2.6L-8.2 6ZM-2-4.6L.2-8.8L2.6-4.6M0 2.6L1.2 6",
-	glass: `${ring(-1.8, -1.8, 5.6)}M2.2 2.2L8.6 8.6M-5.2-2.2Q-5.2-5.2-2.2-5.2`,
+	telescope: SCOPE,
 	// ── Land ──
 	torch: "M-2.6 0H2.6L1.2 9H-1.2ZM0-9.5Q6-3.5 2.8 0M0-9.5Q-6-3.5-2.8 0M0-4.5Q1.9-2.4 .8 0",
 	fire: "M0-9Q5.8-2.5 3.2 1.6Q0 4.6-3.2 1.6Q-5.8-2.5 0-9ZM-8.5 8.5L6.5 3.8M8.5 8.5L-6.5 3.8",

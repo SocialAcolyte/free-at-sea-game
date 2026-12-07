@@ -13,7 +13,7 @@ import type { Look } from "./skins";
 import { box, DECK_CHOP, DECK_LEAN, FRAGMENT, painted, type Rgb, STILL, vertex, vertexMany } from "./shapes";
 
 export type Gait = "idle" | "walk" | "run" | "swim" | "tread" | "dive" | "vault" | "climb" | "fall" | "sleep" | "sit" | "hurt";
-export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer" | "glass";
+export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer" | "telescope";
 export type GearId = "mask" | "fins" | "tank" | "wetsuit" | "vest" | "helmet" | "greaves" | "boots";
 export type HandAction = "idle" | "reach" | "grab" | "swing" | "thrust" | "throw" | "pull" | "raise" | "stroke" | "climb" | "eat";
 export type GearPiece = ToolId | GearId | "bunk" | "workbench" | "fuelPoint" | "fuelStill" | "jerrycan" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
@@ -28,7 +28,7 @@ export interface Body {
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 	/** At a boat's helm: sitting or standing, the hands on the control (points in the group's frame); null lets go. The artist's figure has it. */
 	steer?(helm: { seated: boolean; feet: number; left: THREE.Vector3 | null; right: THREE.Vector3 | null } | null): void;
-	/** A magnifying glass in the hand raised to the eye (1) or carried (0). The artist's figure has it. */
+	/** A telescope in the hand raised to the eye and drawn out (1) or carried shut (0). The artist's figure has it. */
 	raise?(to: number, now?: boolean): void;
 }
 export interface Hand {
@@ -38,11 +38,9 @@ export interface Hand {
 	/** Whether an action is still running. */
 	readonly busy?: boolean;
 	/** `helm`, when given, is where the fist holds a boat's control in the view's frame, and the way it runs through it: the hand closes on it there. */
-	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: { at: readonly [number, number, number]; along: readonly [number, number, number] } | null; alight?: boolean; glass?: number }): void;
-	/** The magnifying glass: how far it is raised to the eye (eased, 0 to 1), the picture its glass shows there, and a camera aimed through it (see `rig.ts`). The artist's hand has them. */
+	update(time: number, dt: number, sway: { moving: number; wet: boolean; under: boolean; turn: number; helm?: { at: readonly [number, number, number]; along: readonly [number, number, number] } | null; alight?: boolean; telescope?: number }): void;
+	/** The telescope: how far it is raised to the eye (eased, 0 to 1); from `rig.ts`'s `AT_EYE.there` on, the view is through it and the hand is not drawn. The artist's hand has it. */
 	readonly atEye?: number;
-	show?(map: THREE.Texture | null): void;
-	look?(camera: THREE.PerspectiveCamera, lens: THREE.PerspectiveCamera, power: number): { way: THREE.Vector3; spread: number; span: number } | null;
 	lightAt?(out?: THREE.Vector3): THREE.Vector3 | null;
 	/** Where the middle of the fist is in the view's frame. The artist's hand has it. */
 	fist?(out?: THREE.Vector3): THREE.Vector3;
@@ -124,8 +122,8 @@ const standIn = (id: GearPiece): THREE.BufferGeometry => {
 			return merge([p(box(0.01, 0.2, 0.01, 0, 0.1, 0), WOOD), p(new THREE.TorusGeometry(0.06, 0.006, 4, 8).translate(0, 0.26, 0), ROPE)]);
 		case "hammer":
 			return merge([p(box(0.012, 0.12, 0.012, 0, 0.06, 0), WOOD), p(box(0.05, 0.025, 0.025, 0, 0.125, 0), STEEL)]);
-		case "glass":
-			return merge([p(box(0.012, 0.1, 0.012, 0, 0.05, 0), WOOD), p(new THREE.TorusGeometry(0.035, 0.006, 4, 10).translate(0, 0.14, 0), [0.83, 0.62, 0.22])]);
+		case "telescope":
+			return merge([p(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 8).translate(0, 0.03, 0), [0.83, 0.62, 0.22]), p(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 8).translate(0, 0.07, 0), [0.34, 0.22, 0.14])]);
 		case "boatArm":
 			return merge([p(box(0.05, 0.3, 0.05, 0, 0.15, 0), STEEL), p(box(0.42, 0.03, 0.03, 0.2, 0.3, 0), [0.9, 0.7, 0.1]), p(box(0.008, 0.16, 0.008, 0.4, 0.22, 0), ROPE)]);
 		case "boatNet":

@@ -268,62 +268,98 @@ const hammer = (): Part[] => [
 	p(box(0.004, 0.002, 0.0036, 0, 0.0325, 0), WOOD),
 ];
 
-/** Where the middle of the magnifying glass's lens is in the grip frame, and how far the glass reaches inside its rim. */
-export const LENS = { at: [0, 0.0355, 0] as Xyz, radius: 0.0121 } as const;
 const BRASS: Rgb = [0.83, 0.62, 0.22];
-const MAHOGANY: Rgb = [0.5, 0.27, 0.15];
+/** Brass as it is turned at an edge or rolled into a band: a shade deeper, so each step of the tubes reads. */
+const EDGE: Rgb = shade(BRASS, 0.78);
+/** What is seen of a lens from outside: the dark of the tube behind it, with a little of the sky in it. */
+const LENSED: Rgb = mix(GLASS, DARK, 0.78);
 /**
- * A reading glass without its glass: a brass rim on a brass ferrule and a turned wooden handle. The rim lies in the
- * x-y plane, so the glass looks along z.
+ * The telescope in the grip frame, a sailor's three-draw spyglass looking along +y: the objective ahead of the fist, the
+ * eyepiece behind it. Shut, the fist is round the leather of the barrel; drawn out, the eyepiece's draw stays in the
+ * fist and the middle draw and the barrel slide ahead of it, `SCOPE.slides` each. `eyepiece` and `objective` are where
+ * its two ends are, shut.
  */
-const glassRim = (): Part[] => [
-	// The handle as it came off the lathe: a button at its end, a swell for the palm, a waist, a shoulder under the ferrule.
+export const SCOPE = { slides: [0, 0.022, 0.044], eyepiece: -0.0235, objective: 0.0425 } as const;
+/** The eyepiece's draw: a cup for the eye and its small dark lens, a collar, and a long plain tube that the others run on. */
+const eyeDraw = (): Part[] => [
 	tinted(
 		spun(
 			[
-				[0.0009, -0.0172],
-				[0.0024, -0.0166],
-				[0.0029, -0.0152],
-				[0.0021, -0.0136],
-				[0.0025, -0.0105],
-				[0.0032, -0.0035],
-				[0.0031, 0.003],
-				[0.0024, 0.0095],
-				[0.0027, 0.0122],
-				[0.0009, 0.0126],
+				[0.0016, -0.0233],
+				[0.0034, -0.0235],
+				[0.004, -0.0227],
+				[0.0041, -0.0198],
+				[0.0037, -0.0191],
+				[0.0033, -0.0187],
+				[0.0033, 0.0283],
+				[0.0036, 0.0287],
+				[0.0036, 0.0301],
+				[0.0012, 0.0303],
 			],
-			8,
+			12,
 		),
-		(_x, y) => (y < -0.0136 || y > 0.0095 ? shade(MAHOGANY, 0.8) : MAHOGANY),
+		(_x, y) => (y < -0.0189 ? EDGE : y > 0.0284 ? EDGE : BRASS),
 	),
-	p(taper(0.0021, 0.0029, 0.0048, 0, 0.0146, 0, 8), BRASS),
-	p(post(0.003, 0.0009, 0, 0.0124, 0, 8), shade(BRASS, 0.8)),
-	p(post(0.0015, 0.0045, 0, 0.019, 0, 6), shade(BRASS, 0.86)),
-	// The rim: a flat band of brass, its faces to the eye and away from it, running a shade deeper into the bevel at each edge.
+	p(post(0.0017, 0.0004, 0, -0.0231, 0, 10), LENSED),
+];
+/** The middle draw: a rolled collar at its eye end and a plain tube going on into the barrel. */
+const middleDraw = (): Part[] => [
 	tinted(
 		spun(
 			[
-				[LENS.radius, -0.0007],
-				[LENS.radius + 0.0005, -0.0013],
-				[LENS.radius + 0.0019, -0.0013],
-				[LENS.radius + 0.0025, -0.0006],
-				[LENS.radius + 0.0025, 0.0006],
-				[LENS.radius + 0.0019, 0.0013],
-				[LENS.radius + 0.0005, 0.0013],
-				[LENS.radius, 0.0007],
-				[LENS.radius, -0.0007],
+				[0.0034, -0.0185],
+				[0.0047, -0.0184],
+				[0.0048, -0.0172],
+				[0.0047, -0.016],
+				[0.0042, -0.0157],
+				[0.0042, 0.0262],
+				[0.0035, 0.0264],
 			],
-			24,
-		)
-			.rotateX(Math.PI / 2)
-			.translate(...LENS.at),
-		(_x, _y, z) => (Math.abs(z - LENS.at[2]) > 0.0012 ? BRASS : shade(BRASS, 0.8)),
+			12,
+		),
+		(_x, y) => (y < -0.0158 ? EDGE : BRASS),
 	),
 ];
-/** The magnifying glass whole, as it is seen in somebody else's hand or lying about: the glass a pale pane. */
-const glass = (): Part[] => [...glassRim(), p(wheel(LENS.radius + 0.0003, 0.0007, ...LENS.at, 12), mix(GLASS, WHITE, 0.35))];
+/**
+ * The barrel: a brass ferrule at the eye end, the body wrapped in leather and stitched along its underside, and a brass
+ * shade at the far end that flares a little round the objective.
+ */
+const barrel = (): Part[] => [
+	tinted(
+		spun(
+			[
+				[0.0044, -0.0172],
+				[0.0059, -0.017],
+				[0.0061, -0.0152],
+				[0.0058, -0.0128],
+			],
+			12,
+		),
+		() => EDGE,
+	),
+	tinted(post(0.0058, 0.034, 0, 0.004, 0, 12), (x, y, z) => (Math.abs(x) < 0.0009 && z < 0 ? shade(LEATHER, 0.62) : Math.abs(y - 0.004) > 0.0155 ? shade(LEATHER, 0.82) : LEATHER)),
+	tinted(
+		spun(
+			[
+				[0.0057, 0.0209],
+				[0.0061, 0.0222],
+				[0.0057, 0.0238],
+				[0.0057, 0.0338],
+				[0.0063, 0.0352],
+				[0.0066, 0.0418],
+				[0.006, 0.0426],
+				[0.0058, 0.0404],
+			],
+			12,
+		),
+		(_x, y) => (y < 0.024 || (y > 0.0336 && y < 0.036) ? EDGE : BRASS),
+	),
+	p(post(0.0057, 0.0006, 0, 0.0399, 0, 12), LENSED),
+];
+/** The telescope shut, whole: in somebody else's hand when it is down, lying about, and in a bag's picture. */
+const telescope = (): Part[] => [...eyeDraw(), ...middleDraw(), ...barrel()];
 
-const TOOLS: Record<ToolId, () => Part[]> = { knife, spear, torch, net, lamp, hammer, glass };
+const TOOLS: Record<ToolId, () => Part[]> = { knife, spear, torch, net, lamp, hammer, telescope };
 
 /**
  * How each tool sits in a fist. `hangs`: carried by a handle with the thing hanging below (-y) instead of standing
@@ -336,7 +372,7 @@ export const HELD: Record<ToolId, { hangs: boolean; flame?: Xyz; light?: Xyz; le
 	net: { hangs: true, length: 0.048 },
 	lamp: { hangs: true, light: [0, -0.022, 0], length: 0.036 },
 	hammer: { hangs: false, length: 0.046 },
-	glass: { hangs: false, length: 0.067 },
+	telescope: { hangs: false, length: 0.066 },
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -498,8 +534,8 @@ const TOOL_DISPLAY: Record<ToolId, () => Part[]> = {
 	],
 	lamp: () => grounded(lamp()),
 	hammer: () => grounded(set(hammer(), 0, 0, 0, 1.9, Math.PI / 2, 0)).map((g) => g.translate(-0.008, 0, 0)),
-	// Laid flat, its handle toward whoever picks it up.
-	glass: () => grounded(set(glass(), 0, 0, 0, 0.7, Math.PI / 2, 0, 0.62)).map((g) => g.translate(0.004, 0, -0.008)),
+	// Shut and laid on its side, a little askew.
+	telescope: () => grounded(set(telescope(), 0, 0, 0, 0.5, 0, -Math.PI / 2, 0.62)).map((g) => g.translate(-0.006, 0, 0)),
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1412,14 +1448,11 @@ export function held(id: ToolId): THREE.BufferGeometry {
 	return merge(`held-${id}`, TOOLS[id]);
 }
 /**
- * The magnifying glass in the grip frame without its glass, for a hand that looks through it, and the glass alone: a
- * disc about its own middle facing +z, to be stood at `LENS.at`.
+ * The telescope's three draws in the grip frame, each its own geometry, shut: the eyepiece's, the middle one and the
+ * barrel. A hand that draws it out slides the second and third along +y by `SCOPE.slides`.
  */
-export function heldRim(): THREE.BufferGeometry {
-	return merge("held-glass-rim", glassRim);
-}
-export function lensPane(): THREE.BufferGeometry {
-	return new THREE.CircleGeometry(LENS.radius + 0.0003, 40);
+export function scopeDraws(): THREE.BufferGeometry[] {
+	return [merge("scope-eye", eyeDraw), merge("scope-middle", middleDraw), merge("scope-barrel", barrel)];
 }
 /** A flame about its base, 0.021 tall: stand it at `HELD.torch.flame` or a `FLAME_AT`, and scale it to flicker. */
 export function flame(): THREE.BufferGeometry {
@@ -1437,7 +1470,7 @@ export const GEAR_SIZE: Record<string, { radius: number; height: number }> = {
 	net: { radius: 0.043, height: 0.023 },
 	lamp: { radius: 0.01, height: 0.036 },
 	hammer: { radius: 0.03, height: 0.009 },
-	glass: { radius: 0.026, height: 0.004 },
+	telescope: { radius: 0.028, height: 0.008 },
 	mask: { radius: 0.025, height: 0.02 },
 	fins: { radius: 0.035, height: 0.013 },
 	tank: { radius: 0.042, height: 0.042 },

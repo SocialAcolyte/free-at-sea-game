@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLiving, type KitSave, rankOf, SKILL } from "@/game/living";
+import { createLiving, type KitSave, migrateKit, rankOf, SKILL } from "@/game/living";
 import type { ItemId } from "@/game/saga";
 import { ARMOUR, GEAR, LAMP, nodeOf, SMOKED, TORCH, TREE } from "@/game/tech";
 
@@ -276,5 +276,22 @@ describe("the save", () => {
 
 	it("opens a save that never had a kit", () => {
 		expect(colonist({ saved: null }).living.state()).toEqual({ tech: [], left: [], worn: [], held: null, skills: [0, 0, 0] });
+	});
+
+	it("gives a save from before the telescope the telescope for the magnifying glass it had, in the tree and in the hand", () => {
+		const old: KitSave = { tech: ["knife", "glass", "mask"], left: [], worn: ["mask"], held: "glass", skills: [3, 2, 1] };
+		expect(migrateKit(old)).toEqual({ tech: ["knife", "telescope", "mask"], left: [], worn: ["mask"], held: "telescope", skills: [3, 2, 1] });
+		const again = colonist({ saved: JSON.parse(JSON.stringify(old)) as KitSave }).living;
+		expect(again.owned("telescope")).toBe(true);
+		expect(again.owned("glass")).toBe(false);
+		expect(again.held()).toBe("telescope");
+		expect(again.kit().tools.map((tool) => tool.id)).toContain("telescope");
+		expect(again.state().tech).not.toContain("glass");
+		// Owned twice over (a save that had learned both) is owned once.
+		expect(migrateKit({ ...old, tech: ["glass", "telescope"] }).tech).toEqual(["telescope"]);
+		// Held but not owned is not held; anything else is left as it was.
+		expect(colonist({ saved: { ...old, tech: ["knife"], held: "glass" } }).living.held()).toBeNull();
+		expect(migrateKit({ ...old, held: "knife" }).held).toBe("knife");
+		expect(migrateKit({ ...old, held: null }).held).toBeNull();
 	});
 });
