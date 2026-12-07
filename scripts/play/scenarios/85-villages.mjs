@@ -258,6 +258,8 @@ export default [
 		timeout: 90000,
 		async run(ctx) {
 			const game = await colonist(ctx);
+			// Settlers ask once the base is more than a Raft (or the first night is behind it).
+			await game.call(`g.testTier(1)`);
 			// A little way into a sitting, standing at home with nothing going on, somebody comes up with something to ask.
 			// (Whatever the story of the wreck still has to say is heard out first.)
 			await until(
