@@ -4950,7 +4950,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if (scope.seen) [scope.line, scope.keep] = [sightLine(scope.seen.name, scope.seen.far, scope.seen.fact), time + 0.4];
 			else if (time > scope.keep) scope.line = "";
 			// An animal seen through it goes into the guide, its name said under the round.
-			if (found?.what.guide && !guide.has(found.what.guide) && !telling && !fade) enter(found.what.guide, { x: size.width / 2, y: size.height / 2 + field(size.width, size.height, scene.camera.fov).r * 0.6 });
+			if (found?.what.guide && !guide.has(found.what.guide) && !telling && !fade && !tierSaying()) enter(found.what.guide, { x: size.width / 2, y: size.height / 2 + field(size.width, size.height, scene.camera.fov).r * 0.6 });
 			// A mission may have been waiting for just this to be looked at: each thing counts once.
 			if (found) life.observed(found.what.tag ?? (found.what.guide ? `guide:${found.what.guide}` : ""), found.what.key ?? found.what.name);
 		}

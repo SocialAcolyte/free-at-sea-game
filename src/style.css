@@ -1629,8 +1629,8 @@ body[data-sheet] .talk:not(.incident) {
 	background: radial-gradient(ellipse 70% 45% at 50% 32%, oklch(0.16 0.03 250 / 0.5), transparent 75%);
 }
 
-/* While it stands, nothing else comes and goes round it: the news line, tips, a banner, the name of a part in hand. */
-body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .hand) {
+/* While it stands, nothing else comes and goes round it: the news line, tips, a banner, the name of a part in hand, the line under the telescope. */
+body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .hand, .scope-line) {
 	visibility: hidden;
 }
 
