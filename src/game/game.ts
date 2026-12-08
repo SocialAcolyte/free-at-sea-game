@@ -4062,6 +4062,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		return (kitBoxNow = box);
 	};
+	/** How far a point lies off the base: from the middle of the nearest deck, or from the edge of what is built with the kit, whichever is nearer. */
+	const offBase = (x: number, z: number) => {
+		const box = kitBox();
+		const kit = box ? Math.hypot(Math.max(box[0] - BLOCK / 2 - x, 0, x - box[2] - BLOCK / 2), Math.max(box[1] - BLOCK / 2 - z, 0, z - box[3] - BLOCK / 2)) : Infinity;
+		return Math.min(raft.nearestDeck(x, z).d, kit);
+	};
 	/** The starter raft's middle, while any of it stands: the middle of its deck. */
 	const starterAt = (): { x: number; z: number } | null => {
 		const [x0, x1, z0, z1] = [homeCell[0] - 2, homeCell[0] + 2, homeCell[1] - 2, homeCell[1] + 1];
@@ -9639,12 +9645,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			layers: [...uppers].map(([j, edge]) => ({ storeys: storeys(j), top: up(j, storeys(j)), under: j, upper: UP + j, edge, below: uses.get(j) ?? "bare", above: uses.get(UP + j) ?? "bare", ...spotOf(j) })),
 			/** The camera: whether it is below, how far through the surface, and where it is. */
 			camera: { below, above, sunk: follow.sunk(), plunge: follow.plunge(), x: scene.camera.position.x, y: scene.camera.position.y, z: scene.camera.position.z, yaw: follow.yaw(), floor: floorAt(scene.camera.position.x + adrift.x, scene.camera.position.z + adrift.z), dir: scene.camera.getWorldDirection(new THREE.Vector3()).toArray() },
-			tugs: tugs.map((t) => ({ x: t.x, z: t.z, job: t.job, heading: t.heading, speed: t.speed, sent: t.sent, called: t.called, offDeck: raft.nearestDeck(t.x, t.z).d })),
+			tugs: tugs.map((t) => ({ x: t.x, z: t.z, job: t.job, heading: t.heading, speed: t.speed, sent: t.sent, called: t.called, offDeck: offBase(t.x, t.z) })),
 			/** The colonist's tug at the wheel: how it is moving, what is on the line and how far that is from the nearest deck, and the berth it would take. */
 			boat: (() => {
 				const tug = tugs[me.aboard];
 				const target = me.towing >= 0 ? raft.dropTarget(me.towing) : null;
-				return tug ? { vessel: me.vessel, depth: tug.depth ?? 0, battery: tankOf(me.vessel).kwh, fuel: fuelDebug(tug), boom: me.boom, wind: windNow(), x: tug.x, z: tug.z, heading: tug.heading, speed: tug.speed, turn: tug.turn, input: me.held ?? { ix: me.ix, iy: me.iy }, tow: me.towing >= 0 ? { ...me.tow, offDeck: raft.nearestDeck(me.tow.x, me.tow.z).d, line: Math.hypot(me.tow.x - tug.x, me.tow.z - tug.z) } : null, target } : null;
+				return tug ? { vessel: me.vessel, depth: tug.depth ?? 0, battery: tankOf(me.vessel).kwh, fuel: fuelDebug(tug), boom: me.boom, wind: windNow(), x: tug.x, z: tug.z, heading: tug.heading, speed: tug.speed, turn: tug.turn, input: me.held ?? { ix: me.ix, iy: me.iy }, tow: me.towing >= 0 ? { ...me.tow, offDeck: offBase(me.tow.x, me.tow.z), line: Math.hypot(me.tow.x - tug.x, me.tow.z - tug.z) } : null, target } : null;
 			})(),
 			fleet: fleet(),
 			taxes: taxes(),
@@ -9661,7 +9667,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			seen: seen.reduce((sum, v) => sum + v, 0),
 			unrest: { churn, rested, flurry: flurry !== null },
 			/** Every platform on the water: where it is, whether it waits for a line, and how near it is to a moored deck. */
-			tows: raft.tows().map((tow) => ({ ...tow, offDeck: raft.nearestDeck(tow.x, tow.z).d })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), mood: { mood: moodOf(townMood.mood), level: townMood.mood, sad: townMood.sad }, waiting: Math.max(0, settlers - residents), kit: { ...kitTally(), counts: Object.fromEntries(kitTally().counts), dry: Object.fromEntries(kitTally().dry) }, berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time, flow, ore, goods, shipped, pressures: pressures(),
+			tows: raft.tows().map((tow) => ({ ...tow, offDeck: offBase(tow.x, tow.z) })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), mood: { mood: moodOf(townMood.mood), level: townMood.mood, sad: townMood.sad }, waiting: Math.max(0, settlers - residents), kit: { ...kitTally(), counts: Object.fromEntries(kitTally().counts), dry: Object.fromEntries(kitTally().dry) }, berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time, flow, ore, goods, shipped, pressures: pressures(),
 			/** The decks of the hex floor, as they were loaded: what each is dressed as, where it is, and its neighbours. */
 			areas: (areas(), nodeList.map((n) => ({ i: n.i, use: n.use, level: n.level, x: n.x, z: n.z, beside: n.around }))),
 			/** Power: what share of what is wanted there is. */
