@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorldSave } from "@/game/bases";
 import type { Save } from "@/game/game";
+import { partsOfSave } from "@/game/works";
 import { BUNK_ITEMS, columnsOver, GIVES_BACK, migrateBase, migrateWorld, OLD_GOODS, OLD_LOWER, OLD_PRICES, OLD_UPPER, STARTER_RAFT } from "@/game/migrate";
 
 /** An old base: a quay (a level-1 Port) at hex 0,0 and the decks given, with what stood on them. */
@@ -70,21 +71,34 @@ describe("columns over a deck", () => {
 describe("migrating a base", () => {
 	it("keeps the kit and lays the starter raft round the quay", () => {
 		const { save } = migrateBase(old({ kit: [[9, 0, 9, "lamp", 0, 0, 0, 0, 0]] }));
-		expect(save.kit).toContainEqual([9, 0, 9, "lamp", 0, 0, 0, 0, 0]);
-		expect(count(save.kit ?? [], "float")).toBeGreaterThanOrEqual(20);
-		expect(count(save.kit ?? [], "workbench")).toBe(1);
+		expect(partsOfSave(save.kit)).toContainEqual([9, 0, 9, "lamp", 0, 0, 0, 0, 0]);
+		expect(count(partsOfSave(save.kit), "float")).toBeGreaterThanOrEqual(20);
+		expect(count(partsOfSave(save.kit), "workbench")).toBe(1);
+	});
+
+	it("lays the starter raft in the base's own structure, and keeps any other as it was", () => {
+		const other: [number, number, number, number, [number, number, number, string, number, number, number, number, number][]] = [3, 12, -4, 0.5, [[0, 0, 0, "floor", 0, 0, 0, 0, 0]]];
+		const { save } = migrateBase(old({ kit: { v: 2, s: [[0, 0, 0, 0, [[9, 0, 9, "lamp", 0, 0, 0, 0, 0]]], other] } as Save["kit"] }));
+		const works = save.kit as { v: number; s: unknown[][] };
+		expect(works.v).toBe(2);
+		expect(works.s.find((row) => row[0] === 3)).toEqual(other);
+		const home = works.s.find((row) => row[0] === 0)?.[4] as unknown[][];
+		expect(home).toContainEqual([9, 0, 9, "lamp", 0, 0, 0, 0, 0]);
+		expect(count(home, "workbench")).toBe(1);
 	});
 
 	it("never lays a starter part where the kit already has one in that slot", () => {
 		const { save } = migrateBase(old({ kit: [[0, -1, 1, "table", 0, 0, 0, 0, 0]] }));
-		expect(save.kit?.filter((row) => row[0] === 0 && row[1] === -1 && row[2] === 1 && row[3] !== "floor" && row[3] !== "rail")).toEqual([[0, -1, 1, "table", 0, 0, 0, 0, 0]]);
+		expect(partsOfSave(save.kit).filter((row) => row[0] === 0 && row[1] === -1 && row[2] === 1 && row[3] !== "floor" && row[3] !== "rail")).toEqual([[0, -1, 1, "table", 0, 0, 0, 0, 0]]);
 	});
 
 	it("gives parts that stood on a deck a floor, legs and a pontoon under them", () => {
 		// A lamp out on the second deck, at deck height.
 		const [x, z] = (columnsOver(1, 0)[40] as string).split(",").map(Number) as [number, number];
 		const { save } = migrateBase(old({ kit: [[x, 0, z, "lamp", 0, 0, 0, 0, 0]] }));
-		const under = (save.kit ?? []).filter((row) => row[0] === x && row[2] === z).map((row) => [row[1], row[3]]);
+		const under = partsOfSave(save.kit)
+			.filter((row) => row[0] === x && row[2] === z)
+			.map((row) => [row[1], row[3]]);
 		expect(under).toEqual(
 			expect.arrayContaining([
 				[0, "floor"],

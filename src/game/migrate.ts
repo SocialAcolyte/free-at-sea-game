@@ -20,6 +20,7 @@
 import type { BaseRecord, WorldSave } from "./bases";
 import type { BlockSave } from "./blocks";
 import type { Save } from "./game";
+import { migrateWorks, type WorksSave } from "./works";
 import type { ItemId } from "./saga";
 
 /** What was given back for anything taken down (blocks.ts `GIVES_BACK`). */
@@ -110,8 +111,11 @@ export const migrateBase = (old: Save, prices = 1): { save: Save; refund: Refund
 	const items = new Map<ItemId, number>();
 	const give = (id: ItemId, n: number) => n > 0 && items.set(id, (items.get(id) ?? 0) + n);
 
-	// 2. The quay becomes the starter raft: its parts go where nothing already stands.
-	const kit: Row[] = (old.kit ?? []).map((row) => [...row] as Row);
+	// 2. The quay becomes the starter raft: its parts go where nothing already stands. The old raft's grid is the base's
+	// own structure (works.ts, id 0); any other structure is kept as it is.
+	const works = migrateWorks(old.kit);
+	const home = (works.s.find((row) => row[0] === 0)?.[4] ?? []) as Row[];
+	const kit: Row[] = home.map((row) => [...row] as Row);
 	const taken = new Set(kit.map(slotKey));
 	const put = (row: Row) => {
 		const key = slotKey(row);
@@ -124,14 +128,14 @@ export const migrateBase = (old: Save, prices = 1): { save: Save; refund: Refund
 	// 3. Kit parts on a deck get a floor under them, legs down to the raft's deck, and a pontoon at the waterline.
 	const decks = new Set((old.berths ?? []).flatMap(([, q, r]) => columnsOver(q, r, q0, r0)));
 	const columns = new Map<string, number>();
-	for (const row of old.kit ?? []) {
+	for (const row of home) {
 		const col = `${row[0]},${row[2]}`;
 		if (decks.has(col)) columns.set(col, Math.min(columns.get(col) ?? Infinity, Number(row[1])));
 	}
 	for (const [col, low] of columns) {
 		if (low < 0) continue;
 		const [x, z] = col.split(",").map(Number) as [number, number];
-		const standing = (old.kit ?? []).some((row) => row[0] === x && row[2] === z && STANDS.has(row[3]) && Number(row[1]) === low);
+		const standing = home.some((row) => row[0] === x && row[2] === z && STANDS.has(row[3]) && Number(row[1]) === low);
 		if (!standing) put([x, low, z, "floor", 0, 0, 0, 0, 0]);
 		for (let y = low - 1; y > RAFT.pontoon; y--) put([x, y, z, "leg", 0, 0, 0, 0, 0]);
 		put([x, RAFT.pontoon, z, "float", 0, 0, 0, 0, 0]);
@@ -192,7 +196,7 @@ export const migrateBase = (old: Save, prices = 1): { save: Save; refund: Refund
 		settlers,
 		ore: 0,
 		goods: 0,
-		kit,
+		kit: { v: 2, s: [[0, 0, 0, 0, kit], ...works.s.filter((row) => row[0] !== 0)] } satisfies WorksSave,
 		marks: undefined,
 		orders: undefined,
 		stock: undefined,

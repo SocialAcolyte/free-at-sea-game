@@ -3005,10 +3005,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** Whether a planter stands within three cells of the bunk resident `who` sleeps in. Two sleep to a bunk. */
 	const planterNear = (who: number) => {
-		const all = blocks.all();
+		const all = kitWorks.all();
 		const bunks = all.filter((one) => one.id === "bunk");
 		const bunk = bunks[Math.floor((who - RESIDENT) / 2) % Math.max(1, bunks.length)];
-		return !!bunk && all.some((one) => (one.id as string) === "planter" && one.at.every((v, n) => Math.abs(v - (bunk.at[n] ?? 0)) <= 3));
+		return !!bunk && all.some((one) => (one.id as string) === "planter" && one.s === bunk.s && one.at.every((v, n) => Math.abs(v - (bunk.at[n] ?? 0)) <= 3));
 	};
 	/** What a favour is told of the base and the asker: the kit's parts and the seabed's builds by kind. */
 	const favourView = (who: number): FavourView => {
@@ -5551,9 +5551,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let tallyAt = -1;
 	let tally = kitTally();
 	kitTally = () => {
-		if (blocks.stamp() === tallyAt) return tally;
-		tallyAt = blocks.stamp();
-		const all = blocks.all();
+		if (kitWorks.stamp() === tallyAt) return tally;
+		tallyAt = kitWorks.stamp();
+		// Every structure's parts: each in its own grid, so a cell is told apart by the structure it is in.
+		const all = kitWorks.all();
 		const counts = new Map<string, number>();
 		// What stands in a room shut in from the sea, by kind: a favour can ask for a table in one.
 		const dry = new Map<string, number>();
@@ -5564,13 +5565,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const [x, y, z] = one.at;
 			const part = partOf(one.id);
 			// A floor is walked on at the foot of its cell, a pontoon on the top of its own.
-			if (part?.walk === "stand" && !one.pass) surfaces.push({ x, z, top: GRID_Y + (part.slot === "floor" ? y : y + 1) * RISE });
+			if (part?.walk === "stand" && !one.pass) surfaces.push({ x: x + one.s * 1e6, z, top: GRID_Y + (part.slot === "floor" ? y : y + 1) * RISE });
 			const foot = GRID_Y + y * RISE;
-			if (blocks.dry(x, y, z)) dry.set(one.id, (dry.get(one.id) ?? 0) + 1);
-			if (foot < 0 && blocks.dry(x, y, z)) below = Math.max(below, Math.ceil(-foot / RISE - 1e-6));
+			const shut = kitWorks.get(one.s)?.blocks.dry(x, y, z) ?? false;
+			if (shut) dry.set(one.id, (dry.get(one.id) ?? 0) + 1);
+			if (foot < 0 && shut) below = Math.max(below, Math.ceil(-foot / RISE - 1e-6));
 		}
 		const machines = all.filter((one) => isMachine(one.id)).length;
-		const lift = blocks.buoyancy();
+		const lift = kitWorks.buoyancy();
 		// While the hex raft is still the floor the kit is laid on, it carries whatever stands on it.
 		const afloat = raft.list().length > 0 || (lift.count > 0 && lift.spare >= 0 && lift.steady);
 		tally = { cells: cellsOf(surfaces), machines, afloat, below, counts, dry };
