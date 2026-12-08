@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { createRenown } from "./renown";
 import { machineOf, marksOf, spentOn, upgradeCost, upgrades } from "./machines";
 import { STARTER_RAFT } from "./migrate";
-import { bodyAt, cellsOf, isMachine, marksPassed, needsOf, openedBy, opensAt, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOfCells } from "./tiers";
+import { bodyAt, cellsOf, isMachine, marksPassed, needsOf, openedBy, opensAt, PLATFORM_CELLS, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOfCells } from "./tiers";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
 import { FOULED_MOOD, FOULED_MOST, foulAt, type Node, spoiled } from "./areas";
@@ -1743,7 +1743,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const anchors = sunk.filter((b) => b.kind === "anchor").length;
 		const piles = sunk.filter((b) => b.kind === "foundation").length;
 		const hold = FOUNDATION_HOLDS * piles + (anchorsUp ? 0 : ANCHOR_HOLDS * anchors);
-		const need = raft.moored();
+		// What must be held: each deck still moored, and what is built with the kit, a platform to each ten cells of it.
+		const need = raft.moored() + Math.ceil(kitTally().cells / PLATFORM_CELLS);
 		return { anchors, piles, hold, need, share: Math.min(1, hold / Math.max(1, need)) };
 	};
 	type Way = "Anchored" | "Dragging" | "Adrift" | "Aground" | "Pushed";
@@ -5891,17 +5892,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const LAB_PACE = 0.25;
 	const researchPace = () => 1 + Math.min(1, LAB_PACE * partSpots("labbench").length * Math.min(1, flow.powered));
 	/**
-	 * Fish pens and dredges fill a shift at a time, each into its own net or hopper, to be collected: a pen with fish
-	 * from the water it is in, a dredge with ore off the seabed (with the power it asks for). Each holds so much and no
-	 * more. From a Hamlet, a drone dock's drones bring in what waits within their reach of it, into the store.
+	 * Fish pens, dredges and planters fill a shift at a time, each into its own net, hopper or bed, to be collected: a pen
+	 * with fish from the water it is in, a dredge with ore off the seabed (with the power it asks for), a planter with
+	 * fruit, under open sky. Each holds so much and no more. From a Hamlet, a drone dock's drones bring in what waits
+	 * within their reach of it, into the store.
 	 */
-	const HOPPER = { pen: { item: "fish" as ItemId, day: 2, most: 8 }, dredge: { item: "ore" as ItemId, day: 3, most: 12 } } as const;
+	const HOPPER = { pen: { item: "fish" as ItemId, day: 2, most: 8 }, dredge: { item: "ore" as ItemId, day: 3, most: 12 }, planter: { item: "fruit" as ItemId, day: 1, most: 4 } } as const;
+	const HOPPER_IDS = ["pen", "dredge", "planter"] as const;
 	const hopperKey = (one: Placed) => `${one.s}:${one.at.join(",")}`;
-	/** Whether a pen or a dredge is where it works: wholly under the water. */
-	const hopperWorks = (one: Placed) => GRID_Y + (one.at[1] + 1) * RISE <= 0.12 && GRID_Y + one.at[1] * RISE < 0;
+	/** Whether a pen or a dredge is where it works, wholly under the water; a planter, under open sky. */
+	const hopperWorks = (one: Placed) => (one.id === "planter" ? openSky(one) : GRID_Y + (one.at[1] + 1) * RISE <= 0.12 && GRID_Y + one.at[1] * RISE < 0);
 	const fillHoppers = () => {
 		const live = new Set<string>();
-		for (const id of ["pen", "dredge"] as const) {
+		for (const id of HOPPER_IDS) {
 			const spec = HOPPER[id];
 			for (const { one } of partSpots(id)) {
 				const key = hopperKey(one);
@@ -5916,7 +5919,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// The drones bring in what is waiting near a dock they live in.
 		if (!dronesOpen()) return;
 		const reach = 3.2;
-		for (const id of ["pen", "dredge"] as const) {
+		for (const id of HOPPER_IDS) {
 			for (const spot of partSpots(id)) {
 				const key = hopperKey(spot.one);
 				const n = Math.floor(hoppers.get(key) ?? 0);
@@ -5931,7 +5934,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** The pen or the dredge the colonist is over or beside, and what waits in it. */
 	const hopperHere = () => {
 		if (me.aboard >= 0 || me.move || me.cellar || me.level || me.ashore) return null;
-		for (const id of ["pen", "dredge"] as const) {
+		for (const id of HOPPER_IDS) {
 			const spot = nearestPart(id, me.x, me.z, 0.32);
 			if (spot) return { id, spot, n: Math.floor(hoppers.get(hopperKey(spot.one)) ?? 0) };
 		}
@@ -5940,21 +5943,28 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** What a part's mark makes against its Mk I, and how far it reaches against Mk I's (machines.ts). */
 	const markWorth = (one: Placed) => machineOf(one.id, one.tier)?.worth ?? 1;
 	const markReach = (one: Placed) => machineOf(one.id, one.tier)?.reach ?? 1;
-	/** The line for a pen or a dredge the colonist is at. */
+	/** What collecting from each is called, what it is while it fills, what is said when it is empty and when it is collected. */
+	const HOPPER_WORDS = {
+		pen: { take: "Haul the pen", filling: "Fish pen: filling", empty: "Nothing in the pen yet: it fills over the day", took: "Hauled the pen" },
+		dredge: { take: "Empty the hopper", filling: "Dredge: filling", empty: "The hopper is empty: it fills over the day", took: "Emptied the hopper" },
+		planter: { take: "Pick the planter", filling: "Planter: ripening", empty: "Nothing ripe yet: it fills over the day", took: "Picked the planter" },
+	} as const;
+	/** The line for a pen, a dredge or a planter the colonist is at. */
 	const hopperKeys = (): { key?: string; label: string; act?: Act }[] => {
 		const at = hopperHere();
 		if (!at) return [];
 		const what = itemName(HOPPER[at.id].item, at.n).toLowerCase();
-		return [at.n >= 1 ? { key: "F", label: at.id === "pen" ? `Haul the pen: ${at.n} ${what}` : `Empty the hopper: ${at.n} ${what}`, act: "fish" } : { label: at.id === "pen" ? "Fish pen: filling" : "Dredge: filling" }];
+		const words = HOPPER_WORDS[at.id];
+		return [at.n >= 1 ? { key: "F", label: `${words.take}: ${at.n} ${what}`, act: "fish" } : { label: words.filling }];
 	};
-	/** F at a pen or a dredge: what waits in it into the bag, and the store for what does not fit. */
+	/** F at a pen, a dredge or a planter: what waits in it into the bag, and the store for what does not fit. */
 	const haulHopper = () => {
 		const at = hopperHere();
 		if (!at) return false;
 		const spec = HOPPER[at.id];
 		if (at.n < 1) {
 			audio.deny();
-			ui.news(at.id === "pen" ? "Nothing in the pen yet: it fills over the day" : "The hopper is empty: it fills over the day", "bad");
+			ui.news(HOPPER_WORDS[at.id].empty, "bad");
 			return true;
 		}
 		const got = put(spec.item, at.n);
@@ -5962,7 +5972,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		hoppers.set(hopperKey(at.spot.one), (hoppers.get(hopperKey(at.spot.one)) ?? 0) - at.n);
 		hand.play("reach", 0.5);
 		audio.choose();
-		ui.news(`${at.id === "pen" ? "Hauled the pen" : "Emptied the hopper"}: ${at.n} ${itemName(spec.item, at.n).toLowerCase()}${got < at.n ? `, ${at.n - got} to the store` : ""}`, "good");
+		ui.news(`${HOPPER_WORDS[at.id].took}: ${at.n} ${itemName(spec.item, at.n).toLowerCase()}${got < at.n ? `, ${at.n - got} to the store` : ""}`, "good");
 		dirty = true;
 		return true;
 	};
@@ -9724,7 +9734,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			seen: seen.reduce((sum, v) => sum + v, 0),
 			unrest: { churn, rested, flurry: flurry !== null },
 			/** Every platform on the water: where it is, whether it waits for a line, and how near it is to a moored deck. */
-			tows: raft.tows().map((tow) => ({ ...tow, offDeck: offBase(tow.x, tow.z) })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), mood: { mood: moodOf(townMood.mood), level: townMood.mood, sad: townMood.sad }, waiting: Math.max(0, settlers - residents), kit: { ...kitTally(), counts: Object.fromEntries(kitTally().counts), dry: Object.fromEntries(kitTally().dry) }, berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time, flow, ore, goods, shipped, pressures: pressures(),
+			tows: raft.tows().map((tow) => ({ ...tow, offDeck: offBase(tow.x, tow.z) })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), mood: { mood: moodOf(townMood.mood), level: townMood.mood, sad: townMood.sad }, waiting: Math.max(0, settlers - residents), kit: { ...kitTally(), counts: Object.fromEntries(kitTally().counts), dry: Object.fromEntries(kitTally().dry) }, hoppers: Object.fromEntries(hoppers), berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time, flow, ore, goods, shipped, pressures: pressures(),
 			/** The decks of the hex floor, as they were loaded: what each is dressed as, where it is, and its neighbours. */
 			areas: (areas(), nodeList.map((n) => ({ i: n.i, use: n.use, level: n.level, x: n.x, z: n.z, beside: n.around }))),
 			/** Power: what share of what is wanted there is. */

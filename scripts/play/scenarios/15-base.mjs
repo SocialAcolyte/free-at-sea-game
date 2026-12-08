@@ -2,7 +2,7 @@
  * The base, from the start screen: founding it, what the kit it is built with makes, who sleeps in it, what a shift
  * pays, and the taxes. The hex raft it is founded on is only a floor: nothing is ordered or built on it.
  */
-import { close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
+import { atLeast, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
 import { row } from "../lib/game.mjs";
 
 /** A Creative world: everything is free and nobody leaves, so a scenario can lay out exactly the base it wants. */
@@ -49,6 +49,41 @@ export default [
 			}
 			more(Math.max(...seen.map((m) => m.carriage.out)) - Math.min(...seen.map((m) => m.carriage.out)), 0.15, "how far the hook runs along the jib");
 			more(Math.max(...seen.map((m) => m.load.y)) - Math.min(...seen.map((m) => m.load.y)), 0.1, "how far the load is lowered");
+		},
+	},
+	{
+		name: "planter-pick",
+		about: "A planter under open sky ripens fruit a shift at a time, to be picked with F beside it; from a Hamlet a drone dock's drones bring in what is ripe into the store",
+		async run(ctx) {
+			const game = await ctx.open();
+			await game.begin({ mode: "Medium" });
+			await game.call(`[g.setWeather("Clear"), g.testStand(0, 0), g.testRun(0.3)]`);
+			const at = (await game.call(`g.testBlocks()`)).at;
+			equal(await game.lay([[-1, -1, -1, "planter"]]), 1, "a planter on the starter raft");
+			const ripe = async () => Object.values(await game.g(`d.hoppers`)).reduce((sum, n) => sum + n, 0);
+			for (let k = 0; k < 80 && (await ripe()) < 1; k++) await game.call(`g.testShift()`);
+			const n = Math.floor(await ripe());
+			atLeast(n, 1, "fruit ripe on the planter after some shifts");
+			// Beside it, F picks what is ripe into the bag.
+			const me = await game.g(`({ x: d.me.x, z: d.me.z })`);
+			const by = (await game.call(`g.testCellAt([${at[0]}, -1, ${at[2] - 1}])`)).middle;
+			await game.call(`[g.testStand(${by.x - me.x}, ${by.z - me.z}, -0.25), g.testRun(0.3)]`);
+			matches(await game.waitText("[data-prompt]", /PICK THE PLANTER/i), /PICK THE PLANTER: \d+ FRUIT/i, "what F does beside a ripe planter");
+			const bag = await game.g(`d.body.bag.fruit ?? 0`);
+			await game.page.press("f");
+			await game.waitFor(`(d.body.bag.fruit ?? 0) > ${bag}`, { what: "the fruit to be in the bag" });
+			equal((await game.g(`d.body.bag.fruit ?? 0`)) - bag, n, "fruit picked");
+			less(await ripe(), 1, "what is left on the planter");
+			// A Raft has no drones: what ripens waits to be picked.
+			for (let k = 0; k < 80 && (await ripe()) < 1; k++) await game.call(`g.testShift()`);
+			atLeast(await ripe(), 1, "ripe again, and nobody has picked it");
+			// At a Hamlet, with a drone dock on the raft, the drones bring it in.
+			equal(await game.call(`g.testTier(2)`), "Hamlet", "the base is put at Hamlet");
+			equal(await game.lay([[1, -1, -2, "dock"]]), 1, "a drone dock on the raft");
+			const store = await game.g(`d.body.store.fruit ?? 0`);
+			await game.call(`g.testShift()`);
+			atLeast((await game.g(`d.body.store.fruit ?? 0`)) - store, 1, "fruit the drones brought into the store");
+			less(await ripe(), 1, "what the drones left on the planter");
 		},
 	},
 	{
