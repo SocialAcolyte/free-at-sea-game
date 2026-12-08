@@ -242,15 +242,17 @@ const SCENARIOS = [
 		async run(ctx) {
 			const game = await fresh(ctx);
 			await game.call(`[g.setWeather("Clear"), g.testRun(0.3)]`);
-			const laid = await game.g(
-				`({ flotsam: d.marks.flotsam, ladder: d.ladders.find((l) => l.i === d.areas.find((a) => a.use === "port").i) ?? d.ladders[0], gulls: d.marks.gulls, sitting: d.marks.sitting, drift: d.drift, decks: d.areas.map((a) => ({ x: a.x, z: a.z })) })`,
-			);
+			const laid = await game.g(`({ flotsam: d.marks.flotsam, gulls: d.marks.gulls, sitting: d.marks.sitting, drift: d.drift, box: g.testAfloat().kit })`);
 			equal(laid.flotsam.length, 3, "pieces of driftwood laid for a new save");
-			const foot = { x: laid.ladder.x + 0.98 * Math.cos((laid.ladder.edge * Math.PI) / 3), z: laid.ladder.z + 0.98 * Math.sin((laid.ladder.edge * Math.PI) / 3) };
+			// The starter raft: the box round its parts' middles, a cell's half wider all round. Its open edge is to -z.
+			const half = 0.0625;
+			const [x0, z0, x1, z1] = [laid.box[0] - half, laid.box[1] - half, laid.box[2] + half, laid.box[3] + half];
+			const foot = { x: (x0 + x1) / 2, z: z0 };
+			const inRaft = (x, z, by) => x > x0 - by && x < x1 + by && z > z0 - by && z < z1 + by;
 			for (const piece of laid.flotsam) {
 				truthy(piece.there, "the piece is there to take");
-				atMost(Math.hypot(piece.x - foot.x, piece.z - foot.z) * 12, 10, "metres from the ladder's foot to a piece");
-				for (const deck of laid.decks) more(Math.hypot(piece.x - deck.x, piece.z - deck.z), 1.05, "clear of every hull");
+				atMost(Math.hypot(piece.x - foot.x, piece.z - foot.z) * 12, 10, "metres from the raft's open edge to a piece");
+				falsy(inRaft(piece.x, piece.z, 0.1), "clear of the raft");
 				truthy(
 					laid.gulls.some((gull) => gull.item === "wood" && Math.hypot(gull.x - laid.drift.x - piece.x, gull.z - laid.drift.z - piece.z) < 0.05),
 					"a gull over the piece",
@@ -258,18 +260,17 @@ const SCENARIOS = [
 			}
 			atLeast(laid.sitting, 3, "gulls sitting on the driftwood");
 
-			// The line points round a hull, never through it.
-			const through = (from, to, hull) => {
+			// The line points round the raft, never through it.
+			const through = (from, to, by) => {
 				const far = Math.hypot(to.x - from.x, to.z - from.z);
-				for (let d = 0.1; d < far - 0.2; d += 0.05) if (laid.decks.some((deck) => Math.hypot(from.x + ((to.x - from.x) / far) * d - deck.x, from.z + ((to.z - from.z) / far) * d - deck.z) < hull)) return true;
+				for (let d = 0.1; d < far - 0.2; d += 0.02) if (inRaft(from.x + ((to.x - from.x) / far) * d, from.z + ((to.z - from.z) / far) * d, by)) return true;
 				return false;
 			};
 			let round = 0;
 			let straight = 0;
-			// From all round the town, just off its hulls, at the surface.
-			const spots = laid.decks
-				.flatMap((deck) => Array.from({ length: 8 }, (_, k) => ({ x: deck.x + 1.35 * Math.cos(k * 0.785 + 0.3), z: deck.z + 1.35 * Math.sin(k * 0.785 + 0.3) })))
-				.filter((at) => laid.decks.every((deck) => Math.hypot(at.x - deck.x, at.z - deck.z) > 1.15));
+			// From all round the raft, just off it, at the surface.
+			const middle = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
+			const spots = Array.from({ length: 16 }, (_, k) => ({ x: middle.x + 0.55 * Math.cos(k * 0.393 + 0.2), z: middle.z + 0.55 * Math.sin(k * 0.393 + 0.2) })).filter((at) => !inRaft(at.x, at.z, 0.12));
 			for (const at of spots) {
 				await game.call(`[g.testSwimAt(${at.x}, -0.1, ${at.z}), g.testRun(0.1)]`);
 				const s = await game.g(`({ hint: d.swimmer.hint, x: d.me.x, z: d.me.z })`);
@@ -278,14 +279,14 @@ const SCENARIOS = [
 				const nearest = laid.flotsam.map((p) => ({ p, d: Math.hypot(p.x - s.x, p.z - s.z) })).sort((a, b) => a.d - b.d)[0];
 				if (!/^Driftwood/.test(s.hint) || Math.abs(nearest.d * 12 - metres) > 1.5) continue;
 				// Where the line only grazes a hull, either reading will do.
-				const [inside, clear] = [through(s, nearest.p, 0.8), !through(s, nearest.p, 1.05)];
-				if (inside) truthy(/round the quay/.test(s.hint), `"${s.hint}" with a hull in the way`);
-				if (clear) falsy(/round the quay/.test(s.hint), `"${s.hint}" with open water all the way`);
+				const [inside, clear] = [through(s, nearest.p, -0.03), !through(s, nearest.p, 0.08)];
+				if (inside) truthy(/round the base/.test(s.hint), `"${s.hint}" with the raft in the way`);
+				if (clear) falsy(/round the base/.test(s.hint), `"${s.hint}" with open water all the way`);
 				round += inside ? 1 : 0;
 				straight += clear ? 1 : 0;
 			}
 			atLeast(straight, 1, "times the line read a plain bearing over open water");
-			atLeast(round, 1, "times the line read round the quay with a hull in the way");
+			atLeast(round, 1, "times the line read round the base with the raft in the way");
 
 			// Scrap and shells near the eye glint; far off they do not.
 			await game.call(`[g.testFind("shell", "bed"), g.testRun(0.3)]`);

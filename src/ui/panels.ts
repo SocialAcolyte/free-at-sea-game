@@ -173,7 +173,7 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 			<div class="rows">
 				<p class="line" data-about-title="Drift" data-about="An unanchored town goes with the current|Each anchor down holds 4 platforms, each Foundation 8|Short of hold, it drags at half the current for the share it is short|The water under the town sets its fish, ore, soil and shelter"><span>${state}</span><b>Hold ${hold.hold} / ${hold.need}</b><span class="acts">
 					${hold.anchors ? `<button type="button" data-anchors="${hold.up ? "down" : "up"}" data-about-title="${hold.up ? "Drop anchors" : "Haul up anchors"}" data-about="${hold.up ? "Lets every anchor go where the town lies now" : "Hauls every anchor up: the town goes with the current|Foundations stay where they are"}">${hold.up ? "Drop anchors" : "Haul up"}</button>` : ""}
-					${hold.room ? `<button type="button" data-anchor-add data-about-title="Anchor" data-about="One more anchor, under the first deck nothing holds|Holds 4 platforms">Anchor${hold.cost ? ` · ${hold.cost}` : ""}</button>` : ""}
+					${hold.room ? `<button type="button" data-anchor-add data-about-title="Anchor" data-about="One more anchor, off the base where nothing holds it yet|Holds 4 platforms">Anchor${hold.cost ? ` · ${hold.cost}` : ""}</button>` : ""}
 				</span></p>
 			</div>
 			<h3>Waves</h3>

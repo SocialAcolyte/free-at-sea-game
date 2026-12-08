@@ -792,7 +792,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		at: null,
 	}));
 	let anchorsUp = save?.anchorsUp ?? false;
-	const tied = (b: { deck: number }) => b.deck >= 0;
+	/** The `deck` of an anchor or a foundation tied to what is built with the kit: it goes with the town as one under a deck does. */
+	const KIT_TIED = -2;
+	const tied = (b: { deck: number }) => b.deck >= 0 || b.deck === KIT_TIED;
 	/** Stands each seabed build's model where it lies now; an anchor hauled up has none. */
 	const stand = (b: (typeof sunk)[number]) => {
 		const down = !(b.kind === "anchor" && anchorsUp);
@@ -1711,7 +1713,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// A new base's anchor is tied to its starter raft: down off the raft's open edge, its chain to the kit.
 		if (!save) {
 			const [x, z] = [site.x, site.z - 0.45];
-			sunk.push({ kind: "anchor", x, z, wx: x + adrift.x, wz: z + adrift.z, deck: -1, held: 0, at: null });
+			sunk.push({ kind: "anchor", x, z, wx: x + adrift.x, wz: z + adrift.z, deck: KIT_TIED, held: 0, at: null });
 		}
 	}
 	for (const b of sunk) stand(b);
@@ -1863,14 +1865,38 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		areasStale = true;
 		dirty = true;
 	};
-	/** Puts an anchor or a foundation under a deck. */
-	const tie = (kind: SeabedId, deck: number) => {
-		const spot = raft.spot(deck);
+	/** Puts an anchor or a foundation under a deck, or, with `spot`, off what is built with the kit there (the town's own metres). */
+	const tie = (kind: SeabedId, deck: number, spot = raft.spot(deck)) => {
 		const b = { kind, x: spot.x, z: spot.z, wx: spot.x + adrift.x, wz: spot.z + adrift.z, deck, held: 0, at: null };
 		sunk.push(b);
 		stand(b);
 		areasStale = true;
 		dirty = true;
+	};
+	/** How many anchors and foundations what is built with the kit has room for: one to each platform's worth of cells. */
+	const kitTieRoom = () => Math.ceil(kitTally().cells / PLATFORM_CELLS) - sunk.filter((b) => b.deck === KIT_TIED).length;
+	/** Where the next anchor goes off what is built with the kit: round its edge, each a fresh way from the last. */
+	const kitTieSpot = () => {
+		const box = kitBox();
+		if (!box) return null;
+		const [x, z] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+		const turn = sunk.filter((b) => b.deck === KIT_TIED).length * 2.4;
+		const [ux, uz] = [Math.sin(turn), -Math.cos(turn)];
+		// Out from the middle to just past the edge of the box, the way it faces.
+		const reach = Math.min((box[2] - box[0]) / 2 / Math.max(1e-3, Math.abs(ux)), (box[3] - box[1]) / 2 / Math.max(1e-3, Math.abs(uz))) + 0.3;
+		return { x: x + ux * reach, z: z + uz * reach };
+	};
+	/** Where a tap on the screen lands on what is built with the kit, or on the water just round it: the town's own metres, or null. */
+	const kitTapSpot = (x: number, y: number) => {
+		const box = kitBox();
+		if (!box) return null;
+		sight.setFromCamera(new THREE.Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), scene.camera);
+		const { origin, direction } = sight.ray;
+		if (direction.y > -0.01) return null;
+		const t = (FREEBOARD - origin.y) / direction.y;
+		const [px, pz] = [origin.x + direction.x * t, origin.z + direction.z * t];
+		const by = 0.6;
+		return px > box[0] - by && px < box[2] + by && pz > box[1] - by && pz < box[3] + by ? { x: px, z: pz } : null;
 	};
 
 	// ── The other bases ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -3459,7 +3485,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const hullAt = (x: number, z: number) => {
 		const deck = raft.nearestDeck(x, z);
 		const use = uses.get(deck.i);
-		return deck.d < 0.97 && use !== "dock" && use !== "street";
+		return (deck.d < 0.97 && use !== "dock" && use !== "street") || inKitBox(x, z, 0.04);
+	};
+	/** Whether a point is over what is built with the kit, or within `by` of the box round it. */
+	const inKitBox = (x: number, z: number, by: number) => {
+		const box = kitBox();
+		const out = BLOCK / 2 + by;
+		return !!box && x > box[0] - out && x < box[2] + out && z > box[1] - out && z < box[3] + out;
 	};
 	/** Hangs every ladder where it is now marked. */
 	const hangLadders = () => {
@@ -3487,7 +3519,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				const foot = { x: c.x + out * Math.cos(a), z: c.z + out * Math.sin(a) };
 				for (const [r, turn] of [[0.45, 0], [0.62, 0.55], [0.75, -0.5], [0.7, 0.2], [0.55, -0.9], [0.6, 1]] as const) {
 					const at = { x: foot.x + r * Math.cos(a + turn), z: foot.z + r * Math.sin(a + turn) };
-					if (world.flotsam.length < 3 && raft.nearestDeck(at.x, at.z).d > 1.12 && ground(at.x, at.z) === null) world.flotsam.push([Math.round((at.x + adrift.x) * 100) / 100, Math.round((at.z + adrift.z) * 100) / 100]);
+					if (world.flotsam.length < 3 && raft.nearestDeck(at.x, at.z).d > 1.12 && !inKitBox(at.x, at.z, 0.12) && ground(at.x, at.z) === null) world.flotsam.push([Math.round((at.x + adrift.x) * 100) / 100, Math.round((at.z + adrift.z) * 100) / 100]);
 				}
 			}
 			dirty = true;
@@ -7077,6 +7109,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const stillAt = () => ({ x: homeSpot().x + FUEL_STILL[0], z: homeSpot().z + FUEL_STILL[1] });
 	const atFuelPoint = () => onFoot() && !mode.creative && (partHere("fueltank") !== null || (quay >= 0 && Math.hypot(fuelPointAt().x - me.x, fuelPointAt().z - me.z) < 0.42));
 	const atStill = () => onFoot() && !mode.creative && living.owned("still") && (quay >= 0 ? Math.hypot(stillAt().x - me.x, stillAt().z - me.z) < 0.42 : partHere("fueltank") !== null);
+	/** Whether K runs the still rather than the workbench: away from the bench, or on the kit nearer the fuel tank than the bench. */
+	const stillFirst = () => atStill() && (!atBench() || (quay < 0 && (partHere("fueltank")?.d ?? Infinity) <= (partHere("workbench")?.d ?? Infinity)));
 	const fuelPieces = (["fuelPoint", "fuelStill"] as const).map((id) => {
 		// Each with its front to the middle of the quay.
 		const off = id === "fuelPoint" ? FUEL_POINT : FUEL_STILL;
@@ -7160,7 +7194,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const kind = FUEL_KINDS.find((one) => fuelStore[one] >= CAN);
 			list.push(kind && cans.bio + cans.oil < CANS_MOST ? { key: "G", label: `Fill a jerrycan with ${FUELS[kind].name}: the fuel tank has ${storeWord()}`, act: "feed" } : { label: `Fuel point: ${storeWord()}${cans.bio + cans.oil >= CANS_MOST ? ` · ${CANS_MOST} cans carried` : ""}` });
 		}
-		if (atStill()) {
+		if (stillFirst()) {
 			const fed = have("kelp") >= BATCH.kelp && have("fish") >= BATCH.fish;
 			list.push(fed ? { key: "K", label: `Run the still: ${BATCH.kelp} ${itemName("kelp", 2).toLowerCase()} and ${BATCH.fish} ${itemName("fish").toLowerCase()} make ${BATCH.litres} L`, act: "make" } : { label: `Fuel still: wants ${BATCH.kelp} ${itemName("kelp", 2).toLowerCase()} and ${BATCH.fish} ${itemName("fish").toLowerCase()}` });
 		}
@@ -7646,7 +7680,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (what === "feed" && me.aboard === 0) return fillUp();
 		if (what === "hold" && me.aboard === 0) return towHome();
 		if (what === "feed" && atFuelPoint()) return fillCan();
-		if (what === "make" && atStill() && !atBench()) return pressFuel();
+		if (what === "make" && stillFirst()) return pressFuel();
 		if (what === "fish" && me.aboard === 0 && me.vessel === "sub") {
 			const tug = tugs[0];
 			const got = tug && (tug.depth ?? 0) > 0.3 ? clawTarget(tug) : null;
@@ -8256,6 +8290,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			for (const side of [1, -1]) {
 				const at = { x: c.x + nx * side * 1.3, z: c.z + nz * side * 1.3 };
 				if (raft.nearestDeck(at.x, at.z).d < 1.1) continue;
+				const swim = Math.hypot(at.x - x, at.z - z) + Math.hypot(tx - at.x, tz - at.z);
+				if (!best || swim < best.swim) best = { ...at, swim };
+			}
+		}
+		// What is built with the kit: round the side of its box the shorter way, just clear of its corners.
+		const box = kitBox();
+		if (!best && box) {
+			const c = { x: (box[0] + box[2]) / 2, z: (box[1] + box[3]) / 2 };
+			const reach = Math.hypot(box[2] - box[0], box[3] - box[1]) / 2 + BLOCK / 2 + 0.25;
+			for (const side of [1, -1]) {
+				const at = { x: c.x + nx * side * reach, z: c.z + nz * side * reach };
 				const swim = Math.hypot(at.x - x, at.z - z) + Math.hypot(tx - at.x, tz - at.z);
 				if (!best || swim < best.swim) best = { ...at, swim };
 			}
@@ -9638,6 +9683,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				if (!allowed(SEABED.find((k) => k.id === kind) ?? {})) return ui.say("Not in this climate", x, y);
 				if (kind === "foundation" || kind === "anchor") {
 					const deck = pickAt(x, y, true);
+					// Off what is built with the kit: where the tap lands on the water by it, or on it.
+					const kit = deck < 0 ? kitTapSpot(x, y) : null;
+					if (kit) {
+						if (kitTieRoom() <= 0) return ui.say("What is built here is held already", x, y);
+						if (!pay(kind, sunkCost(kind), x, y)) return;
+						tie(kind, KIT_TIED, kit);
+						audio.rise();
+						raised(kind);
+						settle();
+						return;
+					}
 					if (deck < 0 || raft.state(deck) !== "moored") return audio.deny();
 					if (sunk.some((b) => b.deck === deck)) return ui.say("This deck is held already", x, y);
 					if (lowers.has(deck)) return ui.say("Rooms hang under this deck", x, y);
@@ -10837,9 +10893,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				const home = homeSpot();
 				const spot = nearestPart(id, home.x, home.z);
 				if (!spot) return;
-				const far = Math.hypot(spot.x - home.x, spot.z - home.z) || 1;
-				Object.assign(me, { x: spot.x - ((spot.x - home.x) / far) * 0.13, z: spot.z - ((spot.z - home.z) / far) * 0.13, y: spot.y - FREEBOARD });
-				follow.face(Math.atan2(spot.z - home.z, spot.x - home.x), 0.25);
+				// Straight in from its row (the starter raft's machines stand in a row along its back), so that it, not its neighbour, is the part nearest.
+				const side = Math.sign(spot.z - home.z) || 1;
+				Object.assign(me, { x: spot.x, z: spot.z - side * 0.13, y: spot.y - FREEBOARD });
+				follow.face(Math.atan2(side, 0), 0.25);
 				ui.helm(null);
 				return;
 			}
@@ -11247,15 +11304,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		camera: follow,
 		save: persist,
 		/** The drift and the anchors, for the Sea list: how the town is moving, what holds it, and what another anchor costs. */
-		anchors: () => ({ ...driftNow(), cost: tag("anchor", anchorCost()), room: raft.list().some((i) => !isUpper(i) && raft.state(i) === "moored" && !sunk.some((b) => b.deck === i)) }),
+		anchors: () => ({ ...driftNow(), cost: tag("anchor", anchorCost()), room: kitTieRoom() > 0 || raft.list().some((i) => !isUpper(i) && raft.state(i) === "moored" && !sunk.some((b) => b.deck === i)) }),
 		setAnchors,
-		/** Drops one more anchor, under the first deck nothing holds. False if there is no such deck, or the credits are short. */
+		/** Drops one more anchor, under the first deck nothing holds, or else off what is built with the kit. False if there is no room for one, or the credits are short. */
 		addAnchor() {
 			const deck = raft.list().find((i) => !isUpper(i) && raft.state(i) === "moored" && !sunk.some((b) => b.deck === i));
-			if (deck === undefined) return false;
-			const p = at(deck);
+			const spot = deck === undefined && kitTieRoom() > 0 ? kitTieSpot() : null;
+			if (deck === undefined && !spot) return false;
+			const p = deck === undefined ? { x: size.width / 2, y: size.height / 2 } : at(deck);
 			if (!pay("anchor", anchorCost(), p.x, p.y)) return false;
-			tie("anchor", deck);
+			if (spot) tie("anchor", KIT_TIED, spot);
+			else if (deck !== undefined) tie("anchor", deck);
 			audio.dock();
 			return true;
 		},
@@ -11374,6 +11433,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			planPieces.clear();
 			for (const chest of chests) scene.drop(chest.mesh);
 			chests.length = 0;
+			for (const crane of craneHooks.values()) for (const mesh of [crane.hook.carriage, crane.hook.falls, crane.hook.load]) models.drop(mesh);
+			craneHooks.clear();
 			for (const mesh of [ridge, ghost, preview.mesh, settling.mesh]) if (mesh) scene.drop(mesh);
 			preview.yes?.dispose();
 			preview.no?.dispose();

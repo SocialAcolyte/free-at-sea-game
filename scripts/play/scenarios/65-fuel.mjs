@@ -292,7 +292,7 @@ export default [
 			const holds = Math.round((await game.call(`g.testFuel({ level: 0.2 })`)).oil / 0.2);
 			const [inHer, quayOil, quayBio] = [holds * 0.2, Math.round(holds * 0.5), Math.round(holds / 6)];
 			await game.call(`[g.testFuel({ store: { oil: ${quayOil}, bio: ${quayBio} } }), g.setAbove(false), g.testLook(0), g.testDrive(0, 0), g.testRun(0.5)]`);
-			matches(await prompt(game), new RegExp(`FILL UP: THE QUAY HAS ${quayOil} L OF OIL, ${quayBio} L OF BIO-FUEL`, "i"), "the pump is offered, and what the quay has");
+			matches(await prompt(game), new RegExp(`FILL UP: THE FUEL TANK HAS ${quayOil} L OF OIL, ${quayBio} L OF BIO-FUEL`, "i"), "the pump is offered, and what the raft's fuel tank has");
 			await game.call(`[g.act("feed"), g.testRun(1)]`);
 			truthy(await game.g(`${FUEL}.pumping`), "the pump running");
 			matches(await helm(game), /FUELLING/i, "the helm says so");
@@ -313,7 +313,7 @@ export default [
 			equal(Math.round(filled.bio), quayBio, "and then its bio-fuel");
 			equal([Math.round(filled.store.oil), Math.round(filled.store.bio)], [0, 0], "the quay's tank is dry");
 			less(filled.level, 1, "and she is not full");
-			matches(await prompt(game), /THE QUAY'S TANK IS DRY/i, "the helm's line says the quay is dry");
+			matches(await prompt(game), /THE FUEL TANK IS DRY/i, "the helm's line says the fuel tank is dry");
 			// With plenty in the quay, she is filled to the brim and no further.
 			await game.call(`[g.testFuel({ store: { oil: 900 } }), g.act("feed"), g.testRun(6)]`);
 			const full = await game.g(`${FUEL}`);

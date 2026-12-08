@@ -28,8 +28,10 @@ const outOnTheWater = async (ctx) => {
 	await game.begin({ mode: "Creative", name: "Mara Voe" });
 	await game.call(`[g.setWeather("Clear"), g.setWaves(0), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 	for (let n = 0; n < 4 && (await game.card()); n++) await game.answer(0, { timeout: 2000 });
-	const quay = await game.g(`({ x: d.me.x, z: d.me.z })`);
-	const at = (await game.call(`g.testBlocks()`)).at;
+	// Where testStand counts from (the starter raft's middle), read before anything can move the colonist off it.
+	const quay = await game.call(`(g.testStand(0, 0), { x: g.debug().me.x, z: g.debug().me.z })`);
+	const home = (await game.call(`g.testBlocks()`)).home;
+	const at = [home[0], 0, home[1]];
 	const laid = [];
 	for (let n = 1; n <= 30; n++) for (const dz of [-1, 0, 1]) laid.push(`g.testBlock(${at[0] + n}, 0, ${at[2] + dz}, "floor")`);
 	await game.call(`[${laid.join(", ")}]`);

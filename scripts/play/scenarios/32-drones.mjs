@@ -357,7 +357,7 @@ export default [
 	{
 		name: "watch",
 		about:
-			"Watching them: at home they lie square in the bays of the quay's cradle, which is drawn; from the view below F goes along with a drone; from the deck at night their lamps show as a glow on the water; from a glass dome they are seen at work outside it; the drone and the squid are each one mesh however many there are",
+			"Watching them: at home they lie square in the bays of the quay's cradle, which is drawn; from the view below F goes along with a drone; from the deck at night their lamps show as a glow on the water; the drone and the squid are each one mesh however many there are",
 		timeout: 300000,
 		async run(ctx) {
 			const game = await start(ctx, "Creative");
@@ -415,15 +415,23 @@ export default [
 			await game.page.screenshot("test-results/shots/drones-follow.png");
 			// From the deck at night: their lamps on the water.
 			await game.click(`[data-view="eyes"]`);
-			await game.call(`[g.testNight(0.8), g.testStand(0.85, 0.2), g.testRun(2)]`);
+			await game.call(`[g.testNight(0.8), g.testStand(0.25, 0), g.testRun(2)]`);
 			await game.call(`g.testTip(0.5, 0.5)`);
 			await sleep(300);
 			more((await drones(game)).drawn.glows, 0, "a glow on the water over the drones, from above");
 			await game.page.screenshot("test-results/shots/drones-from-deck.png");
 			await look(game, [spot[0] + ox * 2.2, 1.1, spot[2] + oz * 2.2], [spot[0], 0, spot[2]], "drones-glow-night");
 			await game.call(`g.testNight(0.3)`);
+		},
+	},
+	{
+		name: "watch-dome",
+		about: "From a glass dome under a hex deck the drones are seen at work outside it (the dome hangs under a hex deck: it goes with the hex decks)",
+		timeout: 200000,
+		async run(ctx) {
+			const game = await start(ctx, "Creative");
+			await game.call(`[g.testDroneAdd(), g.testDroneAdd(), g.testRun(0.3)]`);
 			// From a dome: marks beside it at its own depth, and the drones seen at them through the glass.
-			await runUntil(game, (d) => d.queued === 0, { what: "the floor" });
 			const deck = await game.call(`g.testLower()`);
 			const dome = await game.call(`g.testDome(${deck}, undefined, "lounge")`);
 			more(dome, -1, "a dome");

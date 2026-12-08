@@ -50,7 +50,7 @@ export default [
 			equal(d.lives, 3, "three lives");
 			// The goal line says one thing: the first hour's first step. What Outpost takes is the tier's own account.
 			matches(await game.waitText("[data-goals]", /First steps/i), /^First steps \| Take 3 things · 0 \/ 3$/i, "the goal line is the first step, and only that");
-			matches((await game.call(`g.explain("tier")`)).lines.join(" | "), /Cells 0 \/ 30.*Machines \d+ \/ 4.*Renown 0 \/ 20.*Floats steady/i, "the next tier's needs, each as have / need");
+			matches((await game.call(`g.explain("tier")`)).lines.join(" | "), /Cells 20 \/ 50.*Machines 3 \/ 7.*Renown 0 \/ 20.*Floats steady/i, "the next tier's needs, each as have / need");
 			matches(await game.text("[data-self]"), /Raft[\s|]*Renown[\s|]*0/i, "the tier and the Renown are among the readouts");
 			falsy(await game.exists("[data-play-switch]"), "there is no other way of playing to switch to");
 			await sleep(1500);
@@ -213,11 +213,14 @@ export default [
 			await game.waitFor(`g.above`, { what: "the view to lift" });
 			truthy(await game.dom(`document.body.hasAttribute("data-above")`), "the page is marked for the view from above");
 			const stood = await game.g(`[d.me?.x ?? g.presence().x, d.me?.z ?? g.presence().z]`);
-			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
+			// The starter raft, tapped from above: the anchor goes down where the tap lands, tied to the raft.
+			const box = await game.call(`g.testAfloat().kit`);
+			const tied = await game.g(`d.anchoring.tied.length`);
 			await game.call(`g.setTool("anchor")`);
 			await sleep(700);
-			await game.tapDeck(bare);
-			await game.waitFor(`d.anchoring.tied.some((b) => b.kind === "anchor" && b.deck === ${bare})`, { what: "the anchor tied to the deck tapped from above" });
+			const raft = await game.call(`g.testPoint(${(box[0] + box[2]) / 2} + g.debug().drift.x, ${box[3]} + g.debug().drift.z)`);
+			await game.tap(raft.x, raft.y);
+			await game.waitFor(`d.anchoring.tied.length === ${tied + 1} && d.anchoring.anchors === 2`, { what: "an anchor tied to the raft tapped from above" });
 			await game.call(`g.setTool(null)`);
 			await sleep(800);
 			await shot(game, "10-planning-view");
@@ -264,6 +267,7 @@ export default [
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
 			await game.call(`[g.testCredits(250), g.save()]`);
+			const cells = await game.g(`d.kit.cells`);
 			const key = await game.dom(`Object.keys(localStorage).find((k) => k.startsWith("free-at-sea:save:12"))`);
 			// The same world as a Mayor's town would have saved it: its rank, its government and laws, its houses full, no body.
 			await game.dom(`(() => {
@@ -284,12 +288,12 @@ export default [
 			await game.reload();
 			includes(await game.text("[data-saved]"), "Hamlet", "Continue says the tier the old rank comes to");
 			await game.resume();
-			const d = await game.g(`({ tier: d.tier.name, credits: d.credits, day: g.testClock().day, renown: d.renown.total, platforms: d.areas.length })`);
+			const d = await game.g(`({ tier: d.tier.name, credits: d.credits, day: g.testClock().day, renown: d.renown.total, cells: d.kit.cells })`);
 			equal(d.tier, "Hamlet", "a Settlement is a Hamlet");
 			equal([d.credits, d.day], [777, 9], "the purse and the day are kept");
 			atLeast(d.renown, 80, "with the Renown a Hamlet takes");
-			atLeast(d.platforms, 2, "and every deck");
-			falsy(await game.g(`d.swimmer.wet`), "the player stands on the quay");
+			equal(d.cells, cells, "and every cell of the starter raft");
+			falsy(await game.g(`d.swimmer.wet`), "the player stands on the raft");
 			equal(await game.call(`Object.keys(g.town()).sort()`), ["climate", "fishTax", "mineTax", "tax"], "the town has taxes and no government");
 		},
 	},
