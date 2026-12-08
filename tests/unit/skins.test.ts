@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { createBody, type Gait, type GearId } from "@/game/rig";
+import { createBody, createHand, type Gait, type GearId } from "@/game/rig";
 import { type Look, lookFor, lookOf, LOOKS } from "@/game/skins";
 
 const tints = (look: Look) => [look.skin, look.hairTint, look.jacket, look.trousers];
@@ -53,7 +53,8 @@ describe("the looks a player can pick", () => {
 	});
 });
 
-const isMesh = (node: THREE.Object3D): node is THREE.Mesh => (node as Partial<THREE.Mesh>).isMesh === true;
+/** A part of the figure. The one mesh a figure is drawn with (`asOne` in rig.ts) is placed by its shader: its parts are what is measured. */
+const isMesh = (node: THREE.Object3D): node is THREE.Mesh => (node as Partial<THREE.Mesh>).isMesh === true && !node.userData.asOne;
 /** The box round what can be seen of a body, as it stands. */
 const seen = (group: THREE.Object3D) => {
 	group.updateWorldMatrix(true, true);
@@ -173,5 +174,81 @@ describe("a body in a look (drawn with no screen: the geometry is built and meas
 			expect(painted(body.group, look.hairTint)).toBeGreaterThan(50);
 			body.dispose();
 		}
+	});
+
+	it("draws the whole figure in one call, every corner where its part has it and only the parts that show", () => {
+		/** Each corner the figure shows, as its parts lie in the world, rounded so that the two can be compared. */
+		const key = (v: THREE.Vector3) =>
+			v
+				.toArray()
+				.map((n) => n.toFixed(5))
+				.join();
+		const ofParts = (group: THREE.Object3D) => {
+			const corners: string[] = [];
+			group.traverse((node) => {
+				if (!isMesh(node)) return;
+				for (let up: THREE.Object3D | null = node; up; up = up.parent) if (!up.visible) return;
+				const position = node.geometry.getAttribute("position");
+				for (let i = 0; i < position.count; i++) corners.push(key(new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld)));
+			});
+			return corners.sort();
+		};
+		const ofOne = (group: THREE.Object3D) => {
+			const one = group.children.find((node) => node.userData.asOne) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+			one.onBeforeRender(null as never, null as never, null as never, one.geometry, one.material, null as never);
+			const joints = (one.material.uniforms.uJoints as THREE.IUniform<THREE.Matrix4[]>).value;
+			const [position, joint, index] = [one.geometry.getAttribute("position"), one.geometry.getAttribute("aJoint"), one.geometry.index as THREE.BufferAttribute];
+			const corners: string[] = [];
+			for (let n = one.geometry.drawRange.start; n < Math.min(one.geometry.drawRange.count, index.count); n++) {
+				const i = index.getX(n);
+				corners.push(key(new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(joints[joint.getX(i)] as THREE.Matrix4)));
+			}
+			return corners.sort();
+		};
+		const look = LOOKS.find((one) => one.beard) as Look;
+		const body = createBody(undefined, undefined, look);
+		/** How many meshes would be drawn. */
+		const meshes = () => {
+			let n = 0;
+			body.group.traverseVisible((node) => void (n += (node as THREE.Mesh).isMesh && node.layers.mask !== 0 ? 1 : 0));
+			return n;
+		};
+		expect(meshes()).toBe(1);
+		for (const [gait, gear] of [
+			["walk", null],
+			["swim", "wetsuit"],
+			["dive", "fins"],
+			["sit", "helmet"],
+		] as const) {
+			if (gear) body.wear(gear, true);
+			body.pose(1, gait, 0.2);
+			body.pose(1.3, gait, 0.2);
+			body.group.rotation.y = 0.7;
+			body.group.position.set(3, 0.2, -1);
+			body.group.updateWorldMatrix(true, true);
+			expect(ofOne(body.group)).toEqual(ofParts(body.group));
+		}
+		// What is put in the hand is drawn as itself.
+		body.hold("torch");
+		expect(meshes()).toBeGreaterThan(1);
+		body.dispose();
+
+		// And the hand before the eyes, whose upper arm is stretched to the shoulder as it moves.
+		const hand = createHand();
+		hand.group.updateWorldMatrix(true, true);
+		const drawn = () => {
+			let n = 0;
+			hand.group.traverseVisible((node) => void (n += (node as THREE.Mesh).isMesh && node.layers.mask !== 0 ? 1 : 0));
+			return n;
+		};
+		expect(drawn()).toBe(1);
+		for (const [n, action] of (["grab", "swing"] as const).entries()) {
+			if (n) hand.wear("wetsuit", true);
+			hand.play(action);
+			hand.update(1 + n, 0.2, { moving: 0.5, wet: false, under: false, turn: 0.2 });
+			hand.group.updateWorldMatrix(true, true);
+			expect(ofOne(hand.group)).toEqual(ofParts(hand.group));
+		}
+		hand.dispose();
 	});
 });

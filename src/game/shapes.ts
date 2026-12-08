@@ -214,6 +214,22 @@ void main() {
 	gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
+/** `STILL` for many copies drawn at once, each where its own matrix puts it. */
+export const STILL_MANY = `
+attribute vec3 aTint;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vTint;
+
+void main() {
+	mat4 m = modelMatrix * instanceMatrix;
+	vec4 w = m * vec4(position, 1.);
+	vWorld = w.xyz;
+	vNormal = normalize(mat3(m) * normal);
+	vTint = aTint;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
 export type Xyz = readonly [number, number, number];
 /** A low-poly sphere for small things, stretched if asked: a fraction of `ball`'s triangles. */
 export const blob = (r: number, x: number, y: number, z = 0, stretch: Xyz = [1, 1, 1], around = 6, up = 4) =>
