@@ -67,6 +67,10 @@ export interface RaftOptions {
 	origin?: { x: number; z: number };
 	/** A saved raft to rebuild in place of the starting three. */
 	restore?: readonly Berth[];
+	/** No decks to start with: a new base stands on what is built with the kit (game.ts lays its starter raft). */
+	none?: boolean;
+	/** What is built with the kit, as a box across the water (x0, z0, x1, z1): what the raft's bounds take in as well. */
+	around?: () => readonly [number, number, number, number] | null;
 	/** A pontoon has touched the raft. */
 	onDock?: (i: number) => void;
 	/** It is locked, and its building is up. */
@@ -321,7 +325,7 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 		// Saves from before the quay had an id of its own filed it under -1.
 		for (const [i, q, r, kind] of options.restore) place(i < 0 ? first : i, q, r, kind);
 		keep = Math.min(3, order.length);
-	} else {
+	} else if (!options.none) {
 		// The home quay and one bare deck beside it.
 		place(first, 0, 0);
 		const second = pool[pool.length - 1];
@@ -418,11 +422,19 @@ export const createRaft = (scene: TessellateScene, options: RaftOptions) => {
 	// Asked for many times a frame, and the same until the raft changes (`stamp`): worked out once for each stamp.
 	let bounded: { readonly x: number; readonly z: number; readonly radius: number; stamp: number } | null = null;
 	const bounds = (): { readonly x: number; readonly z: number; readonly radius: number } => {
-		if (bounded?.stamp === stamp) return bounded;
+		const box = options.around?.() ?? null;
+		if (bounded?.stamp === stamp && !box) return bounded;
+		// Each deck's middle stands for the deck, a deck's corner radius round it; the kit's box by its four corners.
 		const slots = settled().map(({ q, r }) => slotAt(q, r));
-		const x = slots.reduce((sum, p) => sum + p.x, 0) / slots.length;
-		const z = slots.reduce((sum, p) => sum + p.z, 0) / slots.length;
-		const radius = Math.max(...slots.map((p) => Math.hypot(p.x - x, p.z - z))) + 1;
+		const corners = box ? [{ x: box[0], z: box[1] }, { x: box[2], z: box[1] }, { x: box[0], z: box[3] }, { x: box[2], z: box[3] }] : [];
+		const all = [...slots, ...corners];
+		if (!all.length) {
+			bounded = { x: origin.x, z: origin.z, radius: 1, stamp };
+			return bounded;
+		}
+		const x = all.reduce((sum, p) => sum + p.x, 0) / all.length;
+		const z = all.reduce((sum, p) => sum + p.z, 0) / all.length;
+		const radius = Math.max(...slots.map((p) => Math.hypot(p.x - x, p.z - z) + 1), ...corners.map((p) => Math.hypot(p.x - x, p.z - z) + 0.2));
 		bounded = { x, z, radius, stamp };
 		return bounded;
 	};
