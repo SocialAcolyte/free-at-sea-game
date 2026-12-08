@@ -37,7 +37,7 @@ const FALLBACK = {
 	rail: { over: 0.7, wet: 1.6 },
 	fight: { ring1: 3.17, blow1: 3.5, ring2: 7.7, blow2: 8.4, end: 10.9 },
 	tech: { pick: 0.6, learn: 1.67 },
-	tow: { drop: 9.9, end: 13.6 },
+	home: { alongside: 9.9, end: 13.6 },
 	storm: { strike1: 1.4, strike2: 3.53 },
 	squall: { strike: 2.2, end: 6 },
 	pass: { since: 0.3, over: 3.3 },
@@ -109,7 +109,7 @@ const build = [
 	black(beats(2), { music: "in", text: "I am not sleeping on land again.", gain: -6, cues: [cue(0, "a.setSea(0.6)")] }),
 	// What there is to learn: one thing picked out, and learnt.
 	clip("tech", m.tech.pick - 0.3, beats(2), { cues: [cue(0.3, "a.choose()"), cue(m.tech.learn - m.tech.pick + 0.3, "a.levelUp()")] }),
-	clip("tow", 0.3, beats(2), { speed: 2, cues: [cue(0, "a.tow()"), cue(beats(1), "a.horn()")] }),
+	clip("home", 0.3, beats(2), { speed: 2, cues: [cue(0, "a.horn()"), cue(beats(1), "a.dock()")] }),
 	clip("grow", 13.9 - beats(4) * 3.4, beats(4), { speed: 3.4, cues: [cue(0, "a.rise()"), cue(beats(1), "a.dock()"), cue(beats(2), "a.rise()"), cue(beats(3), "a.dock()")] }),
 	clip("lights", 0.9, beats(3), { speed: 1.9, cues: [cue(0, "a.dusk()"), cue(beats(2), "a.setRain(1), a.setSea(1.1)")] }),
 	// The weather. A bolt on the second beat and another on the fifth.
@@ -141,7 +141,7 @@ export const SHORT = [
 	clip("hunt", m.hunt.out - 1.3, 1.3 + 0.4, { gain: 7, sea: -18, cues: [cue(0, `a.setSea(0), ${sputter(0.9)}`), cue(0.45, sputter(0.95)), cue(0.9, sputter(1)), cue(1.3, "a.snuff()")] }),
 	clip("hunt", m.hunt.out + 0.4, 0.3, { gain: -22 }),
 	clip("tide", 4.4, 1.1, { gain: -8, cues: [cue(0, "a.plunge(1.5), a.setSea(0.2)")] }),
-	clip("tow", 0.3, beats(2), { speed: 2, music: "in", cues: [cue(0, "a.setSea(0.6), a.tow()")] }),
+	clip("home", 0.3, beats(2), { speed: 2, music: "in", cues: [cue(0, "a.setSea(0.6), a.horn()")] }),
 	clip("grow", 13.9 - beats(3) * 4.4, beats(3), { speed: 4.4, cues: [cue(0, "a.rise()"), cue(beats(1), "a.dock()"), cue(beats(2), "a.rise(), a.setRain(1), a.setSea(1.1)")] }),
 	clip("storm", m.storm.strike1 - beats(1), beats(2), { gain: -2, cues: [cue(beats(1), "a.thunder(1)"), cue(beats(1) + 0.5, "a.setRain(0), a.setSea(0.4)")] }),
 	clip("night", 0.3, beats(2), { speed: 2.4, gain: -3 }),
@@ -174,7 +174,7 @@ export const LOOP = { shot: "header", from: 0, for: 3.75 };
 export const STILLS = [
 	["dawn", "dawn", 3.0],
 	["quay", "quay", 1.0],
-	["tug", "tow", 0.9],
+	["tug", "home", 0.9],
 	["wreck", "wreck", 4.0],
 	["shark", "fight", m.fight.blow1 + 0.75],
 	["dolphins", "pod", 3.6],
