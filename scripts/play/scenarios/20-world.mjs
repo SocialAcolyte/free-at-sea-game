@@ -17,6 +17,8 @@ const town = async (ctx, { tier = 2, plans = [], ...world } = {}) => {
 	// No taxes, and nothing in the store: the purse then moves only when something is bought, and all of a price is
 	// paid in credits, so prices can be checked to the credit.
 	await game.call(`[g.testCredits(5000 - g.debug().credits), g.setTax("tax", 0), g.setTax("fishTax", 0), g.setTax("mineTax", 0), g.testTier(${tier}), ${JSON.stringify(plans)}.map((id) => g.testTech(id))]`);
+	// What the starter raft has, for what is laid here to be counted from.
+	game.atStart = await game.g(`({ cells: d.kit.cells, bunk: d.kit.counts.bunk ?? 0 })`);
 	await game.lay([...row("floor", 30), ...row("bunk", 5), ...row("solar", 20, 5), ...row("bed", 4, 25), ...row("desal", 1, 29)]);
 	await game.call(`g.testSettle(10)`);
 	return game;
@@ -69,7 +71,7 @@ export default [
 			atLeast(before.renown, 7, "the Renown earned");
 			atLeast(before.residents, 10, "the people who have come");
 			truthy(before.seen.includes(read), `what was read is remembered (${before.seen})`);
-			equal([before.cells, before.kit.bunk], [30, 5], "the kit laid");
+			equal([before.cells - game.atStart.cells, before.kit.bunk - game.atStart.bunk], [30, 5], "the kit laid, beside the starter raft's");
 			const day = await game.g(`d.time`);
 			await game.reload();
 			falsy(await game.dom(`!!window.__game?.()`), "a game is running before Continue is pressed");
@@ -96,17 +98,16 @@ export default [
 		about: "The Quit button saves and returns to the start screen; a New world there replaces the old save",
 		async run(ctx) {
 			const game = await town(ctx);
-			const decks = await game.g(`d.areas.length`);
+			const cells = await game.g(`d.kit.cells`);
 			await game.click("[data-quit]", { dom: true });
 			await game.waitDom(`document.body.dataset.screen === "menu" && !window.__game?.()`, { timeout: 30000, what: "the start screen after Quit" });
 			await game.waitVisible("[data-continue]");
 			await game.begin({ mode: "Easy" });
-			equal(await game.g(`[d.areas.length, d.credits, d.tier.n]`), [2, 10, 0], "a new world's decks, credits and tier");
-			equal(decks, 2, "the old base's hex floor was the same two decks");
-			equal(await game.g(`d.kit.cells`), 0, "and none of its kit is in the new world");
+			equal(await game.g(`[d.areas.length, d.kit.cells, d.credits, d.tier.n]`), [0, game.atStart.cells, 10, 0], "a new world's decks (its starter raft alone), credits and tier");
+			more(cells, game.atStart.cells, "the old base had more built than a starter raft");
 			await game.reload();
 			await game.resume();
-			equal(await game.g(`d.areas.length`), 2, "what Continue brings back is the new world");
+			equal(await game.g(`d.kit.cells`), game.atStart.cells, "what Continue brings back is the new world");
 		},
 	},
 	{
@@ -115,16 +116,24 @@ export default [
 		async run(ctx) {
 			const game = await town(ctx);
 			const held = await game.g(`({ state: d.drift.state, hold: d.anchoring.hold, need: d.anchoring.need, anchors: d.anchoring.anchors, x: d.drift.x, z: d.drift.z })`);
-			// The hex floor's two decks on one anchor that holds four.
-			equal(held.need, 2, "platforms to hold");
-			equal(held.state, "Anchored", "a base with the hold it needs");
+			// What is built with the kit is held a platform's worth to each ten cells: the starter raft's and all that was laid,
+			// more than the one anchor a base begins with holds.
+			const cells = await game.g(`d.kit.cells`);
+			equal(held.need, Math.ceil(cells / 10), `platforms to hold, for ${cells} cells`);
 			equal(held.hold, 4, "what one anchor holds");
-			// Through the Sea list: another anchor, and it holds.
+			more(held.need, held.hold, "more to hold than one anchor holds");
+			await game.waitFor(`d.drift.state === "Dragging"`, { what: "a base short of hold to drag" });
+			// Through the Sea list: another anchor, and as many more as it takes, and it holds.
 			await list(game, "sea");
 			const purse = await purseOf(game);
 			await game.click("[data-sea] [data-anchor-add]", { dom: true });
 			await game.waitFor(`d.anchoring.anchors === 2`, { what: "a second anchor" });
 			close(await spentSince(game, purse), 20, 1.5, "what an anchor costs");
+			const anchors = Math.ceil(held.need / held.hold);
+			for (let n = 3; n <= anchors; n++) {
+				await game.click("[data-sea] [data-anchor-add]", { dom: true });
+				await game.waitFor(`d.anchoring.anchors === ${n}`, { what: `anchor ${n}` });
+			}
 			await game.waitFor(`d.drift.state === "Anchored"`, { what: "the town to hold" });
 			const still = await game.g(`[d.drift.x, d.drift.z]`);
 			await sleep(1200);
@@ -152,7 +161,7 @@ export default [
 			const back = await game.g(`[d.drift.x, d.drift.z, d.drift.state, d.anchoring.anchors]`);
 			close(back[0], stopped[0], 0.01, "drift east after Continue");
 			close(back[1], stopped[1], 0.01, "drift south after Continue");
-			equal(back.slice(2), ["Anchored", 2], "the anchors after Continue");
+			equal(back.slice(2), ["Anchored", anchors], "the anchors after Continue");
 		},
 	},
 	{
@@ -170,22 +179,23 @@ export default [
 			// The plans for a base and for a lane are learned at the workbench: here they are given.
 			equal(await game.g(`g.bases().sites.find((s) => s.n === ${site}).cost`), "Workbench", "a City without the plan is told where it is learned");
 			await game.call(`[g.testTech("base"), g.testTech("lane")]`);
-			const home = await game.g(`({ decks: d.areas.length, residents: d.residents, objects: d.objects })`);
+			const home = await game.g(`({ cells: d.kit.cells, residents: d.residents, objects: d.objects })`);
 			// Founded through the Bases list: the view goes to the new base.
 			await list(game, "bases");
 			const purse = await game.g(`d.credits`);
 			await game.click(`[data-bases] [data-found="${site}"]`, { dom: true });
 			await game.waitFor(`d.bases.length === 2 && d.bases[1].active`, { timeout: 20000, what: "the second base to open" });
-			const second = await game.g(`({ credits: d.credits, uses: d.areas.map((a) => a.use).sort(), residents: d.residents, state: d.drift.state, tier: d.tier.name, wet: d.swimmer.wet })`);
+			const second = await game.g(`({ credits: d.credits, uses: d.areas.map((a) => a.use).sort(), cells: d.kit.cells, residents: d.residents, state: d.drift.state, tier: d.tier.name, wet: d.swimmer.wet })`);
 			// A shift's upkeep of the home decks may be paid between the two readings.
 			const cost = purse - second.credits;
 			truthy(cost >= 300 && cost <= 303, `what a second base costs, from the shared purse (${cost})`);
-			equal(second.uses, ["bare", "port"], "a new base's decks");
+			equal([second.uses, second.cells], [[], game.atStart.cells], "a new base: a starter raft of its own, and no hex decks");
 			equal(second.residents, 0, "a new base's residents");
 			equal(second.tier, "City", "the tier is shared");
-			falsy(second.wet, "the player stands on the new base's quay");
+			falsy(second.wet, "the player stands on the new base's starter raft");
 			// Build it up: power to spare.
 			await game.lay([...row("floor", 30), ...row("solar", 30)]);
+			const away = await game.g(`d.kit.cells`);
 			await game.call(`[g.setWeather("Clear"), g.testRun(0.3)]`);
 			await game.shifts(2);
 			const spare = await game.g(`d.flow.powerMade - d.flow.powerUsed`);
@@ -193,19 +203,19 @@ export default [
 			// Home again through the list: it is as it was left.
 			await list(game, "bases");
 			await game.click(`[data-bases] [data-go="0"]`, { dom: true });
-			await game.waitFor(`d.bases[0].active && d.areas.length === ${home.decks}`, { timeout: 20000, what: "the home base to open" });
+			await game.waitFor(`d.bases[0].active && d.kit.cells === ${home.cells}`, { timeout: 20000, what: "the home base to open" });
 			equal(await game.g(`d.residents`), home.residents, "residents at home");
 			// Nothing may pile up in the scene from going to and fro. (Boats and floats come and go, so the count moves
 			// by a few; a leak would add a base's worth of meshes on every trip.)
 			const counts = [await game.g(`d.objects`)];
 			for (let trip = 0; trip < 3; trip++) {
-				for (const [n, decks] of [
-					[1, 2],
-					[0, home.decks],
+				for (const [n, cells] of [
+					[1, away],
+					[0, home.cells],
 				]) {
 					await list(game, "bases");
 					await game.click(`[data-bases] [data-go="${n}"]`, { dom: true });
-					await game.waitFor(`d.bases[${n}].active && d.areas.length === ${decks}`, { timeout: 20000, what: `base ${n} to open` });
+					await game.waitFor(`d.bases[${n}].active && d.kit.cells === ${cells}`, { timeout: 20000, what: `base ${n} to open` });
 				}
 				counts.push(await game.g(`d.objects`));
 			}
@@ -227,7 +237,7 @@ export default [
 			// Both bases come back with the save.
 			await game.reload();
 			await game.resume();
-			equal(await game.g(`[d.bases.length, d.bases.find((b) => b.active).n, d.lanes.pairs, d.areas.length]`), [2, 0, [[0, 1]], home.decks], "bases, the one in play, lanes and decks after Continue");
+			equal(await game.g(`[d.bases.length, d.bases.find((b) => b.active).n, d.lanes.pairs, d.kit.cells]`), [2, 0, [[0, 1]], home.cells + 60], "bases, the one in play, lanes and home's kit after Continue");
 		},
 	},
 	{
@@ -236,7 +246,7 @@ export default [
 		timeout: 200000,
 		async run(ctx) {
 			const game = await town(ctx, { place: "Islands", map: undefined, tier: 4, plans: ["base", "lane"] });
-			const home = await game.g(`({ decks: d.areas.length, cells: d.kit.cells })`);
+			const home = await game.g(`({ cells: d.kit.cells })`);
 			equal(await game.g(`d.outposts`), [], "nothing else to draw with one base");
 			const site = await game.g(`g.bases().sites.find((s) => !s.taken).n`);
 			await list(game, "bases");
@@ -274,7 +284,7 @@ export default [
 			// Home again: the second base, two decks of it, is what is drawn now.
 			await list(game, "bases");
 			await game.click(`[data-bases] [data-go="0"]`, { dom: true });
-			await game.waitFor(`d.bases[0].active && d.areas.length === ${home.decks}`, { timeout: 20000, what: "the home base to open" });
+			await game.waitFor(`d.bases[0].active && d.kit.cells === ${home.cells}`, { timeout: 20000, what: "the home base to open" });
 			const back = await game.g(`d.outposts`);
 			equal(
 				back.map((o) => o.n),

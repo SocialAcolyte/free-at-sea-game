@@ -8558,6 +8558,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			}
 			// Land stops a hull: it can be put bow-on to a beach, and no further.
 			if (!aloftNow && [0.6, 0, -0.6].some((d) => (ground(tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d) ?? -9) > -0.3) && ![0.6, 0, -0.6].some((d) => (ground(wasX + Math.cos(before) * d, wasZ + Math.sin(before) * d) ?? -9) > -0.3)) Object.assign(tug, { x: wasX, z: wasZ, heading: before, speed: 0, kx: 0, kz: 0 });
+			// What is built with the kit at the waterline (pontoons, decks low over the water) stops a hull where it touches,
+			// along her length from stem to stern, as land does; she can lie alongside it.
+			if (!aloftNow && kitWorks.size()) {
+				const along = [1, 0.5, 0, -0.5, -1].map((k) => k * HULL_HALF[me.vessel]);
+				const inKit = (x: number, z: number, heading: number) => along.some((d) => kitWorks.stackAt(x + Math.cos(heading) * d, z + Math.sin(heading) * d, GRID).some((y) => y >= -2 && y <= -1));
+				if (inKit(tug.x, tug.z, tug.heading) && !inKit(wasX, wasZ, before)) {
+					if (Math.abs(tug.speed) > 0.3 && time - me.bumped > 0.5) {
+						me.bumped = time;
+						audio.dock();
+						follow.kick(Math.min(0.7, 0.2 + 0.12 * Math.abs(tug.speed)));
+					}
+					Object.assign(tug, { x: wasX, z: wasZ, heading: before, speed: 0, kx: 0, kz: 0 });
+				}
+			}
 			const decks = raft.decks();
 			// Decks, platforms lying on the water and the other tugs are bumped off where the hull really touches them: the
 			// bow, the middle and the stern are each kept a deck's own breadth off, so a boat can lie alongside.
@@ -10141,7 +10155,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		/** For tests: the game's clock, and the clock the sea was last drawn by. They must be the same. */
 		testClocks: () => ({ game: time, drawn: scene.drawnAt() }),
 		testGuide: () => ({ entered: [...guide], reef: [...reef], systems: kitWorks.systems() }),
-		testBlocks: () => ({ lifts: { foot: footLift(), deck: raft.deckLift(me.x, me.z), grid: blockLift(me.x, me.z) }, ...kitWorks.buoyancy(), structures: kitWorks.list().filter((st) => st.blocks.size || st.plans.size).length, making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, bar: bar.map((slot) => slot?.id ?? null), barAt, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), y: me.y, building }),
+		testBlocks: () => ({ lifts: { foot: footLift(), deck: raft.deckLift(me.x, me.z), grid: blockLift(me.x, me.z) }, ...kitWorks.buoyancy(), structures: kitWorks.list().filter((st) => st.blocks.size || st.plans.size).length, making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, bar: bar.map((slot) => slot?.id ?? null), barAt, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), home: [...homeCell], y: me.y, building }),
 		/** Takes out one boat by name, from the picker: where boats can be changed, and only one that is had. */
 		chooseBoat(id: string) {
 			const tug = tugs[0];
@@ -10277,11 +10291,24 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		testSolids() {
 			const c = homeSpot();
 			const out: { x: number; z: number; solid: boolean }[] = [];
+			if (quay < 0) {
+				// Over the starter raft's deck: every point with deck underfoot, and whether something stands there.
+				const feet = FREEBOARD - RISE;
+				for (let x = -0.9; x <= 0.9; x += 0.03)
+					for (let z = -0.9; z <= 0.9; z += 0.03) {
+						const under = kitWorks.underfoot(c.x + x, c.z + z, feet + 0.03, GRID);
+						if (under.top !== null && Math.abs(under.top - feet) < 0.02) out.push({ x, z, solid: under.blocked });
+					}
+				return out;
+			}
 			for (let x = -0.9; x <= 0.9; x += 0.06) for (let z = -0.9; z <= 0.9; z += 0.06) if (raft.nearestDeck(c.x + x, c.z + z).i === quay && Math.hypot(x, z) < 0.95) out.push({ x, z, solid: hardAt(c.x + x, c.z + z) });
 			return out;
 		},
-		testStand(x: number, z: number, y = 0) {
+		/** For tests: the colonist stood at a point from home's middle, at `y`: by default on what is built with the kit there (a deck of the starter raft's, or one laid a storey up), else at the decks' level. */
+		testStand(x: number, z: number, at?: number) {
 			const c = homeSpot();
+			const top = kitWorks.size() ? kitWorks.underfoot(c.x + x, c.z + z, FREEBOARD + 0.3, GRID).top : null;
+			const y = at ?? (top !== null && top >= 0 ? top - FREEBOARD : 0);
 			Object.assign(me, { x: c.x + x, z: c.z + z, aboard: -1, wet: false, ashore: false, level: 0, y, stair: null, move: null, wx: 0, wz: 0 });
 		},
 		testWalk(x: number, z: number, seconds: number) {
@@ -10290,7 +10317,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			me.held = { ix: 0, iy: 0.7 };
 			this.testRun(seconds);
 			me.held = null;
-			return { x: me.x - c.x, z: me.z - c.z, wet: me.wet, inside: hardAt(me.x, me.z) };
+			return { x: me.x - c.x, z: me.z - c.z, wet: me.wet, inside: quay < 0 ? kitWorks.underfoot(me.x, me.z, FREEBOARD + me.y + 0.03, GRID).blocked : hardAt(me.x, me.z) };
 		},
 		/**
 		 * For tests: the colonist stood on storey `n` of the stack over deck `j`, at a point measured from its middle with
@@ -10408,7 +10435,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			spy = x === undefined || y === undefined || z === undefined ? null : { x, y, z, tx, ty, tz, ride: withBoat && own ? { x: own.x, z: own.z, ax: adrift.x, az: adrift.z } : null };
 		},
 		/** For tests: the platforms on the water, in the town's frame, and the decks. */
-		testAfloat: () => ({ tows: raft.tows(), decks: raft.decks(), adrift: { ...adrift }, towing: me.towing, tow: { ...me.tow } }),
+		testAfloat: () => ({ tows: raft.tows(), decks: raft.decks(), kit: kitBox(), adrift: { ...adrift }, towing: me.towing, tow: { ...me.tow } }),
 		/** For tests: each deck's rail where a gangway opens it, edge by edge, as stretches along the rail. */
 		testRails: () => [...railGaps].filter(([, said]) => said).map(([k, said]) => ({ deck: k, edges: said.split("/").map((edge) => (edge ? edge.split(",").map((one) => one.split(":").map(Number)) : [])) })),
 		/** For tests: the rubbish near, what has been cleared, and the colonist's boat put on the nearest piece. */

@@ -213,7 +213,8 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const { game, ahead, end } = await outOnTheWater(ctx);
-			const count = async () => (await game.call(`g.testBlocks()`)).count;
+			const atStart = (await game.call(`g.testBlocks()`)).count;
+			const count = async () => (await game.call(`g.testBlocks()`)).count - atStart;
 			const before = await count();
 			for (const [id, place] of [
 				["wall", BAR.wall],
@@ -247,6 +248,8 @@ export default [
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3)]`);
 			for (let n = 0; n < 4 && (await game.card()); n++) await game.answer(0, { timeout: 2000 });
 			const at = (await game.call(`g.testBlocks()`)).at;
+			// The starter raft's parts are in the base's grid already: counted from them.
+			const atStart = (await game.call(`g.testBlocks()`)).count;
 			const parts = [
 				[1, 0, 0, "floor", 0],
 				[2, 0, 0, "floor", 0],
@@ -257,7 +260,7 @@ export default [
 			];
 			await game.call(`[${parts.map(([x, y, z, id, turn]) => `g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn})`).join(", ")}]`);
 			const before = await game.call(`g.testStructures()`);
-			equal(before[0].count, parts.length, "built in the base's grid");
+			equal(before[0].count - atStart, parts.length, "built in the base's grid, beside the starter raft");
 			await game.reload();
 			// With no game running, the save is put back as it was written before there were structures.
 			const key = await game.dom(`Object.keys(localStorage).find((k) => k.startsWith("free-at-sea:save:12"))`);
@@ -269,7 +272,7 @@ export default [
 				localStorage.setItem(${JSON.stringify(key)}, JSON.stringify(world));
 				return { was: was.v, rows: was.s.length, now: Array.isArray(save.kit), parts: save.kit.length };
 			})()`);
-			equal(shape, { was: 2, rows: 1, now: true, parts: parts.length }, "the save made old: the kit one plain list");
+			equal(shape, { was: 2, rows: 1, now: true, parts: atStart + parts.length }, "the save made old: the kit one plain list");
 			await game.reload();
 			await game.resume();
 			const after = await game.call(`g.testStructures()`);
@@ -282,7 +285,7 @@ export default [
 			// Saved again, in the new shape, the same parts.
 			await game.reload();
 			const again = await game.dom(`(() => { const world = JSON.parse(localStorage.getItem(${JSON.stringify(key)})); return world.bases[world.active ?? 0].save.kit; })()`);
-			equal([again.v, again.s.length, again.s[0].slice(0, 4), again.s[0][4].length], [2, 1, [0, 0, 0, 0], parts.length], "written back as structures, the base's alone");
+			equal([again.v, again.s.length, again.s[0].slice(0, 4), again.s[0][4].length], [2, 1, [0, 0, 0, 0], atStart + parts.length], "written back as structures, the base's alone");
 		},
 	},
 ];

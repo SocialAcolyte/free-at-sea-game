@@ -15,11 +15,14 @@ const start = async (ctx, mode = "Medium", options = {}) => {
 	// The drones are a Hamlet's: outside Creative the base is put there.
 	await game.call(`[g.testTier(2), g.testKnown(), g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3), g.testSquidOff()]`);
 	for (let n = 0; n < 4 && (await game.card()); n++) await game.answer(0, { timeout: 2000 });
+	atStart.set(game, (await game.call(`g.testBlocks()`)).count);
 	return game;
 };
 const middle = (game) => game.dom(`(() => { const b = document.querySelector("canvas[data-tessellate]").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
 const drones = (game) => game.call(`g.testDrones()`);
-const count = async (game) => (await game.call(`g.testBlocks()`)).count;
+/** What stands at the start of each game (its starter raft), counted from: what is built here. */
+const atStart = new WeakMap();
+const count = async (game) => (await game.call(`g.testBlocks()`)).count - (atStart.get(game) ?? 0);
 const held = async (game, item) => (await game.g(`d.body.store.${item} ?? 0`)) + (await game.g(`d.body.bag.${item} ?? 0`));
 /** Lets the game run, a second or two at a time, until `done` says so: the seconds of the game's clock it took. */
 const runUntil = async (game, done, { most = 600, step = 2, what = "the drones" } = {}) => {

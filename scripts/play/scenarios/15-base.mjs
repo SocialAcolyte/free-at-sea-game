@@ -88,34 +88,39 @@ export default [
 	},
 	{
 		name: "found",
-		about: "New World, a look, the world and how hard, a site, Establish: a quay, a bare deck, the player's own tug, a few credits, a Raft with Outpost's needs in its account, and no Supplier to buy from",
+		about: "New World, a look, the world and how hard, a site, Establish: the starter raft built with the kit and no hex decks, the player's own tug, a few credits, a Raft with Outpost's needs in its account, and no Supplier to buy from",
 		async run(ctx) {
 			const game = await ctx.open();
 			equal(await game.visible("[data-continue]"), false, "Continue is offered with nothing saved");
 			await game.begin({ mode: "Medium", map: "High Seas", place: "Open Ocean" });
 			const start = await game.g(
-				`({ credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use), tugs: d.tugs.length, tier: g.tier(), town: g.town(), drift: d.drift.state, bases: d.bases.length, wet: d.swimmer.wet, card: d.story.telling ?? null, cells: d.kit.cells })`,
+				`({ credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use), tugs: d.tugs.length, tier: g.tier(), town: g.town(), drift: d.drift.state, bases: d.bases.length, wet: d.swimmer.wet, card: d.story.telling ?? null, cells: d.kit.cells, counts: d.kit.counts, y: d.me.y })`,
 			);
 			equal(start.credits, 10, "credits a Medium base begins with");
 			equal(start.residents, 0, "residents at the founding");
-			equal(start.uses.sort(), ["bare", "port"], "what the first two decks are");
+			equal(start.uses, [], "no hex decks: the base is built with the kit from the start");
 			equal(start.tugs, 1, "tugs at the founding: the player's own");
 			equal(start.tier, { n: 0, name: "Raft" }, "the tier at the founding");
 			equal(start.town.climate, "high-seas", "the climate chosen");
 			equal(Object.keys(start.town).sort(), ["climate", "fishTax", "mineTax", "tax"], "what a base is run by");
 			equal(start.drift, "Anchored", "a new base is anchored");
 			equal(start.bases, 1, "bases");
-			equal(start.cells, 0, "nothing built with the kit yet");
-			equal([start.wet, start.card], [false, null], "the player stands on the quay, with no card to read first");
+			equal(start.cells, 20, "the starter raft's cells of deck");
+			equal(
+				["float", "floor", "rail", "solar", "tank", "bunk", "workbench", "fueltank", "lamp", "cleat", "crane"].map((id) => start.counts[id] ?? 0),
+				[20, 20, 13, 1, 1, 1, 1, 1, 1, 1, 1],
+				"the starter raft: pontoons decked over, rails on three sides, a panel, a tank, a bunk, the workbench, the fuel tank, a lamp, a cleat and the crane",
+			);
+			equal([start.wet, start.card, start.y], [false, null, -0.25], "the player stands on the starter raft's deck, with no card to read first");
 			// The readouts say what the game says: the body's own at once, the base's behind the Town word.
 			matches(await game.waitText("[data-goals]", /FIRST STEPS/i), /TAKE 3 THINGS/i, "the goal line: the first step");
-			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Cells 0 / 30", "and what Outpost takes in the tier's account");
+			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Cells 20 / 50", "and what Outpost takes in the tier's account");
 			matches(await game.text("[data-self]"), /RAFT/i, "the tier among the body's readouts");
 			falsy(await game.exists("[data-supplier]"), "there is no Supplier to open");
 			falsy(await game.exists("[data-build]"), "nor a list of his");
 			await game.click("[data-town-open]");
 			const hud = await game.waitText("[data-hud]", /CREDITS \| 10/i);
-			matches(hud, /DECK \| 0/i, "the deck readout counts the kit's cells");
+			matches(hud, /DECK \| 20/i, "the deck readout counts the kit's cells");
 			matches(hud, /ANCHORED/i, "the drift readout");
 			falsy(/PLATFORMS|JOBS|STOCK|HARBOUR/i.test(hud), `the platforms, jobs, stock and harbour readouts are gone (${hud})`);
 		},
@@ -138,30 +143,33 @@ export default [
 		async run(ctx) {
 			const game = await creative(ctx, { map: "High Seas" });
 			await onQuay(game);
+			// What the starter raft has already: counted against, so what is laid here is what is added.
+			const start = await game.g(`({ cells: d.kit.cells, machines: d.kit.machines, bunks: d.kit.counts.bunk ?? 0 })`);
 			const laid = await game.lay([...row("floor", 8), ...row("bunk", 2), ...row("solar", 2, 2), ...row("bed", 1, 4), ...row("desal", 1, 5)]);
 			equal(laid, 14, "eight decks and six parts on them");
 			await game.call(`[g.testRun(0.3), g.testSettle(10)]`);
 			const one = await game.g(
 				`({ residents: d.residents, waiting: d.waiting, cells: d.kit.cells, machines: d.kit.machines, power: d.flow.powerBy.parts, used: d.flow.powerUsed, food: d.flow.foodBy.parts, water: d.flow.waterBy.parts, drunk: d.flow.waterDrunk })`,
 			);
-			equal([one.cells, one.machines], [8, 4], "eight cells of deck, and the panels, the bed and the desalinator are machines");
-			equal([one.residents, one.waiting], [4, 6], "two bunks sleep four; six who came wait for a bunk");
+			equal([one.cells - start.cells, one.machines - start.machines], [8, 4], "eight cells of deck more, and the panels, the bed and the desalinator are machines");
+			const sleep = (start.bunks + 2) * 2;
+			equal([one.residents, one.waiting], [sleep, 10 - sleep], "two bunks more, and the raft's own, sleep two each; the rest of the ten who came wait for a bunk");
 			more(one.power, 0, "the panels make power");
 			more(one.used, 0, "the sleepers and the machines draw it");
 			more(one.food, 0, "the bed grows food");
 			more(one.water, 0, "the desalinator makes water");
 			close(one.drunk, one.residents * 0.2, 1e-6, "what the residents drink");
 			await game.click("[data-town-open]");
-			matches(await game.waitText("[data-hud]", /WAITING FOR A BUNK/i), /6 WAITING FOR A BUNK/i, "the readout says who waits for a bunk");
+			matches(await game.waitText("[data-hud]", /WAITING FOR A BUNK/i), new RegExp(`${10 - sleep} WAITING FOR A BUNK`, "i"), "the readout says who waits for a bunk");
 			const told = (await game.call(`g.explain("residents")`)).lines.join(" | ");
-			includes(told, "4 with a bunk", "the residents readout counts the bunks");
-			includes(told, "6 more waiting", "and who waits");
+			includes(told, `${sleep} with a bunk`, "the residents readout counts the bunks");
+			includes(told, `${10 - sleep} more waiting`, "and who waits");
 			// Many more bunks than one desalinator can water: water runs short, mood falls, and it shows.
 			equal(await game.lay([...row("floor", 60, 10), ...row("bunk", 60, 10)]), 120, "sixty decks more, a bunk on each");
 			await game.call(`[g.testRun(0.3), g.testSettle(200)]`);
 			await game.waitFor(`d.flow.watered < 1`, { what: "the water to run short" });
 			const dry = await game.g(`({ made: d.flow.waterMade, drunk: d.flow.waterDrunk, watered: d.flow.watered, residents: d.residents })`);
-			equal(dry.residents, 124, "a hundred and twenty-four in sixty-two bunks");
+			equal(dry.residents, (start.bunks + 62) * 2, "two in each of the sixty-two bunks laid and the raft's own");
 			close(dry.watered, dry.made / dry.drunk, 1e-6, "the share of water there is");
 			less((await game.g(`d.pressures`)).Thirsty, 0, "mood lost to the shortage");
 			await game.waitDom(`document.querySelector("[data-water]").parentElement.hasAttribute("data-short")`, { what: "the water readout to be marked short" });
