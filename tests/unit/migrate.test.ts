@@ -45,7 +45,7 @@ describe("the starter raft", () => {
 		expect(count(STARTER_RAFT, "float")).toBe(20);
 		expect(count(STARTER_RAFT, "floor")).toBe(20);
 		expect(count(STARTER_RAFT, "rail")).toBe(5 + 4 + 4);
-		for (const id of ["solar", "tank", "bunk", "lamp", "workbench", "fueltank", "cleat"]) expect(count(STARTER_RAFT, id), id).toBe(1);
+		for (const id of ["solar", "tank", "bunk", "lamp", "workbench", "fueltank", "cleat", "crane"]) expect(count(STARTER_RAFT, id), id).toBe(1);
 		// The pontoons straddle the waterline (cell y −2) and the deck lies on them.
 		expect(new Set(STARTER_RAFT.filter((row) => row[3] === "float").map((row) => row[1]))).toEqual(new Set([-2]));
 		expect(new Set(STARTER_RAFT.filter((row) => row[3] === "floor").map((row) => row[1]))).toEqual(new Set([-1]));

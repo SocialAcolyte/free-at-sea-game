@@ -44,7 +44,7 @@ export const BUNK_ITEMS: readonly [ItemId, number][] = [
 ];
 
 type Row = BlockSave[number];
-/** The starter raft: 5 × 4 pontoons straddling the waterline (cell y −2), decked over at y −1; rails on three sides, the fourth (−z) the ladder side; a panel, a tank, a bunk, a lamp, the workbench, the fuel tank and a cleat on the open side. */
+/** The starter raft: 5 × 4 pontoons straddling the waterline (cell y −2), decked over at y −1; rails on three sides, the fourth (−z) the ladder side; a panel, a tank, a bunk, a lamp, the workbench, the fuel tank, and a cleat and the crane on the open side. */
 const RAFT: { x: [number, number]; z: [number, number]; pontoon: number; deck: number } = { x: [-2, 2], z: [-2, 1], pontoon: -2, deck: -1 };
 export const STARTER_RAFT: BlockSave = (() => {
 	const rows: Row[] = [];
@@ -58,7 +58,7 @@ export const STARTER_RAFT: BlockSave = (() => {
 			if (x === RAFT.x[0]) rows.push([x, RAFT.deck, z, "rail", 3, 0, 0, 0, 0]);
 		}
 	const y = RAFT.deck;
-	rows.push([-2, y, 1, "solar", 0, 0, 0, 0, 0], [-1, y, 1, "tank", 0, 0, 0, 0, 0], [0, y, 1, "bunk", 0, 0, 0, 0, 0], [1, y, 1, "workbench", 0, 0, 0, 0, 0], [2, y, 1, "fueltank", 0, 0, 0, 0, 0], [2, y, -2, "lamp", 0, 0, 0, 0, 0], [0, y, -2, "cleat", 2, 0, 0, 0, 0]);
+	rows.push([-2, y, 1, "solar", 0, 0, 0, 0, 0], [-1, y, 1, "tank", 0, 0, 0, 0, 0], [0, y, 1, "bunk", 0, 0, 0, 0, 0], [1, y, 1, "workbench", 0, 0, 0, 0, 0], [2, y, 1, "fueltank", 0, 0, 0, 0, 0], [2, y, -2, "lamp", 0, 0, 0, 0, 0], [0, y, -2, "cleat", 2, 0, 0, 0, 0], [-2, y, -2, "crane", 2, 0, 0, 0, 0]);
 	return rows;
 })();
 

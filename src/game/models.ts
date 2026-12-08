@@ -3719,6 +3719,15 @@ export const createModels = (scene: TessellateScene) => {
 			mesh.scale.setScalar(0.42);
 			return mesh;
 		},
+		/** A crane's hook for a part of the kit, `size` of the port crane's: the carriage that runs along its jib, the falls under it (a unit long, to be stretched) and the crate on them. */
+		craneHook(size: number) {
+			const make = (kind: Mover["kind"], parts: () => Part[]) => {
+				const mesh = scene.adopt(new THREE.Mesh(geometryFor(`mover:${kind}`, parts), material));
+				mesh.scale.setScalar(size);
+				return mesh;
+			};
+			return { carriage: make("carriage", HOOK.carriage), falls: make("falls", HOOK.falls), load: make("load", HOOK.load) };
+		},
 		drop: (mesh: THREE.Mesh) => scene.drop(mesh),
 		/** Stands a build of the given level on deck `owner`, centred at `at`; it rises unless `instant`. */
 		put(owner: number, at: { x: number; z: number }, build: BuildId, level: number, now: number, instant = false, up = 0) {

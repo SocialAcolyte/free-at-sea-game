@@ -26,28 +26,29 @@ const onQuay = (game) => game.call(`[g.setWeather("Clear"), g.testStand(0, 0), g
 export default [
 	{
 		name: "moving-parts",
-		about: "The port's crane stands still with nothing to lift; given a load its hook runs out along the boom over the water and back, lowering the load at each end",
+		about: "The starter raft's crane stands still with nothing to lift; given a load its hook runs out along the jib over the water and back, lowering the load at each end",
 		async run(ctx) {
 			const game = await creative(ctx);
-			const at = async () => game.g(`Object.fromEntries(d.movers.filter((m) => m.build === "port").map((m) => [m.kind, m]))`);
+			const at = async () => game.g(`Object.fromEntries(d.movers.filter((m) => m.build === "crane").map((m) => [m.kind, m]))`);
+			await game.call(`g.testRun(0.5)`);
 			const start = await at();
-			truthy(start.carriage?.shown && start.load?.shown, "the hook and its load are out once the port has risen");
+			truthy(start.carriage?.shown && start.load?.shown, "the crane's hook and its load are out on the starter raft");
 			// With nothing to lift it stands still.
 			const idle = [];
 			for (let n = 0; n < 6; n++) {
 				await game.call(`g.testRun(1)`);
 				idle.push(await at());
 			}
-			less(Math.max(...idle.map((m) => m.carriage.x)) - Math.min(...idle.map((m) => m.carriage.x)), 0.01, "the hook stays where it is with nothing to lift");
-			// Given a load, it runs its round.
+			less(Math.max(...idle.map((m) => m.carriage.out)) - Math.min(...idle.map((m) => m.carriage.out)), 0.001, "the hook stays where it is with nothing to lift");
+			// Given a load, it runs its round: out past the deck's edge (a cell and a half along the jib) and back.
 			await game.call(`g.testCrane(40)`);
 			const seen = [];
-			for (let n = 0; n < 16; n++) {
-				await game.call(`g.testRun(1)`);
+			for (let n = 0; n < 24; n++) {
+				await game.call(`g.testRun(0.5)`);
 				seen.push(await at());
 			}
-			more(Math.max(...seen.map((m) => m.carriage.x)) - Math.min(...seen.map((m) => m.carriage.x)), 0.8, "how far the hook runs along the boom");
-			more(Math.max(...seen.map((m) => m.load.y)) - Math.min(...seen.map((m) => m.load.y)), 0.15, "how far the load is lowered");
+			more(Math.max(...seen.map((m) => m.carriage.out)) - Math.min(...seen.map((m) => m.carriage.out)), 0.15, "how far the hook runs along the jib");
+			more(Math.max(...seen.map((m) => m.load.y)) - Math.min(...seen.map((m) => m.load.y)), 0.1, "how far the load is lowered");
 		},
 	},
 	{

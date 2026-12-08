@@ -143,7 +143,7 @@ export const isMachine = (id: string) => MACHINES.has(id);
  * The tier at which each thing opens, by id: the kit's parts (blocks.ts and those to come), the machines' marks ("mk2"
  * to "mk5", machines.ts), the seabed builds, and anything another part of the game names here ("drone" for the builder
  * drones, "base" and "lane"). What is not listed is open from the start: the raft's own parts (deck, walls, pontoons,
- * bunk, planter, solar panel, tank, lines, workbench, cleat, fuel tank, stall) and the anchor.
+ * bunk, planter, solar panel, tank, lines, workbench, cleat, fuel tank, stall, crane) and the anchor.
  */
 export const OPENS: Record<string, number> = {
 	// Outpost: what a raft that floats can carry.

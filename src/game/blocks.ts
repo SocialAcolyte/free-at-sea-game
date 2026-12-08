@@ -95,6 +95,7 @@ export const PARTS = [
 	{ id: "desk", label: "Desk", slot: "fill", kg: 45, m3: 0.05, seals: false, walk: "stop", group: "fit", about: "A schoolroom desk and its bench, a slate and a lamp: a service the base can count on" },
 	{ id: "labbench", label: "Lab bench", slot: "fill", kg: 200, m3: 0.15, seals: false, walk: "stop", group: "live", about: "A bench of glassware, a microscope and a fume hood: research goes faster, for 1.5 kWh a day", power: -1.5 },
 	{ id: "dredge", label: "Dredge", slot: "fill", kg: 2200, m3: 1.2, seals: false, walk: "stop", group: "live", about: "A suction head on a boom, and a hopper: ore up off the seabed, for 3 kWh a day, under the water", power: -3, needs: "under" },
+	{ id: "crane", label: "Crane", slot: "fill", kg: 320, m3: 0.15, seals: false, walk: "stop", group: "fit", about: "A slewing jib on a post, out over the deck's edge: it swings what is stowed or sold between the deck and a boat alongside" },
 ] as const;
 /**
  * What one person needs in a day, to live out there: water, power, and food. Water is 100 litres: twice the basic
@@ -179,6 +180,8 @@ export const COSTS: Record<PartId, readonly Price[]> = {
 	desk: [{ wood: 2 }],
 	labbench: [{ scrap: 3, credits: 40 }],
 	dredge: [{ scrap: 6, credits: 60 }],
+	// A post and jib of scrap, a winch off the wreck.
+	crane: [{ scrap: 4, wood: 1 }],
 };
 /** A part's cost: the items it takes, in the order they are listed, and credits. */
 export interface PartCost {

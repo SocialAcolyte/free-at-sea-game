@@ -23,6 +23,8 @@ export interface KitPart {
 const T = 0.016;
 const EDGE = U / 2 - T / 2;
 const W: Rgb = [1, 1, 1];
+/** A crane's post (how far in from the cell's middle, toward -z), the height of its jib over the deck, and how far the jib reaches out along +z. */
+export const CRANE = { post: -U * 0.25, height: STOREY * 0.8, reach: U * 1.6 };
 
 const TRIM: Rgb = [0.97, 0.96, 0.92];
 const PLANK: Rgb = [0.6, 0.44, 0.27];
@@ -639,6 +641,25 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean, 
 		],
 		own: [0.2, 0.36, 0.56],
 	}),
+	/** A crane: a post near the cell's inner edge, a jib from it out past the +z edge over the water, a winch and its counterweight behind. */
+	crane: () => {
+		const { post: z0, height: H, reach } = CRANE;
+		return machine(
+			[
+				p(box(0.05, 0.012, 0.05, 0, 0.006, z0), DARK),
+				p(post(0.012, H, 0, H / 2, z0, 10), [0.95, 0.72, 0.16]),
+				// The jib, a box girder, out from the post past the deck's edge; a tie back to the post's head.
+				p(box(0.016, 0.014, reach - z0 + 0.03, 0, H - 0.004, (reach + z0) / 2 - 0.005), [0.95, 0.72, 0.16]),
+				p(beam([0, H + 0.03, z0], [0, H + 0.004, reach - 0.01], 0.0025), DARK),
+				p(post(0.004, 0.034, 0, H + 0.017, z0, 6), DARK),
+				// The tail behind the post: the winch on it and a block of counterweight.
+				p(box(0.016, 0.012, 0.05, 0, H - 0.004, z0 - 0.03), [0.95, 0.72, 0.16]),
+				p(box(0.03, 0.03, 0.026, 0, H - 0.024, z0 - 0.045), CONCRETE),
+				p(post(0.008, 0.024, 0, H + 0.012, z0 - 0.018, 8), STEEL),
+			],
+			[0.95, 0.72, 0.16],
+		);
+	},
 	/** A trade stall: a counter under a striped awning on four posts, crates of fish and fruit on it. */
 	stall: () => {
 		const [Wc, H, top] = [U * 0.82, 0.06, 0.17];

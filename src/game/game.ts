@@ -24,7 +24,7 @@ import { named, NIGHT_LINES, WATCH_LINES } from "./saga";
 import { DECK_CHOP, drapedShare, FRAGMENT, glassFragment, LAMP, painted, STILL, tinted, vertex, vertexDraped } from "./shapes";
 import { backOf, BAR_SLOTS, barFind, barFrom, barPlaceFor, type BarSave, barSave, type BarSlot, barStep, BLOCK, type BlockSave, type Blocks, cellAt, type Cell, COLOURS, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, madeOf, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, type Refusal, REFUSALS, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { BASE_FRAME, cellIn, createWorks, type Frame, frameAt, isFoundation, middleIn, partsOfSave, quarterIn, toWorld, type WorksSave, yawAlong } from "./works";
-import { KIT, kitMarked } from "./kit";
+import { CRANE as KIT_CRANE, KIT, kitMarked } from "./kit";
 import { createThumbs } from "./thumbs";
 import { GUIDE, grownAt, growthStage, guideGroups } from "./fieldguide";
 import { AT_THE_EYE, drift, factOf, field, magnified, powerBy, powerStep, raised as eased, scopeFov, type Sight, sightLine, TELESCOPE, under as underScope } from "./telescope";
@@ -6037,6 +6037,54 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (build === "drones") return lit === "night" || weather === "Storm" ? 0 : 1;
 		return 1;
 	};
+	/** The hooks on the base's cranes (kit.ts `CRANE`), by where each crane stands: the carriage runs out along the jib and back while there is something to lift, lowering its load at each end. */
+	const craneHooks = new Map<string, { hook: ReturnType<typeof models.craneHook>; clock: number; out: number; drop: number; post: { x: number; z: number } }>();
+	/** A crane's round, in seconds: down and up at the deck, out along the jib, down and up over the water, back. */
+	const CRANE_ROUND = 9;
+	const workCranes = (dt: number) => {
+		const seen = new Set<string>();
+		const busy = boats.length > 0 || time < craneUntil;
+		for (const one of kitWorks.all()) {
+			if (one.id !== "crane") continue;
+			const key = `${one.s}:${one.at.join(",")}`;
+			seen.add(key);
+			let crane = craneHooks.get(key);
+			if (!crane) craneHooks.set(key, (crane = { hook: models.craneHook(0.16), clock: 0, out: 0, drop: 0, post: { x: 0, z: 0 } }));
+			// Stopped where it is with nothing to lift; through the round while there is.
+			if (busy) crane.clock = (crane.clock + dt) % CRANE_ROUND;
+			const t = crane.clock / CRANE_ROUND;
+			// Its share of the way out along the jib, and how far the load is let down, at each point of the round.
+			const out = t < 0.22 ? 0 : t < 0.45 ? (t - 0.22) / 0.23 : t < 0.72 ? 1 : 1 - (t - 0.72) / 0.28;
+			const dip = (u: number) => Math.sin(Math.min(1, Math.max(0, u)) * Math.PI);
+			const drop = t < 0.22 ? dip(t / 0.22) : t >= 0.45 && t < 0.72 ? dip((t - 0.45) / 0.27) : 0;
+			const frame = frameOf(one.s);
+			const [c, foot] = [middleIn(frame, one.at), GRID_Y + one.at[1] * RISE];
+			const yaw = frame.yaw + (one.turn * Math.PI) / 2;
+			const [ux, uz] = [Math.sin(yaw), Math.cos(yaw)];
+			const along = KIT_CRANE.post + 0.05 + out * (KIT_CRANE.reach - KIT_CRANE.post - 0.07);
+			const [x, z] = [c.x + ux * along, c.z + uz * along];
+			const lift = blockLift(c.x, c.z, foot);
+			const jib = foot + lift + KIT_CRANE.height - 0.012;
+			// Down to the deck inboard; out over the water, down to the water's face.
+			const low = out > 0.5 ? raft.heightAt(x, z, 1) + 0.03 : foot + lift + 0.04;
+			const hang = 0.03 + drop * Math.max(0, jib - 0.03 - low - 0.02);
+			Object.assign(crane, { out: along - KIT_CRANE.post, drop: hang, post: { x: c.x + ux * KIT_CRANE.post, z: c.z + uz * KIT_CRANE.post } });
+			const { carriage, falls, load } = crane.hook;
+			for (const mesh of [carriage, falls, load]) {
+				mesh.visible = true;
+				mesh.rotation.y = yaw + Math.PI / 2;
+			}
+			carriage.position.set(x, jib, z);
+			falls.position.set(x, jib, z);
+			falls.scale.y = hang;
+			load.position.set(x, jib - hang, z);
+		}
+		for (const [key, crane] of craneHooks) {
+			if (seen.has(key)) continue;
+			for (const mesh of [crane.hook.carriage, crane.hook.falls, crane.hook.load]) models.drop(mesh);
+			craneHooks.delete(key);
+		}
+	};
 	/** Whether something solid stands at a point on the decks, for whoever is walking the level the colonist is on. */
 	const hardAt = (x: number, z: number) => {
 		if (me.cellar) {
@@ -9265,6 +9313,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			raft.tick(now, 0);
 			structures.tick(now);
 			models.tick(now, working);
+			workCranes(dt);
 			drive(dt);
 			planLanes();
 			sail(dt);
@@ -9602,7 +9651,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			myth: { ...myth.debug(), about: myth.about(), relics: [...relics], feats: [...feats], storm: stormNow, cue: armCue.open, who: mythWho()?.afloat ?? null },
 			shark: creatures.hunt(),
 			/** What moves on the builds: the crane's hook, a farm's trolley; each about its deck's middle. */
-			movers: models.movers(),
+			movers: [...models.movers(), ...[...craneHooks.values()].flatMap((one) => (Object.entries(one.hook) as [string, THREE.Mesh][]).map(([kind, mesh]) => ({ build: "crane", go: 0, kind, shown: mesh.visible, out: one.out, drop: one.drop, x: mesh.position.x - one.post.x, y: mesh.position.y, z: mesh.position.z - one.post.z })))],
 			/** The stilt villages: how many, which are found, what is taken, and the one in reach. */
 			/** The villagers and their boats near the colonist, square by square. */
 			npcs: [...villageViews.values()].map((one) => one.people.debug()),
