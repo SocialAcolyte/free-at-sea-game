@@ -95,12 +95,13 @@ const COUNTERS = `(() => {
 const BUDGETS = {
 	any: { sentKB: 100, links: 2, cpuP95: 12, allocMB: 30, over50: 3 },
 	start: { triangles: 500000, sunTriangles: 250000, draws: 80, sunDraws: 60 },
-	survey: { triangles: 300000, sunTriangles: 100000, draws: 80, sunDraws: 60 },
+	// The survey is in the first sea, the Coral Isles, with its island in view: no longer over open water.
+	survey: { triangles: 450000, sunTriangles: 100000, draws: 80, sunDraws: 60 },
 	town: { triangles: 750000, sunTriangles: 400000, draws: 250, sunDraws: 200 },
 	"town-below": { triangles: 1300000, sunTriangles: 550000, draws: 350, sunDraws: 200 },
 	underwater: { triangles: 1300000, sunTriangles: 400000, draws: 350, sunDraws: 200 },
 	"island-night": { triangles: 1050000, sunTriangles: 650000, draws: 350, sunDraws: 150 },
-	"colonist-deck": { triangles: 600000, sunTriangles: 150000, draws: 250, sunDraws: 130 },
+	deck: { triangles: 600000, sunTriangles: 150000, draws: 250, sunDraws: 130 },
 };
 /** The budgets that are only held to with --strict: they are the machine's as much as the game's. */
 const TIMED = ["cpuP95", "allocMB", "over50"];
@@ -184,26 +185,31 @@ const SCENES = [
 	{ name: "start", about: "The start screen: the sea, the loose pontoons, the animals", async set() {} },
 	{
 		name: "survey",
-		about: "The survey: six sites over open water",
+		about: "The survey: six sites in the first sea",
 		async set(game) {
+			// New World, a look, the world: Start is on the last step.
 			await game.click("[data-new]");
-			await game.choose("plays", "Mayor");
-			for (let n = 0; n < 3; n++) await game.click("[data-next]");
+			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "look"`);
+			await game.click("[data-next]");
+			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`);
 			await game.click("[data-start]");
 			await game.waitDom(`document.body.dataset.screen === "survey"`);
 		},
 	},
 	{
 		name: "town",
-		about: "A Mayor's town of 40 platforms with something built on every deck, from above, at midday",
+		about: "A base of 40 platforms with something built on every deck, from above, at midday",
 		async set(game) {
-			await game.begin({ play: "Mayor", mode: "Creative", map: "High Seas", place: "Islands" });
-			await game.answer();
+			// The Kelp Coast, whose climate sells wind and lighthouses; a Nation, so that every build is open; a yard tug of
+			// its own, so that what is ordered is towed in without the player.
+			await game.begin({ mode: "Creative", sea: "Kelp Coast" });
+			await game.call(`[g.testTier(5), g.testYardTug()]`);
 			const mix = ["house", "house", "house", "solar", "farm", "fish", "house", "grass", "mine", "factory", "house", "school", "clinic", "comms", "drones", "wind", "house", "port", "hall", "lighthouse"];
 			const bare = await game.order(38, "flotation", { timeout: 120000 });
 			await game.call(`(${JSON.stringify(bare)}).forEach((i, n) => g.testBuildAt(i, ${JSON.stringify(mix)}[n % ${mix.length}]))`);
 			await game.call(`(d => d.areas.slice(0, 12).forEach((a) => { g.setTool("upgrade"); const at = g.testScreen(a.i); g.tap(at.x, at.y); }))(g.debug())`);
-			await game.call(`[g.setTool(null), g.testNight(0.3), g.camera.home?.()]`);
+			// Lived in: settlers have come to every house there is room in (they come by asking, not by the build).
+			await game.call(`[g.setTool(null), g.testSettle(200), g.testNight(0.3), g.camera.home?.()]`);
 			await game.shifts(3);
 			const made = await game.g(`({ platforms: d.anchoring.need, residents: d.residents })`);
 			if (made.platforms < 40) throw new Error(`The town has ${made.platforms} platforms, not 40`);
@@ -221,19 +227,19 @@ const SCENES = [
 	},
 	{
 		name: "underwater",
-		about: "A Colonist three metres under, off the quay, by day",
+		about: "The player three metres under, off the quay, by day",
 		async set(game) {
-			await game.begin({ play: "Colonist", mode: "Medium", name: "Probe" });
-			await game.call(`[g.testOpening(true), g.testNight(0.3), g.testSwim(true, 3)]`);
+			await game.begin({ mode: "Medium", name: "Probe" });
+			await game.call(`[g.testNight(0.3), g.testSwim(true, 3)]`);
 			await game.waitFor(`d.camera.y < -1`);
 		},
 	},
 	{
 		name: "quay",
-		about: "A Colonist on the quay by day, looking out over the town, the telescope in hand",
+		about: "The player on the quay by day, looking out over the base, the telescope in hand",
 		async set(game) {
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Probe" });
-			await game.call(`[g.testOpening(true), g.testNight(0.3), g.testStand(0.5, -0.5), g.testHold("telescope"), g.testRun(0.5), g.testTip(2.6, 0.1)]`);
+			await game.begin({ mode: "Creative", name: "Probe" });
+			await game.call(`[g.testNight(0.3), g.testStand(0.5, -0.5), g.testHold("telescope"), g.testRun(0.5), g.testTip(2.6, 0.1)]`);
 			await game.waitFor(`d.telescope.held && d.telescope.up === 0`);
 		},
 	},
@@ -258,8 +264,8 @@ const SCENES = [
 		name,
 		about,
 		async set(game) {
-			await game.begin({ play: "Colonist", mode: "Creative", name: "Probe" });
-			await game.call(`[g.testOpening(true), g.setWeather(${id === "dutchman" ? '"Storm"' : '"Clear"'}), g.testNight(${id === "aspidochelone" ? 0.3 : id === "serpent" ? 0.652 : 0.78}), g.testGo("wreck"), g.setAbove(true), g.testRun(0.5)]`);
+			await game.begin({ mode: "Creative", name: "Probe" });
+			await game.call(`[g.setWeather(${id === "dutchman" ? '"Storm"' : '"Clear"'}), g.testNight(${id === "aspidochelone" ? 0.3 : id === "serpent" ? 0.652 : 0.78}), g.testGo("wreck"), g.setAbove(true), g.testRun(0.5)]`);
 			if (!id) return;
 			if (!(await game.call(`g.testMyth(${JSON.stringify(id)}, ${near})`))) throw new Error(`The ${id} did not come`);
 			for (let t = 0; t < 60 && !(await game.g(ready)); t++) await game.call(`g.testRun(1)`);
@@ -281,19 +287,19 @@ const SCENES = [
 	},
 	{
 		name: "island-night",
-		about: "A Colonist ashore on the island at night, with the Gaunts out",
+		about: "The player ashore on the island at night, with the Gaunts out",
 		async set(game) {
-			await game.begin({ play: "Colonist", mode: "Medium", name: "Probe" });
-			await game.call(`[g.testOpening(true), g.testBody({ lives: 99 }), g.testAshore(), g.testNight(0.78)]`);
+			await game.begin({ mode: "Medium", name: "Probe" });
+			await game.call(`[g.testBody({ lives: 99 }), g.testAshore(), g.testNight(0.78)]`);
 			await game.waitFor(`d.shore.light === "night" && d.swimmer.ashore`, { timeout: 20000 });
 		},
 	},
 	{
-		name: "colonist-deck",
-		about: "A Colonist standing on the first deck, by day",
+		name: "deck",
+		about: "The player standing on the first deck, by day",
 		async set(game) {
-			await game.begin({ play: "Colonist", mode: "Medium", name: "Probe" });
-			await game.call(`[g.testOpening(true), g.testNight(0.3)]`);
+			await game.begin({ mode: "Medium", name: "Probe" });
+			await game.call(`[g.testNight(0.3)]`);
 		},
 	},
 ];

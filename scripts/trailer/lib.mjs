@@ -159,19 +159,25 @@ export const open = async (url, { port = 9460, width = 1280, height = 720, scale
 			} catch {}
 		},
 
-		/** A new world through the menus as they are now: who you are, then what that one chooses, the survey, Establish. */
-		async begin({ play = "Colonist", site = 0, picks = {} } = {}) {
+		/**
+		 * A new world through the menus as they are now: New World, a look, the world (`picks.seas`, a sea by its name;
+		 * `picks.modes`, "Easy", "Medium", "Hard" or "Creative", which is the switch beside the three), Start, a site on
+		 * the survey, Establish.
+		 */
+		async begin({ site = 0, picks = {} } = {}) {
 			const click = (sel) => page.eval(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return false; b.click(); return true; })()`);
 			const pick = (group, label) => page.eval(`(() => { const row = document.querySelector('[data-${group}]'); const b = row && [...row.querySelectorAll('button')].find(b => b.textContent.trim().toLowerCase().startsWith(${JSON.stringify(label.toLowerCase())})); if (b) b.click(); return !!b; })()`);
 			await click("[data-new]");
 			await sleep(400);
-			await pick("plays", play);
-			await sleep(200);
-			// Each later step: make any picks asked for, then Next until Start is the one showing.
+			// Each step: make any picks asked for, then Next until Start is the one showing.
 			for (let n = 0; n < 5; n++) {
 				const step = await page.eval(`document.querySelector('[data-menu]').dataset.step`);
-				const group = { world: ["seas", "modes"] }[step] ?? [];
-				for (const name of group) if (picks[name]) await pick(name, picks[name]);
+				if (step === "world") {
+					if (picks.seas) await pick("seas", picks.seas);
+					const creative = /^creative$/i.test(picks.modes ?? "");
+					if ((await page.eval(`document.querySelector('[data-creative]').getAttribute('aria-pressed') === 'true'`)) !== creative) await click("[data-creative]");
+					if (picks.modes && !creative) await pick("modes", picks.modes);
+				}
 				if (await page.eval(`document.querySelector('[data-menu]').hasAttribute('data-last')`)) break;
 				await click("[data-next]");
 				await sleep(250);

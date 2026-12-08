@@ -1,11 +1,11 @@
 // The shots. Each stages a moment of the real game with the handles the game exposes for its own tests, then
 // records it. Most hide the interface and look through a free camera or the player's own eyes with the hand in
-// frame; the few that keep a piece of the interface (the counter's ring, the tech tree, the map, the closing
+// frame; the few that keep a piece of the interface (the counter's ring, the tech tree, the map
 // screen) say so. `SITTINGS` at the foot lists which are taken one after another on the same running game.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ease, sleep } from "./lib.mjs";
-import { answer, clear, colonist, fresh, lerp, mix, work } from "./stage.mjs";
+import { answer, clear, fresh, lerp, mix, player, work } from "./stage.mjs";
 
 const unit = (from, to) => {
 	const d = Math.hypot(to.x - from.x, to.z - from.z) || 1;
@@ -36,7 +36,7 @@ const steerTo = async (page, tx, tz, near, each, most = 600) => {
  * (a turning yellow diamond) over one as the runner goes by it, and in a shot from outside that is a stray marker.
  */
 const beachcomb = async (page, back) => {
-	await page.g(`(g.testNight(0.3), g.testLevel(30))`);
+	await page.g(`(g.testNight(0.3), g.testTier(5))`);
 	let taken = 0;
 	for (let n = 0; n < 10; n++) {
 		const find = await page.g(`g.testFind("shell", "land")`);
@@ -95,7 +95,7 @@ export const SHOTS = {
 	// ------------------------------------------------------------------------------------------ the island
 	/** The hook: one of them at the tree line at dusk, looking at you, as the light goes. */
 	async eyes(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
 		const { me, out, one, high } = (this.shore = await duskAshore(page));
 		await page.g(`g.testNight(0.7)`);
@@ -140,7 +140,7 @@ export const SHOTS = {
 	 * units: four of their own lengths). From outside and above: the one warm pool on the sand and the dark round it.
 	 */
 	async ring(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
 		await page.g(`(g.setWeather("Clear"), g.testTech("torch"))`);
 		await page.g(`g.testAshore()`);
@@ -283,7 +283,7 @@ export const SHOTS = {
 	// ------------------------------------------------------------------------------------------ alone
 	/** The sea at first light, one quay and one pod on it. */
 	async dawn(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
 		const me = await page.g(`d.me`);
 		await page.g(`(g.setAbove(true), g.testNight(0.985))`);
@@ -317,7 +317,7 @@ export const SHOTS = {
 	},
 	/** Your own eyes on the first morning: across the quay to the rail, over it, and down. */
 	async rail(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
 		await page.g(`g.testNight(0.03)`);
 		await page.run(1.5);
@@ -344,9 +344,9 @@ export const SHOTS = {
 	/** The barge on the bottom from a little way off, the diver over it, the buoy's line going up. */
 	async wreck(opts, dir) {
 		// Off the tug over the wreck, and down its buoy line to the bed.
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
-		await page.g(`(g.setWeather("Clear"), g.testNight(0.16), g.testLevel(30))`);
+		await page.g(`(g.setWeather("Clear"), g.testNight(0.16), g.testTier(5))`);
 		const wreck = (this.wreck = (await page.g(`g.testPlaces()`)).wreck);
 		await page.g(`g.testGo("wreck")`);
 		await page.run(0.6);
@@ -394,9 +394,9 @@ export const SHOTS = {
 	},
 	/** A hand on the seabed, and what it comes away with. */
 	async oyster(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
-		await page.g(`(g.testNight(0.12), g.testLevel(30))`);
+		await page.g(`(g.testNight(0.12), g.testTier(5))`);
 		await page.g(`g.testSwim(true, 4)`);
 		await page.run(0.5);
 		const find = await page.g(`g.testFind("pearl", "bed")`);
@@ -416,7 +416,7 @@ export const SHOTS = {
 	// ------------------------------------------------------------------------------------------ the water turns
 	/** A fin, circling, seen from the surface. */
 	async fin(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
 		await page.g(`g.testNight(0.02)`);
 		await page.g(`g.testSwim(true, 0)`);
@@ -432,9 +432,9 @@ export const SHOTS = {
 	 * wide, comes again and is turned. All at half speed: the cut runs the circling at double and leaves the blows slow.
 	 */
 	async fight(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false, ["[data-cue]"]);
-		await page.g(`(g.testNight(0.2), g.testTech("knife"), g.holdTool("knife"), g.testLevel(30))`);
+		await page.g(`(g.testNight(0.2), g.testTech("knife"), g.holdTool("knife"), g.testTier(5))`);
 		await page.g(`g.testSwim(true, 1.2)`);
 		await page.run(0.5);
 		await page.g(`g.testShark()`);
@@ -488,7 +488,7 @@ export const SHOTS = {
 	},
 	/** Dolphins come to the swimmer. */
 	async pod(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
 		await page.g(`(g.setAbove(true), g.testNight(0.04))`);
 		await page.g(`g.testSwim(true, 0)`);
@@ -518,9 +518,9 @@ export const SHOTS = {
 	// ------------------------------------------------------------------------------------------ you build
 	/** The workbench on the quay: a hand, and things made. */
 	async bench(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
-		await page.g(`(g.testNight(0.1), g.testLevel(30), g.testGive("shell", 6), g.testGive("wood", 6), g.testGive("kelp", 6), g.testGive("scrap", 4), g.testGive("stone", 4))`);
+		await page.g(`(g.testNight(0.1), g.testTier(5), g.testGive("shell", 6), g.testGive("wood", 6), g.testGive("kelp", 6), g.testGive("scrap", 4), g.testGive("stone", 4))`);
 		await page.g(`g.testGo("bench")`);
 		await page.run(1.2);
 		await page.record(dir, 5, async (t, f) => {
@@ -534,10 +534,10 @@ export const SHOTS = {
 	 * way to it shows in gold; then learnt, and its link draws in.
 	 */
 	async tech(opts, dir) {
-		const page = await colonist(opts);
-		await page.g(`(g.testNight(0.1), g.testLevel(30), ["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"].forEach((i) => g.testGive(i, 40, true)))`);
+		const page = await player(opts);
+		await page.g(`(g.testNight(0.1), g.testTier(5), ["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"].forEach((i) => g.testGive(i, 40, true)))`);
 		for (const id of ["knife", "net", "mask", "spear", "torch", "fire", "boots", "smoke", "lamp", "locker", "boatNet", "bunks"]) await page.g(`g.testTech("${id}")`);
-		// A Colonist learns at the workbench and nowhere else.
+		// Things are learnt at the workbench and nowhere else.
 		await page.g(`g.testGo("bench")`);
 		await page.run(1);
 		await page.hud(false, ["[data-tech]"]);
@@ -562,7 +562,7 @@ export const SHOTS = {
 	},
 	/** A deck brought in on the tug's line and let go at its berth. */
 	async tow(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
 		await page.g(`(g.testNight(0.2), g.testCredits(1e6), g.setAbove(true))`);
 		await page.g(`g.testOrder("flotation")`);
@@ -629,15 +629,15 @@ export const SHOTS = {
 		return page;
 	},
 	/**
-	 * A Mayor's town from one quay to forty decks, through a day and into the night, at about twenty times life:
-	 * the camera pulls back as it grows.
+	 * A base from one quay to forty decks, through a day and into the night, at about twenty times life: the camera
+	 * pulls back as it grows. Creative, at Nation so that every build is open, with a yard tug to tow what is ordered.
 	 */
 	async grow(opts, dir) {
 		const page = await fresh(opts, "&fast=3");
-		await page.begin({ play: "Mayor", picks: { modes: "Creative", weathers: "Clear" } });
+		await page.begin({ picks: { modes: "Creative" } });
 		await page.run(0.5);
 		await clear(page);
-		await page.g(`(g.testCredits(1e6), g.testRank(12), g.testNight(0.2))`);
+		await page.g(`(g.setWeather("Clear"), g.testCredits(1e6), g.testTier(5), g.testYardTug(), g.testNight(0.2))`);
 		await clear(page);
 		await page.hud(false);
 		const state = (this.town = { built: 0, ordered: 0 });
@@ -784,7 +784,7 @@ export const SHOTS = {
 	 * storm: their own tug coming home to it, bow lamp lit, and a bolt beyond the town.
 	 */
 	async squall(opts, dir) {
-		const page = await colonist(opts);
+		const page = await player(opts);
 		await page.hud(false);
 		await page.g(`(g.setWeather("Clear"), g.testNight(0.25), g.testCredits(1e6), g.testTech("locker"), g.testTech("boatLamp"))`);
 		// Their own tug lies off out of the way while the town is built.
@@ -857,7 +857,7 @@ export const SHOTS = {
 		});
 		mark(dir, { strike: struck, end: n / 30 });
 		console.log(`  squall: ${n} frames, the bolt at ${struck.toFixed(2)} s`);
-		// Morning, and the weather gone through; the tug lies off again, clear of the berths and of where the plane comes down.
+		// Morning, and the weather gone through; the tug lies off again, clear of the berths.
 		await page.g(`(g.testDrive(null), g.setWeather("Clear"), g.setWaves(1), g.testNight(0.3), g.testGo("wreck"))`);
 		await page.run(0.3);
 		await page.g(`g.testSwim(false)`);
@@ -867,133 +867,6 @@ export const SHOTS = {
 			await page.run(1);
 			for (let j = 0; j < 3 && (await answer(page)); j++);
 		}
-		return page;
-	},
-	/**
-	 * Then the seaplane. It comes in low over the town (about 3.6 s after it is first seen), banks round, lines up
-	 * (14.2 s), touches down (16.4 s) and runs in beside the quay. This is the pass: from the water on the far side
-	 * of the town, the plane coming over the roofs at the camera.
-	 */
-	async pass(opts, dir, page) {
-		await clear(page);
-		await page.g(`(g.setAbove(true), g.testNight(0.3))`);
-		await page.run(1);
-		await clear(page);
-		const f = this.fin;
-		const r = f.radius;
-		await page.g(`(g.testLevel(100), g.testEnding())`);
-		const plane = () => page.g(`(g.testBody({ hunger: 100, lives: 3, breath: 20 }), d.saga?.finale ? [d.saga.finale.since, ...d.saga.finale.plane] : null)`);
-		let p = null;
-		for (let n = 0; n < 80 && !p; n++) {
-			await page.run(0.05);
-			p = await plane();
-		}
-		if (!p) throw new Error("no seaplane");
-		await page.run(0.2);
-		const q = await plane();
-		// The way it is flying (straight over the middle of the town, coming down to about three of the world's units
-		// as it crosses): the camera is out beyond the town on that line and a little off it, up at two units, looking
-		// back. The plane comes over the roofs at it and goes by close overhead.
-		const way = unit({ x: p[1], z: p[3] }, { x: q[1], z: q[3] });
-		// (`focus()` for a Colonist is where they stand, not the town: the town is the decks, wherever they got to.)
-		const decks = await page.g(`d.areas.map((a) => [a.x, a.z])`);
-		const mid = { x: decks.reduce((s, a) => s + a[0], 0) / decks.length, z: decks.reduce((s, a) => s + a[1], 0) / decks.length };
-		const wide = Math.max(...decks.map((a) => Math.hypot(a[0] - mid.x, a[1] - mid.z))) + 0.6;
-		const eye = { x: mid.x + way.x * (wide + 1.6) - way.z * 0.8, y: 2.0, z: mid.z + way.z * (wide + 1.6) + way.x * 0.8 };
-		let now = q;
-		const aim = { x: mid.x, y: 1.6, z: mid.z };
-		const look = async (ease_) => {
-			now = (await plane()) ?? now;
-			// Between the roofs and the plane.
-			// On the roofs while it is far off, and more and more on the plane as it comes: by the time it is over the
-			// near edge of the town the camera is looking up at it.
-			const far = Math.hypot(now[1] - eye.x, now[3] - eye.z);
-			const k = 0.35 + 0.6 * ease(1 - (far - 2) / 14);
-			aim.x = lerp(aim.x, lerp(mid.x, now[1], k), ease_);
-			aim.y = lerp(aim.y, lerp(0.5, now[2], k), ease_);
-			aim.z = lerp(aim.z, lerp(mid.z, now[3], k), ease_);
-			await page.cam({ ...eye, tx: aim.x, ty: aim.y, tz: aim.z, fov: 52 });
-		};
-		await look(1);
-		while (now[0] < 2.75) await page.run(0.05, () => look(1));
-		const begins = now[0] + 1 / 30;
-		let low = 99;
-		// At half speed: it is over the town and gone in a second.
-		await page.record(
-			dir,
-			5.0,
-			async () => {
-				await look(0.35);
-				low = Math.min(low, now[2]);
-			},
-			0.5,
-		);
-		mark(dir, { since: begins, over: (3.6 - begins) * 2 });
-		console.log(`  pass: begins ${begins.toFixed(2)} s into the arrival; the town is ${(2 * wide).toFixed(1)} across and the plane came down to ${low.toFixed(2)}`);
-		return page;
-	},
-	/**
-	 * The touchdown. Lined up (14.2 s) it is coming straight in at the quay: the camera is on the water beside where
-	 * it will touch (16.4 s), a little behind that, low, and turns with it as it runs in to the settlement.
-	 */
-	async plane(opts, dir, page) {
-		const f = this.fin;
-		const plane = () => page.g(`(g.testBody({ hunger: 100, lives: 3, breath: 20 }), d.saga?.finale ? [d.saga.finale.since, ...d.saga.finale.plane] : null)`);
-		let at = await plane();
-		if (!at) throw new Error("no seaplane");
-		while (at[0] < 14.25) {
-			await page.run(0.05);
-			at = (await plane()) ?? at;
-		}
-		// The camera runs in beside it, a little behind its wing and just over the water: the plane close, and the
-		// settlement it is making for ahead of it.
-		let was = at;
-		let way = null;
-		const eye = { x: 0, y: 0.42, z: 0 };
-		const aim = { x: at[1], y: at[2], z: at[3] };
-		let side = 1;
-		const track = async () => {
-			at = (await plane()) ?? at;
-			if (Math.hypot(at[1] - was[1], at[3] - was[3]) > 0.05) {
-				const now = unit({ x: was[1], z: was[3] }, { x: at[1], z: at[3] });
-				if (!way) {
-					way = now;
-					// The side of its track the town's middle is on is the side the camera keeps off.
-					side = (f.x - at[1]) * -way.z + (f.z - at[3]) * way.x > 0 ? -1 : 1;
-					Object.assign(eye, { x: at[1] - way.x * 1.0 - way.z * 1.25 * side, z: at[3] - way.z * 1.0 + way.x * 1.25 * side });
-				}
-				way = { x: lerp(way.x, now.x, 0.2), z: lerp(way.z, now.z, 0.2) };
-				was = at;
-			}
-			if (!way) return;
-			eye.x = lerp(eye.x, at[1] - way.x * 1.0 - way.z * 1.25 * side, 0.3);
-			eye.z = lerp(eye.z, at[3] - way.z * 1.0 + way.x * 1.25 * side, 0.3);
-			aim.x = lerp(aim.x, at[1] + way.x * 1.2, 0.3);
-			aim.y = lerp(aim.y, at[2] * 0.8 + 0.3, 0.3);
-			aim.z = lerp(aim.z, at[3] + way.z * 1.2, 0.3);
-			await page.cam({ ...eye, y: Math.max(0.42, at[2] * 0.75 + 0.3), tx: aim.x, ty: aim.y, tz: aim.z, fov: 40 });
-		};
-		for (let n = 0; n < 4; n++) await page.run(0.05, track);
-		const first = at[0] + 1 / 30;
-		await page.record(dir, 5.0, track);
-		mark(dir, { since: first, down: 16.4 - first });
-		console.log(`  plane: begins ${first.toFixed(2)} s into the arrival`);
-		return page;
-	},
-	/** The game's own last screen, with only its day, its count and its closing line showing. */
-	async closing(opts, dir, page) {
-		await page.cam(null);
-		await page.g(`g.setAbove(false)`);
-		await page.hud(true);
-		await page.css(`[data-closing-lines], [data-closing] .next { visibility: hidden !important; } body > :not(canvas):not(.ground):not([data-fade]):not([data-closing]) { visibility: hidden !important; opacity: 0 !important; }`);
-		for (let n = 0; n < 40; n++) {
-			if (await page.eval(`!document.querySelector('[data-closing]').hidden`)) break;
-			await page.g(`g.testAnswer(0)`);
-			await page.run(1.2);
-		}
-		console.log("  closing: " + (await page.eval(`document.querySelector('[data-closing-day]').textContent`)) + " " + JSON.stringify(await page.g(`[d.residents, d.settlers, d.everyone]`)));
-		await page.run(2.5);
-		await page.record(dir, 6);
 		return page;
 	},
 	/** The game's own start screen, with only its name on it. */
@@ -1009,6 +882,6 @@ export const SHOTS = {
 };
 
 /** Shots taken in one sitting, on what the one before left. */
-export const SITTINGS = [["eyes"], ["ring", "stand", "hunt", "tide"], ["dawn", "quay"], ["rail"], ["wreck", "lookup"], ["fin"], ["fight"], ["pod"], ["tech"], ["tow"], ["grow", "lights", "header", "night", "storm"], ["squall", "pass", "plane", "closing"], ["title"]];
+export const SITTINGS = [["eyes"], ["ring", "stand", "hunt", "tide"], ["dawn", "quay"], ["rail"], ["wreck", "lookup"], ["fin"], ["fight"], ["pod"], ["tech"], ["tow"], ["grow", "lights", "header", "night", "storm"], ["squall"], ["title"]];
 /** Takes the cut does not use just now: made only when asked for by name (`capture.mjs oyster`). */
 export const SPARE = [["oyster"], ["bench"], ["eyes", "watcher"]];
