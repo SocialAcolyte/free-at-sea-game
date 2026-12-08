@@ -4631,17 +4631,6 @@ body:not([data-screen="play"]) :is(.hotbar, .why, .picker) {
 	touch-action: none;
 }
 
-/* A seabed build has no picture: its name stands in the tile. */
-.picker .tile span {
-	display: grid;
-	place-items: center;
-	height: 100%;
-	padding: 0.2rem;
-	font-size: 0.7rem;
-	line-height: 1.1;
-	text-align: center;
-}
-
 .picker .tile img {
 	display: block;
 	width: 100%;

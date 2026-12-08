@@ -5,7 +5,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { atMost, less, more, truthy } from "../lib/expect.mjs";
-import { sleep } from "../lib/game.mjs";
+import { row, sleep } from "../lib/game.mjs";
 import { probe } from "../lib/waterline.mjs";
 
 /** What floats: some of it in the water and some out, at every moment. Matched against each mesh's name. */
@@ -172,12 +172,13 @@ export default [
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Creative", map: "Arctic", place: "Open Ocean" });
-			// The town's own tug tows the orders in.
-			await game.call(`g.testYardTug()`);
-			const bare = await game.order(6);
-			await game.call(`[g.testBuildAt(${bare[0]}, "fish"), g.testBuildAt(${bare[1]}, "tidal"), g.testBuildAt(${bare[2]}, "port"), g.testBuildAt(${bare[3]}, "station"), g.testBuildAt(${bare[4]}, "house")]`);
-			more(await game.call(`g.testLower(${bare[4]}, "lounge")`), -1, "rooms hung under a deck");
-			more(await game.call(`g.testDome(${bare[5]})`), -1, "a glass dome beside the town");
+			// The hex floor's bare deck dressed as a house with rooms hung under it and a dome beside, and decks on pontoons laid with the kit.
+			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
+			await game.call(`g.testBuildAt(${bare}, "house")`);
+			more(await game.call(`g.testLower(${bare}, "lounge")`), -1, "rooms hung under a deck");
+			more(await game.call(`g.testDome(${bare})`), -1, "a glass dome beside the base");
+			const deckRow = row("floor", 6);
+			await game.lay([...deckRow, ...deckRow.map(([x, , z]) => [x, -1, z, "float"]), ...deckRow.map(([x, , z]) => [x, -2, z, "float"])]);
 			await clearCards(game);
 			// A storm at the town, which is only ever its edge; and the storm's heart.
 			await game.call(`[g.testNight(0.3), g.setWeather("Storm"), g.testRun(10)]`);

@@ -374,11 +374,7 @@ const build = () => {
 			box.setAttribute("aria-label", "Seabed");
 			box.append(
 				...SEA.map((one) => {
-					const button = tile(one.label, { sea: one.id }, () => "");
-					const name = document.createElement("span");
-					name.textContent = one.label;
-					button.append(name);
-					return button;
+					return tile(one.label, { sea: one.id }, () => app.game?.seaThumb(one.id) ?? "");
 				}),
 			);
 			return box;

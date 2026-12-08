@@ -3,7 +3,7 @@
  * water; and a phone's two sticks.
  */
 import { atLeast, equal, falsy, less, matches, more, truthy } from "../lib/expect.mjs";
-import { sleep } from "../lib/game.mjs";
+import { row, sleep } from "../lib/game.mjs";
 
 /** Whether the canvas is drawing something: a WebGL frame with more than one colour in it. */
 const drawn = async (game) => {
@@ -114,25 +114,25 @@ export default [
 	},
 	{
 		name: "above-keeps-town",
-		about: "Lifting the view above and putting it back changes nothing of the town or the body: the decks, the people, the credits and the kit are what they were",
+		about: "Lifting the view above and putting it back changes nothing of the base or the body: the decks, what is laid with the kit, the people, the credits and the body's kit are what they were",
 		query: { fast: 10 },
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium", map: "High Seas", place: "Open Ocean" });
-			await game.call(`[g.testYardTug(), g.testCredits(2000)]`);
-			const bare = await game.order(2);
-			await game.call(`[g.testBuildAt(${bare[0]}, "house"), g.testBuildAt(${bare[1]}, "farm")]`);
-			const town = await game.g(`({ credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use).sort(), kit: d.body.kit, tier: d.tier.n })`);
-			truthy(town.uses.includes("house") && town.uses.includes("farm"), `a house and a farm built (${town.uses})`);
+			await game.call(`g.testCredits(2000)`);
+			await game.lay([...row("floor", 6), ...row("bunk", 2), ...row("solar", 2, 2), ...row("bed", 1, 4)]);
+			await game.call(`g.testSettle(4)`);
+			const town = await game.g(`({ credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use).sort(), cells: d.kit.cells, kit: d.body.kit, tier: d.tier.n })`);
+			equal(town.cells, 6, "six decks laid with the kit");
 			equal(town.kit, { life: 3, carry: 16, breath: 24, pace: 1 }, "the body's kit at Raft");
 			await game.call(`g.setAbove(true)`);
 			await game.waitFor(`g.above && d.camera.y > 2`, { what: "the view to lift above the player" });
-			const up = await game.g(`({ uses: d.areas.map((a) => a.use).sort(), kit: d.body.kit, tier: d.tier.n })`);
-			equal([up.uses, up.kit, up.tier], [town.uses, town.kit, town.tier], "the town and the body from above");
+			const up = await game.g(`({ uses: d.areas.map((a) => a.use).sort(), cells: d.kit.cells, kit: d.body.kit, tier: d.tier.n })`);
+			equal([up.uses, up.cells, up.kit, up.tier], [town.uses, town.cells, town.kit, town.tier], "the base and the body from above");
 			await game.call(`g.setAbove(false)`);
 			await game.waitFor(`!g.above && d.camera.y < 2`, { what: "the view to come back behind their eyes" });
-			const back = await game.g(`({ credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use).sort(), y: d.camera.y })`);
-			equal(back.uses, town.uses, "the town through their eyes again");
+			const back = await game.g(`({ credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use).sort(), cells: d.kit.cells, y: d.camera.y })`);
+			equal([back.uses, back.cells], [town.uses, town.cells], "the base through their eyes again");
 			atLeast(back.credits, town.credits, "credits afterwards");
 			atLeast(back.residents, town.residents, "residents afterwards");
 		},

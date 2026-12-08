@@ -356,6 +356,8 @@ const MAKERS: Record<SeabedId, (y: number) => THREE.BufferGeometry[]> = {
 		p(post(0.24, 0.05, 0, -0.72, 0, 8), DARK),
 	],
 };
+/** A seabed build alone, standing on a floor at nought: for its picture in the parts picker. */
+export const seabedParts = (id: SeabedId): THREE.BufferGeometry[] => MAKERS[id](0);
 /** What a nursery grows: brighter than the wild reef. */
 const NURSERY: Rgb[] = [
 	[0.98, 0.45, 0.55],

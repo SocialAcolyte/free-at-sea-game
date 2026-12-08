@@ -8,7 +8,7 @@
  */
 import { join } from "node:path";
 import { atLeast, equal, falsy, includes, matches, more, truthy } from "../lib/expect.mjs";
-import { sleep } from "../lib/game.mjs";
+import { row, sleep } from "../lib/game.mjs";
 
 const SHOTS = process.env.IFACE_SHOTS ?? "test-results/shots/iface";
 const TAG = process.env.IFACE_TAG ?? "after";
@@ -61,7 +61,7 @@ const player = async (ctx, { phone = false, mode = "Creative" } = {}) => {
 	return game;
 };
 
-/** A town on open water with nothing of the land about it, the town's own tug kept to tow orders in. */
+/** A base on open water with nothing of the land about it. */
 const town = async (ctx, { phone = false } = {}) => {
 	const game = await ctx.open();
 	if (phone) {
@@ -69,7 +69,6 @@ const town = async (ctx, { phone = false } = {}) => {
 		await game.reload();
 	}
 	await game.begin({ mode: "Creative", place: "Open Ocean" });
-	await game.call(`g.testYardTug()`);
 	await game.waitDom(`getComputedStyle(document.querySelector("[data-corner]")).opacity === "1"`, { what: "the words round the scene to come up" });
 	return game;
 };
@@ -112,11 +111,9 @@ export default [
 	},
 	{
 		name: "tips",
-		about:
-			"A corner word reached by keyboard writes its lines under the corner, clear of the readouts; with a build in hand the pointer says only what that deck does to it, beside the deck, and nothing the Supplier has already written out; with a kit part in hand a deck says nothing",
+		about: "A corner word reached by keyboard writes its lines under the corner, clear of the readouts; with a kit part in hand a deck says nothing",
 		run: lenient(async (ctx) => {
 			const game = await town(ctx);
-			await game.order(1);
 			// Tab walks the corner's words from the first.
 			await game.dom(`document.querySelector("[data-town-open]").focus()`);
 			for (let n = 0; n < 4; n++) {
@@ -136,37 +133,6 @@ export default [
 				});
 			}
 			await game.dom(`document.activeElement.blur()`);
-			// A House in hand, over the bare deck, in the view the base is planned from.
-			await game.click(`[data-view="above"]`);
-			await game.waitFor(`g.above && d.camera.y > 2`, { what: "the view to lift above the player" });
-			await game.click("[data-supplier]");
-			await game.click(`[data-tab="homes"]`);
-			await game.click(`[data-build] button[data-id="house"]`);
-			const bare = await game.g(`d.areas.filter((a) => a.use === "bare").map((a) => a.i)[0]`);
-			const at = await game.deckAt(bare);
-			await game.page.move(at.x + 4, at.y + 2);
-			await game.page.move(at.x, at.y);
-			await sleep(300);
-			await shot(game, "02-aim-desk");
-			const aim = await game.dom(
-				`(() => { const tip = document.querySelector("[data-tip]"); const lines = (sel) => [...document.querySelectorAll(sel)].map((el) => el.textContent.trim().toLowerCase()).filter(Boolean); const t = tip.getBoundingClientRect(); const h = document.querySelector("[data-hand]").getBoundingClientRect(); return { on: tip.hasAttribute("data-on"), title: tip.querySelector("b")?.textContent ?? "", tip: lines("[data-tip] span"), hand: lines("[data-hand] span"), box: { l: t.left, t: t.top, r: t.right, b: t.bottom }, hand_: { l: h.left, t: h.top, r: h.right, b: h.bottom } }; })()`,
-			);
-			await check(ctx, "the pointer's lines with a House in hand", () => {
-				truthy(aim.on, "the pointer says something of the deck");
-				matches(aim.title, /house/i, "it names what is in hand");
-				more(aim.hand.length, 2, "the Supplier has it written out");
-				equal(
-					aim.tip.filter((line) => aim.hand.includes(line)),
-					[],
-					"lines said twice",
-				);
-				falsy(
-					aim.tip.some((line) => /in general|on this deck/.test(line)),
-					"headings over the two lots of lines",
-				);
-				truthy(aim.box.l > at.x + 20 || aim.box.r < at.x - 20 || aim.box.b < at.y - 10 || aim.box.t > at.y + 10, `the tip ${JSON.stringify(aim.box)} off the deck at ${JSON.stringify(at)}`);
-				truthy(aim.box.l >= aim.hand_.r || aim.box.b <= aim.hand_.t || aim.box.r <= aim.hand_.l || aim.box.t >= aim.hand_.b, "the tip off the Supplier's lines");
-			});
 			await game.close();
 
 			// With a part of the kit in hand the deck under the pointer keeps quiet.
@@ -233,10 +199,11 @@ export default [
 				}
 			}
 			const game = await town(ctx);
-			await game.waitDom(`!!document.querySelector('[data-explain="jobs"][data-short]')`, { what: "more jobs than residents" }).catch(() => {});
-			// The town's readouts are behind the corner's word; the Supplier's list and the Town Hall are out with them.
-			await game.click("[data-supplier]");
-			await game.click(`[data-build] button[data-id]:not([hidden])`);
+			// Bunks laid with the kit and slept in, and nothing to make water: it is short.
+			await game.lay([...row("floor", 4), ...row("bunk", 4)]);
+			await game.call(`g.testSettle(8)`);
+			await game.waitDom(`!!document.querySelector('[data-explain="water"][data-short]')`, { what: "the water to be short" }).catch(() => {});
+			// The base's readouts are behind the corner's word; the Town Hall is out with them.
 			await game.click("[data-town-open]");
 			await game.waitVisible("[data-hud] .town", { what: "the town's readouts" });
 			await sleep(400);
@@ -248,14 +215,14 @@ export default [
 			await shot(game, "03-readouts-hall-desk");
 			await check(ctx, "small text with the Town Hall out", async () => equal(await game.dom(SMALL), [], "text under 12 px"));
 			await check(ctx, "short, in a word", async () => {
-				const said = await game.dom(`(() => { const el = document.querySelector('[data-explain="jobs"][data-short]'); return el ? getComputedStyle(el, "::after").content : null; })()`);
+				const said = await game.dom(`(() => { const el = document.querySelector('[data-explain="water"][data-short]'); return el ? getComputedStyle(el, "::after").content : null; })()`);
 				matches(String(said), /Unfilled|Short/, "what a short readout says beside its red");
 			});
 		}),
 	},
 	{
 		name: "safe-area",
-		about: "On a phone with a notch and a home bar the readouts, the corner, the Supplier and his list, a list, the prompts and the sticks all keep inside the safe area",
+		about: "On a phone with a notch and a home bar the readouts, the corner, a list, the prompts and the sticks all keep inside the safe area",
 		run: lenient(async (ctx) => {
 			const inset = { top: 0, left: 47, right: 47, bottom: 21 };
 			const game = await ctx.open();
@@ -279,14 +246,7 @@ export default [
 					`(() => { const out = {}; for (const sel of ${JSON.stringify(selectors)}) { for (const el of document.querySelectorAll(sel)) { const s = getComputedStyle(el); if (s.display === "none" || s.visibility === "hidden") continue; const r = document.createRange(); r.selectNodeContents(el); const b = el.children.length || el.textContent.trim() ? r.getBoundingClientRect() : el.getBoundingClientRect(); if (b.width < 1 || b.height < 1) continue; if (b.left < ${inset.left} - 0.5 || b.right > innerWidth - ${inset.right} + 0.5 || (!${scrolls} && b.bottom > innerHeight - ${inset.bottom} + 0.5)) out[sel] = [Math.round(b.left), Math.round(innerWidth - b.right), Math.round(innerHeight - b.bottom)]; } } return out; })()`,
 				);
 			await shot(game, "04-safe-area-phone-play");
-			await check(ctx, "in play", async () =>
-				equal(await outside(["[data-status] p > span", "[data-corner] button", "[data-supplier]", "[data-prompt] > *", ".touch-ring", ".touch-act", "[data-news]", "[data-tour]"]), {}, "words outside the safe area [left, right, bottom]"),
-			);
-			await game.click("[data-supplier]");
-			await sleep(400);
-			await shot(game, "04-safe-area-phone-supplier");
-			await check(ctx, "the Supplier's list", async () => equal(await outside(["[data-supplier]", "[data-build] button", "[data-hand] > *"]), {}, "words outside the safe area [left, right, bottom]"));
-			await game.click("[data-supplier]");
+			await check(ctx, "in play", async () => equal(await outside(["[data-status] p > span", "[data-corner] button", "[data-prompt] > *", ".touch-ring", ".touch-act", "[data-news]", "[data-tour]"]), {}, "words outside the safe area [left, right, bottom]"));
 			await game.click("[data-menu-open]");
 			await game.click(`[data-pause] [data-list="bag"]`);
 			await game.waitVisible("[data-bag]");
@@ -334,19 +294,11 @@ export default [
 			await game.dom(`document.activeElement.blur()`);
 			await game.close();
 			const base = await town(ctx);
-			await base.click("[data-supplier]");
 			await base.click("[data-town-open]");
 			await base.waitVisible("[data-hud] .town", { what: "the town's readouts" });
 			await sleep(300);
 			await shot(base, "05-focus-town-desk");
 			await check(ctx, "the corner's words and the body's readouts", async () => equal(await base.dom(LOW_HITS("[data-corner] button, [data-self] [data-explain]")), [], "words with less than 36 px to press"));
-			const tab = await base.dom(
-				`(() => { const s = getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]')); return { line: s.textDecorationLine, mark: getComputedStyle(document.querySelector('[data-tab][aria-selected="true"]'), "::before").content }; })()`,
-			);
-			await check(ctx, "the open tab", () => {
-				falsy(tab.line.includes("underline"), "the open tab underlined");
-				includes(tab.mark, "›", "the open tab has its chevron");
-			});
 			// The town's readouts stand in rows one under another, behind the corner's word: each has its own row's height to itself.
 			await check(ctx, "the town's readouts", async () => equal(await base.dom(LOW_HITS("[data-hud] .town [data-explain]", 25)), [], "readouts with less than a row to press"));
 		}),
@@ -526,7 +478,7 @@ export default [
 						equal([idle.slots, idle.onPage, idle.named], [9, 9, 9], "nine places, all on the page, each named for a screen reader");
 						equal([idle.written, idle.pressed, idle.signs, idle.boxed], ["", -1, [], 0], "nothing written on it, none in hand, no signs yet, and no box round any place");
 						truthy(idle.more, "the way into the picker is on the page");
-						for (const other of ["[data-prompt]", ".touch-pad", ".touch-right", "[data-supplier]", "[data-news]"]) truthy(apart(await game.dom(box("[data-hotbar] .slots")), await game.dom(box(other))), `the bar is clear of ${other}`);
+						for (const other of ["[data-prompt]", ".touch-pad", ".touch-right", "[data-news]"]) truthy(apart(await game.dom(box("[data-hotbar] .slots")), await game.dom(box(other))), `the bar is clear of ${other}`);
 					});
 					if (phone) await check(ctx, "a finger can press each place (phone)", async () => equal(await game.dom(LOW_HITS("[data-hotbar] [data-slot], [data-hotbar] [data-picker-open]")), [], "places too low to press"));
 					// A wall in hand: its place marked, the signs for what the hand can do above the bar.

@@ -91,7 +91,7 @@ import { createTrash, RUBBISH } from "./trash";
 import { CHEST_REACH, CHEST_WOOD, chestGeometry, type ChestSave, type ChestSpot, CHESTS_PER_BOAT, chestsFrom, putIn, takeOut } from "./chests";
 import { lookFor as lookForSeed, lookOf } from "./skins";
 import { type Glide, glideTo, type Mods, MODS_MOST, modsKey } from "./net";
-import { floorAt, SEABED } from "./seabed";
+import { floorAt, SEABED, seabedParts } from "./seabed";
 import { type BiomeSpec, BIOMES, biomeAt, biomeOf, climateAt, currentAt, entered, eyeCalm, fullMoon, GYM, heldWeather, HOARDS, seasAt, weedAt } from "./biomes";
 import { type BaseRecord, clearWorld, goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
@@ -9461,6 +9461,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		},
 		/** A part's picture, as an image's address: drawn the first time it is asked for and kept (thumbs.ts). */
 		thumb: (id: string, style = 0, colour = 0) => (partOf(id) ? thumbs.part(id as PartId, style, colour) : ""),
+		/** A seabed build's picture, as an image's address, for the parts picker: the build alone, filling its picture. */
+		seaThumb: (id: SeabedId) =>
+			thumbs.of(
+				`sea:${id}`,
+				() => {
+					const solid = seabedParts(id).filter((g) => g.getAttribute("aTint"));
+					return solid.length ? { solid } : null;
+				},
+				{ round: 0.5, up: 0.6 },
+			),
 		/** How many pictures have been drawn: for a test that each is drawn once. */
 		testThumbs: () => thumbs.count(),
 		/** What a part costs here in a style, as the page pictures it: each thing it takes and how many, credits last. Nothing in Creative. */
