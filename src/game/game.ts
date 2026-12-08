@@ -3006,13 +3006,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const power = flick(fire.wx) * low;
 			list.push({ x: fire.wx - adrift.x, y: (scenery.ground(fire.wx, fire.wz) ?? 0) + 0.1, z: fire.wz - adrift.z, r: 1.7 * power, g: 0.7 * power, b: 0.22 * power, reach: Math.max(0.5, fireReach(fire.until - now) * wet * 1.2) });
 		}
-		// What is lit only once the light goes: the post on the home quay, the tug's bow lamp.
+		// What is lit only once the light goes: the post on the home quay or the lamps built with the kit, the tug's bow lamp.
 		if (night > 0.15) {
 			const dim = Math.min(1, (night - 0.15) / 0.3);
 			const at = homeSpot();
 			const power = flick(3) * dim;
-			// The post on the home quay: home is a light to make for.
-			list.push({ x: at.x + POST[0], y: FREEBOARD + 0.42, z: at.z + POST[1], r: 1.4 * power, g: 0.8 * power, b: 0.4 * power, reach: 1.4 });
+			// The post on the home quay, or the lamps on the decks, the nearest three: home is a light to make for.
+			if (quay >= 0) list.push({ x: at.x + POST[0], y: FREEBOARD + 0.42, z: at.z + POST[1], r: 1.4 * power, g: 0.8 * power, b: 0.4 * power, reach: 1.4 });
+			else
+				for (const spot of [...partSpots("lamp")].sort((a, b) => Math.hypot(a.x - eyeAt.x, a.z - eyeAt.z) - Math.hypot(b.x - eyeAt.x, b.z - eyeAt.z)).slice(0, 3)) {
+					// The lamp hangs off its post toward the way the part is turned.
+					const yaw = frameOf(spot.one.s).yaw + (spot.one.turn * Math.PI) / 2;
+					const [x, z] = [spot.x + Math.sin(yaw) * 0.026, spot.z + Math.cos(yaw) * 0.026];
+					list.push({ x, y: spot.y + blockLift(x, z, spot.y) + 0.15, z, r: 1.4 * power, g: 0.8 * power, b: 0.4 * power, reach: 1.4 });
+				}
 			// Under a full moon the Ice Cathedral's spires and its altar are lit from within.
 			if (fullMoon(day)) for (const mark of scenery.marks()) if (mark.biome === "cathedral" && mark.kind !== "gate") list.push({ x: mark.x - adrift.x, y: mark.kind === "landmark" ? 16 : 3, z: mark.z - adrift.z, r: 0.5 * dim, g: 1.3 * dim, b: 1.9 * dim, reach: mark.kind === "landmark" ? 46 : 14 });
 			// The tug shows a light at night whether or not the bow lamp is fitted, so it can be found; the bow lamp throws one ahead of the stem.
