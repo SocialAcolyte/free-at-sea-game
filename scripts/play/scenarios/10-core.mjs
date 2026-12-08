@@ -59,33 +59,49 @@ export default [
 	},
 	{
 		name: "loading",
-		about: "Before the start screen the line under the title names real parts of the making and fills as each is done; it is gone once there is something to choose",
+		about: "Before the start screen the line under the title names real parts of the making and fills as each is done, the last the first picture; the mist lifts only once the sea is drawn with its land in it, and in good time",
 		async run(ctx) {
 			const game = await ctx.open();
-			// Loaded again with the making watched from its first frame.
+			// Loaded again with the making watched from its first frame: each part named, when the canvas was first drawn
+			// to, and how things stood when the line was put away and the start screen given.
 			await game.page.send("Page.addScriptToEvaluateOnNewDocument", {
-				source: `window.__seen = []; new MutationObserver(() => { const word = document.querySelector("[data-loading-word]")?.textContent; const fill = document.querySelector("[data-loading-fill]")?.style.transform; const entry = word + "|" + fill; if (word && window.__seen[window.__seen.length - 1] !== entry) window.__seen.push(entry); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style"] });`,
+				source: `window.__seen = []; window.__lifted = null; window.__liveAt = 0; new MutationObserver(() => { const word = document.querySelector("[data-loading-word]")?.textContent; const fill = document.querySelector("[data-loading-fill]")?.style.transform; const entry = word + "|" + fill; if (word && window.__seen[window.__seen.length - 1] !== entry) window.__seen.push(entry); if (!window.__liveAt && document.querySelector("canvas[data-live]")) window.__liveAt = performance.now(); if (!window.__lifted && document.body?.dataset.screen === "menu") { const cost = window.__scene?.cost(); window.__lifted = { at: performance.now(), live: !!document.querySelector("canvas[data-live]"), word, calls: cost?.calls ?? 0, triangles: cost?.triangles ?? 0, programs: cost?.programs ?? 0 }; } }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style", "data-screen", "data-live"] });`,
 			});
 			await game.reload();
 			const seen = await game.dom(`window.__seen`);
 			const words = [...new Set(seen.map((entry) => entry.split("|")[0]))];
-			equal(words, ["The sea", "The land", "The seabed", "Life in the water"], "each part is named as it is made, in order");
+			equal(words, ["The sea", "The seabed", "Life in the water", "The land", "First light"], "each part is named as it is made, in order, the first picture last");
 			const fills = seen.map((entry) => Number(/scaleX\(([\d.]+)\)/.exec(entry)?.[1] ?? 0));
 			truthy(
 				fills.every((fill, n) => n === 0 || fill >= fills[n - 1]),
 				"the line only ever fills",
 			);
 			equal(fills[fills.length - 1], 1, "and is full when everything is made");
-			falsy(await game.visible("[data-loading]"), "the line is put away on the start screen");
+			const lifted = await game.dom(`window.__lifted`);
+			const liveAt = await game.dom(`window.__liveAt`);
+			ctx.note(`first picture ${Math.round(liveAt)} ms, start screen ${Math.round(lifted.at)} ms after the page began; ${lifted.calls} draws, ${Math.round(lifted.triangles / 1000)}k triangles, ${lifted.programs} programs`);
+			truthy(lifted.live, "the start screen is given only once the sea has been drawn");
+			more(liveAt, 0, "and the canvas was drawn to before it");
+			// The land, the seabed and the life in the water are all in the first picture: nothing comes in after it.
+			await sleep(1500);
+			const later = await game.dom(`window.__scene.cost()`);
+			ctx.note(`a second and a half on: ${later.calls} draws, ${Math.round(later.triangles / 1000)}k triangles`);
+			atLeast(lifted.calls, Math.floor(later.calls * 0.85), "the first picture draws what the start screen goes on drawing, not an empty sea");
+			atLeast(lifted.triangles, Math.floor(later.triangles * 0.85), "and as much of it");
+			more(lifted.triangles, 100000, "the land is in it");
+			less(lifted.at, 15000, "the start screen is there within fifteen seconds of the page beginning");
+			await game.waitHidden("[data-loading]", { timeout: 3000, what: "the line to fade" });
 			truthy(await game.visible("[data-new]"), "and the choices are there");
 			if (SHOTS) {
 				// A picture of the making part way through: the page slowed, so that there is time to take it.
 				await game.page.send("Emulation.setCPUThrottlingRate", { rate: 8 });
 				await game.page.send("Page.reload", {});
-				await game.waitDom(`document.querySelector("[data-loading-word]")?.textContent === "The seabed"`, { timeout: 30000, what: "the seabed to be made" }).catch(() => {});
+				await game.waitDom(`document.querySelector("[data-loading-word]")?.textContent === "The land"`, { timeout: 30000, what: "the land to be made" }).catch(() => {});
 				await shot(game, "00-loading");
 				await game.page.send("Emulation.setCPUThrottlingRate", { rate: 1 });
 				await game.waitDom(`document.body.dataset.screen === "menu"`, { timeout: 30000, what: "the start screen" });
+				await sleep(2500);
+				await shot(game, "00-lifted");
 			}
 		},
 	},

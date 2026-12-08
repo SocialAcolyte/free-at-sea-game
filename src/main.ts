@@ -51,6 +51,8 @@ const SLOW_FRAME = 1 / 38;
 const CRASH_RUN = 30;
 /** A mouse held by the view turns it by this much of what a drag of the same length does: a hand moves a mouse much further than it drags one. */
 const MOUSE_HELD = 0.45;
+/** The longest the start screen waits, in milliseconds, for its programs to be made ready, and then for its first picture. */
+const START_PATIENCE = 6000;
 
 watchLayout();
 
@@ -95,9 +97,9 @@ const start = async () => {
 	let host: WorldHost | null = null;
 
 	const worldAbout = { into: $("[data-world-about]") };
-	await loading.stage("The land");
-	const scenery = createScenery(scene);
 	await loading.stage("The seabed");
+	// The land's own ground is set up first (the rock round a tower's foot is the seabed's too); a sea's land is raised below.
+	const scenery = createScenery(scene);
 	const seabed = createSeabed(scene);
 	await loading.stage("Life in the water");
 	// Whales, dolphins, sharks and the rest: on the start screen they keep to the middle of the water, in a game to the town.
@@ -172,6 +174,7 @@ const start = async () => {
 	const theSea = (): BiomeSpec => (practising ? biomeOf(GYM) : seas.get());
 	const theMap = () => theSea().map;
 	const thePlace = () => theSea().id;
+	await loading.stage("The land");
 	settle();
 	seas.tell();
 	// The start screen asks one thing at a time: what you look like, then where and how hard.
@@ -577,8 +580,12 @@ const start = async () => {
 		} catch {}
 		ui.news("The game hit an error and may be stuck: it is saved. Settings has a report to copy", "bad");
 	};
-	/** A game just opened: its programs are "due" to be made ready, or being made ready ("on"); and how many times that has been begun. */
-	let warming: "" | "due" | "on" = "";
+	/**
+	 * A game just opened: its programs are "due" to be made ready, or being made ready ("on"); and how many times that
+	 * has been begun. The sea behind the start screen is made ready the same way before it is first drawn (see the end
+	 * of `start`), so it begins "on".
+	 */
+	let warming: "" | "due" | "on" = "on";
 	let warmings = 0;
 	let [owed, drawnAt] = [0, -1];
 	// `?gpu` in the address: a line in the corner saying what the drawing costs.
@@ -588,6 +595,9 @@ const start = async () => {
 	let [parked, parkedAt] = [0, 0];
 	let boxed: DOMRect | null = null;
 	let live = false;
+	/** Kept when the canvas is first drawn to: a picture of the sea is on it, with everything made for it so far. */
+	let pictured = () => {};
+	const drawn = new Promise<void>((resolve) => (pictured = resolve));
 	for (const kind of ["resize", "scroll", "orientationchange"]) addEventListener(kind, () => (boxed = null), { passive: true });
 	const loop = onFrame(canvas, (time, passed) => {
 		// Thirty frames a second, for whoever has asked for it (a phone that runs hot, a laptop on its battery): a frame
@@ -656,10 +666,12 @@ const start = async () => {
 			snapping = false;
 			canvas.toBlob((blob) => blob && keep(blob), "image/png");
 		}
-		// The canvas is marked as drawn to once, and again if the context was lost: not in every frame.
-		if (!live) {
+		// The canvas is marked as drawn to once, and again if the context was lost: not in every frame, and not while
+		// nothing is drawn because the programs are still being made ready.
+		if (!live && !warming) {
 			live = true;
 			canvas.setAttribute("data-live", "");
+			pictured();
 		}
 		if (game) together(game, box);
 		else waiting();
@@ -1322,6 +1334,16 @@ const start = async () => {
 		canvas.removeAttribute("data-live");
 	});
 
+	// The last part of the making: the programs the sea, the land and the life in it are drawn with are made ready (off
+	// the main thread where the browser can, so the line goes on moving), and the start screen waits for the first
+	// picture. Until then it is mist, and the sea comes up through it whole: never an empty sea that fills in later.
+	await loading.stage("First light");
+	const mine = ++warmings;
+	await scene.warm(START_PATIENCE);
+	if (mine === warmings) warming = "";
+	loop.redraw();
+	// A tab put away while loading draws nothing until it is looked at: the start screen does not wait on it for ever.
+	await Promise.race([drawn, new Promise((done) => window.setTimeout(done, START_PATIENCE))]);
 	loading.done();
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.

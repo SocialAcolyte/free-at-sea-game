@@ -7,7 +7,8 @@ import { $, body } from "./app";
 
 /** The parts of each making, in the order they are made. */
 const PLANS = {
-	start: ["The sea", "The land", "The seabed", "Life in the water"],
+	// The last of the start's is the programs it is all drawn with, and its first picture: the start screen waits for it.
+	start: ["The sea", "The seabed", "Life in the water", "The land", "First light"],
 	world: ["The land", "The sites", "The town"],
 } as const;
 type Plan = keyof typeof PLANS;
@@ -49,7 +50,7 @@ export const loading = {
 		show();
 		await painted();
 	},
-	/** Everything is made: the line fills, and is put away. */
+	/** Everything is made: the line fills, and fades as it is put away. */
 	done() {
 		at = plan.length;
 		$("[data-loading-fill]").style.transform = "scaleX(1)";
