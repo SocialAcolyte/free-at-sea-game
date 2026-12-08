@@ -10157,9 +10157,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			for (let x = -0.9; x <= 0.9; x += 0.06) for (let z = -0.9; z <= 0.9; z += 0.06) if (raft.nearestDeck(c.x + x, c.z + z).i === quay && Math.hypot(x, z) < 0.95) out.push({ x, z, solid: hardAt(c.x + x, c.z + z) });
 			return out;
 		},
-		testStand(x: number, z: number) {
+		testStand(x: number, z: number, y = 0) {
 			const c = homeSpot();
-			Object.assign(me, { x: c.x + x, z: c.z + z, aboard: -1, wet: false, ashore: false, level: 0, y: 0, stair: null, move: null, wx: 0, wz: 0 });
+			Object.assign(me, { x: c.x + x, z: c.z + z, aboard: -1, wet: false, ashore: false, level: 0, y, stair: null, move: null, wx: 0, wz: 0 });
 		},
 		testWalk(x: number, z: number, seconds: number) {
 			const c = homeSpot();
