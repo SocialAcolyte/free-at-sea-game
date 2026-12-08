@@ -66,9 +66,10 @@ export interface TierNeeds {
 const ALL: readonly Supply[] = ["food", "power", "water"];
 const NEEDS: readonly TierNeeds[] = [
 	{ residents: 0, cells: 0, machines: 0, renown: 0, supplies: [], afloat: false, below: 0 },
-	// Outpost: a raft of the kit's own, some thirty cells of deck, with a few machines at work on it.
-	{ residents: 0, cells: 30, machines: 4, renown: 20, supplies: [], afloat: true, below: 0 },
-	{ residents: 5, cells: 60, machines: 5, renown: 80, supplies: ["food"], afloat: true, below: 0 },
+	// Outpost: thirty cells of deck and four machines more than a new base starts with (the starter raft's twenty cells, its
+	// panel and fuel tank, and the anchor under it), so the first tier is built for.
+	{ residents: 0, cells: 50, machines: 7, renown: 20, supplies: [], afloat: true, below: 0 },
+	{ residents: 5, cells: 80, machines: 9, renown: 80, supplies: ["food"], afloat: true, below: 0 },
 	// Town: somewhere dry under the water.
 	{ residents: 15, cells: 120, machines: 10, renown: 220, supplies: ALL, afloat: true, below: 1 },
 	// City: and two storeys down.

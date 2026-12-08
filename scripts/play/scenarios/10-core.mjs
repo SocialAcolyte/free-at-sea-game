@@ -107,19 +107,30 @@ export default [
 	},
 	{
 		name: "tier-up",
-		about: "A base that has what the next tier takes climbs to it: thirty cells of deck and four machines laid with the kit, and the Renown; the name crosses the view with what it opens, Renown is given, and the goal line moves on to the tier after",
+		about:
+			"A base that has what the next tier takes climbs to it: thirty cells of deck and four machines laid with the kit beyond the starter raft's own, and the Renown; the name crosses the view with what it opens, Renown is given, and the goal line moves on to the tier after",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
-			const before = await game.g(`({ renown: d.renown.total, tier: d.tier.n })`);
-			equal(before, { renown: 0, tier: 0 }, "a Raft, with no Renown yet");
-			// Outpost takes thirty cells of deck, four machines at work on them, a raft that floats and twenty Renown.
-			equal(await game.lay([...row("floor", 30), ...row("solar", 3), ...row("planter", 1, 3)]), 34, "thirty decks, three panels and a planter");
+			const before = await game.g(`({ renown: d.renown.total, tier: d.tier.n, cells: d.kit.cells, machines: d.kit.machines + d.sunk.length })`);
+			equal([before.renown, before.tier], [0, 0], "a Raft, with no Renown yet");
+			// The starter raft alone is not an Outpost: that takes thirty cells of deck and four machines more than it has (its anchor counted among the machines, as the seabed's builds are).
+			await game.call(`g.testShift()`);
+			equal(await game.g(`d.tier.n`), 0, "the starter raft alone is not an Outpost");
+			const need = await game.g(`d.tier.next.items.map((item) => item.label)`);
+			includes(need.join(" | "), `Cells ${before.cells} / ${before.cells + 30}`, "Outpost's cells: thirty more than the starter raft's");
+			includes(need.join(" | "), `Machines ${before.machines} / ${before.machines + 4}`, "Outpost's machines: four more than the starter raft's");
+			// Thirty cells more, out from the raft's east side on pontoons, and three panels and a planter on them.
+			const deck = [];
+			for (let x = 3; x <= 8; x++) for (let z = -2; z <= 2; z++) deck.push([x, -2, z, "float"], [x, -1, z, "floor"]);
+			equal(await game.lay([...deck, [4, -1, 0, "solar"], [6, -1, 0, "solar"], [8, -1, 0, "solar"], [6, -1, 2, "planter"]]), 64, "thirty pontoons decked over, three panels and a planter");
+			const built = await game.g(`d.kit`);
+			equal([built.cells, built.machines + (await game.g(`d.sunk.length`))], [before.cells + 30, before.machines + 4], "the cells and machines the base now has");
 			await game.call(`g.testShift()`);
 			equal(await game.g(`d.tier.n`), 0, "the kit alone is not enough without the Renown");
 			const short = await game.g(`d.tier.next.items.filter((item) => !item.done).map((item) => item.label)`);
 			equal(short.length, 1, `only the Renown is short (${short.join(" | ")})`);
-			matches(short[0], /^Renown 0 \/ 20$/, "and the account says how short");
+			matches(short[0], /^Renown \d+ \/ 20$/, "and the account says how short");
 			await game.call(`[g.testRenown(20), g.testShift()]`);
 			const reached = await game.waitFor(`d.tier.n >= 1 && d.tier`, { what: "the base to reach Outpost" });
 			equal(reached.name, "Outpost", "the second tier is Outpost");

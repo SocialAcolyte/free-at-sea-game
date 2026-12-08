@@ -139,7 +139,7 @@ const SCENARIOS = [
 			const game = await fresh(ctx);
 			matches(await game.waitText("[data-goals]", /FIRST STEPS/i), /^FIRST STEPS \| TAKE 3 THINGS · 0 \/ 3$/i, "the line at the founding: the first step, and only that");
 			equal(await game.text("[data-todo]"), "", "no list of goals under it");
-			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Cells 20 / 30", "what Outpost takes is in the tier's own account: the starter raft's twenty cells counted");
+			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Cells 20 / 50 | To do: Machines 3 / 7", "what Outpost takes is in the tier's own account: thirty cells and four machines more than a new base starts with");
 			const needs = Object.fromEntries((await game.g(`d.tier.next.items`)).map((item) => [item.label.split(" ")[0], item.done]));
 			equal([needs.Cells, needs.Machines, needs.Renown], [false, false, false], "a new starter raft has neither the cells of deck, the machines nor the Renown Outpost takes");
 			// Three things taken: the step is done, paid in Renown, and the next is the first tool.

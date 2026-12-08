@@ -63,7 +63,7 @@ describe("what a tier takes", () => {
 	});
 
 	it("asks an Outpost for cells of deck, machines, Renown and a raft that floats, but no residents", () => {
-		expect(needsOf(1)).toEqual({ residents: 0, cells: 30, machines: 4, renown: 20, supplies: [], afloat: true, below: 0 });
+		expect(needsOf(1)).toEqual({ residents: 0, cells: 50, machines: 7, renown: 20, supplies: [], afloat: true, below: 0 });
 	});
 
 	it("asks a Town for a dry room under the waterline and a City for one two storeys down", () => {
@@ -122,10 +122,10 @@ describe("a tier's goals", () => {
 	});
 
 	it("read as a label, what the base has and what the tier takes", () => {
-		const goals = tierGoals(1, view({ cells: 12, machines: 4, renown: 7, afloat: true }));
+		const goals = tierGoals(1, view({ cells: 12, machines: 7, renown: 7, afloat: true }));
 		expect(goals.items).toEqual([
-			{ label: "Cells 12 / 30", done: false },
-			{ label: "Machines 4 / 4", done: true },
+			{ label: "Cells 12 / 50", done: false },
+			{ label: "Machines 7 / 7", done: true },
 			{ label: "Renown 7 / 20", done: false },
 			{ label: "Floats steady", done: true },
 		]);
@@ -167,8 +167,8 @@ describe("a tier's goals", () => {
 	});
 
 	it("show whole counts and call a count met only once it is reached", () => {
-		const goals = tierGoals(1, view({ cells: 29.9, machines: 2, renown: 20 }));
-		expect(goals.items[0]).toEqual({ label: "Cells 29 / 30", done: false });
+		const goals = tierGoals(1, view({ cells: 49.9, machines: 2, renown: 20 }));
+		expect(goals.items[0]).toEqual({ label: "Cells 49 / 50", done: false });
 		expect(goals.items[2]).toEqual({ label: "Renown 20 / 20", done: true });
 	});
 
@@ -193,8 +193,8 @@ describe("the tier a base stands at", () => {
 
 	it("does not climb while one need is short", () => {
 		expect(tierAfter(0, meeting(1, { renown: 19 }))).toBe(0);
-		expect(tierAfter(0, meeting(1, { cells: 29 }))).toBe(0);
-		expect(tierAfter(0, meeting(1, { machines: 3 }))).toBe(0);
+		expect(tierAfter(0, meeting(1, { cells: 49 }))).toBe(0);
+		expect(tierAfter(0, meeting(1, { machines: 6 }))).toBe(0);
 		expect(tierAfter(0, meeting(1, { afloat: false }))).toBe(0);
 		expect(tierAfter(2, meeting(3, { below: 0 }))).toBe(2);
 		expect(tierAfter(3, meeting(4, { below: 1 }))).toBe(3);
