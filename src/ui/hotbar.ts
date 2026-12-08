@@ -518,9 +518,10 @@ const give = (at: number, id: string, style?: number) => {
 	game.barChoose(at);
 	audio.choose();
 };
-/** A seabed build picked: the game holds it, and the next tap on the bottom builds it. */
+/** A seabed build picked: the hand is emptied of parts, the game holds the build, and the next tap on the bottom builds it. */
 const sea = (id: SeabedId) => {
 	picker(false);
+	app.game?.barChoose(-1);
 	app.game?.setTool(id);
 };
 sheet.addEventListener("click", (event) => {

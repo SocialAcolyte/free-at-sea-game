@@ -3,16 +3,7 @@
  * what the decks cost to keep, the planning view, and a save from before there was one game carried over.
  */
 import { atLeast, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
-import { sleep } from "../lib/game.mjs";
-
-/** Lays parts as the colonist would, each `[dx, y, dz, id]` from the cell the colonist stands in on the quay; returns how many went down. */
-const lay = async (game, parts) => {
-	await game.call(`[g.testStand(0, 0), g.testRun(0.3)]`);
-	const at = (await game.call(`g.testBlocks()`)).at;
-	return game.call(`(() => { let n = 0; for (const [x, y, z, id] of ${JSON.stringify(parts)}) if (g.testBlock(${at[0]} + x, y, ${at[2]} + z, id)) n++; return n; })()`);
-};
-/** `n` of a part on the cells off the quay from the `from`th on, in rows of ten: decks, or what stands on them. */
-const row = (id, n, from = 0) => Array.from({ length: n }, (_, k) => [14 + ((from + k) % 10), 0, Math.floor((from + k) / 10), id]);
+import { row, sleep } from "../lib/game.mjs";
 
 const SHOTS = process.env.CORE_SHOTS;
 /** A picture of the page, kept when `CORE_SHOTS` names a folder: for looking at, not for checking. */
@@ -123,7 +114,7 @@ export default [
 			const before = await game.g(`({ renown: d.renown.total, tier: d.tier.n })`);
 			equal(before, { renown: 0, tier: 0 }, "a Raft, with no Renown yet");
 			// Outpost takes thirty cells of deck, four machines at work on them, a raft that floats and twenty Renown.
-			equal(await lay(game, [...row("floor", 30), ...row("solar", 3), ...row("planter", 1, 3)]), 34, "thirty decks, three panels and a planter");
+			equal(await game.lay([...row("floor", 30), ...row("solar", 3), ...row("planter", 1, 3)]), 34, "thirty decks, three panels and a planter");
 			await game.call(`g.testShift()`);
 			equal(await game.g(`d.tier.n`), 0, "the kit alone is not enough without the Renown");
 			const short = await game.g(`d.tier.next.items.filter((item) => !item.done).map((item) => item.label)`);
@@ -166,7 +157,7 @@ export default [
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
 			equal(await game.g(`d.tier.upkeep`), 0, "the first few decks cost nothing to keep");
-			await lay(game, row("floor", 70));
+			await game.lay(row("floor", 70));
 			await game.call(`g.testRun(0.3)`);
 			const keep = await game.g(`d.tier.upkeep`);
 			more(keep, 0, "seventy cells of deck cost something each shift");
@@ -231,7 +222,7 @@ export default [
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Creative" });
-			await lay(game, [...row("floor", 40), ...row("bunk", 10), ...row("solar", 10, 10), ...row("bed", 6, 20), ...row("desal", 4, 26)]);
+			await game.lay([...row("floor", 40), ...row("bunk", 10), ...row("solar", 10, 10), ...row("bed", 6, 20), ...row("desal", 4, 26)]);
 			await game.call(`[g.testSettle(20), g.testTier(4), g.testRenown(600), g.testShift()]`);
 			equal(await game.g(`d.tier.name`), "City", "the base is a City");
 			matches(await game.waitText("[data-goals]", /To Nation/i), /Cells \d+ \/ 400.*Machines \d+ \/ 34.*Residents \d+ \/ 100/is, "Nation's needs are the line under the readouts");

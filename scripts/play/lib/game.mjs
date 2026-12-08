@@ -22,6 +22,11 @@ const js = (value) => JSON.stringify(value);
  * The sea (biomes.ts) a scenario written for a place and a climate means: "Islands" is the sea with land in it of that
  * climate, "Open Ocean" the open one. The climate is the Tropics unless another is named.
  */
+/**
+ * `n` of a part on the cells off the quay from the `from`th on, in rows of ten, for `game.lay`: decks (a "floor"), or
+ * what stands on them. The cells begin 14 out from the colonist's, clear of the quay.
+ */
+export const row = (id, n, from = 0) => Array.from({ length: n }, (_, k) => [14 + ((from + k) % 10), 0, Math.floor((from + k) / 10), id]);
 export const seaFor = (place = "Islands", map = "Tropics") =>
 	({ "Open Ocean": { Tropics: "Blue Water", "High Seas": "High Seas", Arctic: "Ice Field" }, Islands: { Tropics: "Coral Isles", "High Seas": "Kelp Coast", Arctic: "Ice Field" } })[place]?.[map] ?? "Coral Isles";
 
@@ -180,20 +185,13 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			for (let k = 0; k < n; k++) await call("g.testShift()");
 		},
 		/**
-		 * Orders `n` platforms of a kind and waits for the tugs to moor them all. Returns the decks that are now
-		 * moored and bare. Use with `?fast=10`: a tug crossing the water at its own pace takes most of a minute.
+		 * Lays parts of the kit as the colonist would, each `[dx, y, dz, id]` from the cell the colonist stands in on
+		 * the quay (`row` makes them). Returns how many went down.
 		 */
-		async order(n = 1, kind = "flotation", { timeout = 60000 } = {}) {
-			// The town has only so many open berths at a time: order what there is room for, wait, and go again.
-			for (let left = n; left > 0;) {
-				const before = await g("d.areas.length");
-				let placed = 0;
-				while (placed < left && (await call(`g.testOrder(${js(kind)})`)) >= 0) placed++;
-				if (!placed) throw new Error(`No open berth for a ${kind}: ${left} of ${n} still to order`);
-				await game.waitFor(`d.areas.length >= ${before + placed} && d.orders.length === 0`, { timeout, what: `${placed} ${kind} to be moored` });
-				left -= placed;
-			}
-			return g(`d.areas.filter((a) => a.use === "bare").map((a) => a.i)`);
+		async lay(parts) {
+			await call(`[g.testStand(0, 0), g.testRun(0.3)]`);
+			const at = (await call(`g.testBlocks()`)).at;
+			return call(`(() => { let n = 0; for (const [x, y, z, id] of ${js(parts)}) if (g.testBlock(${at[0]} + x, y, ${at[2]} + z, id)) n++; return n; })()`);
 		},
 		/**
 		 * Taps a deck (or any point of the canvas): with the pointer when the canvas is what is under it there, and

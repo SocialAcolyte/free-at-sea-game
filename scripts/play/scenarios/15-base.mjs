@@ -3,6 +3,7 @@
  * pays, and the taxes. The hex raft it is founded on is only a floor: nothing is ordered or built on it.
  */
 import { close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
+import { row } from "../lib/game.mjs";
 
 /** A Creative world: everything is free and nobody leaves, so a scenario can lay out exactly the base it wants. */
 const creative = async (ctx, world = {}) => {
@@ -19,15 +20,6 @@ const list = async (game, name) => {
 	await game.waitVisible(`[data-${name}]`);
 };
 
-/** Where the `k`th cell of the kit's rows off the quay is, from the cell the colonist stands in: rows of ten. */
-const cell = (k, y = 0) => [14 + (k % 10), y, Math.floor(k / 10)];
-/** `n` of a part on the cells from the `from`th on: decks, or what stands on them. */
-const row = (id, n, from = 0) => Array.from({ length: n }, (_, k) => [...cell(from + k), id]);
-/** Lays parts as the colonist would, each `[dx, y, dz, id]` from the cell the colonist stands in; returns how many went down. */
-const lay = async (game, parts) => {
-	const at = (await game.call(`g.testBlocks()`)).at;
-	return game.call(`(() => { let n = 0; for (const [x, y, z, id] of ${JSON.stringify(parts)}) if (g.testBlock(${at[0]} + x, y, ${at[2]} + z, id)) n++; return n; })()`);
-};
 /** Stands the colonist on the quay in clear weather, for the kit to be laid off it. */
 const onQuay = (game) => game.call(`[g.setWeather("Clear"), g.testStand(0, 0), g.testRun(0.3)]`);
 
@@ -110,7 +102,7 @@ export default [
 		async run(ctx) {
 			const game = await creative(ctx, { map: "High Seas" });
 			await onQuay(game);
-			const laid = await lay(game, [...row("floor", 8), ...row("bunk", 2), ...row("solar", 2, 2), ...row("bed", 1, 4), ...row("desal", 1, 5)]);
+			const laid = await game.lay([...row("floor", 8), ...row("bunk", 2), ...row("solar", 2, 2), ...row("bed", 1, 4), ...row("desal", 1, 5)]);
 			equal(laid, 14, "eight decks and six parts on them");
 			await game.call(`[g.testRun(0.3), g.testSettle(10)]`);
 			const one = await game.g(
@@ -129,7 +121,7 @@ export default [
 			includes(told, "4 with a bunk", "the residents readout counts the bunks");
 			includes(told, "6 more waiting", "and who waits");
 			// Many more bunks than one desalinator can water: water runs short, mood falls, and it shows.
-			equal(await lay(game, [...row("floor", 60, 10), ...row("bunk", 60, 10)]), 120, "sixty decks more, a bunk on each");
+			equal(await game.lay([...row("floor", 60, 10), ...row("bunk", 60, 10)]), 120, "sixty decks more, a bunk on each");
 			await game.call(`[g.testRun(0.3), g.testSettle(200)]`);
 			await game.waitFor(`d.flow.watered < 1`, { what: "the water to run short" });
 			const dry = await game.g(`({ made: d.flow.waterMade, drunk: d.flow.waterDrunk, watered: d.flow.watered, residents: d.residents })`);
@@ -157,7 +149,7 @@ export default [
 			// A Hamlet from the start, which is what this base comes to: no tier is reached part of the way through.
 			await game.call(`[g.testCredits(2000), g.testTier(2)]`);
 			await onQuay(game);
-			await lay(game, [...row("floor", 10), ...row("bunk", 5), ...row("bed", 2, 5), ...row("desal", 1, 7), ...row("solar", 2, 8)]);
+			await game.lay([...row("floor", 10), ...row("bunk", 5), ...row("bed", 2, 5), ...row("desal", 1, 7), ...row("solar", 2, 8)]);
 			await game.call(`[g.testRun(0.3), g.testSettle(10)]`);
 			equal(await game.g(`d.residents`), 10, "five bunks sleep ten, who pay rent");
 			// What a shift is said to bring in is what it brings in.
@@ -193,7 +185,7 @@ export default [
 			const keep = await game.g(`({ upkeep: d.taxes.upkeep, tier: d.tier.upkeep })`);
 			equal(keep.upkeep, keep.tier, "the Town Hall's upkeep is the decks'");
 			equal(keep.upkeep, 0, "ten cells of deck cost nothing to keep");
-			await lay(game, row("floor", 60, 10));
+			await game.lay(row("floor", 60, 10));
 			await game.call(`g.testRun(0.3)`);
 			more(await game.g(`d.taxes.upkeep`), keep.upkeep, "seventy cost something to keep");
 			equal(await game.call(`typeof g.toggleLaw`), "undefined", "there are no laws to pass");

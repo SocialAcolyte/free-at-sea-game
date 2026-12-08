@@ -88,7 +88,7 @@ const SCENARIOS = [
 			await enter(game);
 			equal(await game.dom(TOUR), "", "the tour in the game's first moment");
 			const premise = await until(async () => (await game.dom(TOUR)) || false, { timeout: 8000, what: "the premise" });
-			matches(premise, /^1 OF 12 \| You are alone on a quay at sea\. Gather what the water gives, make tools at the workbench, and grow the quay into a town\./i, "the first line");
+			matches(premise, /^1 OF 11 \| You are alone on a quay at sea\. Gather what the water gives, make tools at the workbench, and build out from the quay\./i, "the first line");
 			// The view is turned while the premise is up.
 			await game.page.drag(1040, 420, 1120, 420);
 			await sleep(7000);
@@ -101,7 +101,7 @@ const SCENARIOS = [
 				},
 				{ timeout: 8000, what: "the line after the premise" },
 			);
-			matches(next, /^3 OF 12 \| W A S D to walk/i, "the step after the premise, the look already done");
+			matches(next, /^3 OF 11 \| W A S D to walk/i, "the step after the premise, the look already done");
 			await game.hold("w", 500);
 			matches(await step(game, 4, "the step into the sea"), /Into the sea/i, "after walking");
 			// A card found is read with nothing of the tour under it, and the step is there again when it is put away.
@@ -111,16 +111,16 @@ const SCENARIOS = [
 			falsy(await game.visible("[data-tour]"), "the tour under a card");
 			await game.answer(0, { click: true });
 			await game.waitVisible("[data-tour]", { what: "the tour again once the card is put away" });
-			matches(await game.dom(TOUR), /^4 OF 12/i, "the same step as before the card");
+			matches(await game.dom(TOUR), /^4 OF 11/i, "the same step as before the card");
 			await game.page.press("j");
 			matches(await step(game, 5, "the step to take something"), /F takes it/i, "in the water");
 			// One thing to do in each line from here: the ladder, the workbench, the tug, its helm.
 			await game.call(`[g.testFind("wood", "float"), g.camera.face(Math.PI)]`);
 			await until(async () => /TAKE/i.test(await game.text("[data-prompt]")), { what: "Take to be offered" });
 			await game.page.press("f");
-			matches(await step(game, 6, "the ladder's step"), /^6 OF 12 \| Swim to the ladder\. E climbs it\. \| SKIP$/i, "the ladder has a line of its own");
+			matches(await step(game, 6, "the ladder's step"), /^6 OF 11 \| Swim to the ladder\. E climbs it\. \| SKIP$/i, "the ladder has a line of its own");
 			await game.call(`g.testSwim(false)`);
-			matches(await step(game, 7, "the workbench's step"), /^7 OF 12 \| At the workbench, K makes the first thing you can\. \| SKIP$/i, "the workbench has a line of its own");
+			matches(await step(game, 7, "the workbench's step"), /^7 OF 11 \| At the workbench, K makes the first thing you can\. \| SKIP$/i, "the workbench has a line of its own");
 			// The first thing made moves it on to the tug.
 			await game.call(`[g.testGive("shell", 2), g.testGive("wood", 1), g.testGo("bench")]`);
 			await until(async () => /MAKE/i.test(await game.text("[data-prompt]")), { what: "Make to be offered at the workbench" });
@@ -139,9 +139,9 @@ const SCENARIOS = [
 			const game = await fresh(ctx);
 			matches(await game.waitText("[data-goals]", /FIRST STEPS/i), /^FIRST STEPS \| TAKE 3 THINGS · 0 \/ 3$/i, "the line at the founding: the first step, and only that");
 			equal(await game.text("[data-todo]"), "", "no list of goals under it");
-			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Platforms 2 / 3", "what Outpost takes is in the tier's own account");
+			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Cells 0 / 30", "what Outpost takes is in the tier's own account");
 			const needs = Object.fromEntries((await game.g(`d.tier.next.items`)).map((item) => [item.label.split(" ")[0], item.done]));
-			equal([needs.Platforms, needs.Builds, needs.Renown], [false, false, false], "a new quay has neither the platforms, the builds nor the Renown Outpost takes");
+			equal([needs.Cells, needs.Machines, needs.Renown], [false, false, false], "a new quay has neither the cells of deck, the machines nor the Renown Outpost takes");
 			// Three things taken: the step is done, paid in Renown, and the next is the first tool.
 			await game.call(`g.testCount("gathered", 3)`);
 			matches(await game.waitText("[data-goals]", /FIRST TOOL/i), /^FIRST STEPS \| MAKE THE FIRST TOOL · 0 \/ 1$/i, "the next step");
