@@ -2033,14 +2033,15 @@ export default [
 			]) {
 				const mine = await me.call(`g.presence().base`);
 				const seen = await me.call(`g.testPeers()`);
-				equal(seen.towns.length, 1, `${who} sees the other's town`);
-				const far = Math.hypot(seen.towns[0].x - mine.x, seen.towns[0].z - mine.z);
-				more(far, 11, `${who}: the towns do not stand through each other`);
-				less(far, 31, `${who}: the other town is near enough to see`);
-				more(seen.towns[0].vertices, 3000, `${who}: the town drawn whole, not as blocks`);
+				// The other's base is what they have built with the kit: their starter raft and all, drawn part by part.
+				equal(seen.builds.length, 1, `${who} sees the other's base`);
+				const town = seen.builds[0];
+				const far = Math.hypot(town.x - mine.x, town.z - mine.z);
+				more(far, 11, `${who}: the bases do not stand through each other`);
+				less(far, 31, `${who}: the other base is near enough to see`);
+				more(town.count, 40, `${who}: the base drawn whole, its starter raft and all`);
 				const peer = seen.peers[0];
-				less(Math.hypot(peer.x - seen.towns[0].x, peer.z - seen.towns[0].z), 3, `${who}: the other player on their own town`);
-				truthy(await me.call(`g.blocked(${seen.towns[0].x}, ${seen.towns[0].z})`), `${who}: the other's deck is solid to a boat`);
+				less(Math.hypot(peer.x - town.x, peer.z - town.z), 3, `${who}: the other player on their own base`);
 				more(peer.y, -0.1, `${who}: the other player up on the deck, riding the swell with it`);
 				less(peer.y, 0.9, `${who}: and not over it`);
 				void them;

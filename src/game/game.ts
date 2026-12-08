@@ -1616,8 +1616,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		gardens: 0,
 		origin: site,
 		restore: save?.berths,
-		// A new base has no decks: it stands on its starter raft, built with the kit.
-		none: !save,
+		// A new base has no decks: it stands on its starter raft, built with the kit; so does one moved onto the kit (migrate.ts).
+		none: !save?.berths?.length,
 		around: () => kitBox(),
 		onDock: (i) => {
 			// It seats against its neighbours: a knock, the couplings going home, and the water thrown out of the seam.
@@ -2556,7 +2556,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				const d = Math.hypot(at.x - b.x, at.z - b.z) || 1;
 				goal = { x: at.x + ((at.x - b.x) / d) * 1.7, z: at.z + ((at.z - b.z) / d) * 1.7 };
 			}
-			if (!tug.placed) {
+			// The colonist's own boat starts moored at a cleat on the starter raft, where there is one.
+			const tied = !tug.placed && n === 0 && quay < 0 ? cleatBerth({ ...homeSpot(), heading: 0 }) : null;
+			if (tied) {
+				tug.placed = true;
+				Object.assign(tug, tied.boat, { heading: tied.heading });
+				tug.boat.moveTo(tug.x, tug.z);
+				tug.boat.face(-tug.heading);
+			} else if (!tug.placed) {
 				tug.placed = true;
 				Object.assign(tug, raft.clearOfDecks(goal.x, goal.z), { heading: Math.atan2(goal.z - b.z, goal.x - b.x) + Math.PI / 2 });
 				tug.boat.moveTo(tug.x, tug.z);
@@ -3848,7 +3855,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const embark = () => {
 		fitOwn();
 		const home = homeSpot();
-		Object.assign(me, { x: home.x + 0.45, z: home.z + 0.45, aboard: -1, towing: -1, ix: 0, iy: 0, level: 0, on: -1, y: 0, stair: null, wet: false, depth: 0, ashore: false, up: 0, rising: false, towed: false, move: null, trip: false });
+		// On the quay beside its middle; on a starter raft, in the middle of its deck, a storey down from a quay's.
+		const [off, y] = quay >= 0 ? [0.45, 0] : [0, -RISE];
+		Object.assign(me, { x: home.x + off, z: home.z + off, aboard: -1, towing: -1, ix: 0, iy: 0, level: 0, on: -1, y, stair: null, wet: false, depth: 0, ashore: false, up: 0, rising: false, towed: false, move: null, trip: false });
 		Object.assign(me, { vx: 0, vy: 0, vz: 0, wx: 0, wz: 0, work: null, trawl: false, lift: null, asleep: -1 });
 		me.mesh ??= bodies.body(undefined, lookOf(skin));
 		syncKit();
@@ -3966,7 +3975,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const frameOf = (s: number): Frame => kitWorks.get(s)?.frame ?? BASE_FRAME;
 	// A new base begins on its starter raft (migrate.ts `STARTER_RAFT`), laid in the first structure where the home quay
 	// used to be: pontoons at the waterline, a deck over them, rails on three sides, and what a castaway starts with.
-	const homeCell = [Math.round(site.x / BLOCK), Math.round(site.z / BLOCK)] as const;
+	// The same cell migrate.ts lays an old base's starter raft round: the one the quay's middle was in.
+	const homeCell = [Math.floor(site.x / BLOCK), Math.floor(site.z / BLOCK)] as const;
 	if (!save) for (const [x, y, z, id, turn] of STARTER_RAFT) kitWorks.put(0, Number(x) + homeCell[0], Number(y), Number(z) + homeCell[1], String(id), Number(turn ?? 0), 0, 0);
 	let kitBoxAt = -1;
 	let kitBoxNow: readonly [number, number, number, number] | null = null;
@@ -6150,7 +6160,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		["torchPost", POST, 0],
 	] as const) {
 		const at = homeSpot();
-		bodies.piece(id, "deck", off, turn).position.set(at.x, FREEBOARD, at.z);
+		const piece = bodies.piece(id, "deck", off, turn);
+		piece.position.set(at.x, FREEBOARD, at.z);
+		// A base on the kit has its own workbench and bunk, built: the quay's are only an old base's.
+		piece.visible = quay >= 0;
 	}
 	/** The barge on the seabed, and its cargo round it: six crates only the tug's crane can bring up. */
 	const wreck = bodies.piece("wreck");
@@ -6920,13 +6933,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const fuelPointAt = () => ({ x: homeSpot().x + FUEL_POINT[0], z: homeSpot().z + FUEL_POINT[1] });
 	const stillAt = () => ({ x: homeSpot().x + FUEL_STILL[0], z: homeSpot().z + FUEL_STILL[1] });
 	const atFuelPoint = () => onFoot() && !mode.creative && (partHere("fueltank") !== null || (quay >= 0 && Math.hypot(fuelPointAt().x - me.x, fuelPointAt().z - me.z) < 0.42));
-	const atStill = () => onFoot() && !mode.creative && living.owned("still") && Math.hypot(stillAt().x - me.x, stillAt().z - me.z) < 0.42;
+	const atStill = () => onFoot() && !mode.creative && living.owned("still") && (quay >= 0 ? Math.hypot(stillAt().x - me.x, stillAt().z - me.z) < 0.42 : partHere("fueltank") !== null);
 	const fuelPieces = (["fuelPoint", "fuelStill"] as const).map((id) => {
 		// Each with its front to the middle of the quay.
 		const off = id === "fuelPoint" ? FUEL_POINT : FUEL_STILL;
 		const turn = Math.atan2(-off[0], -off[1]);
 		const mesh = bodies.piece(id, "deck", off, turn);
 		mesh.position.set(homeSpot().x, FREEBOARD, homeSpot().z);
+		// A base on the kit fills up at its fuel tanks, and runs its still at one.
+		mesh.visible = quay >= 0;
 		return { id, mesh };
 	});
 	/** Says once that a tank is low, and once that it is dry, with a sound for each: again only after it has been filled. */
@@ -7173,7 +7188,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** Every frame: the sun on a panel and the shore lead on a battery, for every boat nobody is driving; and the quay's pump while it runs. */
 	const fuelTick = (dt: number) => {
-		for (const piece of fuelPieces) piece.mesh.visible = piece.id === "fuelPoint" || living.owned("still") || mode.creative;
+		for (const piece of fuelPieces) piece.mesh.visible = quay >= 0 && (piece.id === "fuelPoint" || living.owned("still") || mode.creative);
 		if (mode.creative) return;
 		const sun = sunNow();
 		const own = tugs[0];
@@ -10748,7 +10763,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					const other = others().find(({ n: k }) => Math.hypot(whereIs(k).x - wx, whereIs(k).z - wz) < whereIs(k).radius + 1.5);
 					if (other) {
 						const trade = tradeAt(other.n);
-						ui.tip(`${other.base.name} · ${goodFor(other.base.at)}`, x, y, false, [`${other.base.summary?.residents ?? 0} residents on ${other.base.summary?.platforms ?? 2} platforms`, trade.makes.length ? `Makes: ${trade.makes.join(" · ")}` : "", trade.needs.length ? `Needs: ${trade.needs.join(" · ")}` : "", connected(index, other.n) ? "Connected by a shipping lane" : "No lane to it", "Go to it from Bases"].filter(Boolean));
+						ui.tip(`${other.base.name} · ${goodFor(other.base.at)}`, x, y, false, [`${other.base.summary?.residents ?? 0} residents on ${other.base.summary?.cells ?? 0} cells of deck`, trade.makes.length ? `Makes: ${trade.makes.join(" · ")}` : "", trade.needs.length ? `Needs: ${trade.needs.join(" · ")}` : "", connected(index, other.n) ? "Connected by a shipping lane" : "No lane to it", "Go to it from Bases"].filter(Boolean));
 						return true;
 					}
 				}
