@@ -21,7 +21,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import type { ItemId } from "./survive";
-import { blob, box, cone, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, riding, shade, STILL, taper, turned, vertexRiding, wheel, WINDOW, type Xyz } from "./shapes";
+import { blob, box, cone, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, riding, shade, STILL, STILL_MANY, taper, turned, vertexRiding, wheel, WINDOW, type Xyz } from "./shapes";
 
 // ---------------------------------------------------------------------------------------------------------------
 // What a village is
@@ -1881,6 +1881,7 @@ const SMOKE_REACH = 60;
 /** Draws the villages and keeps track of which caches have been taken. Every point it is asked about is in the world's own frame, before drift. */
 export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 	const material = scene.shader(STILL, FRAGMENT);
+	const manyMaterial = scene.shader(STILL_MANY, FRAGMENT);
 	const afloatPaint = scene.shader(vertexRiding(1, 1), FRAGMENT);
 	const drawn = villages.map((v) => {
 		const { still, afloat } = drawVillage(v);
@@ -1888,8 +1889,10 @@ export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 		const floats = afloat ? scene.adopt(new THREE.Mesh(afloat, afloatPaint)) : null;
 		mesh.name = "village";
 		if (floats) floats.name = "village:afloat";
-		// Standing still, a village can be left out of a frame it is not in; adopting turns that off.
+		// Standing still, a village can be left out of a frame it is not in; adopting turns that off. What floats by it
+		// rides the swell, so the scene is told so and leaves it out of a frame (and the sun's view) it is not in.
 		mesh.frustumCulled = true;
+		if (floats) scene.bound(floats, { rides: true });
 		const caches = v.loot.map((cache) => {
 			const crate = scene.adopt(new THREE.Mesh(drawCache(cache), material));
 			crate.frustumCulled = true;
@@ -1898,9 +1901,10 @@ export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 		return { v, mesh, floats, caches };
 	});
 	const byId = new Map(drawn.flatMap((d) => d.caches.map((c) => [c.cache.id, c] as const)));
-	// Smoke: a handful of grey puffs, made as they are wanted and moved to the chimneys of whichever village is nearest.
+	// Smoke: a handful of grey puffs over the chimneys of whichever village is nearest, all drawn at once.
 	const puffShape = p(blob(0.022, 0, 0, 0, [1, 0.85, 1], 6, 4), [0.62, 0.63, 0.64]);
-	const puffs: THREE.Mesh[] = [];
+	let puffs: THREE.InstancedMesh | null = null;
+	const puffAt = new THREE.Matrix4();
 	let [sx, sz] = [0, 0];
 	const api = {
 		/** Slides them with the world under a town that has drifted `dx`, `dz`. */
@@ -1949,21 +1953,28 @@ export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 				if (d < far) [from, far] = [v, d];
 			}
 			const want = from && wind < 0.9 ? from.smokes.length * PUFFS : 0;
-			while (puffs.length < want) {
-				const puff = scene.adopt(new THREE.Mesh(puffShape, material));
-				puff.name = "village:smoke";
-				puffs.push(puff);
+			if (want > (puffs?.instanceMatrix.count ?? 0)) {
+				// Room for more puffs than the last village had: made again, larger.
+				if (puffs) {
+					scene.drop(puffs);
+					puffs.dispose();
+				}
+				puffs = scene.adopt(new THREE.InstancedMesh(puffShape, manyMaterial, want));
+				puffs.name = "village:smoke";
 			}
-			puffs.forEach((puff, n) => {
-				puff.visible = n < want;
-				if (!from || n >= want) return;
+			if (!puffs) return want;
+			puffs.count = want;
+			puffs.visible = want > 0;
+			for (let n = 0; n < want && from; n++) {
 				const at = from.smokes[Math.floor(n / PUFFS)]!;
 				const age = (time / PUFF_LIFE + (n % PUFFS) / PUFFS + Math.floor(n / PUFFS) * 0.37) % 1;
 				const lean = 0.25 + wind * 1.4;
-				puff.position.set(at.x - sx + age * age * lean + Math.sin(time * 0.7 + n) * 0.01, at.y + age * 0.5, at.z - sz + age * age * lean * 0.5);
 				// A puff swells a little as it rises and is gone by the top: there is no fading here, so it is shrunk away at the end.
-				puff.scale.setScalar((0.45 + age * 0.9) * Math.min(1, (1 - age) * 2.5) * Math.min(1, age * 8));
-			});
+				const size = (0.45 + age * 0.9) * Math.min(1, (1 - age) * 2.5) * Math.min(1, age * 8);
+				puffAt.makeScale(size, size, size).setPosition(at.x - sx + age * age * lean + Math.sin(time * 0.7 + n) * 0.01, at.y + age * 0.5, at.z - sz + age * age * lean * 0.5);
+				puffs.setMatrixAt(n, puffAt);
+			}
+			if (want) puffs.instanceMatrix.needsUpdate = true;
 			return want;
 		},
 		/** For tests: each village drawn, how much there is of it and which caches are left. */
@@ -1989,12 +2000,16 @@ export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 					m.geometry.dispose();
 				}
 			}
-			for (const puff of puffs) scene.drop(puff);
-			puffs.length = 0;
+			if (puffs) {
+				scene.drop(puffs);
+				puffs.dispose();
+				puffs = null;
+			}
 			puffShape.dispose();
 			drawn.length = 0;
 			byId.clear();
 			material.dispose();
+			manyMaterial.dispose();
 			afloatPaint.dispose();
 		},
 	};
