@@ -232,11 +232,11 @@ export default [
 	},
 	{
 		name: "bases-seen",
-		about: "Another base, seen from the one in play, is drawn as what is built there: its decks, its builds at their real heights, where it lies; and the lane's boats go round the land between",
+		about: "Another base, seen from the one in play, is drawn from its kit: every part of it, a flag over it, where it lies; and the lane's boats go round the land between",
 		timeout: 200000,
 		async run(ctx) {
 			const game = await town(ctx, { place: "Islands", map: undefined, tier: 4, plans: ["base", "lane"] });
-			const home = await game.g(`({ decks: d.areas.length, tallest: Math.max(...d.areas.map((a) => (a.use === "bare" ? 0 : g.testExtents()[a.use]?.[a.level - 1]?.height ?? 0))) })`);
+			const home = await game.g(`({ decks: d.areas.length, cells: d.kit.cells })`);
 			equal(await game.g(`d.outposts`), [], "nothing else to draw with one base");
 			const site = await game.g(`g.bases().sites.find((s) => !s.taken).n`);
 			await list(game, "bases");
@@ -249,9 +249,9 @@ export default [
 				[0],
 				"the base drawn from the second",
 			);
-			more(seen[0].vertices, home.decks * 60, "there is more of it than a silhouette");
+			more(seen[0].vertices, home.cells * 30, "every cell of its kit is drawn");
 			more(seen[0].width, 2, "its footprint, in world units");
-			more(seen[0].height, 0.9, "it stands as tall as its houses");
+			more(seen[0].height, 0.9, "its flag stands over it");
 			const far = Math.hypot(seen[0].x - (await game.g(`g.focus().x + d.drift.x`)), seen[0].z - (await game.g(`g.focus().z + d.drift.z`)));
 			more(far, 30, "how far off it lies");
 			// Looked at, it is on the screen.
@@ -280,7 +280,7 @@ export default [
 				[1],
 				"the base drawn from home",
 			);
-			// Only the hex floor is drawn from away (outposts.ts): a new base's is the same two decks as home's.
+			// A new base has nothing built yet but what it was begun with: less to draw than home's kit.
 			atMost(back[0].vertices, seen[0].vertices, "a new base is no more to draw than home");
 		},
 	},
