@@ -95,7 +95,7 @@ import { lookFor as lookForSeed, lookOf } from "./skins";
 import { type Glide, glideTo, type Mods, MODS_MOST, modsKey, type Town } from "./net";
 import { floorAt, SEABED, seabedParts } from "./seabed";
 import { type BiomeSpec, BIOMES, biomeAt, biomeOf, climateAt, currentAt, entered, eyeCalm, fullMoon, GYM, heldWeather, HOARDS, seasAt, weedAt } from "./biomes";
-import { type BaseRecord, clearWorld, goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
+import { clearWorld, goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
 import { seaway } from "./lanes";
 import { createTodo, FIRST_STEPS } from "./todo";
@@ -1767,7 +1767,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		lurkers.shift(adrift.x, adrift.z);
 		villages.shift(adrift.x, adrift.z);
 		trash.shift(adrift.x, adrift.z);
-		peerTowns.shift(adrift.x, adrift.z);
 	};
 	/** Rates the water under the town again, and says so when it has changed. */
 	const rate = (quiet = false) => {
@@ -7429,7 +7428,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (drawn.figure) bodies.drop(drawn.figure);
 		if (drawn.crew) bodies.drop(drawn.crew);
 		if (drawn.decks) scene.drop(drawn.decks);
-		if (id) peerTowns.clear(peerSlot(id));
 		if (id) dropBuild(id);
 	};
 	let spy: { x: number; y: number; z: number; tx: number; ty: number; tz: number; ride: { x: number; z: number; ax: number; az: number } | null } | null = null;
@@ -7448,20 +7446,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let townSaid: { at: number; dx: number; dz: number; text: string; base: { x: number; z: number; decks: [number, number][]; town: Town; mk?: number; mods?: Mods } } | null = null;
 	/** What has been built freely, as the others were last sent it, and when. */
 	let modsSaid: { at: number; stamp: number; mods: Mods } | null = null;
-	/** Other players' towns, drawn by the same means as this world's other bases; each player has a slot of their own. */
-	const peerTowns = (() => {
-		const drawn = createOutposts(scene, true);
-		return {
-			set: (slot: number, record: BaseRecord) => {
-				drawn.set(slot, record);
-				drawn.shift(adrift.x, adrift.z);
-			},
-			clear: (slot: number) => drawn.clear(slot),
-			debug: () => drawn.debug(),
-			shift: (dx: number, dz: number) => drawn.shift(dx, dz),
-			dispose: () => drawn.dispose(),
-		};
-	})();
 	/** What goes with a town's message of what is built on the grid: which build it is, every time; the build itself when it is another, and every few seconds for whoever has just come. */
 	const saidMods = (): { mk?: number; mods?: Mods } => {
 		if (!kitWorks.size()) return {};
@@ -7485,15 +7469,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return { mk: mods.k, mods };
 	};
 	const planted: PeerSeen[] = [];
-	const slots = new Map<string, number>();
-	const peerSlot = (id: string) => {
-		let slot = slots.get(id);
-		if (slot === undefined) {
-			slot = 1000 + slots.size;
-			slots.set(id, slot);
-		}
-		return slot;
-	};
 	/** E boards the tug, whistles for it or steps off; Space takes a waiting platform in tow or lets it go by a berth. */
 	const act = (what: Act) => {
 		if (what === "bag" || what === "map" || what === "tech") return;
@@ -10306,7 +10281,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		testRoof: (x: number, z: number) => scenery.roof(x, z),
 		/** For tests: the ways to steer through the land standing (an arch, a cave into a lagoon), in the world's frame. */
 		testWays: () => scenery.ways(),
-		testPeers: () => ({ builds: [...peerBuilds.values()].map((b) => ({ count: b.store.size(), x: b.base.x + b.o[0], z: b.base.z + b.o[1] })), towns: peerTowns.debug(), peers: [...peers].map(([id, p]) => ({ id, kind: p.kind, tool: p.tool ?? null, crew: Boolean(p.crew?.group.visible), x: (p.figure?.group.position.x ?? p.glide.x - adrift.x) + adrift.x, y: p.figure?.group.position.y ?? null, z: (p.figure?.group.position.z ?? p.glide.z - adrift.z) + adrift.z })) }),
+		testPeers: () => ({ builds: [...peerBuilds.values()].map((b) => ({ count: b.store.size(), x: b.base.x + b.o[0], z: b.base.z + b.o[1] })), peers: [...peers].map(([id, p]) => ({ id, kind: p.kind, tool: p.tool ?? null, crew: Boolean(p.crew?.group.visible), x: (p.figure?.group.position.x ?? p.glide.x - adrift.x) + adrift.x, y: p.figure?.group.position.y ?? null, z: (p.figure?.group.position.z ?? p.glide.z - adrift.z) + adrift.z })) }),
 		/** For tests: turns the view from the helm by `turn` radians off the bow (π looks aft). */
 		testLook(turn: number) {
 			const tug = tugs[me.aboard];
@@ -11036,12 +11011,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					drawn.deckKey = key;
 					const own = raft.decks().map((deck) => [deck.x + adrift.x, deck.z + adrift.z] as const);
 					const atop = (peer.base?.decks ?? []).some(([dx, dz]) => own.some(([ox, oz]) => Math.hypot(dx - ox, dz - oz) < 1.2));
-					const slot = peerSlot(peer.id);
 					drawn.town = town && peer.base && !atop ? peer.base.decks.map(([dx, dz]) => ({ x: dx, z: dz, bx: peer.base?.x ?? dx, bz: peer.base?.z ?? dz })) : [];
 					peerDecks.length = 0;
 					for (const other of peers.values()) peerDecks.push(...(other.town ?? []));
-					// What they have built is drawn from their kit as it is heard (`hearBuild`): there are no decks of theirs to draw besides.
-					peerTowns.clear(slot);
 				}
 				// A marker over each of them that turns and can be seen from far off, in any weather: gold, lit at night.
 				const [mx, mz] = [x, z];
@@ -11209,7 +11181,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			preview.no?.dispose();
 			settling.mesh?.geometry.dispose();
 			ridge.geometry.dispose();
-			peerTowns.dispose();
 			villages.dispose();
 			life.dispose();
 			trash.dispose();
