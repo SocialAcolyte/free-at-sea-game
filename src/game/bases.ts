@@ -3,10 +3,18 @@
  * One base is played at a time; the rest are kept as their saves and a summary of what each last made and needed.
  */
 import type { Save } from "./game";
+import { migrateWorld } from "./migrate";
 import type { BodySave } from "./survive";
-import { pips, type Site } from "./world";
+import { partsOfSave } from "./works";
+import { MODES, pips, type Site } from "./world";
 
 const QUERY = new URLSearchParams(location.search);
+/**
+ * The world save's version, kept in the save itself (`v`). 13 is the free builder: a base is only what is built with
+ * the kit. 12 and before stood on hex decks with builds on them, and are carried over as they are read
+ * (`migrateWorld`). The keys stay as they were at 12: the version moved into the save.
+ */
+export const WORLD_VERSION = 13;
 /** `?slot=name` keeps a separate save, for testing beside a real game. */
 const SAVE_KEY = `free-at-sea:save:12${QUERY.get("slot") ?? ""}`;
 /** The save before swimming: the same world, without a body, a bag or anything gathered. Read once if there is no newer. */
@@ -36,14 +44,15 @@ export interface Shared {
 
 /** A base as it was last measured while it was played: what it makes and needs each shift. */
 export interface Summary {
+	/** Who lives there: those with a bunk to sleep in. */
 	residents: number;
 	jobs: number;
-	platforms: number;
-	/** Things built: on the decks, on the seabed and under the water. Left out of a summary made before tiers counted them. */
+	/** Cells of deck built with the kit, and machines at work (with what stands on the seabed): what the tiers count (tiers.ts). */
+	cells: number;
+	machines: number;
+	/** The hex decks and the builds on them, from before the free builder: a world's summaries are dropped as it is carried over (migrate.ts), so these are only ever what a base on the frozen hex floor still writes. */
+	platforms?: number;
 	builds?: number;
-	/** Cells of deck built with the kit, and machines at work: what the tiers count (tiers.ts). Left out of a summary from before the kit was counted. */
-	cells?: number;
-	machines?: number;
 	/** Power and food made and wanted each shift, without anything a lane brought. */
 	power: { made: number; used: number };
 	food: { made: number; eaten: number };
@@ -84,7 +93,8 @@ export interface BaseRecord {
 }
 
 export interface WorldSave {
-	v: 12;
+	/** `WORLD_VERSION` once it has been read; a save from before the free builder says 12 or less. */
+	v: number;
 	/** The climate its builds and names go by (`MAPS`), and the sea it was begun in (`BIOMES`; a place, in a world from before there were seas). */
 	map: string;
 	place: string;
@@ -133,11 +143,19 @@ export const goodFor = (site: Site) => {
 	return best[1] >= 3 ? best[0] : pips(-site.calm, -1.3, -0.6) >= 4 ? "Shelter" : "Open water";
 };
 
-const sound = (world: WorldSave | null): world is WorldSave => !!world && Array.isArray(world.bases) && world.bases.length > 0 && world.bases.some((base) => base.save && Array.isArray(base.save.berths) && base.save.berths.length > 0);
+/** Whether a base has been played: it has something built with the kit, or (a save from before the free builder) hex decks. */
+const played = (save: Save | null) => !!save && ((Array.isArray(save.berths) && save.berths.length > 0) || partsOfSave(save.kit).length > 0);
+const sound = (world: WorldSave | null): world is WorldSave => !!world && Array.isArray(world.bases) && world.bases.length > 0 && world.bases.some((base) => played(base.save));
 
-/** A world made fit to play: its version, a base in play that exists, and its lanes. */
-const whole = (world: WorldSave): WorldSave => {
-	world.v = 12;
+/**
+ * A world made fit to play: carried over to this version, with a base in play that exists, and its lanes. A world
+ * from before the free builder has every base's hex decks turned into the starter raft and the kit, and what stood on
+ * them given back at the world's prices (migrate.ts); this is done once, as it is read, and it is saved as this version.
+ */
+const whole = (read: WorldSave): WorldSave => {
+	const old = !(Number(read.v) >= WORLD_VERSION);
+	const world = old ? migrateWorld(read, MODES.find((mode) => mode.id === read.mode)?.prices ?? 1) : read;
+	world.v = WORLD_VERSION;
 	world.active = Math.min(world.bases.length - 1, Math.max(0, world.active ?? 0));
 	world.lanes ??= [];
 	return world;
@@ -184,8 +202,8 @@ export const loadWorld = (): WorldSave | null => {
 		if (sound(world)) return whole(world);
 		const town = JSON.parse(localStorage.getItem(OLD_SAVE_KEY) ?? "null") as Save | null;
 		if (!town || !Array.isArray(town.berths) || town.berths.length === 0 || !Array.isArray(town.homes)) return null;
-		return {
-			v: 12,
+		return whole({
+			v: 10,
 			map: town.map,
 			place: town.place,
 			mode: town.mode,
@@ -202,14 +220,14 @@ export const loadWorld = (): WorldSave | null => {
 			active: 0,
 			bases: [{ site: -1, name: "Home", at: town.site, save: town, summary: null }],
 			lanes: [],
-		};
+		});
 	} catch {
 		return null;
 	}
 };
 
 export const newWorld = (map: string, place: string, mode: string, compact: boolean, site: Site, index: number, survey = 2): WorldSave => ({
-	v: 12,
+	v: WORLD_VERSION,
 	map,
 	place,
 	mode,
