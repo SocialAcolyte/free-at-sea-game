@@ -990,7 +990,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** From a hauled platform to the berth it would take. */
 	const aimLine = line();
 	(aimLine.material as THREE.LineBasicMaterial).color.set(0xffd27a);
-	let settlers = save?.settlers ?? 1;
+	// A new base is the castaway alone: the starter raft's bunk is theirs until somebody comes by the radio or a friend's visit.
+	let settlers = save?.settlers ?? 0;
 	/** Campfires ashore, in the world's metres: each burns until a time on the world's clock. */
 	const fires: { wx: number; wz: number; until: number; mesh: THREE.Object3D; lit: boolean }[] = [];
 	/** The wreck's crates already brought up. */

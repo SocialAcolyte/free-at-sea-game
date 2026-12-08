@@ -487,7 +487,7 @@ const SCENARIOS = [
 	},
 	{
 		name: "first-wave",
-		about: "A new world is the Islands unless another place is picked; the sea leaves a Raft alone, the first wave is a day after Outpost at the soonest, and it is seen coming before it breaks",
+		about: "A new world is the Islands unless another place is picked; the sea leaves a Raft alone, the first wave is a day after Outpost at the soonest, and it is seen coming before it breaks; the radio tells of a wave only with a mast up",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -519,13 +519,21 @@ const SCENARIOS = [
 			truthy(sighted.wave?.shown, "the wave's front is drawn");
 			more(sighted.wave.off, 35, "how far off the front is when first seen");
 			equal(sighted.surge, 0, "nothing has broken yet");
-			matches(await game.text("[data-news]"), /TIDAL WAVE ON THE HORIZON/i, "the news of it");
+			// No radio mast on the starter raft: nobody tells of it.
+			falsy(/TIDAL WAVE/i.test(await game.text("[data-news]")), "no news of it without a mast");
 			await game.call(`g.testRun(10)`);
 			const coming = await game.g(`d.onboard`);
 			less(coming.wave.off, sighted.wave.off - 14, "the front ten seconds on");
 			equal(coming.surge, 0, "still nothing has broken");
 			await game.call(`g.testRun(14.5)`);
 			more(await game.g(`d.onboard.surge`), 0, "the wave breaks when the front reaches the town");
+			// A radio mast up on the raft, under open sky: the next wave is heard of as it rises.
+			await game.call(`[g.testBody({ hunger: 100 }), g.testRun(50)]`);
+			await game.waitFor(`!d.onboard.wave`, { what: "the first wave to have gone by" });
+			equal(await game.lay([[-1, -1, -1, "mast"]]), 1, "a radio mast on the starter raft");
+			for (let k = 0; k < 6 && !(await game.g(`d.onboard.wave`)); k++) await game.call(`[g.testDisaster(), g.testRun(0.2)]`);
+			truthy((await game.g(`d.onboard.wave`))?.shown, "the next wave's front is drawn");
+			matches(await game.text("[data-news]"), /TIDAL WAVE ON THE HORIZON/i, "the radio's news of it");
 		},
 	},
 ];
