@@ -16,7 +16,7 @@ import { createSeabed, floorAt, SEABED } from "./game/seabed";
 import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
 import { createStage } from "./game/stage";
-import { CRUISE } from "./game/helm";
+import { CRUISE, SLOW } from "./game/helm";
 import { type Act, createGame, type Game } from "./game/game";
 import { createNet, type Presence } from "./game/net";
 import { createRace } from "./game/race";
@@ -371,13 +371,18 @@ const start = async () => {
 		if (app.paused) pollPad(0);
 	}, 60);
 	const unit = (v: number) => Math.max(-1, Math.min(1, v));
+	// Caps Lock on is slow ahead at the helm: read off every key, since the lock is a state, not a key held.
+	let capsOn = false;
+	const readCaps = (event: KeyboardEvent) => void (capsOn = event.getModifierState?.("CapsLock") ?? false);
+	addEventListener("keydown", readCaps, true);
+	addEventListener("keyup", readCaps, true);
 	const steer = (dt: number) => {
 		pollPad(dt);
 		if (!game || sheetOpen()) return;
 		// W and S are ahead and astern, A and D the rudder (on foot, a step to the side); the left and right arrows turn the head. Shift is full ahead.
 		const turn = Number(held.has("arrowright")) - Number(held.has("arrowleft"));
 		if (turn) game.camera.turnBy(turn * 260 * dt * (prefs.look ?? 1), 0);
-		const ahead = held.has("w") || held.has("arrowup") ? (held.has("shift") ? 1 : CRUISE) : 0;
+		const ahead = held.has("w") || held.has("arrowup") ? (held.has("shift") ? 1 : capsOn && game.atHelm() ? SLOW : CRUISE) : 0;
 		const [sx, sy] = [Number(held.has("d")) - Number(held.has("a")), ahead - Number(held.has("s") || held.has("arrowdown"))];
 		// In the water Space is up and C is down, for as long as each is held.
 		game.swim(Number(held.has(" ") || pad.up) - Number(held.has("c") || pad.down));

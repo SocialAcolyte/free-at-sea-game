@@ -33,6 +33,8 @@ export const ASTERN = 1.2;
 export const LADEN = 0.6;
 /** W alone is this much of the throttle; Shift, or the stick pushed right over, is all of it. */
 export const CRUISE = 0.7;
+/** With Caps Lock on, W is this much: a solar boat's own pace, the throttle her panel keeps up with by day. */
+export const SLOW = 0.4;
 /** Radians a second with the rudder hard over at speed, and how much of that there is with no way on. */
 const TURN = 1.45;
 const GRIP = 0.2;

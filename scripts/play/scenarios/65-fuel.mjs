@@ -180,6 +180,34 @@ export default [
 		},
 	},
 	{
+		name: "slow",
+		about: "With Caps Lock on, W at the helm is slow ahead: the pace the skiff's panel keeps up with, slower than W's cruise",
+		query,
+		timeout: 90000,
+		async run(ctx) {
+			const game = await colonist(ctx);
+			await game.call(`[g.testNight(${NOON}), g.testGo("wreck"), g.setAbove(false), g.testLook(0), g.testRun(0.3)]`);
+			const { SLOW, CRUISE } = { SLOW: 0.4, CRUISE: 0.7 };
+			// The lock is a state the keys carry, not a key held: each key event says whether it is on.
+			const send = (type, caps) => game.dom(`window.dispatchEvent(new KeyboardEvent("${type}", { key: "w", code: "KeyW", modifierCapsLock: ${caps} }))`);
+			const ahead = async (caps) => {
+				await game.call(`[g.testFuel({ level: 1 }), g.testRun(0.1)]`);
+				await send("keydown", caps);
+				await sleep(250);
+				await game.call(`g.testRun(15)`);
+				const speed = await game.g(`d.boat.speed`);
+				await send("keyup", caps);
+				await game.call(`g.testRun(15)`);
+				return speed;
+			};
+			const slow = await ahead(true);
+			const cruise = await ahead(false);
+			ctx.note(`slow ahead ${slow.toFixed(2)}, cruise ${cruise.toFixed(2)}`);
+			more(slow, 0.5, "slow ahead makes way");
+			close(slow / cruise, SLOW / CRUISE, 0.08, "at the slow throttle's share of the cruise");
+		},
+	},
+	{
 		name: "dry",
 		about:
 			"A tug runs dry: the engine dies with a sound and words, she loses her way and drifts; a jerrycan poured in starts her; dry again, a whistle has the Supplier's tug bring her home for a fee. Every burn is reckoned over the game's clock, and every readout waited for, so that a busy machine does not fail it",

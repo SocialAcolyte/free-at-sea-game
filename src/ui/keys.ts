@@ -84,6 +84,7 @@ export const KEYS: readonly KeyDef[] = [
 
 export const FIXED: readonly FixedDef[] = [
 	{ keys: "Shift", says: { foot: "Run", water: "Sprint-swim", helm: "Full ahead" } },
+	{ keys: "Caps Lock", says: { helm: "On: W is slow ahead, the pace a solar boat's panel keeps up with" } },
 	{ keys: "Arrows", says: { foot: "Turn", water: "Turn", helm: "Turn the head" } },
 	{ keys: "Drag", says: { foot: "Look", water: "Look", helm: "Look", above: "Turn the view" } },
 	{ keys: "Shift drag", says: { above: "Slide the view" } },
