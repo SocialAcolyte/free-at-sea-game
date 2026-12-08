@@ -40,7 +40,7 @@ describe("where the drones build", () => {
 });
 
 describe("the queue", () => {
-	const job = (id: number, x: number, by = -1): Job => ({ id, kind: "put", at: [0, 0, 0], slot: "f", part, cost: FREE, x, y: -4, z: 0, by, left: 5 });
+	const job = (id: number, x: number, by = -1): Job => ({ id, kind: "put", at: [0, 0, 0], slot: "f", s: 0, part, cost: FREE, x, y: -4, z: 0, by, left: 5 });
 	it("takes the nearest first, then whatever is nearest that, as many as are carried", () => {
 		const jobs = [job(1, 9), job(2, 2), job(3, 2.5), job(4, 3.5), job(5, 2.2)];
 		expect(pickLoad(jobs, { x: 0, y: -4, z: 0 }, 3).map((j) => j.id)).toEqual([2, 5, 3]);
