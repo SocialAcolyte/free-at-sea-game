@@ -56,10 +56,10 @@ export default [
 			const box = await middle(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
 			await game.call(`[g.testGive("wood", 40, true), g.testGive("scrap", 60, true), g.testCredits(300)]`);
-			// On the deck a deck is still laid by hand, at the level of the decks.
+			// On the starter raft a deck is still laid by hand, at the level of its deck (a storey under where a quay's was).
 			await game.page.press("1");
 			await game.call(`g.testTip(0.6, 0.5)`);
-			equal((await game.call(`g.testBlocks()`)).aim.put[1], 0, "from the deck, a deck at the level of the decks");
+			equal((await game.call(`g.testBlocks()`)).aim.put[1], -1, "from the raft, a deck at the level of its deck");
 			matches((await game.call(`g.builtSaid()`)).lines.join(" | "), /Drones 1 · 0 working · 0 parts queued/i, "the fleet, said in the builder's figures");
 			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE/i, "and the key for another, stood over the quay's cradle");
 			// From below, tipped down: the cell that stands on the seabed, marked plainly.

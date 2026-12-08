@@ -235,9 +235,10 @@ export default [
 			more(await game.g(`d.flow.powerBy.lanes`), 0, "power the lane brings");
 			equal(await game.call(`g.connect(0, 1)`), false, "a second lane between the same two");
 			// Both bases come back with the save.
+			const built = await game.g(`d.kit.cells`);
 			await game.reload();
 			await game.resume();
-			equal(await game.g(`[d.bases.length, d.bases.find((b) => b.active).n, d.lanes.pairs, d.kit.cells]`), [2, 0, [[0, 1]], home.cells + 60], "bases, the one in play, lanes and home's kit after Continue");
+			equal(await game.g(`[d.bases.length, d.bases.find((b) => b.active).n, d.lanes.pairs, d.kit.cells]`), [2, 0, [[0, 1]], built], "bases, the one in play, lanes and home's kit after Continue");
 		},
 	},
 	{

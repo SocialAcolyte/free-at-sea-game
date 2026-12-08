@@ -5409,9 +5409,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				break;
 			}
 		}
-		// The level of the decks is somewhere to start from, over a deck or over open water (ashore, the land is).
-		const t = dir.y < -0.02 && eye.y > FREEBOARD && !me.ashore ? (FREEBOARD - eye.y) / dir.y : Infinity;
-		const level = t > 0 && t <= REACH ? { x: eye.x + dir.x * t, y: FREEBOARD + 0.01, z: eye.z + dir.z * t } : null;
+		// The level of the decks is somewhere to start from, over a deck or over open water (ashore, the land is). With no
+		// hex decks it is the level of the deck stood on: on a starter raft, its boards, a storey under where a quay's were.
+		const plane = FREEBOARD + (quay < 0 && !me.wet ? me.y : 0);
+		const t = dir.y < -0.02 && eye.y > plane && !me.ashore ? (plane - eye.y) / dir.y : Infinity;
+		const level = t > 0 && t <= REACH ? { x: eye.x + dir.x * t, y: plane + 0.01, z: eye.z + dir.z * t } : null;
 		if (seen && seen.far <= Math.min(t, bed)) {
 			const p = struck(eye, dir, seen);
 			return settleAim(p, (f) => cellIn(f, p.x, p.y, p.z)[1], seen);
