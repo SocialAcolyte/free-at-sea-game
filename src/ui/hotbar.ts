@@ -9,7 +9,7 @@
  * Nothing here is written out but the name of the part pointed at; every picture has its name for a screen reader.
  */
 import { BAR_SLOTS, COLOURS, type PartId, partOf, PARTS, REFUSALS, stylesOf } from "../game/blocks";
-import { BUILDS, PLATFORMS } from "../game/world";
+import { SEABED, type SeabedId } from "../game/seabed";
 import { $, $$, app, audio, body, keys, prefs } from "./app";
 import { signOf } from "./glyphs";
 
@@ -283,8 +283,8 @@ const GROUPS: { id: string; label: string; parts: readonly PartId[] }[] = [
 	{ id: "fit", label: "Fit", parts: PARTS.filter((part) => part.group === "fit").map((part) => part.id) },
 	{ id: "live", label: "Live", parts: PARTS.filter((part) => part.group === "live").map((part) => part.id) },
 ];
-/** The Supplier's deck-scale builds, in his own order: the same things his list sells, as pictures. */
-const TOWN: { id: string; label: string }[] = [...PLATFORMS, { id: "upper", label: "Upper Deck" }, ...BUILDS].map((one) => ({ id: one.id, label: one.label }));
+/** What is built on the seabed: picked, the next tap on the bottom (or on a deck, for a foundation or an anchor) builds it. */
+const SEA: { id: SeabedId; label: string }[] = SEABED.map((one) => ({ id: one.id, label: one.label }));
 
 const groups = document.createElement("div");
 groups.className = "groups";
@@ -369,10 +369,18 @@ const build = () => {
 		(() => {
 			const box = document.createElement("div");
 			box.className = "group";
-			box.dataset.group = "town";
+			box.dataset.group = "sea";
 			box.setAttribute("role", "group");
-			box.setAttribute("aria-label", "Town");
-			box.append(...TOWN.map((one) => tile(one.label, { town: one.id }, () => app.game?.townThumb(one.id) ?? "")));
+			box.setAttribute("aria-label", "Seabed");
+			box.append(
+				...SEA.map((one) => {
+					const button = tile(one.label, { sea: one.id }, () => "");
+					const name = document.createElement("span");
+					name.textContent = one.label;
+					button.append(name);
+					return button;
+				}),
+			);
 			return box;
 		})(),
 	);
@@ -466,31 +474,13 @@ const drawPicker = () => {
 				]
 			: []),
 	);
-	// The Supplier's builds are his to sell: shown where he is, dimmed where he would not sell one yet.
-	const town = groups.querySelector<HTMLElement>('[data-group="town"]');
-	if (town) town.hidden = !selling;
-	if (town && selling) {
-		for (const one of $$<HTMLButtonElement>("[data-town]", town)) {
-			const his = document.querySelector<HTMLElement>(`[data-build] button[data-id="${one.dataset.town}"]`);
-			one.toggleAttribute("data-dim", !!his && (his.hasAttribute("data-locked") || his.hasAttribute("data-dear")));
-			one.hidden = !!his && his.hidden;
-		}
-	}
 };
-/** Whether there is anybody to sell the Town group's builds: found as the picker opens, before it hides the Supplier's word. */
-let selling = false;
-const supplierOut = () => {
-	const word = document.querySelector<HTMLElement>("[data-supplier]");
-	return !!word && getComputedStyle(word).display !== "none" && getComputedStyle(word).visibility !== "hidden";
-};
-
 export const pickerOpen = () => !sheet.hidden;
 let hadMouse = false;
 /** Opens the picker, or shuts it. Open, the mouse is the pointer's again, and the place of the bar to fill is chosen: the one in hand, else the first empty one. */
 export const picker = (open: boolean) => {
 	const game = app.game;
 	if (open === pickerOpen() || (open && (!game || !lastState))) return;
-	if (open) selling = app.townPick !== null || supplierOut();
 	sheet.hidden = !open;
 	body.toggleAttribute("data-picker-open", open);
 	more.setAttribute("aria-expanded", String(open));
@@ -528,16 +518,10 @@ const give = (at: number, id: string, style?: number) => {
 	game.barChoose(at);
 	audio.choose();
 };
-/**
- * One of the Supplier's builds picked: handed to whoever sells them. `app.townPick` takes it where the page has set
- * one (the walking player's own way of setting decks down); failing that the Supplier's list is opened with it in hand.
- */
-const town = (id: string) => {
+/** A seabed build picked: the game holds it, and the next tap on the bottom builds it. */
+const sea = (id: SeabedId) => {
 	picker(false);
-	if (app.townPick) return app.townPick(id);
-	if (!body.hasAttribute("data-shop")) document.querySelector<HTMLElement>("[data-supplier]")?.click();
-	const his = document.querySelector<HTMLButtonElement>(`[data-build] button[data-id="${id}"]`);
-	if (his && his.getAttribute("aria-pressed") !== "true") his.click();
+	app.game?.setTool(id);
 };
 sheet.addEventListener("click", (event) => {
 	const game = app.game;
@@ -557,12 +541,12 @@ sheet.addEventListener("click", (event) => {
 		looked = pick.dataset.part as PartId;
 		return give(at, pick.dataset.part, pick.dataset.style === undefined ? undefined : Number(pick.dataset.style));
 	}
-	const sold = target.closest<HTMLElement>("[data-town]");
-	if (sold?.dataset.town) town(sold.dataset.town);
+	const under = target.closest<HTMLElement>("[data-sea]");
+	if (under?.dataset.sea) sea(under.dataset.sea as SeabedId);
 });
 // Pointing at a picture, or coming to it with the keyboard, names it and brings its styles out.
 const point = (event: Event) => {
-	const on = (event.target as Element).closest<HTMLElement>("[data-part], [data-town], [data-paint], [data-figure]");
+	const on = (event.target as Element).closest<HTMLElement>("[data-part], [data-sea], [data-paint], [data-figure]");
 	if (!on) return;
 	told.dataset.held = "1";
 	if (on.dataset.part) {

@@ -4,8 +4,8 @@
  */
 import { fmt } from "../game/economy";
 import { face, scribble } from "../game/faces";
-import { type Act, SUPPLIER, type Ui } from "../game/game";
-import { $, $$, again, app, body, calm, canvas, esc, keys, prefs } from "./app";
+import { type Act, type Ui } from "../game/game";
+import { $, $$, again, body, calm, canvas, esc, keys, prefs } from "./app";
 import { feel, type FeelKind, hurt } from "./feel";
 import { drawBar } from "./hotbar";
 import { tour } from "./tour";
@@ -13,10 +13,9 @@ import { tour } from "./tour";
 const el = {
 	credits: $("[data-credits]"),
 	creditsRow: $("[data-hud-credits]"),
-	jobs: $("[data-jobs]"),
+	cells: $("[data-cells]"),
 	residents: $("[data-residents]"),
 	residentsRow: $("[data-hud-residents]"),
-	platforms: $("[data-platforms]"),
 	day: $("[data-day]"),
 	phase: $("[data-phase]"),
 	mood: $("[data-mood]"),
@@ -71,7 +70,6 @@ const placeOf = ({ key, act }: { key?: string; act?: Act }) => {
 };
 
 let last = "";
-let priced = "?";
 let mooded = "";
 let goaled = "?";
 let tipped = "";
@@ -282,9 +280,9 @@ export const ui: Ui & Extras = {
 		// The game's own air line stands in for the one kept here.
 		body.toggleAttribute("data-air-meter", list.some((each) => each.id === "air"));
 	},
-	hud({ credits, residents, jobs, platforms, day, phase, weather, mood, sad, tugs, tugsFree, tier, renown, orders, effects: hanging, power, food, water, stock, harbour, collect, larder, drift, bases }) {
+	hud({ credits, residents, waiting, cells, day, phase, weather, mood, sad, tier, renown, effects: hanging, power, food, water, collect, larder, drift, bases }) {
 		const pair = (of: { made: number; needed: number }) => `${fmt(of.made)} / ${fmt(of.needed)}`;
-		const key = `${drift.state}${Math.round(drift.knots * 100)}${drift.point}${drift.hold}/${drift.need}|${bases.count}/${bases.lanes}/${bases.name}|${credits}|${residents}|${jobs}|${platforms}|${day}|${phase}|${weather}|${sad}|${tugs}|${tugsFree}|${tier}|${renown}|${orders}|${hanging.join()}|${pair(power)}|${pair(food)}|${pair(water)}|${stock ? `${fmt(stock.ore)}/${fmt(stock.goods)}/${stock.store}` : ""}|${fmt(harbour.traffic)}/${fmt(harbour.capacity)}|${collect}|${Math.round(larder)}`;
+		const key = `${drift.state}${Math.round(drift.knots * 100)}${drift.point}${drift.hold}/${drift.need}|${bases.count}/${bases.lanes}/${bases.name}|${credits}|${residents}|${waiting}|${cells}|${day}|${phase}|${weather}|${sad}|${tier}|${renown}|${hanging.join()}|${pair(power)}|${pair(food)}|${pair(water)}|${collect}|${Math.round(larder)}`;
 		if (mood !== mooded) {
 			mooded = mood;
 			el.mood.innerHTML = face(7, mood);
@@ -294,9 +292,9 @@ export const ui: Ui & Extras = {
 		last = key;
 		el.creditsRow.hidden = credits === null;
 		el.credits.textContent = String(credits ?? "");
-		el.jobs.textContent = String(jobs);
-		el.jobs.parentElement?.toggleAttribute("data-short", jobs > residents);
+		el.cells.textContent = String(cells);
 		el.residents.textContent = String(residents);
+		put("[data-waiting]", waiting ? `${waiting} waiting for a bunk` : "");
 		const readout = (name: string, of: { made: number; needed: number }) => {
 			const b = $(`[data-${name}]`);
 			b.textContent = pair(of);
@@ -305,27 +303,13 @@ export const ui: Ui & Extras = {
 		readout("power", power);
 		readout("food", food);
 		readout("water", water);
-		$("[data-hud-stock]").hidden = stock === null;
-		put("[data-ore]", fmt(stock?.ore ?? 0));
-		put("[data-goods]", fmt(stock?.goods ?? 0));
 		put("[data-larder]", larder >= 0.5 ? `Larder ${Math.round(larder)}` : "");
 		$("[data-hud-collect]").hidden = collect === 0;
 		put("[data-collect]", String(collect));
-		// The harbour says nothing until a ship wants a berth.
-		const jammed = harbour.jam > 1.005;
-		$("[data-hud-harbour]").hidden = harbour.traffic <= 0 && !jammed;
-		const berths = put("[data-harbour]", `${fmt(harbour.traffic)} / ${fmt(harbour.capacity)}`);
-		berths.parentElement?.toggleAttribute("data-short", jammed);
-		put("[data-jam]", jammed ? `Congested ×${fmt(harbour.jam)}` : "");
 		put("[data-rank]", tier);
 		put("[data-self-tier]", tier);
 		put("[data-self-renown]", String(renown));
-		put("[data-orders]", orders ? `${orders} on order` : "");
 		put("[data-effects]", hanging.join(" · "));
-		el.platforms.textContent = String(platforms);
-		// The tugs matter once there is more than one, or something for one to fetch.
-		$("[data-hud-tugs]").hidden = tugs < 2 && orders === 0;
-		put("[data-tugs]", `${tugsFree} / ${tugs}`);
 		el.day.textContent = String(day);
 		const when = weather === "Clear" ? phase : `${phase} · ${weather}`;
 		el.phase.textContent = when;
@@ -342,29 +326,7 @@ export const ui: Ui & Extras = {
 		$("[data-hud-bases]").hidden = bases.count < 2;
 		put("[data-base]", `${bases.name} · 1 of ${bases.count}${bases.lanes ? ` · ${bases.lanes} lane${bases.lanes === 1 ? "" : "s"}` : ""}`);
 	},
-	prices(costs, credits, bills) {
-		const key = `${credits}|${Object.values(costs).join()}|${bills ? Object.values(bills).map((bill) => `${bill.text}${bill.short}`).join() : ""}`;
-		if (key === priced) return;
-		priced = key;
-		body.toggleAttribute("data-bills", bills !== undefined);
-		const build = $("[data-build]");
-		for (const button of $$<HTMLButtonElement>("button[data-id]", build)) {
-			const id = button.dataset.id ?? "";
-			const cost = costs[id];
-			// Each price is what it takes: the materials held, and credits for the rest; or the tier it waits for.
-			const bill = bills?.[id];
-			const tag = button.querySelector("b");
-			const text = bill ? bill.text : credits === null || cost === undefined ? "" : String(cost);
-			if (tag && tag.textContent !== text) tag.textContent = text;
-			// A bill that does not begin with a number is a lock: the tier it waits for, or the workbench it is learned at.
-			const locked = bill ? bill.text !== "" && !/^\d/.test(bill.text) : false;
-			button.toggleAttribute("data-locked", locked);
-			button.toggleAttribute("data-dear", bill ? bill.short : credits !== null && cost !== undefined && cost > credits);
-			button.dataset.cost = cost === undefined ? "" : String(cost);
-		}
-		build.dataset.credits = credits === null ? "" : String(credits);
-		build.dispatchEvent(new Event("priced"));
-	},
+
 	float(text, x, y, tone) {
 		const span = document.createElement("span");
 		span.textContent = text;
@@ -442,7 +404,7 @@ export const ui: Ui & Extras = {
 		el.talk.toggleAttribute("data-on", person !== null);
 		if (!person) return;
 		el.talkFace.innerHTML = face(person.id, person.mood);
-		el.talkWords.innerHTML = scribble(person.id === SUPPLIER ? 5 : 8);
+		el.talkWords.innerHTML = scribble(8);
 		put("[data-talk-name]", person.name);
 		put("[data-talk-job]", person.job);
 		el.talkLabel.textContent = person.label || { happy: "Happy", fine: "Fine", sad: "Sad" }[person.mood];
@@ -457,10 +419,9 @@ export const ui: Ui & Extras = {
 		);
 		put("[data-talk-says]", more.says ?? "");
 		el.talk.dataset.mood = person.mood;
-		// The supplier stays on the line while the shop is open; anyone else says their piece and goes.
+		// Whoever speaks says their piece and goes.
 		quiet = window.setTimeout(() => {
-			if (body.hasAttribute("data-shop") && app.game) ui.talk(app.game.supplier("fine"));
-			else el.talk.removeAttribute("data-on");
+			el.talk.removeAttribute("data-on");
 		}, 5200 + Math.min(6000, (more.says?.length ?? 0) * 55));
 	},
 	did: (step) => tour.did(step),

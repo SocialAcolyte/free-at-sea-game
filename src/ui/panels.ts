@@ -120,59 +120,29 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 	setInterval(figures, 500);
 })();
 
-/** The fleet: every tug and what it is doing, and the yard's orders, which can be cancelled, moved to the front or given a tug. */
+/** The fleet: every boat the base keeps and what it is doing. */
 (() => {
 	const el = $("[data-fleet]");
 	const into = inner(el);
-	const DOING: Record<string, string> = { idle: "Idle", yours: "Yours", fetching: "Fetching", waiting: "Waiting by", towing: "Towing" };
+	const DOING: Record<string, string> = { idle: "Idle", yours: "Yours" };
 	let built = "?";
 	const paint = () => {
 		const game = app.game;
 		if (!game || el.hidden) return;
 		const fleet = game.fleet();
-		const free = fleet.tugs.filter((tug) => tug.free).slice(0, 6);
-		const doing = (tug: (typeof fleet.tugs)[number]) => (tug.order < 0 ? (DOING[tug.doing] ?? "") : `${DOING[tug.doing] ?? ""} ${tug.queue}${tug.doing === "waiting" ? "" : ` to ${tug.berth}`}`);
-		const phase = (order: (typeof fleet.orders)[number]) => (order.phase === "building" ? `Building ${order.left} s` : `${order.phase[0]?.toUpperCase()}${order.phase.slice(1)}`) + (order.tug >= 0 ? ` · Tug ${order.tug + 1}` : "");
-		// The rows are rebuilt only when what they offer changes; the words that tick are rewritten in place.
-		const key = JSON.stringify([fleet.tugs.length, free.map((tug) => tug.n), fleet.orders.map((order) => [order.i, order.refund, order.open, order.urgent, order.tug])]);
+		const key = String(fleet.tugs.length);
 		if (key !== built) {
 			built = key;
 			into.innerHTML = `
 				<h3>Tugs</h3>
-				<div class="rows">${fleet.tugs.map((tug) => `<p class="line"><span>Tug ${tug.n + 1}</span><b data-tug="${tug.n}"></b></p>`).join("")}</div>
-				<h3>Orders</h3>
-				<div class="rows">${
-					fleet.orders.length
-						? fleet.orders
-								.map(
-									(order) => `<p class="line"><span>${order.queue} · ${order.kind} · ${order.berth}</span><b data-order="${order.i}"></b><span class="acts">${[
-										order.open && order.queue > 1 ? `<button type="button" data-front="${order.i}" data-about-title="First" data-about="The next idle tug takes this order before any other">First</button>` : "",
-										...(order.open ? free.filter((tug) => tug.n !== order.tug).map((tug) => `<button type="button" data-send="${tug.n}" data-to="${order.i}" data-about-title="Tug ${tug.n + 1}" data-about="Sends this tug to this order|It waits by a platform the yard has not finished">Tug ${tug.n + 1}</button>`) : []),
-										order.refund !== null ? `<button type="button" data-cancel="${order.i}" data-about-title="Cancel" data-about="Scraps the platform and frees its berth|All of the price back while it is building, half after">Cancel${order.refund ? ` +${order.refund}` : ""}</button>` : "",
-									].join("")}</span></p>`,
-								)
-								.join("")
-						: '<p class="line"><span>No orders</span></p>'
-				}</div>`;
+				<div class="rows">${fleet.tugs.map((tug) => `<p class="line"><span>Tug ${tug.n + 1}</span><b data-tug="${tug.n}"></b></p>`).join("")}</div>`;
 		}
-		const put = (selector: string, text: string) => {
-			const node = into.querySelector<HTMLElement>(selector);
+		for (const tug of fleet.tugs) {
+			const node = into.querySelector<HTMLElement>(`[data-tug="${tug.n}"]`);
+			const text = DOING[tug.doing] ?? "";
 			if (node && node.textContent !== text) node.textContent = text;
-		};
-		for (const tug of fleet.tugs) put(`[data-tug="${tug.n}"]`, doing(tug));
-		for (const order of fleet.orders) put(`[data-order="${order.i}"]`, phase(order));
+		}
 	};
-	into.addEventListener("click", (event) => {
-		const button = (event.target as Element).closest<HTMLButtonElement>("button");
-		const game = app.game;
-		if (!button || !game) return;
-		const { front, send, to, cancel } = button.dataset;
-		if (front) game.frontOrder(Number(front));
-		if (send && to && !game.sendTug(Number(send), Number(to))) audio.deny();
-		if (cancel) game.cancelOrder(Number(cancel));
-		ui.tip(null);
-		paint();
-	});
 	opens("fleet", () => {
 		built = "?";
 		paint();

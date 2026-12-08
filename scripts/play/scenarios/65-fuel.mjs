@@ -210,7 +210,7 @@ export default [
 	{
 		name: "dry",
 		about:
-			"A tug runs dry: the engine dies with a sound and words, she loses her way and drifts; a jerrycan poured in starts her; dry again, a whistle has the Supplier's tug bring her home for a fee. Every burn is reckoned over the game's clock, and every readout waited for, so that a busy machine does not fail it",
+			"A tug runs dry: the engine dies with a sound and words, she loses her way and drifts; a jerrycan poured in starts her; dry again, a whistle has a salvage tug bring her home for a fee. Every burn is reckoned over the game's clock, and every readout waited for, so that a busy machine does not fail it",
 		query,
 		timeout: 180000,
 		async run(ctx) {
@@ -265,7 +265,7 @@ export default [
 			const bio = await game.call(`g.testFuel({ level: 0.5, kind: "bio" }).range`);
 			const oil = await game.call(`g.testFuel({ level: 0.5, kind: "oil" }).range`);
 			close(bio / oil, 0.72, 0.01, "bio-fuel's range against oil's");
-			// Dry again, and no can: H whistles for the Supplier's tug.
+			// Dry again, and no can: H whistles for a salvage tug.
 			await game.call(`[g.testFuel({ level: 0 }), g.testDrive(0, 0), g.testRun(6)]`);
 			await promptSays(game, /WHISTLE FOR A TOW HOME/i, "the tow offered again");
 			const before = await game.g(`({ credits: d.credits, x: d.boat.x, z: d.boat.z, home: g.testPlaces().bench })`);

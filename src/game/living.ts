@@ -102,7 +102,7 @@ export const createLiving = (ctx: Ctx) => {
 		owned: (id: string) => owned.has(id),
 		has,
 		wearing,
-		/** Whether the Supplier sells a build: anything with a plan in the tree needs the plan. */
+		/** Whether a build can be made: anything with a plan in the tree needs the plan. */
 		sells: (id: string) => ctx.creative || !planned(id) || owned.has(id),
 		/** What stands between the player and a build, as a short word for its price tag: the tier it opens at, or "Workbench" for a plan not yet learned; "" when it is sold. */
 		lock(id: string) {

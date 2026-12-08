@@ -4,10 +4,10 @@
  */
 import * as THREE from "three";
 import { createRenown } from "./renown";
-import { bodyAt, cellsOf, isMachine, marksPassed, needsOf, openedBy, opensAt, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOf } from "./tiers";
+import { bodyAt, cellsOf, isMachine, marksPassed, needsOf, openedBy, opensAt, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOfCells } from "./tiers";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
-import { type Area, areasOf, DARK_HOUSE, FOULED_MOOD, FOULED_MOST, foulAt, harbourOf, JAM_MOOD, type Node, previewOf, spoiled } from "./areas";
+import { FOULED_MOOD, FOULED_MOST, foulAt, type Node, spoiled } from "./areas";
 import type { BoatHeard, GameAudio, Space, Surface } from "./audio";
 import { type createCreatures, SHARK, type Swimmer } from "./creatures";
 import { createHarvest, type Find } from "./harvest";
@@ -65,7 +65,7 @@ import {
 	WADE,
 } from "./survive";
 import { createBoat, helmOf, scaleOf, subRide, TUG_DECK } from "./boat";
-import { type Books, creditsOf, daylightOf, type Deck, explain, type Flow, flowOf, fmt, habitatLift, type KitSupply, kitSupply, platformLines, seabedLines, shortages, siteLines, specOf, statLines, sunOf, type Town, tradeOf, type Use, worthOf } from "./economy";
+import { type Base, daylightOf, fmt, type KitFlow, kitExplain, kitFlowOf, kitShortages, MAST_LIFT, type KitSupply, kitSupply, kitTradeOf, seabedLines, siteLines, specOf, sunOf, type Use } from "./economy";
 import type { Beat, Choices } from "./story";
 import { callingOf, type Mood, nameOf, TRADES } from "./faces";
 import { COLLAPSE, type Effect, odds } from "./incidents";
@@ -80,7 +80,7 @@ import { BARREL, CAN, CANS_MOST, ENERGY, fill, FUEL_KINDS, type FuelKind, FUELS,
 import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createClock, createTimers, type Due, dueFrom } from "./timers";
-import { buildParts, createModels, DOCK_DECK, DOME_RADIUS, extentOf, type Gap, RAIL_HALF, RAIL_OUT, SEA_FITS, type SeaFit, seaRoomSolid, turnOf, UPPER_HEIGHT, upperDeck } from "./models";
+import { createModels, DOCK_DECK, DOME_RADIUS, extentOf, type Gap, RAIL_HALF, RAIL_OUT, SEA_FITS, type SeaFit, seaRoomSolid, turnOf, UPPER_HEIGHT } from "./models";
 import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
 import { createVillages, planVillages, styleFor, type Village, villageGround, villageSolid } from "./villages";
@@ -102,7 +102,6 @@ import { createStructures, DECK, FINISH, type Prism } from "./structures";
 import {
 	BUILDS,
 	type BuildId,
-	type BuildSpec,
 	CAST_EVERY,
 	CAST_FOOD,
 	CAST_PAY,
@@ -118,16 +117,10 @@ import {
 	secondsInto,
 	METRE,
 	shown,
-	DRONE_REACH,
-	FISH_HOLD,
 	LARDER,
-	MINE_HOLD,
 	RIG_HOLD,
 	RIG_PAY,
 	HARVEST,
-	HOUSE_HOLDS,
-	LEVEL_WORTH,
-	MAX_LEVEL,
 	fishAt,
 	stormFury,
 	weatherAt,
@@ -137,7 +130,6 @@ import {
 	type ModeSpec,
 	phaseAt,
 	SHIFT,
-	BUILD_TIME,
 	type PlatformId,
 	PLATFORMS,
 	type Site,
@@ -146,12 +138,8 @@ import {
 	type Weather,
 	WIND,
 	AQUARIUM_MOOD,
-	AQUARIUM_MOST,
 	CORAL_MOOD,
 	CORAL_MOST,
-	LIGHTHOUSE_LIFT,
-	LIGHTHOUSE_MOST,
-	LIGHTHOUSE_WAVE,
 	STATION_SCIENTISTS,
 	ANCHOR_HOLDS,
 	GOODS_PRICE,
@@ -171,18 +159,11 @@ import {
 	UPPER_BUILDS,
 	UPPER_CLEAR,
 	MOST_STOREYS,
-	LOWER_COST,
 	SEA_ROOM,
-	UPPER_COST,
 } from "./world";
 
 /** The save is the world's (`bases.ts`, key `free-at-sea:save:11`): this file writes one base's town into it. */
 const QUERY = new URLSearchParams(location.search);
-/** One splash of water brings a crop this much closer to ripe. */
-const WATERING = 0.18;
-const WATER_EVERY = 2.5;
-/** Seconds a drone pad takes between harvests. */
-const DRONE_EVERY = 2;
 /** Seconds for a mood to come most of the way to what the town deserves. */
 const MOOD_LAG = 12;
 const TUG_SPEED = 3.6 * HURRY;
@@ -217,12 +198,10 @@ const EYE = 0.13;
 /** Keys the structures pool files berth markers under. */
 const MARKER = -1000;
 const AIM = -5000;
-/** A flag on a pen or a mine with stock waiting; and the marks that show what a build would do where. */
-const FLAG = -20000;
+/** Keys the marks over the decks are filed under. */
 const AREA = -40000;
-/** How full a producer is before it flies its flag, and before a drone bothers with it. */
+/** How full a rig is before it counts as waiting to be pumped. */
 const FLAG_AT = 0.5;
-const DRONE_AT = 0.25;
 /** Metres from a rig's head that a tap on the water collects its oil. */
 const RIG_TAP = 2.6;
 /** Seconds between story beats, so two never come on top of each other. */
@@ -252,8 +231,6 @@ const WELL = { x0: 0.54, x1: 0.71, z0: -0.1, z1: 0.36 };
 const UPPER_WALK = 0.76;
 /** Seconds between looks at what the water under the town is good for. */
 const RATE_EVERY = 1;
-/** The supplier's face. */
-export const SUPPLIER = 9001;
 
 export interface Save {
 	map: string;
@@ -273,8 +250,10 @@ export interface Save {
 	uses: [number, Use][];
 	/** Crop growth per farm, by pontoon instance. */
 	crops: [number, number][];
-	/** Each household: its house, its mood, how long it has been unhappy. */
+	/** Each household: its house, its mood, how long it has been unhappy. Older saves only: the base has one mood now (`mood`). */
 	homes: [number, number, number][];
+	/** The base's mood, and how long it has been unhappy. */
+	mood?: [number, number];
 	/** Workplace → the house of the household that runs it. */
 	owners: [number, number][];
 	levels: [number, number][];
@@ -342,7 +321,7 @@ export interface Save {
 	crates?: number[];
 	/** The town's research: what is done, and what is under way with the seconds it still takes. */
 	research?: { done: string[]; doing: [string, number] | null };
-	/** The day the Supplier last extended credit to a broke town. */
+	/** The day a broke base was last lent credits. */
 	lent?: number;
 	/** Seconds until the next shift, the next visitor and the next disaster, and until a wave on its way lands. */
 	due?: Partial<Due>;
@@ -368,33 +347,27 @@ export interface Ui {
 	/** The line of readouts. */
 	hud(state: {
 		credits: number | null;
+		/** Who lives here (with a bunk), and who has come and waits for one. */
 		residents: number;
-		jobs: number;
-		goal: number;
-		platforms: number;
+		waiting: number;
+		/** Cells of deck built with the kit. */
+		cells: number;
 		day: number;
 		phase: string;
 		weather: Weather;
 		mood: Mood;
 		sad: number;
-		tugs: number;
-		tugsFree: number;
-		/** What hangs over the town just now. */
+		/** What hangs over the base just now. */
 		effects: string[];
-		/** The tier the base stands at, by name; the Renown earned; and credits a shift the decks cost to keep. */
+		/** The tier the base stands at, by name; the Renown earned; and credits a shift the deck costs to keep. */
 		tier: string;
 		renown: number;
 		upkeep: number;
-		orders: number;
-		/** Power, food and water this shift: what is made, and what the town needs. */
+		/** Power, food and water this shift: what is made, and what the base needs. */
 		power: { made: number; needed: number };
 		food: { made: number; needed: number };
 		water: { made: number; needed: number };
-		/** Ore and goods in the ports' store and how much of each it holds; null until the town mines or makes anything. */
-		stock: { ore: number; goods: number; store: number } | null;
-		/** Ships wanting a berth and berths there are; `jam` is how many times slower the harbour runs (1 is clear). */
-		harbour: { traffic: number; capacity: number; jam: number };
-		/** Producers at least half full and waiting to be collected. */
+		/** Rigs at least half full and waiting to be pumped. */
 		collect: number;
 		/** Food in the larder from fishing by hand. */
 		larder: number;
@@ -408,8 +381,6 @@ export interface Ui {
 	 * tracked mission's next step takes its place, named in `chapter` with an empty `label`. Null clears it.
 	 */
 	goals(next: { label: string; chapter?: string; items: { label: string; done: boolean }[] } | null): void;
-	/** Which builds the credits stretch to. */
-	prices(costs: Record<string, number>, credits: number | null, bills?: Record<string, { text: string; short: boolean }>): void;
 	/** A number that floats up from a point on the canvas and fades. */
 	float(text: string, x: number, y: number, tone?: "good" | "bad"): void;
 	/** A face that floats up from a point on the canvas and fades. */
@@ -423,7 +394,7 @@ export interface Ui {
 	/** Somebody speaks: their face, a scribble, a word for what's on their mind. */
 	talk(person: { id: number; mood: Mood; label: string; name: string; job: string; bio?: string[]; says?: string } | null): void;
 	/** Something the tour is waiting for has happened. */
-	did(step: "order" | "moor" | "build" | "talk" | "fish" | "collect"): void;
+	did(step: "build" | "talk" | "fish" | "collect"): void;
 	/** Someone from outside wants an answer: their card, what they say, and the choices. */
 	incident(card: { who: { id: number; name: string; job: string; mood: Mood }; says: string; choices: { label: string; note: string; dim: boolean }[] } | null, pick?: (n: number) => void): void;
 	/** What the colonist can do just now: each a key and what it does, and for E and Space the act a tap on it performs. Null for nothing. */
@@ -505,10 +476,9 @@ const hash = (i: number, salt: number) => {
 
 export const moodOf = (value: number): Mood => (value >= 0.6 ? "happy" : value >= 0.38 ? "fine" : "sad");
 
-/** The supplier and the people who can be spoken to by name. */
-const SUPPLIER_CARD = { id: SUPPLIER, name: "Otto Quay", job: "Supplier" };
+/** The first of the residents, by the id their names and faces are drawn from: the rest follow it. */
+const RESIDENT = 8100;
 
-const BERTH_PRISM: Prism[] = [[0, 0, 0.84, 0.06, -FREEBOARD + 0.03, FINISH.berth]];
 /** The berth a hauled platform would take if let go now: a tall post in the middle of it. */
 const AIM_PRISM: Prism[] = [
 	[0, 0, 0.96, 0.1, -FREEBOARD + 0.03, FINISH.berth],
@@ -516,15 +486,6 @@ const AIM_PRISM: Prism[] = [
 ];
 type Rates = { tax: number; fishTax: number; mineTax: number };
 const RATES = ["tax", "fishTax", "mineTax"] as const;
-const ORDERED_PRISM: Prism[] = [[0, 0, 0.84, 0.06, -FREEBOARD + 0.03, FINISH.ordered]];
-/** Stock waiting: a short red-and-white post at the deck's corner. */
-const FLAG_PRISM: Prism[] = [[0.6, 0.34, 0.06, 0.46, 0, FINISH.beacon]];
-/** A good spot and a bad one for the build in hand, on a bare deck; and the same hung over a deck it would help or harm. */
-const SPOT_GOOD: Prism[] = [[0, 0, 0.3, 0.05, 0, FINISH.foliage]];
-const SPOT_BAD: Prism[] = [[0, 0, 0.3, 0.05, 0, FINISH.beacon]];
-const OVER_GOOD: Prism[] = [[0, 0, 0.2, 0.07, 0.9, FINISH.foliage]];
-const OVER_BAD: Prism[] = [[0, 0, 0.2, 0.07, 0.9, FINISH.beacon]];
-const isPlatform = (tool: unknown): tool is PlatformId => PLATFORMS.some((kind) => kind.id === tool);
 const isSeabed = (tool: unknown): tool is SeabedId => SEABED.some((kind) => kind.id === tool);
 
 /** Another player on the network, as `showPeers` is given them. */
@@ -768,20 +729,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** Deck → the edge its boarding ladder hangs on. */
 	const ladderOf = new Map<number, number>();
 	let laddersStale = true;
-	/** Deck → its level, 1 to 3. */
-	const levels = new Map<number, number>(save?.levels ?? []);
+	/** What each deck of the hex raft is dressed as. The raft is only a floor now: set as it is loaded, and not changed. */
 	const uses = new Map<number, Use>();
-	/** Farm pontoon → growth (0 seed → 1 ripe) and when it was last watered. */
-	const crops = new Map<number, { growth: number; watered: number; rung: boolean }>();
 	/** Fractions of a credit of upkeep carried from shift to shift. */
 	let keepOwed = 0;
-	/** Fractions of a credit each workplace is owed. */
+	/** Fractions of a credit the base is owed. */
 	const owed = new Map<number, number>();
-	/** House → its household's mood (0–1), seconds unhappy, and when it last showed it. */
-	const homes = new Map<number, { mood: number; sad: number; cried: number }>(
-		(save?.homes ?? []).map(([i, mood, sad]) => [i, { mood, sad, cried: 0 }]),
-	);
-	const owners = new Map<number, number>(save?.owners ?? []);
+	/** The base's one mood (0–1), the seconds it has been unhappy, and when it last showed it. An older save's households are taken at their average. */
+	const townMood = { mood: save?.mood?.[0] ?? (save?.homes?.length ? save.homes.reduce((sum, [, mood]) => sum + mood, 0) / save.homes.length : 0.72), sad: save?.mood?.[1] ?? 0, cried: 0 };
 
 	let credits = shared?.credits ?? save?.credits ?? Math.min(SURVIVAL_CREDITS, mode.credits);
 	let day = shared?.day ?? save?.day ?? 1;
@@ -811,8 +766,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let goods = save?.goods ?? 0;
 	let shipped = shared?.shipped ?? save?.shipped ?? 0;
 	let residents = 0;
-	let jobs = 0;
-	let tool: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower" | "dome" | null = null;
+	/** The seabed build in hand: the next tap on the bottom (or, for a foundation or an anchor, on a deck) builds it. */
+	let tool: SeabedId | null = null;
 	/**
 	 * What has been built on the seabed. `x`, `z` are in the town's own metres, kept in step with where the thing lies in
 	 * the world (`wx`, `wz`) as the town drifts over it. One tied to a deck (`deck` ≥ 0) goes with the town instead.
@@ -847,9 +802,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const sunken = (kind: string) => (areas(), serving.filter((b) => (b.kind as string) === kind));
 	/** Reefs: habitats and coral nurseries both shelter fish, unless mining or a rig has spoiled them. */
 	const reefs = () => (areas(), bed.reefs);
-	/** Stock waiting where it was made: a pen's catch in credits before tax, a mine's heap in ore. */
-	const stock = new Map<number, number>(save?.stock ?? []);
-	const flagged = new Set<number>();
 	/** Food kept from fishing by hand, and when the net was last cast. */
 	let larder = save?.larder ?? 0;
 	let lastCast = -100;
@@ -861,7 +813,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let lastTold = 0;
 	/** What every deck gets from where it stands, worked out again whenever the town changes. */
 	let areasStale = true;
-	let areaMap = new Map<number, Area>();
 	let nodeList: Node[] = [];
 	const bed = { reefs: 0, kelp: 0, fouled: 0 };
 	/** What the shipping lanes carry this shift: power and food in and out of this base, and what each other base is relieved of. */
@@ -870,13 +821,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const savedBeds = (save?.kit ?? []).reduce((sum, row) => sum + (partOf(String(row[3]))?.sleeps ?? 0), 0);
 	let builtNow = (): KitSupply & { beds: number } => ({ power: 0, draw: 0, food: 0, grown: 0, beds: savedBeds });
 	/** What the tiers and the favours count of what is built with the kit (set up once the grid is, below). */
-	let kitTally = (): { cells: number; machines: number; afloat: boolean; below: number; counts: Map<string, number> } => ({ cells: 0, machines: 0, afloat: false, below: 0, counts: new Map() });
+	let kitTally = (): { cells: number; machines: number; afloat: boolean; below: number; counts: Map<string, number>; dry: Map<string, number> } => ({ cells: 0, machines: 0, afloat: false, below: 0, counts: new Map(), dry: new Map() });
 	/** Fractions of a credit the other bases are owed, and what they and the lanes last brought in a shift. */
 	let awayOwed = 0;
 	const away = { income: 0, ore: 0, goods: 0, oreOut: 0, goodsOut: 0 };
 	let areaMarks = 0;
-	let hovered = -1;
-	const droneAt = new Map<number, number>();
 	/** Whether a build belongs to this climate: one marked `only` for another cannot go up here. */
 	const allowed = (kind: object) => {
 		const only = "only" in kind ? (kind.only as string | undefined) : undefined;
@@ -892,14 +841,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** What is to happen later, on the game's clock. */
 	const timers = createTimers();
 	let lastSave = OPENS;
-	let lastRipe = -10;
 	let lastShift = OPENS + due.shift - SHIFT;
 	let shiftsPaid = 0;
-	let grewAt = 0;
 	let size = { width: 1, height: 1 };
-	/** Platforms on order: each pontoon the yard is building or has ready, and when it was ordered. */
-	/** `bill` is what a colonist paid in materials; `idle` and `tried` are seconds it has lain finished with no tug to take it, and with one that cannot get its line on. */
-	const orders = new Map<number, { since: number; kind: PlatformId; paid: number; urgent: boolean; bill?: Bill; idle?: number; tried?: number; warned?: boolean; then?: BuildId }>();
 	let markers = 0;
 	let weather: Weather = QUERY.get("weather") === "storm" ? "Storm" : "Clear";
 	let weatherUntil = 50;
@@ -1262,55 +1206,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	for (let n = 0; n < (save?.tugs ?? 1); n++) addTug();
 
 	const spec = specOf;
-	/** The fleet the town keeps: the player's own tug, a yard tug of its own from Outpost on, and one for each Port level. */
+	/** The fleet the base keeps: the player's own boat. */
 	const crew = () => {
-		while (tugs.length < Math.max(weight("port"), tier >= opensAt("yardTug") ? 2 : 1)) addTug();
+		while (tugs.length < 1) addTug();
 	};
-	const price = (b: BuildSpec) => Math.round(b.cost * mode.prices);
-	/** Credits a shift the decks cost to keep afloat (tiers.ts): what makes growing a choice. */
-	const upkeep = () => (mode.creative ? 0 : Math.round(upkeepOf(raft.moored(), tier) * mode.prices * 10) / 10);
-	const count = (id: Use) => [...uses.values()].filter((u) => u === id).length;
-	/** Factories build platforms cheaper and faster. */
-	const works = () => Math.min(5, weight("factory"));
-	const platformCost = (kind: PlatformId) => (mode.creative ? 0 : Math.round((PLATFORMS.find((k) => k.id === kind)?.cost ?? 0) * mode.prices * (1 - 0.1 * works()) * (studied("bulk") ? RESEARCH_GIVES.bulk : 1)));
-	/** A jammed harbour slows the yard as it slows the ports. */
-	const buildTime = () => (BUILD_TIME / (1 + 0.5 * works())) * (1 + (harbour().jam - 1) * (studied("pilots") ? RESEARCH_GIVES.pilots : 1)) * (studied("yard") ? RESEARCH_GIVES.yard : 1);
+	/** Credits a shift the kit's deck costs to keep afloat (tiers.ts): what makes growing a choice. */
+	const upkeep = () => (mode.creative ? 0 : Math.round(upkeepOfCells(kitTally().cells, tier) * mode.prices * 10) / 10);
 
-	const sow = (i: number, growth: number) => {
-		crops.set(i, { growth, watered: -10, rung: growth >= 1 });
-		grow.setX(i, growth);
-		grow.needsUpdate = true;
-	};
-	const level = (i: number) => levels.get(i) ?? 1;
-	const worth = (i: number) => LEVEL_WORTH[level(i) - 1] ?? 1;
-	const holds = (i: number) => (HOUSE_HOLDS[level(i) - 1] ?? 5) + Math.floor(hash(i, 2) * 2);
-	/** Every deck of a kind, counted by level: two level-2 parks are worth four. */
-	const weight = (id: Use) => [...uses].reduce((sum, [i, use]) => sum + (use === id ? level(i) : 0), 0);
-	/** Each park's worth, multiplied by how many parks it is joined to; and the decks that front a street. */
-	const parkBoost = new Map<number, number>();
-	const onStreet = new Set<number>();
-	const neighbourhoods = () => {
-		parkBoost.clear();
-		onStreet.clear();
-		const seen = new Set<number>();
-		for (const [i, use] of uses) {
-			if (raft.state(i) !== "moored") continue;
-			if (use === "street") for (const j of raft.around(i)) onStreet.add(j);
-			if (use !== "grass" || seen.has(i)) continue;
-			// Parks that touch are one park: every one in it is worth more for each of the others.
-			const patch = [i];
-			seen.add(i);
-			for (const k of patch) {
-				for (const j of raft.around(k)) {
-					if (uses.get(j) === "grass" && !seen.has(j)) {
-						seen.add(j);
-						patch.push(j);
-					}
-				}
-			}
-			for (const k of patch) parkBoost.set(k, Math.min(3, 1 + 0.25 * (patch.length - 1)));
-		}
-	};
 	/** Lays or lifts what joins deck `i` to each neighbour. */
 	const relink = (i: number) => {
 		if (isUpper(i)) return;
@@ -1377,21 +1279,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		else ladderOf.delete(k);
 		laddersStale = true;
 	};
-	const greenery = () => [...uses].reduce((sum, [i, use]) => sum + (use === "grass" ? level(i) * (parkBoost.get(i) ?? 1) : 0), 0);
 
-	/** The moored decks as a graph, and what each gets from where it stands. Worked out once after every change. */
+	/** What on the seabed still serves the base, and what its reefs and kelp are worth: worked out once after every change. */
 	const areas = () => {
-		if (!areasStale) return areaMap;
+		if (!areasStale) return;
 		areasStale = false;
 		nodeList = raft
 			.list()
 			.filter((i) => raft.state(i) === "moored")
-			.map((i) => ({ i, use: uses.get(i) ?? "bare", level: level(i), ...raft.spot(i), around: raft.around(i) }));
-		// What the town has drifted away from serves it no longer.
+			.map((i) => ({ i, use: uses.get(i) ?? "bare", level: 1, ...raft.spot(i), around: raft.around(i) }));
+		// What the base has drifted away from serves it no longer.
 		const b0 = raft.bounds();
 		serving = sunk.filter((b) => tied(b) || Math.hypot(b.x - b0.x, b.z - b0.z) <= b0.radius + SEABED_REACH);
-		areaMap = areasOf(nodeList, serving);
-		// The seabed: reefs and kelp that mining or a rig has spoiled count for nothing, or for half.
+		// The seabed: reefs and kelp that a rig has spoiled count for nothing, or for half.
 		bed.reefs = bed.kelp = bed.fouled = 0;
 		for (const b of serving) {
 			const foul = spoiled(b, nodeList, serving);
@@ -1399,105 +1299,37 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if ((b.kind === "habitat" || b.kind === "coral") && !foul) bed.reefs++;
 			if (b.kind === "kelp") bed.kelp += (0.5 + fishHere(b.x, b.z)) * (foul ? 0.5 : 1);
 		}
-		return areaMap;
-	};
-	/** The harbour: berths at ports and at docks still on open water, against the traffic. */
-	const harbour = () => {
-		const around = areas();
-		let [ports, docks, shut] = [0, 0, 0];
-		for (const n of nodeList) {
-			if (n.use === "port") ports += worthOf(n.level);
-			if (n.use === "dock") {
-				if (around.get(n.i)?.open) docks++;
-				else shut++;
-			}
-		}
-		const cargo = flow.oreCould + flow.goodsCould;
-		return { ...harbourOf(ports, docks, residents, cargo), ports, docks, shut, cargo };
-	};
-	/** What a pen or a mine holds before it must be collected. */
-	const holdOf = (i: number) => (uses.get(i) === "fish" ? FISH_HOLD : uses.get(i) === "mine" ? MINE_HOLD : 0) * worth(i);
-	const flag = (i: number) => {
-		const on = holdOf(i) > 0 && (stock.get(i) ?? 0) >= FLAG_AT * holdOf(i) && raft.state(i) === "moored";
-		if (on === flagged.has(i)) return;
-		if (on) {
-			flagged.add(i);
-			structures.raise(FLAG - i, raft.spot(i), FLAG_PRISM, time);
-		} else {
-			flagged.delete(i);
-			structures.clear(FLAG - i);
-		}
-	};
-	const pile = (i: number, made: number) => {
-		if (made <= 0 || holdOf(i) <= 0) return;
-		stock.set(i, Math.min(holdOf(i), (stock.get(i) ?? 0) + made));
-		flag(i);
 	};
 
+	/** Who lives here: those who have come and have a bunk. The rest wait for a bed; nobody is sent away for want of one. */
 	const census = () => {
-		residents = 0;
-		jobs = 0;
 		areasStale = true;
-		neighbourhoods();
-		// Every port, by level, keeps a tug.
 		crew();
-		for (const i of raft.list()) {
-			if (raft.state(i) !== "moored") continue;
-			const use = uses.get(i) ?? "bare";
-			if (use === "house") residents += holds(i);
-			jobs += (spec(use)?.jobs ?? 0) * level(i);
-		}
-		// Bunks built by hand, and the bunk rooms under the decks, house residents as houses do.
-		residents += builtNow().beds;
-		// A colonist's town holds only who has come: the houses and the bunks are room, not people.
-		settlers = Math.max(1, Math.min(settlers, Math.max(1, residents)));
-		residents = Math.min(residents, settlers);
+		residents = Math.min(settlers, builtNow().beds);
 	};
 	const fishLeft = () => hanging.reduce((m, e) => m * (e.fish ?? 1), 1);
-	/** The decks the last count of the town was made from, in step with its `decks`. */
-	let counted: number[] = [];
-	/** The town as the economy sees it, just now. */
-	const townNow = (): Town => {
-		const decks: Deck[] = [];
-		counted = [];
-		let room = 0;
-		const around = areas();
-		for (const [i, use] of uses) {
-			if (raft.state(i) !== "moored") continue;
-			if (use === "house") room += holds(i);
-			counted.push(i);
-			const area = around.get(i);
-			decks.push({ use, level: level(i), holds: use === "house" ? holds(i) : 0, street: onStreet.has(i), near: area?.near ?? 1, grid: area?.grid ?? true, room: use === "mine" ? Math.max(0, holdOf(i) - (stock.get(i) ?? 0)) : 0 });
-		}
-		// A colonist's houses are only as full as the people who have come.
-		const full = room ? Math.min(1, residents / room) : 1;
-		for (const deck of decks) deck.holds *= full;
+	/** The base as the kit-only flow sees it, just now (economy.ts `kitFlowOf`). */
+	const baseNow = (): Base => {
+		const counts = kitTally().counts;
 		return {
-			decks,
 			residents,
-			fish: map.fish * fishLeft() * habitatLift(reefs()),
-			mine: map.mine,
-			crops: map.crops,
 			sun: sunOf(climate, weather === "Storm"),
 			wind: WIND[weather],
 			daylight: daylightOf(cycle),
+			kit: builtNow(),
 			kelp: bed.kelp,
 			rigs: sunken("rig").length,
 			rigOre: sunken("rig").reduce((sum, b) => sum + 0.5 + oreHere(b.x, b.z), 0),
+			larder,
 			powerIn: lanes.powerIn,
 			foodIn: lanes.foodIn,
 			foodOut: lanes.foodOut,
-			kit: builtNow(),
-			ore,
-			goods,
-			// Vane Deepwater, once a partner, carries a tenth of everything for good.
-			exports: hanging.reduce((m, e) => m * (e.exports ?? 1), 1) * (1 + LIGHTHOUSE_LIFT * Math.min(LIGHTHOUSE_MOST, weight("lighthouse"))) * (story.choices.vane === "partner" ? 0.9 : 1),
-			jam: harbour().jam,
-			larder,
+			stalls: counts.get("stall") ?? 0,
+			beacon: (counts.get("beacon") ?? 0) > 0,
 		};
 	};
-	/** This shift's power, food, ore and goods: refreshed every frame and on every payday. */
-	let flow: Flow = flowOf({ decks: [], residents: 0, fish: 1, mine: 1, crops: 1, sun: 1, wind: 1, kelp: 0, rigs: 0, rigOre: 0, ore: 0, goods: 0, exports: 1 });
+	/** This shift's power, food and water: refreshed every frame and on every payday. */
+	let flow: KitFlow = kitFlowOf({ residents: 0, sun: 1, wind: 1, kelp: 0, rigs: 0, rigOre: 0 });
 	const at = (i: number) => raft.screen(i, size.width, size.height);
 	const sight = new THREE.Raycaster();
 	/** The pontoon under a point on screen. Up close, as a colonist is, the deck underfoot fills the view and has no outline to hit: there the ray is followed down to deck level instead. */
@@ -1506,14 +1338,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const { origin, direction } = sight.ray;
 		// An upper deck is where the ray meets its planks: what shows of the deck below it, round its edge, is still that deck's.
 		// `under` reaches the lower deck straight through the upper one.
-		// From under the water, hanging another room or taking one away, the floor of a deck's rooms is what a tap lands on.
-		if (below && (tool === "lower" || tool === "clear") && lowers.size && Math.abs(direction.y) > 1e-4) {
-			for (const j of lowers.keys()) {
-				const c = spotOf(j);
-				const t = (bare.heightAt(c.x, c.z, bare.deckChop()) + FREEBOARD + seaFloor(seaLevels(j)) - origin.y) / direction.y;
-				if (t > 0 && inHex(origin.x + direction.x * t - c.x, origin.z + direction.z * t - c.z, 0.9)) return j;
-			}
-		}
 		if (!under && uppers.size && Math.abs(direction.y) > 1e-4) {
 			let best = -1;
 			let nearest = Infinity;
@@ -1556,7 +1380,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// The stair runs up the same edge of every deck in the stack: all of them must leave it clear.
 		const others = Array.from({ length: storeys(j) + 1 }, (_, n) => up(j, n)).filter((deck) => deck !== i && (isUpper(deck) ? has(j, storeyOf(deck)) : !air.has(j)));
 		const fits = (deck: number, what: Use, at: number, edge: number) => what === "bare" || (extentOf(what, at).clear[(edge + turnOf(what, deck)) % 6] ?? false);
-		const ok = (edge: number) => fits(i, use, to, edge) && others.every((other) => fits(other, uses.get(other) ?? "bare", level(other), edge));
+		const ok = (edge: number) => fits(i, use, to, edge) && others.every((other) => fits(other, uses.get(other) ?? "bare", 1, edge));
 		return ok(now) ? now : ([0, 1, 2, 3, 4, 5].find(ok) ?? -1);
 	};
 	/** Moves a stair to the edge a new build leaves it, if it has to move. */
@@ -1569,21 +1393,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (me.on === j) Object.assign(me, { level: 0, y: 0, stair: null, on: -1 });
 	};
 
-	/** Fits pontoon `i` out as `use` at a level: its deck, what stands on it, its crop, who lives or works there. */
-	const fit = (i: number, use: Use, instant = false, growth = 0, to = 1) => {
+	/** Dresses pontoon `i` of the hex floor as `use`: its deck and what stands on it. Only as a save is loaded: the raft is not built on any more. */
+	const fit = (i: number, use: Use, instant = false) => {
 		models.clear(i);
-		crops.delete(i);
-		owed.delete(i);
 		areasStale = true;
-		// What was waiting to be collected goes with the build, unless it is only changing level.
-		if (uses.has(i) && uses.get(i) !== use) stock.delete(i);
-		if (flagged.delete(i)) structures.clear(FLAG - i);
 		uses.set(i, use);
-		if (use === "bare" || to === 1) levels.delete(i);
-		else levels.set(i, to);
 		if (isUpper(i)) {
-			// An upper deck is planks on columns: it has no hull, no deck pattern and no crop of its own.
-			if (use !== "bare") models.put(i, raft.spot(i), use, to, time, instant, heightOf(i));
+			// An upper deck is planks on columns: it has no hull and no deck pattern of its own.
+			if (use !== "bare") models.put(i, raft.spot(i), use, 1, time, instant, heightOf(i));
 		} else {
 			grow.setX(i, -1);
 			grow.needsUpdate = true;
@@ -1593,37 +1410,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			raft.showBuilding(i, false);
 			// A street rides on a small float of its own; a dock is all pier, with no float drawn under it.
 			raft.setGirth(i, use === "street" ? 0.42 : use === "dock" ? 0 : 0.955);
-			if (use !== "bare") models.put(i, raft.spot(i), use, to, time, instant);
+			if (use !== "bare") models.put(i, raft.spot(i), use, 1, time, instant);
 		}
-		if (use === "farm") sow(i, growth);
 		if (raft.state(i) === "moored") relink(i);
-
-		if (use === "house") {
-			if (!homes.has(i)) homes.set(i, { mood: 0.72, sad: 0, cried: time });
-		} else {
-			homes.delete(i);
-		}
-		if (spec(use)?.jobs) {
-			// The household with the fewest businesses takes a new one on.
-			if (!instant && !(owners.has(i) && homes.has(owners.get(i) ?? -1))) {
-				let best = -1;
-				let fewest = Infinity;
-				for (const house of homes.keys()) {
-					const n = [...owners.values()].filter((h) => h === house).length;
-					if (n < fewest) {
-						fewest = n;
-						best = house;
-					}
-				}
-				if (best >= 0) owners.set(i, best);
-			}
-		} else {
-			owners.delete(i);
-		}
 	};
 
-	/** Everything built on this base: on the decks, on the seabed, and the domes under the water. */
-	const buildsHere = () => [...uses].filter(([i, use]) => use !== "bare" && raft.state(i) === "moored").length + sunk.length + domes.size;
 	/** Every base's cells of kit deck and machines at work: this one's as it stands, the others' as last measured. */
 	const cellsAll = () => kitTally().cells + others().reduce((sum, { base }) => sum + (base.summary?.cells ?? 0), 0);
 	const machinesAll = () => kitTally().machines + sunk.length + others().reduce((sum, { base }) => sum + (base.summary?.machines ?? 0), 0);
@@ -1668,7 +1459,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const tierSaying = () => time - tierSaidAt < TIER_SAYING;
 	/** The base climbs when it meets everything the next tier takes. There is no last tier. */
 	const settle = () => {
-		flow = flowOf(townNow());
+		flow = kitFlowOf(baseNow());
 		growth();
 		const before = tier;
 		tier = tierAfter(tier, tierView());
@@ -1813,31 +1604,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if (raft.hasBuilding(i)) setTimeout(() => audio.rise({ x: seat.x, y: FREEBOARD, z: seat.z }), 380);
 		},
 		onMoored: (i) => {
-			for (const tug of tugs) if (tug.job === i) tug.job = -1;
-			const kind = orders.get(i)?.kind ?? "flotation";
-			const then = orders.get(i)?.then;
-			orders.delete(i);
-			const before = residents;
-			fit(i, kind === "flotation" ? (then ?? "bare") : kind);
-			if (then) raised(then);
-			mark();
-			showAreas();
+			// Nothing is ordered any more: whatever comes in is a bare deck of the floor.
+			fit(i, "bare");
 			census();
-			if (residents > before) {
-				const p = at(i);
-				ui.float(`+${residents - before}`, p.x, p.y - 8, "good");
-				ui.bump("residents");
-			}
 			dirty = true;
-			ui.did("moor");
-			raised(kind);
 			settle();
 		},
 	});
 	const lifted = new THREE.Vector3();
 	/** The raft with its upper decks: each is a deck like any other, filed under 100000 + the deck below, and the two are neighbours. */
 	const hull = bare;
-	let drawRoundAfter: number[] | null = null;
 	const raft = {
 		...hull,
 		state: (i: number) => (isUpper(i) ? (has(lower(i), storeyOf(i)) ? stateOf(lower(i)) : undefined) : stateOf(i)),
@@ -1869,7 +1645,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	// A new base is its home quay and one bare deck.
 	const OPENING: Use[] = ["port", "bare"];
 	const savedUses = new Map(save?.uses ?? []);
-	const savedCrops = new Map(save?.crops ?? []);
 	for (const j of [...lowers.keys()]) if (stateOf(j) !== "moored") lowers.delete(j);
 	for (const j of lowers.keys()) drawSea(j);
 	for (const [key, d] of domes) {
@@ -1881,7 +1656,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (stateOf(j) === "moored") drawStack(j, true);
 		else uppers.delete(j);
 	}
-	raft.list().forEach((i, n) => fit(i, savedUses.get(i) ?? (isUpper(i) ? "bare" : (OPENING[n] ?? "bare")), true, savedCrops.get(i) ?? 0.7, level(i)));
+	raft.list().forEach((i, n) => fit(i, savedUses.get(i) ?? (isUpper(i) ? "bare" : (OPENING[n] ?? "bare")), true));
 	const quay = raft.list()[0] ?? -1;
 	// Every new base has one anchor down under its quay; a town from before drift has enough to hold what it had grown to.
 	if (save?.drift === undefined && !sunk.some((b) => b.kind === "anchor")) {
@@ -1894,14 +1669,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	}
 	for (const b of sunk) stand(b);
 	census();
-	for (const i of [...stock.keys()]) {
-		if (holdOf(i) > 0) flag(i);
-		else stock.delete(i);
-	}
-	flow = flowOf(townNow());
-	// Workplaces nobody runs yet go to the first household.
-	const firstHome = homes.keys().next().value;
-	if (firstHome !== undefined) for (const [i, use] of uses) if (spec(use)?.jobs && !owners.has(i)) owners.set(i, firstHome);
+	flow = kitFlowOf(baseNow());
 
 	// ── Drift ────────────────────────────────────────────────────────────────────────────────────────────────────────
 	const smooth = (a: number, b: number, v: number) => {
@@ -2144,7 +1912,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			shipped += sum.shipGoods;
 		}
 		// Ore goes from a base with no factory to one with; goods a base cannot ship go to one whose ports have room.
-		const mine = { factory: weight("factory") > 0, ships: flow.ships, spare: Math.max(0, flow.ships - flow.shipGoods - flow.shipOre), store: flow.store };
+		// A base built with the kit ships neither ore nor goods: what others send it has nowhere to go.
+		const mine = { factory: false, ships: 0, spare: 0, store: 0 };
 		const stores = (n: number) => {
 			const [sum, town] = [world.bases[n]?.summary, world.bases[n]?.save];
 			if (n === index) return { ...mine, ore, goods, could: 0, made: 0, tax, put: (o: number, g: number) => ([ore, goods] = [ore + o, goods + g]) };
@@ -2204,36 +1973,37 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const summarise = (): Summary => {
 		const b = hull.bounds();
 		const made = takings(rates());
-		const moods = [...homes.values()].map((home) => home.mood);
 		return {
 			residents,
-			jobs,
+			jobs: 0,
 			platforms: raft.moored(),
-			builds: buildsHere(),
+			builds: kitTally().machines + sunk.length,
 			cells: kitTally().cells,
 			machines: kitTally().machines + sunk.length,
 			power: { made: flow.powerMade - flow.powerBy.lanes, used: flow.powerUsed },
 			food: { made: flow.foodMade - flow.foodBy.larder - flow.foodBy.lanes, eaten: flow.foodEaten },
-			oreMade: flow.oreMade,
-			oreUsed: flow.oreUsed,
-			goodsMade: flow.goodsMade,
-			goodsCould: flow.goodsCould,
-			shipGoods: flow.shipGoods,
-			shipOre: flow.shipOre,
-			shipSpare: Math.max(0, flow.ships - flow.shipGoods - flow.shipOre),
-			store: flow.store,
-			factory: weight("factory") > 0,
-			harbour: weight("port") + count("dock") > 0,
+			oreMade: 0,
+			oreUsed: 0,
+			goodsMade: 0,
+			goodsCould: 0,
+			shipGoods: 0,
+			shipOre: 0,
+			shipSpare: 0,
+			store: 0,
+			factory: false,
+			harbour: moorings(),
 			income: mode.creative ? 0 : made.tax + made.fishTax + made.mineTax - upkeep(),
 			fed: flow.fed,
 			powered: flow.powered,
-			mood: moodOf(moods.length ? moods.reduce((sum, m) => sum + m, 0) / moods.length : 0.7),
+			mood: moodOf(townMood.mood),
 			x: b.x + adrift.x,
 			z: b.z + adrift.z,
 			radius: b.radius,
 			anchored: holding().share >= 1,
 		};
 	};
+	/** Whether boats can berth here: at the quay while the hex floor is still there, or at a mooring cleat. */
+	const moorings = () => quay >= 0 || (kitTally().counts.get("cleat") ?? 0) > 0;
 	const foundCost = () => (mode.creative ? 0 : Math.round(BASE_COST * mode.prices * world.bases.length));
 	const laneCost = () => (mode.creative ? 0 : Math.round(LANE_COST * mode.prices));
 	/** Why a base cannot be founded on site `n`, or "". */
@@ -2246,13 +2016,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					? `Takes ${tag("base", foundCost())}`
 					: "";
 	const laneRefused = (a: number, b: number) => {
-		const harbour = (n: number) => (n === index ? weight("port") + count("dock") > 0 : (world.bases[n]?.summary?.harbour ?? true));
+		const harbour = (n: number) => (n === index ? moorings() : (world.bases[n]?.summary?.harbour ?? true));
 		return a === b || !world.bases[a] || !world.bases[b]
 			? "No such base"
 			: connected(a, b)
 				? "Connected already"
 				: !harbour(a) || !harbour(b)
-					? "Each end needs a Port or a Dock"
+					? "Each end needs a quay or a mooring cleat"
 					: !afford("lane", laneCost())
 						? `Takes ${tag("lane", laneCost())}`
 						: "";
@@ -2263,11 +2033,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const sum = world.bases[n]?.summary;
 		const got = n === index ? { power: lanes.powerIn, food: lanes.foodIn } : (lanes.relief.get(n) ?? { power: 0, food: 0 });
 		const live = n === index;
-		const made = { ore: live ? flow.oreMade - flow.oreUsed : (sum?.oreMade ?? 0) - (sum?.oreUsed ?? 0), goods: live ? flow.goodsMade : (sum?.goodsMade ?? 0) };
+		const made = { ore: live ? 0 : (sum?.oreMade ?? 0) - (sum?.oreUsed ?? 0), goods: live ? 0 : (sum?.goodsMade ?? 0) };
 		const income = live ? (mode.creative ? 0 : Object.values(takings(rates())).reduce((sum2, v) => sum2 + v, 0)) : awayPay(n);
 		return {
 			makes: [s.power > 0.05 && `Power +${fmt(s.power)}`, s.food > 0.05 && `Food +${fmt(s.food)}`, made.ore > 0.05 && `Ore ${fmt(made.ore)}`, made.goods > 0.05 && `Goods ${fmt(made.goods)}`, income > 0.05 && `Credits ${fmt(income)}`].filter(Boolean) as string[],
-			needs: [s.power + got.power < -0.05 && `Power −${fmt(-(s.power + got.power))}`, s.food + got.food < -0.05 && `Food −${fmt(-(s.food + got.food))}`, (live ? weight("factory") > 0 && flow.goodsMade < flow.goodsCould - 0.05 : !!sum?.factory && sum.goodsMade < sum.goodsCould - 0.05) && "Ore for its factories"].filter(Boolean) as string[],
+			needs: [s.power + got.power < -0.05 && `Power −${fmt(-(s.power + got.power))}`, s.food + got.food < -0.05 && `Food −${fmt(-(s.food + got.food))}`, (live ? false : !!sum?.factory && sum.goodsMade < sum.goodsCould - 0.05) && "Ore for its factories"].filter(Boolean) as string[],
 			brought: [got.power > 0.05 && `Power ${fmt(got.power)}`, got.food > 0.05 && `Food ${fmt(got.food)}`].filter(Boolean) as string[],
 		};
 	};
@@ -2340,11 +2110,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		for (; wake < 8; wake++) scene.wake(wake, 0, 0, 0, 0);
 	};
 
-	/** Communications lift what the town takes; so, a little, does each patch of grass. */
+	/** A radio mast lifts what the base takes (economy.ts `MAST_LIFT`); so does whatever is passing. */
 	const bonus = () => {
-		const comms = weight("comms");
 		const passing = hanging.reduce((m, e) => m * (e.income ?? 1), 1);
-		return passing * (1 + (comms ? 0.25 + 0.1 * (comms - 1) : 0) + Math.min(0.4, 0.02 * greenery()));
+		return passing * (1 + ((kitTally().counts.get("mast") ?? 0) > 0 ? MAST_LIFT : 0));
 	};
 
 	const earn = (amount: number, i: number) => {
@@ -2356,52 +2125,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 
 
-	const harvest = (i: number, byDrone = false) => {
-		const crop = crops.get(i);
-		if (!crop) return;
-		crop.growth = 0;
-		crop.rung = false;
-		grow.setX(i, 0);
-		grow.needsUpdate = true;
-		if (byDrone) audio.ripe();
-		else audio.harvest();
-		earn(Math.round(((HARVEST * worth(i) * mode.wages * tax) / 100) * bonus()), i);
-		settle();
-	};
 
 	/** Turns credits made into credits taken, before the rate. */
 	const lift = () => (bonus() * mode.wages) / 100;
-	/** What a pen's catch would pay if collected now, in whole credits. */
-	const catchPay = (i: number) => (mode.creative ? 0 : Math.floor((stock.get(i) ?? 0) * lift() * fishTax + (owed.get(i) ?? 0)));
-	/** Brings in what waits at a pen (paid for at the fish tax) or a mine (its heap, to the ports' store). False if there was nothing to take or nowhere to put it. */
-	const collect = (i: number, byDrone = false) => {
-		const use = uses.get(i);
-		const have = stock.get(i) ?? 0;
-		if (use === "fish") {
-			const whole = catchPay(i);
-			if (whole < 1) return false;
-			owed.set(i, have * lift() * fishTax + (owed.get(i) ?? 0) - whole);
-			stock.set(i, 0);
-			flag(i);
-			earn(whole, i);
-			if (byDrone) audio.ripe();
-			else audio.coin();
-		} else if (use === "mine") {
-			const take = Math.min(have, Math.max(0, flow.store - ore));
-			if (take < 0.5) return false;
-			ore += take;
-			stock.set(i, have - take);
-			flag(i);
-			const p = at(i);
-			ui.float(`+${fmt(take)} ore`, p.x, p.y - 6, "good");
-			if (byDrone) audio.ripe();
-			else audio.dock();
-		} else return false;
-		if (!byDrone) ui.did("collect");
-		dirty = true;
-		settle();
-		return true;
-	};
 	const spotOn = new THREE.Vector3();
 	/** Where a point on the water is on the canvas. */
 	const screenOf = (x: number, z: number) => {
@@ -2430,46 +2156,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		dirty = true;
 		return true;
 	};
-	/** How many producers are at least half full and waiting: pens, mines, rigs, and farms that are ripe. */
-	const uncollected = () => [...stock].filter(([i, have]) => holdOf(i) > 0 && have >= FLAG_AT * holdOf(i)).length + sunken("rig").filter((b) => b.held >= FLAG_AT * RIG_HOLD).length + [...crops.values()].filter((crop) => crop.growth >= 1).length;
-	/** Each drone pad makes one pickup at a time from what is in its reach: a ripe farm first, then whatever is fullest. */
-	const fly = (now: number) => {
-		for (const [pad, use] of uses) {
-			if (use !== "drones" || raft.state(pad) !== "moored") continue;
-			if (now - (droneAt.get(pad) ?? 0) < (DRONE_EVERY * (studied("drones") ? RESEARCH_GIVES.drones : 1)) / level(pad)) continue;
-			const from = raft.spot(pad);
-			const reach: number = DRONE_REACH[level(pad) - 1] ?? 5.4;
-			const within = (to: { x: number; z: number }, by = reach) => Math.hypot(to.x - from.x, to.z - from.z) <= by;
-			let best = 0;
-			let go: (() => boolean) | null = null;
-			for (const [i, crop] of crops) {
-				if (crop.growth < 1 || raft.state(i) !== "moored" || !within(raft.spot(i))) continue;
-				best = 2;
-				go = () => {
-					harvest(i, true);
-					return true;
-				};
-				break;
-			}
-			for (const [i, have] of stock) {
-				const full = have / (holdOf(i) || 1);
-				if (full < DRONE_AT || full <= best || raft.state(i) !== "moored" || !within(raft.spot(i))) continue;
-				if (uses.get(i) === "mine" ? flow.store - ore < 0.5 : catchPay(i) < 1) continue;
-				best = full;
-				go = () => collect(i, true);
-			}
-			for (const rig of sunken("rig")) {
-				const full = rig.held / RIG_HOLD;
-				if (full < DRONE_AT || full <= best || !within(rig, reach + 2) || oilPay(rig) < 1) continue;
-				best = full;
-				go = () => {
-					const p = screenOf(rig.x, rig.z);
-					return pump(rig, p.x, p.y, true);
-				};
-			}
-			if (go?.()) droneAt.set(pad, now);
-		}
-	};
+	/** How many rigs are at least half full and waiting. */
+	const uncollected = () => sunken("rig").filter((b) => b.held >= FLAG_AT * RIG_HOLD).length;
 
 	/** Where a point on the canvas meets the water. */
 	const waterAt = (x: number, y: number) => {
@@ -2528,71 +2216,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const d = Math.hypot(dx, dz) || 1;
 		return { x: deck.x + (dx / d) * 1.8, z: deck.z + (dz / d) * 1.8 };
 	};
-	/** How many of a berth's six sides are open water: no deck there, and none on its way. */
-	const openSides = (slot: { x: number; z: number }) =>
-		6 -
-		[...raft.decks(), ...raft.pending()].filter((p) => {
-			const d = Math.hypot(p.x - slot.x, p.z - slot.z);
-			return d > 0.1 && d < 1.9;
-		}).length;
-	/** Marks what the build in hand would do: every bare deck as a good or bad spot for it, and, over the deck pointed at, each neighbour it would help or harm. */
-	const showAreas = (over = -1) => {
+	/** Clears the marks over the decks. */
+	const showAreas = () => {
 		for (let n = 0; n < areaMarks; n++) structures.clear(AREA - n);
 		areaMarks = 0;
-		hovered = over;
-		if (tool === "dome") return void areas();
-		if (tool === "lower") {
-			areas();
-			for (const node of nodeList) if (!lowerRefused(node.i)) structures.raise(AREA - areaMarks++, node, OVER_GOOD, time, true);
-			return;
-		}
-		if (tool === "upper") {
-			// Every deck an upper deck could stand over.
-			areas();
-			for (const node of nodeList) if (!upperRefused(node.i)) structures.raise(AREA - areaMarks++, node, raisedBy(OVER_GOOD, heightOf(node.i)), time, true);
-			// And every empty place beside a deck in the air, where one can be built out sideways from it.
-			const offered = new Set<string>();
-			for (const j of uppers.keys()) {
-				const cell = air.get(j) ?? bare.cell(j);
-				if (!cell) continue;
-				besideOf(j).forEach((k, e) => {
-					const side = EDGE_CELLS[e];
-					if (k >= 0 || !side || areaMarks > 60) return;
-					for (let n = firstOf(j); n <= storeys(j); n++) {
-						const key = `${cell.q + side[0]},${cell.r + side[1]},${n}`;
-						if (offered.has(key)) continue;
-						offered.add(key);
-						structures.raise(AREA - areaMarks++, bare.slot(cell.q + side[0], cell.r + side[1]), raisedBy(OVER_GOOD, UPPER_HEIGHT * n - 0.04), time, true);
-					}
-				});
-			}
-			return;
-		}
-		if (!tool || isPlatform(tool) || isSeabed(tool) || tool === "clear" || tool === "upgrade") return;
-		const before = areas();
-		for (const node of nodeList) {
-			if (node.use !== "bare") continue;
-			if (refused(node.i, tool)) continue;
-			const up = heightOf(node.i);
-			const view = previewOf(tool, node.i, nodeList, serving, before);
-			if (Math.abs(view.score) >= 1) structures.raise(AREA - areaMarks++, node, raisedBy(view.score > 0 ? SPOT_GOOD : SPOT_BAD, up), time, true);
-			if (node.i !== over) continue;
-			const told = new Set<number>();
-			for (const other of view.others) {
-				if (told.has(other.i)) continue;
-				told.add(other.i);
-				const at = nodeList.find((m) => m.i === other.i);
-				if (at) structures.raise(AREA - areaMarks++, at, raisedBy(other.good ? OVER_GOOD : OVER_BAD, heightOf(at.i)), time, true);
-			}
-		}
 	};
-
-	const raisedBy = (prisms: Prism[], up: number): Prism[] => (up ? prisms.map(([dx, dz, radius, height, base, finish]) => [dx, dz, radius, height, base + up, finish] as const) : prisms);
 	/** Why an upper deck cannot stand over deck `i`, or "" if it can; and the edge its stair would take. */
 	const stairEdge = (i: number) => {
 		const use = uses.get(i) ?? "bare";
 		if (use === "bare") return 0;
-		const size = extentOf(use, level(i));
+		const size = extentOf(use, 1);
 		const turn = turnOf(use, i);
 		return [0, 1, 2, 3, 4, 5].find((edge) => size.clear[(edge + turn) % 6]) ?? -1;
 	};
@@ -2603,29 +2236,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (storeyOf(i) >= MOST_STOREYS) return `${MOST_STOREYS + 1} levels is the most`;
 		if (raft.state(i) !== "moored") return "Not moored";
 		if (use === "street" || use === "dock") return "Only over a full deck";
-		if (use !== "bare" && extentOf(use, level(i)).height > UPPER_CLEAR) return `${spec(use)?.label ?? ""} is too tall to go under: ${shown(extentOf(use, level(i)).height)} m, room for ${shown(UPPER_CLEAR)}`;
-		if (isUpper(i)) return edgeWith(i, use, level(i)) < 0 ? "No edge is clear for the stair" : "";
+		if (use !== "bare" && extentOf(use, 1).height > UPPER_CLEAR) return `${spec(use)?.label ?? ""} is too tall to go under: ${shown(extentOf(use, 1).height)} m, room for ${shown(UPPER_CLEAR)}`;
+		if (isUpper(i)) return edgeWith(i, use, 1) < 0 ? "No edge is clear for the stair" : "";
 		return stairEdge(i) < 0 ? "No edge is clear for the stair" : "";
-	};
-	/** Where a deck can be built out sideways under a point on the screen: an empty cell, at the highest storey a deck beside it has. */
-	const airSpot = (x: number, y: number): { q: number; r: number; n: number } | null => {
-		sight.setFromCamera(new THREE.Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), scene.camera);
-		const { origin, direction } = sight.ray;
-		if (Math.abs(direction.y) < 1e-4) return null;
-		for (let n = MOST_STOREYS; n >= 1; n--) {
-			const c0 = raft.bounds();
-			const t = (bare.heightAt(c0.x, c0.z, bare.deckChop()) + FREEBOARD + UPPER_HEIGHT * n - origin.y) / direction.y;
-			if (t <= 0) continue;
-			const cell = bare.cellAt(origin.x + direction.x * t, origin.z + direction.z * t);
-			if (bare.at(cell.q, cell.r) >= 0 || [...air.values()].some((at) => at.q === cell.q && at.r === cell.r)) continue;
-			const beside = EDGE_CELLS.some(([dq, dr]) => {
-				const k = bare.at(cell.q + dq, cell.r + dr);
-				const v = k >= 0 ? k : ([...air].find(([, at]) => at.q === cell.q + dq && at.r === cell.r + dr)?.[0] ?? -1);
-				return v >= 0 && has(v, n);
-			});
-			if (beside) return { ...cell, n };
-		}
-		return null;
 	};
 	/** Builds a deck out over open water in a cell, at storey `n`: it hangs from the decks beside it, with no stair of its own. */
 	const buildOut = (q: number, r: number, n: number) => {
@@ -2654,17 +2267,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (sunk.some((b) => b.deck === i)) return "Held by a pile or anchor under it: no room";
 		if (floorAt(spotOf(i).x + adrift.x, spotOf(i).z + adrift.z) > seaFloor(seaLevels(i) + 1) - 0.15) return "The water is too shallow here";
 		return "";
-	};
-	const lowerCost = () => (mode.creative ? 0 : Math.round(LOWER_COST * mode.prices));
-	/** A dome costs a room and a half: more glass, and the wires and sinkers to hold it down. */
-	const domeCost = () => (mode.creative ? 0 : Math.round(LOWER_COST * 1.5 * mode.prices));
-	/** The cell of the grid a point on screen looks at, at the height of the domes. */
-	const cellUnder = (x: number, y: number) => {
-		sight.setFromCamera(new THREE.Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), scene.camera);
-		const { origin, direction } = sight.ray;
-		const t = (FREEBOARD + seaFloor(1) + 0.3 - origin.y) / direction.y;
-		if (Math.abs(direction.y) < 1e-4 || t <= 0 || t > 60) return null;
-		return bare.cellAt(origin.x + direction.x * t, origin.z + direction.z * t);
 	};
 	/** Why a dome cannot stand in a cell with its floor at level `level`, or "". */
 	const domeRefused = (q: number, r: number, level = 1): string => {
@@ -2742,7 +2344,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		census();
 		dirty = true;
 	};
-	const upperCost = () => (mode.creative ? 0 : Math.round(UPPER_COST * mode.prices));
 	/** Stands an upper deck over deck `i`, its stair on the first edge the build below leaves clear. */
 	const raise = (i: number) => {
 		const j = lower(i);
@@ -2765,104 +2366,41 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		showAreas();
 		dirty = true;
 	};
-	/** Takes the upper deck over deck `i` down, with whatever stood on it. */
-	const lowerDeck = (i: number) => {
-		if (!uppers.has(i)) return;
-		// The top deck of the stack comes down; the last of them takes the stair's edge with it.
-		const n = storeys(i);
-		const top = up(i, n);
-		fit(top, "bare");
-		models.clear(top);
-		uses.delete(top);
-		levels.delete(top);
-		models.upper(up(i, n - 1), null);
-		if (n > firstOf(i)) tops.set(i, n - 1);
-		else {
-			// The last of them: the stack is gone, and a deck that hung in the air leaves nothing behind.
-			drawRoundAfter = besideOf(i);
-			uppers.delete(i);
-			tops.delete(i);
-			firsts.delete(i);
-			air.delete(i);
-		}
-		for (const k of drawRoundAfter ?? besideOf(i)) if (k >= 0 && uppers.has(k)) drawStack(k, true);
-		drawRoundAfter = null;
-		if (me.on === i && me.level >= n) Object.assign(me, { level: 0, y: 0, stair: null, on: -1 });
-		areasStale = true;
-		census();
-		settle();
-		dirty = true;
-	};
 	const rates = (): Rates => ({ tax, fishTax, mineTax });
-	const rateOf = (use: Use): keyof Rates => (use === "fish" ? "fishTax" : use === "mine" ? "mineTax" : "tax");
-	/** What every deck and the ports' trade owe the town for a shift at the given rates: payday pays exactly this, and the Town Hall previews it. */
-	const dues = (town: Town, decks: readonly number[], made: Flow, at: Rates) => {
-		const lift = (bonus() * mode.wages) / 100;
-		const trade = tradeOf(town, made);
-		return {
-			decks: town.decks.map((deck, n) => ({ i: decks[n] ?? -1, rate: rateOf(deck.use), due: creditsOf(deck, town, made) * lift * at[rateOf(deck.use)] })),
-			trade: { tax: trade.general * at.tax * lift, fishTax: trade.fish * at.fishTax * lift, mineTax: trade.mine * at.mineTax * lift },
-		};
-	};
-	/** A shift's takings under each of the three rates, at the given rates. */
+	/** A shift's takings under each of the three rates, at the given rates: payday pays exactly this, and the tax panel previews it. Oil waits at the rig. */
 	const takings = (at: Rates): Rates => {
-		const town = townNow();
-		const due = dues(town, counted, flowOf(town), at);
-		const sum = { ...due.trade };
-		for (const row of due.decks) sum[row.rate] += row.due;
-		return sum;
+		const trade = kitTradeOf(baseNow(), flow);
+		return { tax: trade.general * at.tax * lift(), fishTax: trade.fish * at.fishTax * lift(), mineTax: 0 };
 	};
 	const payday = () => {
-		const town = townNow();
-		const decks = counted;
-		flow = flowOf(town);
-		ore = flow.ore;
-		goods = flow.goods;
-		shipped += flow.shipGoods;
+		flow = kitFlowOf(baseNow());
 		larder = Math.max(0, larder - flow.larderUsed);
-		// Each mine digs into its own heap, and each rig pumps into its own tank: neither is the town's until collected.
-		town.decks.forEach((deck, n) => {
-			if (deck.use === "mine") pile(decks[n] ?? -1, (flow.dug[n] ?? 0) * (studied("seams") ? RESEARCH_GIVES.seams : 1));
-		});
-		// A rig the town has drifted away from pumps nothing: nobody is there to work it.
+		// A rig pumps into its own tank: it is not the base's until collected. One the base has drifted away from pumps nothing.
 		for (const b of sunken("rig")) b.held = Math.min(RIG_HOLD, b.held + (0.5 + oreHere(b.x, b.z)) * RIG_PAY);
 		shipLanes();
 		if (mode.creative) return;
-		let paid = false;
-		/** Pays what is due in whole credits and carries the fraction over. */
-		const pay = (key: number, made: number, where: number) => {
-			if (made <= 0) return;
-			const due = (owed.get(key) ?? 0) + made;
-			const whole = Math.floor(due);
-			owed.set(key, due - whole);
-			if (whole > 0) {
-				earn(whole, where);
-				paid = true;
-			}
-		};
-		// A house pays rent for everyone under its roof; a fish pen sells its catch; a port takes its dues.
-		const due = dues(town, decks, flow, rates());
-		due.decks.forEach((row, n) => {
-			// A pen's catch piles up at the pen, before tax, and is paid for when it is collected.
-			const deck = town.decks[n];
-			if (deck?.use === "fish") pile(row.i, creditsOf(deck, town, flow) * (studied("nets") ? RESEARCH_GIVES.nets : 1));
-			else pay(row.i, row.due, row.i);
-		});
-		// The ports are paid for the goods and ore they ship and the food nobody ate; kelp comes up from below. Oil waits at the rig.
-		const oil = town.rigOre * RIG_PAY * mineTax * ((bonus() * mode.wages) / 100);
-		pay(-1, due.trade.tax + due.trade.fishTax + due.trade.mineTax - oil, quay);
-		if (paid) audio.coin();
-		// The decks' upkeep comes out of the purse a shift at a time, fractions carried: an empty purse owes nothing more.
+		// Rent for everyone with a bunk, the stalls' trade, spare food sold and the kelp brought up: paid in whole credits, the fraction carried.
+		const due = takings(rates());
+		const made = (owed.get(-1) ?? 0) + due.tax + due.fishTax;
+		const whole = Math.floor(made);
+		owed.set(-1, made - whole);
+		if (whole > 0) {
+			earn(whole, quay);
+			audio.coin();
+		}
+		// The deck's upkeep comes out of the purse a shift at a time, fractions carried: an empty purse owes nothing more.
 		keepOwed += upkeep();
 		const taken = Math.min(credits, Math.floor(keepOwed));
 		keepOwed -= Math.floor(keepOwed);
 		credits -= taken;
+		// Now and then somebody who lives here has a word to say: a favour to ask, or to thank for.
+		if (residents > 0 && hash(shiftsPaid, 11) < 0.34) speak();
 		settle();
 	};
 
-	/** The tax people feel: the general rate, pulled toward the fish and mining rates by how much of the town works in them. */
+	/** The tax people feel: the general rate, pulled toward the fish and mining rates by how many work the pens and the rigs. */
 	const burden = (at: Rates = rates()) => {
-		const [f, m] = [weight("fish") * 2, weight("mine") * 4];
+		const [f, m] = [((kitTally().counts.get("pen") ?? 0) + (kitTally().counts.get("mussel") ?? 0)) * 2, sunken("rig").length * 4];
 		const rest = Math.max(4, residents / 2);
 		return (at.tax * rest + at.fishTax * f + at.mineTax * m) / (rest + f + m);
 	};
@@ -2872,171 +2410,80 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return b > 10 ? -((b - 10) / 100) * 1.5 : ((10 - b) / 100) * 1.0;
 	};
 
-	const felt = { beside: 0, dark: 0 };
-	/** What weighs on the town, each as how much it takes off (or adds to) a mood. */
+	/** What weighs on the base, each as how much it takes off (or adds to) the mood. */
 	const pressures = () => {
-		const houses = Math.max(1, homes.size);
-		const around = areas();
-		let [beside, dark] = [0, 0];
-		for (const house of homes.keys()) {
-			beside += around.get(house)?.mood ?? 0;
-			if (around.get(house)?.grid === false) dark++;
-		}
-		// What the houses feel on average: each feels its own, and the difference is added for it in `deserved`.
-		felt.beside = beside / houses;
-		felt.dark = (DARK_HOUSE * dark) / houses;
+		const kit = kitTally();
+		const n = (id: string) => kit.counts.get(id) ?? 0;
 		return {
 			Taxes: taxMood(),
-			Neighbours: felt.beside,
-			"Off the grid": felt.dark,
-			Congestion: -JAM_MOOD * (harbour().jam - 1),
 			"Fouled water": -Math.min(FOULED_MOST, FOULED_MOOD * bed.fouled),
 			"Tax changes": -TAX_UNREST * churn,
-			"No work": residents > jobs ? -0.22 * (1 - jobs / Math.max(1, residents)) : 0,
 			[map.mood < 0 ? "Cold" : "Climate"]: map.mood,
-			...shortages(flow),
+			...kitShortages(flow),
 			Storm: weather === "Storm" ? -0.07 : 0,
 			Oil: -Math.min(0.12, 0.03 * sunken("rig").length),
 			...Object.fromEntries(hanging.filter((e) => e.mood).map((e) => [e.label, e.mood ?? 0])),
-			Green: Math.min(0.25, (0.1 * greenery()) / houses),
-			Streets: 0.08 * ([...homes.keys()].filter((house) => onStreet.has(house)).length / houses),
-			Groceries: Math.min(0.1, 0.03 * weight("drones")),
-			Aquarium: Math.min(AQUARIUM_MOST, AQUARIUM_MOOD * weight("aquarium")),
+			Green: Math.min(0.25, 0.04 * n("planter")),
+			"View room": kit.below > 0 && n("glass") >= 4 ? AQUARIUM_MOOD : 0,
 			Coral: Math.min(CORAL_MOST, CORAL_MOOD * sunken("coral").length),
-			Services: Math.min(0.1, 0.025 * (weight("school") + weight("clinic"))),
-			// Past 250 people a town needs a hall for every 250 and a school or clinic for every 125.
-			"No town hall": weight("hall") < Math.floor(residents / 250) ? -0.18 : 0,
-			"No services": weight("school") + weight("clinic") < Math.floor(residents / 125) && residents >= 250 ? -0.15 : 0,
-			Signal: Math.min(0.08, 0.03 * weight("comms")),
+			Services: Math.min(0.1, 0.025 * (n("desk") + n("cot"))),
+			// Past 250 people a base needs a desk or a cot for every 125.
+			"No services": n("desk") + n("cot") < Math.floor(residents / 125) && residents >= 250 ? -0.15 : 0,
+			Signal: Math.min(0.08, 0.03 * n("mast")),
 		};
 	};
 	const weighing = () => Object.values(pressures()).reduce((sum, v) => sum + v, 0);
-	/** What this house gets from its own neighbours and its own power line, in place of the town's average. */
-	const own = (house: number) => {
-		const area = areas().get(house);
-		return { beside: area?.mood ?? 0, dark: area?.grid === false ? DARK_HOUSE : 0 };
-	};
-	const deserved = (house: number, total = weighing()) => {
-		const mine = own(house);
-		return Math.min(1, Math.max(0, 0.66 + mode.mood + (studied("market") ? RESEARCH_GIVES.market : 0) + (studied("festival") ? RESEARCH_GIVES.festival : 0) + (hash(house, 5) - 0.5) * 0.14 + total + (mine.beside - felt.beside) + (mine.dark - felt.dark)));
-	};
-	/** The one word a household would say is on its mind: the town's, or with `house` its own. */
-	const grumble = (mood: Mood, house = -1) => {
-		const all = { ...pressures(), ...(house >= 0 ? { Neighbours: own(house).beside, "Off the grid": own(house).dark } : {}) };
-		const [worst, by] = Object.entries(all).sort((a, b) => a[1] - b[1])[0] ?? ["", 0];
+	/** The mood the base deserves: where its mood is heading. */
+	const deserved = (total = weighing()) => Math.min(1, Math.max(0, 0.66 + mode.mood + (studied("market") ? RESEARCH_GIVES.market : 0) + (studied("festival") ? RESEARCH_GIVES.festival : 0) + total));
+	/** The one word the base would say is on its mind. */
+	const grumble = (mood: Mood) => {
+		const [worst, by] = Object.entries(pressures()).sort((a, b) => a[1] - b[1])[0] ?? ["", 0];
 		if (mood === "happy" || by > -0.02) return mood === "sad" ? "Unhappy" : "Content";
 		return worst;
 	};
 
-	/** A household packs its house and its businesses onto a boat and goes. */
-	const leave = (house: number) => {
-		const from = raft.spot(house);
-		const p = at(house);
-		ui.float(`−${holds(house)}`, p.x, p.y - 20, "bad");
-		ui.floatFace(house, "sad", p.x, p.y - 46);
-		for (const [work, owner] of [...owners]) {
-			if (owner !== house) continue;
-			owners.delete(work);
-			if (work !== quay) fit(work, "bare");
-		}
-		fit(house, "bare");
+	/** Somebody packs a bag onto a boat and goes: the bunk is free for the next to come. */
+	const leave = () => {
+		settlers = Math.max(0, settlers - 1);
+		townMood.sad = 0;
 		const b = raft.bounds();
-		const [dx, dz] = [from.x - b.x, from.z - b.z];
-		const d = Math.hypot(dx, dz) || 1;
-		const start = { x: b.x + (dx / d) * (b.radius + 1.4), z: b.z + (dz / d) * (b.radius + 1.4) };
+		const p = at(quay);
+		ui.float("−1", p.x, p.y - 20, "bad");
+		ui.floatFace(RESIDENT, "sad", p.x, p.y - 46);
+		const start = { x: b.x + b.radius + 1.4, z: b.z };
 		const boat = createBoat(scene, "mover");
 		boat.moveTo(start.x, start.z);
-		boat.face(Math.atan2(-dz, dx));
-		boats.push({ boat, ...start, ux: dx / d, uz: dz / d, start: time });
+		boat.face(0);
+		boats.push({ boat, ...start, ux: 1, uz: 0, start: time });
 		audio.castOff({ x: start.x, y: 0, z: start.z });
 		census();
 		ui.bump("residents");
 		dirty = true;
-		// The last household gone leaves the base empty, not over: the decks are still there to fill again.
-		if (homes.size === 0 && !mode.creative) ui.news("The last household has left this base", "bad");
+		if (residents === 0 && !mode.creative) ui.news("The last resident has left this base", "bad");
 	};
 
 	const feel = (dt: number) => {
-		const ease = 1 - Math.exp(-dt / MOOD_LAG);
-		const total = weighing();
-		for (const [house, home] of [...homes]) {
-			home.mood += (deserved(house, total) - home.mood) * ease;
-			if (moodOf(home.mood) === "sad") {
-				home.sad += dt;
-				if (time - home.cried > 9) {
-					home.cried = time;
-					const p = at(house);
-					ui.floatFace(house, "sad", p.x, p.y - 30);
-				}
-				if (home.sad > mode.patience) leave(house);
-			} else {
-				home.sad = Math.max(0, home.sad - dt * 0.5);
-			}
+		if (residents === 0) return;
+		townMood.mood += (deserved() - townMood.mood) * (1 - Math.exp(-dt / MOOD_LAG));
+		if (moodOf(townMood.mood) !== "sad") {
+			townMood.sad = Math.max(0, townMood.sad - dt * 0.5);
+			return;
 		}
+		townMood.sad += dt;
+		if (time - townMood.cried > 9) {
+			townMood.cried = time;
+			const p = at(quay);
+			ui.floatFace(RESIDENT, "sad", p.x, p.y - 30);
+		}
+		if (townMood.sad > mode.patience) leave();
 	};
 
-	/** Marks the berths: amber where a platform is on its way, and cyan for every open one while placing. */
+	/** Clears the marks over the berths: platforms are not ordered any more. */
 	const mark = () => {
 		for (let n = 0; n < markers; n++) structures.clear(MARKER - n);
 		markers = 0;
-		const pending = raft.pending();
-		for (const slot of pending) structures.raise(MARKER - markers++, slot, ORDERED_PRISM, time, true);
-		// Every open berth shows while a platform is being picked, and while the colonist has one on the line.
-		// So do they while a build is picked: tapped onto a berth, it is ordered platform and all.
-		const picking = isPlatform(tool) || (tool !== null && tool !== "clear" && tool !== "upgrade" && tool !== "upper" && tool !== "lower" && tool !== "dome" && !isSeabed(tool));
-		if (!picking && me.towing < 0) return;
-		for (const slot of raft.openBerths()) {
-			// A dock is only offered a berth that keeps a side on open water.
-			if (tool === "dock" && openSides(slot) < 1) continue;
-			if (!pending.some((p) => Math.hypot(p.x - slot.x, p.z - slot.z) < 0.1)) structures.raise(MARKER - markers++, slot, BERTH_PRISM, time, true);
-		}
 	};
 
-	/** Whether the yard has finished a platform, and whether it is past waiting: on a line and moving, or sliding in. */
-	const ready = (i: number) => time - (orders.get(i)?.since ?? 0) >= buildTime();
-	const leftToBuild = (i: number) => Math.max(0, buildTime() - (time - (orders.get(i)?.since ?? 0)));
-	const waiting = (i: number) => raft.state(i) === "towed" && raft.waiting(i);
-	/** Where a new platform takes shape: on the water by the quay, clear of any other still waiting there. */
-	const yardSpot = () => {
-		const yard = raft.spot(quay);
-		const b = raft.bounds();
-		const from = Math.atan2(yard.z - b.z, yard.x - b.x) + 0.5;
-		const lying = raft.tows();
-		// Not on top of the colonist's own tug, wherever they have left it.
-		const own = tugs[0]?.placed ? tugs[0] : null;
-		for (let n = 0; n < 24; n++) {
-			const a = from + (0.9 * n) / Math.max(1, (b.radius + 2.4) / 2.4);
-			const at = { x: b.x + (b.radius + 2.4) * Math.cos(a), z: b.z + (b.radius + 2.4) * Math.sin(a) };
-			if (!lying.some((tow) => Math.hypot(tow.x - at.x, tow.z - at.z) < 2.6) && !(own && Math.hypot(own.x - at.x, own.z - at.z) < 2.4)) return at;
-		}
-		return { x: b.x + (b.radius + 2.4) * Math.cos(from), z: b.z + (b.radius + 2.4) * Math.sin(from) };
-	};
-	/** Gives each finished platform nobody is on to an idle tug: one moved to the front first, then whichever tug and platform are nearest, a long wait counting for a little. */
-	const dispatch = () => {
-		const idle = tugs.filter((tug, n) => tug.placed && tug.job < 0 && n !== 0);
-		const open = [...orders].filter(([i]) => ready(i) && waiting(i) && i !== me.towing && !tugs.some((tug) => tug.job === i));
-		while (idle.length && open.length) {
-			let low = Infinity;
-			let pick: [number, number] = [0, 0];
-			idle.forEach((tug, a) => {
-				open.forEach(([i, order], b) => {
-					const p = raft.afloat(i);
-					const score = Math.hypot(p.x - tug.x, p.z - tug.z) - 0.2 * Math.min(60, time - order.since - buildTime()) - (order.urgent ? 1000 : 0);
-					if (score < low) {
-						low = score;
-						pick = [a, b];
-					}
-				});
-			});
-			const tug = idle.splice(pick[0], 1)[0];
-			const order = open.splice(pick[1], 1)[0];
-			if (!tug || !order) break;
-			tug.job = order[0];
-			tug.sent = false;
-			tug.way = null;
-			audio.horn({ x: tug.x, y: 0.3, z: tug.z });
-		}
-	};
 	/** The next point for a tug to make for on its way to `goal`: between the decks, never over one. The way is kept until the goal moves or the raft changes. */
 	const wayTo = (tug: Tug, goal: { x: number; z: number }) => {
 		const w = tug.way;
@@ -3049,48 +2496,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** How fast the colonist's parked tug is eased out of the way; seconds a tug tries for a line before it throws it from where it is; and seconds a finished platform lies with no tug to take it before the yard has it back. */
 	const PARKED_YIELD = 1.4;
-	const ORDER_TRIES = 20;
-	const ORDER_WAIT = 180;
-	/** A finished platform with no tug that could ever take it (the only tug is the colonist's own, and they have not put a line on it) is not left marked for ever: it is said, and then the yard takes it back and returns what was paid. */
-	const overdue = (dt: number) => {
-		const fleet = tugs.some((tug, n) => tug.placed && n !== 0);
-		for (const [i, order] of [...orders]) {
-			if (fleet || !ready(i) || !waiting(i) || i === me.towing) {
-				order.idle = 0;
-				order.warned = false;
-				continue;
-			}
-			order.idle = (order.idle ?? 0) + dt;
-			const label = PLATFORMS.find((k) => k.id === order.kind)?.label ?? "platform";
-			if (order.idle > ORDER_WAIT * 0.5 && !order.warned) {
-				order.warned = true;
-				ui.news(`The ${label.toLowerCase()} is lying at the yard: take it in tow from your tug, or the yard has it back in ${Math.round(ORDER_WAIT - order.idle)} s`, "bad");
-			}
-			if (order.idle <= ORDER_WAIT || !raft.scrap(i)) continue;
-			orders.delete(i);
-			credits += order.paid;
-			for (const [item, count] of order.bill ?? []) body.store.set(item, (body.store.get(item) ?? 0) + count);
-			const back = quoteText({ held: order.bill ?? [], buy: order.paid });
-			if (order.paid) ui.bump("credits");
-			ui.news(back ? `Nobody put a line on the ${label.toLowerCase()}: the yard has taken it back · ${back} returned` : `Nobody put a line on the ${label.toLowerCase()}: the yard has taken it back`, "bad");
-			audio.castOff();
-			mark();
-			dirty = true;
-		}
-	};
 	const wakes = new Map<number, { x: number; z: number; heading: number; speed: number; trail: number }>();
 	const sail = (dt: number) => {
 		const b = raft.bounds();
-		const lead = (i: number, by: number) => {
-			const p = raft.afloat(i);
-			const [dx, dz] = [b.x - p.x, b.z - p.z];
-			const d = Math.hypot(dx, dz) || 1;
-			return { x: p.x + (dx / d) * by, z: p.z + (dz / d) * by };
-		};
 		const docks = [...uses].filter(([i, use]) => use === "dock" && raft.state(i) === "moored").map(([i]) => i);
 		const lying = raft.tows();
-		if (orders.size) dispatch();
-		if (orders.size) overdue(dt);
 		tugs.forEach((tug, n) => {
 			// Idle tugs tie up off the docks, one to a dock; the rest lie off the raft, spaced round it.
 			const berth = 0.4 + n * ((2 * Math.PI) / Math.max(8, tugs.length));
@@ -3144,29 +2554,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			}
 			// Wherever it was called to, it stops on open water, clear of every deck.
 			if (mine) goal = raft.clearOfDecks(goal.x, goal.z, TUG_ROOM + 0.05);
-			let straight: { x: number; z: number } | null = null;
-			let job = tug.job;
-			// Moored, sliding in or cancelled: the job is done.
-			if (job >= 0 && (!orders.has(job) || raft.state(job) !== "towed" || job === me.towing)) job = tug.job = -1;
-			let towing = false;
-			if (job >= 0) {
-				const p = raft.afloat(job);
-				if (raft.waiting(job)) {
-					// Come up to it and, once the yard is done with it, take up the tow.
-					goal = lead(job, 1.6);
-					const order = orders.get(job);
-					if (order && ready(job)) order.tried = (order.tried ?? 0) + dt;
-					// Kept off it too long by whatever lies between, the line is thrown from where the tug is.
-					if (ready(job) && (Math.hypot(p.x - tug.x, p.z - tug.z) < 2.8 || (order?.tried ?? 0) > ORDER_TRIES)) raft.go(job);
-				} else if (raft.remaining(job) < 2) {
-					// Nearly there: let go of the line and stand clear while it slides in.
-					job = tug.job = -1;
-					tug.way = null;
-				} else {
-					straight = raft.ahead(job, 1.7);
-					towing = true;
-				}
-			}
+			const straight: { x: number; z: number } | null = null;
+			// No platform is ordered any more, so there is none to tow: a tug only keeps its berth.
+			const job = (tug.job = -1);
+			const towing = false;
 			const next = straight ?? wayTo(tug, goal);
 			raft.makeWay(tug.x, tug.z, 1.7, job);
 			const [dx, dz] = [next.x - tug.x, next.z - tug.z];
@@ -3241,12 +2632,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		hanging.push({ ...effect, until: time + effect.seconds });
 		ui.news(effect.label, (effect.mood ?? 0) < 0 || (effect.income ?? 1) < 1 || (effect.fish ?? 1) < 1 || (effect.exports ?? 1) < 1 ? "bad" : "good");
 	};
-	/** How many households follow a trade, bigger houses counting for more. */
-	const skilled = (trade: string) => [...homes.keys()].reduce((sum, house) => sum + (callingOf(house) === trade ? level(house) : 0), trade === "Scientist" ? STATION_SCIENTISTS * weight("station") : 0);
-	const happy = () => {
-		const moods = [...homes.values()].map((home) => home.mood);
-		return moods.length > 0 && moodOf(moods.reduce((sum, m) => sum + m, 0) / moods.length) === "happy";
-	};
+	/** How many residents follow a trade, and the lab benches count for Scientists. */
+	const skilled = (trade: string) => Array.from({ length: residents }, (_, n) => RESIDENT + n).filter((who) => callingOf(who) === trade).length + (trade === "Scientist" ? STATION_SCIENTISTS * (kitTally().counts.get("labbench") ?? 0) : 0);
+	const happy = () => residents > 0 && moodOf(townMood.mood) === "happy";
 
 	/** What each answer on the card that is up gives or takes in things. */
 	let tellingItems: readonly (Partial<Record<ItemId, number>> | undefined)[] | null = null;
@@ -3332,7 +2720,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 
 	const disaster = () => {
 		nextDisaster = time + 240 + Math.random() * 200;
-		const strain = weight("fish") + 2 * weight("mine") + 5 * sunken("rig").length - greenery() - 2 * reefs() - sunken("kelp").length;
+		const strain = (kitTally().counts.get("pen") ?? 0) + 5 * sunken("rig").length - 0.5 * (kitTally().counts.get("planter") ?? 0) - 2 * reefs() - sunken("kelp").length;
 		if (strain > 5 && Math.random() < 0.55) {
 			audio.hungry();
 			ui.banner("Ecosystem collapse");
@@ -3386,22 +2774,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	 */
 	const waveLands = () => {
 		if (gone) return;
-		const warned = weight("comms") > 0;
-		let lost = 0;
-		for (const [i, use] of [...uses]) {
-			if (use === "bare" || i === quay || raft.state(i) !== "moored" || raft.around(i).length >= 4) continue;
-			// A deck on a foundation rides it out.
-			if (sunk.some((b) => b.kind === "foundation" && b.deck === i)) continue;
-			if (Math.random() > (warned ? 0.1 : 0.28) * (weight("lighthouse") > 0 ? LIGHTHOUSE_WAVE : 1)) continue;
-			if (level(i) > 1) fit(i, use, false, 0, level(i) - 1);
-			else fit(i, "bare");
-			lost++;
-		}
+		// The raft rides it out: what is built with the kit is lashed down.
 		census();
-		if (lost) {
-			audio.castOff();
-			ui.news(`${lost} lost to the wave`, "bad");
-		} else ui.news("The wave passed", "good");
+		ui.news("The wave passed", "good");
 	};
 	if (due.wave !== undefined) timers.after(OPENS, due.wave, waveLands, "wave");
 
@@ -3612,26 +2987,32 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		};
 	};
 
-	const upgradeCost = (i: number) => Math.round((spec(uses.get(i) ?? "bare")?.cost ?? 0) * ([1.5, 3, 5, 8][level(i) - 1] ?? 8) * mode.prices);
-	/** Who lives at a house, for their card. */
-	/** How many times each household has been spoken to this session: they do not say the same thing twice running. */
+	/** How many times each resident has been spoken to this session: they do not say the same thing twice running. */
 	const turns = new Map<number, number>();
-	const person = (house: number, mood: Mood) => {
-		const trade = [...owners].find(([, owner]) => owner === house)?.[0];
-		const job = (trade !== undefined && TRADES[uses.get(trade) ?? ""]) || callingOf(house);
-		const label = grumble(mood, house);
-		const turn = turns.get(house) ?? 0;
-		turns.set(house, turn + 1);
-		return { id: house, mood, label, name: nameOf(house), job, bio: [...bioOf(house)], says: sayingOf({ id: house, mood, label, job, turn, night: lit === "night" }) };
+	/** The trades the base's parts make of its residents (faces.ts `TRADES`): one resident to each part that has one, in turn. */
+	const tradesHere = () => [...kitTally().counts].flatMap(([id, n]) => Array.from({ length: TRADES[id] ? n : 0 }, () => TRADES[id] ?? ""));
+	/** Who resident `who` is, for their card. */
+	const person = (who: number, mood: Mood) => {
+		const job = tradesHere()[who - RESIDENT] || callingOf(who);
+		const label = grumble(mood);
+		const turn = turns.get(who) ?? 0;
+		turns.set(who, turn + 1);
+		return { id: who, mood, label, name: nameOf(who), job, bio: [...bioOf(who)], says: sayingOf({ id: who, mood, label, job, turn, night: lit === "night" }) };
 	};
-	/** What a favour is told of the town and the asker. */
-	const favourView = (house: number): FavourView => ({
-		builds: Object.fromEntries(BUILDS.map((b) => [b.id, weight(b.id)])),
-		items: Object.fromEntries(ITEM_IDS.map((id) => [id, have(id)])),
-		residents: everyone(),
-		tax,
-		parkNear: raft.around(house).some((j) => uses.get(j) === "grass"),
-	});
+	/** Whether a planter stands within three cells of the bunk resident `who` sleeps in. Two sleep to a bunk. */
+	const planterNear = (who: number) => {
+		const all = blocks.all();
+		const bunks = all.filter((one) => one.id === "bunk");
+		const bunk = bunks[Math.floor((who - RESIDENT) / 2) % Math.max(1, bunks.length)];
+		return !!bunk && all.some((one) => (one.id as string) === "planter" && one.at.every((v, n) => Math.abs(v - (bunk.at[n] ?? 0)) <= 3));
+	};
+	/** What a favour is told of the base and the asker: the kit's parts and the seabed's builds by kind. */
+	const favourView = (who: number): FavourView => {
+		const kit = kitTally();
+		const builds: Record<string, number> = Object.fromEntries(kit.counts);
+		for (const b of sunk) builds[b.kind] = (builds[b.kind] ?? 0) + 1;
+		return { builds, dry: Object.fromEntries(kit.dry), items: Object.fromEntries(ITEM_IDS.map((id) => [id, have(id)])), residents: everyone(), tax, parkNear: planterNear(who) };
+	};
 	/** Somebody spoken to may have a favour to ask, to thank for, or to have given up on. True if a card went up. */
 	const favourTalk = (house: number, job: string, mood: Mood) => {
 		if (telling || calling) return false;
@@ -3653,96 +3034,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return true;
 	};
 
-	/** The town's books, for the labels. */
-	const books = (): Books => ({
-		town: townNow(),
-		flow,
-		tax,
-		fishTax,
-		mineTax,
-		lift: bonus() * mode.wages,
-		ripens: mode.grow / map.crops,
-		harvest: ((HARVEST * mode.wages * tax) / 100) * bonus(),
-	});
-	/** What a tap at this pontoon would do, as the label says it, and the deck's numbers under it. */
-	const offer = (i: number): { label: string; dim?: boolean; lines?: string[] } | null => {
-		const state = raft.state(i);
-		if (state !== "moored") return null;
-		const use = uses.get(i) ?? "bare";
-		const area = areas().get(i);
-		const live = { holds: holds(i), street: onStreet.has(i), near: area?.near ?? 1, grid: area?.grid ?? true };
-		const next = use !== "bare" && use !== "street" && use !== "dock" && level(i) < MAX_LEVEL && !mode.creative ? upgradeCost(i) : null;
-		// Where the deck stands among the levels, for whoever is reading its numbers.
-		const storey = isUpper(i) ? ["Upper deck: up the stair from the deck below"] : uppers.has(i) ? [`Under an upper deck: only builds up to ${shown(UPPER_CLEAR)} m tall, clear of the stair`] : [];
-		if (tool === "dome") return { label: "Glass Dome", dim: true, lines: ["Tap open water beside the town: the dome stands under it"] };
-		if (tool === "lower") {
-			const why = lowerRefused(lower(i));
-			return { label: mode.creative ? "Lower Deck" : `Lower Deck · ${tag("lower", lowerCost())}`, dim: why !== "" || !afford("lower", lowerCost()), lines: [why, seaLevels(lower(i)) ? `Level ${seaLevels(lower(i)) + 1} of rooms, ${shown(-seaFloor(seaLevels(lower(i)) + 1))} m down` : `A room under this deck, ${shown(-seaFloor(1))} m down`].filter(Boolean) };
-		}
-		if (tool === "upper") {
-			const why = upperRefused(i);
-			return { label: mode.creative ? "Upper Deck" : `Upper Deck · ${tag("upper", upperCost())}`, dim: why !== "" || !afford("upper", upperCost()), lines: [why].filter(Boolean) };
-		}
-		if (tool === "clear") {
-			if (isUpper(i) && use === "bare") return { label: "Remove Upper Deck", lines: ["Takes the upper deck and its stair down", "Nothing is refunded"] };
-			return use === "bare" || use === "street" || use === "dock" || i === quay ? null : { label: `Clear ${spec(use)?.label ?? ""}`, lines: ["Removes the build: the deck stays", "Nothing is refunded"] };
-		}
-		if (tool === "upgrade") {
-			const b = spec(use);
-			if (!b || use === "street" || use === "dock") return null;
-			if (level(i) >= MAX_LEVEL) return { label: `${b.label} · Top level`, dim: true, lines: statLines(use, level(i), books(), live) };
-			const why = refused(i, use, level(i) + 1);
-			if (why) return { label: `Upgrade ${b.label}`, dim: true, lines: [why, ...storey] };
-			return {
-				label: mode.creative ? `Upgrade ${b.label}` : `Upgrade ${b.label} · ${tag(use, upgradeCost(i))}`,
-				dim: !afford(use, upgradeCost(i)),
-				lines: [`At level ${level(i) + 1}:`, ...statLines(use, level(i) + 1, books())],
-			};
-		}
-		if (use === "bare") {
-			const b = tool && !isPlatform(tool) && !isSeabed(tool) ? spec(tool) : null;
-			if (!b) return { label: isUpper(i) ? "Upper deck" : "Bare deck", dim: true, lines: ["Pick a build from the Supplier, then tap here", ...storey, ...(isUpper(i) ? [`Takes: ${UPPER_BUILDS.filter((id) => allowed(spec(id) ?? {})).map((id) => spec(id)?.label).join(", ")}`, "Clear takes the upper deck down"] : [])] };
-			const why = refused(i, b.id);
-			if (why) return { label: b.label, dim: true, lines: [why, ...storey] };
-			// What this very spot would do to it, and it to the decks beside.
-			const view = previewOf(b.id, i, nodeList, serving, areas());
-			const here = [...view.self.map((note) => note.text), ...view.others.map((other) => other.text)];
-			return { label: mode.creative ? b.label : `${b.label} · ${tag(b.id, price(b))}`, dim: !afford(b.id, price(b)), lines: here };
-		}
-		const lines = [...statLines(use, level(i), books(), live, next), ...storey];
-		// What it gets from where it stands, and from what: its neighbours first, its power line last.
-		const notes = area?.notes ?? [];
-		lines.unshift(...notes.filter((note) => note.from >= 0 || !note.good).map((note) => note.text));
-		lines.push(...notes.filter((note) => note.from < 0 && note.good).map((note) => note.text));
-		const have = stock.get(i) ?? 0;
-		if (use === "fish") {
-			lines.unshift(have >= holdOf(i) - 0.01 ? `Full: ${fmt(have)} of catch waiting, the rest is going to waste` : `Waiting: ${fmt(have)} of ${fmt(holdOf(i))} catch · worth ${catchPay(i)} credits now`);
-			return { label: catchPay(i) >= 1 ? `Fish ${level(i)} · Collect ${catchPay(i)}` : `Fish ${level(i)}`, lines };
-		}
-		if (use === "mine") {
-			const room = flow.store - ore;
-			lines.unshift(have >= holdOf(i) - 0.01 ? `Heap full at ${fmt(have)} ore: digging has stopped` : `Heap: ${fmt(have)} of ${fmt(holdOf(i))} ore`);
-			if (room < 0.5 && have >= 0.5) lines.unshift("Port store full: a Factory uses ore, Ports and Docks ship it");
-			return { label: have >= 0.5 ? `Mining ${level(i)} · Collect ${fmt(Math.min(have, Math.max(0, room)))} ore` : `Mining ${level(i)}`, dim: have >= 0.5 && room < 0.5, lines };
-		}
-		if (use === "house") {
-			const home = homes.get(i);
-			const mood = moodOf(home?.mood ?? 0.7);
-			const left = Math.max(0, Math.round(mode.patience - (home?.sad ?? 0)));
-			lines.unshift(mood === "sad" ? `Sad: ${grumble(mood, i)} · leaves in ${left} s` : `${mood === "happy" ? "Happy" : "Fine"}: ${grumble(mood, i)}`);
-			return { label: `House ${level(i)}`, lines };
-		}
-		if (use === "grass") return { label: `Park ${level(i)}${(parkBoost.get(i) ?? 1) > 1 ? ` · ×${parkBoost.get(i)}` : ""}`, lines };
-		const crop = crops.get(i);
-		if (crop) {
-			if (crop.growth >= 1) return { label: `Farm ${level(i)} · Harvest`, lines };
-			return { label: `Farm ${level(i)} · Water · ${Math.round(crop.growth * 100)}% ripe`, dim: time - crop.watered < WATER_EVERY, lines };
-		}
-		const b = spec(use);
-		return b ? { label: use === "street" || use === "dock" ? b.label : `${b.label} ${level(i)}`, lines } : null;
+	/** One of the residents speaks up, in turn: a favour asked or thanked for, or a few words. */
+	const speak = () => {
+		if (telling || calling || residents < 1) return;
+		const who = RESIDENT + (shiftsPaid % residents);
+		const mood = moodOf(townMood.mood);
+		const one = person(who, mood);
+		if (favourTalk(who, one.job, mood)) return;
+		audio.babble(mood);
+		ui.talk(one);
 	};
 
-	const upperLines = () => [`A deck ${shown(UPPER_HEIGHT)} m over this one, on columns, with a stair: up to ${MOST_STOREYS} can be stacked`, "It is a deck: tap it to build on it", "Tap beside a deck in the air to build out sideways from it", `On top: ${UPPER_BUILDS.filter((id) => allowed(spec(id) ?? {})).map((id) => spec(id)?.label).join(", ")}`, `Underneath: only what stands up to ${shown(UPPER_CLEAR)} m tall and leaves the stair clear`, "The two levels are neighbours: power and effects pass between them", "Counts as a platform for anchors · two levels is the most"];
+	/** The rates and what lifts them, for the labels. */
+	const books = () => ({ tax, fishTax, mineTax, lift: bonus() * mode.wages });
 	const persist = () => {
 		if (gone) return;
 		const moored = (i: number) => raft.state(i) === "moored";
@@ -3760,9 +3064,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			site,
 			berths: raft.berths().filter(([i]) => moored(i)),
 			uses: [...uses].filter(([i]) => moored(i)),
-			crops: [...crops].map(([i, crop]) => [i, Math.round(crop.growth * 100) / 100]),
-			homes: [...homes].map(([i, home]) => [i, Math.round(home.mood * 100) / 100, Math.round(home.sad)]),
-			owners: [...owners],
+			crops: [],
+			homes: [],
+			owners: [],
+			mood: [Math.round(townMood.mood * 100) / 100, Math.round(townMood.sad)],
 			seabed: sunk.map((b) => [b.kind, Math.round(b.wx * 100) / 100, Math.round(b.wz * 100) / 100, b.deck]),
 			drift: [Math.round(adrift.x * 100) / 100, Math.round(adrift.z * 100) / 100],
 			anchorsUp,
@@ -3786,16 +3091,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			tier,
 			built: [...builtOnce],
 			marks: [marks.residents, marks.platforms],
-			levels: [...levels],
+			levels: [],
 			tugs: tugs.length,
-			orders: [...orders].flatMap(([i, order]): [number, number, PlatformId, number, Bill?][] => {
-				const at = raft.state(i) === "towed" ? raft.berthOf(i) : null;
-				if (!at) return [];
-				const [x, z] = [Math.round(at.x * 100) / 100, Math.round(at.z * 100) / 100];
-				return [order.bill ? [x, z, order.kind, order.paid, order.bill] : [x, z, order.kind, order.paid]];
-			}),
 			unrest: [Math.round(churn * 100) / 100, Math.round(rested)],
-			stock: [...stock].filter(([i, have]) => moored(i) && have > 0).map(([i, have]) => [i, Math.round(have * 10) / 10]),
 			oil: sunk.map((b) => Math.round(b.held)),
 			larder: Math.round(larder * 10) / 10,
 			story: { seen: [...story.seen], choices: { ...story.choices } },
@@ -3952,7 +3250,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const step = todo.list().find((one) => FIRST_STEPS.includes(one.id));
 		return step ? { label: "", chapter: "First steps", items: [{ label: `${step.label} · ${step.done} / ${step.of}`, done: false }] } : null;
 	};
-	/** What stands between the player and something the Supplier sells: its plan is not learned ("Workbench"), or the base's tier is short ("Outpost"); "" when it is sold. */
+	/** What stands between the player and something to be built: its plan is not learned ("Workbench"), or the base's tier is short ("Outpost"); "" when it is sold. */
 	const lockOf = (what: string) => living.lock(what);
 	const titleOf = (id: string) => [...BUILDS, ...PLATFORMS, ...SEABED].find((kind) => kind.id === id)?.label ?? ({ upper: "Upper Deck", lower: "Lower Deck", dome: "Glass Dome", base: "A second base", lane: "Shipping lanes", grass: "Park", yardTug: "A yard tug", dinghy: "Sailboat", sub: "Mini-sub", drone: "Builder drones" } as Record<string, string>)[id] ?? id;
 	/**
@@ -3976,11 +3274,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		for (const [id, n] of asked.held) draw(id, n);
 		credits -= asked.buy;
 	};
-	/** What the last thing paid for took: the things, to give back if it is undone, and the credits. */
-	let paidLast: { bill: Bill; credits: number } = { bill: [], credits: 0 };
 	/** Pays for something: what is held of its materials out of the store and the bag, and credits for the rest. False, and said, if it cannot be met. */
 	const pay = (what: string, cost: number, x: number, y: number) => {
-		paidLast = { bill: [], credits: 0 };
 		if (!cost || mode.creative) return true;
 		const lock = lockOf(what);
 		if (lock) {
@@ -3998,7 +3293,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		for (const [id, n] of asked.held) draw(id, n);
 		credits -= asked.buy;
 		if (asked.buy) ui.bump("credits");
-		paidLast = { bill: asked.held, credits: asked.buy };
 		ui.float(`−${quoteText(asked)}`, x, y);
 		return true;
 	};
@@ -4516,13 +3810,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		} else if (where === 2 && land !== null && land >= WADE) Object.assign(me, { x, z, ashore: true });
 		else if (!hullAt(x, z) || depth >= HULL) Object.assign(me, { x, z, wet: true, depth: where === 1 ? depth : 0 });
 	}
-	// Platforms that were on order when the game was saved are back on the water by the quay, built and waiting.
-	for (const [x, z, kind, paid, bill] of save?.orders ?? []) {
-		const slot = raft.openBerths().find((open) => Math.hypot(open.x - x, open.z - z) < 0.2);
-		const i = slot ? raft.launch(yardSpot()) : -1;
-		if (slot && i >= 0 && raft.moorAt(i, slot.q, slot.r)) orders.set(i, { since: -1e6, kind, paid, urgent: false, bill });
-	}
-	if (orders.size) mark();
 	/** Shows where the platform on the line would go if let go now: a post in that berth and a line to it. */
 	const aim = () => {
 		const target = me.towing >= 0 ? raft.dropTarget(me.towing, towReach()) : null;
@@ -6120,6 +5407,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		tallyAt = blocks.stamp();
 		const all = blocks.all();
 		const counts = new Map<string, number>();
+		// What stands in a room shut in from the sea, by kind: a favour can ask for a table in one.
+		const dry = new Map<string, number>();
 		let below = 0;
 		const surfaces: { x: number; z: number; top: number }[] = [];
 		for (const one of all) {
@@ -6129,13 +5418,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			// A floor is walked on at the foot of its cell, a pontoon on the top of its own.
 			if (part?.walk === "stand" && !one.pass) surfaces.push({ x, z, top: GRID_Y + (part.slot === "floor" ? y : y + 1) * RISE });
 			const foot = GRID_Y + y * RISE;
+			if (blocks.dry(x, y, z)) dry.set(one.id, (dry.get(one.id) ?? 0) + 1);
 			if (foot < 0 && blocks.dry(x, y, z)) below = Math.max(below, Math.ceil(-foot / RISE - 1e-6));
 		}
 		const machines = all.filter((one) => isMachine(one.id)).length;
 		const lift = blocks.buoyancy();
 		// While the hex raft is still the floor the kit is laid on, it carries whatever stands on it.
 		const afloat = raft.list().length > 0 || (lift.count > 0 && lift.spare >= 0 && lift.steady);
-		tally = { cells: cellsOf(surfaces), machines, afloat, below, counts };
+		tally = { cells: cellsOf(surfaces), machines, afloat, below, counts, dry };
 		return tally;
 	};
 
@@ -6175,7 +5465,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	 * rotors turn as the wind blows; drones fly by day.
 	 */
 	const working = (_owner: number, build: string) => {
-		if (build === "port") return [...orders.keys()].some((i) => !ready(i)) || boats.length > 0 || time < craneUntil ? 1 : 0;
+		if (build === "port") return boats.length > 0 || time < craneUntil ? 1 : 0;
 		if (build === "farm") return lit === "night" ? 0 : weather === "Storm" ? 0.4 : 1;
 		if (build === "wind") return weather === "Storm" ? 1.7 : weather === "Windy" ? 1.2 : 0.35;
 		if (build === "drones") return lit === "night" || weather === "Storm" ? 0 : 1;
@@ -6508,9 +5798,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		day++;
 		audio.dawn();
 		body.hunger = Math.max(6, body.hunger - passed * FED * 0.5 * living.hunger() * mode.hunger);
-		for (const crop of crops.values()) crop.growth = Math.min(1, crop.growth + (seconds / mode.grow) * map.crops);
-		for (const [i, crop] of crops) grow.setX(i, crop.growth);
-		grow.needsUpdate = true;
 		for (let n = 0; n < Math.min(12, Math.floor(seconds / SHIFT)); n++) payday();
 		if (research.doing) research.doing.left -= seconds;
 		dawn();
@@ -6522,14 +5809,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		ui.news(`Day ${day}: slept through the night`, "good");
 		persist();
 	};
-	/** A town with nothing in the purse is lent a little by the Supplier, once a day: so nobody is ever stuck. */
+	/** A base with nothing in the purse is lent a little, once a day: so nobody is ever stuck. */
 	const lend = () => {
-		if (mode.creative || credits >= 40 || lent === day || !homes.size) return;
+		if (mode.creative || credits >= 40 || lent === day || !residents) return;
 		const sum = 80 * (studied("relief") ? 2 : 1);
 		lent = day;
 		credits += sum;
 		ui.bump("credits");
-		ui.news(`The Supplier extends ${sum} credits to see the town through`, "good");
+		ui.news(`${sum} credits lent to see the base through`, "good");
 		dirty = true;
 	};
 	/** A blow at a shark. It counts only as the shark comes in, in the moment before it bites, and only when it is looked at. */
@@ -7357,7 +6644,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return took > 0;
 	};
 	/**
-	 * H at the helm, low or dry and away from home: the Supplier's tug takes the boat's line and brings her in to the
+	 * H at the helm, low or dry and away from home: a salvage tug takes the boat's line and brings her in to the
 	 * quay, for a callout and so much a hundred metres. Whoever cannot pay it all pays what they have.
 	 */
 	const towHome = () => {
@@ -7387,9 +6674,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (!above) follow.face(tug.heading, helmOf(me.vessel).look);
 		audio.horn();
 		dirty = true;
-		ui.news(fee ? `The Supplier's tug brought her in: ${fee} credits` : "The Supplier's tug brought her in, and asked nothing", "good");
+		ui.news(fee ? `A salvage tug brought her in: ${fee} credits` : "A salvage tug brought her in, and asked nothing", "good");
 	};
-	/** E away from the boat: she comes. One that is dry cannot, and is brought by the Supplier's tug for its fee; the skiff always can, on her panel or her oars. */
+	/** E away from the boat: she comes. One that is dry cannot, and is brought by a salvage tug for its fee; the skiff always can, on her panel or her oars. */
 	const whistle = (own: (typeof tugs)[number]) => {
 		const energy = ENERGY[me.vessel];
 		const dry = !mode.creative && energy.drive !== "wind" && me.vessel !== "skiff" && tankLevel(me.vessel, tankOf(me.vessel)) <= 0.001;
@@ -7399,7 +6686,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		own.called = raft.clearOfDecks(me.x, me.z, TUG_ROOM + 0.05);
 		own.way = null;
 		audio.horn();
-		return ui.news(dry ? `The ${boatWord()} is dry: the Supplier's tug brings her${fee ? `, for ${fee} credits` : ""}` : `${VESSELS[me.vessel].name} coming`, "good");
+		return ui.news(dry ? `The ${boatWord()} is dry: a salvage tug brings her${fee ? `, for ${fee} credits` : ""}` : `${VESSELS[me.vessel].name} coming`, "good");
 	};
 	/** Every frame: the sun on a panel and the shore lead on a battery, for every boat nobody is driving; and the quay's pump while it runs. */
 	const fuelTick = (dt: number) => {
@@ -7949,10 +7236,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (me.towing < 0) {
 			const i = raft.waitingNear(tug.x, tug.z, HOOK_REACH);
 			if (i < 0) return audio.deny();
-			if (!ready(i)) {
-				audio.deny();
-				return ui.news(`Yard needs ${Math.ceil(leftToBuild(i))} s more`, "bad");
-			}
 			me.towing = i;
 			const at = raft.afloat(i);
 			me.tow = { x: at.x, z: at.z, vx: 0, vz: 0 };
@@ -7972,7 +7255,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** A friend rings: ask them over, and if they like what they find they stay, and their family follows. */
 	const ring = () => {
 		nextCall = time + 45 + Math.random() * 40;
-		const room = [...uses].reduce((sum, [i, use]) => sum + (use === "house" && raft.state(i) === "moored" ? holds(i) : 0), builtNow().beds);
+		// Only with a bunk free: a settler has somewhere to sleep.
+		const room = builtNow().beds;
 		// Nobody ashore hears from the town until it has a mast to call from.
 		// In Survival they are castaways who have seen the decks from the rocks: no mast is needed to hear them.
 		if (telling || calling || room <= settlers || me.wet || me.move !== null) return;
@@ -7993,7 +7277,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			ui.news(`${who.name} is visiting`, "good");
 			timers.after(time, 25 / HURRY, () => {
 				if (gone) return;
-				const liked = happy() || [...homes.values()].every((home) => moodOf(home.mood) !== "sad");
+				const liked = happy() || moodOf(townMood.mood) !== "sad";
 				if (liked) {
 					settlers += 1;
 					census();
@@ -8999,7 +8283,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					{ key: "W A S D", label: "Swim the view" },
 					{ key: "Drag", label: "Look" },
 					{ key: "Scroll", label: "Depth" },
-					{ label: "Supplier: seabed builds" },
+					{ label: "Seabed builds: in the parts picker" },
 				]);
 			if (me.stair) return ui.prompt([{ key: "W", label: me.stair.dir > 0 ? "Up the stair" : "Down the stair" }, { key: "S", label: "Back" }]);
 			if (me.cellar) {
@@ -9038,8 +8322,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const stairHere = uppers.has(raft.nearestDeck(me.x, me.z).i);
 			const ready = atBench() ? living.ready()[0] : undefined;
 			ui.prompt([
-				// One of the Supplier's builds held on foot: a click sets it on the deck looked at.
-				...(tool && tool !== "clear" && tool !== "upgrade" && !building && !above ? [{ key: "Click", label: `Build: ${titleOf(tool)}` }] : []),
 				...(atBench() ? [ready ? { key: "K", label: `Make: ${ready.name}`, act: "make" as const } : { key: "Tab", label: "Workbench", act: "tech" as const }] : []),
 				...quayFuelKeys(),
 				...(atBunk() ? [sleepy() ? { key: "Z", label: "Sleep till morning", act: "sleep" as const } : { label: "Bunk: sleep here from evening" }] : []),
@@ -9089,21 +8371,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			...(hauled
 				? [target ? { key: "Space", label: target.own ? "Moor in its berth" : "Moor in this berth", act: "hook" as const } : { label: "No berth in reach" }]
 				: lying >= 0
-					? [ready(lying) ? { key: "Space", label: "Take in tow", act: "hook" as const } : { label: `Yard needs ${Math.ceil(leftToBuild(lying))} s more` }]
+					? [{ key: "Space", label: "Take in tow", act: "hook" as const }]
 					: []),
 			...(ashore ? [{ key: "E", label: hauled ? "Step off, leave the tow" : "Step off", act: "use" as const }] : []),
 			...scopeKey,
 			...(!hauled && lying < 0 && !ashore && !me.crane && !me.lift ? (me.vessel === "dinghy" ? [{ key: "A D", label: "Tiller" }, { key: "S", label: "Spill the wind" }] : [{ key: "W S", label: motorNow.rowing || (motorNow.dead && ENERGY[me.vessel].oars > 0 && !motorNow.limp) ? (me.vessel === "skiff" ? "Oars" : "Paddle") : "Engine" }, { key: "A D", label: "Rudder" }, { key: "Shift", label: "Full ahead" }]) : []),
 		]);
 		const compass = bearing(Math.cos(tug.heading), Math.sin(tug.heading));
-		const order = hauled ? orders.get(me.towing) : undefined;
 		ui.helm({
 			knots: Math.abs(tug.speed) * 1.94,
 			astern: tug.speed < -0.05,
 			degrees: compass.degrees,
 			point: compass.point,
 			engine: helmWord(tug, iy, way.state === "Pushed"),
-			tow: hauled ? (PLATFORMS.find((kind) => kind.id === order?.kind)?.label ?? "Platform") : null,
+			tow: hauled ? "Platform" : null,
 			berth: hauled ? (target ? `${shown(target.d)} m` : "Out of reach") : null,
 			// The boats there are to change to, the one in use first marked: at the quay, or anywhere in Creative.
 			fleet: next && canChange(tug) ? VESSEL_ORDER.filter(hasBoat).map((id) => ({ id, name: VESSELS[id].name, on: id === me.vessel })) : null,
@@ -9113,53 +8394,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		});
 	};
 
-	/** What cancelling an order gives back: all of it while the yard is building, half once the platform is on the water. */
-	const refund = (i: number) => {
-		const paid = orders.get(i)?.paid ?? 0;
-		return ready(i) ? Math.floor(paid / 2) : paid;
-	};
-	const fleet = () => {
-		const b = raft.bounds();
-		const toward = (i: number) => {
-			const at = raft.berthOf(i);
-			return at ? bearing(at.x - b.x, at.z - b.z).point : "";
-		};
-		const queue = [...orders.keys()];
-		return {
-			tugs: tugs.map((tug, n) => {
-				const yours = n === 0;
-				const job = tug.job;
-				const doing = yours ? "yours" : job < 0 ? "idle" : !raft.waiting(job) ? "towing" : ready(job) ? "fetching" : "waiting";
-				return { n, doing, order: job, queue: queue.indexOf(job) + 1, berth: job >= 0 ? toward(job) : "", free: !yours && doing !== "towing" };
-			}),
-			orders: queue.map((i, n) => {
-				const order = orders.get(i);
-				const state = raft.state(i);
-				const left = Math.ceil(leftToBuild(i));
-				const phase = state === "gliding" ? "mooring" : state === "towed" && !raft.waiting(i) ? "towing" : i === me.towing ? "on your line" : left > 0 ? "building" : "ready";
-				return {
-					i,
-					queue: n + 1,
-					kind: PLATFORMS.find((kind) => kind.id === order?.kind)?.label ?? "",
-					berth: toward(i),
-					left,
-					phase,
-					tug: tugs.findIndex((tug) => tug.job === i),
-					urgent: order?.urgent ?? false,
-					/** What cancelling gives back; null once it is past cancelling. */
-					refund: state === "towed" ? refund(i) : null,
-					/** Whether a tug can still be sent to it. */
-					open: waiting(i) && i !== me.towing,
-				};
-			}),
-		};
-	};
+	/** The fleet: every boat the base keeps and what it is doing. */
+	const fleet = () => ({
+		tugs: tugs.map((tug, n) => {
+			const yours = n === 0;
+			return { n, doing: yours ? "yours" : "idle", order: -1, queue: 0, berth: "", free: !yours };
+		}),
+	});
 	const taxes = () => {
 		const now = rates();
 		const made = takings(now);
 		const total = weighing();
 		const mood = taxMood(now);
-		const sadAt = (shift: number) => [...homes.keys()].filter((house) => moodOf(deserved(house, total + shift)) === "sad").length;
+		// How many would be heading for sad: all of them or none, since the base has one mood.
+		const sadAt = (shift: number) => (moodOf(deserved(total + shift)) === "sad" ? residents : 0);
 		// A step now is free if it belongs to the decision being made, or the last one has sunk in.
 		const sore = !mode.creative && !flurry && rested < taxRest() && churn < TAX_UNREST_MOST ? TAX_UNREST : 0;
 		const step = (key: keyof Rates, by: number) => {
@@ -9416,7 +8664,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let nightWas = lookFor(map, cycle).light.night;
 	/** The hour a picture is lit for, as a share of the day, while one is being taken; null otherwise. */
 	let pictureAt: number | null = null;
-	const costs = () => Object.fromEntries(BUILDS.map((b) => [b.id, price(b)])) as Record<BuildId, number>;
 
 	return {
 		/** Advances the game; returns what to hand `scene.frame()`. */
@@ -9514,30 +8761,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			soundscape(dt, look.light.night);
 			storm(dt, look.light.night);
 
-			let changed = false;
-			const speed = (dt / mode.grow) * map.crops * (weather === "Storm" ? 0.6 : 1) * (studied("rotation") ? RESEARCH_GIVES.rotation : 1);
-			// A crop grows a little every frame, over minutes; how far along it is drawn is sent to the GPU ten times a
-			// second (and when it ripens), not sixty: every cell's growth goes each time any one of them changes.
-			const shown = performance.now();
-			const paint = shown - grewAt >= 100 || shown < grewAt;
-			if (paint) grewAt = shown;
-			for (const [i, crop] of crops) {
-				if (crop.growth >= 1) continue;
-				crop.growth = Math.min(1, crop.growth + speed);
-				if (paint || crop.growth >= 1) {
-					grow.setX(i, crop.growth);
-					changed = true;
-				}
-				if (crop.growth >= 1 && !crop.rung) {
-					crop.rung = true;
-					if (now - lastRipe > 0.6) {
-						lastRipe = now;
-						audio.ripe();
-					}
-				}
-			}
-			if (changed) grow.needsUpdate = true;
-
 			if (now - lastShift >= SHIFT) {
 				// From when it was due, not from this frame: the shifts do not slip by a frame each.
 				lastShift += SHIFT;
@@ -9545,11 +8768,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				payday();
 				dirty = true;
 			}
-			fly(now);
 			feel(dt);
 
-			flow = flowOf(townNow());
-			const moods = [...homes.values()].map((home) => home.mood);
+			flow = kitFlowOf(baseNow());
 			// The goal line says one thing: the tracked mission's next step; else, in the first hour, its next step; else
 			// what the next tier takes. Practice has its own steps (tour.ts), and none of these over them.
 			ui.goals(world.gym ? null : (missionGoal() ?? firstStep() ?? tierGoals(tier + 1, tierView())));
@@ -9568,34 +8789,25 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			ui.hud({
 				credits: mode.creative ? null : credits,
 				residents,
-				jobs,
-				goal: 0,
-				platforms: raft.moored(),
+				waiting: Math.max(0, settlers - residents),
+				cells: kitTally().cells,
 				day,
 				phase: phaseAt(cycle),
 				weather,
-				mood: moodOf(moods.length ? moods.reduce((sum, m) => sum + m, 0) / moods.length : 0.7),
-				sad: moods.filter((m) => moodOf(m) === "sad").length,
-				tugs: tugs.length,
-				tugsFree: tugs.filter((tug, n) => tug.job < 0 && n !== 0).length,
+				mood: moodOf(townMood.mood),
+				sad: residents && moodOf(townMood.mood) === "sad" ? residents : 0,
 				effects: hanging.map((e) => e.label),
 				tier: tierName(tier),
 				renown: renown.total(),
 				upkeep: upkeep(),
-				orders: orders.size,
 				power: { made: flow.powerMade, needed: flow.powerUsed },
 				food: { made: flow.foodMade, needed: flow.foodEaten },
 				water: { made: flow.waterMade, needed: flow.waterDrunk },
-				stock: ore + goods > 0.05 || weight("mine") + weight("factory") > 0 ? { ore, goods, store: flow.store } : null,
-				harbour: harbour(),
 				collect: uncollected(),
 				larder,
 				drift: driftNow(),
 				bases: { count: world.bases.length, lanes: world.lanes.length, name: world.bases[index]?.name ?? "" },
 			});
-			const listed: Record<string, number> = { ...costs(), upper: upperCost(), ...Object.fromEntries(PLATFORMS.map((kind) => [kind.id, platformCost(kind.id)])), ...Object.fromEntries(SEABED.map((kind) => [kind.id, sunkCost(kind.id)])) };
-			// In Survival the Supplier is paid in what has been gathered: each price is a list of materials.
-			ui.prices(listed, mode.creative ? null : credits, !mode.creative ? Object.fromEntries(Object.entries(listed).map(([id, cost]) => [id, { text: tag(id, cost), short: !afford(id, cost) }])) : undefined);
 			if (dirty && now - lastSave > 3) {
 				lastSave = now;
 				dirty = false;
@@ -9753,70 +8965,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					};
 			return { view: spy ? spyView : leaning, look };
 		},
-		/** Picks what the next tap on a bare deck builds; "clear" strips a deck; null puts the tools away. */
-		setTool(next: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower" | "dome" | null) {
+		/** Picks what the next tap on the seabed builds; null puts it away. */
+		setTool(next: SeabedId | null) {
 			tool = next;
-			mark();
-			showAreas();
 		},
 		tap(x: number, y: number, under = false) {
 			dirty = true;
-			// An upper deck: over a full deck whose build is low enough and leaves an edge clear for the stair.
-			if (tool === "dome") {
-				// Open water beside the town: a dome under it. Tapped again, it goes a level deeper.
-				const cell = cellUnder(x, y);
-				if (!cell) return;
-				if (domes.has(`${cell.q},${cell.r}`)) {
-					const why = sinkDome(cell.q, cell.r);
-					if (why) return ui.say(why, x, y);
-					audio.plant();
-					return ui.say(`Level ${domes.get(`${cell.q},${cell.r}`)?.level ?? 1}: ${shown(-seaFloor(domes.get(`${cell.q},${cell.r}`)?.level ?? 1))} m down`, x, y);
-				}
-				const why = domeRefused(cell.q, cell.r);
-				if (why) return ui.say(why, x, y);
-				if (!pay("dome", domeCost(), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
-				placeDome(cell.q, cell.r);
-				raised("dome");
-				audio.plant();
-				return;
-			}
-			if (tool === "lower") {
-				const picked = pickAt(x, y, true);
-				if (picked < 0) return;
-				const why = lowerRefused(lower(picked));
-				if (why) return ui.say(why, x, y);
-				if (!pay("lower", lowerCost(), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
-				sinkDeck(lower(picked));
-				raised("lower");
-				audio.plant();
-				return;
-			}
-			if (tool === "upper") {
-				// Whichever deck of a stack is tapped, the new one goes on its top.
-				const tapped = pickAt(x, y, true);
-				if (tapped < 0) {
-					// Out over open water beside a deck in the air: a deck built out sideways from it, at its height.
-					const out = airSpot(x, y);
-					if (!out) return;
-					if (!pay("upper", upperCost(), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
-					buildOut(out.q, out.r, out.n);
-					raised("upper");
-					audio.plant();
-					setTimeout(() => audio.rise(), 200);
-					return;
-				}
-				const i = up(lower(tapped), storeys(lower(tapped)));
-				const why = upperRefused(i);
-				if (why) return ui.say(why, x, y);
-				if (!pay("upper", upperCost(), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
-				raise(i);
-				raised("upper");
-				audio.plant();
-				setTimeout(() => audio.rise(), 200);
-				ui.talk({ ...SUPPLIER_CARD, mood: "happy", label: "" });
-				return;
-			}
-			// Building on the seabed: a foundation goes under a deck, anything else where the tap lands on the bottom.
+			// Building on the seabed: a foundation or an anchor goes under a deck, anything else where the tap lands on the bottom.
 			if (isSeabed(tool)) {
 				const kind = tool;
 				if (!allowed(SEABED.find((k) => k.id === kind) ?? {})) return ui.say("Not in this climate", x, y);
@@ -9843,163 +8998,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				settle();
 				return;
 			}
-			// Clearing the seabed: the nearest thing built there goes.
-			if (tool === "clear" && below) {
-				// A dome, where one is tapped.
-				const cell = cellUnder(x, y);
-				if (cell && domes.has(`${cell.q},${cell.r}`)) {
-					removeDome(cell.q, cell.r);
-					audio.castOff();
-					return showAreas();
-				}
-				// The bottom level of the rooms under a deck, where one is tapped.
-				const rooms = pickAt(x, y, true);
-				if (rooms >= 0 && lowers.has(rooms)) {
-					raiseLower(rooms);
-					audio.castOff();
-					return showAreas();
-				}
-				const point = seabed.pick(scene.camera, (x / size.width) * 2 - 1, 1 - (y / size.height) * 2);
-				const n = point ? sunk.findIndex((b) => Math.hypot(b.wx - point.x, b.wz - point.z) < 3) : -1;
-				const taken = sunk[n];
-				if (!taken) return audio.deny();
-				if (taken.at) seabed.remove(taken.at.x, taken.at.z);
-				sunk.splice(n, 1);
-				areasStale = true;
-				audio.castOff();
-				return;
-			}
-			// Ordering a platform: a tap on an open berth has the yard build one for it.
-			if (isPlatform(tool)) {
-				const kind = tool;
-				const slot = raft.pickBerth(x, y, size.width, size.height);
-				if (!slot) return;
-				// A dock is a pier: it must keep a side on open water.
-				const where = raft.openBerths().find((open) => open.q === slot.q && open.r === slot.r);
-				if (kind === "dock" && where && openSides(where) < 1) return ui.say("A dock needs open water on one side", x, y);
-				if (!raft.stock()) return ui.say("Yard is out of hulls", x, y);
-				if (!pay(kind, platformCost(kind), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
-				// It takes shape on the water by the quay, and waits there for a tug.
-				const i = raft.launch(yardSpot());
-				if (i >= 0 && raft.moorAt(i, slot.q, slot.r)) {
-					orders.set(i, { since: time, kind, paid: paidLast.credits, urgent: false, bill: paidLast.bill.length ? paidLast.bill : undefined });
-					audio.plant();
-					ui.did("order");
-				}
-				mark();
-				return;
-			}
 			const i = pickAt(x, y, under);
-			// A build tapped onto an open berth: the yard builds a platform for it, and the build goes up the moment the
-			// platform is moored. One tap for what was two orders and a wait between them.
-			const wanted = i < 0 && tool && tool !== "clear" && tool !== "upgrade" && !below ? spec(tool) : null;
-			const berthFor = wanted ? raft.pickBerth(x, y, size.width, size.height) : null;
-			if (wanted && berthFor) {
-				if (!allowed(wanted)) return ui.say("Not in this climate", x, y);
-				if (!raft.stock()) return ui.say("Yard is out of hulls", x, y);
-				if (!pay("flotation", platformCost("flotation"), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
-				const hull = paidLast;
-				const then = pay(wanted.id, price(wanted), x, y) ? wanted.id : undefined;
-				const made = raft.launch(yardSpot());
-				if (made >= 0 && raft.moorAt(made, berthFor.q, berthFor.r)) {
-					orders.set(made, { since: time, kind: "flotation", paid: hull.credits, urgent: false, bill: hull.bill.length ? hull.bill : undefined, then });
-					audio.plant();
-					ui.did("order");
-				}
-				mark();
-				return;
-			}
 			if (i < 0) return tapWater(x, y);
-			if (raft.state(i) !== "moored") return;
-			const use = uses.get(i) ?? "bare";
-			if (tool === "clear") {
-				// A bare upper deck comes down, stair and all.
-				if (isUpper(i) && use === "bare") {
-					lowerDeck(lower(i));
-					audio.castOff();
-					showAreas();
-					return;
-				}
-				// Streets and docks are platforms in themselves: there is nothing on them to clear.
-				if (use === "bare" || use === "street" || use === "dock" || i === quay) return audio.deny();
-				fit(i, "bare");
-				census();
-				audio.castOff();
-				showAreas();
-				return;
-			}
-			if (tool === "upgrade") {
-				if (use === "bare" || use === "street" || use === "dock" || level(i) >= MAX_LEVEL) return audio.deny();
-				const why = refused(i, use, level(i) + 1);
-				if (why) return ui.say(why, x, y);
-				if (!pay(use, upgradeCost(i), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
-				turnStair(i, use, level(i) + 1);
-				const before = residents;
-				fit(i, use, false, crops.get(i)?.growth ?? 0, level(i) + 1);
-				census();
-				audio.rise();
-				if (residents > before) {
-					const p = at(i);
-					ui.float(`+${residents - before}`, p.x, p.y - 30, "good");
-					ui.bump("residents");
-				}
-				ui.talk({ ...SUPPLIER_CARD, mood: "happy", label: "" });
-				settle();
-				return;
-			}
-			if (use === "bare") {
-				const b = tool && !isSeabed(tool) ? spec(tool) : null;
-				if (!b) return audio.deny();
-				if (!allowed(b)) return ui.say("Not in this climate", x, y);
-				const why = refused(i, b.id);
-				if (why) return ui.say(why, x, y);
-				if (!pay(b.id, price(b), x, y)) return ui.talk({ ...SUPPLIER_CARD, mood: "sad", label: "" });
-				raised(b.id);
-				turnStair(i, b.id);
-				fit(i, b.id);
-				census();
-				audio.plant();
-				if (b.id !== "grass" && b.id !== "farm" && b.id !== "fish") setTimeout(() => audio.rise(), 200);
-				if (b.id === "house") {
-					const p = at(i);
-					ui.float(`+${holds(i)}`, p.x, p.y - 30, "good");
-					ui.bump("residents");
-				}
-				ui.talk({ ...SUPPLIER_CARD, mood: "happy", label: "" });
-				ui.did("build");
-				settle();
-				showAreas();
-				return;
-			}
-			if (use === "house") {
-				const mood = moodOf(homes.get(i)?.mood ?? 0.7);
-				audio.babble(mood);
-				const who = person(i, mood);
-				ui.talk(who);
-				ui.did("talk");
-				favourTalk(i, who.job, mood);
-				return;
-			}
-			const crop = crops.get(i);
-			if (crop && crop.growth >= 1) return harvest(i);
-			if (crop) {
-				if (time - crop.watered < WATER_EVERY) return;
-				crop.watered = time;
-				crop.growth = Math.min(0.999, crop.growth + WATERING);
-				audio.water();
-				return;
-			}
-			// A pen with a catch waiting or a mine with a heap: a tap brings it in.
-			if ((use === "fish" || use === "mine") && collect(i)) return;
-			// A workplace: whoever runs it has a word.
-			const owner = owners.get(i);
-			if (owner !== undefined && homes.has(owner)) {
-				const mood = moodOf(homes.get(owner)?.mood ?? 0.7);
-				audio.babble(mood);
-				const who = person(owner, mood);
-				ui.talk(who);
-				favourTalk(owner, who.job, mood);
-			} else audio.ui();
+			if (raft.state(i) === "moored") audio.ui();
 		},
 		/** For tests: where things are and what is going on. */
 		debug: () => ({
@@ -10086,23 +9087,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			seen: seen.reduce((sum, v) => sum + v, 0),
 			unrest: { churn, rested, flurry: flurry !== null },
 			/** Every platform on the water: where it is, whether it waits for a line, and how near it is to a moored deck. */
-			tows: raft.tows().map((tow) => ({ ...tow, offDeck: raft.nearestDeck(tow.x, tow.z).d })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), orders: [...orders].map(([i, order]) => ({ i, ...raft.afloat(i), state: raft.state(i), paid: order.paid, idle: order.idle ?? 0 })), homes: [...homes].map(([i, home]) => ({ i, mood: moodOf(home.mood), sad: home.sad })), berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time, flow, ore, goods, shipped, pressures: pressures(),
-			/** What each moored deck gets from where it stands: its output multiplier, a house's mood, its power line, and the reasons. */
-			areas: (() => {
-				const around = areas();
-				return nodeList.map((n) => ({ i: n.i, use: n.use, level: n.level, x: n.x, z: n.z, beside: n.around, ...around.get(n.i), notes: (around.get(n.i)?.notes ?? []).map((note) => note.text) }));
-			})(),
-			/** Power reach: consumers no line reaches. */
-			power: { offGrid: flow.offGrid, powered: flow.powered, dark: nodeList.filter((n) => areas().get(n.i)?.grid === false && (specOf(n.use)?.power ?? 0) < 0).map((n) => n.i) },
-			/** Stock awaiting collection: at each pen and mine, at each rig, in the larder; and what collecting would pay. */
-			stock: [...stock].map(([i, have]) => ({ i, use: uses.get(i), have, hold: holdOf(i), pay: uses.get(i) === "fish" ? catchPay(i) : 0, flagged: flagged.has(i) })),
+			tows: raft.tows().map((tow) => ({ ...tow, offDeck: raft.nearestDeck(tow.x, tow.z).d })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), mood: { mood: moodOf(townMood.mood), level: townMood.mood, sad: townMood.sad }, waiting: Math.max(0, settlers - residents), kit: { ...kitTally(), counts: Object.fromEntries(kitTally().counts), dry: Object.fromEntries(kitTally().dry) }, berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time, flow, ore, goods, shipped, pressures: pressures(),
+			/** Power: what share of what is wanted there is. */
+			power: { powered: flow.powered },
 			oil: sunk.filter((b) => b.kind === "rig").map((b) => ({ x: b.x, z: b.z, held: b.held, pay: oilPay(b) })),
 			larder,
 			netOut: netOut(),
 			uncollected: uncollected(),
 			seabed: { ...bed },
-			/** Dock congestion: traffic against berths, working and shut-in docks, and what the yard takes to build now. */
-			harbour: { ...harbour(), buildTime: buildTime() },
 			/** What has been found and read, what was answered to a favour, the card that is up, and whether a villager is talking. */
 			story: { seen: [...story.seen], choices: { ...story.choices }, telling: telling?.id ?? null, asking: life.talking() ? "village" : null },
 		}),
@@ -10123,11 +9115,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			cast(water.x, water.z, p.x, p.y);
 			return { ...got, larder, credits };
 		},
-		testCollect(i?: number) {
-			const from = i === undefined ? [...stock.keys()] : [i];
-			const got = from.filter((deck) => collect(deck));
-			if (i === undefined) for (const rig of sunk) if (rig.kind === "rig") pump(rig, size.width / 2, size.height / 2);
-			return got;
+		testCollect() {
+			for (const rig of sunk) if (rig.kind === "rig") pump(rig, size.width / 2, size.height / 2);
+			return [];
 		},
 		testBeat(id?: string) {
 			const lore = id ? LORE.find((l) => l.id === id) : loreAt("beach", story.seen);
@@ -10141,7 +9131,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			else return false;
 			return true;
 		},
-		/** For tests: fit a given moored deck out, or strip it with "bare". */
+		/** For tests: dress a given moored deck of the hex floor as a build, or strip it with "bare". Only a look: it does nothing for the base. */
 		testBuildAt(i: number, use: Use) {
 			if (raft.state(i) !== "moored" || refused(i, use)) return false;
 			turnStair(i, use);
@@ -10150,17 +9140,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			settle();
 			return true;
 		},
-		/** For tests: order a platform for the first open berth, and fit the first bare deck out. */
-		testOrder(kind: PlatformId = "flotation") {
-			const slot = raft.openBerths()[0];
-			if (!slot) return -1;
-			const b = raft.bounds();
-			const i = raft.launch({ x: b.x + b.radius + 2.4, z: b.z + 1 });
-			// Nothing is charged for it, so nothing is recorded as paid: cancelled, it gives nothing back.
-			if (i >= 0 && raft.moorAt(i, slot.q, slot.r)) orders.set(i, { since: time, kind, paid: 0, urgent: false });
-			mark();
-			return i;
-		},
+		/** For tests: dress the first bare deck of the hex floor as a build. It is only a look now: it does nothing for the base. */
 		testBuild(use: BuildId) {
 			const deck = [...uses].find(([i, u]) => u === "bare" && raft.state(i) === "moored")?.[0];
 			if (deck === undefined) return false;
@@ -10227,12 +9207,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		hurryCall() {
 			nextCall = 0;
 		},
-		/** For tests: so many people have come to a colonist's town, as far as its houses have room. Returns how many live there. */
+		/** For tests: so many people have come to the base. Returns how many live there: those with a bunk. */
 		testSettle(n: number) {
 			settlers = Math.max(1, Math.round(n));
 			census();
 			// What they make and eat is counted again at once, not at the next frame.
-			flow = flowOf(townNow());
+			flow = kitFlowOf(baseNow());
 			return residents;
 		},
 		/** Whether the colonist is being watched from above. */
@@ -10323,21 +9303,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		},
 		/** A part's picture, as an image's address: drawn the first time it is asked for and kept (thumbs.ts). */
 		thumb: (id: string, style = 0, colour = 0) => (partOf(id) ? thumbs.part(id as PartId, style, colour) : ""),
-		/**
-		 * The picture of one of the Supplier's deck-scale builds (a house, a farm, a platform), on a deck of its own: ""
-		 * for what has no model to draw.
-		 */
-		townThumb: (id: string) =>
-			thumbs.of(
-				`town:${id}`,
-				() => {
-					// The build alone, with no deck under it, so that it fills its picture; a bare platform is the deck itself.
-					const parts = id === "upper" ? upperDeck(1) : id === "flotation" ? [painted(new THREE.CylinderGeometry(1, 1, 0.07, 6).translate(0, -0.035, 0), [0.6, 0.44, 0.27])] : buildParts(id, 1);
-					const solid = (parts ?? []).filter((g) => g.getAttribute("aTint"));
-					return solid.length ? { solid } : null;
-				},
-				{ round: 0.5, up: 0.6 },
-			),
 		/** How many pictures have been drawn: for a test that each is drawn once. */
 		testThumbs: () => thumbs.count(),
 		/** What a part costs here in a style, as the page pictures it: each thing it takes and how many, credits last. Nothing in Creative. */
@@ -11170,44 +10135,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		},
 		/** The fleet and the yard's order book, for the fleet view. */
 		fleet,
-		/** Cancels an order that has not started sliding into its berth: all of what was paid comes back while the yard is still building, half after. Returns the refund, or -1. */
-		cancelOrder(i: number) {
-			const order = orders.get(i);
-			if (!order || raft.state(i) !== "towed") return -1;
-			const back = refund(i);
-			if (i === me.towing) unhook();
-			if (!raft.scrap(i)) return -1;
-			orders.delete(i);
-			for (const tug of tugs) if (tug.job === i) Object.assign(tug, { job: -1, sent: false, way: null });
-			credits += back;
-			if (back) ui.bump("credits");
-			ui.news(back ? `Order cancelled · ${back} back` : "Order cancelled");
-			audio.castOff();
-			mark();
-			dirty = true;
-			return back;
-		},
-		/** Moves an order to the front: the next idle tug takes it before any other. */
-		frontOrder(i: number) {
-			const order = orders.get(i);
-			if (!order) return false;
-			const rest = [...orders].filter(([j]) => j !== i);
-			orders.clear();
-			orders.set(i, { ...order, urgent: true });
-			for (const [j, other] of rest) orders.set(j, { ...other, urgent: false });
-			audio.ui();
-			return true;
-		},
-		/** Sends tug `n` to order `i`, whoever else was on it. It waits by a platform the yard has not finished. False if the tug has a tow under way, is the colonist's, or the platform is already moving. */
-		sendTug(n: number, i: number) {
-			const tug = tugs[n];
-			if (!tug || !orders.has(i) || !waiting(i) || i === me.towing || (n === 0)) return false;
-			if (tug.job >= 0 && tug.job !== i && raft.state(tug.job) === "towed" && !raft.waiting(tug.job)) return false;
-			for (const other of tugs) if (other.job === i) Object.assign(other, { job: -1, sent: false, way: null });
-			Object.assign(tug, { job: i, sent: true, way: null });
-			audio.horn({ x: tug.x, y: 0.3, z: tug.z });
-			return true;
-		},
 		/** The three tax rates as the Town Hall shows them: what each brings in a shift now, and what a step either way would bring and do. */
 		taxes,
 		/** Whether the player is looking below: taps then land on the seabed. */
@@ -11241,45 +10168,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				]);
 				return point !== null;
 			}
-			if (tool === "dome") {
-				const cell = cellUnder(x, y);
-				if (!cell) {
-					ui.tip("Glass Dome", x, y, true, ["Point at open water beside the town"]);
-					return false;
-				}
-				const there = domes.get(`${cell.q},${cell.r}`);
-				const why = there ? "" : domeRefused(cell.q, cell.r);
-				const cost = domeCost();
-				ui.tip(there ? "Glass Dome · deeper" : cost ? `Glass Dome · ${tag("dome", cost)}` : "Glass Dome", x, y, why !== "" || (!there && !afford("dome", cost)), [
-					why,
-					there ? `Now level ${there.level}, ${shown(-seaFloor(there.level))} m down: tap to sink it a level` : `${shown(-seaFloor(1))} m down, held by wires to the seabed`,
-					"Joins rooms and domes beside it at the same level",
-					"Swim up into it through the moon pool, or walk in by a tunnel",
-				].filter(Boolean));
-				return why === "";
-			}
-			if (tool === "upper") {
-				const tapped = pickAt(x, y, true);
-				const deck = tapped >= 0 ? up(lower(tapped), storeys(lower(tapped))) : -1;
-				const o = deck >= 0 ? offer(deck) : null;
-				ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines, tapped >= 0 ? boxOf(spotOf(lower(tapped))) : null);
-				return o !== null && !o.dim;
-			}
-			if (isPlatform(tool)) {
-				const slot = raft.pickBerth(x, y, size.width, size.height);
-				const open = slot !== null;
-				const cost = platformCost(tool);
-				const name = PLATFORMS.find((kind) => kind.id === tool)?.label ?? "";
-				const where = slot ? raft.openBerths().find((berth) => berth.q === slot.q && berth.r === slot.r) : undefined;
-				const shut = tool === "dock" && where !== undefined && openSides(where) < 1;
-				const jam = harbour().jam;
-				ui.tip(open ? (cost ? `${name} · ${tag(tool, cost)}` : name) : null, x, y, shut || !afford(tool, cost), [...(shut ? ["No open water on any side: a dock cannot go here"] : []), ...(jam > 1.005 ? [`Harbour congested: the yard is ×${fmt(jam)} slower`] : [])], slot ? boxOf(bare.slot(slot.q, slot.r)) : null);
-				return open;
-			}
 			const i = pickAt(x, y, under);
-			// The deck pointed at, with a build in hand: the decks it would help or harm are marked.
-			const spot = i >= 0 && raft.state(i) === "moored" && (uses.get(i) ?? "bare") === "bare" ? i : -1;
-			if (spot !== hovered) showAreas(spot);
 			if (i < 0 && !below) {
 				// Open water: a rig's oil to collect, or a place to cast a net.
 				const point = waterAt(x, y);
@@ -11329,41 +10218,22 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					return true;
 				}
 			}
-			const o = i >= 0 ? offer(i) : null;
-			// With something in hand the Supplier has it written out: the pointer says only what this deck does to it, beside the deck.
-			ui.tip(o?.label ?? null, x, y, o?.dim, o?.lines, i >= 0 && tool !== null ? boxOf(spotOf(lower(i))) : null);
-			return o !== null;
+			// A deck of the hex floor has nothing to say: it is only a floor now.
+			ui.tip(null);
+			return false;
 		},
 		/** A readout, explained: where its number comes from. */
 		explain(which: string): { title: string; lines: string[] } | null {
 			const sign = (v: number) => `${v > 0 ? "+" : "−"}${fmt(Math.abs(v) * 100)}`;
-			if (which === "credits") return mode.creative ? null : { title: "Credits", lines: [...explain.credits(books(), upkeep()), ...(world.bases.length > 1 ? [`Other bases +${fmt(others().reduce((sum, { n }) => sum + awayPay(n), 0))} / shift, from what each last made`] : [])] };
-			if (which === "residents") return { title: "Residents", lines: [`${residents} in ${homes.size} house${homes.size === 1 ? "" : "s"}${builtNow().beds ? ` and ${builtNow().beds} bunk beds` : ""}`, ...(world.bases.length > 1 ? [`${everyone()} in all ${world.bases.length} bases: the tiers count everyone`] : []), "Each pays rent, eats food and can fill one job", "They come when a friend visits and likes the town", "A household sad for too long leaves, and takes its businesses"] };
-			if (which === "jobs") return { title: "Jobs", lines: explain.jobs(flow, residents) };
-			if (which === "power") return { title: "Power", lines: explain.power(flow) };
-			if (which === "food") return { title: "Food", lines: explain.food(flow, larder) };
-			if (which === "water") return { title: "Water", lines: explain.water(flow) };
-			if (which === "stock") return { title: "Ore and goods", lines: explain.stock(townNow(), flow, [...stock].reduce((sum, [i, have]) => sum + (uses.get(i) === "mine" ? have : 0), 0)) };
-			if (which === "harbour") {
-				const h = harbour();
-				return { title: h.jam > 1.005 ? "Harbour · Congested" : "Harbour", lines: explain.harbour(h, h.ports, h.docks, h.shut, residents, h.cargo) };
-			}
+			if (which === "credits") return mode.creative ? null : { title: "Credits", lines: [...kitExplain.credits(baseNow(), flow, rates(), lift(), upkeep()), ...(world.bases.length > 1 ? [`Other bases +${fmt(others().reduce((sum, { n }) => sum + awayPay(n), 0))} / shift, from what each last made`] : [])] };
+			if (which === "residents") return { title: "Residents", lines: [`${residents} with a bunk, of ${builtNow().beds} bunk beds`, ...(settlers > residents ? [`${settlers - residents} more waiting for a bed`] : []), ...(world.bases.length > 1 ? [`${everyone()} in all ${world.bases.length} bases: the tiers count everyone`] : []), "Each pays rent, eats food and can fill one job", "They come when a friend visits and likes the town", "A household sad for too long leaves, and takes its businesses"] };
+			if (which === "cells") return { title: "Deck", lines: [`${kitTally().cells} cells of deck built with the kit`, mode.creative ? "" : `Upkeep ${fmt(upkeep())} credits a shift`, `${kitTally().machines} machines at work`].filter(Boolean) };
+			if (which === "power") return { title: "Power", lines: kitExplain.power(flow) };
+			if (which === "food") return { title: "Food", lines: kitExplain.food(flow, larder) };
+			if (which === "water") return { title: "Water", lines: kitExplain.water(flow) };
 			if (which === "collect") {
-				const pens = [...stock].filter(([i, have]) => uses.get(i) === "fish" && have >= 1);
-				const mines = [...stock].filter(([i, have]) => uses.get(i) === "mine" && have >= 0.5);
 				const rigs = sunk.filter((b) => b.kind === "rig" && b.held >= 1);
-				const ripe = [...crops.values()].filter((crop) => crop.growth >= 1).length;
-				return {
-					title: "Collect",
-					lines: [
-						`Fish pens: ${pens.reduce((sum, [i]) => sum + catchPay(i), 0)} credits waiting at ${pens.length}`,
-						`Mines: ${fmt(mines.reduce((sum, [, have]) => sum + have, 0))} ore waiting at ${mines.length}`,
-						...(rigs.length ? [`Rigs: ${rigs.reduce((sum, rig) => sum + oilPay(rig), 0)} credits of oil waiting at ${rigs.length}`] : []),
-						`Farms: ${ripe} ripe`,
-						"Tap each to collect. A flagged deck is half full; a full one makes nothing more",
-						"A Drone pad collects everything in its reach",
-					],
-				};
+				return { title: "Collect", lines: [`Rigs: ${rigs.reduce((sum, rig) => sum + oilPay(rig), 0)} credits of oil waiting at ${rigs.length}`, "Tap a rig to pump it"] };
 			}
 			if (which === "drift") {
 				const d = driftNow();
@@ -11380,7 +10250,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 						`Water here: Fish ${dots(pips(here.fish, 0.5, 1.8))} · Ore ${dots(pips(here.ore, 0.45, 2.1))} · Soil ${dots(pips(here.soil, 0.65, 1.65))} · Shelter ${dots(pips(-here.calm, -1.3, -0.6))}`,
 						`${shown(Math.hypot(adrift.x, adrift.z))} m from where it was founded`,
 						`Seabed builds serve within ${shown(SEABED_REACH)} m of the town's edge: ${serving.filter((b) => !tied(b)).length} in reach, ${sunk.length - serving.length} left behind`,
-						"Sea: drop or haul up the anchors, and add one. The Supplier sells Anchors and Foundations below",
+						"Sea: drop or haul up the anchors, and add one. Anchors and Foundations are built from the Seabed group of the parts",
 						"With nothing down, your tug pushes the town: bow against a deck, engine ahead",
 					].filter(Boolean),
 				};
@@ -11400,12 +10270,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					].filter(Boolean),
 				};
 			}
-			if (which === "tugs") return { title: "Tugs", lines: [`${tugs.filter((tug, n) => tug.job < 0 && n !== 0).length} of ${tugs.length} idle`, "A tug tows each new platform from the yard to its berth", "Each Port level keeps one tug", "The first tug is yours to drive", "Fleet lists every tug and order"] };
 			if (which === "mood") {
 				const rows = Object.entries(pressures())
 					.filter(([, v]) => Math.abs(v) >= 0.005)
 					.sort((a, b) => a[1] - b[1]);
-				return { title: "Mood", lines: [...rows.map(([label, v]) => `${label} ${sign(v)}`), mode.mood ? `Difficulty ${sign(mode.mood)}` : "", `Sad below 38 of 100. Sad for ${mode.patience} s, a household leaves`].filter(Boolean) };
+				return { title: "Mood", lines: [...rows.map(([label, v]) => `${label} ${sign(v)}`), mode.mood ? `Difficulty ${sign(mode.mood)}` : "", `Sad below 38 of 100. Sad for ${mode.patience} s, somebody leaves`].filter(Boolean) };
 			}
 			if (which === "tier") {
 				const next = tierGoals(tier + 1, tierView());
@@ -11415,18 +10284,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if (which === "renown") return { title: `Renown ${renown.total()}`, lines: renown.recent().slice(0, 6).map((gain) => `${gain.label} +${gain.amount}`) };
 			return null;
 		},
-		/** What something in the Supplier's list is and does, in today's conditions and at today's tax. */
-		describe(id: BuildId | PlatformId | SeabedId | "clear" | "upgrade" | "upper" | "lower" | "dome"): { title: string; lines: string[] } {
-			const priced = (label: string, cost: number) => (mode.creative || !cost ? label : `${label} · ${tag(id, cost)}`);
-			if (id === "dome") return { title: priced("Glass Dome", domeCost()), lines: [`A dome of glass under open water beside the town, ${shown(-seaFloor(1))} m down`, "Tap it again to sink it a level, down to four", "Joins rooms and domes beside it at the same level", "Swim in through its moon pool", "Pick it, then tap the water"] };
-			if (id === "lower") return { title: priced("Lower Deck", lowerCost()), lines: [`A room with windows on the sea under a deck, ${shown(-seaFloor(1))} m down`, `Up to ${SEA_ROOM.levels} levels, one under the other, a ladder between`, "Rooms under decks side by side join at the same level", "Fitted out down there: lounge, bunks, garden or workshop", "Pick it, then tap a marked deck"] };
-			if (id === "upper") return { title: priced("Upper Deck", upperCost()), lines: [...upperLines(), "Pick it, then tap a marked deck"] };
-			if (id === "clear") return { title: "Clear", lines: ["Tap a build to remove it: the deck stays", "Nothing is refunded", "Below, it removes what stands on the seabed"] };
-			if (id === "upgrade") return { title: "Upgrade", lines: ["Tap a build to raise it a level, to level 3", "Level 2 costs 1.5 × the build, level 3 costs 3 ×", "Output ×1.8, then ×3", "Jobs and power used ×2, then ×3"] };
-			if (isPlatform(id)) return { title: priced(PLATFORMS.find((kind) => kind.id === id)?.label ?? "", platformCost(id)), lines: [...platformLines(id, buildTime()), "Pick it, then tap a marked berth"] };
-			if (isSeabed(id)) return { title: priced(SEABED.find((kind) => kind.id === id)?.label ?? "", sunkCost(id)), lines: [...seabedLines(id, 0.5, 0.5, books(), "in ordinary water"), id === "foundation" || id === "anchor" ? "Pick it, then tap a deck" : `Serves the town while within ${shown(SEABED_REACH)} m of its edge`] };
-			const b = spec(id);
-			return b ? { title: priced(b.label, price(b)), lines: [b.about, ...statLines(b.id, 1, books())] } : { title: "", lines: [] };
+		/** What a seabed build is and does, in today's conditions and at today's tax. */
+		describe(id: SeabedId): { title: string; lines: string[] } {
+			const cost = sunkCost(id);
+			const label = SEABED.find((kind) => kind.id === id)?.label ?? "";
+			return { title: mode.creative || !cost ? label : `${label} · ${tag(id, cost)}`, lines: [...seabedLines(id, 0.5, 0.5, books(), "in ordinary water"), id === "foundation" || id === "anchor" ? "Pick it, then tap a deck" : `Serves the base within ${shown(SEABED_REACH)} m of its edge`] };
 		},
 		/** The town's settings, for the town hall. */
 		town: () => ({ climate: climate.id, tax, fishTax, mineTax }),
@@ -11448,8 +10310,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		waters: () => seaNow.first.family as string,
 		/** The seas (biomes.ts): the one the traveller is in, every sea and how far off, those found, and what each in view is known by. For anything that keys off a sea. */
 		seas: () => ({ here: seaNow.first, share: seaNow.share, safe: safeNow(), origin, all: seasCharted(), marks: scenery.marks(), moon: fullMoon(day) }),
-		/** The supplier's card. */
-		supplier: (mood: Mood) => ({ ...SUPPLIER_CARD, mood, label: "" }),
 		/** The player's hand on the sea. */
 		sea: () => ({ waves, weather: forced }),
 		setWaves(value: number) {
@@ -11515,7 +10375,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 						x: (world.bases[index]?.at.x ?? 0) + adrift.x,
 						z: (world.bases[index]?.at.z ?? 0) + adrift.z,
 						decks: raft.decks().slice(0, 60).map((deck) => [Math.round((deck.x + adrift.x) * 100) / 100, Math.round((deck.z + adrift.z) * 100) / 100] as [number, number]),
-						town: { berths: raft.berths().filter(([i]) => stateOf(i) === "moored").map(([i, q, r]) => [i, q, r] as [number, number, number]), uses: [...uses].filter(([i]) => stateOf(lower(i)) === "moored"), levels: [...levels], uppers: [...uppers] },
+						town: { berths: raft.berths().filter(([i]) => stateOf(i) === "moored").map(([i, q, r]) => [i, q, r] as [number, number, number]), uses: [...uses].filter(([i]) => stateOf(lower(i)) === "moored"), levels: [], uppers: [...uppers] },
 						...saidMods(),
 					},
 				};

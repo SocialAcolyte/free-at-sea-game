@@ -6,12 +6,12 @@
  *   top left      the readouts (.status): the player's own body, the tier and the Renown, and the next tier's needs under them
  *   top right     the words that open things (.corner), and under them the open list (.panel)
  *   upper middle  the news line, the tour's one instruction, a visitor's card
- *   bottom left   whoever is talking, the Supplier and his list, the prompts (and the stick, on touch)
+ *   bottom left   whoever is talking, the prompts (and the stick, on touch)
  *   bottom middle the tug's instruments
  *   lower right   left empty: the hand is drawn there, in the scene
  *   over it all   the sheets: map, tech, Menu, controls
  *
- * Lengths the regions need of each other are measured by src/ui/layout.ts: --hud-end, --corner-w, --shop-top, --word-h,
+ * Lengths the regions need of each other are measured by src/ui/layout.ts: --hud-end, --corner-w,
  * --prompt-top (where the prompts begin) and --talk-w (how wide the talking card is).
  */
 :root {
@@ -33,17 +33,11 @@
 	--low: max(0.75rem, var(--safe-b));
 	--hud-end: 6rem;
 	--corner-w: 0px;
-	--shop-top: 6rem;
-	--word-h: 2.4rem;
 	--prompt-top: 100svh;
 	--talk-w: 21rem;
 	--panel-w: 27rem;
-	/* How far up from the bottom the left column starts: above the Supplier's word, or above his open list. */
-	--floor: calc(var(--word-h) + var(--low) + 0.75rem);
-}
-
-body[data-shop] {
-	--floor: calc(var(--shop-top) + 0.7rem);
+	/* How far up from the bottom the left column starts. */
+	--floor: calc(var(--low) + 0.75rem);
 }
 
 * {
@@ -118,7 +112,6 @@ input:focus-visible {
 .saved,
 .helm,
 .boats,
-.hand span,
 .meters {
 	font-size: 0.75rem;
 	font-weight: 600;
@@ -634,9 +627,7 @@ p.site-about {
 
 /* ───────────── In play. Everything below shows only then. ───────────── */
 .status,
-.corner,
-.supplier,
-.build {
+.corner {
 	opacity: 0;
 	visibility: hidden;
 	transition:
@@ -644,12 +635,12 @@ p.site-about {
 		visibility 0.6s 0.4s;
 }
 
-[data-screen="play"] :is(.status, .corner, .supplier) {
+[data-screen="play"] :is(.status, .corner) {
 	opacity: 1;
 	visibility: visible;
 }
 
-[data-screen]:not([data-screen="play"]) :is(.tour, .panel, .talk, .prompt, .helm, .stick, .hand, .dot, .cue, .news) {
+[data-screen]:not([data-screen="play"]) :is(.tour, .panel, .talk, .prompt, .helm, .stick, .dot, .cue, .news) {
 	display: none;
 }
 
@@ -1436,8 +1427,7 @@ body:has(.talk[data-on]:not(.incident)) .news {
 	max-width: calc(100vw - 2 * (var(--talk-w) + var(--edge-r) + 1rem));
 }
 
-/* While an item is written out beside the Supplier, or a list is open under the corner, the card steps back. */
-body[data-shop]:has(.hand[data-on]) .talk:not(.incident),
+/* While a list is open under the corner, the card steps back. */
 body[data-panel] .talk:not(.incident),
 body[data-sheet] .talk:not(.incident) {
 	opacity: 0;
@@ -1634,7 +1624,7 @@ body[data-sheet] .talk:not(.incident) {
 }
 
 /* While it stands, nothing else comes and goes round it: the news line, tips, a banner, the name of a part in hand, the line under the telescope. */
-body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .hand, .scope-line) {
+body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .scope-line) {
 	visibility: hidden;
 }
 
@@ -1664,55 +1654,6 @@ body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .ha
 .tierup p i {
 	font-style: normal;
 	opacity: 0.7;
-}
-
-/* ───────────── Bottom left: the Supplier and his list. ───────────── */
-.supplier {
-	position: fixed;
-	z-index: 4;
-	left: var(--edge-l);
-	bottom: var(--low);
-	display: inline-flex;
-	align-items: center;
-	gap: 0.5rem;
-	font-family: var(--hero);
-	font-size: 1.25rem;
-	letter-spacing: 0.03em;
-	text-transform: uppercase;
-	text-shadow: var(--glow);
-}
-
-.supplier .mini {
-	width: 2rem;
-	height: 2rem;
-}
-
-.supplier:hover {
-	color: var(--good);
-}
-
-.supplier[aria-expanded="true"] {
-	color: var(--good);
-}
-
-/* The list comes out while he is on the line: the groups along the top, and under them what is in the group picked. */
-.build {
-	position: fixed;
-	z-index: 3;
-	left: 10.5rem;
-	right: var(--edge-r);
-	bottom: max(0.65rem, var(--safe-b));
-	display: grid;
-	gap: 0.1rem;
-	text-transform: uppercase;
-	text-shadow: var(--glow);
-	transition-delay: 0s;
-	transition-duration: 0.2s;
-}
-
-[data-screen="play"][data-shop] .build {
-	opacity: 1;
-	visibility: visible;
 }
 
 .tabs {
@@ -1759,117 +1700,6 @@ body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .ha
 
 .tabs small:empty {
 	display: none;
-}
-
-.shelf .group {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0 1.6rem;
-	min-height: 2rem;
-	font-family: var(--hero);
-	font-size: clamp(1.05rem, 2vw, 1.3rem);
-	letter-spacing: 0.03em;
-}
-
-.build button[data-id] {
-	display: inline-flex;
-	align-items: baseline;
-	gap: 0.45em;
-	padding-block: 0.25rem;
-	opacity: 0.8;
-}
-
-.build button[data-id]:hover {
-	opacity: 1;
-}
-
-.build button[aria-pressed="true"] {
-	opacity: 1;
-	color: var(--good);
-}
-
-.build button[aria-pressed="true"]::before {
-	content: "›";
-}
-
-.build b {
-	font-family: var(--sans);
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.1em;
-	font-variant-numeric: tabular-nums;
-	color: var(--paper);
-}
-
-.build b:empty {
-	display: none;
-}
-
-/* What the purse or the bag does not stretch to is dimmed, and its price says so; what is locked is dimmer still. */
-.build [data-dear]:not([aria-pressed="true"]) {
-	opacity: 0.5;
-}
-
-.build [data-dear] b {
-	color: var(--bad);
-}
-
-.build [data-locked]:not([aria-pressed="true"]) {
-	opacity: 0.36;
-}
-
-.build [data-locked] b {
-	color: var(--paper);
-}
-
-/* The item in hand, or under the pointer, written out: its name and price, what stops it, what it does. */
-.hand {
-	position: fixed;
-	z-index: 3;
-	left: var(--edge-l);
-	bottom: calc(var(--shop-top) + 0.7rem);
-	width: min(46rem, calc(100vw - (var(--edge-l) + var(--edge-r))));
-	columns: 2 17rem;
-	column-gap: 2rem;
-	line-height: 1.5;
-	text-shadow: var(--glow);
-	pointer-events: none;
-	opacity: 0;
-	transition: opacity 0.15s;
-}
-
-body[data-shop] .hand[data-on] {
-	opacity: 1;
-}
-
-.hand b {
-	display: block;
-	column-span: all;
-	font-family: var(--hero);
-	font-weight: 400;
-	font-size: 1.2rem;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
-}
-
-.hand b i {
-	margin-left: 1em;
-	font-family: var(--sans);
-	font-size: 0.75rem;
-	font-style: normal;
-	font-weight: 600;
-	letter-spacing: 0.16em;
-	color: var(--good);
-}
-
-.hand span {
-	display: block;
-	break-inside: avoid;
-}
-
-.hand .warn {
-	column-span: all;
 }
 
 /* ───────────── A Colonist's prompts: the key, then what it does, in a column that grows upward from where it stands. ───────────── */
@@ -1943,31 +1773,9 @@ body[data-sheet] :is(.prompt, .stick, .helm, .dot, .cue) {
 	display: none;
 }
 
-/* With the Supplier's list out, the prompts lie in a line above it and the walking keys are left unsaid. */
-body[data-shop] .prompt {
-	flex-direction: row;
-	flex-wrap: wrap;
-	gap: 0 1.4rem;
-	right: var(--edge-r);
-}
-
-body[data-shop] .prompt > * {
-	grid-template-columns: auto auto;
-	gap: 0.7em;
-	margin: 0;
-}
-
-body[data-shop] .prompt :is([data-kind="move"], [data-kind="note"]) {
-	display: none;
-}
-
 /* With a part in hand the walking keys and the notes are left unsaid too: the part and the bar are what is looked at. */
 body[data-building] .prompt :is([data-kind="move"], [data-kind="note"]) {
 	display: none;
-}
-
-body[data-shop] .hand {
-	bottom: calc(var(--shop-top) + 3.2rem);
 }
 
 /* A stick for walking and for the tug's wheel and throttle, where there is no keyboard: press in it and push. */
@@ -2036,10 +1844,6 @@ body[data-shop] .hand {
 	max-width: calc(100vw - 26rem);
 	text-shadow: var(--glow);
 	pointer-events: none;
-}
-
-body[data-shop] .helm {
-	bottom: calc(var(--shop-top) + 3.2rem);
 }
 
 /* Over the instruments, where a boat can be changed: the boats there are, by name, the one in use marked. */
@@ -2304,7 +2108,7 @@ body[data-sheet] .work {
 }
 
 /* While it is up, the page's words round the view are put by: what is looked at, and the line that names it, are all there is. */
-body[data-scoped] :is(.status, .corner, .middle, .hand, .build, .stick, .boats, .hotbar, .turn, .helm, .work, .cue, .tip, .banner, .dot, .tour, .todo, [data-peers]),
+body[data-scoped] :is(.status, .corner, .middle, .stick, .boats, .hotbar, .turn, .helm, .work, .cue, .tip, .banner, .dot, .tour, .todo, [data-peers]),
 body:is([data-scoped="at"], [data-scoped="coming"]) :is(.prompt, .touch) {
 	visibility: hidden;
 	transition: none;
@@ -2429,7 +2233,7 @@ body:is([data-scoped="at"], [data-scoped="coming"]) :is(.prompt, .touch) {
 }
 
 /* Under a sheet the words round the scene go at once: they are not read through it while they fade. */
-body[data-sheet] :is(.status, .corner, .supplier, .build, .hand, .panel, .incident, .stick, .prompt, .dot, .work) {
+body[data-sheet] :is(.status, .corner, .panel, .incident, .stick, .prompt, .dot, .work) {
 	visibility: hidden;
 	transition: none;
 }
@@ -3610,8 +3414,8 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	/* A list takes the whole of a small screen: the news line, the prompts and the stick wait for it to shut. */
-	body[data-panel] :is(.middle, .prompt, .supplier, .build, .hand),
-	[data-screen="play"][data-panel] .stick {
+	body[data-panel] :is(.middle, .prompt),
+[data-screen="play"][data-panel] .stick {
 		display: none;
 	}
 
@@ -3689,13 +3493,12 @@ body:not([data-screen="play"]) [data-pause-game] {
 		width: 10.5rem;
 	}
 
-	/* A card is answered before anything else: the Supplier's list waits under it. */
-	[data-screen="play"][data-card] :is(.build, .hand, .prompt) {
+	/* A card is answered before anything else: the prompts wait under it. */
+	[data-screen="play"][data-card] .prompt {
 		visibility: hidden;
 	}
 
-	body[data-card] .talk:not(.incident),
-	body[data-shop] .talk:not(.incident) {
+	body[data-card] .talk:not(.incident) {
 		opacity: 0;
 	}
 
@@ -3715,20 +3518,6 @@ body:not([data-screen="play"]) [data-pause-game] {
 		flex: 1;
 	}
 
-	/* The Supplier's list stands on his word instead of beside it. */
-	.build {
-		left: var(--edge-l);
-		bottom: calc(var(--word-h) + 1.1rem);
-	}
-
-	.hand {
-		columns: 1;
-	}
-
-	.hand span:nth-of-type(n + 5) {
-		display: none;
-	}
-
 	/* The instruments come up under the news line, wherever it ends, and the tour and the race wait under them. */
 	.helm {
 		max-width: calc(100vw - 2rem);
@@ -3743,10 +3532,6 @@ body:not([data-screen="play"]) [data-pause-game] {
 	/* The mark steered for is on the hint line under the readouts: up here there is no room to say it twice. */
 	.helm [data-helm-steer] {
 		display: none;
-	}
-
-	body[data-shop] .helm {
-		bottom: auto;
 	}
 
 	body[data-helm-on] .incident {
@@ -3819,10 +3604,6 @@ body:not([data-screen="play"]) [data-pause-game] {
 
 	.tour span {
 		font-size: 1rem;
-	}
-
-	.hand span:nth-of-type(n + 4) {
-		display: none;
 	}
 
 	.chart-note {
@@ -3925,13 +3706,12 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	.row button,
-	.tabs button,
-	.build button[data-id],
-	.corner button,
-	.acts button,
-	.set button,
-	.sheet .group > button,
-	.sites button {
+.tabs button,
+.corner button,
+.acts button,
+.set button,
+.sheet .group > button,
+.sites button {
 		padding-block: 0.5rem;
 	}
 
@@ -3977,14 +3757,6 @@ body:not([data-screen="play"]) [data-pause-game] {
 		font-size: 1.2rem;
 	}
 
-	body[data-shop] :is(.prompt, .stick),
-	[data-screen="play"][data-shop] .stick {
-		display: none;
-	}
-
-	body[data-shop] .hand {
-		bottom: calc(var(--shop-top) + 0.7rem);
-	}
 }
 
 @media (any-pointer: coarse) and (max-height: 30rem) {
@@ -4772,7 +4544,7 @@ body[data-picker-open] .hotbar :is(.named, .hints) {
 	white-space: nowrap;
 }
 
-body:is([data-sheet], [data-shop], [data-card], [data-picture]) :is(.hotbar, .why),
+body:is([data-sheet], [data-card], [data-picture]) :is(.hotbar, .why),
 body:not([data-screen="play"]) :is(.hotbar, .why, .picker) {
 	display: none;
 }
@@ -4857,6 +4629,17 @@ body:not([data-screen="play"]) :is(.hotbar, .why, .picker) {
 	height: var(--tile);
 	padding: 0;
 	touch-action: none;
+}
+
+/* A seabed build has no picture: its name stands in the tile. */
+.picker .tile span {
+	display: grid;
+	place-items: center;
+	height: 100%;
+	padding: 0.2rem;
+	font-size: 0.7rem;
+	line-height: 1.1;
+	text-align: center;
 }
 
 .picker .tile img {
@@ -5052,7 +4835,7 @@ body:not([data-screen="play"]) :is(.hotbar, .why, .picker) {
 }
 
 /* Under the picker the words round the scene go at once, as under a sheet: they are not read through the pictures. */
-body[data-picker-open] :is(.prompt, .status, .corner, .supplier, .stick, .dot, .work, .touch, .why, .middle, .helm, .boats) {
+body[data-picker-open] :is(.prompt, .status, .corner, .stick, .dot, .work, .touch, .why, .middle, .helm, .boats) {
 	visibility: hidden !important;
 	transition: none;
 }

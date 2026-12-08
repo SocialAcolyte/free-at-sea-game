@@ -15,9 +15,9 @@ interface Step {
 	after?: number;
 }
 
-/** The first minutes: over the rail, the first finds, the first thing made, the tug, and the first platform. After that the line under the readouts leads. */
+/** The first minutes: over the rail, the first finds, the first thing made, the tug, and the first part built. After that the line under the readouts leads. */
 const STEPS: readonly Step[] = [
-	{ wait: "aim", text: "You are alone on a quay at sea. Gather what the water gives, make tools at the workbench, and grow the quay into a town.", after: 10 },
+	{ wait: "aim", text: "You are alone on a quay at sea. Gather what the water gives, make tools at the workbench, and build out from the quay.", after: 10 },
 	{ wait: "look", text: "Drag to look around.", touch: "Drag to look around." },
 	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
 	{ wait: "swim", text: "Into the sea: run at the rail, or press J.", touch: "Tap Vault the rail." },
@@ -26,8 +26,7 @@ const STEPS: readonly Step[] = [
 	{ wait: "learn", text: "At the workbench, K makes the first thing you can.", touch: "At the workbench, Menu, Tech: learn the first thing." },
 	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call, then Board." },
 	{ wait: "drive", text: "W drives. A D steer. Shift is full speed.", touch: "Push the stick to drive.", after: 10 },
-	{ wait: "shop", text: "Open the Supplier and pick Flotation. Above lifts the view to plan.", after: 14 },
-	{ wait: "order", text: "Tap a marked berth. The yard builds the platform, and your tug tows it in.", after: 14 },
+	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. What you build is what the next tier counts.", touch: "Tap Build, pick a part and tap to place it.", after: 14 },
 	{ wait: "end", text: "The line under your readouts is what the next tier takes. ? lists every key.", touch: "The line under your readouts is what the next tier takes. Menu, Help lists the rest.", after: 10 },
 ];
 
@@ -40,7 +39,6 @@ const GYM: readonly Step[] = [
 	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. Shift click takes it away.", touch: "Tap Build, pick a part and tap to place it." },
 	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call the tug, then Board." },
 	{ wait: "buoys", text: "W drives, A D steer. Pass three of the buoys.", touch: "Push the stick to drive. Pass three of the buoys." },
-	{ wait: "rooms", text: "A deck carries rooms under it. On a deck, choose Lower Deck, and take the hatch down.", touch: "On a deck, tap Lower Deck, and take the hatch down." },
 	{ wait: "end", text: "The channel in the east shore runs out to the sea. Menu, New World begins for real.", after: 16 },
 ];
 
@@ -99,11 +97,10 @@ setInterval(() => {
 	else if (done.has("swim") && game && !game.ashore() && !game.aboard()) tour.did("climb");
 	if (learned() > owned) tour.did("learn");
 	if (game?.aboard()) tour.did("board");
-	if (steps === GYM && game) {
+	if (game) {
 		const gym = game.gym();
 		if (gym.parts > built) tour.did("kit");
-		if (gym.buoys >= 3) tour.did("buoys");
-		if (gym.rooms > 0) tour.did("rooms");
+		if (steps === GYM && gym.buoys >= 3) tour.did("buoys");
 	}
 	if (covered() || app.paused) return;
 	if (pending) {

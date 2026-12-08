@@ -1,8 +1,8 @@
 /**
  * Free at Sea, the game. The world is the lab's Tessellate scene (`src/lab/tessellate`); this file is its page
  * script: it brings up the scene, runs the loop, takes the pointer and the keys, and opens a world. The words around
- * the scene live in `src/ui`: the readouts and cards (`hud`), the corner's lists (`panels`), the Supplier
- * (`supplier`), the sheets (`sheets`, `chart`, `tech`), the first steps (`tour`), the start screen's parts (`start`)
+ * the scene live in `src/ui`: the readouts and cards (`hud`), the corner's lists (`panels`), the bar of parts
+ * (`hotbar`), the sheets (`sheets`, `chart`, `tech`), the first steps (`tour`), the start screen's parts (`start`)
  * and the line that says what is being made while it is (`loading`).
  */
 import "@fontsource/anton";
@@ -40,7 +40,6 @@ import { panel, panelOpen } from "./ui/panels";
 import { picker, pickerKeyDown, pickerOpen, togglePicker } from "./ui/hotbar";
 import { importSave, quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
 import { bestAfoot, chooser, savedLine, siteAbout, siteAboutAfoot, siteTable, siteTableAfoot } from "./ui/start";
-import { holdBuild, putAway, shop, shopOpen, stock } from "./ui/supplier";
 import { techKey, toggleTech } from "./ui/tech";
 import { tour } from "./ui/tour";
 import { loading } from "./ui/loading";
@@ -61,15 +60,6 @@ let game: Game | null = null;
 const play_ = (next: Game | null) => {
 	game = next;
 	app.game = next;
-};
-// A Town build picked from the parts picker goes to the player where they stand: the hand is emptied of parts, the
-// build is held as the Supplier would hand it over, and the next click on the deck looked at sets it down. From above
-// a tap does the same, as it always has.
-app.townPick = (id) => {
-	if (!game) return;
-	game.barChoose(-1);
-	if (!holdBuild(id)) return;
-	if (!game.above) app.holdMouse();
 };
 
 /** Asks the game to do a thing; an act it does not know yet is let pass. */
@@ -127,10 +117,8 @@ const start = async () => {
 		scene.seeBelow(on && !game ? 0.22 : 1);
 		body.toggleAttribute("data-below", on);
 		game?.setBelow(on);
-		putAway();
+		game?.setTool(null);
 		for (const button of $$("button[data-below]")) button.setAttribute("aria-pressed", String(on));
-		// The Supplier's list follows: seabed builds below, the rest above.
-		stock();
 		loop.redraw();
 	};
 	for (const button of $$("button[data-below]")) button.addEventListener("click", () => lookBelow(!below));
@@ -328,7 +316,7 @@ const start = async () => {
 		pad.was = read.pressed;
 		if (body.dataset.screen !== "play" || !game) return padRest();
 		if (fresh.includes(BUTTON.start)) toggleSheet("pause");
-		if (sheetOpen() || shopOpen()) return padRest();
+		if (sheetOpen()) return padRest();
 		Object.assign(pad, { x: read.move.x, y: read.move.y, throttle: read.throttle, driven: read.driven, up: read.up, down: read.down });
 		const turn = lookRate(read.look.x, read.look.y, dt, PAD_DEAD, PAD_OUTER);
 		if (turn.dx || turn.dy) {
@@ -540,7 +528,7 @@ const start = async () => {
 		if (on) {
 			sheet(null);
 			panel(null);
-			putAway();
+			game?.setTool(null);
 			ui.tip(null);
 			wasAbove = game.above;
 		}
@@ -683,7 +671,7 @@ const start = async () => {
 		if (game) race.shift(game.drift().x + aside.x, game.drift().z + aside.z);
 		race.tick(t, dt);
 		raceLine.show(game ? { state: race.state(), near: raceNear() } : null);
-		touch.show(Boolean(game) && !sheetOpen() && !shopOpen());
+		touch.show(Boolean(game) && !sheetOpen());
 		touch.update();
 		// Anything over the scene, or a view that is not from the eyes, has the mouse back.
 		if (mouseHeld() && !eyesNow()) dropMouse();
@@ -772,8 +760,6 @@ const start = async () => {
 		// used to be compiled inside the first two frames (a third of a second each, the page frozen). They are made
 		// ready first (see the loop): the game runs from its first frame, and the picture waits for them.
 		warming = "due";
-		// The Supplier lists only what this climate allows.
-		stock(map.id);
 		scouting = null;
 		body.dataset.screen = "play";
 		if (below) game?.setBelow(true);
@@ -789,7 +775,7 @@ const start = async () => {
 		play_(null);
 		host.world.active = n;
 		storeWorld(host.world);
-		putAway();
+		game?.setTool(null);
 		held.clear();
 		panel(null);
 		enter(false);
@@ -961,7 +947,7 @@ const start = async () => {
 	});
 	resume.addEventListener("click", () => void play(true).catch(failed));
 
-	// Anything with numbers behind it says so when pointed at: the readouts, the Town Hall, the lists. (The Supplier's items are written out beside him instead.)
+	// Anything with numbers behind it says so when pointed at: the readouts, the Town Hall, the lists.
 	const hint = (target: Element): { title: string; lines: string[] } | null => {
 		const readout = target.closest<HTMLElement>("[data-explain]");
 		if (readout) return game?.explain(readout.dataset.explain ?? "") ?? null;
@@ -1011,7 +997,7 @@ const start = async () => {
 	 * anything that opens over the scene. A drag with the button held still turns the view wherever the mouse is not held.
 	 */
 	const mouseHeld = () => document.pointerLockElement === canvas;
-	const eyesNow = () => afoot() && !below && !sheetOpen() && !shopOpen() && !panelOpen() && !pickerOpen() && !app.paused && body.dataset.screen === "play";
+	const eyesNow = () => afoot() && !below && !sheetOpen() && !panelOpen() && !pickerOpen() && !app.paused && body.dataset.screen === "play";
 	const holdMouse = () => {
 		// `?mouse=drag` in the address leaves the mouse free whatever is set, for whoever would rather drag.
 		if (mouseHeld() || prefs.capture === false || new URLSearchParams(location.search).get("mouse") === "drag" || !eyesNow() || !canvas.requestPointerLock) return;
@@ -1242,7 +1228,7 @@ const start = async () => {
 			if (picture) setPicture(false);
 			else if (pickerOpen()) picker(false);
 			else if (!shut()) {
-				putAway();
+				game?.setTool(null);
 				game?.pickBlock(0);
 			}
 			ui.tip(null);
@@ -1273,7 +1259,7 @@ const start = async () => {
 			else if (pickerKeyDown(event)) event.preventDefault();
 			return;
 		}
-		if (bound === "parts" && !event.repeat && !sheetOpen() && !panelOpen() && !shopOpen() && !(on instanceof HTMLInputElement || on instanceof HTMLTextAreaElement) && game?.bar().shown) {
+		if (bound === "parts" && !event.repeat && !sheetOpen() && !panelOpen() && !(on instanceof HTMLInputElement || on instanceof HTMLTextAreaElement) && game?.bar().shown) {
 			event.preventDefault();
 			held.clear();
 			return togglePicker();
@@ -1283,7 +1269,7 @@ const start = async () => {
 		if (bound === "map" && !event.repeat) return toggleChart();
 		if (bound === "journal" && !event.repeat) return toggleJournal();
 		// The tech tree's key (Tab, until it is changed) opens it while nothing is open and no word has the keyboard; anywhere else Tab walks the words, as it always does.
-		if (bound === "tech" && !sheetOpen() && !panelOpen() && !shopOpen() && (!on || on === body) && $("[data-tech-open]").hidden === false) {
+		if (bound === "tech" && !sheetOpen() && !panelOpen() && (!on || on === body) && $("[data-tech-open]").hidden === false) {
 			event.preventDefault();
 			return toggleTech();
 		}
@@ -1352,7 +1338,7 @@ const start = async () => {
 	loading.done();
 	body.dataset.screen = "menu";
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __stage: stage, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __shop: shop, __report: () => app.report?.() ?? "", __loading: loading, __net: net, __saves: { export: exportWorld, import: importSave } });
+	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __stage: stage, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __report: () => app.report?.() ?? "", __loading: loading, __net: net, __saves: { export: exportWorld, import: importSave } });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

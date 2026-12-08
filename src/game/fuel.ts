@@ -248,7 +248,7 @@ export const rangeText = (units: number) => {
 };
 
 /**
- * A tow home from the Supplier's tug: a callout, and so much for each hundred metres she has to bring the boat. A
+ * A tow home from a salvage tug: a callout, and so much for each hundred metres she has to bring the boat. A
  * colonist who cannot pay is brought in all the same and pays what they have.
  */
 export const TOW_FEE = { callout: 5, per100m: 1 } as const;

@@ -61,20 +61,17 @@
 					<p class="lead">
 						<span class="rank" data-explain="tier"><b data-rank></b></span>
 						<span data-hud-credits data-explain="credits">Credits <b data-credits></b></span>
-						<span data-hud-residents data-explain="residents">Residents <b data-residents></b></span>
+						<span data-hud-residents data-explain="residents">Residents <b data-residents></b> <i data-waiting></i></span>
 						<span data-explain="mood">Mood <span class="mini" role="img" data-mood></span><em data-sad></em></span>
 						<span class="when">Day <b data-day></b> <i data-phase></i></span>
 					</p>
 					<p class="quiet">
-						<span data-explain="jobs">Jobs <b data-jobs></b></span>
+						<span data-explain="cells">Deck <b data-cells></b></span>
 						<span data-explain="power">Power <b data-power></b></span>
 						<span data-explain="food">Food <b data-food></b> <i data-larder></i></span>
 						<span data-explain="water">Water <b data-water></b></span>
-						<span data-explain="stock" data-hud-stock hidden>Ore <b data-ore></b> Goods <b data-goods></b></span>
 						<span data-explain="collect" data-hud-collect hidden>Collect <b data-collect></b></span>
-						<span data-explain="harbour" data-hud-harbour hidden>Harbour <b data-harbour></b> <i data-jam></i></span>
-						<span data-explain="drift">Platforms <b data-platforms></b> <i data-drift></i></span>
-						<span data-explain="tugs" data-hud-tugs hidden>Tugs <b data-tugs></b> <i data-orders></i></span>
+						<span data-explain="drift"><i data-drift></i></span>
 						<span data-explain="bases" data-hud-bases hidden><i data-base></i></span>
 						<span class="hanging" data-effects></span>
 					</p>
@@ -107,12 +104,12 @@
 			<button type="button" data-hall-open aria-expanded="false" data-about-title="Town Hall" data-about="Tax rates, and what the decks cost to keep">Town Hall</button>
 			<button type="button" data-bases-open aria-expanded="false" data-about-title="Bases" data-about="Every base: what it makes and needs|Go to another, found one on a surveyed site, open a shipping lane|Credits, the tier and Renown are shared">Bases</button>
 			<button type="button" data-bag-open aria-expanded="false" data-about-title="Bag" data-about="What you carry and what is stowed at the quay|Eat, and at a Port or a Dock stow and sell|Half of what is carried is lost with a life; the store is safe">Bag</button>
-			<button type="button" data-fleet-open aria-expanded="false" data-about-title="Fleet" data-about="Every tug and what it is doing|The yard's orders: seconds left to build, which tug has each|Cancel an order, move it to the front, or send a tug to it">Fleet</button>
+			<button type="button" data-fleet-open aria-expanded="false" data-about-title="Fleet" data-about="Every boat the base keeps and what it is doing">Fleet</button>
 			<button type="button" data-sea-open aria-expanded="false" data-about-title="Sea" data-about="Anchors and drift|Set the wave height and hold a weather">Sea</button>
 			<button type="button" data-tech-open hidden data-about-title="Tech" data-about="What can be learned, and what each thing needs">Tech</button>
 			<button type="button" data-journal-open hidden data-about-title="Journal" data-about="What has been found and read, and what is remembered">Journal</button>
 			<button type="button" data-chart-open hidden data-about-title="Map" data-about="A chart of the water and the land: the town, the bases, the sites, what has been found">Map</button>
-						<span class="views" data-views aria-label="View"><button type="button" data-view="eyes" aria-pressed="true" data-about-title="Eyes" data-about="Through your own eyes">Eyes</button><button type="button" data-view="above" aria-pressed="false" data-about-title="Above" data-about="The view lifts above you, to look the base over and plan it|A tap builds what the Supplier has in hand|It goes up by itself at full speed in a boat">Above</button><button type="button" data-view="below" aria-pressed="false" data-about-title="Below" data-about="Under the water: from a boat, down to just over the bottom|The Supplier then lists seabed builds: tap the bottom to place one|In the water it dives">Below</button></span>
+						<span class="views" data-views aria-label="View"><button type="button" data-view="eyes" aria-pressed="true" data-about-title="Eyes" data-about="Through your own eyes">Eyes</button><button type="button" data-view="above" aria-pressed="false" data-about-title="Above" data-about="The view lifts above you, to look the base over and plan it|A click lays the part in hand|It goes up by itself at full speed in a boat">Above</button><button type="button" data-view="below" aria-pressed="false" data-about-title="Below" data-about="Under the water: from a boat, down to just over the bottom|Seabed builds are in the parts picker: tap the bottom to place one|In the water it dives">Below</button></span>
 			<button type="button" data-menu-open aria-haspopup="dialog">Menu</button>
 		</nav>
 
@@ -131,7 +128,7 @@
 		</div>
 		<aside class="talk incident" data-incident aria-live="assertive" hidden></aside>
 
-		<!-- Bottom left: whoever is talking, the Supplier and his list, and what the keys do here. -->
+		<!-- Bottom left: whoever is talking, and what the keys do here. -->
 		<aside class="talk" data-talk aria-live="polite">
 			<span class="who" data-talk-face></span>
 			<span class="said">
@@ -142,9 +139,6 @@
 				<q data-talk-says></q>
 			</span>
 		</aside>
-		<p class="hand" data-hand aria-live="polite"></p>
-		<button type="button" class="supplier" data-supplier aria-expanded="false" data-about-title="Supplier" data-about="Opens the list of what can be built|Pick an item, then tap a deck or berth"><span class="mini" data-supplier-face></span>Supplier</button>
-		<nav class="build" data-build aria-label="Supplier"></nav>
 		<div class="prompt" data-prompt data-prompts role="group" aria-label="Keys"></div>
 		<div class="stick" data-stick aria-hidden="true"><i>▲</i><i>▶</i><i>▼</i><i>◀</i><b data-stick-knob>●</b></div>
 

@@ -437,7 +437,7 @@ export interface Books {
  */
 export const statLines = (use: Use, level: number, books: Books, live?: { holds: number; street: boolean; near?: number; grid?: boolean }, cost?: number | null): string[] => {
 	const b = specOf(use);
-	if (!b) return ["Nothing built: pick from the Supplier's list"];
+	if (!b) return ["Nothing built: pick a part and lay it"];
 	const { town, flow } = books;
 	const worth = worthOf(level);
 	// A build in the list is quoted fully staffed and powered; one that stands, as it is running.
@@ -544,8 +544,8 @@ export const platformLines = (kind: PlatformId, seconds: number): string[] =>
 			: [`Berths for ${DOCK_BERTHS} ships: eases harbour congestion`, "Only for a berth with a side on open water", "Shut in later, it stops working", "Idle tugs tie up here"];
 
 /** What can be built on the seabed, at a spot `fish` and `ore` rich (0 to 1). */
-export const seabedLines = (kind: string, fish: number, ore: number, books: Books, where: string, foul = ""): string[] => seabedBase(kind, fish, ore, books, where).concat(kind === "kelp" || kind === "habitat" || kind === "coral" ? [foul || "Keep it clear of Mining (4 m) and Oil Rigs (8 m)"] : []);
-const seabedBase = (kind: string, fish: number, ore: number, books: Books, where: string): string[] => {
+export const seabedLines = (kind: string, fish: number, ore: number, books: Pick<Books, "fishTax" | "mineTax" | "lift">, where: string, foul = ""): string[] => seabedBase(kind, fish, ore, books, where).concat(kind === "kelp" || kind === "habitat" || kind === "coral" ? [foul || "Keep it clear of Mining (4 m) and Oil Rigs (8 m)"] : []);
+const seabedBase = (kind: string, fish: number, ore: number, books: Pick<Books, "fishTax" | "mineTax" | "lift">, where: string): string[] => {
 	const take = (made: number, rate: number) => fmt((made * rate * books.lift) / 100);
 	if (kind === "kelp") return [`Lands ${fmt(KELP_FOOD * (0.5 + fish))} food / shift ${where}`, `Also pays ${take(KELP_FOOD * (0.5 + fish), books.fishTax)} credits / shift at ${books.fishTax}% fish tax`, "No jobs, no power", "Eases ecosystem strain"];
 	if (kind === "habitat") return [`Fish pens +${Math.round(HABITAT_LIFT * 100)}% each, to +${Math.round(HABITAT_MOST * 100)}% in all`, `A pen within ${shown(7)} m: +8% more, to +24%`, "Eases ecosystem strain"];
@@ -730,6 +730,9 @@ export interface KitFlow {
 	partsSun: number;
 	partsWind: number;
 	powerBy: { rigs: number; lanes: number; parts: number };
+	/** Where the power goes and where the water comes from: all of it the parts', on a base built with the kit. */
+	powerTo: { parts: number };
+	waterBy: { parts: number };
 	foodBy: { kelp: number; larder: number; lanes: number; parts: number };
 	larderUsed: number;
 }
@@ -779,6 +782,8 @@ export const kitFlowOf = (base: Base): KitFlow => {
 		partsSun,
 		partsWind,
 		powerBy,
+		powerTo: { parts: powerUsed },
+		waterBy: { parts: waterMade },
 		foodBy,
 		larderUsed,
 	};
