@@ -81,47 +81,40 @@ export default [
 	},
 	{
 		name: "swim",
-		about: "J vaults the rail into the water; W swims; E calls the tug and climbs aboard; the ladder's foot takes a swimmer back up",
+		about: "J goes over the side of the starter raft into the water; W swims; E hauls a swimmer back up over the deck's edge; E calls the tug and climbs aboard",
 		async run(ctx) {
 			const game = await newWorld(ctx);
 			const dry = await game.g(WHERE);
-			equal([dry.wet, dry.ashore], [false, false], "on the quay at the start");
+			equal([dry.wet, dry.ashore], [false, false], "on the starter raft at the start");
 			await game.page.press("j");
 			// The plunge takes them under for a moment; they come up by themselves.
 			await game.waitFor(`d.swimmer.wet && !d.swimmer.moving && d.swimmer.depth === 0`, { what: "to be in the water, at the surface" });
 			const wet = await game.g(WHERE);
-			equal(wet.exit.kind, "ladder", "the nearest way out");
+			equal([wet.exit.kind, wet.exit.d, typeof wet.exit.top], ["ladder", 0, "number"], "the way out just after going in: the deck's own edge, within reach");
 			const afloat = await game.text("[data-prompt]");
-			truthy(/SWIM/i.test(afloat) && /DIVE/i.test(afloat), `what can be done in the water (${afloat})`);
-			// Swimming moves, at a swimmer's pace.
+			truthy(/SWIM/i.test(afloat) && /DIVE/i.test(afloat) && /CLIMB ONTO THE DECK/i.test(afloat), `what can be done in the water (${afloat})`);
+			// Swimming moves, at a swimmer's pace: out from the raft.
+			await game.call(`g.camera.face(${Math.atan2(wet.z - wet.exit.to.z, wet.x - wet.exit.to.x)})`);
 			await game.hold("w", 1500);
 			const swum = await game.g(WHERE);
 			const went = Math.hypot(swum.x - wet.x, swum.z - wet.z);
 			more(went, 0.3, "metres swum in a second and a half");
 			less(went, 3, "metres swum in a second and a half");
-			// To the foot of the ladder, which hangs on the far side of the quay: under the hull, then up. Face it and
-			// swim until it is overhead, surface, and close the last of the distance on top.
-			await game.hold("c", 700);
-			await game.waitFor(`d.swimmer.depth > 0.5`, { what: "to be deep enough to pass under the hull" });
-			const toLadder = async (within) => {
-				for (let n = 0; n < 40; n++) {
-					const at = await game.g(`({ x: d.me.x, z: d.me.z, exit: d.swimmer.exit })`);
-					if (at.exit?.kind === "ladder" && at.exit.d < within) return;
-					await game.call(`g.camera.face(${Math.atan2(at.exit.z - at.z, at.exit.x - at.x)})`);
-					await game.hold("w", 200);
-				}
-			};
-			await toLadder(0.35);
-			await game.page.keyDown(" ");
-			await game.waitFor(`d.swimmer.depth === 0`, { timeout: 15000, what: "to surface by the ladder" });
-			await game.page.keyUp(" ");
-			await toLadder(0.4);
-			const foot = await game.g(`d.swimmer.exit`);
-			less(foot.d, 0.6, "distance to the ladder's foot");
-			await until(async () => /CLIMB/i.test(await game.text("[data-prompt]")), { timeout: 5000, what: `Climb to be offered at the foot of the ladder (${JSON.stringify(foot)}; the prompt reads "${await game.text("[data-prompt]")}")` });
+			// Back to the raft, until its edge is within reach, then up over it.
+			for (let n = 0; n < 40; n++) {
+				const at = await game.g(`({ x: d.me.x, z: d.me.z, exit: d.swimmer.exit })`);
+				if (at.exit?.top !== undefined && at.exit.d === 0) break;
+				const to = at.exit?.top !== undefined ? at.exit : wet.exit.to;
+				await game.call(`g.camera.face(${Math.atan2(to.z - at.z, to.x - at.x)})`);
+				await game.hold("w", 200);
+			}
+			const edge = await game.g(`d.swimmer.exit`);
+			equal([edge.kind, edge.d], ["ladder", 0], "the deck's edge within reach again");
+			await until(async () => /CLIMB ONTO THE DECK/i.test(await game.text("[data-prompt]")), { timeout: 5000, what: `Climb to be offered at the deck's edge (${JSON.stringify(edge)}; the prompt reads "${await game.text("[data-prompt]")}")` });
 			await game.page.press("e");
 			await game.waitFor(`!d.swimmer.wet && !d.swimmer.moving`, { what: "to be back on the deck" });
 			more((await game.g(`d.swimmer.eye`)).y, 0, "eye level on the deck");
+			close(await game.g(`d.me.y`), -0.25, 0.02, "standing on the raft's deck again");
 			// Back in, and out by the tug: E calls it, E again climbs aboard.
 			await game.page.press("j");
 			await game.waitFor(`d.swimmer.wet && !d.swimmer.moving && d.swimmer.depth === 0`, { what: "to be in the water again" });
