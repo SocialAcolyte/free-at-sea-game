@@ -3,9 +3,7 @@
  * unit…) can be raised a mark at a time, Mk I to as far as it goes, in its own cell and slot: an upgrade never changes
  * what it takes up, only what it makes and how it looks. Each mark opens at a tier (tiers.ts `OPENS`: "mk2" to "mk5").
  * Tanks, planters, lamps and the structure do not upgrade.
- *
- * Also here, until the kit has them (blocks.ts `PARTS`): the parts the free-build pivot adds, by id, with what they cost
- * and do, so the rules that name them (tiers, favours, missions) have one list to go by.
+
  * Rules only: nothing here draws or keeps state.
  */
 import type { ItemId } from "./saga";

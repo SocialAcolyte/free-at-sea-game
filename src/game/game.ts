@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { createRenown } from "./renown";
-import { machineOf } from "./machines";
+import { machineOf, marksOf, spentOn, upgradeCost, upgrades } from "./machines";
 import { bodyAt, cellsOf, isMachine, marksPassed, needsOf, openedBy, opensAt, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOfCells } from "./tiers";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
@@ -23,7 +23,7 @@ import { named, NIGHT_LINES, WATCH_LINES } from "./saga";
 import { DECK_CHOP, drapedShare, FRAGMENT, glassFragment, LAMP, painted, STILL, tinted, vertex, vertexDraped } from "./shapes";
 import { backOf, BAR_SLOTS, barFind, barFrom, barPlaceFor, type BarSave, barSave, type BarSlot, barStep, BLOCK, type BlockSave, type Blocks, cellAt, type Cell, COLOURS, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, madeOf, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, type Refusal, REFUSALS, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { BASE_FRAME, cellIn, createWorks, type Frame, frameAt, isFoundation, middleIn, partsOfSave, quarterIn, toWorld, type WorksSave, yawAlong } from "./works";
-import { KIT } from "./kit";
+import { KIT, kitMarked } from "./kit";
 import { createThumbs } from "./thumbs";
 import { GUIDE, grownAt, growthStage, guideGroups } from "./fieldguide";
 import { AT_THE_EYE, drift, factOf, field, magnified, powerBy, powerStep, raised as eased, scopeFov, type Sight, sightLine, TELESCOPE, under as underScope } from "./telescope";
@@ -3276,7 +3276,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** What stands between the player and something to be built: its plan is not learned ("Workbench"), or the base's tier is short ("Outpost"); "" when it is sold. */
 	const lockOf = (what: string) => living.lock(what);
-	const titleOf = (id: string) => [...BUILDS, ...PLATFORMS, ...SEABED].find((kind) => kind.id === id)?.label ?? ({ upper: "Upper Deck", lower: "Lower Deck", dome: "Glass Dome", base: "A second base", lane: "Shipping lanes", grass: "Park", yardTug: "A yard tug", dinghy: "Sailboat", sub: "Mini-sub", drone: "Builder drones" } as Record<string, string>)[id] ?? id;
+	const titleOf = (id: string) => [...BUILDS, ...PLATFORMS, ...SEABED, ...PARTS].find((kind) => kind.id === id)?.label ?? ({ upper: "Upper Deck", lower: "Lower Deck", dome: "Glass Dome", base: "A second base", lane: "Shipping lanes", grass: "Park", yardTug: "A yard tug", dinghy: "Sailboat", sub: "Mini-sub", drone: "Builder drones" } as Record<string, string>)[id] ?? id;
 	/**
 	 * What something costs just now: its bill in things, of which what is held is paid in kind, and credits for the
 	 * rest at the same share of its price. So a full store builds for nothing and a full purse builds without gathering.
@@ -4438,11 +4438,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	type PieceLists = Map<string, { make: () => THREE.BufferGeometry; rows: Row[] }>;
 	/** How each part is drawn in each style (and, for a roof, each step up a run of slopes), made once. */
 	const kitMade = new Map<string, ReturnType<(typeof KIT)[PartId]>>();
-	const kitOf = (id: PartId, style: number, step: number, cap = true) => {
-		const k = `${id}:${style}:${step}:${cap}`;
+	const kitOf = (id: PartId, style: number, step: number, cap = true, mark = 1) => {
+		const k = `${id}:${style}:${step}:${cap}:${mark}`;
 		let made = kitMade.get(k);
 		if (!made) {
-			made = KIT[id](style, step, cap);
+			made = kitMarked(id, style, step, cap, mark);
 			kitMade.set(k, made);
 		}
 		return made;
@@ -4478,8 +4478,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				// Uphill, another slope carries on: the ridge's cap is on that one.
 				cap = step === 2 || !same(-1);
 			}
-			const made = kitOf(one.id, one.style, step, cap);
-			const name = `${one.id}:${one.style}:${step}:${cap}`;
+			const made = kitOf(one.id, one.style, step, cap, one.tier);
+			const name = `${one.id}:${one.style}:${step}:${cap}${one.tier > 1 ? `:mk${one.tier}` : ""}`;
 			// Whatever is walked through shows as a ghost while building, so it can be told from what is solid.
 			const ghost = one.pass && ghosts ? ":ghost" : "";
 			if (made.paint.length) add(`${name}:paint${ghost}`, () => flat(made.paint.map((g) => () => g.clone()))(), { ...row, tint: paintOf(one) });
@@ -4530,7 +4530,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		for (let n = 0; n + 3 < mods.d.length; n += 4) {
 			const what = unpackPart(mods.d[n + 3] ?? 0);
-			store.put(frames.get(mods.s?.[n / 4] ?? 0) ?? 0, mods.d[n] ?? 0, mods.d[n + 1] ?? 0, mods.d[n + 2] ?? 0, what.id, what.turn, what.colour, 0, what.style, what.pass);
+			store.put(frames.get(mods.s?.[n / 4] ?? 0) ?? 0, mods.d[n] ?? 0, mods.d[n + 1] ?? 0, mods.d[n + 2] ?? 0, what.id, what.turn, what.colour, 0, what.style, what.pass, what.tier);
 		}
 		// A friend building where it can be heard: their part goes down over there.
 		if (had) audio.plant({ x: base.x + mods.o[0] - adrift.x, y: FREEBOARD, z: base.z + mods.o[1] - adrift.z });
@@ -4746,7 +4746,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (undone.length > 200) undone.shift();
 	};
 	/** Puts a part back as it was. */
-	const restore = (one: Placed) => kitWorks.put(one.s, one.at[0], one.at[1], one.at[2], one.id, one.turn, one.colour, one.born, one.style, one.pass);
+	const restore = (one: Placed) => kitWorks.put(one.s, one.at[0], one.at[1], one.at[2], one.id, one.turn, one.colour, one.born, one.style, one.pass, one.tier);
 	/** Takes the part in hand: its first style if the one in hand is not one it comes in. */
 	const takeUp = (id: PartId | null) => {
 		if (!id) return barChoose(-1);
@@ -4807,7 +4807,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (key !== preview.key) {
 			preview.yes?.dispose();
 			preview.no?.dispose();
-			preview.yes = partShape(part.id, part.style, paintOf({ ...part, at: cell, slot: "c", born: 0, s: 0 }));
+			preview.yes = partShape(part.id, part.style, paintOf({ ...part, at: cell, slot: "c", born: 0, s: 0, tier: 1 }));
 			preview.no = partShape(part.id, part.style, [1, 1, 1], [0.95, 0.24, 0.2]);
 			preview.key = key;
 		}
@@ -4870,6 +4870,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		docksNow = [{ key: "quay", ...supplyAt(), cradle: cradleAt() }, ...built.map((one) => ({ key: `${one.s ? `${one.s}:` : ""}${one.at.join()}`, ...middleIn(frameOf(one.s), one.at), y: Math.min(-0.12, GRID_Y + one.at[1] * RISE - 0.44) }))];
 		return docksNow;
 	};
+	/** The docks' berths, counted in docks of Mk I's four: a dock at a higher mark houses more (machines.ts). */
+	const dockBerths = () => docks().length + kitWorks.all().reduce((sum, one) => (one.id === "dock" && one.at[1] >= -2 && one.at[1] <= 0 ? sum + (machineOf("dock", one.tier)?.drones ?? 4) / 4 - 1 : sum), 0);
 	/** How much of the power the kit asks for it has: a dock short of power charges its drones that much slower. */
 	let poweredAt = -1;
 	let poweredNow = 1;
@@ -4931,7 +4933,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return !rovFleet.reached(m, docks()) ? "far" : "";
 	};
 	const fleetLine = () => {
-		const c = rovFleet.counts(docks().length);
+		const c = rovFleet.counts(dockBerths());
 		return `Drones ${c.drones} · ${c.working} working · ${c.queued} ${c.queued === 1 ? "part" : "parts"} queued`;
 	};
 	const droneCost = (): PartCost => (mode.creative ? FREE : pricedAt(DRONE_COST, mode.prices));
@@ -4941,7 +4943,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			ui.news(`Builder drones: at ${tierName(opensAt("drone"))}`, "bad");
 			return audio.deny();
 		}
-		const c = rovFleet.counts(docks().length);
+		const c = rovFleet.counts(dockBerths());
 		if (c.drones >= c.berths || c.drones >= DRONES.most) {
 			ui.news(c.drones >= DRONES.most ? `${DRONES.most} drones is the most a base runs` : `No berth free: a Drone dock houses ${DRONES.berths} more`, "bad");
 			return audio.deny();
@@ -5011,7 +5013,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			} else if (e.type === "took") {
 				const had = kitWorks.at(e.job.s, e.job.at[0], e.job.at[1], e.job.at[2], e.job.slot);
 				if (had && kitWorks.take(had.s, had.at[0], had.at[1], had.at[2], had.slot)) {
-					refundPart(backOf(partPrice(had.id, had.style)));
+					refundPart(backOf(spentPrice(had)));
 					audio.castOff();
 				}
 				dirty = true;
@@ -5250,6 +5252,62 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	// ── What the builder's parts cost: nothing in Creative; otherwise what they are made of (blocks.ts `COSTS`) ──────────
 	/** A part's cost in a style, credits at the mode's prices. */
 	const partPrice = (id: string, style: number): PartCost => (mode.creative ? FREE : pricedAt(partCost(id, style), mode.prices));
+	/** All a part where it stands has cost: itself, and every upgrade a machine has had (machines.ts `spentOn`). */
+	const spentPrice = (one: Placed): PartCost => spentOn(one.id, one.tier, partPrice(one.id, one.style));
+	// ── Machine marks: a machine looked at is raised a mark where it stands (K), the same cell, the same slot ──────────
+	/** The machine looked at that can be raised a mark, built (not only marked for the drones), within an arm's reach. */
+	const machineAimed = (): Placed | null => {
+		if (me.aboard >= 0 || me.cellar || above) return null;
+		const aim = aimBlock();
+		const hit = aim.plan ? null : aim.hit;
+		return hit && upgrades(hit.id) ? hit : null;
+	};
+	/** What raising a machine to its next mark costs, priced as its parts are; null at its last mark. */
+	const markPrice = (one: Placed): PartCost | null => upgradeCost(one.id, one.tier, partPrice(one.id, one.style));
+	/** A machine's next mark, if it has one past the mark it is at. */
+	const nextMark = (one: Placed) => (one.tier < marksOf(one.id) ? machineOf(one.id, one.tier + 1) : undefined);
+	/** The tier its next mark opens at, by number: 0 when it is open (always, in Creative). */
+	const markShut = (one: Placed) => {
+		const next = nextMark(one);
+		return !next || mode.creative || tier >= opensAt(next.opens) ? 0 : opensAt(next.opens);
+	};
+	/** The prompt for the machine looked at: what K raises it to, and for what; or why not yet. */
+	const markKeys = (): { key?: string; label: string; act?: Act }[] => {
+		const one = machineAimed();
+		if (!one) return [];
+		const next = nextMark(one);
+		const name = partOf(one.id)?.label ?? one.id;
+		if (!next) return [{ label: `${name} · ${machineOf(one.id, one.tier)?.label ?? ""}: its last mark` }];
+		const shut = markShut(one);
+		if (shut) return [{ label: `${name}: ${next.label.split(" · ")[0]} at ${tierName(shut)}` }];
+		const cost = markPrice(one);
+		return [{ key: "K", label: `Upgrade to ${next.label.split(" · ")[0]}${cost && costText(cost) ? ` · ${costText(cost)}` : ""}`, act: "make" }];
+	};
+	/** Raises the machine looked at a mark, paid for: a look of its own at once, and what it makes from now. */
+	const upgradeAimed = () => {
+		const one = machineAimed();
+		const cost = one ? markPrice(one) : null;
+		if (!one || !cost) return audio.deny();
+		const shut = markShut(one);
+		if (shut) {
+			ui.news(`${partOf(one.id)?.label ?? ""}: the next mark at ${tierName(shut)}`, "bad");
+			return audio.deny();
+		}
+		const lacking = lackOf(cost);
+		if (lacking) {
+			ui.news(`Upgrade: short ${lacking}`, "bad");
+			return audio.deny();
+		}
+		if (!kitWorks.mark(one.s, one.at[0], one.at[1], one.at[2], one.slot, one.tier + 1)) return audio.deny();
+		payPart(cost);
+		// Undo does not reach past an upgrade: what was set down before it is the machine as it now is.
+		undone.length = 0;
+		lastPut = null;
+		hand.play("reach", 0.25);
+		audio.plant(middleIn(frameOf(one.s), one.at), madeOf(one.id, one.style));
+		ui.news(`${partOf(one.id)?.label ?? ""}: ${machineOf(one.id, one.tier + 1)?.label ?? ""}`, "good");
+		dirty = true;
+	};
 	const costText = (cost: PartCost) => [billText(cost.items, climate.id), cost.credits > 0 ? `${cost.credits} credits` : ""].filter(Boolean).join(" · ");
 	/** What is lacking to pay a cost, said: "" when it can be paid. */
 	const lackOf = (cost: PartCost) => (isFree(cost) ? "" : costText(shortOf(cost, have, credits)));
@@ -5355,6 +5413,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			settlePart(one);
 		}
 		partBuiltAt = time;
+		// The first of each kind of part is marked with Renown, as the town's first of each build was.
+		raised(part.id);
 		audio.plant(middleIn(frameOf(s), at), madeOf(part.id, part.style));
 		dirty = true;
 		return "";
@@ -5431,7 +5491,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			return;
 		}
 		if (!hit || !kitWorks.take(hit.s, hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
-		refundPart(backOf(partPrice(hit.id, hit.style)));
+		refundPart(backOf(spentPrice(hit)));
 		remember({ put: [], took: [hit] });
 		partBuiltAt = time;
 		hand.play("pull", 0.25);
@@ -5499,7 +5559,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const step = undone.pop();
 		if (!step) return audio.deny();
 		// Exactly as it was: what was set down is paid back in full, and what was taken away is paid for again at what it gave back.
-		const owed = sumCosts(step.took.map((one) => backOf(partPrice(one.id, one.style))));
+		const owed = sumCosts(step.took.map((one) => backOf(spentPrice(one))));
 		const lacking = lackOf(owed);
 		if (lacking) {
 			undone.push(step);
@@ -5507,7 +5567,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			return audio.deny();
 		}
 		refundPart(sumCosts(step.put.filter((one) => kitWorks.take(one.s, one.at[0], one.at[1], one.at[2], one.slot)).map((one) => partPrice(one.id, one.style))));
-		payPart(sumCosts(step.took.filter((one) => restore(one)).map((one) => backOf(partPrice(one.id, one.style)))));
+		payPart(sumCosts(step.took.filter((one) => restore(one)).map((one) => backOf(spentPrice(one)))));
 		lastPut = null;
 		audio.castOff();
 		dirty = true;
@@ -5716,8 +5776,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return null;
 	};
 	/** What a part's mark makes against its Mk I, and how far it reaches against Mk I's (machines.ts). */
-	const markWorth = (one: Placed) => machineOf(one.id, 1)?.worth ?? 1;
-	const markReach = (one: Placed) => machineOf(one.id, 1)?.reach ?? 1;
+	const markWorth = (one: Placed) => machineOf(one.id, one.tier)?.worth ?? 1;
+	const markReach = (one: Placed) => machineOf(one.id, one.tier)?.reach ?? 1;
 	/** The line for a pen or a dredge the colonist is at. */
 	const hopperKeys = (): { key?: string; label: string; act?: Act }[] => {
 		const at = hopperHere();
@@ -7419,6 +7479,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (what === "sleep") return sleep();
 		// Down in the rooms under the decks, making is fitting out the room stood in.
 		if (what === "make" && me.cellar) return void refit();
+		// Looking at a machine, K raises it a mark where it stands.
+		if (what === "make" && machineAimed()) return upgradeAimed();
 		// At a drone dock (the cradle in the middle of the home quay, or a Drone dock built at the water's edge), K builds a drone.
 		if (what === "make" && dockHere() && !atBench()) return buyDrone();
 		if (what === "make") return make();
@@ -8579,7 +8641,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const scopeKey: { key?: string; label: string; act?: Act }[] = inHandNow === "telescope" && scopeCan() ? (scope.up > 0.5 ? [{ key: "`", label: "Lower the telescope", act: "telescope" as const }, { key: "- =", label: `${Math.round(scope.power)}×` }] : [{ key: "`", label: "Raise the telescope", act: "telescope" as const }]) : [];
 		const toolKey: { key?: string; label: string; act?: Act }[] = tooled ? [{ key: "Q", label: inHandNow ? `In hand: ${nodeOf(inHandNow)?.name ?? inHandNow}` : "Bare hands", act: "tool" as const }, ...scopeKey] : [];
 		// At a drone dock: K builds another drone, as the workbench's K makes a tool.
-		const droneKey: { key?: string; label: string; act?: Act }[] = dockHere() && !atBench() ? [{ key: "K", label: `Build a drone${costText(droneCost()) ? ` · ${costText(droneCost())}` : ""}`, act: "make" as const }] : [];
+		const marking = markKeys();
+		const droneKey: { key?: string; label: string; act?: Act }[] = marking.length ? marking : dockHere() && !atBench() ? [{ key: "K", label: `Build a drone${costText(droneCost()) ? ` · ${costText(droneCost())}` : ""}`, act: "make" as const }] : [];
 		const canLight = !me.wet && (living.has("torch") || living.owned("lamp"));
 		const lightKey: { key?: string; label: string; act?: Act }[] = canLight ? [{ key: "L", label: living.lit() ? "Put the light out" : living.held() === "lamp" || !living.has("torch") ? "Light the lamp" : "Light the torch", act: "light" as const }] : [];
 		const kitchen: { key?: string; label: string; act?: Act }[] = [...((food || (!me.wet && !me.ashore && larder >= 1)) && body.hunger <= FED - 4 ? [{ key: "R", label: "Eat", act: "eat" as const }] : []), { key: "B", label: "Bag", act: "bag" as const }];
@@ -9802,7 +9865,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		/** For tests: the builder drones: the rovFleet's line and counts, each drone, what is marked, the squid and the wrecks; and what of them is drawn. */
 		testDrones: () => ({
 			line: fleetLine(),
-			...rovFleet.counts(docks().length),
+			...rovFleet.counts(dockBerths()),
 			docks: docks(),
 			drones: rovFleet.drones().map((drone) => ({ id: drone.id, x: drone.x, y: drone.y, z: drone.z, heading: drone.heading, state: drone.state, charge: drone.charge, load: drone.load.length, dock: drone.dock })),
 			jobs: rovFleet.jobs().map((job) => ({ kind: job.kind, at: job.at, slot: job.slot, by: job.by })),

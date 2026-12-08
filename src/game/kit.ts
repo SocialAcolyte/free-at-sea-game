@@ -175,7 +175,7 @@ const roof = (style: number, step: number, cap: boolean): KitPart => {
 	return { paint, fixed, own: own[style] ?? (own[0] as Rgb) };
 };
 
-export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean) => KitPart> = {
+export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean, mark?: number) => KitPart> = {
 	/** A floor, lying just under the foot of its cell: boards on joists, steel grating, a concrete slab, or tiles. */
 	floor: (style = 0) => {
 		const joists = [p(box(U, 0.016, 0.012, 0, -0.018, -U / 2 + 0.006), shade(PLANK, 0.62)), p(box(U, 0.016, 0.012, 0, -0.018, U / 2 - 0.006), shade(PLANK, 0.62)), p(box(0.012, 0.016, U, 0, -0.018, 0), shade(PLANK, 0.62))];
@@ -420,24 +420,42 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean) 
 		],
 		own: [0.56, 0.42, 0.28],
 	}),
-	/** A panel on a tilted frame, facing +z. */
-	solar: () =>
-		machine([
+	/**
+	 * A panel on a tilted frame, facing +z. Mk I is blue polycrystalline in a white frame; Mk II black monocrystalline,
+	 * finer cells in a silver frame; Mk III bifacial, glass both sides, raised higher over a white sheet that throws
+	 * light back up under it.
+	 */
+	solar: (_style = 0, _step = 0, _cap = true, mark = 1) => {
+		const lift = mark >= 3 ? 0.035 : 0;
+		const [cells, frame] = mark >= 3 ? [[0.07, 0.09, 0.16] as Rgb, [0.86, 0.88, 0.9] as Rgb] : mark === 2 ? [[0.03, 0.035, 0.05] as Rgb, [0.72, 0.75, 0.78] as Rgb] : [PV, TRIM];
+		const across = mark >= 2 ? [-0.33, -0.17, 0, 0.17, 0.33] : [-0.25, 0, 0.25];
+		const down = mark >= 2 ? [-0.3, -0.1, 0.1, 0.3] : [-0.2, 0.2];
+		return machine([
 			...skid(),
-			...[-1, 1].flatMap((s) => [p(box(0.006, 0.05, 0.006, s * U * 0.36, 0.035, U * 0.3), STEEL), p(box(0.006, 0.11, 0.006, s * U * 0.36, 0.065, -U * 0.3), STEEL)]),
-			p(new THREE.BoxGeometry(U * 0.88, 0.006, U * 0.94).rotateX(0.5).translate(0, 0.09, 0), PV),
-			...[-0.25, 0, 0.25].map((k) => p(new THREE.BoxGeometry(0.003, 0.007, U * 0.94).rotateX(0.5).translate(k * U * 0.88, 0.0905, 0), TRIM)),
-			...[-0.2, 0.2].map((k) => p(new THREE.BoxGeometry(U * 0.88, 0.007, 0.003).translate(0, 0, k * U).rotateX(0.5).translate(0, 0.0905, 0), TRIM)),
-		]),
+			...[-1, 1].flatMap((s) => [p(box(0.006, 0.05 + lift, 0.006, s * U * 0.36, 0.035 + lift / 2, U * 0.3), STEEL), p(box(0.006, 0.11 + lift, 0.006, s * U * 0.36, 0.065 + lift / 2, -U * 0.3), STEEL)]),
+			p(new THREE.BoxGeometry(U * 0.88, 0.006, U * 0.94).rotateX(0.5).translate(0, 0.09 + lift, 0), cells),
+			...across.map((k) => p(new THREE.BoxGeometry(0.003, 0.007, U * 0.94).rotateX(0.5).translate(k * U * 0.88, 0.0905 + lift, 0), frame)),
+			...down.map((k) => p(new THREE.BoxGeometry(U * 0.88, 0.007, 0.003).translate(0, 0, k * U).rotateX(0.5).translate(0, 0.0905 + lift, 0), frame)),
+			// The frame round the edge.
+			...(mark >= 2 ? [-1, 1].map((sx) => p(new THREE.BoxGeometry(0.005, 0.009, U * 0.95).rotateX(0.5).translate(sx * U * 0.44, 0.0905 + lift, 0), frame)) : []),
+			// Bifacial: the white sheet on the deck under it, and the clear back glass.
+			...(mark >= 3 ? [p(box(U * 0.84, 0.003, U * 0.84, 0, 0.012, 0), [0.95, 0.96, 0.98]), p(new THREE.BoxGeometry(U * 0.88, 0.002, U * 0.94).rotateX(0.5).translate(0, 0.085 + lift, 0), [0.5, 0.62, 0.7])] : []),
+		]);
+	},
 	/** A small turbine on a mast: nacelle, tail and three blades. */
-	wind: () =>
+	wind: (_style = 0, _step = 0, _cap = true, mark = 1) =>
 		machine([
 			...skid(),
 			p(post(0.006, STOREY * 0.92, 0, STOREY * 0.46, 0, 6), TRIM),
-			p(box(0.016, 0.016, 0.05, 0, STOREY * 0.92, 0), TRIM),
-			p(box(0.003, 0.04, 0.03, 0, STOREY * 0.93, -0.035), [0.78, 0.18, 0.14]),
-			...[0, 1, 2].map((n) => p(new THREE.BoxGeometry(0.012, 0.085, 0.003).translate(0, 0.0425, 0).rotateZ((n * Math.PI * 2) / 3 + 0.3).translate(0, STOREY * 0.92, 0.028), TRIM)),
-			p(wheel(0.01, 0.01, 0, STOREY * 0.92, 0.03, 8), DARK),
+			// Mk III turns about the mast instead (`MARKED`): no nacelle, tail or rotor facing the wind.
+			...(mark >= 3
+				? [p(post(0.012, 0.01, 0, STOREY * 0.97, 0, 8), DARK)]
+				: [
+						p(box(0.016, 0.016, 0.05, 0, STOREY * 0.92, 0), TRIM),
+						p(box(0.003, 0.04, 0.03, 0, STOREY * 0.93, -0.035), [0.78, 0.18, 0.14]),
+						...[0, 1, 2].map((n) => p(new THREE.BoxGeometry(0.012, 0.085, 0.003).translate(0, 0.0425, 0).rotateZ((n * Math.PI * 2) / 3 + 0.3).translate(0, STOREY * 0.92, 0.028), TRIM)),
+						p(wheel(0.01, 0.01, 0, STOREY * 0.92, 0.03, 8), DARK),
+					]),
 		]),
 	/**
 	 * A wave float as Eco Wave Power build them: a half-round float on a long arm, hinged to a frame at the back of the
@@ -771,11 +789,118 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean) 
 		);
 	},
 };
+/**
+ * What a machine gains at each mark past Mk I, over the part as KIT draws it (the solar panel draws its own marks):
+ * something to see from across the deck that it is not the one it was.
+ */
+const MARKED: Partial<Record<PartId, (mark: number) => Partial<KitPart>>> = {
+	// Three longer blades with red tips; then a vertical-axis rotor, three blades twisting round the mast.
+	wind: (mark) => {
+		const top = STOREY * 0.92;
+		if (mark === 2) return { fixed: [p(box(0.02, 0.02, 0.06, 0, top, -0.004), TRIM), ...[0, 1, 2].map((n) => p(new THREE.BoxGeometry(0.004, 0.03, 0.0035).translate(0, 0.1, 0).rotateZ((n * Math.PI * 2) / 3 + 0.3).translate(0, top, 0.029), [0.86, 0.2, 0.16]))] };
+		return {
+			fixed: [
+				...[0, 1, 2].flatMap((b) => Array.from({ length: 6 }, (_, k) => {
+					const a = (b * Math.PI * 2) / 3 + k * 0.28;
+					return p(new THREE.BoxGeometry(0.012, STOREY * 0.06, 0.003).rotateY(-a).translate(Math.cos(a) * 0.034, STOREY * (0.6 + k * 0.06), Math.sin(a) * 0.034), TRIM);
+				})),
+				...[0.58, 0.96].flatMap((h) => [0, 1, 2].map((b) => p(beam([0, STOREY * h, 0], [Math.cos((b * Math.PI * 2) / 3 + (h > 0.9 ? 1.4 : 0)) * 0.034, STOREY * h, Math.sin((b * Math.PI * 2) / 3 + (h > 0.9 ? 1.4 : 0)) * 0.034], 0.003), STEEL))),
+			],
+		};
+	},
+	// A second float beside the first; then a chain of floats, hinged end to end.
+	wave: (mark) => ({
+		fixed: [
+			p(beam([0, STOREY * 0.86, -U * 0.42], [U * 0.3, STOREY * 0.45, U * 0.32], 0.01), STEEL),
+			p(new THREE.CylinderGeometry(0.03, 0.03, U * 0.4, 10).rotateZ(Math.PI / 2).translate(U * 0.24, STOREY * 0.43, U * 0.36), [0.96, 0.78, 0.16]),
+			...(mark >= 3 ? [-1, 0, 1].flatMap((k) => [p(new THREE.CylinderGeometry(0.022, 0.022, U * 0.26, 10).rotateX(Math.PI / 2).translate(-U * 0.36, STOREY * 0.36, k * U * 0.3), [0.96, 0.78, 0.16]), p(post(0.012, 0.02, -U * 0.36, STOREY * 0.36, k * U * 0.3 + U * 0.15, 6), DARK)]) : []),
+		],
+	}),
+	// LiFePO4: a green band for the yellow, a fan on the roof; a stack: modules racked beside it, and a second fan.
+	battery: (mark) => ({
+		fixed: [
+			p(box(U * 0.73, 0.014, U * 0.59, 0, STOREY * 0.62, 0), [0.2, 0.7, 0.36]),
+			...Array.from({ length: mark - 1 }, (_, n) => [p(wheel(0.022, 0.008, (n - (mark - 2) / 2) * U * 0.36, STOREY * 0.68, 0, 10).rotateX(Math.PI / 2).translate(0, 0, 0), DARK), p(box(0.04, 0.002, 0.004, (n - (mark - 2) / 2) * U * 0.36, STOREY * 0.69, 0), STEEL)]).flat(),
+			...(mark >= 3 ? Array.from({ length: 4 }, (_, n) => p(box(U * 0.12, 0.024, U * 0.5, U * 0.43, 0.02 + n * 0.028, 0), n % 2 ? [0.24, 0.27, 0.3] : [0.2, 0.62, 0.34])) : []),
+		],
+	}),
+	// A third membrane; then a pressure exchanger stood at the end, in blue.
+	desal: (mark) => ({
+		fixed: [
+			p(post(0.018, U * 0.78, 0, 0, 0, 8).rotateZ(Math.PI / 2).translate(0, 0.16, -U * 0.14), TRIM),
+			...[-1, 1].map((s) => p(post(0.02, 0.008, 0, 0, 0, 8).rotateZ(Math.PI / 2).translate(s * U * 0.39, 0.16, -U * 0.14), [0.2, 0.4, 0.62])),
+			...[-1, 1].map((s) => p(box(0.008, 0.05, 0.008, s * U * 0.3, 0.155, -U * 0.14), STEEL)),
+			...(mark >= 3 ? [p(post(0.026, 0.11, U * 0.3, 0.065, U * 0.24, 10), [0.2, 0.46, 0.74]), p(post(0.028, 0.008, U * 0.3, 0.122, U * 0.24, 10), DARK), p(beam([U * 0.3, 0.1, U * 0.24], [U * 0.14, 0.04, U * 0.2], 0.006), [0.2, 0.4, 0.62])] : []),
+		],
+	}),
+	// A third trough; then towers of greens either side, grown up their posts.
+	bed: (mark) => ({
+		fixed: [
+			p(box(U * 0.84, 0.014, U * 0.68, 0, 0.18, 0), TRIM),
+			...[-1, 0, 1].flatMap((kx) => [-1, 1].map((kz) => p(blob(0.014, kx * U * 0.27, 0.194, kz * U * 0.17, [1, 0.8, 1]), (kx + kz) % 2 ? LEAF : shade(LEAF, 0.82)))),
+			...(mark >= 3 ? [-1, 1].flatMap((s) => [p(post(0.012, STOREY * 0.66, s * U * 0.46, STOREY * 0.33, 0, 8), TRIM), ...Array.from({ length: 6 }, (_, n) => p(blob(0.011, s * U * 0.46 + (n % 2 ? 0.01 : -0.01), 0.03 + n * 0.026, n % 2 ? 0.01 : -0.01), n % 2 ? LEAF : shade(LEAF, 0.8)))]) : []),
+		],
+	}),
+	// A second line hung beside the first; then a raft of them under a frame of floats.
+	mussel: (mark) => ({ fixed: lines(mark, [0.12, 0.15, 0.26]) }),
+	kelp: (mark) => ({ fixed: lines(mark, [0.4, 0.38, 0.12]) }),
+	// A second ring of floats inside the first; then a steel cage for the open sea.
+	pen: (mark) => {
+		const [R, TOP, FOOT] = [U * 0.44, STOREY - 0.02, STOREY * 0.18];
+		return {
+			paint: [...[-1, 1].flatMap((s) => [p(post(0.009, 1.6 * R, 0, 0, 0, 8).rotateZ(Math.PI / 2).translate(0, TOP - 0.004, s * R * 0.8), W), p(post(0.009, 1.6 * R, 0, 0, 0, 8).rotateX(Math.PI / 2).translate(s * R * 0.8, TOP - 0.004, 0), W)])],
+			fixed: mark >= 3 ? [...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([sx * R, FOOT, sz * R], [sx * R, TOP + 0.02, sz * R], 0.006), STEEL))), ...[FOOT, (FOOT + TOP) / 2].flatMap((y) => [-1, 1].flatMap((s) => [p(beam([-R, y, s * R], [R, y, s * R], 0.005), STEEL), p(beam([s * R, y, -R], [s * R, y, R], 0.005), STEEL)]))] : [],
+		};
+	},
+	// A second winch and wire; then a roof over the gantry, a hangar.
+	dock: (mark) => {
+		const [R, TOP, FOOT] = [U * 0.4, STOREY * 0.8, -0.46];
+		return {
+			fixed: [p(wheel(0.016, U * 0.24, U * 0.2, TOP - 0.012, 0, 8).rotateY(Math.PI / 2).translate(0, 0, 0), DARK), p(beam([U * 0.2, TOP - 0.02, 0], [U * 0.2, FOOT + 0.05, 0], 0.003), ROPE), ...(mark >= 3 ? [-1, 1].map((s) => p(box(0.004, TOP * 0.5, 2 * R, s * R, TOP * 0.75, 0), [0.84, 0.85, 0.82])) : [])],
+			paint: mark >= 3 ? [p(new THREE.BoxGeometry(2 * R + 0.02, 0.008, 2 * R + 0.02).translate(0, TOP + 0.03, 0), W), ...[-1, 1].map((s) => p(new THREE.BoxGeometry(R + 0.012, 0.006, 2 * R + 0.02).rotateZ(s * 0.35).translate(s * R * 0.5, TOP + 0.045, 0), W))] : [],
+		};
+	},
+	// A crossbar of aerials; then a dish.
+	mast: (mark) => {
+		const H = STOREY * 1.5;
+		return {
+			fixed: [
+				p(box(0.05, 0.003, 0.003, 0, H * 0.8, 0), STEEL),
+				...[-1, 1].map((s) => p(post(0.0015, 0.04, s * 0.024, H * 0.8 + 0.02, 0, 4), STEEL)),
+				...(mark >= 3 ? [p(new THREE.SphereGeometry(0.032, 12, 4, 0, Math.PI * 2, 0, Math.PI * 0.32).rotateX(-Math.PI / 2).translate(0, H * 0.6, 0.03), [0.94, 0.94, 0.92]), p(post(0.003, 0.026, 0, H * 0.6, 0.02, 4).rotateX(Math.PI / 2).translate(0, 0, 0), DARK)] : []),
+			],
+		};
+	},
+	// A Fresnel lens: rings of prism round the light; then a beam that turns, shown as two long panes of light.
+	beacon: (mark) => {
+		const [base, lantern] = [0.1, 0.05];
+		const mid = base + 0.006 + lantern / 2;
+		return {
+			fixed: [p(blob(0.016, 0, mid, 0), LAMP), ...(mark >= 3 ? [p(box(0.003, 0.006, 0.09, 0, mid, 0.0), LAMP).rotateY(0.5), p(box(0.09, 0.006, 0.003, 0, mid, 0), LAMP).rotateY(0.5), p(ring(0.05, 0.003, 0, 0, 0, 12).rotateX(Math.PI / 2).translate(0, base + 0.005, 0), BRASS)] : [])],
+			glass: [-1, 0, 1].map((k) => p(ring(0.02, 0.004, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0, mid + k * 0.014, 0), [0.8, 0.95, 1])),
+		};
+	},
+};
+/** Rope lines for a mussel or kelp line at a mark: a second line hung beside the first, and at Mk III a frame of floats and a third. */
+function lines(mark: number, crop: Rgb): Part[] {
+	const zs = mark >= 3 ? [-0.3, 0.3] : [0.3];
+	return [
+		...zs.flatMap((z) => [p(box(U * 0.8, 0.005, 0.005, 0, STOREY - 0.05, z * U), ROPE), ...[-0.3, 0, 0.3].flatMap((k, n) => [p(box(0.004, STOREY * 0.7, 0.004, k * U, STOREY * 0.6, z * U), ROPE), ...[0.3, 0.5, 0.7].map((h, m) => p(blob(0.011, k * U, STOREY * h, z * U, [1, 1.5, 1], 5, 3), (n + m) % 2 ? crop : shade(crop, 0.8)))])]),
+		p(blob(0.018, U * 0.4, STOREY - 0.024, 0.3 * U), FLOAT),
+		...(mark >= 3 ? [p(blob(0.018, -U * 0.4, STOREY - 0.024, -0.3 * U), FLOAT), ...[-1, 1].map((s) => p(box(0.006, 0.006, U * 0.7, s * U * 0.42, STOREY - 0.03, 0), STEEL))] : []),
+	];
+}
+/** A part as drawn at a mark: Mk I is KIT's own; each mark past it adds what `MARKED` gives it. */
+export const kitMarked = (id: PartId, style = 0, step = 0, cap = true, mark = 1): KitPart => {
+	const made = KIT[id](style, step, cap, mark);
+	const more = mark > 1 ? MARKED[id]?.(mark) : undefined;
+	return more ? { ...made, paint: [...made.paint, ...(more.paint ?? [])], fixed: [...made.fixed, ...(more.fixed ?? [])], glass: [...(made.glass ?? []), ...(more.glass ?? [])] } : made;
+};
 /** The post where a run of wall ends or turns, at the cell's +x end of its +z edge. */
 export const kitPost = (): Part[] => [p(box(T + 0.008, STOREY, T + 0.008, U / 2 - T / 2, STOREY / 2, EDGE), TRIM)];
 /** A part with its paint on, as one lot of pieces: for looking at outside the game. */
-export const kitBaked = (id: PartId, paint?: Rgb, style = 0, step = 0, cap = true): Part[] => {
-	const made = KIT[id](style, step, cap);
+export const kitBaked = (id: PartId, paint?: Rgb, style = 0, step = 0, cap = true, mark = 1): Part[] => {
+	const made = kitMarked(id, style, step, cap, mark);
 	const tint = paint ?? made.own;
 	for (const g of made.paint) {
 		const at = g.getAttribute("aTint");

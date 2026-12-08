@@ -34,7 +34,7 @@ import {
 	sumCosts,
 	unpackPart,
 } from "@/game/blocks";
-import { KIT } from "@/game/kit";
+import { KIT, kitMarked } from "@/game/kit";
 
 const origin = { x: 0, z: 0 };
 const mid = BLOCK / 2;
@@ -84,8 +84,48 @@ describe("parts on the grid", () => {
 			expect(made.paint.length + made.fixed.length).toBeGreaterThan(0);
 			stylesOf(part.id).forEach((_, style) => {
 				expect(KIT[part.id](style).paint.length + KIT[part.id](style).fixed.length).toBeGreaterThan(0);
-				for (const turn of [0, 3]) for (const colour of [0, 7]) for (const pass of [false, true]) expect(unpackPart(packPart({ id: part.id, turn, colour, style, pass }))).toEqual({ id: part.id, turn, colour, style, pass });
+				for (const turn of [0, 3]) for (const colour of [0, 7]) for (const pass of [false, true]) expect(unpackPart(packPart({ id: part.id, turn, colour, style, pass }))).toEqual({ id: part.id, turn, colour, style, pass, tier: 1 });
 			});
+		}
+	});
+
+	it("keeps a machine's mark in its number, and reads a number from before marks as Mk I", () => {
+		const solar = { id: "solar", turn: 2, colour: 5, style: 0, pass: false };
+		for (const tier of [1, 2, 3]) expect(unpackPart(packPart({ ...solar, tier }))).toEqual({ ...solar, tier });
+		// Past its last mark it is kept at its last, and a part with no marks is always Mk I.
+		expect(unpackPart(packPart({ ...solar, tier: 9 })).tier).toBe(3);
+		expect(unpackPart(packPart({ id: "tank", turn: 0, colour: 0, tier: 3 })).tier).toBe(1);
+		const old = ((PARTS.findIndex((p) => p.id === "solar") * 8 * 4 + 2) * 16 + 5) * 2;
+		expect(unpackPart(old)).toEqual({ ...solar, tier: 1 });
+	});
+
+	it("raises a machine where it stands, makes more for it, and saves and loads its mark", () => {
+		const blocks = createBlocks();
+		blocks.put(0, 0, 0, "floor");
+		blocks.put(0, 0, 0, "solar");
+		const made = blocks.systems().made;
+		expect(blocks.mark(0, 0, 0, "c", 3)).toBe(true);
+		expect(blocks.at(0, 0, 0, "c")?.tier).toBe(3);
+		expect(blocks.systems().made).toBeCloseTo(made * 1.6);
+		// Same cell, same slot: nothing else changes.
+		expect(blocks.size).toBe(2);
+		expect(blocks.mark(0, 0, 0, "c", 3)).toBe(false);
+		expect(blocks.mark(0, 0, 0, "f", 2)).toBe(false);
+		const again = createBlocks(blocks.save());
+		expect(again.at(0, 0, 0, "c")?.tier).toBe(3);
+		expect(again.at(0, 0, 0, "f")?.tier).toBe(1);
+		// A row from a save before marks loads at Mk I.
+		expect(createBlocks([[0, 0, 0, "solar", 0, 0, 0, 0, 0]]).at(0, 0, 0, "c")?.tier).toBe(1);
+	});
+
+	it("draws a machine differently at each mark", () => {
+		for (const id of ["solar", "wind", "wave", "battery", "desal", "bed", "mussel", "kelp", "pen", "dock", "mast", "beacon"] as const) {
+			const count = (mark: number) => {
+				const made = kitMarked(id, 0, 0, true, mark);
+				return made.paint.length + made.fixed.length + (made.glass?.length ?? 0);
+			};
+			expect(count(2), id).not.toBe(count(1));
+			expect(count(3), id).not.toBe(count(2));
 		}
 	});
 });

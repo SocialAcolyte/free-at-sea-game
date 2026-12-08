@@ -266,9 +266,14 @@ export const createWorks = (saved?: unknown) => {
 				const st = byId.get(s);
 				return st ? pick(st).at(x, y, z, slot) : null;
 			},
-			put: (s: number, x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0, style = 0, pass = false) => {
+			put: (s: number, x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0, style = 0, pass = false, tier = 1) => {
 				const st = byId.get(s);
-				return !!st && pick(st).put(x, y, z, id, turn, colour, born, style, pass);
+				return !!st && pick(st).put(x, y, z, id, turn, colour, born, style, pass, tier);
+			},
+			/** Raises a machine where it stands to a mark (blocks.ts `mark`). */
+			mark: (s: number, x: number, y: number, z: number, slot: Slot, tier: number) => {
+				const st = byId.get(s);
+				return !!st && pick(st).mark(x, y, z, slot, tier);
 			},
 			take: (s: number, x: number, y: number, z: number, slot: Slot) => {
 				const st = byId.get(s);

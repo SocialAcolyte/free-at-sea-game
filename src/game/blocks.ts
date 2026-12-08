@@ -10,6 +10,7 @@
  * Nothing here draws (kit.ts has the models). A cell is three whole numbers, x and z across the water and y up; cell
  * y = 0 has its foot at a deck's planks (`DECK_Y` over the water). Lengths are the game's units: one is 12 m.
  */
+import { machineOf, markOf } from "./machines";
 import type { ItemId } from "./props";
 
 /** A cell's side across the water, in the game's units: 1.5 m. */
@@ -320,6 +321,8 @@ export interface Placed {
 	pass: boolean;
 	/** The structure it is part of (structures.ts): 0 is the first, the base's own grid. */
 	s: number;
+	/** Its mark, for a machine that upgrades where it stands (machines.ts): 1 is Mk I, and every part that does not upgrade. */
+	tier: number;
 }
 /** What a part placed so is to somebody on foot, and whether it keeps the sea out. */
 const walkOf = (one: Placed | undefined) => (!one ? undefined : one.pass ? "none" : partOf(one.id)?.walk);
@@ -343,11 +346,17 @@ export const cellAt = (x: number, y: number, z: number, origin: { x: number; z: 
 /** The low corner of a cell. */
 export const cornerOf = ([x, y, z]: Cell, origin: { x: number; z: number }) => ({ x: origin.x + x * BLOCK, y: DECK_Y + y * RISE, z: origin.z + z * BLOCK });
 
-/** A part as saved: its cell, what it is, its turn, its paint, when it was set down. */
-export type BlockSave = [number, number, number, string, number?, number?, number?, number?, number?][];
-/** A part's kind, style, turn, paint and whether it is walked through, as one number, for sending; and back. */
-export const packPart = (one: { id: string; turn: number; colour: number; style?: number; pass?: boolean }) => ((((PARTS.findIndex((m) => m.id === one.id) * 8 + ((one.style ?? 0) & 7)) * 4 + (one.turn & 3)) * 16 + (one.colour & 15)) * 2 + (one.pass ? 1 : 0));
-export const unpackPart = (code: number) => ({ id: PARTS[Math.floor(code / 1024)]?.id ?? "floor", style: Math.floor(code / 128) % 8, turn: Math.floor(code / 32) % 4, colour: Math.floor(code / 2) % 16, pass: code % 2 === 1 });
+/** A part as saved: its cell, what it is, its turn, its paint, when it was set down, its style, whether it is walked through, and its mark (a save from before marks has none: Mk I). */
+export type BlockSave = [number, number, number, string, number?, number?, number?, number?, number?, number?][];
+/** Where a part's mark starts in `packPart`: above its kind, which has ten bits of its own. */
+const MARK_BIT = 2 ** 20;
+/** A part's kind, style, turn, paint, whether it is walked through, and its mark, as one number, for sending; and back. A number from before marks unpacks at Mk I. */
+export const packPart = (one: { id: string; turn: number; colour: number; style?: number; pass?: boolean; tier?: number }) =>
+	(markOf(one.id, one.tier ?? 1) - 1) * MARK_BIT + ((((PARTS.findIndex((m) => m.id === one.id) * 8 + ((one.style ?? 0) & 7)) * 4 + (one.turn & 3)) * 16 + (one.colour & 15)) * 2 + (one.pass ? 1 : 0));
+export const unpackPart = (code: number) => {
+	const id = PARTS[Math.floor(code / 1024) % 1024]?.id ?? "floor";
+	return { id, style: Math.floor(code / 128) % 8, turn: Math.floor(code / 32) % 4, colour: Math.floor(code / 2) % 16, pass: code % 2 === 1, tier: markOf(id, Math.floor(code / MARK_BIT) + 1) };
+};
 
 /**
  * What a build makes and uses in a day, before it is worked out how many it keeps (`systemsFrom`): kept apart so that
@@ -491,10 +500,15 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 	const tally = (): Tally => {
 		let [made, used, pumped, foodFree, foodPowered, store, beds, solar, wind, bank, roofs] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 		const idle: string[] = [];
-		for (const { at, id, style } of parts.values()) {
+		for (const { at, id, style, tier } of parts.values()) {
 			const part = partOf(id);
 			beds += part?.sleeps ?? 0;
-			const m = id === "roof" && style === SOLAR_ROOF ? { label: "Solar roof", power: 1.5, needs: "sky" } : part;
+			// A machine at a higher mark makes (and uses) what that mark does, in the same place.
+			const mk = machineOf(id, tier);
+			// Only what the part itself makes or uses is raised: a fish pen's catch goes to its hopper, not the larder.
+			const scaled = (own: number | undefined, given: number | undefined) => (own === undefined || !mk ? own : (given ?? own * mk.worth));
+			const marked = part && mk ? { ...part, power: scaled(part.power, mk.power), water: scaled((part as { water?: number }).water, mk.water), food: scaled((part as { food?: number }).food, mk.food) } : part;
+			const m = id === "roof" && style === SOLAR_ROOF ? { label: "Solar roof", power: 1.5, needs: "sky" } : marked;
 			// Open sky: nothing over it but rails and the like. A floor or anything filling a cell overhead is a roof to it.
 			const roofed = column(at[0], at[2]).some((y) => y > at[1] && (get(at[0], y, at[2], "f") || get(at[0], y, at[2], "c")));
 			// Every roof the rain falls on drains to the tanks, solar tiles and all.
@@ -514,7 +528,7 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 			if ((m.power ?? 0) < 0) foodPowered += (m as { food?: number }).food ?? 0;
 			else foodFree += (m as { food?: number }).food ?? 0;
 			if (id === "tank") store += 3;
-			if (id === "battery") bank += BANK_KWH;
+			if (id === "battery") bank += mk?.bank ?? BANK_KWH;
 		}
 		return { made, used, pumped, foodFree, foodPowered, store, beds, solar, wind, bank, roofs, idle };
 	};
@@ -561,12 +575,21 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 			return Math.abs(along) > DOOR_HALF;
 		},
 		/** Puts a part in a cell, turned and painted. False if its place there is taken, or it is not a part or a paint there is. */
-		put(x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0, style = 0, pass = false) {
+		put(x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0, style = 0, pass = false, tier = 1) {
 			const slot = slotOf(id, turn);
 			if (!slot || ![x, y, z].every(Number.isInteger) || parts.has(key(x, y, z, slot)) || !COLOURS[colour]) return false;
 			const kinds = stylesOf(id).length;
-			parts.set(key(x, y, z, slot), { at: [x, y, z], slot, id: id as PartId, turn: quarter(turn), colour, born: Number.isFinite(born) ? born : 0, style: Number.isInteger(style) && style >= 0 && style < kinds ? style : 0, pass: !!pass, s });
+			parts.set(key(x, y, z, slot), { at: [x, y, z], slot, id: id as PartId, turn: quarter(turn), colour, born: Number.isFinite(born) ? born : 0, style: Number.isInteger(style) && style >= 0 && style < kinds ? style : 0, pass: !!pass, s, tier: markOf(id, tier) });
 			reindex(x, z, y, true);
+			stamp++;
+			return true;
+		},
+		/** Raises a machine where it stands to a mark (kept within the marks it has): same cell, same slot. False if nothing is there or the mark is the same. */
+		mark(x: number, y: number, z: number, slot: Slot, tier: number) {
+			const there = get(x, y, z, slot);
+			const to = there ? markOf(there.id, tier) : 1;
+			if (!there || to === there.tier) return false;
+			parts.set(key(x, y, z, slot), { ...there, tier: to });
 			stamp++;
 			return true;
 		},
@@ -730,9 +753,9 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 			}
 			return out;
 		},
-		save: (): BlockSave => [...parts.values()].map(({ at, id, turn, colour, born, style, pass }) => [at[0], at[1], at[2], id, turn, colour, Math.round(born), style, pass ? 1 : 0]),
+		save: (): BlockSave => [...parts.values()].map(({ at, id, turn, colour, born, style, pass, tier }) => (tier > 1 ? [at[0], at[1], at[2], id, turn, colour, Math.round(born), style, pass ? 1 : 0, tier] : [at[0], at[1], at[2], id, turn, colour, Math.round(born), style, pass ? 1 : 0])),
 	};
-	for (const row of saved) if (Array.isArray(row) && typeof row[3] === "string") api.put(Number(row[0]), Number(row[1]), Number(row[2]), row[3], Number(row[4] ?? 0), Number(row[5] ?? 0), Number(row[6] ?? 0), Number(row[7] ?? 0), row[8] === 1);
+	for (const row of saved) if (Array.isArray(row) && typeof row[3] === "string") api.put(Number(row[0]), Number(row[1]), Number(row[2]), row[3], Number(row[4] ?? 0), Number(row[5] ?? 0), Number(row[6] ?? 0), Number(row[7] ?? 0), row[8] === 1, Number(row[9] ?? 1));
 	stamp = 0;
 	airAt = -1;
 	boxAt = -1;
