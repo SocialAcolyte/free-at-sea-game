@@ -5,6 +5,15 @@
 import { atLeast, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
+/** Lays parts as the colonist would, each `[dx, y, dz, id]` from the cell the colonist stands in on the quay; returns how many went down. */
+const lay = async (game, parts) => {
+	await game.call(`[g.testStand(0, 0), g.testRun(0.3)]`);
+	const at = (await game.call(`g.testBlocks()`)).at;
+	return game.call(`(() => { let n = 0; for (const [x, y, z, id] of ${JSON.stringify(parts)}) if (g.testBlock(${at[0]} + x, y, ${at[2]} + z, id)) n++; return n; })()`);
+};
+/** `n` of a part on the cells off the quay from the `from`th on, in rows of ten: decks, or what stands on them. */
+const row = (id, n, from = 0) => Array.from({ length: n }, (_, k) => [14 + ((from + k) % 10), 0, Math.floor((from + k) / 10), id]);
+
 const SHOTS = process.env.CORE_SHOTS;
 /** A picture of the page, kept when `CORE_SHOTS` names a folder: for looking at, not for checking. */
 const shot = async (game, name) => {
@@ -50,7 +59,7 @@ export default [
 			equal(d.lives, 3, "three lives");
 			// The goal line says one thing: the first hour's first step. What Outpost takes is the tier's own account.
 			matches(await game.waitText("[data-goals]", /First steps/i), /^First steps \| Take 3 things · 0 \/ 3$/i, "the goal line is the first step, and only that");
-			matches((await game.call(`g.explain("tier")`)).lines.join(" | "), /Platforms \d+ \/ 3.*Builds \d+ \/ 4.*Renown 0 \/ 20/i, "the next tier's needs, each as have / need");
+			matches((await game.call(`g.explain("tier")`)).lines.join(" | "), /Cells 0 \/ 30.*Machines \d+ \/ 4.*Renown 0 \/ 20.*Floats steady/i, "the next tier's needs, each as have / need");
 			matches(await game.text("[data-self]"), /Raft[\s|]*Renown[\s|]*0/i, "the tier and the Renown are among the readouts");
 			falsy(await game.exists("[data-play-switch]"), "there is no other way of playing to switch to");
 			await sleep(1500);
@@ -107,65 +116,60 @@ export default [
 	},
 	{
 		name: "tier-up",
-		about: "A base that has what the next tier takes climbs to it: the name crosses the view with what it opens, Renown is given, and the goal line moves on to the tier after",
+		about: "A base that has what the next tier takes climbs to it: thirty cells of deck and four machines laid with the kit, and the Renown; the name crosses the view with what it opens, Renown is given, and the goal line moves on to the tier after",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
-			await game.call(`[g.testGive("wood", 60, true), g.testGive("scrap", 60, true), g.testGive("kelp", 30, true), g.testCredits(200), g.testYardTug()]`);
 			const before = await game.g(`({ renown: d.renown.total, tier: d.tier.n })`);
 			equal(before, { renown: 0, tier: 0 }, "a Raft, with no Renown yet");
-			await game.order(2);
-			await game.waitFor(`d.renown.total >= 10`, { what: "Renown for the first platform" });
-			const decks = await game.g(`d.areas.filter((a) => a.use === "bare").map((a) => a.i)`);
-			await game.call(`g.setTool("house")`);
-			await game.call(`g.setAbove(true)`);
-			await sleep(600);
-			// Outpost takes four builds: the quay, its anchor, and a house on each of two decks.
-			await game.tapDeck(decks[0]);
-			await game.tapDeck(decks[1]);
-			await game.waitFor(`d.areas.filter((a) => a.use === "house").length >= 2`, { what: "two houses built by taps from above" });
-			await game.call(`[g.setTool(null), g.testShift()]`);
+			// Outpost takes thirty cells of deck, four machines at work on them, a raft that floats and twenty Renown.
+			equal(await lay(game, [...row("floor", 30), ...row("solar", 3), ...row("planter", 1, 3)]), 34, "thirty decks, three panels and a planter");
+			await game.call(`g.testShift()`);
+			equal(await game.g(`d.tier.n`), 0, "the kit alone is not enough without the Renown");
+			const short = await game.g(`d.tier.next.items.filter((item) => !item.done).map((item) => item.label)`);
+			equal(short.length, 1, `only the Renown is short (${short.join(" | ")})`);
+			matches(short[0], /^Renown 0 \/ 20$/, "and the account says how short");
+			await game.call(`[g.testRenown(20), g.testShift()]`);
 			const reached = await game.waitFor(`d.tier.n >= 1 && d.tier`, { what: "the base to reach Outpost" });
 			equal(reached.name, "Outpost", "the second tier is Outpost");
 			await game.waitVisible("[data-tierup]", { what: "the tier's name across the view" });
 			matches(await game.text("[data-tierup-name]"), /^Outpost$/i, "it says the tier");
 			includes(await game.text("[data-tierup-opens]"), "Opens", "and what it opens");
 			await shot(game, "07-tier-up");
-			atLeast(await game.g(`d.renown.total`), 20 + 30, "the first builds and the tier itself each gave Renown");
+			atLeast(await game.g(`d.renown.total`), 20 + 30, "the tier itself gave Renown");
 			matches(await game.waitText("[data-goals]", /To Hamlet/i), /Residents \d+ \/ 5/i, "the goal line is now Hamlet's needs");
-			await game.call(`g.setAbove(false)`);
 			await game.waitHidden("[data-tierup]", { timeout: 12000 });
 			await shot(game, "08-hud-tier-1");
 		},
 	},
 	{
 		name: "tiers-gate",
-		about: "What a tier has not opened the Supplier will not build, and says the tier it waits for; reached, it is sold",
+		about: "What a tier has not opened cannot be learned, and says the tier it waits for; reached, it opens",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
 			await game.call(`[g.testGive("wood", 40, true), g.testGive("kelp", 40, true), g.testGive("scrap", 40, true), g.testGive("fruit", 10, true)]`);
-			const tech = await game.call(`g.tech().nodes.filter((n) => ["farm", "fish", "nets"].includes(n.id)).map((n) => [n.id, n.at, n.state, n.why])`);
-			equal(tech.find((row) => row[0] === "farm")?.slice(1, 3), [1, "locked"], "a farm's plan waits for Outpost");
-			includes(tech.find((row) => row[0] === "fish")?.[3], "Outpost", "and a plan with nothing else in its way says so");
+			const tech = await game.call(`g.tech().nodes.filter((n) => ["wind", "bed", "nets"].includes(n.id)).map((n) => [n.id, n.at, n.state, n.why])`);
+			equal(tech.find((row) => row[0] === "wind")?.slice(1, 3), [1, "locked"], "a turbine's plan waits for Outpost");
+			includes(tech.find((row) => row[0] === "bed")?.[3], "Outpost", "and a plan with nothing else in its way says so");
 			includes(tech.find((row) => row[0] === "nets")?.[3], "Outpost", "the town's research waits for a tier too");
 			equal(await game.call(`g.testTier(1)`), "Outpost", "the base is put at Outpost");
-			const open = await game.call(`g.tech().nodes.find((n) => n.id === "fish").state`);
+			const open = await game.call(`g.tech().nodes.find((n) => n.id === "bed").state`);
 			equal(open, "open", "what Outpost opens can now be learned");
 			equal(await game.call(`g.tier()`), { n: 1, name: "Outpost" }, "the game says its tier");
 		},
 	},
 	{
 		name: "upkeep",
-		about: "Decks cost credits a shift to keep, the more of them the more: the purse is drawn on each shift and never goes under nought",
+		about: "Decks cost credits a shift to keep, the more cells of them the more: the purse is drawn on each shift and never goes under nought",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
 			equal(await game.g(`d.tier.upkeep`), 0, "the first few decks cost nothing to keep");
-			await game.call(`[g.testGive("wood", 200, true), g.testGive("scrap", 200, true), g.testGive("kelp", 100, true), g.testYardTug()]`);
-			await game.order(6);
+			await lay(game, row("floor", 70));
+			await game.call(`g.testRun(0.3)`);
 			const keep = await game.g(`d.tier.upkeep`);
-			more(keep, 0, "seven decks cost something each shift");
+			more(keep, 0, "seventy cells of deck cost something each shift");
 			await game.call(`g.testCredits(100 - g.debug().credits)`);
 			const was = await game.g(`d.credits`);
 			await game.shifts(4);
@@ -175,7 +179,7 @@ export default [
 			await game.call(`g.testCredits(-g.debug().credits)`);
 			await game.shifts(3);
 			equal(await game.g(`d.credits`), 0, "an empty purse is not driven under nought");
-			includes((await game.call(`g.explain("credits")`)).lines.join(" | "), "Upkeep of the decks", "and the credits readout names it");
+			includes((await game.call(`g.explain("credits")`)).lines.join(" | "), "Upkeep", "and the credits readout names it");
 		},
 	},
 	{
@@ -199,25 +203,20 @@ export default [
 	},
 	{
 		name: "planning-view",
-		about: "Above lifts the view over the base and leaves the player where they stand: the Supplier's pick is built by a tap, and Eyes puts the view back",
+		about: "Above lifts the view over the base and leaves the player where they stand: an anchor picked from the parts picker goes down by a tap on a deck, and Eyes puts the view back",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Creative" });
-			await game.call(`g.testTier(1)`);
-			await game.order(5);
 			await game.click('[data-view="above"]');
 			await game.waitFor(`g.above`, { what: "the view to lift" });
 			truthy(await game.dom(`document.body.hasAttribute("data-above")`), "the page is marked for the view from above");
 			const stood = await game.g(`[d.me?.x ?? g.presence().x, d.me?.z ?? g.presence().z]`);
-			await game.click("[data-supplier]");
-			await game.click('[data-build] button[data-id="house"]', { dom: true });
-			const bare = await game.g(`d.areas.filter((a) => a.use === "bare").map((a) => a.i)`);
+			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
+			await game.call(`g.setTool("anchor")`);
 			await sleep(700);
-			await game.tapDeck(bare[0]);
-			await game.tapDeck(bare[1]);
-			await game.waitFor(`d.areas.filter((a) => a.use === "house").length >= 2`, { what: "two houses built by taps from above" });
-			await game.call(`[g.setTool("solar")]`);
-			await game.tapDeck(bare[2]);
+			await game.tapDeck(bare);
+			await game.waitFor(`d.anchoring.tied.some((b) => b.kind === "anchor" && b.deck === ${bare})`, { what: "the anchor tied to the deck tapped from above" });
+			await game.call(`g.setTool(null)`);
 			await sleep(800);
 			await shot(game, "10-planning-view");
 			equal(await game.g(`[d.me?.x ?? g.presence().x, d.me?.z ?? g.presence().z]`), stood, "the player has not moved");
@@ -227,30 +226,20 @@ export default [
 	},
 	{
 		name: "tier-four",
-		about: "A base grown to a City says so in its readouts, with the next tier's needs under them and what a City has opened on sale",
+		about: "A base grown to a City says so in its readouts, with the next tier's needs under them, and its power, food and water behind the Town word",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Creative" });
-			await game.call(`g.testTier(1)`);
-			await game.order(12);
-			const bare = await game.g(`d.areas.filter((a) => a.use === "bare").map((a) => a.i)`);
-			const plan = ["house", "house", "house", "fish", "farm", "solar", "house", "grass", "house", "fish", "solar", "house"];
-			await game.call(`g.setAbove(true)`);
-			await sleep(600);
-			for (const [n, use] of plan.entries()) {
-				await game.call(`g.setTool(${JSON.stringify(use)})`);
-				await game.tapDeck(bare[n]);
-			}
-			await game.call(`[g.setTool(null), g.testSettle(40), g.testTier(4), g.testRenown(600), g.testShift()]`);
+			await lay(game, [...row("floor", 40), ...row("bunk", 10), ...row("solar", 10, 10), ...row("bed", 6, 20), ...row("desal", 4, 26)]);
+			await game.call(`[g.testSettle(20), g.testTier(4), g.testRenown(600), g.testShift()]`);
 			equal(await game.g(`d.tier.name`), "City", "the base is a City");
-			matches(await game.waitText("[data-goals]", /To Nation/i), /Platforms \d+ \/ 40.*Builds \d+ \/ 34.*Residents \d+ \/ 100/is, "Nation's needs are the line under the readouts");
-			await game.call(`g.setAbove(false)`);
+			matches(await game.waitText("[data-goals]", /To Nation/i), /Cells \d+ \/ 400.*Machines \d+ \/ 34.*Residents \d+ \/ 100/is, "Nation's needs are the line under the readouts");
 			await sleep(1200);
 			matches(await game.text("[data-self]"), /City[\s|]*Renown[\s|]*\d+/i, "City and the Renown among the readouts");
 			await shot(game, "09-hud-tier-4");
 			await game.click("[data-town-open]");
-			matches(await game.waitText(".town", /Credits|Residents/i), /Power.*Food.*Water/is, "the town's power, food and water are behind the Town word");
+			matches(await game.waitText(".town", /Credits|Residents/i), /Power.*Food.*Water/is, "the base's power, food and water are behind the Town word");
 			await shot(game, "09b-town-readouts");
 		},
 	},
@@ -272,8 +261,6 @@ export default [
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
-			await game.call(`[g.testGive("wood", 80, true), g.testGive("scrap", 80, true), g.testGive("kelp", 40, true), g.testYardTug()]`);
-			await game.order(3);
 			await game.call(`[g.testCredits(250), g.save()]`);
 			const key = await game.dom(`Object.keys(localStorage).find((k) => k.startsWith("free-at-sea:save:12"))`);
 			// The same world as a Mayor's town would have saved it: its rank, its government and laws, its houses full, no body.
@@ -299,7 +286,7 @@ export default [
 			equal(d.tier, "Hamlet", "a Settlement is a Hamlet");
 			equal([d.credits, d.day], [777, 9], "the purse and the day are kept");
 			atLeast(d.renown, 80, "with the Renown a Hamlet takes");
-			atLeast(d.platforms, 4, "and every deck");
+			atLeast(d.platforms, 2, "and every deck");
 			falsy(await game.g(`d.swimmer.wet`), "the player stands on the quay");
 			equal(await game.call(`Object.keys(g.town()).sort()`), ["climate", "fishTax", "mineTax", "tax"], "the town has taxes and no government");
 		},

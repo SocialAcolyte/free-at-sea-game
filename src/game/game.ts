@@ -9088,6 +9088,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			unrest: { churn, rested, flurry: flurry !== null },
 			/** Every platform on the water: where it is, whether it waits for a line, and how near it is to a moored deck. */
 			tows: raft.tows().map((tow) => ({ ...tow, offDeck: raft.nearestDeck(tow.x, tow.z).d })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), mood: { mood: moodOf(townMood.mood), level: townMood.mood, sad: townMood.sad }, waiting: Math.max(0, settlers - residents), kit: { ...kitTally(), counts: Object.fromEntries(kitTally().counts), dry: Object.fromEntries(kitTally().dry) }, berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time, flow, ore, goods, shipped, pressures: pressures(),
+			/** The decks of the hex floor, as they were loaded: what each is dressed as, where it is, and its neighbours. */
+			areas: (areas(), nodeList.map((n) => ({ i: n.i, use: n.use, level: n.level, x: n.x, z: n.z, beside: n.around }))),
 			/** Power: what share of what is wanted there is. */
 			power: { powered: flow.powered },
 			oil: sunk.filter((b) => b.kind === "rig").map((b) => ({ x: b.x, z: b.z, held: b.held, pay: oilPay(b) })),
@@ -9193,7 +9195,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			crew();
 			return tierName(tier);
 		},
-		/** For tests: a yard tug put on before the tier that brings one, so that what is ordered is towed in without the player. */
+		/** For tests: a second tug lying off the raft, as the trailer and the scenes with a busy harbour want. */
 		testYardTug() {
 			if (tugs.length < 2) addTug();
 			return tugs.length;
@@ -10225,8 +10227,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		/** A readout, explained: where its number comes from. */
 		explain(which: string): { title: string; lines: string[] } | null {
 			const sign = (v: number) => `${v > 0 ? "+" : "−"}${fmt(Math.abs(v) * 100)}`;
-			if (which === "credits") return mode.creative ? null : { title: "Credits", lines: [...kitExplain.credits(baseNow(), flow, rates(), lift(), upkeep()), ...(world.bases.length > 1 ? [`Other bases +${fmt(others().reduce((sum, { n }) => sum + awayPay(n), 0))} / shift, from what each last made`] : [])] };
-			if (which === "residents") return { title: "Residents", lines: [`${residents} with a bunk, of ${builtNow().beds} bunk beds`, ...(settlers > residents ? [`${settlers - residents} more waiting for a bed`] : []), ...(world.bases.length > 1 ? [`${everyone()} in all ${world.bases.length} bases: the tiers count everyone`] : []), "Each pays rent, eats food and can fill one job", "They come when a friend visits and likes the town", "A household sad for too long leaves, and takes its businesses"] };
+			if (which === "credits") return mode.creative ? null : { title: "Credits", lines: [...kitExplain.credits(baseNow(), flow, rates(), bonus() * mode.wages, upkeep()), ...(world.bases.length > 1 ? [`Other bases +${fmt(others().reduce((sum, { n }) => sum + awayPay(n), 0))} / shift, from what each last made`] : [])] };
+			if (which === "residents") return { title: "Residents", lines: [`${residents} with a bunk, of ${builtNow().beds} bunk beds`, ...(settlers > residents ? [`${settlers - residents} more waiting for a bed`] : []), ...(world.bases.length > 1 ? [`${everyone()} in all ${world.bases.length} bases: the tiers count everyone`] : []), "Each pays rent, and eats, drinks and draws power", "They come when a friend visits and likes the base", "When the base is sad for too long, somebody leaves"] };
 			if (which === "cells") return { title: "Deck", lines: [`${kitTally().cells} cells of deck built with the kit`, mode.creative ? "" : `Upkeep ${fmt(upkeep())} credits a shift`, `${kitTally().machines} machines at work`].filter(Boolean) };
 			if (which === "power") return { title: "Power", lines: kitExplain.power(flow) };
 			if (which === "food") return { title: "Food", lines: kitExplain.food(flow, larder) };
