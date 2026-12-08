@@ -9,7 +9,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { Batch, type FloraId, floe, flora, floraUsed, proto } from "./flora";
 import { type BiomeSpec, BIOMES, biomeOf } from "./biomes";
-import { buildKarst, KARST_SANDS, karstBlocked, karstFooting, karstWays, type Way } from "./karst";
+import { buildKarst, KARST_FRAGMENT, KARST_SANDS, KARST_VERTEX, karstBlocked, karstFooting, karstWays, type Way } from "./karst";
 import { floorAt, rockAround } from "./seabed";
 import { beam, blob, box, cone, FRAGMENT, gable, LAMP, painted, post, type Rgb, rooted, shade, STILL, swaying, taper, tinted, tube, vertexMany, WINDOW, type Xyz } from "./shapes";
 
@@ -1410,6 +1410,8 @@ interface Made {
 	marks: Mark[];
 	/** Those of the chunks that lie wholly under the water: not drawn for an eye that is above a sea it cannot see into. */
 	under?: Batch[];
+	/** Those of the chunks drawn with the limestone's own grain on what in them is marked as rock (see karst.ts `KARST_FRAGMENT`). */
+	rock?: Batch[];
 	/** Mist lying on the water: soft lumps, their density in the tint's red (see `MIST`). */
 	mist?: THREE.BufferGeometry;
 	/** Birds going round over the land, each round its ring (see `FLOCK`). */
@@ -1842,7 +1844,7 @@ const karst: Plan = {
 			(a, b, c) => ROOF.add(a, b, c),
 			floor,
 		);
-		return { chunks: [...made.chunks, ...made.under, ...raise(COVES, clim)], under: made.under, marks: [...made.marks], mist: made.mist, flock: made.flock };
+		return { chunks: [...made.chunks, ...made.under, ...raise(COVES, clim)], under: made.under, rock: [...made.chunks, ...made.under], marks: [...made.marks], mist: made.mist, flock: made.flock };
 	},
 };
 
@@ -2856,6 +2858,7 @@ export const createScenery = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
 	const regions = new Map<string, Region>();
 	let floeLook: THREE.Material | null = null;
+	let rockLook: THREE.ShaderMaterial | null = null;
 	let mistLook: THREE.ShaderMaterial | null = null;
 	let flockLook: THREE.ShaderMaterial | null = null;
 	// Seagrass and the fish in it: grown round the eye when it is near or under the water, from the meadows of the sea the eye is in.
@@ -3066,7 +3069,9 @@ export const createScenery = (scene: TessellateScene) => {
 		region.tally.edges = region.edges.length;
 		for (const batch of made.chunks) {
 			if (!batch.triangles) continue;
-			const mesh = scene.adopt(new THREE.Mesh(batch.geometry(), material));
+			const rocky = made.rock?.includes(batch) ?? false;
+			if (rocky) rockLook ??= scene.shader(KARST_VERTEX, KARST_FRAGMENT);
+			const mesh = scene.adopt(new THREE.Mesh(batch.geometry(), rocky && rockLook ? rockLook : material));
 			// Each stays where it is put, so one out of sight need not be drawn.
 			mesh.frustumCulled = true;
 			mesh.name = `land:${biome.id}`;
