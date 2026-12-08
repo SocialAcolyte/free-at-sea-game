@@ -155,9 +155,13 @@ export default [
 			const porch = (await game.call(`g.testCellAt([0, 0, 0], ${s})`)).middle;
 			await game.call(`[g.testStand(${porch.x - quay.x}, ${porch.z - quay.z}), g.testRun(0.3)]`);
 			const inward = Math.atan2(Math.cos(f.yaw), Math.sin(f.yaw));
+			// Turned to face the door, and given a moment for the view to come round before a step is taken.
+			await game.call(`[g.testTip(${inward}, 0.1), g.testRun(0.8)]`);
 			const stood = await game.call(`g.testHead(${inward}, 0)`);
 			equal([stood.wet, stood.y], [false, 0], "stood on the structure's own deck, in front of its door");
-			const inside = await game.call(`g.testHead(${inward}, 0.45)`);
+			// A short step at a time, until through the door (or long past when it should have been).
+			let inside = stood;
+			for (let n = 0; n < 10 && toLocal(f, inside.x, inside.z).z < 1.4; n++) inside = await game.call(`g.testHead(${inward}, 0.15)`);
 			const there = toLocal(f, inside.x, inside.z);
 			equal([inside.wet, inside.y], [false, 0], "dry, on the room's floor");
 			more(there.z, 1.05, "through the door");
