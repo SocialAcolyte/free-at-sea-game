@@ -282,22 +282,20 @@ const SCENES = [
 	},
 	{
 		name: "town",
-		about: "A base of 40 platforms with something built on every deck, from above, at midday",
+		about: "A base of 400 cells of deck laid with the kit, a bunk or a machine on most of them, lived in, from above, at midday",
 		async set(game) {
-			// The Kelp Coast, whose climate sells wind and lighthouses; a Nation, so that every build is open; a yard tug of
-			// its own, so that what is ordered is towed in without the player.
+			// The Kelp Coast, whose climate has wind; a Nation, so that every part is open.
 			await game.begin({ mode: "Creative", sea: "Kelp Coast" });
-			await game.call(`[g.testTier(5), g.testYardTug()]`);
-			const mix = ["house", "house", "house", "solar", "farm", "fish", "house", "grass", "mine", "factory", "house", "school", "clinic", "comms", "drones", "wind", "house", "port", "hall", "lighthouse"];
-			const bare = await game.order(38, "flotation", { timeout: 120000 });
-			await game.call(`(${JSON.stringify(bare)}).forEach((i, n) => g.testBuildAt(i, ${JSON.stringify(mix)}[n % ${mix.length}]))`);
-			await game.call(`(d => d.areas.slice(0, 12).forEach((a) => { g.setTool("upgrade"); const at = g.testScreen(a.i); g.tap(at.x, at.y); }))(g.debug())`);
-			// Lived in: settlers have come to every house there is room in (they come by asking, not by the build).
-			await game.call(`[g.setTool(null), g.testSettle(200), g.testNight(0.3), g.camera.home?.()]`);
+			await game.call(`g.testTier(5)`);
+			const mix = ["bunk", "bunk", "solar", "planter", "bed", "bunk", "wind", "desal", "tank", "bunk", "battery", "lamp", "table", "stall", "mussel"];
+			const parts = Array.from({ length: 400 }, (_, k) => [14 + (k % 20), 0, Math.floor(k / 20) - 10]);
+			await game.lay([...parts.map((at) => [...at, "floor"]), ...parts.filter((_, k) => k % 5 !== 4).map((at, k) => [...at, mix[k % mix.length]])]);
+			// Lived in: settlers have come to every bunk there is.
+			await game.call(`[g.testSettle(400), g.testNight(0.3), g.camera.home?.()]`);
 			await game.shifts(3);
-			const made = await game.g(`({ platforms: d.anchoring.need, residents: d.residents })`);
-			if (made.platforms < 40) throw new Error(`The town has ${made.platforms} platforms, not 40`);
-			return `${made.platforms} platforms, ${made.residents} residents`;
+			const made = await game.g(`({ cells: d.kit.cells, residents: d.residents })`);
+			if (made.cells < 400) throw new Error(`The base has ${made.cells} cells of deck, not 400`);
+			return `${made.cells} cells, ${made.residents} residents`;
 		},
 	},
 	{

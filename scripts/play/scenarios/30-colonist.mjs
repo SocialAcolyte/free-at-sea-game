@@ -1,7 +1,7 @@
 /**
  * The player's own body in the one game: one person on a length of quay off a tropical island. The body's limits, the
  * water and what lives in it, the land and what comes out on it after dark, gathering, boats, the building kit, what
- * a tier gives the body, and what the Supplier takes in place of credits.
+ * a tier gives the body, and what the builder's parts take in place of credits.
  */
 import { atLeast, atMost, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
 import { sleep, until } from "../lib/game.mjs";
@@ -560,7 +560,7 @@ export default [
 	},
 	{
 		name: "shove",
-		about: "A boat stops only where its hull touches a deck; a platform lying loose is pushed along by a boat that runs into it; and one on the tow line cannot be dragged through a deck",
+		about: "A boat stops only where its hull touches a deck, not a boat's length off and not inside it",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -576,36 +576,6 @@ export default [
 			const gap = Math.min(...start.decks.map((d) => Math.hypot(d.x - boat.x, d.z - boat.z)));
 			less(gap, 1.75, "the tug's middle within a hull's half-length and a deck's breadth of the deck");
 			more(gap, 1.0, "and not inside it");
-			// A platform ordered, lying by the quay: run into, it moves.
-			await game.call(`g.setTool("flotation")`);
-			// Wherever the tug has come to rest against the deck, the view from her wheel is turned to the berth before it is tapped.
-			await game.g(`[g.camera.face(Math.atan2(d.berths[0].z - d.boat.z, d.berths[0].x - d.boat.x), 0.3), g.testRun(0.5)]`);
-			await sleep(300);
-			const berth = await game.g(`g.testPoint(d.berths[0].x + d.drift.x, d.berths[0].z + d.drift.z)`);
-			await game.call(`g.tap(${berth.x}, ${berth.y})`);
-			await game.call(`g.setTool(null)`);
-			await game.waitFor(`g.testAfloat().tows.some((t) => t.held)`, { what: "a platform lying on the water" });
-			const lying = (await game.call(`g.testAfloat()`)).tows.find((t) => t.held);
-			const a = Math.atan2(lying.z - boat.z, lying.x - boat.x);
-			await game.call(`[g.testSail(${lying.x - 2.6 * Math.cos(a) + start.adrift.x}, ${lying.z - 2.6 * Math.sin(a) + start.adrift.z}, ${a}), g.testDrive(0, 0.6), g.testRun(6), g.testDrive(null)]`);
-			const after = (await game.call(`g.testAfloat()`)).tows.find((t) => t.i === lying.i);
-			if (after) more(Math.hypot(after.x - lying.x, after.z - lying.z), 0.3, "the platform pushed along");
-			// On the line and hauled straight across the town: it never comes nearer a deck than its own breadth.
-			if (after) {
-				await game.call(`[g.testSail(${after.x + 2 + start.adrift.x}, ${after.z + start.adrift.z}, 0), g.testRun(0.2), g.act("hook"), g.testRun(0.3)]`);
-				if ((await game.call(`g.testAfloat().towing`)) >= 0) {
-					const far = { x: deck.x * 2 - after.x, z: deck.z * 2 - after.z };
-					let least = 99;
-					for (let n = 1; n <= 30; n++) {
-						await game.call(`[g.testSail(${after.x + 2 + ((far.x - after.x) * n) / 30 + start.adrift.x}, ${after.z + ((far.z - after.z) * n) / 30 + start.adrift.z}), g.testRun(0.25)]`);
-						const now = await game.call(`g.testAfloat()`);
-						if (now.towing < 0) break;
-						least = Math.min(least, ...now.decks.map((d) => Math.hypot(d.x - now.tow.x, d.z - now.tow.z)));
-					}
-					more(least, 1.6, "the platform on the line kept off the decks");
-					ctx.note(`towed platform's nearest to a deck: ${least.toFixed(2)}`);
-				} else ctx.note("could not take the platform in tow");
-			}
 		},
 	},
 	{
@@ -1395,9 +1365,9 @@ export default [
 			const prompt = (await game.call(`g.builtSaid()`)).lines.join(" | ");
 			matches(prompt, /TO THE TOWN A SHIFT: POWER \+\d\.\d+, USES 0\.84 · FOOD \+0\.4\d · BEDS 4/i, "what goes to the town, in the builder");
 			const power = await game.call(`g.explain("power")`);
-			truthy(power.lines.some((line) => /Made .*parts \d/.test(line)) && power.lines.some((line) => /Needed .*parts 0\.8/.test(line)), `the town's power readout counts the parts (${power.lines.join(" | ")})`);
+			truthy(power.lines.some((line) => /Made .*parts \d/.test(line)) && power.lines.some((line) => /Needed 0\.8: the machines, and every sleeper/.test(line)), `the town's power readout counts the parts (${power.lines.join(" | ")})`);
 			truthy(
-				power.lines.some((line) => /Parts now: panels ×\d/.test(line)),
+				power.lines.some((line) => /Now: panels ×\d/.test(line)),
 				`and says what the sun makes of them now (${power.lines.join(" | ")})`,
 			);
 			const food = await game.call(`g.explain("food")`);
@@ -1442,7 +1412,7 @@ export default [
 			const fmt = (v) => String(Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
 			equal(await game.text("[data-water]"), `${fmt(rain.waterMade)} / ${fmt(rain.waterDrunk)}`, "the town's water readout");
 			const water = await game.call(`g.explain("water")`);
-			truthy(water.lines.some((line) => /Made .*parts \d/.test(line)) && water.lines.some((line) => /Needed .*100 litres a day/.test(line)), `the town's water readout counts the parts (${water.lines.join(" | ")})`);
+			truthy(water.lines.some((line) => /Made \d.*: rain into the tanks and the membranes/.test(line)) && water.lines.some((line) => /Needed .*100 litres a day/.test(line)), `the town's water readout counts the parts (${water.lines.join(" | ")})`);
 			matches((await game.call(`g.builtSaid()`)).lines.join(" | "), / · WATER \+\d/i, "what goes to the town's water, in the builder");
 			const drift = await game.g(`d.drift`);
 			const panel = await game.call(`g.testCellAt([${at[0] + 17}, 0, ${at[2]}])`);
@@ -2249,19 +2219,14 @@ export default [
 	},
 	{
 		name: "tier",
-		about:
-			"A tier brings the body what it says (a bigger bag and more breath at Outpost, a life at Hamlet) and opens plans at the workbench, which the Supplier then builds from; the tier, the body, what was learned and what was built are all there after a reload",
+		about: "A tier brings the body what it says (a bigger bag and more breath at Outpost, a life at Hamlet) and opens plans at the workbench, a kit part's among them; the tier, the body and what was learned are all there after a reload",
 		async run(ctx) {
 			const game = await newWorld(ctx);
-			await game.click("[data-supplier]");
-			// At Raft a solar deck is not for sale, however much is in the store.
 			await game.call(`["scrap", "shell", "wood", "kelp", "stone", "ore", "fruit"].forEach((item) => g.testGive(item, 90, true)), g.testGive("pearl", 20, true)`);
-			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
-			includes(await game.words('[data-build] [data-id="solar"]'), "Outpost", "the Supplier's list says at which tier Solar's plan can be learned");
-			await game.click('[data-build] [data-id="solar"]', { dom: true });
-			await game.tapDeck(bare);
-			await sleep(400);
-			equal(await game.g(`d.areas.find((a) => a.i === ${bare}).use`), "bare", "the deck after trying to build what is not yet sold");
+			// At Raft the turbine's plan waits for Outpost, however much is in the store.
+			const locked = (await game.call(`g.tech()`)).nodes.find((n) => n.id === "wind");
+			equal([locked.at, locked.state], [1, "locked"], "the turbine's plan is an Outpost's, and locked at Raft");
+			includes(locked.why, "Outpost", "and it says so");
 			// Outpost: six more to carry, six more seconds of breath, and more to learn at the workbench.
 			equal(await game.call(`g.testTier(1)`), "Outpost", "the base put at Outpost");
 			const outpost = await game.g(`({ tier: g.tier(), kit: d.body.kit, lives: d.body.lives })`);
@@ -2269,12 +2234,7 @@ export default [
 			equal([outpost.kit.life, outpost.kit.carry, outpost.kit.breath, outpost.lives], [3, 22, 30, 3], "lives, carry and breath at Outpost");
 			await game.waitText("[data-self]", /BAG \| 0 \/ 22/i);
 			await game.waitText("[data-self-tier]", /OUTPOST/i);
-			// The tier alone does not sell it: the plan has to be learned, and only at the bench on the home quay.
-			await until(async () => /Workbench/.test(await game.words('[data-build] [data-id="solar"]')), { what: `the Supplier's list to send Solar to the workbench (it reads "${await game.words('[data-build] [data-id="solar"]')}")` });
-			await game.tapDeck(bare);
-			await sleep(400);
-			equal(await game.g(`d.areas.find((a) => a.i === ${bare}).use`), "bare", "the deck before the plan is learned");
-			// Everything Solar's plan needs, in order, then the plan: each is paid for from the store.
+			// Everything the turbine's plan needs, in order, then the plan: each is paid for from the store, and only at the bench on the home quay.
 			const tree = (await game.call(`g.tech()`)).nodes;
 			const chain = [];
 			const need = (id) => {
@@ -2283,8 +2243,7 @@ export default [
 				for (const before of node.needs) need(before);
 				if (!chain.includes(id)) chain.push(id);
 			};
-			need("solar");
-			equal(tree.find((n) => n.id === "solar").at, 1, "Solar's plan is an Outpost's");
+			need("wind");
 			await game.call(`g.testAshore()`);
 			equal(await game.call(`g.learn("${chain[0]}")`), false, "learning away from the workbench");
 			await game.call(`g.testGo("bench")`);
@@ -2294,92 +2253,24 @@ export default [
 				equal(await game.call(`g.learn("${id}")`), true, `${id} is learned at the bench`);
 				less(await stored(), before, `the store after paying for ${id}`);
 			}
-			equal((await game.call(`g.tech()`)).nodes.find((n) => n.id === "solar").state, "owned", "Solar's plan in the tree");
-			ctx.note(`learned for Solar: ${chain.join(" → ")}`);
-			await until(async () => !/Workbench|Outpost/i.test(await game.words('[data-build] [data-id="solar"]')), { what: `the Supplier's list to price Solar (it reads "${await game.words('[data-build] [data-id="solar"]')}")` });
-			// From the bench the bare deck may be behind them: lift the view above, where every deck can be tapped.
-			await game.call(`g.setAbove(true)`);
-			await game.waitFor(`g.above && d.camera.y > 2`, { what: "the view to lift above" });
-			// The view is still on its way up for a moment: a deck is tapped where it is once the view has come to rest.
-			let eye = await game.g(`d.camera`);
-			await until(
-				async () => {
-					await sleep(250);
-					const now = await game.g(`d.camera`);
-					const still = Math.hypot(now.x - eye.x, now.y - eye.y, now.z - eye.z) < 0.005 && Math.abs(now.yaw - eye.yaw) < 0.002;
-					eye = now;
-					return still;
-				},
-				{ what: "the view to come to rest above" },
-			);
-			// The tool may have been put away on the walk to the bench: take it up again if so.
-			if ((await game.dom(`document.querySelector('[data-build] [data-id="solar"]').getAttribute("aria-pressed")`)) !== "true") await game.click('[data-build] [data-id="solar"]', { dom: true });
-			const credits = await game.g(`d.credits`);
-			await game.tapDeck(bare);
-			await game.waitFor(`d.areas.find((a) => a.i === ${bare}).use === "solar"`, { timeout: 6000, what: "Solar to be built once its plan is learned" }).catch(async (error) => {
-				throw new Error(`${error.message}; the news reads "${await game.text("[data-news]")}", the store holds ${JSON.stringify(await game.g(`d.body.store`))}`);
-			});
-			equal(await game.g(`d.credits`), credits, "with the whole bill in the store no credits are paid");
+			equal((await game.call(`g.tech()`)).nodes.find((n) => n.id === "wind").state, "owned", "the turbine's plan in the tree");
+			ctx.note(`learned for the turbine: ${chain.join(" → ")}`);
 			// Hamlet: a life, added to those left, and more again to carry and to breathe.
 			await game.call(`g.testBody({ lives: 2 })`);
 			await game.call(`g.testTier(2)`);
 			const hamlet = await game.g(`({ tier: d.tier.n, kit: d.body.kit, lives: d.body.lives })`);
 			equal([hamlet.tier, hamlet.kit.life, hamlet.lives], [2, 4, 3], "most lives, and lives left, at Hamlet");
 			equal([hamlet.kit.carry, hamlet.kit.breath], [30, 38], "carry and breath at Hamlet");
-			// It is all saved: the tier, the kit, what was learned, and what was built.
+			// It is all saved: the tier, the kit and what was learned.
 			await game.reload();
 			await game.resume();
-			const back = await game.g(`({ tier: d.tier.n, kit: d.body.kit, lives: d.body.lives, uses: d.areas.map((a) => a.use).sort() })`);
+			const back = await game.g(`({ tier: d.tier.n, kit: d.body.kit, lives: d.body.lives })`);
 			equal([back.tier, back.kit, back.lives], [hamlet.tier, hamlet.kit, hamlet.lives], "tier, kit and lives after Continue");
-			equal(back.uses, ["port", "solar"], "decks after Continue");
 			equal(
 				(await game.call(`g.tech()`)).nodes.filter((n) => chain.includes(n.id) && n.state !== "owned").map((n) => n.id),
 				[],
 				"what was learned, after Continue",
 			);
-		},
-	},
-	{
-		name: "materials",
-		about:
-			"The Supplier is paid in what has been gathered and in credits for the rest: the list shows what a build takes of each, short of both nothing is built, with the whole bill held no credits are touched, and with part of it held the rest is paid in credits at the same share of the price",
-		async run(ctx) {
-			const game = await newWorld(ctx);
-			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
-			const tag = (id) => game.words(`[data-build] [data-id="${id}"]`);
-			await game.click("[data-supplier]");
-			// With nothing gathered a House is all credits, and more of them than a new world has.
-			matches(await tag("house"), /20 credits/i, "the House's price with nothing gathered");
-			await game.click('[data-build] [data-id="house"]', { dom: true });
-			await game.tapDeck(bare);
-			await sleep(400);
-			equal(await game.g(`[d.areas.find((a) => a.i === ${bare}).use, d.credits]`), ["bare", 10], "the deck and the purse with too little to pay with");
-			// With the driftwood but no scrap, three fifths of the bill is held: the list asks credits for the other two fifths.
-			await game.call(`g.testGive("wood", 10, true)`);
-			await until(async () => /3 driftwood · 8 credits/i.test(await tag("house")), { what: `the House's price with only driftwood held (it reads "${await tag("house")}")` });
-			// With the scrap too, one in the store and one in the bag, the whole bill is held and it costs no credits.
-			await game.call(`g.testGive("scrap", 1, true)`);
-			await game.call(`g.testGive("scrap", 1)`);
-			await until(async () => /3 driftwood · 2 scrap$/i.test(await tag("house")), { what: `the House's price with the whole bill held (it reads "${await tag("house")}")` });
-			const before = await game.g(`d.renown.total`);
-			const at = await game.deckAt(bare);
-			await game.page.move(at.x, at.y);
-			await game.waitText("[data-tip]", /HOUSE · 3 DRIFTWOOD · 2 SCRAP/i);
-			await game.tapDeck(bare);
-			await game.waitFor(`d.areas.find((a) => a.i === ${bare}).use === "house"`, { what: "a house paid for in materials" });
-			const after = await game.g(BODY);
-			equal([after.store.wood ?? 0, (after.store.scrap ?? 0) + (after.bag.scrap ?? 0)], [7, 0], "what is left: the bag and the store both pay");
-			equal(await game.g(`d.credits`), 10, "credits are not touched");
-			atLeast((await game.g(`d.renown.total`)) - before, 10, "Renown for the first House");
-			// A platform is ordered the same way: of a Flotation's 4 scrap, 2 driftwood and 2 seagrass the seagrass is not held, so a quarter of its 30 credits is paid.
-			await game.call(`g.testGive("scrap", 4, true)`);
-			await until(async () => /4 scrap · 2 driftwood · 8 credits/i.test(await tag("flotation")), { what: `the Flotation's price with no seagrass held (it reads "${await tag("flotation")}")` });
-			await game.click('[data-build] [data-id="flotation"]', { dom: true });
-			const berth = await game.g(`g.testPoint(d.berths[0].x + d.drift.x, d.berths[0].z + d.drift.z)`);
-			await game.tap(berth.x, berth.y);
-			await game.waitFor(`d.orders.length === 1`, { what: "a Flotation ordered for materials and credits" });
-			const paid = await game.g(`({ store: d.body.store, credits: d.credits })`);
-			equal([paid.store.scrap ?? 0, paid.store.wood ?? 0, paid.credits], [0, 5, 2], "the store and the purse after a Flotation's 4 scrap, 2 driftwood and 8 credits");
 		},
 	},
 	{
@@ -2600,39 +2491,6 @@ export default [
 			close(after.tug.z, before.tug.z, 0.1, "the tug's south after Continue");
 			close(Math.cos(after.tug.heading - before.tug.heading), 1, 0.01, "the tug's heading after Continue");
 			await game.waitText("[data-prompt]", /./);
-		},
-	},
-	{
-		name: "quay-delivery",
-		about: "The player's own tug left lying at the quay is not in the way: a fleet tug brings the platform in round it; and with no fleet tug an unclaimed platform is taken back, its mark cleared, and said",
-		timeout: 240000,
-		query: { fast: "10" },
-		async run(ctx) {
-			const game = await newWorld(ctx);
-			await game.call(`[g.testCredits(100000), g.setWeather("Clear"), g.testNight(0.2)]`);
-			// With only their own tug: nobody will tow it for them. It is said, then taken back, and nothing stays marked.
-			const first = await game.call(`g.testOrder("flotation")`);
-			atLeast(first, 0, "a platform ordered");
-			equal(await game.g(`d.orders[0].paid ?? 0`), 0, "a test order records nothing paid, since nothing is charged");
-			await game.call(`[g.testRun(95), g.testNight(0.2)]`);
-			equal(await game.g(`d.orders.length`), 1, "still waiting at ninety-five seconds");
-			await game.call(`[g.testRun(95), g.testNight(0.2)]`);
-			equal(await game.g(`[d.orders.length, d.tows.length]`), [0, 0], "taken back after three minutes: no order, nothing on the water");
-			equal(await game.g(`d.areas.length`), 2, "the town's decks, unchanged");
-			// A second port keeps a fleet tug. The player's own lies where it was left, by the quay, right where platforms take shape.
-			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
-			equal(await game.call(`g.testBuildAt(${bare}, "port")`), true, "a second port");
-			await game.waitFor(`d.tugs.length === 2`, { what: "the port's tug" });
-			const parked = await game.g(`d.tugs[0]`);
-			const second = await game.call(`g.testOrder("flotation")`);
-			const lying = await game.g(`d.tows[0]`);
-			less(Math.hypot(lying.x - parked.x, lying.z - parked.z), 2.6, "the platform takes shape beside the player's tug");
-			for (let n = 0; n < 12 && (await game.g(`d.areas.length`)) < 3; n++) await game.call(`[g.testRun(5), g.testNight(0.2)]`);
-			equal(await game.g(`[d.areas.length, d.orders.length]`), [3, 0], "the platform is moored and the order closed");
-			truthy((await game.g(`d.areas.map((a) => a.i)`)).includes(second), "it is the platform that was ordered");
-			const moved = await game.g(`d.tugs[0]`);
-			equal(moved.job, -1, "the player's tug was given no job");
-			more(Math.hypot(moved.x - lying.x, moved.z - lying.z), 1.5, "the player's tug was eased clear of where the platform lay");
 		},
 	},
 	{
