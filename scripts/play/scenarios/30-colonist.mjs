@@ -997,34 +997,36 @@ export default [
 			// The cell the look comes down on, and a press of the button the same moment (a swimmer bobs: a moment later it may be the next cell).
 			const aim = await game.call(`(() => { const aim = g.builder.aim(); g.act("place"); return aim; })()`);
 			truthy(aim.put, "the look comes down on a cell");
-			const bed = await game.call(`g.testCellAt([${aim.put}])`);
-			const under = await game.call(`g.builder.onGround(${bed.x + 0.06}, ${bed.z + 0.06})`);
+			// Nothing built there: the pontoon begins a structure of its own, and its cells are of that structure's frame.
+			const on = JSON.stringify(aim.on);
+			const bed = await game.call(`g.testCellAt([${aim.put}], ${on})`);
+			const under = await game.call(`g.builder.onGround(${bed.middle.x}, ${bed.middle.z}, ${on})`);
 			close(aim.put[1], under, 1, `the cell is the one standing on the seabed there (${aim.put} against storey ${under})`);
 			await game.call(`g.testRun(0.3)`);
 			// Under the water the click marks it, and a drone from under the quay builds it.
 			equal([await count(), (await game.call(`g.testDrones()`)).queued], [0, 1], "a pontoon is marked on the seabed for the drones");
-			equal(await game.call(`g.builder.refused([${aim.put}], ${PONTOON})`), "taken", "its cell is taken by the mark");
+			equal(await game.call(`g.builder.refused([${aim.put}], ${PONTOON}, false, ${on})`), "taken", "its cell is taken by the mark");
 			await until(async () => (await game.call(`[g.testRun(2), g.testBlocks().count]`))[1] === 1, { timeout: 60000, what: "a drone to build the pontoon" });
 			equal(await count(), 1, "and a drone sets it down on the seabed");
 			// The same cell is taken; the cell three under it is in the ground: each says why.
-			equal(await game.call(`g.builder.refused([${aim.put}], ${PONTOON})`), "taken", "the same cell again is refused: taken");
+			equal(await game.call(`g.builder.refused([${aim.put}], ${PONTOON}, false, ${on})`), "taken", "the same cell again is refused: taken");
 			const deep = [aim.put[0], aim.put[1] - 3, aim.put[2]];
-			equal(await game.call(`[g.builder.refused([${deep}], ${PONTOON}), g.builder.why("buried")]`), ["buried", "That is inside the ground"], "a cell in the seabed is refused, in a word and in words");
-			equal(await game.call(`g.builder.place([${deep}], ${PONTOON})`), "buried", "and nothing is built there");
+			equal(await game.call(`[g.builder.refused([${deep}], ${PONTOON}, false, ${on}), g.builder.why("buried")]`), ["buried", "That is inside the ground"], "a cell in the seabed is refused, in a word and in words");
+			equal(await game.call(`g.builder.place([${deep}], ${PONTOON}, false, ${on})`), "buried", "and nothing is built there");
 			// The hand made to point into the ground: the mark is red, and the sign by the middle of the view says so.
-			await game.call(`[g.testAimAt(${deep}), g.testRun(0.2)]`);
+			await game.call(`[g.testAimAt(${deep}, ${on}), g.testRun(0.2)]`);
 			const red = await game.call(`g.testGhost()`);
 			equal([red.red, red.why], [true, "buried"], "the mark is red in the ground");
 			await game.waitDom(`document.querySelector(".why svg")?.dataset.sign === "buried"`, { what: "the sign for in the ground" });
 			equal(await game.words(".why .sr"), "That is inside the ground", "and the words for a screen reader");
 			await game.call(`[g.testAimAt(null), g.testRun(0.1)]`);
 			// Whoever else builds (a drone): any cell on the seabed, far from any hand, asked about and built in.
-			const far = await game.call(`g.testCellAt([${aim.put[0] + 30}, 0, ${aim.put[2] + 30}])`);
-			const storey = await game.call(`g.builder.onGround(${far.x + 0.06}, ${far.z + 0.06})`);
+			const far = await game.call(`g.testCellAt([${aim.put[0] + 30}, 0, ${aim.put[2] + 30}], ${on})`);
+			const storey = await game.call(`g.builder.onGround(${far.middle.x}, ${far.middle.z}, ${on})`);
 			const cell = [aim.put[0] + 30, storey, aim.put[2] + 30];
 			less(storey, -2, "the seabed there is storeys under the water");
-			equal(await game.call(`g.builder.refused([${cell}], ${PONTOON})`), "", "a cell standing on the seabed far off can be built in");
-			equal(await game.call(`g.builder.place([${cell}], ${PONTOON})`), "", "and a part is set down there with no hand pointing at it");
+			equal(await game.call(`g.builder.refused([${cell}], ${PONTOON}, false, ${on})`), "", "a cell standing on the seabed far off can be built in");
+			equal(await game.call(`g.builder.place([${cell}], ${PONTOON}, false, ${on})`), "", "and a part is set down there with no hand pointing at it");
 			equal(await count(), 2, "it is built");
 			equal(await game.call(`g.builderUndo()`), true, "and can be undone like any other");
 			equal(await count(), 1, "it is gone again");
@@ -1036,8 +1038,8 @@ export default [
 			await game.call(`[g.testRun(0.3), g.pickBlock(0), g.pickBlock(1), g.testTip(0.6, 0.6), g.testRun(0.2)]`);
 			const ashore = (await game.call(`g.testBlocks()`)).aim;
 			truthy(ashore.put, "the look comes down on a cell ashore");
-			const there = await game.call(`g.testCellAt([${ashore.put}])`);
-			const high = await game.call(`g.builder.onGround(${there.x + 0.06}, ${there.z + 0.06})`);
+			const there = await game.call(`g.testCellAt([${ashore.put}], ${JSON.stringify(ashore.on)})`);
+			const high = await game.call(`g.builder.onGround(${there.middle.x}, ${there.middle.z}, ${JSON.stringify(ashore.on)})`);
 			close(ashore.put[1], high, 1, `the cell stands on the land (${ashore.put} against storey ${high})`);
 			equal((await game.call(`g.testGhost()`)).red, false, "the mark is not red on the land");
 			const before = await count();

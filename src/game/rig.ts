@@ -86,15 +86,22 @@ const EYE: Rgb = [0.09, 0.09, 0.11];
 // A material of their own
 // ---------------------------------------------------------------------------------------------------------------
 
-const VERTEX = (front: boolean) => `
+/**
+ * Its vertex shader. `joints` above 0 is for a whole figure drawn in one call (`asOne`): each corner says which joint
+ * it hangs from, and is placed by that joint's matrix in the world (`uJoints`) where a part of its own would have been
+ * placed by its own (the same matrix: a part hangs from its joint as it is).
+ */
+const VERTEX = (front: boolean, joints = 0) => `
 attribute vec3 aTint;
+${joints ? `attribute float aJoint;\nuniform mat4 uJoints[${joints}];` : ""}
 varying vec3 vNormal;
 varying vec3 vTint;
 varying vec3 vWorld;
 void main() {
-	vec4 w = modelMatrix * vec4(position, 1.);
+	${joints ? "mat4 placed = uJoints[int(aJoint + .5)];" : "mat4 placed = modelMatrix;"}
+	vec4 w = placed * vec4(position, 1.);
 	vWorld = w.xyz;
-	vNormal = normalize(mat3(modelMatrix) * normal);
+	vNormal = normalize(mat3(placed) * normal);
 	vTint = aTint;
 	gl_Position = projectionMatrix * viewMatrix * w;
 	${front ? "gl_Position.z = (gl_Position.z / gl_Position.w * .02 - .98) * gl_Position.w;" : ""}
@@ -184,35 +191,52 @@ export interface RigSky {
 const DAY: RigSky = { sun: [2.5, 2.4, 2.2], zenith: [0.07, 0.22, 0.52], horizon: [0.56, 0.72, 0.88] };
 const DARK_SKY: RigSky = { sun: [0.3, 0.37, 0.55], zenith: [0.03, 0.05, 0.12], horizon: [0.08, 0.11, 0.2] };
 
-const makeSkin = (front: boolean, lit?: SkinMaker) => {
+/** How many joints a figure's parts hang from: the pelvis, the spine, the neck, and each side's shoulder, elbow, hip, knee and foot. */
+const JOINTS = 13;
+/** How many parts the hand before the eyes is made of, each placed by its own matrix: two sleeves and two upper arms, the palm, two bones to each finger and the thumb. */
+const HAND_PARTS = 15;
+
+/**
+ * A body's or a hand's own material. `joints` above 0 also makes its twin for a figure drawn in one call (`asOne`),
+ * which shares every uniform with it and has the joints' matrices besides.
+ */
+const makeSkin = (front: boolean, lit?: SkinMaker, joints = 0) => {
+	const placed = joints ? { uJoints: { value: Array.from({ length: joints }, () => new THREE.Matrix4()) } } : null;
 	const own = {
 		uDip: { value: 0 },
 		uSoak: { value: 0 },
 		uGlow: { value: new THREE.Vector4(0, 0, 0, 0) },
 		uForm: { value: front ? 1 : 0 },
+		...placed,
 	};
-	const material = lit
-		? lit(VERTEX(front), fragmentOf(true, front), own)
-		: new THREE.ShaderMaterial({
-				uniforms: {
-					uSun: { value: new THREE.Vector3(0.45, 0.7, 0.4).normalize() },
-					uSunCol: { value: new THREE.Vector3(...DAY.sun) },
-					uZenith: { value: new THREE.Vector3(...DAY.zenith) },
-					uHorizon: { value: new THREE.Vector3(...DAY.horizon) },
-					uNight: { value: 0 },
-					...own,
-					// The scene's flames, lamps and lightning: the same uniforms, shared.
-					...lightUniforms,
-				},
-				vertexShader: VERTEX(front),
-				fragmentShader: fragmentOf(false, front),
-				side: THREE.DoubleSide,
-			});
+	let uniforms: Record<string, THREE.IUniform> | undefined;
+	const make = (vertex: string) =>
+		lit
+			? lit(vertex, fragmentOf(true, front), own)
+			: new THREE.ShaderMaterial({
+					uniforms: (uniforms ??= {
+						uSun: { value: new THREE.Vector3(0.45, 0.7, 0.4).normalize() },
+						uSunCol: { value: new THREE.Vector3(...DAY.sun) },
+						uZenith: { value: new THREE.Vector3(...DAY.zenith) },
+						uHorizon: { value: new THREE.Vector3(...DAY.horizon) },
+						uNight: { value: 0 },
+						...own,
+						// The scene's flames, lamps and lightning: the same uniforms, shared.
+						...lightUniforms,
+					}),
+					vertexShader: vertex,
+					fragmentShader: fragmentOf(false, front),
+					side: THREE.DoubleSide,
+				});
+	const material = make(VERTEX(front));
+	const whole = joints ? make(VERTEX(front, joints)) : null;
 	// The hand before the eyes goes with them, and is drawn in front of everything: it casts nothing.
-	if (front) delete material.userData.depth;
+	if (front) for (const one of [material, whole]) delete one?.userData.depth;
 	const set = (name: string, [r, g, b]: Tint) => (material.uniforms[name] as THREE.IUniform<THREE.Vector3>).value.set(r, g, b);
 	return {
 		material,
+		/** The twin for a figure drawn in one call, and the joints' matrices it is drawn by; null unless `joints` was asked for. */
+		whole: whole && placed ? { material: whole, joints: placed.uJoints.value } : null,
 		light(night: number, sun?: THREE.Vector3, sky?: RigSky) {
 			// The scene lights its own.
 			if (lit) return;
@@ -226,9 +250,95 @@ const makeSkin = (front: boolean, lit?: SkinMaker) => {
 		soak: (amount: number) => (own.uSoak.value = amount),
 		glow: (at: THREE.Vector3, strength: number) => own.uGlow.value.set(at.x, at.y, at.z, strength),
 		dispose() {
-			(material.userData.depth as THREE.Material | undefined)?.dispose();
-			material.dispose();
+			for (const one of [material, whole]) {
+				(one?.userData.depth as THREE.Material | undefined)?.dispose();
+				one?.dispose();
+			}
 		},
+	};
+};
+
+/**
+ * A figure drawn in one call instead of one a part (fourteen or so, in each of the picture and the sun's view): the
+ * geometry of every part under `figure` merged, each corner marked with the joint its part hangs from, and the joints'
+ * places in the world handed to the shader (`VERTEX` with joints) each time it is drawn. The parts stay where they
+ * hang, out of every view (on no layer), as what the figure is made of: which of them is `visible` is which of them
+ * the one draw shows; call `shown` when that changes. What is added under the figure later (what the hand holds)
+ * is drawn as itself. `each`: every part is placed by its own matrix rather than its joint's, for parts that are
+ * moved themselves (the hand's upper arm is stretched to the shoulder).
+ */
+const asOne = (figure: THREE.Object3D, whole: { material: THREE.ShaderMaterial; joints: THREE.Matrix4[] }, each = false) => {
+	const parts: THREE.Mesh[] = [];
+	figure.traverse((node) => {
+		if ((node as Partial<THREE.Mesh>).isMesh === true) parts.push(node as THREE.Mesh);
+	});
+	const count = parts.reduce((sum, part) => sum + part.geometry.getAttribute("position").count, 0);
+	const [position, normal, tint, joint] = [new Float32Array(count * 3), new Float32Array(count * 3), new Float32Array(count * 3), new Float32Array(count)];
+	const joints: THREE.Object3D[] = [];
+	const ranges: number[] = [];
+	const [at, normals] = [new THREE.Vector3(), new THREE.Matrix3()];
+	let from = 0;
+	for (const part of parts) {
+		const host = each ? part : (part.parent as THREE.Object3D);
+		const n = joints.includes(host) ? joints.indexOf(host) : joints.push(host) - 1;
+		// A part hangs from its joint as it is; were one ever set off from it, that is put into its corners here.
+		const off = each ? new THREE.Matrix4() : (part.updateMatrix(), part.matrix);
+		normals.getNormalMatrix(off);
+		const [p, q, t] = ["position", "normal", "aTint"].map((name) => part.geometry.getAttribute(name)) as THREE.BufferAttribute[];
+		const size = (p as THREE.BufferAttribute).count;
+		for (let v = 0; v < size; v++) {
+			at.fromBufferAttribute(p as THREE.BufferAttribute, v).applyMatrix4(off).toArray(position, (from + v) * 3);
+			at.fromBufferAttribute(q as THREE.BufferAttribute, v).applyMatrix3(normals).normalize().toArray(normal, (from + v) * 3);
+			at.fromBufferAttribute(t as THREE.BufferAttribute, v).toArray(tint, (from + v) * 3);
+		}
+		joint.fill(n, from, from + size);
+		ranges.push(from, size);
+		from += size;
+		part.layers.disableAll();
+	}
+	if (joints.length > whole.joints.length) throw new Error(`A figure hangs from ${joints.length} joints, not ${whole.joints.length}`);
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+	geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+	geometry.setAttribute("aTint", new THREE.BufferAttribute(tint, 3));
+	geometry.setAttribute("aJoint", new THREE.BufferAttribute(joint, 1));
+	const index = new THREE.BufferAttribute(count > 65535 ? new Uint32Array(count) : new Uint16Array(count), 1);
+	geometry.setIndex(index);
+	const mesh = new THREE.Mesh(geometry, whole.material);
+	mesh.frustumCulled = false;
+	mesh.userData.asOne = true;
+	// Placed at the moment it is drawn (for the picture and again for the sun's view), when every matrix is up to date.
+	mesh.onBeforeRender = (_renderer, _scene, _camera, _geometry, worn) => {
+		joints.forEach((host, n) => (whole.joints[n] as THREE.Matrix4).copy(host.matrixWorld));
+		(worn as THREE.ShaderMaterial).uniformsNeedUpdate = true;
+	};
+	(figure.parent ?? figure).add(mesh);
+	/** Which parts were showing when the draw was last laid out (1 each), and whether it has been. */
+	const was = new Uint8Array(parts.length);
+	let laid = false;
+	return {
+		mesh,
+		/** Draws the parts that are `visible` now, and only those. Nothing is sent to the GPU unless that has changed (gear is put on every frame). */
+		shown() {
+			let changed = !laid;
+			parts.forEach((part, k) => {
+				if (was[k] === (part.visible ? 1 : 0)) return;
+				was[k] = part.visible ? 1 : 0;
+				changed = true;
+			});
+			if (!changed) return;
+			laid = true;
+			const list = index.array as Uint16Array | Uint32Array;
+			let n = 0;
+			parts.forEach((part, k) => {
+				if (!part.visible) return;
+				const [start, size] = [ranges[k * 2] as number, ranges[k * 2 + 1] as number];
+				for (let v = start; v < start + size; v++) list[n++] = v;
+			});
+			geometry.setDrawRange(0, n);
+			index.needsUpdate = true;
+		},
+		dispose: () => geometry.dispose(),
 	};
 };
 
@@ -840,7 +950,7 @@ const CARRIES: Partial<Record<Gait, number>> = { idle: 1, walk: 1, run: 0.75, si
  * the hair and a beard, the jacket (and the cap and a wetsuit's panels in its colour) and the trousers.
  */
 export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material | SkinMaker, look?: Look) {
-	const own = material && typeof material !== "function" ? null : makeSkin(false, material);
+	const own = material && typeof material !== "function" ? null : makeSkin(false, material, JOINTS);
 	const skin = own ? own.material : (material as THREE.Material);
 	const mesh = (parts: Part[]) => meshOf(parts, skin);
 	const own_ = !look && tint[0] === 0.95 && tint[1] === 0.72 && tint[2] === 0.1;
@@ -919,7 +1029,10 @@ export function createBody(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		// Fins go over bare feet or a suit's, not over boots.
 		for (const piece of pieces.fins) piece.visible = on.fins;
 		for (const piece of pieces.boots) piece.visible = on.boots && !on.fins;
+		one?.shown();
 	};
+	// The figure is drawn in one call where its material is its own to make (see `asOne`); a material handed in draws it a part at a time.
+	const one = own?.whole ? asOne(figure, own.whole) : null;
 	show();
 
 	// The right hand's grip, and what is in it.
@@ -1269,7 +1382,7 @@ const eyePose = (at: THREE.Vector3, up: THREE.Vector3, tip: number, position: TH
 };
 
 export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], material?: THREE.Material | SkinMaker, left = false) {
-	const own = material && typeof material !== "function" ? null : makeSkin(true, material);
+	const own = material && typeof material !== "function" ? null : makeSkin(true, material, HAND_PARTS);
 	const skin = own ? own.material : (material as THREE.Material);
 	const mesh = (parts: Part[]) => meshOf(parts, skin);
 	const NAIL: Rgb = [0.95, 0.82, 0.72];
@@ -1340,6 +1453,10 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	const thumb = jointAt(wrist, -0.008, 0.04, -0.034, mesh([digit(0.023, 0.044)]));
 	thumb.rotation.order = "YXZ";
 	const thumbEnd = jointAt(thumb, 0, 0, -0.044, mesh([digit(0.021, 0.034), p(blob(0.0115, 0, 0, 0, [1, 1, 1], 5, 3), FLESH), p(box(0.014, 0.003, 0.015, 0, 0.011, -0.024), NAIL)]));
+
+	// Drawn in one call where its material is its own to make, each part placed by its own matrix (see `asOne`).
+	const one = own?.whole ? asOne(group, own.whole, true) : null;
+	one?.shown();
 
 	// What the fist holds: the grip is in the curl of the fingers, its +y out of the top of the fist.
 	const grip = jointAt(wrist, -0.036, 0.002, -0.088);
@@ -1546,6 +1663,7 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 			if (id !== "wetsuit") return;
 			jacket.visible = uppers[0].visible = !on;
 			neoprene.visible = uppers[1].visible = on;
+			one?.shown();
 		},
 		/** Keeps the hand on a camera it is not a child of: call each frame, after the camera has been placed. */
 		follow(camera: THREE.Camera) {

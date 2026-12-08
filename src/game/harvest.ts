@@ -9,7 +9,7 @@ import type { TessellateScene } from "@/lab/tessellate/scene";
 import { prop } from "./props";
 import { floorAt } from "./seabed";
 import { gull } from "./birds";
-import { FRAGMENT, painted, vertexMany } from "./shapes";
+import { FRAGMENT, painted, STILL_MANY, vertexMany } from "./shapes";
 import type { ItemId } from "./survive";
 import { fishAt, oreAt } from "./world";
 
@@ -41,22 +41,6 @@ const CLIMATE: Record<string, { pearl: number; ore: number; kelp: number; afloat
 	"high-seas": { pearl: 0.05, ore: 0.6, kelp: 0.5, afloat: 0.46, wood: 0.35 },
 	"north-swell": { pearl: 0.03, ore: 0.85, kelp: 0.75, afloat: 0.3, wood: 0.7 },
 };
-
-/** Stays where it is put: for what lies on the seabed and on land, many at once. */
-const STILL_MANY = `
-attribute vec3 aTint;
-varying vec3 vWorld;
-varying vec3 vNormal;
-varying vec3 vTint;
-
-void main() {
-	mat4 m = modelMatrix * instanceMatrix;
-	vec4 w = m * vec4(position, 1.);
-	vWorld = w.xyz;
-	vNormal = normalize(mat3(m) * normal);
-	vTint = aTint;
-	gl_Position = projectionMatrix * viewMatrix * w;
-}`;
 
 /**
  * What shows where a find is, in the world and not on the page. Gulls keep to what floats: one glides round over each

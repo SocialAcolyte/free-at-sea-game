@@ -10,7 +10,9 @@
  *
  * Options: --url, --root, --gpu, --headed and --build as for the browser suite (--build measures the minified
  * production bundle, which is what the baseline in docs/perf.md is taken from); --seconds <n> to measure each scene for
- * longer than the default 5; --no-budgets to report without failing; --strict to hold the timings to budgets too.
+ * longer than the default 5; --no-budgets to report without failing; --strict to hold the timings to budgets too;
+ * --census to print, for each scene, what its draw calls are and which line of the game's made each thing drawn
+ * (--census-rows <n> for more than 30 lines a view; best without --build, where the lines are the source's).
  *
  * How it measures. A script is put into the page before the game loads which wraps the WebGL2 calls and
  * `requestAnimationFrame`: every frame it notes how long the game's own callbacks ran (the CPU cost of a frame), how
@@ -41,7 +43,7 @@ import { REPO, serve } from "../play/lib/server.mjs";
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
 const option = (name) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : undefined);
-const wanted = args.filter((arg, n) => !arg.startsWith("--") && !["url", "root", "gpu", "seconds"].includes(args[n - 1]?.slice(2)));
+const wanted = args.filter((arg, n) => !arg.startsWith("--") && !["url", "root", "gpu", "seconds", "census-rows"].includes(args[n - 1]?.slice(2)));
 const SECONDS = Number(option("seconds") ?? 5);
 const RESULTS = join(REPO, "test-results");
 
@@ -69,23 +71,105 @@ const COUNTERS = `(() => {
 	wrap(window.WebGLRenderingContext?.prototype);
 	const getContext = HTMLCanvasElement.prototype.getContext;
 	HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { const made = getContext.call(this, kind, ...rest); if (made && /webgl/.test(kind)) probe.contexts++; return made; };
-	const raf = window.requestAnimationFrame.bind(window);
-	// Every callback asked for in one frame is run inside one timed stretch.
-	let queued = [];
+	const [raf, caf] = [window.requestAnimationFrame.bind(window), window.cancelAnimationFrame.bind(window)];
+	// Every callback asked for in one frame is run inside one timed stretch. Each is given an id of its own, never 0: a
+	// loop that takes 0 for "none asked for" (motion.ts's onFrame) would otherwise ask again, and draw twice in a frame.
+	let [queued, batch, ids] = [[], 0, 0];
+	window.cancelAnimationFrame = (id) => {
+		queued = queued.filter((one) => one[0] !== id);
+		if (queued.length || !batch) return;
+		caf(batch);
+		batch = 0;
+	};
 	window.requestAnimationFrame = (callback) => {
-		queued.push(callback);
-		if (queued.length > 1) return 0;
-		return raf((now) => {
+		queued.push([++ids, callback]);
+		if (queued.length === 1) batch = raf((now) => {
 			const run = queued;
-			queued = [];
+			[queued, batch] = [[], 0];
 			const before = [probe.draws, probe.triangles, probe.sunDraws, probe.sunTriangles, probe.sent, probe.links];
 			const began = performance.now();
-			for (const each of run) each(now);
+			for (const [, each] of run) each(now);
 			if (probe.on) probe.frames.push({ cpu: performance.now() - began, gap: probe.last ? now - probe.last : 0, draws: probe.draws - before[0], triangles: probe.triangles - before[1], sunDraws: probe.sunDraws - before[2], sunTriangles: probe.sunTriangles - before[3], sent: probe.sent - before[4], links: probe.links - before[5], heap: performance.memory ? performance.memory.usedJSHeapSize : 0 });
 			probe.last = now;
 		});
+		return ids;
 	};
 })();`;
+
+/**
+ * With --census: has the scene note where each of its things was made (`tagged` in `scene.ts`), so that a draw call can
+ * be put down to the line that made what it drew. Best read from the dev server, where the lines are the source's.
+ */
+const TAGGING = `window.__tag = true;`;
+
+/**
+ * Runs in the page for --census: what `frames` frames draw, a draw call at a time, put down to the view it is drawn
+ * for (the picture, the sun's, or another target) and the line of the game's that made it, with its name and how many
+ * of its calls draw the same geometry. Counts are a frame's.
+ */
+const CENSUS = (frames) => `(async () => {
+	const { renderer, shadowTarget } = window.__raw;
+	const rows = new Map();
+	const where = (stack) => {
+		for (const line of String(stack).split("\\n").slice(1)) {
+			if (/tessellate\\/scene|node_modules|three/.test(line)) continue;
+			const at = /(?:at (\\S+) \\()?[^(]*?\\/(src\\/[^?:]+)[^:]*:(\\d+)/.exec(line);
+			if (at) return at[2] + ":" + at[3] + (at[1] ? " " + at[1] : "");
+		}
+		return "?";
+	};
+	const named = (object) => { const names = []; for (let o = object; o && names.length < 3; o = o.parent) if (o.name) names.push(o.name); return names.join("<"); };
+	const made = (object) => { for (let o = object; o; o = o.parent) if (o.userData?.made) return where(o.userData.made); return "(the lab's own)"; };
+	const direct = renderer.renderBufferDirect;
+	renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+		const target = renderer.getRenderTarget();
+		const pass = !target ? "picture" : target === shadowTarget ? "sun" : "target " + target.width + "x" + target.height;
+		const key = pass + "\\t" + made(object) + "\\t" + (named(object) || object.type);
+		const row = rows.get(key) ?? { calls: 0, triangles: 0, geometries: new Set(), materials: new Set(), instanced: 0 };
+		row.calls++;
+		const drawn = Math.min(geometry.drawRange.count, geometry.index ? geometry.index.count : geometry.attributes.position?.count ?? 0);
+		row.triangles += (drawn / 3) * (object.isInstancedMesh ? object.count : Number.isFinite(geometry.instanceCount) ? geometry.instanceCount : 1);
+		row.geometries.add(geometry.uuid);
+		row.materials.add(material.uuid);
+		if (object.isInstancedMesh || geometry.isInstancedBufferGeometry) row.instanced++;
+		rows.set(key, row);
+		return direct.apply(this, arguments);
+	};
+	// How many pictures a frame draws (more than one would be a frame drawn twice over).
+	const render = renderer.render;
+	let pictures = 0;
+	renderer.render = function (scene, camera) { if (!renderer.getRenderTarget()) pictures++; return render.apply(this, arguments); };
+	const before = [window.__probe.draws, window.__probe.sunDraws];
+	await new Promise((done) => { let n = 0; const tick = () => (++n >= ${frames} ? done() : requestAnimationFrame(tick)); requestAnimationFrame(tick); });
+	renderer.renderBufferDirect = direct;
+	renderer.render = render;
+	const counted = [(window.__probe.draws - before[0]) / ${frames}, (window.__probe.sunDraws - before[1]) / ${frames}];
+	return JSON.stringify({ counted, pictures: pictures / ${frames}, rows: [...rows].map(([key, row]) => { const [pass, from, name] = key.split("\\t"); return { pass, from, name, calls: row.calls / ${frames}, triangles: row.triangles / ${frames}, geometries: row.geometries.size, materials: row.materials.size, instanced: row.instanced / ${frames} }; }) });
+})()`;
+
+/** Prints a census (see `CENSUS`): for each view, what its calls are, most first. */
+const printCensus = (taken) => {
+	const { counted, pictures, rows } = JSON.parse(taken);
+	const passes = [...new Set(rows.map((row) => row.pass))];
+	console.log(`${"".padEnd(14)} census: the probe counted ${round(counted[0])} + ${round(counted[1])} calls a frame, in ${round(pictures)} pictures a frame`);
+	for (const pass of passes) {
+		const mine = rows.filter((row) => row.pass === pass).sort((a, b) => b.calls - a.calls);
+		const total = mine.reduce((sum, row) => sum + row.calls, 0);
+		console.log(`${"".padEnd(14)} ${pass}: ${round(total)} calls`);
+		const byFile = new Map();
+		for (const row of mine) byFile.set(row.from.split(":")[0], (byFile.get(row.from.split(":")[0]) ?? 0) + row.calls);
+		console.log(
+			`${"".padEnd(16)}by file: ${[...byFile]
+				.sort((a, b) => b[1] - a[1])
+				.map(([file, calls]) => `${file.replace("src/", "")} ${round(calls)}`)
+				.join(", ")}`,
+		);
+		for (const row of mine.slice(0, Number(option("census-rows") ?? 30)))
+			console.log(
+				`${"".padEnd(16)}${String(round(row.calls)).padStart(6)}  ${row.from}  ${row.name}  (${Math.round(row.triangles).toLocaleString("en")} triangles, ${row.geometries} geometries, ${row.materials} materials${row.instanced ? `, ${round(row.instanced)} instanced` : ""})`,
+			);
+	}
+};
 
 /**
  * What each scene may cost. Counts are held to always: triangles and draw calls in the picture and in the sun's view
@@ -313,6 +397,7 @@ const scenes = async (base, gpu) => {
 			const game = await openGame(browser, base, { slot: `perf-${scene.name}`, query: { fast: "10", probe: "1", ratio: "1", gpu: "1" } });
 			try {
 				await game.page.preload(COUNTERS);
+				if (flag("census")) await game.page.preload(TAGGING);
 				await game.load();
 				const note = (await scene.set(game)) ?? "";
 				// Let the scene settle: shaders compile and tugs come home in the first couple of seconds.
@@ -324,6 +409,7 @@ const scenes = async (base, gpu) => {
 					`${scene.name.padEnd(14)} ${String(result.cpuMedian).padStart(6)} ms cpu (p95 ${String(result.cpuP95).padStart(6)}, worst ${String(result.cpuMax).padStart(6)})  ${String(result.fps).padStart(5)} fps  ${String(result.draws).padStart(4)}+${String(result.sunDraws).padEnd(4)} draws  ${String(result.triangles).padStart(8)}+${String(result.sunTriangles).padEnd(8)} triangles  ${String(result.sentKB).padStart(6)} kB sent  ${String(result.allocMB).padStart(5)} MB/s  ${result.gpuMedian === null ? "" : `GPU ${result.gpuMedian} ms  `}${note}`,
 				);
 				for (const line of result.over) console.log(`${"".padEnd(14)} OVER BUDGET: ${line}`);
+				if (flag("census")) printCensus(await game.page.eval(CENSUS(10)));
 				mkdirSync(RESULTS, { recursive: true });
 				await game.page.screenshot(join(RESULTS, `perf-${scene.name}.png`));
 			} catch (error) {

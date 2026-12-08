@@ -67,9 +67,12 @@ export default [
 			await sleep(300);
 			const aim = (await game.call(`g.testBlocks()`)).aim;
 			truthy(aim.put, "a cell to build in, looking down at the seabed");
-			equal(aim.put[1], await game.call(`g.testBed(${aim.put[0]}, ${aim.put[2]})`), "the cell that stands on the seabed");
+			// Nothing built there: a deck marked there begins a structure of its own, whose frame its cells are of.
+			const on = JSON.stringify(aim.on);
+			equal(aim.put[1], await game.call(`g.testBed(${aim.put[0]}, ${aim.put[2]}, ${on})`), "the cell that stands on the seabed");
 			const drift = await game.g(`({ x: d.drift.x, z: d.drift.z })`);
-			const floor = await game.call(`g.testFloor(${(aim.put[0] + 0.5) * B + drift.x}, ${(aim.put[2] + 0.5) * B + drift.z})`);
+			const there = (await game.call(`g.testCellAt([${aim.put}], ${on})`)).middle;
+			const floor = await game.call(`g.testFloor(${there.x + drift.x}, ${there.z + drift.z})`);
 			const foot = DECK_Y + aim.put[1] * RISE;
 			more(foot, floor, "its foot clear of the sand");
 			less(foot - floor, 1.2 * RISE + 0.001, "and no more than a storey and a bit over it");
@@ -92,8 +95,8 @@ export default [
 			equal([fleet.queued, fleet.plans], [0, 0], "the mark taken away");
 			equal(await held(game, "wood"), 40, "and its cost given back whole");
 			// Under the sand, and beyond the drones' reach, nothing can be marked.
-			equal(await game.call(`g.testMark(${aim.put[0]}, ${aim.put[1] - 2}, ${aim.put[2]}, "floor")`), false, "not under the seabed");
-			equal(await game.call(`g.testMark(${aim.put[0] + 400}, -4, ${aim.put[2]}, "floor")`), false, "not out of reach of any dock");
+			equal(await game.call(`g.testMark(${aim.put[0]}, ${aim.put[1] - 2}, ${aim.put[2]}, "floor", 0, 0, ${on})`), false, "not under the seabed");
+			equal(await game.call(`g.testMark(${aim.put[0] + 400}, -4, ${aim.put[2]}, "floor", 0, 0, ${on})`), false, "not out of reach of any dock");
 			// A room of hull plate on the seabed: a floor, four walls and a floor over it.
 			const room = await onBed(game, at, 11, -8);
 			const scrap = await held(game, "scrap");
@@ -149,7 +152,7 @@ export default [
 			await sleep(200);
 			const aim = (await game.call(`g.testBlocks()`)).aim;
 			truthy(aim.put, "a cell, looking down from the top");
-			equal(aim.put[1], await game.call(`g.testBed(${aim.put[0]}, ${aim.put[2]})`), "the one on the seabed");
+			equal(aim.put[1], await game.call(`g.testBed(${aim.put[0]}, ${aim.put[2]}, ${JSON.stringify(aim.on)})`), "the one on the seabed");
 			const ghost = await game.call(`g.testGhost()`);
 			equal([ghost.shown, ghost.red], [true, false], "and its mark shows");
 			await game.page.screenshot("test-results/shots/drones-aim-swim.png");

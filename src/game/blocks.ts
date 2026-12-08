@@ -270,6 +270,9 @@ export const REFUSALS = {
 	far: "Out of the drones' reach: build a Drone dock nearer",
 	// The drones are a Hamlet's (tiers.ts): before then nothing is built under the water.
 	drones: "Builder drones come with a Hamlet",
+	// Building as structures do (structures.ts): a part that is not a foundation goes only where it fixes to one.
+	loose: "Nothing to fix it to: start on a deck or a pontoon",
+	overlap: "Another build is in the way",
 } as const;
 export type Refusal = keyof typeof REFUSALS | "";
 
@@ -289,6 +292,8 @@ export interface Placed {
 	style: number;
 	/** Walked and swum through as if it were not there, and keeps no sea out: a curtain, a hatch, a secret way in. */
 	pass: boolean;
+	/** The structure it is part of (structures.ts): 0 is the first, the base's own grid. */
+	s: number;
 }
 /** What a part placed so is to somebody on foot, and whether it keeps the sea out. */
 const walkOf = (one: Placed | undefined) => (!one ? undefined : one.pass ? "none" : partOf(one.id)?.walk);
@@ -318,7 +323,59 @@ export type BlockSave = [number, number, number, string, number?, number?, numbe
 export const packPart = (one: { id: string; turn: number; colour: number; style?: number; pass?: boolean }) => ((((PARTS.findIndex((m) => m.id === one.id) * 8 + ((one.style ?? 0) & 7)) * 4 + (one.turn & 3)) * 16 + (one.colour & 15)) * 2 + (one.pass ? 1 : 0));
 export const unpackPart = (code: number) => ({ id: PARTS[Math.floor(code / 1024)]?.id ?? "floor", style: Math.floor(code / 128) % 8, turn: Math.floor(code / 32) % 4, colour: Math.floor(code / 2) % 16, pass: code % 2 === 1 });
 
-export const createBlocks = (saved: BlockSave = []) => {
+/**
+ * What a build makes and uses in a day, before it is worked out how many it keeps (`systemsFrom`): kept apart so that
+ * several builds (structures.ts) can be added together and worked out as one.
+ */
+export interface Tally {
+	made: number;
+	used: number;
+	pumped: number;
+	foodFree: number;
+	foodPowered: number;
+	store: number;
+	beds: number;
+	solar: number;
+	wind: number;
+	bank: number;
+	roofs: number;
+	idle: string[];
+}
+export const NO_TALLY: Tally = { made: 0, used: 0, pumped: 0, foodFree: 0, foodPowered: 0, store: 0, beds: 0, solar: 0, wind: 0, bank: 0, roofs: 0, idle: [] };
+/** Two tallies as one. */
+export const addTally = (a: Tally, b: Tally): Tally => ({
+	made: a.made + b.made,
+	used: a.used + b.used,
+	pumped: a.pumped + b.pumped,
+	foodFree: a.foodFree + b.foodFree,
+	foodPowered: a.foodPowered + b.foodPowered,
+	store: a.store + b.store,
+	beds: a.beds + b.beds,
+	solar: a.solar + b.solar,
+	wind: a.wind + b.wind,
+	bank: a.bank + b.bank,
+	roofs: a.roofs + b.roofs,
+	idle: [...a.idle, ...b.idle],
+});
+/**
+ * What a tally comes to: what it makes and uses in a day, and how many people that keeps: power (kWh), fresh water
+ * (m³) and food (kg), whichever of the three runs short first setting the number (see `systems`).
+ */
+export const systemsFrom = (t: Tally) => {
+	const { made, used, pumped, foodFree, foodPowered, store, beds, solar, wind, bank, roofs } = t;
+	// Rain is caught only where there is a tank to run it into.
+	const rain = store > 0 ? roofs * RAIN_ROOF : 0;
+	// With too little power, what runs on it (the membranes, the beds) makes that much less; a mussel line needs none.
+	const run = used > 0 ? Math.min(1, made / used) : 1;
+	const [freshWater, grown] = [rain + pumped * run, foodFree + foodPowered * run];
+	const spare = Math.max(0, made - used);
+	const people = { power: spare / NEEDS.power, water: freshWater / NEEDS.water, food: grown / NEEDS.food };
+	const keeps = Math.floor(Math.min(people.power, people.water, people.food) + 1e-9);
+	const short = (Object.entries(people) as [keyof typeof people, number][]).sort((a, b) => a[1] - b[1])[0]?.[0] ?? "power";
+	return { made, used, water: freshWater, rain, pumped, food: grown, foodFree, foodPowered, solar, wind, bank, store, keeps, short, idle: [...new Set(t.idle)], beds };
+};
+
+export const createBlocks = (saved: BlockSave = [], s = 0) => {
 	const parts = new Map<string, Placed>();
 	const get = (x: number, y: number, z: number, slot: Slot) => parts.get(key(x, y, z, slot));
 	/** Whether a cell is taken up by something the sea cannot be in: a pontoon, a roof. */
@@ -404,7 +461,40 @@ export const createBlocks = (saved: BlockSave = []) => {
 		}
 		return null;
 	};
+	/** What `systems` is worked out from, before it is. */
+	const tally = (): Tally => {
+		let [made, used, pumped, foodFree, foodPowered, store, beds, solar, wind, bank, roofs] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+		const idle: string[] = [];
+		for (const { at, id, style } of parts.values()) {
+			const part = partOf(id);
+			beds += part?.sleeps ?? 0;
+			const m = id === "roof" && style === SOLAR_ROOF ? { label: "Solar roof", power: 1.5, needs: "sky" } : part;
+			// Open sky: nothing over it but rails and the like. A floor or anything filling a cell overhead is a roof to it.
+			const roofed = column(at[0], at[2]).some((y) => y > at[1] && (get(at[0], y, at[2], "f") || get(at[0], y, at[2], "c")));
+			// Every roof the rain falls on drains to the tanks, solar tiles and all.
+			if (id === "roof" && !roofed && DECK_Y + at[1] * RISE >= 0) roofs++;
+			if (!m || (m.power === undefined && (m as { water?: number }).water === undefined && (m as { food?: number }).food === undefined && id !== "tank")) continue;
+			const [low, high] = [DECK_Y + at[1] * RISE, DECK_Y + (at[1] + 1) * RISE];
+			const ok = m.needs === "sky" ? !roofed && low >= 0 : m.needs === "under" ? high <= 0.12 && low < 0 : m.needs === "waterline" ? low < 0.12 && high > -0.12 : true;
+			if (!ok) {
+				idle.push(m.label);
+				continue;
+			}
+			if ((m.power ?? 0) > 0) made += m.power ?? 0;
+			else used -= m.power ?? 0;
+			if (id === "solar" || id === "roof") solar += m.power ?? 0;
+			if (id === "wind") wind += m.power ?? 0;
+			pumped += (m as { water?: number }).water ?? 0;
+			if ((m.power ?? 0) < 0) foodPowered += (m as { food?: number }).food ?? 0;
+			else foodFree += (m as { food?: number }).food ?? 0;
+			if (id === "tank") store += 3;
+			if (id === "battery") bank += BANK_KWH;
+		}
+		return { made, used, pumped, foodFree, foodPowered, store, beds, solar, wind, bank, roofs, idle };
+	};
 	let stamp = 0;
+	let boxAt = -1;
+	let boxNow: [number, number, number, number] | null = null;
 	const api = {
 		get size() {
 			return parts.size;
@@ -417,6 +507,20 @@ export const createBlocks = (saved: BlockSave = []) => {
 		all: () => [...parts.values()],
 		/** Whether a cell is shut in from the sea: a room, dry however deep it is. */
 		dry: (x: number, y: number, z: number) => findAir().has(ckey(x, y, z)),
+		/** What is at a point, if anything is (as a ray or a walker would meet it): for telling whether another build is in the way. */
+		hitAt: (x: number, y: number, z: number, origin: { x: number; z: number }) => pointHit(x - origin.x, y, z - origin.z),
+		/** The low and high cells of what is built, across the water (x0, z0, x1, z1), or null with nothing built: kept until it changes. */
+		box() {
+			if (boxAt !== stamp) {
+				boxAt = stamp;
+				boxNow = null;
+				for (const k of columns.keys()) {
+					const [x, z] = k.split(",").map(Number) as [number, number];
+					boxNow = boxNow ? [Math.min(boxNow[0], x), Math.min(boxNow[1], z), Math.max(boxNow[2], x), Math.max(boxNow[3], z)] : [x, z, x, z];
+				}
+			}
+			return boxNow;
+		},
 		/** Whether what is at a point stops a swimmer, or (`afoot`) somebody walking: anything but the middle of a doorway, a leg or a line. */
 		solidAt(x: number, y: number, z: number, origin: { x: number; z: number }, afoot = false) {
 			const hit = pointHit(x - origin.x, y, z - origin.z);
@@ -435,7 +539,7 @@ export const createBlocks = (saved: BlockSave = []) => {
 			const slot = slotOf(id, turn);
 			if (!slot || ![x, y, z].every(Number.isInteger) || parts.has(key(x, y, z, slot)) || !COLOURS[colour]) return false;
 			const kinds = stylesOf(id).length;
-			parts.set(key(x, y, z, slot), { at: [x, y, z], slot, id: id as PartId, turn: quarter(turn), colour, born: Number.isFinite(born) ? born : 0, style: Number.isInteger(style) && style >= 0 && style < kinds ? style : 0, pass: !!pass });
+			parts.set(key(x, y, z, slot), { at: [x, y, z], slot, id: id as PartId, turn: quarter(turn), colour, born: Number.isFinite(born) ? born : 0, style: Number.isInteger(style) && style >= 0 && style < kinds ? style : 0, pass: !!pass, s });
 			reindex(x, z, y, true);
 			stamp++;
 			return true;
@@ -575,44 +679,10 @@ export const createBlocks = (saved: BlockSave = []) => {
 		 * day, for the town to turn with its weather and the hour; `bank` is the kWh the battery banks hold.
 		 */
 		systems() {
-			let [made, used, pumped, foodFree, foodPowered, store, beds, solar, wind, bank, roofs] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-			const idle: string[] = [];
-			for (const { at, id, style } of parts.values()) {
-				const part = partOf(id);
-				beds += part?.sleeps ?? 0;
-				const m = id === "roof" && style === SOLAR_ROOF ? { label: "Solar roof", power: 1.5, needs: "sky" } : part;
-				// Open sky: nothing over it but rails and the like. A floor or anything filling a cell overhead is a roof to it.
-				const roofed = column(at[0], at[2]).some((y) => y > at[1] && (get(at[0], y, at[2], "f") || get(at[0], y, at[2], "c")));
-				// Every roof the rain falls on drains to the tanks, solar tiles and all.
-				if (id === "roof" && !roofed && DECK_Y + at[1] * RISE >= 0) roofs++;
-				if (!m || (m.power === undefined && (m as { water?: number }).water === undefined && (m as { food?: number }).food === undefined && id !== "tank")) continue;
-				const [low, high] = [DECK_Y + at[1] * RISE, DECK_Y + (at[1] + 1) * RISE];
-				const ok = m.needs === "sky" ? !roofed && low >= 0 : m.needs === "under" ? high <= 0.12 && low < 0 : m.needs === "waterline" ? low < 0.12 && high > -0.12 : true;
-				if (!ok) {
-					idle.push(m.label);
-					continue;
-				}
-				if ((m.power ?? 0) > 0) made += m.power ?? 0;
-				else used -= m.power ?? 0;
-				if (id === "solar" || id === "roof") solar += m.power ?? 0;
-				if (id === "wind") wind += m.power ?? 0;
-				pumped += (m as { water?: number }).water ?? 0;
-				if ((m.power ?? 0) < 0) foodPowered += (m as { food?: number }).food ?? 0;
-				else foodFree += (m as { food?: number }).food ?? 0;
-				if (id === "tank") store += 3;
-				if (id === "battery") bank += BANK_KWH;
-			}
-			// Rain is caught only where there is a tank to run it into.
-			const rain = store > 0 ? roofs * RAIN_ROOF : 0;
-			// With too little power, what runs on it (the membranes, the beds) makes that much less; a mussel line needs none.
-			const run = used > 0 ? Math.min(1, made / used) : 1;
-			const [freshWater, grown] = [rain + pumped * run, foodFree + foodPowered * run];
-			const spare = Math.max(0, made - used);
-			const people = { power: spare / NEEDS.power, water: freshWater / NEEDS.water, food: grown / NEEDS.food };
-			const keeps = Math.floor(Math.min(people.power, people.water, people.food) + 1e-9);
-			const short = (Object.entries(people) as [keyof typeof people, number][]).sort((a, b) => a[1] - b[1])[0]?.[0] ?? "power";
-			return { made, used, water: freshWater, rain, pumped, food: grown, foodFree, foodPowered, solar, wind, bank, store, keeps, short, idle: [...new Set(idle)], beds };
+			return systemsFrom(tally());
 		},
+		/** What `systems` is worked out from, before it is: for adding several builds together (structures.ts). */
+		tally,
 		/**
 		 * What is under the water with open sea over it, where life settles: each floor and each solid thing filling a
 		 * cell, with how high its top is (above the foot of its own cell) and how long it has been down (`clock` is the
@@ -639,6 +709,7 @@ export const createBlocks = (saved: BlockSave = []) => {
 	for (const row of saved) if (Array.isArray(row) && typeof row[3] === "string") api.put(Number(row[0]), Number(row[1]), Number(row[2]), row[3], Number(row[4] ?? 0), Number(row[5] ?? 0), Number(row[6] ?? 0), Number(row[7] ?? 0), row[8] === 1);
 	stamp = 0;
 	airAt = -1;
+	boxAt = -1;
 	return api;
 };
 export type Blocks = ReturnType<typeof createBlocks>;

@@ -146,6 +146,13 @@ export interface Mods {
 	k: number;
 	o: [number, number];
 	d: number[];
+	/**
+	 * Where there is more than one structure (works.ts): four numbers each, its id and its frame from the grid's
+	 * origin (x, z, yaw); and `s`, the structure each module is in, one number a module. A build all on the first
+	 * structure's grid sends neither, as before there were structures.
+	 */
+	f?: number[];
+	s?: number[];
 }
 /** The most modules sent: what fits in one message. */
 export const MODS_MOST = 2500;
@@ -153,7 +160,10 @@ const modsOf = (m: unknown): Mods | null => {
 	if (!m || typeof m !== "object") return null;
 	const { k, o, d } = m as Record<string, unknown>;
 	if (!finite(k) || !Array.isArray(o) || o.length !== 2 || !finite(o[0]) || !finite(o[1]) || !Array.isArray(d) || d.length > MODS_MOST * 4 || d.length % 4 || !d.every(finite)) return null;
-	return { k, o: [o[0], o[1]], d: d as number[] };
+	const { f, s } = m as Record<string, unknown>;
+	const frames = Array.isArray(f) && f.length <= 400 && f.length % 4 === 0 && f.every(finite) ? { f: f as number[] } : {};
+	const which = frames.f && Array.isArray(s) && s.length === d.length / 4 && s.every(finite) ? { s: s as number[] } : {};
+	return { k, o: [o[0], o[1]], d: d as number[], ...(frames.f && which.s ? { ...frames, ...which } : {}) };
 };
 const pair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
 const townOf = (t: unknown): Town | null => {

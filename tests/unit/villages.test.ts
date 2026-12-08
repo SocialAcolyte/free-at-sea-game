@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type * as THREE from "three";
+import * as THREE from "three";
 import { ITEMS } from "@/game/saga";
 import { createVillages, planVillages, ROSTER, STORY_NAMES, styleFor, type Village, VILLAGE_KINDS, villageGround, type VillageOptions, villageSolid } from "@/game/villages";
 import { FREEBOARD } from "@/lab/tessellate/layout";
@@ -33,6 +33,7 @@ const stand = () => {
 		shader: () => ({ dispose() {} }) as unknown as THREE.Material,
 		adopt: <T extends THREE.Object3D>(mesh: T) => (meshes.push(mesh), mesh),
 		drop: (mesh: THREE.Object3D) => void meshes.splice(meshes.indexOf(mesh), 1),
+		bound: <T extends THREE.Object3D>(mesh: T) => mesh,
 	};
 	return { scene: scene as unknown as TessellateScene, meshes };
 };
@@ -290,12 +291,18 @@ describe("drawing villages", () => {
 		expect(drawn.smoke(0, { x: v.x + 500, z: v.z + 500 })).toBe(0);
 		const puffs = drawn.smoke(1, { x: v.x, z: v.z });
 		expect(puffs).toBe(v.smokes.length * 5);
-		expect(meshes.length).toBe(before + puffs);
-		const smoke = meshes.filter((m) => m.name === "village:smoke");
+		// All of them drawn at once.
+		expect(meshes.length).toBe(before + 1);
+		const smoke = meshes.find((m) => m.name === "village:smoke") as THREE.InstancedMesh;
+		expect(smoke.count).toBe(puffs);
 		// Each puff stands over a chimney, and rises with time.
-		for (const puff of smoke) expect(v.smokes.some((s) => Math.hypot(puff.position.x - s.x, puff.position.z - s.z) < 1 && puff.position.y >= s.y - 1e-9)).toBe(true);
+		const [at, puff] = [new THREE.Matrix4(), new THREE.Vector3()];
+		for (let n = 0; n < puffs; n++) {
+			puff.setFromMatrixPosition((smoke.getMatrixAt(n, at), at));
+			expect(v.smokes.some((s) => Math.hypot(puff.x - s.x, puff.z - s.z) < 1 && puff.y >= s.y - 1e-9)).toBe(true);
+		}
 		expect(drawn.smoke(2, { x: v.x, z: v.z }, 1)).toBe(0);
-		expect(smoke.every((m) => !m.visible)).toBe(true);
+		expect(smoke.visible).toBe(false);
 		drawn.dispose();
 		expect(meshes.length).toBe(0);
 	});
