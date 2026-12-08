@@ -146,7 +146,7 @@ export default [
 	},
 	{
 		name: "pictures",
-		about: "The Stone Forest drawn from a boat in the channels, under an overhang, through the arch, inside the hong, from the air, at dawn and dusk, and at a tower's foot under the water",
+		about: "The Stone Forest drawn from a boat in the channels, close under a wall, under an overhang, through the arch, inside the hong, from the air, at dawn and dusk, and at a tower's foot under the water",
 		timeout: 300000,
 		async run(ctx) {
 			mkdirSync(SHOTS, { recursive: true });
@@ -161,6 +161,8 @@ export default [
 			const out = Math.atan2(notch.through[1] - notch.from[1], notch.through[0] - notch.from[0]);
 			const views = [
 				["channel", [...sea(-18, -16), 1.2], [...sea(-64, -70), 10], 0.3],
+				// Close under the Sentinel's wall, where its grain has to stand up to being looked at.
+				["cliff", [...sea(-54, -62), 2.2], [...sea(-66, -72), 6], 0.3],
 				["air", [...sea(-10, 60), 60], [...sea(-70, -60), 0], 0.3],
 				["arch", [...toward(arch.through, arch.from, 16), 1.2], [...arch.through, 2.4], 0.3],
 				["arch-through", [...toward(arch.through, arch.from, 3), 0.8], [...arch.to, 2], 0.3],

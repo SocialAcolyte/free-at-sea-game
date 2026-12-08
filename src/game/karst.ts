@@ -19,7 +19,7 @@
 import * as THREE from "three";
 import { gull } from "./birds";
 import { Batch, flora, type Proto } from "./flora";
-import { type Rgb, type Xyz } from "./shapes";
+import { FRAGMENT, type Rgb, STILL, type Xyz } from "./shapes";
 
 const TAU = Math.PI * 2;
 const clamp = (x: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
@@ -94,6 +94,8 @@ const CANOPY: readonly Rgb[] = [
 ];
 /** Fallen blocks. */
 const BLOCK: Rgb = [0.66, 0.65, 0.6];
+/** What is added to the green of a face of rock, to mark it as rock for `KARST_FRAGMENT`: no paint is ever that green. */
+const ROCK = 4;
 
 /**
  * A face's paint from how high it is, which way it faces, how far down a flute it lies, and the streak (if any) that
@@ -201,8 +203,11 @@ interface Made {
 	spots: number[];
 }
 
-/** A face, wound to face away from `ref`, painted, and noted as roof or soil as it is. */
-const face = (made: Made, a: Xyz, b: Xyz, c: Xyz, ref: Xyz, paint: (y: number, ny: number) => Rgb, soil = 2) => {
+/**
+ * A face, wound to face away from `ref`, painted, and noted as roof or soil as it is. Rock (not a drape) is marked as
+ * such in its paint (see `ROCK`), for its normals to be smoothed and the rock's own grain drawn on it.
+ */
+const face = (made: Made, a: Xyz, b: Xyz, c: Xyz, ref: Xyz, paint: (y: number, ny: number) => Rgb, soil = 2, rock = true) => {
 	const [ux, uy, uz, vx, vy, vz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2]];
 	let [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
 	const area = Math.hypot(nx, ny, nz);
@@ -213,7 +218,8 @@ const face = (made: Made, a: Xyz, b: Xyz, c: Xyz, ref: Xyz, paint: (y: number, n
 		[b, c] = [c, b];
 		[nx, ny, nz] = [-nx, -ny, -nz];
 	}
-	(Math.max(a[1], b[1], c[1]) < -0.62 ? made.under : made.above).tri(a, b, c, paint(cy, ny));
+	const [r, g, bl] = paint(cy, ny);
+	(Math.max(a[1], b[1], c[1]) < -0.62 ? made.under : made.above).tri(a, b, c, [r, g + (rock ? ROCK : 0), bl]);
 	if (ny < -0.3 && cy > 0.2 && cy < 9) made.roof.push(...a, ...b, ...c);
 	// Ground for plants: what can hold soil, and the shoulders the canopy spills over.
 	if (ny > Math.min(soil, 0.26) && cy > 1.6) made.spots.push(cx, cy, cz, nx, ny, nz, area / 2);
@@ -538,8 +544,8 @@ const sweep = (form: Form, stations: readonly Station[], closed: boolean, sides:
 					const paint = mix(DRAPE, DRAPE_TIP, (r + 0.5) / 3 * (0.6 + 0.5 * hash(m, j, r)));
 					// Narrower toward its end, which comes to a point.
 					const [wa, wb] = [1 - r / 3, r === 2 ? 0.05 : 1 - (r + 1) / 3];
-					face(made, at(ya, oa, -wa), at(ya, oa, wa), at(yb, ob, wb), ref, () => paint);
-					face(made, at(ya, oa, -wa), at(yb, ob, wb), at(yb, ob, -wb), ref, () => paint);
+					face(made, at(ya, oa, -wa), at(ya, oa, wa), at(yb, ob, wb), ref, () => paint, 2, false);
+					face(made, at(ya, oa, -wa), at(yb, ob, wb), at(yb, ob, -wb), ref, () => paint, 2, false);
 				}
 			}
 			m += 2;
@@ -625,10 +631,89 @@ const protoOf = (batch: Batch): Proto => {
 	const g = batch.geometry();
 	return { position: g.getAttribute("position").array as Float32Array, normal: g.getAttribute("normal").array as Float32Array, tint: g.getAttribute("aTint").array as Float32Array };
 };
+/** How sharp an edge between two faces of rock must be (the cosine of the angle their normals make) to be kept: a ledge's step, the notch's roof and lip. */
+const CREASE = Math.cos((50 * Math.PI) / 180);
+/** How much of a face's own paint gives way to that of the faces round each of its corners. */
+const BLEND = 1;
+/**
+ * The rock of a sweep, above and under the water, made smooth: every corner of rock given the normal and the paint of
+ * the faces that meet there (weighted by their size), except across an edge sharper than `CREASE`, so that the walls
+ * are lit as curved stone and not as facets, and the paint runs on from face to face. Drapes are left as they are.
+ */
+const smoothRock = (made: Made): { above: Proto; under: Proto } => {
+	const parts = [protoOf(made.above), protoOf(made.under)];
+	const total = parts.reduce((n, part) => n + part.position.length / 3, 0);
+	// Every corner, of both parts in turn: its face's normal, size and paint.
+	const [pos, fn, tint, area] = [new Float32Array(total * 3), new Float32Array(total * 3), new Float32Array(total * 3), new Float32Array(total)];
+	let o = 0;
+	for (const part of parts) {
+		pos.set(part.position, o * 3);
+		fn.set(part.normal, o * 3);
+		tint.set(part.tint, o * 3);
+		const q = part.position;
+		for (let i = 0; i < q.length; i += 9) {
+			const [ux, uy, uz, vx, vy, vz] = [q[i + 3]! - q[i]!, q[i + 4]! - q[i + 1]!, q[i + 5]! - q[i + 2]!, q[i + 6]! - q[i]!, q[i + 7]! - q[i + 1]!, q[i + 8]! - q[i + 2]!];
+			area.fill(Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx), o + i / 3, o + i / 3 + 3);
+		}
+		o += q.length / 3;
+	}
+	// The corners that share a place (rounded to a 256th of a unit), each place's corners listed one after another.
+	const group = new Map<number, number>();
+	const of = new Int32Array(total).fill(-1);
+	const q = (v: number) => Math.min(131071, Math.max(0, Math.round(v * 256) + 65536));
+	for (let c = 0; c < total; c++) {
+		if (tint[c * 3 + 1]! < ROCK / 2) continue;
+		const k = (q(pos[c * 3]!) * 131072 + q(pos[c * 3 + 1]!)) * 131072 + q(pos[c * 3 + 2]!);
+		let n = group.get(k);
+		if (n === undefined) group.set(k, (n = group.size));
+		of[c] = n;
+	}
+	const starts = new Int32Array(group.size + 1);
+	for (let c = 0; c < total; c++) if (of[c]! >= 0) starts[of[c]! + 1]!++;
+	for (let n = 0; n < group.size; n++) starts[n + 1]! += starts[n]!;
+	const filled = starts.slice(0, group.size);
+	const corners = new Int32Array(starts[group.size]!);
+	for (let c = 0; c < total; c++) if (of[c]! >= 0) corners[filled[of[c]!]!++] = c;
+	const [normal, paint] = [fn.slice(), tint.slice()];
+	for (let n = 0; n < group.size; n++) {
+		const [first, end] = [starts[n]!, starts[n + 1]!];
+		if (end - first < 2) continue;
+		for (let i = first; i < end; i++) {
+			const c = corners[i]! * 3;
+			let [nx, ny, nz, r, g, b, w] = [0, 0, 0, 0, 0, 0, 0];
+			for (let j = first; j < end; j++) {
+				const d = corners[j]! * 3;
+				if (fn[c]! * fn[d]! + fn[c + 1]! * fn[d + 1]! + fn[c + 2]! * fn[d + 2]! < CREASE) continue;
+				const a = area[d / 3]!;
+				nx += fn[d]! * a;
+				ny += fn[d + 1]! * a;
+				nz += fn[d + 2]! * a;
+				r += tint[d]! * a;
+				g += tint[d + 1]! * a;
+				b += tint[d + 2]! * a;
+				w += a;
+			}
+			const length = Math.hypot(nx, ny, nz);
+			if (length < 1e-9 || w < 1e-12) continue;
+			normal[c] = nx / length;
+			normal[c + 1] = ny / length;
+			normal[c + 2] = nz / length;
+			paint[c] = lerp(tint[c]!, r / w, BLEND);
+			paint[c + 1] = lerp(tint[c + 1]!, g / w, BLEND);
+			paint[c + 2] = lerp(tint[c + 2]!, b / w, BLEND);
+		}
+	}
+	let from = 0;
+	const [above, under] = parts.map((part) => {
+		const [start, end] = [from * 3, (from += part.position.length / 3) * 3];
+		return { position: part.position, normal: normal.slice(start, end), tint: paint.slice(start, end) };
+	}) as [Proto, Proto];
+	return { above, under };
+};
 const model = (shape: Shape): Model => {
 	const made = blank();
 	sweep(shape.form, towerStations(shape), true, 1, made, 1);
-	return { above: protoOf(made.above), under: protoOf(made.under), walk: new Float32Array(made.walk), roof: new Float32Array(made.roof), spots: new Float32Array(made.spots), shape };
+	return { ...smoothRock(made), walk: new Float32Array(made.walk), roof: new Float32Array(made.roof), spots: new Float32Array(made.spots), shape };
 };
 
 // ── The sea's layout ─────────────────────────────────────────────────────────────────────────
@@ -870,6 +955,86 @@ export const KARST_MARKS: readonly KarstMark[] = [
 	{ kind: "village", label: "Sheltered bay", x: BAY.x, z: BAY.z, r: 9 },
 ];
 
+// ── The look of the rock ─────────────────────────────────────────────────────────────────────
+/** The rock's own place in the sea (its land's frame, not the world's), for its grain to be read from: it does not swim as the world drifts. */
+export const KARST_VERTEX = STILL.replace("varying vec3 vTint;", "varying vec3 vTint;\nvarying vec3 vLocal;").replace("vTint = aTint;", "vTint = aTint;\n\tvLocal = position;");
+/**
+ * The land's fragment shader with the limestone's own grain drawn into whatever is marked as rock (`ROCK`): rounded
+ * lumps with sharp creases between the crags, the flutes the rain has cut down its faces, a step at some of the beds it
+ * was laid down in (lying a little aslant), and a fine grit close to. All of them bend the light (the normal is bent by
+ * how fast the relief changes across the screen), and the hollows are darker. Over that, the stains: the beds a shade
+ * apart, long black and rust streaks down from the tops, the rock dark and wet at the water, and moss wherever the
+ * relief turns up level enough. The grain goes as the rock is seen further off, where it would only shimmer, and the
+ * stains further off still; soil (anything green) takes the lumps and nothing else.
+ */
+export const KARST_FRAGMENT = FRAGMENT.replace(/vTint/g, "tint")
+	.replace("varying vec3 tint;", "varying vec3 vTint;\nvarying vec3 vLocal;")
+	// The shadow is looked up off the face as it is built, not as it is lit: a smoothed or bent normal would have the
+	// face shadow itself in bands.
+	.replace("float lit = sunlit(vWorld, N);", "vec3 built = normalize(cross(dFdx(vWorld), dFdy(vWorld)));\n\tfloat lit = sunlit(vWorld, dot(built, vNormal) < 0. ? -built : built);")
+	.replace(
+		"void main() {\n\tvec3 N = normalize(vNormal);",
+		`float hash31(vec3 p) {
+	p = fract(p * .1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+float vnoise3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	vec3 u = f * f * (3. - 2. * f);
+	vec2 e = vec2(1., 0.);
+	return mix(
+		mix(mix(hash31(i), hash31(i + e.xyy), u.x), mix(hash31(i + e.yxy), hash31(i + e.xxy), u.x), u.y),
+		mix(mix(hash31(i + e.yyx), hash31(i + e.xyx), u.x), mix(hash31(i + e.yxx), hash31(i + e.xxx), u.x), u.y),
+		u.z);
+}
+
+void main() {
+	vec3 N = normalize(vNormal);
+	vec3 tint = vTint;
+	float rock = step(${(ROCK / 2).toFixed(1)}, tint.g);
+	tint.g -= ${ROCK.toFixed(1)} * rock;
+	vec3 p = vLocal;
+	float far = length(cameraPosition - vWorld);
+	// Bare rock, not soil or leaves: the green the paint has over its red and blue.
+	float bare = rock * (1. - smoothstep(.05, .14, tint.g - .5 * (tint.r + tint.b)));
+	float near = rock * (1. - smoothstep(30., 110., far));
+	float fine = 1. - smoothstep(6., 26., far);
+	// The relief, 0 to about 1: rounded lumps, sharp creases between crags, the flutes the rain cuts down the faces, a
+	// step at some of the beds, the grit.
+	float bed = p.y * .8 + 1.8 * vnoise3(p * vec3(.06, .02, .06)) + .5 * vnoise3(p * .35 + 4.);
+	float parting = 1. - step(.6, hash31(vec3(floor(bed), 3., 7.))) * smoothstep(.7, .9, fract(bed)) * smoothstep(1., .94, fract(bed)) * fine;
+	float flute = .65 * (1. - abs(2. * vnoise3(vec3(p.x * 1.7, p.y * .16, p.z * 1.7)) - 1.)) + .35 * (1. - abs(2. * vnoise3(vec3(p.x * 3.9, p.y * .3, p.z * 3.9) + 5.) - 1.));
+	float lump = vnoise3(p * .7 + 7.);
+	float crag = abs(2. * vnoise3(vec3(p.x * 1.1, p.y * .45, p.z * 1.1) - 3.) - 1.);
+	float grit = vnoise3(p * 6.) * fine;
+	float h = mix(.5, .32 * lump + .26 * crag + .3 * flute + .07 * parting + .08 * grit, bare) + .4 * (1. - bare) * lump;
+	vec3 dpx = dFdx(p);
+	vec3 dpy = dFdy(p);
+	vec3 r1 = cross(dpy, N);
+	vec3 r2 = cross(N, dpx);
+	float det = dot(dpx, r1);
+	vec3 slope = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+	// Held to a tilt the eye can take: a face seen edge on (where the screen's steps are long) is left nearly as it is.
+	vec3 tilt = -.4 * slope / max(abs(det), 1e-12);
+	tilt *= min(1., .8 / max(length(tilt), 1e-6));
+	N = normalize(N + tilt * near * smoothstep(.06, .3, abs(dot(N, normalize(cameraPosition - vWorld)))));
+	// The stains: the beds a shade apart, black streaks down from the tops broken into runnels, rust, the creases darker.
+	float stains = rock * (1. - smoothstep(120., 260., far)) * step(-.55, p.y);
+	tint *= mix(1., .92 + .14 * hash31(vec3(floor(bed), 5., 1.)), bare);
+	float black = smoothstep(.5, .7, vnoise3(vec3(p.x * 1.1, p.y * .05, p.z * 1.1) + 11.)) * (.45 + .55 * smoothstep(.3, .7, vnoise3(vec3(p.x * 2.6, p.y * .12, p.z * 2.6)))) * smoothstep(.6, 3., p.y);
+	tint = mix(tint, tint * vec3(.36, .39, .38), .8 * black * bare * stains);
+	float rust = smoothstep(.6, .84, vnoise3(vec3(p.x * .55, p.y * .03, p.z * .55) - 5.)) * smoothstep(1.5, 4., p.y);
+	tint = mix(tint, tint * vec3(1.18, .9, .64), .65 * rust * bare * stains * (1. - black));
+	tint *= 1. - near * bare * (.22 * (1. - smoothstep(0., .22, crag)) * smoothstep(.35, .65, lump) * (1. - smoothstep(15., 45., far)) + .4 * (1. - smoothstep(.3, .62, h)));
+	// Wet at the water, the spray's reach ragged; and moss where the relief turns up to the sky.
+	float wet = (1. - smoothstep(-.3, .4 + .9 * lump, p.y)) * stains;
+	tint = mix(tint, tint * vec3(.5, .56, .5), wet * bare);
+	float moss = smoothstep(.55, .8, N.y) * smoothstep(.38, .62, vnoise3(p * 1.6 + 3.)) * smoothstep(.8, 1.6, p.y) * bare * stains;
+	tint = mix(tint, vec3(.25, .37, .15) * (.75 + .5 * grit), .85 * moss);`,
+	);
+
 // ── Building it ──────────────────────────────────────────────────────────────────────────────
 /** A rough block of fallen rock, a unit across, its foot at 0. */
 const blockModel = (seed: number): Proto => {
@@ -1079,8 +1244,9 @@ export const buildKarst = (walk: (a: Xyz, b: Xyz, c: Xyz) => void, roof: (a: Xyz
 		const mid = ridge.stations[Math.floor(ridge.stations.length / 2)] as Station;
 		const sector = sectorOf(ridge.closed ? HONG.x : mid.x, ridge.closed ? HONG.z : mid.z);
 		const id = new THREE.Matrix4();
-		(chunks[sector] as Batch).add(protoOf(made.above), id);
-		(unders[sector >> 1] as Batch).add(protoOf(made.under), id);
+		const rock = smoothRock(made);
+		(chunks[sector] as Batch).add(rock.above, id);
+		(unders[sector >> 1] as Batch).add(rock.under, id);
 		faces(made.walk, id, walk);
 		faces(made.roof, id, roof);
 		plant(chunks[sector] as Batch, made.spots, id, ridge.form, 900 + n);
