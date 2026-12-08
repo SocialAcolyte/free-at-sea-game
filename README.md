@@ -6,14 +6,20 @@
 **[Play it in the browser](https://socialacolyte.github.io/free-at-sea/)** · [The site](https://socialacolyte.github.io/free-at-sea-game/), with the trailer and a download
 
 A seasteading game in the browser. One person on a length of quay gathers what the sea and the shore give up, builds
-a floating base deck by deck and part by part, and grows it from a Raft into a town and on into a nation. Out on the
+a floating base part by part from a kit of pontoons, decks, walls, roofs and machines, and grows it from a Raft into a
+town and on into a nation. Out on the
 water are villages with things to be done, fifteen seas to find, and the sea's old legends.
 
 Built with [Vite](https://vite.dev), TypeScript and [three.js](https://threejs.org). No server: saves are in the
 browser.
 
-> `src/lab/` holds the sea, the sky, the hex pontoons and their shaders. It began as an inspiration piece and is now
-> part of this game.
+> `src/lab/` holds the sea, the sky and their shaders, and the hex prisms the old decks were drawn with (on their way
+> out of the game). It began as an inspiration piece and is now part of this game.
+
+> **The free builder.** The base is built only with the kit (`src/game/blocks.ts`, `kit.ts`). The hex decks, their 22
+> builds and upgrade levels and the Supplier have left this game for a separate isometric town builder, kept at the git
+> tag `town-builder-seed`. What is still to come (the starter raft of kit parts, the new parts, machine marks to buy) is
+> in [`docs/pivot-plan.md`](docs/pivot-plan.md).
 
 ## Run it
 
@@ -51,8 +57,9 @@ The start screen offers **Lake**, **New World**, and **Continue** once a world i
   them (everything free, everything learned, nothing kills). Start shows a survey of six sites; Establish founds the
   first base on the one picked.
 
-There is one game. You begin on the home quay with one bare deck beside it, a solar-electric skiff, three lives and a
-few credits.
+There is one game. You begin on the home quay, with a solar-electric skiff, three lives and a few credits. (The quay is
+the last of the hex decks, kept as a floor for now: a starter raft built of the kit, 5×4 pontoons decked over with a
+bunk, a panel, a tank, a lamp and a workbench on it, is coming in its place.)
 
 **On foot and in the water.** `W A S D` walk and swim, a drag (or the mouse, once the view holds it) looks, `Shift`
 runs. `Space` goes up and `C` dives. `E` uses what is nearest (board, climb, call your boat), `F` takes or works what
@@ -75,21 +82,25 @@ landed badly, a boat capsizes, and `E` beside it rights it.
 view 4× to 16× (8× to start; `=` and `-`, or the wheel); the line under it names what is at the middle of the round
 and how far off it is: boats, villages, bases, the land, the legends, and animals, which it enters in the field guide.
 
-**Building.** A bar of nine parts stands along the foot of the view, each drawn as the part itself: `1` to `9`, the
-wheel, `[` `]` or a tap takes one in hand, and it is shown where it will go. A click sets it down (on a deck, on
-another part, over open water, on the land); held, a row. The right button (or `Shift` click) takes one away and the
+**Building.** Everything the base is, is built with the kit, the way ARK places pieces: a deck or a pontoon set down
+where nothing is near begins a structure of its own, where it is and turned the way you look; every other part snaps
+to the parts already placed, square to their structure. A bar of nine parts stands along the foot of the view, each
+drawn as the part itself: `1` to `9`, the wheel, `[` `]` or a tap takes one in hand, and it is shown where it will go.
+A click sets it down (on a deck, on another part, over open water, on the land); held, a row. The right button (or `Shift` click) takes one away and the
 middle button (or `Alt` click) copies the part looked at into the bar. `;` is its next style, `,` `.` its paint, `/`
 turns it, `'` makes it walked through, `0` empties the hand, `Cmd Z` undoes. `Backspace` opens the picker: every part
-as pictures, the Supplier's builds among them as a Town group, to fill the bar from. Outside Creative a part costs what
-it is made of. Under the water a click marks the part instead, and the builder drones build it: from Hamlet on (from
+as pictures, and the seabed builds, to fill the bar from. Outside Creative a part costs what it is made of, and taken
+down gives most of it back. Under the water a click marks the part instead, and the builder drones build it: from Hamlet on (from
 the start in Creative) drones are made with `K` at the cradle in the middle of the home quay or beside a Drone dock,
-and now and then a squid wrecks one, which can be brought up as scrap. The Supplier sells the town's builds; from Above
-a tap on a deck builds what is in hand.
+and now and then a squid wrecks one, which can be brought up as scrap. From Above a tap builds what is in hand. The
+machines (panels, turbines, batteries, desalinators, beds, lines, drone docks) will be upgraded where they stand, in
+marks that never change what they take up: the rules are in `machines.ts`, the upgrading is coming.
 
 **Getting on.** The base climbs tiers: Raft, Outpost, Hamlet, Town, City, Nation, then Nation II and on, with no top.
-Each takes platforms, builds, residents and Renown, and from Hamlet food (from Town power and water too) enough for
-everyone; each opens more of the Supplier, the tech tree, the boats and the builder drones, and gives the body more
-lives, carrying and breath. Renown is the one number that only goes up: a mission done, a first build, a tier reached,
+A tier is earned by what the base can do: cells of deck built with the kit, machines at work on it, residents with a
+bunk, Renown, and from Hamlet food (from Town power and water too) enough for everyone; an Outpost must float steady,
+a Town have a dry room below the waterline and a City one two storeys down. Each opens more of the kit, the tech tree,
+the boats and the builder drones, and gives the body more lives, carrying and breath. Renown is the one number that only goes up: a mission done, a first build, a tier reached,
 a sea or a village found, a legend sighted, a page read, a field guide entry, a night lived through. The villages out
 on the water (a fishing village, a trading post, a boatyard, a salt works, pearl divers, a lighthouse, a research
 station) are lived in: their people have names, faces and trades, and talk to whoever comes up to them. Each village
@@ -121,7 +132,8 @@ npm run lan        # builds, then serves the game and a relay on port 5196
 It prints the address to open on the other machines (`http://<this machine>:5196`). The start screen lists the
 worlds saved in this browser (each its own sea; another can be named and made), and who else is on the network, with
 the name they will see over you. Each player starts their own game; the others' boats, swimmers and bases appear where
-they are, with their names over them. Only where people are is shared: each world, its bag and its base stay its own.
+they are, with their names over them, each base drawn from what was built of the kit and named by its cells, machines
+and residents. Only that is shared: each world, its bag and its base stay its own.
 Near another player, `O` (or the words under the news) challenges them to a race: a course of buoys is laid on open
 water ahead of you, both count down to one start, and the first round the buoys and over the finish line wins. `O`
 says yes to a challenge, `I` no. Served any other way (`npm run dev`, a static host) the game is single-player and
@@ -155,7 +167,7 @@ Other options are at the top of `scripts/play/run.mjs`.
 index.html, src/main.ts        The page and its wiring: the start screen, the frame loop, keys, pointer and pad
 src/style.css                  The page's styling (src/ui/feel.css and touch.css beside the parts they style)
 src/ui/                        The interface, a file to a part: readouts and cards (hud), the bar and the picker
-                               (hotbar), the Supplier, the corner's lists, the sheets (menu, controls, map, tech
+                               (hotbar), the corner's lists, the sheets (menu, controls, map, tech
                                tree, journal), the key table (keys), touch and the game pad, the tour
 src/game/game.ts               The simulation: one base in play, everything that happens in it
 src/game/                      What game.ts is made of (see below)
@@ -187,7 +199,7 @@ In `src/game/`, the modules whose rules have unit tests (a few of them draw as w
 | `tech.ts`, `living.ts`, `todo.ts`                    | What can be learned at the workbench; what is learned, held and worn; the standing goals                                          |
 | `saga.ts`, `survive.ts`                              | The things to gather and what builds take of them; the body's limits, the bag and the store                                       |
 | `story.ts`, `incidents.ts`, `people.ts`, `lore.ts`   | Cards and what was answered; what hangs over a town; residents' bios and favours; things to find and read                         |
-| `bases.ts`                                           | The saved world: every base, the lanes, loading, backing up and carrying old saves over                                           |
+| `bases.ts`, `migrate.ts`                             | The saved world: every base, the lanes, loading, backing up; a world from before the free builder carried over to the kit         |
 | `fieldguide.ts`, `trash.ts`, `race.ts`, `net.ts`     | The field guide; rubbish adrift; races between friends; other players on the network                                              |
 | `harvest.ts`, `npcs.ts`, `villages.ts`, `pelagic.ts` | Where everything to gather lies; the villagers' days; the villages' plans; the open water's life (each tested apart from drawing) |
 
@@ -196,7 +208,7 @@ And the ones that draw: `raft.ts` (the decks, berths and platforms on the water)
 `gear.ts`, `rig.ts`, `body.ts` and `skins.ts` (things and people), `seabed.ts`, `reef.ts`, `scenery.ts`, `karst.ts`
 and `flora.ts` (the bottom, the land and what grows on it), `creatures.ts`, `species.ts`, `birds.ts` and `lurkers.ts`
 (what lives in the sea and on the land), `mythmodels.ts` and `mythworld.ts` (the legends), `droneView.ts`, `boat.ts`,
-`outposts.ts`, `survey.ts`, `stage.ts` (you, on the start screen), `weather.ts`, `follow.ts` and `eyes.ts` (the
+`outposts.ts` (the other bases, drawn from their kit), `survey.ts`, `stage.ts` (you, on the start screen), `weather.ts`, `follow.ts` and `eyes.ts` (the
 camera), and `audio.ts`, `music.ts` and `ambience.ts` (the sound). Most are exercised only by the browser suite; the
 arithmetic in a few of them (`lurkers.ts`, `skins.ts`, `follow.ts`, `eyes.ts`, `audio.ts`, `music.ts`) has unit tests
 too.
@@ -250,8 +262,7 @@ in `src/game/game.ts`):
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `testTier(n)`, `testRenown(n)`                                                   | Puts the base at a tier (it only goes up), with what that gives the body; adds Renown                         |
 | `testCredits(n)`, `testSettle(n)`                                                | Adds credits; so many settlers come, as far as the houses have room                                           |
-| `testOrder(kind?)`, `testYardTug()`                                              | Orders a platform for the first open berth; a yard tug to tow it in before the tier that brings one           |
-| `testBuildAt(i, use)`, `testBuild(use)`, `testUpper(i?)`                         | Fits a moored deck out (or strips it with "bare"); the first bare deck; an upper deck over a deck             |
+| `testBlock(x, y, z, id, …)`, `testBlocks()`, `testCellAt(cell)`                  | A part put straight into a cell of the base's grid; what is built and the cell you stand in; where a cell is  |
 | `testShift()`, `testCollect(i?)`, `testCast()`                                   | Runs a shift now; collects a producer's stock (or everything); casts a net off the quay                       |
 | `testBeat(id?)`, `testAnswer(n)`                                                 | Brings a fragment of lore on as its card; answers the card that is up                                         |
 | `testSwim(on, depth?)`, `testAshore(x?, z?)`, `testFind(item, lies)`             | Into the water off the quay, onto the land, or beside the nearest find of a kind                              |
