@@ -82,6 +82,18 @@ export const PARTS = [
 	{ id: "kelp", label: "Kelp line", slot: "fill", kg: 40, m3: 0.05, seals: false, walk: "none", group: "live", about: "Sugar kelp, 6 to 9 kg a metre of line a year: 0.18 kg a day, under the water", food: 0.18, needs: "under" },
 	// ── What builds where no hand can. ──
 	{ id: "dock", label: "Drone dock", slot: "fill", kg: 650, m3: 0.4, seals: false, walk: "stop", group: "live", about: "A gantry and cradle at the water's edge: houses four builder drones and charges them, 2 kWh a day; they build what is marked under the water", power: -2 },
+	// ── What the town's old builds did, as parts (docs/pivot-plan.md): kept after the rest, so a part's number never changes. ──
+	{ id: "pen", label: "Fish pen", slot: "fill", kg: 150, m3: 0.1, seals: false, walk: "none", group: "live", about: "A net hung under the water from a ring of floats: half a kilo of fish a day, piling up in it to be collected", needs: "under" },
+	{ id: "workbench", label: "Workbench", slot: "fill", kg: 120, m3: 0.1, seals: false, walk: "stop", group: "fit", about: "A timber bench with a vice and the tools hung over it: where things are made" },
+	{ id: "fueltank", label: "Fuel tank", slot: "fill", kg: 420, m3: 0.6, seals: false, walk: "stop", group: "fit", about: "A bunded steel tank and a pump with its hose: the base's fuel, and a boat moored near is filled from it" },
+	{ id: "cleat", label: "Mooring cleat", slot: "edge", kg: 15, m3: 0.01, seals: false, walk: "none", group: "fit", about: "A cast cleat on a fender board at a deck's edge: boats berth against it" },
+	{ id: "stall", label: "Trade stall", slot: "fill", kg: 140, m3: 0.1, seals: false, walk: "stop", group: "fit", about: "A counter under a striped awning: the bag sold here, and the residents' trade each shift" },
+	{ id: "mast", label: "Radio mast", slot: "fill", kg: 90, m3: 0.05, seals: false, walk: "stop", group: "live", about: "A guyed aerial and a set in a box: hears a wave coming, and lets settlers call; 0.5 kWh a day, under open sky", power: -0.5, needs: "sky" },
+	{ id: "beacon", label: "Beacon", slot: "fill", kg: 220, m3: 0.1, seals: false, walk: "stop", group: "live", about: "A lantern room on a stone base: two storeys up or more, it halves what a wave takes and draws trade", needs: "sky" },
+	{ id: "cot", label: "Sick-bay cot", slot: "fill", kg: 60, m3: 0.05, seals: false, walk: "stop", group: "fit", about: "A cot and a cabinet of dressings: sleeps one, and a life lost mends here at dawn", sleeps: 1 },
+	{ id: "desk", label: "Desk", slot: "fill", kg: 45, m3: 0.05, seals: false, walk: "stop", group: "fit", about: "A schoolroom desk and its bench, a slate and a lamp: a service the base can count on" },
+	{ id: "labbench", label: "Lab bench", slot: "fill", kg: 200, m3: 0.15, seals: false, walk: "stop", group: "live", about: "A bench of glassware, a microscope and a fume hood: research goes faster, for 1.5 kWh a day", power: -1.5 },
+	{ id: "dredge", label: "Dredge", slot: "fill", kg: 2200, m3: 1.2, seals: false, walk: "stop", group: "live", about: "A suction head on a boom, and a hopper: ore up off the seabed, for 3 kWh a day, under the water", power: -3, needs: "under" },
 ] as const;
 /**
  * What one person needs in a day, to live out there: water, power, and food. Water is 100 litres: twice the basic
@@ -152,6 +164,20 @@ export const COSTS: Record<PartId, readonly Price[]> = {
 	kelp: [{ kelp: 2, stone: 1 }],
 	// A welded gantry, with its winch and chargers bought in.
 	dock: [{ scrap: 8, credits: 40 }],
+	// Netting laid from kelp on a timber ring, a float of scrap.
+	pen: [{ kelp: 3, wood: 2, scrap: 1 }],
+	workbench: [{ wood: 3, scrap: 1 }],
+	// A tank welded from plate; its pump and hose bought.
+	fueltank: [{ scrap: 4, credits: 20 }],
+	cleat: [{ wood: 2, scrap: 1 }],
+	// A counter of boards; the canvas and the scales bought.
+	stall: [{ wood: 3, credits: 10 }],
+	mast: [{ scrap: 3, credits: 35 }],
+	beacon: [{ stone: 3, scrap: 2, credits: 20 }],
+	cot: [{ wood: 2, kelp: 2, credits: 15 }],
+	desk: [{ wood: 2 }],
+	labbench: [{ scrap: 3, credits: 40 }],
+	dredge: [{ scrap: 6, credits: 60 }],
 };
 /** A part's cost: the items it takes, in the order they are listed, and credits. */
 export interface PartCost {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { callingOf, face, type Mood, nameOf, scribble, TRADES } from "@/game/faces";
 import { PARTS } from "@/game/blocks";
-import { KIT_TO_COME } from "@/game/machines";
 import { isMachine } from "@/game/tiers";
 
 const MOODS: Mood[] = ["happy", "fine", "sad"];
@@ -50,7 +49,7 @@ describe("a name and a calling", () => {
 	});
 
 	it("name trades only for machines the kit has or will have", () => {
-		const ids = new Set<string>([...PARTS.map((p) => p.id), ...KIT_TO_COME.map((p) => p.id)]);
+		const ids = new Set<string>(PARTS.map((p) => p.id));
 		for (const id of Object.keys(TRADES)) {
 			expect(ids.has(id), id).toBe(true);
 			expect(isMachine(id) || id === "cleat", id).toBe(true);

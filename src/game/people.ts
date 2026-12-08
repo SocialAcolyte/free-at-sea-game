@@ -225,7 +225,7 @@ export const sayingOf = (person: { id: number; mood: Mood; label: string; job?: 
 
 /**
  * What a favour waits for. Everything here is something the game already counts. More than one given: all must hold.
- *   build / count   that many of a part built with the kit stand (a blocks.ts part id, or one of machines.ts `KIT_TO_COME`), or of a seabed build
+ *   build / count   that many of a part built with the kit stand (a blocks.ts part id), or of a seabed build
  *   dry             and they must stand in a dry room
  *   item / n        that many of an item handed over (Survival): it is taken when the favour is done
  *   residents       people in the town

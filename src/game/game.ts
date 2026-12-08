@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { createRenown } from "./renown";
+import { machineOf } from "./machines";
 import { bodyAt, cellsOf, isMachine, marksPassed, needsOf, openedBy, opensAt, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOfCells } from "./tiers";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
@@ -66,7 +67,7 @@ import {
 	WADE,
 } from "./survive";
 import { createBoat, helmOf, scaleOf, subRide, TUG_DECK } from "./boat";
-import { type Base, daylightOf, fmt, type KitFlow, kitExplain, kitFlowOf, kitShortages, MAST_LIFT, type KitSupply, kitSupply, kitTradeOf, seabedLines, siteLines, specOf, sunOf, type Use } from "./economy";
+import { type Base, BEACON_WAVE, daylightOf, fmt, type KitFlow, kitExplain, kitFlowOf, kitShortages, MAST_LIFT, type KitSupply, kitSupply, kitTradeOf, seabedLines, siteLines, specOf, sunOf, type Use } from "./economy";
 import type { Beat, Choices } from "./story";
 import { callingOf, type Mood, nameOf, TRADES } from "./faces";
 import { COLLAPSE, type Effect, odds } from "./incidents";
@@ -281,6 +282,8 @@ export interface Save {
 	stock?: [number, number][];
 	oil?: number[];
 	larder?: number;
+	/** What waits in each fish pen and each dredge's hopper to be collected, by the part (structure, then cell). */
+	hoppers?: [string, number][];
 	/** What has been read and found (lore, by id), and what was answered to whoever asked a favour. */
 	story?: { seen: string[]; choices: Record<string, string> };
 	/** How far the town has drifted from where it was founded, in metres; a save without it is from before drift. */
@@ -808,6 +811,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const reefs = () => (areas(), bed.reefs);
 	/** Food kept from fishing by hand, and when the net was last cast. */
 	let larder = save?.larder ?? 0;
+	/** What waits in each fish pen (fish) and dredge's hopper (ore), by the part's key: filled a shift at a time. */
+	const hoppers = new Map<string, number>((save?.hoppers ?? []).filter(([key, n]) => typeof key === "string" && Number.isFinite(n) && n > 0));
 	let lastCast = -100;
 	/** What has been found and read, and what was answered to a favour. `telling` is the card that is up. */
 	const told = shared?.story ?? save?.story;
@@ -825,6 +830,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const savedBeds = partsOfSave(save?.kit).reduce((sum, row) => sum + (partOf(String(row[3]))?.sleeps ?? 0), 0);
 	let builtNow = (): KitSupply & { beds: number } => ({ power: 0, draw: 0, food: 0, grown: 0, beds: savedBeds });
 	/** What the tiers and the favours count of what is built with the kit (set up once the grid is, below). */
+	/** A beacon lit over the base (set further down, with the parts' places). */
+	let beaconLit = () => false;
 	let kitTally = (): { cells: number; machines: number; afloat: boolean; below: number; counts: Map<string, number>; dry: Map<string, number> } => ({ cells: 0, machines: 0, afloat: false, below: 0, counts: new Map(), dry: new Map() });
 	/** Fractions of a credit the other bases are owed, and what they and the lanes last brought in a shift. */
 	let awayOwed = 0;
@@ -1329,7 +1336,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			foodIn: lanes.foodIn,
 			foodOut: lanes.foodOut,
 			stalls: counts.get("stall") ?? 0,
-			beacon: (counts.get("beacon") ?? 0) > 0,
+			beacon: beaconLit(),
 		};
 	};
 	/** This shift's power, food and water: refreshed every frame and on every payday. */
@@ -2381,6 +2388,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		larder = Math.max(0, larder - flow.larderUsed);
 		// A rig pumps into its own tank: it is not the base's until collected. One the base has drifted away from pumps nothing.
 		for (const b of sunken("rig")) b.held = Math.min(RIG_HOLD, b.held + (0.5 + oreHere(b.x, b.z)) * RIG_PAY);
+		fillHoppers();
 		shipLanes();
 		if (mode.creative) return;
 		// Rent for everyone with a bunk, the stalls' trade, spare food sold and the kelp brought up: paid in whole credits, the fraction carried.
@@ -2731,10 +2739,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			hang(COLLAPSE);
 			return;
 		}
-		// A wave is seen before it is felt: a long white ridge out on the water, coming in.
-		audio.horn();
-		ui.news("Tidal wave on the horizon", "bad");
+		// A wave is seen before it is felt: a long white ridge out on the water, coming in. A radio mast hears of it as it
+		// rises, and sounds the horn; without one nobody says so until it is near.
 		omen = { since: time, from: Math.random() * Math.PI * 2 };
+		if (mastUp()) {
+			audio.horn();
+			ui.news("The radio: a tidal wave on the horizon. Lash down what is loose", "bad");
+		}
 	};
 	/** A tidal wave on its way: when it was sighted and the bearing it comes from. It is `WAVE.warns` seconds from the horizon to the town. */
 	let omen: { since: number; from: number } | null = null;
@@ -2778,9 +2789,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	 */
 	const waveLands = () => {
 		if (gone) return;
-		// The raft rides it out: what is built with the kit is lashed down.
+		// What stands out in the open on the decks the wave comes over first is washed off: fewer with the mast's warning
+		// to lash things down, half as many again with a beacon high over the base.
+		const lost = washed(omen?.from ?? Math.random() * Math.PI * 2);
 		census();
-		ui.news("The wave passed", "good");
+		if (!lost.length) return ui.news("The wave passed: nothing lost", "good");
+		const names = [...new Set(lost)].map((id) => {
+			const n = lost.filter((one) => one === id).length;
+			return `${n} ${(partOf(id)?.label ?? id).toLowerCase()}${n > 1 ? "s" : ""}`;
+		});
+		ui.news(`The wave took ${names.join(", ")}`, "bad");
+		dirty = true;
 	};
 	if (due.wave !== undefined) timers.after(OPENS, due.wave, waveLands, "wave");
 
@@ -3100,6 +3119,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			unrest: [Math.round(churn * 100) / 100, Math.round(rested)],
 			oil: sunk.map((b) => Math.round(b.held)),
 			larder: Math.round(larder * 10) / 10,
+			hoppers: [...hoppers].filter(([, n]) => n > 0).map(([key, n]) => [key, Math.round(n * 100) / 100] as [string, number]),
 			story: { seen: [...story.seen], choices: { ...story.choices } },
 			fires: fires.filter((f) => f.until > clock()).map((f) => [Math.round(f.wx * 100) / 100, Math.round(f.wz * 100) / 100, Math.round(f.until)]),
 			crates: [...lifted_],
@@ -3306,7 +3326,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const standing = () => (me.wet || me.ashore || me.aboard >= 0 || me.level || me.stair || me.move || me.cellar ? -1 : raft.nearestDeck(me.x, me.z).i);
 	const atHarbour = () => {
 		const use = uses.get(standing());
-		return use === "port" || use === "dock";
+		return use === "port" || use === "dock" || partHere("stall") !== null;
 	};
 	const sellsFor = (id: ItemId) => Math.max(1, Math.round(itemPrice(id) * mode.wages));
 	/** A village that buys, when the colonist is standing in one: the bag sells there as it does at a Port, at the village's prices. */
@@ -5578,6 +5598,188 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		tally = { cells: cellsOf(surfaces), machines, afloat, below, counts, dry };
 		return tally;
 	};
+	/**
+	 * Where each part of a kind that is built stands, in the town's frame: the middle of its cell across the water (an
+	 * edge part's, the middle of its edge) and the foot of its cell. Found again only when something is built or taken.
+	 */
+	type PartSpot = { x: number; y: number; z: number; one: Placed };
+	let spotsAt = -1;
+	let spotsNow = new Map<string, PartSpot[]>();
+	const partSpots = (id: string): readonly PartSpot[] => {
+		if (spotsAt !== kitWorks.stamp()) {
+			spotsAt = kitWorks.stamp();
+			spotsNow = new Map();
+			for (const one of kitWorks.all()) {
+				const f = frameOf(one.s);
+				const [ex, ez] = one.slot[0] === "e" ? (EDGES[Number(one.slot[1])] ?? EDGES[0]) : [0, 0];
+				const w = toWorld(f, (one.at[0] + 0.5 + ex * 0.5) * B, (one.at[2] + 0.5 + ez * 0.5) * B);
+				const list = spotsNow.get(one.id) ?? [];
+				list.push({ x: w.x, y: GRID_Y + one.at[1] * RISE, z: w.z, one });
+				spotsNow.set(one.id, list);
+			}
+		}
+		return spotsNow.get(id) ?? [];
+	};
+	/** The part of a kind nearest a point across the water, within `reach`, and how far off it is; null if none is. */
+	const nearestPart = (id: string, x: number, z: number, reach = Infinity): (PartSpot & { d: number }) | null => {
+		let best: (PartSpot & { d: number }) | null = null;
+		for (const spot of partSpots(id)) {
+			const d = Math.hypot(spot.x - x, spot.z - z);
+			if (d <= reach && (!best || d < best.d)) best = { ...spot, d };
+		}
+		return best;
+	};
+	/** Whether a part has open sky over it: nothing over it in its column but rails and the like. */
+	const openSky = (one: Placed) => {
+		const blocks = kitWorks.get(one.s)?.blocks;
+		if (!blocks) return false;
+		return !blocks.stack(one.at[0], one.at[2]).some((y) => y > one.at[1] && (blocks.at(one.at[0], y, one.at[2], "f") || blocks.at(one.at[0], y, one.at[2], "c")));
+	};
+	/** A radio mast at work: under open sky, with the power it asks for. */
+	const mastUp = () => partSpots("mast").some((spot) => openSky(spot.one) && spot.y >= 0);
+	/** A beacon lit over the base: two storeys up or more over the water, under open sky. */
+	beaconLit = () => partSpots("beacon").some((spot) => spot.y >= 2 * RISE && openSky(spot.one));
+	/** What a wave can wash off the decks: what stands in the open and is not built in. */
+	const WASHED: ReadonlySet<string> = new Set(["planter", "solar", "wind", "lamp", "awning", "table", "bed", "stall", "desk", "post"]);
+	/** Of what stands exposed on the decks, the share a wave washes off: less with warning, half that with a beacon. */
+	const WASH_SHARE = 0.15;
+	const MAST_SAVES = 0.4;
+	/**
+	 * The wave from bearing `from` reaches the decks: of what can be washed off that stands under open sky above the
+	 * water, the parts nearest the way it comes are taken, `WASH_SHARE` of them (less for the mast, half for the beacon,
+	 * economy.ts `BEACON_WAVE`). Returns what was taken, by id.
+	 */
+	const washed = (from: number): string[] => {
+		if (mode.creative) return [];
+		const exposed = kitWorks.all().filter((one) => WASHED.has(one.id) && GRID_Y + one.at[1] * RISE >= 0 && openSky(one) && !(kitWorks.get(one.s)?.blocks.dry(one.at[0], one.at[1], one.at[2]) ?? false));
+		const share = WASH_SHARE * (mastUp() ? 1 - MAST_SAVES : 1) * (beaconLit() ? BEACON_WAVE : 1);
+		const want = exposed.length * share;
+		const n = Math.min(exposed.length, Math.floor(want) + (Math.random() < want - Math.floor(want) ? 1 : 0));
+		if (n <= 0) return [];
+		const [dx, dz] = [Math.cos(from), Math.sin(from)];
+		const toward = (one: Placed) => {
+			const m = middleIn(frameOf(one.s), one.at);
+			return m.x * dx + m.z * dz;
+		};
+		const taken = exposed.sort((a, b) => toward(b) - toward(a)).slice(0, n);
+		for (const one of taken) kitWorks.take(one.s, one.at[0], one.at[1], one.at[2], one.slot);
+		return taken.map((one) => one.id);
+	};
+	/** How fast the town's research goes: each lab bench at work (with the power it asks for) a quarter faster, to twice as fast. */
+	const LAB_PACE = 0.25;
+	const researchPace = () => 1 + Math.min(1, LAB_PACE * partSpots("labbench").length * Math.min(1, flow.powered));
+	/**
+	 * Fish pens and dredges fill a shift at a time, each into its own net or hopper, to be collected: a pen with fish
+	 * from the water it is in, a dredge with ore off the seabed (with the power it asks for). Each holds so much and no
+	 * more. From a Hamlet, a drone dock's drones bring in what waits within their reach of it, into the store.
+	 */
+	const HOPPER = { pen: { item: "fish" as ItemId, day: 2, most: 8 }, dredge: { item: "ore" as ItemId, day: 3, most: 12 } } as const;
+	const hopperKey = (one: Placed) => `${one.s}:${one.at.join(",")}`;
+	/** Whether a pen or a dredge is where it works: wholly under the water. */
+	const hopperWorks = (one: Placed) => GRID_Y + (one.at[1] + 1) * RISE <= 0.12 && GRID_Y + one.at[1] * RISE < 0;
+	const fillHoppers = () => {
+		const live = new Set<string>();
+		for (const id of ["pen", "dredge"] as const) {
+			const spec = HOPPER[id];
+			for (const { one } of partSpots(id)) {
+				const key = hopperKey(one);
+				live.add(key);
+				if (!hopperWorks(one)) continue;
+				const pace = (id === "dredge" ? Math.min(1, flow.powered) : 1) * markWorth(one);
+				hoppers.set(key, Math.min(spec.most, (hoppers.get(key) ?? 0) + (spec.day * pace * SHIFT) / DAY_SECONDS));
+			}
+		}
+		// What was in a pen or a hopper taken away goes with it.
+		for (const key of [...hoppers.keys()]) if (!live.has(key)) hoppers.delete(key);
+		// The drones bring in what is waiting near a dock they live in.
+		if (!dronesOpen()) return;
+		const reach = 3.2;
+		for (const id of ["pen", "dredge"] as const) {
+			for (const spot of partSpots(id)) {
+				const key = hopperKey(spot.one);
+				const n = Math.floor(hoppers.get(key) ?? 0);
+				if (n < 1) continue;
+				const dock = partSpots("dock").find((d) => Math.hypot(d.x - spot.x, d.z - spot.z) < reach * markReach(d.one));
+				if (!dock) continue;
+				body.store.set(HOPPER[id].item, (body.store.get(HOPPER[id].item) ?? 0) + n);
+				hoppers.set(key, (hoppers.get(key) ?? 0) - n);
+			}
+		}
+	};
+	/** The pen or the dredge the colonist is over or beside, and what waits in it. */
+	const hopperHere = () => {
+		if (me.aboard >= 0 || me.move || me.cellar || me.level || me.ashore) return null;
+		for (const id of ["pen", "dredge"] as const) {
+			const spot = nearestPart(id, me.x, me.z, 0.32);
+			if (spot) return { id, spot, n: Math.floor(hoppers.get(hopperKey(spot.one)) ?? 0) };
+		}
+		return null;
+	};
+	/** What a part's mark makes against its Mk I, and how far it reaches against Mk I's (machines.ts). */
+	const markWorth = (one: Placed) => machineOf(one.id, 1)?.worth ?? 1;
+	const markReach = (one: Placed) => machineOf(one.id, 1)?.reach ?? 1;
+	/** The line for a pen or a dredge the colonist is at. */
+	const hopperKeys = (): { key?: string; label: string; act?: Act }[] => {
+		const at = hopperHere();
+		if (!at) return [];
+		const what = itemName(HOPPER[at.id].item, at.n).toLowerCase();
+		return [at.n >= 1 ? { key: "F", label: at.id === "pen" ? `Haul the pen: ${at.n} ${what}` : `Empty the hopper: ${at.n} ${what}`, act: "fish" } : { label: at.id === "pen" ? "Fish pen: filling" : "Dredge: filling" }];
+	};
+	/** F at a pen or a dredge: what waits in it into the bag, and the store for what does not fit. */
+	const haulHopper = () => {
+		const at = hopperHere();
+		if (!at) return false;
+		const spec = HOPPER[at.id];
+		if (at.n < 1) {
+			audio.deny();
+			ui.news(at.id === "pen" ? "Nothing in the pen yet: it fills over the day" : "The hopper is empty: it fills over the day", "bad");
+			return true;
+		}
+		const got = put(spec.item, at.n);
+		if (got < at.n) body.store.set(spec.item, (body.store.get(spec.item) ?? 0) + at.n - got);
+		hoppers.set(hopperKey(at.spot.one), (hoppers.get(hopperKey(at.spot.one)) ?? 0) - at.n);
+		hand.play("reach", 0.5);
+		audio.choose();
+		ui.news(`${at.id === "pen" ? "Hauled the pen" : "Emptied the hopper"}: ${at.n} ${itemName(spec.item, at.n).toLowerCase()}${got < at.n ? `, ${at.n - got} to the store` : ""}`, "good");
+		dirty = true;
+		return true;
+	};
+	/** How near a mooring cleat a boat must lie to be made fast to it: some 10 m, from her middle. */
+	const CLEAT_REACH = 0.85;
+	/**
+	 * The cleat a boat is near enough to berth at, and the berth: where she lies alongside it, her heading along the
+	 * deck's edge, and where whoever steps off stands on the deck (the foot of the cleat's cell, a step in from its edge).
+	 */
+	const cleatBerth = (tug: { x: number; z: number; heading: number }) => {
+		const cleat = nearestPart("cleat", tug.x, tug.z, CLEAT_REACH);
+		if (!cleat) return null;
+		const f = frameOf(cleat.one.s);
+		const e = Number(cleat.one.slot[1]);
+		const [ex, ez] = EDGES[e] ?? EDGES[0];
+		const mid = middleIn(f, cleat.one.at);
+		const out = toWorld(f, (cleat.one.at[0] + 0.5 + ex * 1.6) * B, (cleat.one.at[2] + 0.5 + ez * 1.6) * B);
+		const [nx, nz] = [out.x - mid.x, out.z - mid.z];
+		const n = Math.hypot(nx, nz) || 1;
+		// She lies with her side to the edge: her heading along it, whichever way she came in nearer to.
+		const along = Math.atan2(nx / n, -nz / n);
+		const heading = Math.cos(along - tug.heading) >= 0 ? along : along + Math.PI;
+		const beam = 0.09;
+		const boat = { x: cleat.x + (nx / n) * beam, z: cleat.z + (nz / n) * beam };
+		const deck = { x: mid.x - (nx / n) * B * 0.15, z: mid.z - (nz / n) * B * 0.15, y: cleat.y - FREEBOARD };
+		return { cleat, boat, heading, deck, d: cleat.d };
+	};
+	/** How near a part one must stand to use it: in the next cell to it, a hand's reach past its edge. */
+	const PART_REACH = 0.2;
+	/** The part of a kind the colonist stands at, on foot on the same storey as it: null if none. */
+	const partHere = (id: string) => {
+		const feet = FREEBOARD + me.y;
+		let best: (PartSpot & { d: number }) | null = null;
+		for (const spot of partSpots(id)) {
+			const d = Math.hypot(spot.x - me.x, spot.z - me.z);
+			if (d <= PART_REACH && Math.abs(spot.y - feet) < RISE * 0.6 && (!best || d < best.d)) best = { ...spot, d };
+		}
+		return best;
+	};
 
 	// ── Rubbish adrift, and taking it out of the sea (trash.ts) ────────────────────────────────────────────────────────
 	const trash = createTrash(scene, { seed: VILLAGE_SEED + 77, isLand: (x, z) => scenery.ground(x, z) !== null, taken: world.trash?.taken ?? [] });
@@ -5811,8 +6013,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		ui.news(SEA_FITS.find((f) => f.id === now)?.label ?? "", "good");
 		return true;
 	};
-	const atBench = () => onFoot() && Math.hypot(benchAt().x - me.x, benchAt().z - me.z) < 0.5;
-	const atBunk = () => onFoot() && Math.hypot(bunkAt().x - me.x, bunkAt().z - me.z) < 0.5;
+	/** At a workbench: the one built with the kit, or the quay's while the hex floor is there. */
+	const atBench = () => onFoot() && (partHere("workbench") !== null || (quay >= 0 && Math.hypot(benchAt().x - me.x, benchAt().z - me.z) < 0.5));
+	/** At a bed to sleep in: a bunk or a sick-bay cot built with the kit, or the quay's. */
+	const atBunk = () => onFoot() && (partHere("bunk") !== null || partHere("cot") !== null || (quay >= 0 && Math.hypot(bunkAt().x - me.x, bunkAt().z - me.z) < 0.5));
 	for (const [id, off, turn] of [
 		["workbench", BENCH, 1.05],
 		["bunk", BUNK, 0.52],
@@ -5927,7 +6131,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const sleep = () => {
 		if (!atBunk()) {
 			audio.deny();
-			return ui.news("The bunk is on the home quay", "bad");
+			return ui.news("Sleep in a bunk: stand beside one", "bad");
 		}
 		if (!sleepy()) {
 			audio.deny();
@@ -5949,7 +6153,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		audio.dawn();
 		body.hunger = Math.max(6, body.hunger - passed * FED * 0.5 * living.hunger() * mode.hunger);
 		for (let n = 0; n < Math.min(12, Math.floor(seconds / SHIFT)); n++) payday();
-		if (research.doing) research.doing.left -= seconds;
+		if (research.doing) research.doing.left -= seconds * researchPace();
 		dawn();
 		lend();
 		body.breath = kit().breath;
@@ -6113,7 +6317,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const make = () => {
 		if (!atBench() && !mode.creative) {
 			audio.deny();
-			return ui.news("The workbench is on the home quay", "bad");
+			return ui.news("Things are made at a workbench: stand beside one", "bad");
 		}
 		const next = living.ready()[0];
 		if (!next) {
@@ -6563,7 +6767,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return owned[(owned.indexOf(me.vessel) + 1) % owned.length] ?? null;
 	};
 	/** Beside the home quay, stopped and on the surface: where one boat is left and another taken out. */
-	const atQuay = (tug: (typeof tugs)[number]) => Math.abs(tug.speed) < 0.4 && (tug.depth ?? 0) < 0.05 && me.towing < 0 && Math.hypot(raft.spot(quay).x - tug.x, raft.spot(quay).z - tug.z) < 3.4;
+	/** How near a fuel tank built with the kit a boat lies to be filled from it, its hose run out: some 8 m. */
+	const HOSE = 0.7;
+	const atQuay = (tug: (typeof tugs)[number]) => Math.abs(tug.speed) < 0.4 && (tug.depth ?? 0) < 0.05 && me.towing < 0 && ((quay >= 0 && Math.hypot(raft.spot(quay).x - tug.x, raft.spot(quay).z - tug.z) < 3.4) || nearestPart("fueltank", tug.x, tug.z, HOSE + HULL_HALF[me.vessel]) !== null);
 	/** Where a boat can be changed for another: at the home quay, or in Creative anywhere on the surface. */
 	const canChange = (tug: (typeof tugs)[number]) => atQuay(tug) || (mode.creative && (tug.depth ?? 0) < 0.05 && !(tug.alt ?? 0) && me.towing < 0);
 	// ── Fuel at the helm and on the quay: burning it, running dry, filling up, a tow home (fuel.ts) ─────────────────────
@@ -6586,7 +6792,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const FUEL_STILL = [-0.48, -0.5] as const;
 	const fuelPointAt = () => ({ x: raft.spot(quay).x + FUEL_POINT[0], z: raft.spot(quay).z + FUEL_POINT[1] });
 	const stillAt = () => ({ x: raft.spot(quay).x + FUEL_STILL[0], z: raft.spot(quay).z + FUEL_STILL[1] });
-	const atFuelPoint = () => onFoot() && !mode.creative && Math.hypot(fuelPointAt().x - me.x, fuelPointAt().z - me.z) < 0.42;
+	const atFuelPoint = () => onFoot() && !mode.creative && (partHere("fueltank") !== null || (quay >= 0 && Math.hypot(fuelPointAt().x - me.x, fuelPointAt().z - me.z) < 0.42));
 	const atStill = () => onFoot() && !mode.creative && living.owned("still") && Math.hypot(stillAt().x - me.x, stillAt().z - me.z) < 0.42;
 	const fuelPieces = (["fuelPoint", "fuelStill"] as const).map((id) => {
 		// Each with its front to the middle of the quay.
@@ -7168,6 +7374,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (what === "use" && me.aboard < 0 && !me.wet && life.use()) return;
 		if ((what === "fish" || what === "use") && me.aboard < 0 && !me.wet && villageHere()?.cache && takeCache()) return;
 		if ((what === "fish" || what === "use") && hoardHere() && takeHoard()) return;
+		// At a fish pen or a dredge, on its deck or swimming by it, F takes in what waits in it.
+		if (what === "fish" && me.aboard < 0 && haulHopper()) return;
 		if (what === "boat") {
 			changeBoat();
 			return;
@@ -7352,9 +7560,21 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					audio.dock();
 					return;
 				}
+				// Alongside a mooring cleat she is made fast there, and they step up onto the deck it is on.
+				const berth = cleatBerth(tug);
+				if (berth && (deck.d > STEP_REACH || berth.d < deck.d)) {
+					unhook();
+					Object.assign(me, { x: berth.deck.x, z: berth.deck.z, y: berth.deck.y, aboard: -1, wet: false });
+					Object.assign(tug, { x: berth.boat.x, z: berth.boat.z, heading: berth.heading, speed: 0, turn: 0, kx: 0, kz: 0, called: null });
+					tug.boat.moveTo(tug.x, tug.z);
+					tug.boat.face(-tug.heading);
+					ui.helm(null);
+					audio.dock();
+					return;
+				}
 				if (deck.d > STEP_REACH) {
 					audio.deny();
-					return ui.news("Too far from a deck", "bad");
+					return ui.news("Too far from a deck: come alongside a mooring cleat", "bad");
 				}
 				// A platform on the line is left lying where it is.
 				unhook();
@@ -7406,7 +7626,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** A friend rings: ask them over, and if they like what they find they stay, and their family follows. */
 	const ring = () => {
-		nextCall = time + 45 + Math.random() * 40;
+		// With a radio mast up they hear of the base sooner, and call twice as often.
+		nextCall = time + (45 + Math.random() * 40) * (mastUp() ? 0.5 : 1);
 		// Only with a bunk free: a settler has somewhere to sleep.
 		const room = builtNow().beds;
 		// Nobody ashore hears from the town until it has a mast to call from.
@@ -8387,7 +8608,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 						: !me.towed
 							? [{ key: "E", label: tugs[0]?.called ? "Whistle again" : `Call the ${VESSELS[me.vessel].name.toLowerCase()}`, act: "use" as const }]
 							: []),
-				...(find ? [find.lies === "shoal" && time - me.netted < netWait() ? { label: "Net is out" } : { key: "F", label: takeWord(find), act: "fish" as const }] : []),
+				...(hopperHere() ? hopperKeys() : find ? [find.lies === "shoal" && time - me.netted < netWait() ? { label: "Net is out" } : { key: "F", label: takeWord(find), act: "fish" as const }] : []),
 				...(living.owned("horn") && !pod.with && time - horned >= 120 ? [{ key: "N", label: "Blow the conch", act: "horn" as const }] : []),
 				...(pod.with && pod.far < POD_HOLD && !me.towed ? [{ key: "H", label: `Hold a ${pod.kind}`, act: "hold" as const }] : []),
 				...(pod.with && pod.far < POD_FEED && (body.bag.get("fish") ?? 0) > 0 ? [{ key: "G", label: "Feed it a fish", act: "feed" as const }] : []),
@@ -8480,6 +8701,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			ui.prompt([
 				...(atBench() ? [ready ? { key: "K", label: `Make: ${ready.name}`, act: "make" as const } : { key: "Tab", label: "Workbench", act: "tech" as const }] : []),
 				...quayFuelKeys(),
+				...hopperKeys(),
+				...(partHere("stall") ? [carried() > 0 ? { key: "B", label: "Trade stall: sell from the bag", act: "bag" as const } : { label: "Trade stall: the bag sells here" }] : []),
 				...(atBunk() ? [sleepy() ? { key: "Z", label: "Sleep till morning", act: "sleep" as const } : { label: "Bunk: sleep here from evening" }] : []),
 				...(stairHere ? [{ label: "Stair: walk onto its foot" }] : []),
 				...(hatchHere() >= 0 ? [{ key: "E", label: "Down the hatch", act: "use" as const }] : lowers.has(raft.nearestDeck(me.x, me.z).i) ? [{ label: "Hatch: the yellow square" }] : []),
@@ -8675,8 +8898,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// A night ended afloat adds to the run of them; one ended on the land ends it.
 		if (me.ashore) todo.set("streak", 0);
 		else todo.add("streak");
-		// On the gentlest difficulty a lost life is back by morning.
-		if (mode.mends && body.lives < kit().life) body.lives++;
+		// On the gentlest difficulty a lost life is back by morning; anywhere, with a sick-bay cot to be nursed in.
+		if ((mode.mends || partSpots("cot").length > 0) && body.lives < kit().life) {
+			body.lives++;
+			if (!mode.mends) ui.news("Nursed in the sick bay: a life mended", "good");
+		}
 		if (me.ashore) return;
 		body.nights++;
 		todo.add("nights");
@@ -8977,7 +9203,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			fitOut();
 			if (seamsStale || now - seamsAt > 4) joinUp();
 			if (research.doing) {
-				research.doing.left -= dt;
+				research.doing.left -= dt * researchPace();
 				if (research.doing.left <= 0) {
 					const done = researchOf(research.doing.id);
 					research.done.add(research.doing.id);
@@ -10113,7 +10339,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			}
 			if (!atBench() && !mode.creative) {
 				audio.deny();
-				ui.news("The workbench is on the home quay", "bad");
+				ui.news("Things are learned at a workbench: stand beside one", "bad");
 				return false;
 			}
 			const again = living.owned(id);

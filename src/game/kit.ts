@@ -40,6 +40,8 @@ const SOIL: Rgb = [0.24, 0.17, 0.11];
 const CONCRETE: Rgb = [0.68, 0.67, 0.64];
 const PV: Rgb = [0.1, 0.16, 0.34];
 const SEA_GLASS: Rgb = [0.62, 0.9, 0.95];
+/** What is in a lab bench's test tubes. */
+const TUBES: Rgb[] = [[0.3, 0.8, 0.4], [0.9, 0.3, 0.3], [0.3, 0.5, 0.95], [0.95, 0.85, 0.3]];
 /** What each cladding is when it is not painted: cream boards, weathered cedar, white render, galvanised steel. */
 const CLAD_OWN: Rgb[] = [[0.93, 0.9, 0.82], [0.62, 0.55, 0.47], [0.95, 0.93, 0.88], [0.6, 0.64, 0.66]];
 
@@ -535,6 +537,237 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean) 
 			[0.96, 0.78, 0.16],
 			// The head frame, in whatever it is painted: safety yellow unless the builder says otherwise.
 			[...[-1, 1].flatMap((s) => [p(beam([s * R, TOP, -R], [s * R, TOP, R], 0.012), W), p(beam([-R, TOP, s * R], [R, TOP, s * R], 0.012), W)]), p(beam([-R, TOP, 0], [R, TOP, 0], 0.012), W)],
+		);
+	},
+	/** A net pen hung under the water: a ring of floats at the top of its cell, the net down from it, and fish in it. */
+	pen: () => {
+		const [R, TOP, FOOT] = [U * 0.44, STOREY - 0.02, STOREY * 0.18];
+		const NET: Rgb = [0.16, 0.26, 0.26];
+		return machine(
+			[
+				// The net's four walls and its floor: a mesh of thin cords, dark against the water.
+				...[-1, 1].flatMap((s) => Array.from({ length: 5 }, (_, n) => -R + (2 * R * n) / 4).flatMap((k) => [p(beam([k, FOOT, s * R], [k, TOP, s * R], 0.002), NET), p(beam([s * R, FOOT, k], [s * R, TOP, k], 0.002), NET)])),
+				...[0.3, 0.55, 0.8].flatMap((h) => [-1, 1].flatMap((s) => [p(box(2 * R, 0.002, 0.002, 0, FOOT + (TOP - FOOT) * h, s * R), NET), p(box(0.002, 0.002, 2 * R, s * R, FOOT + (TOP - FOOT) * h, 0), NET)])),
+				p(box(2 * R, 0.003, 2 * R, 0, FOOT, 0), NET),
+				// The fish: silver backs, circling.
+				...Array.from({ length: 6 }, (_, n) => {
+					const a = (n / 6) * Math.PI * 2;
+					return p(blob(0.012, Math.cos(a) * R * 0.5, FOOT + 0.04 + (n % 3) * 0.04, Math.sin(a) * R * 0.5, [2.2, 0.8, 0.7], 6, 3).rotateY(-a), n % 2 ? [0.62, 0.68, 0.72] : [0.44, 0.52, 0.6]);
+				}),
+				// A weight at each corner keeps the net square.
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(blob(0.01, sx * R, FOOT, sz * R), DARK))),
+			],
+			FLOAT,
+			// The ring of floats, in whatever it is painted: orange, unless the builder says otherwise.
+			[...[-1, 1].flatMap((s) => [p(post(0.012, 2 * R, 0, 0, 0, 8).rotateZ(Math.PI / 2).translate(0, TOP, s * R), W), p(post(0.012, 2 * R, 0, 0, 0, 8).rotateX(Math.PI / 2).translate(s * R, TOP, 0), W)])],
+		);
+	},
+	/** A workbench: a thick top on splayed legs, a vice at one end, and the tools hung on a board over it. */
+	workbench: () => {
+		const [W0, D0, H] = [U * 0.86, U * 0.42, 0.074];
+		const z = -U * 0.18;
+		return {
+			paint: [p(box(W0, 0.01, D0, 0, H, z), W), p(box(W0, 0.006, D0 * 0.9, 0, 0.025, z), shade(W, 0.85))],
+			fixed: [
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.008, H, 0.008, sx * (W0 / 2 - 0.008), H / 2, z + sz * (D0 / 2 - 0.008)), shade(PLANK, 0.75)))),
+				// The vice, and its handle.
+				p(box(0.022, 0.016, 0.02, W0 / 2 - 0.016, H + 0.013, z + D0 / 2 - 0.004), DARK),
+				p(box(0.004, 0.004, 0.03, W0 / 2 - 0.016, H + 0.008, z + D0 / 2 + 0.012), STEEL),
+				// The board behind, and what hangs on it: a saw, a hammer, a square.
+				p(box(W0 * 0.9, 0.07, 0.006, 0, H + 0.05, z - D0 / 2 + 0.003), shade(PLANK, 0.85)),
+				p(box(0.04, 0.016, 0.002, -W0 * 0.25, H + 0.06, z - D0 / 2 + 0.008), [0.8, 0.82, 0.84]),
+				p(box(0.003, 0.03, 0.003, 0, H + 0.05, z - D0 / 2 + 0.008), PLANK),
+				p(box(0.014, 0.006, 0.004, 0, H + 0.065, z - D0 / 2 + 0.009), DARK),
+				p(box(0.003, 0.03, 0.002, W0 * 0.24, H + 0.05, z - D0 / 2 + 0.008), STEEL),
+				p(box(0.018, 0.003, 0.002, W0 * 0.24 + 0.008, H + 0.035, z - D0 / 2 + 0.008), STEEL),
+				// A plank and a mallet on the top.
+				p(box(W0 * 0.4, 0.006, 0.02, -W0 * 0.12, H + 0.008, z + 0.01), shade(PLANK, 1.15)),
+				p(box(0.016, 0.01, 0.01, W0 * 0.14, H + 0.01, z - 0.004), shade(PLANK, 0.7)),
+			],
+			own: [0.7, 0.54, 0.34],
+		};
+	},
+	/** A fuel tank: a drum of steel on its side in a cradle, a bund under it, and a pump with its hose coiled. */
+	fueltank: () => {
+		const [r, len, y] = [0.034, U * 0.66, 0.05];
+		return machine(
+			[
+				p(box(U * 0.86, 0.012, U * 0.62, 0, 0.006, -U * 0.08), shade(CONCRETE, 0.9)),
+				...[-0.3, 0.3].map((k) => p(box(0.012, y - 0.01, r * 1.6, k * U, (y - 0.01) / 2 + 0.01, -U * 0.1), STEEL)),
+				...[-0.22, 0, 0.22].map((k) => p(ring(r + 0.001, 0.002, 0, 0, 0, 12).rotateY(Math.PI / 2).translate(k * U, y, -U * 0.1), shade(DARK, 1.6))),
+				p(post(0.006, 0.012, -U * 0.18, y + r + 0.004, -U * 0.1, 8), DARK),
+				// The pump on its post, the hose coiled on its side, the nozzle hung up.
+				p(box(0.03, 0.05, 0.022, U * 0.3, 0.035, U * 0.32), [0.92, 0.88, 0.82]),
+				p(box(0.022, 0.012, 0.003, U * 0.3, 0.048, U * 0.32 + 0.012), DARK),
+				p(ring(0.012, 0.004, U * 0.3 - 0.02, 0.03, U * 0.32, 10).rotateY(0), DARK),
+				p(box(0.006, 0.014, 0.006, U * 0.3 + 0.018, 0.04, U * 0.32), DARK),
+				// A placard: flammable.
+				p(box(0.016, 0.016, 0.002, 0, y, -U * 0.1 + r + 0.001).rotateZ(0), [1, 0.82, 0.1]),
+			],
+			[0.78, 0.2, 0.16],
+			[p(post(r, len, 0, 0, 0, 12).rotateZ(Math.PI / 2).translate(0, y, -U * 0.1), W)],
+		);
+	},
+	/** A mooring cleat on its fender board at the deck's edge, a line made fast to it and coiled. */
+	cleat: () => ({
+		paint: [p(box(U * 0.9, 0.03, 0.008, 0, -0.016, EDGE + T / 2 + 0.006), W), ...[-0.3, 0.3].map((k) => p(post(0.01, 0.032, k * U, -0.024, EDGE + T / 2 + 0.016, 8), shade(W, 0.9)))],
+		fixed: [
+			p(box(0.034, 0.004, 0.01, 0, 0.004, EDGE - 0.004), DARK),
+			p(box(0.008, 0.008, 0.008, 0, 0.004, EDGE - 0.004), DARK),
+			p(box(0.04, 0.005, 0.006, 0, 0.011, EDGE - 0.004), DARK),
+			p(ring(0.012, 0.0035, -U * 0.22, 0.004, EDGE - 0.02, 10).rotateX(0), ROPE),
+			p(ring(0.012, 0.0035, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(-U * 0.22, 0.004, EDGE - 0.02), ROPE),
+			p(beam([-U * 0.2, 0.004, EDGE - 0.014], [-0.01, 0.011, EDGE - 0.004], 0.004), ROPE),
+		],
+		own: [0.2, 0.36, 0.56],
+	}),
+	/** A trade stall: a counter under a striped awning on four posts, crates of fish and fruit on it. */
+	stall: () => {
+		const [Wc, H, top] = [U * 0.82, 0.06, 0.17];
+		const stripes = 6;
+		const pitch = 0.18;
+		const along = (n: number) => new THREE.BoxGeometry(Wc / stripes, 0.004, U * 0.84).rotateX(pitch).translate(-Wc / 2 + (Wc / stripes) * (n + 0.5), top, 0);
+		return {
+			paint: [...Array.from({ length: stripes }, (_, n) => n).filter((n) => n % 2 === 0).map((n) => p(along(n), W)), p(box(Wc, 0.014, 0.006, 0, top - 0.042, U * 0.42), W)],
+			fixed: [
+				...Array.from({ length: stripes }, (_, n) => n).filter((n) => n % 2 === 1).map((n) => p(along(n), TRIM)),
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(box(0.007, top - sz * 0.008, 0.007, sx * (Wc / 2 - 0.004), (top - sz * 0.008) / 2, sz * U * 0.38), shade(PLANK, 0.8)))),
+				// The counter, boarded in front.
+				p(box(Wc, 0.008, U * 0.26, 0, H, U * 0.22), shade(PLANK, 1.1)),
+				p(box(Wc, H - 0.004, 0.006, 0, (H - 0.004) / 2, U * 0.34), PLANK),
+				...[-0.3, 0, 0.3].map((k) => p(box(0.003, H - 0.006, 0.007, k * Wc, (H - 0.006) / 2, U * 0.345), shade(PLANK, 0.7))),
+				// Crates: fish on ice, fruit.
+				p(box(0.034, 0.014, 0.024, -Wc * 0.25, H + 0.011, U * 0.22), shade(PLANK, 0.9)),
+				...[0, 1, 2].map((n) => p(blob(0.007, -Wc * 0.25 - 0.01 + n * 0.01, H + 0.02, U * 0.22, [2, 0.7, 0.8], 6, 3), [0.6, 0.68, 0.74])),
+				p(box(0.034, 0.014, 0.024, Wc * 0.18, H + 0.011, U * 0.22), shade(PLANK, 0.9)),
+				...[0, 1, 2, 3].map((n) => p(blob(0.006, Wc * 0.18 - 0.008 + (n % 2) * 0.016, H + 0.021, U * 0.22 - 0.005 + Math.floor(n / 2) * 0.01), n % 2 ? [0.95, 0.55, 0.15] : [0.9, 0.78, 0.2])),
+				// Scales.
+				p(post(0.008, 0.002, Wc * 0.4, H + 0.012, U * 0.2, 10), BRASS),
+				p(box(0.004, 0.012, 0.004, Wc * 0.4, H + 0.006, U * 0.2), DARK),
+			],
+			own: [0.86, 0.3, 0.26],
+		};
+	},
+	/** A radio mast: a lattice of steel guyed out to the cell's corners, an aerial at its head, the set in a box at its foot. */
+	mast: () => {
+		const H = STOREY * 1.5;
+		const r = 0.012;
+		return machine(
+			[
+				...[0, 1, 2].map((n) => {
+					const a = (n / 3) * Math.PI * 2;
+					return p(beam([Math.cos(a) * r, 0.03, Math.sin(a) * r], [Math.cos(a) * r * 0.5, H, Math.sin(a) * r * 0.5], 0.003), [0.86, 0.3, 0.24]);
+				}),
+				...Array.from({ length: 9 }, (_, n) => p(ring(r * (1 - n / 18), 0.0015, 0, 0, 0, 3).rotateX(Math.PI / 2).translate(0, 0.05 + n * (H / 9.5), 0), n % 2 ? [0.95, 0.95, 0.95] : [0.86, 0.3, 0.24])),
+				// Guys to the corners.
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([0, H * 0.72, 0], [sx * U * 0.44, 0.004, sz * U * 0.44], 0.0015), DARK))),
+				// The aerial and its light.
+				p(post(0.002, 0.06, 0, H + 0.03, 0, 4), STEEL),
+				p(box(0.03, 0.003, 0.003, 0, H - 0.01, 0), STEEL),
+				p(blob(0.005, 0, H + 0.062, 0), [1.6, 0.3, 0.2]),
+				p(box(0.016, 0.006, 0.006, 0, 0.04, U * 0.32 - 0.01), DARK),
+			],
+			[0.86, 0.87, 0.84],
+			// The set in its box, painted.
+			[p(box(0.05, 0.05, 0.03, 0, 0.025, U * 0.32), W)],
+		);
+	},
+	/** A beacon: a white tower's top, a red band, a lantern room of glass, and the light in it. */
+	beacon: () => {
+		const [base, lantern] = [0.1, 0.05];
+		return {
+			paint: [p(new THREE.CylinderGeometry(0.036, 0.046, base, 8).translate(0, base / 2, 0), W)],
+			fixed: [
+				p(new THREE.CylinderGeometry(0.0365, 0.039, 0.022, 8).translate(0, base * 0.62, 0), [0.8, 0.18, 0.14]),
+				p(post(0.048, 0.006, 0, base + 0.003, 0, 8), DARK),
+				p(ring(0.046, 0.002, 0, 0, 0, 8).rotateX(Math.PI / 2).translate(0, base + 0.02, 0), DARK),
+				...Array.from({ length: 6 }, (_, n) => {
+					const a = (n / 6) * Math.PI * 2;
+					return p(box(0.003, lantern, 0.003, Math.cos(a) * 0.026, base + 0.006 + lantern / 2, Math.sin(a) * 0.026), DARK);
+				}),
+				p(blob(0.012, 0, base + 0.006 + lantern / 2, 0), LAMP),
+				p(new THREE.ConeGeometry(0.034, 0.03, 8).translate(0, base + 0.006 + lantern + 0.015, 0), [0.8, 0.18, 0.14]),
+				p(blob(0.005, 0, base + lantern + 0.04, 0), DARK),
+			],
+			glass: [p(post(0.026, lantern, 0, base + 0.006 + lantern / 2, 0, 8), SEA_GLASS)],
+			own: [0.96, 0.96, 0.93],
+		};
+	},
+	/** A sick-bay cot: a steel bed with a white sheet and a blanket, a cabinet with a red cross beside it. */
+	cot: () => {
+		const [len, wid, h] = [U * 0.82, 0.05, 0.04];
+		const z = -U * 0.16;
+		return {
+			paint: [p(box(len * 0.66, 0.006, wid + 0.002, len * 0.14, h + 0.009, z), W)],
+			fixed: [
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(post(0.0025, h, sx * (len / 2 - 0.004), h / 2, z + sz * (wid / 2 - 0.002), 6), STEEL))),
+				p(box(len, 0.004, wid, 0, h, z), STEEL),
+				p(box(len - 0.004, 0.008, wid - 0.004, 0, h + 0.005, z), [0.96, 0.96, 0.94]),
+				p(box(0.018, 0.008, wid - 0.012, -len / 2 + 0.014, h + 0.012, z), [0.98, 0.98, 0.98]),
+				p(box(0.004, 0.03, wid, -len / 2, h + 0.012, z), STEEL),
+				// The cabinet, and its cross.
+				p(box(0.034, 0.06, 0.03, U * 0.26, 0.03, U * 0.28), [0.95, 0.95, 0.93]),
+				p(box(0.016, 0.005, 0.002, U * 0.26, 0.04, U * 0.28 + 0.016), [0.85, 0.12, 0.12]),
+				p(box(0.005, 0.016, 0.002, U * 0.26, 0.04, U * 0.28 + 0.016), [0.85, 0.12, 0.12]),
+			],
+			own: [0.42, 0.62, 0.78],
+		};
+	},
+	/** A schoolroom desk: a sloped top on an iron frame, the bench joined to it, a slate and a book on it. */
+	desk: () => {
+		const [w, h] = [U * 0.6, 0.058];
+		return {
+			paint: [p(new THREE.BoxGeometry(w, 0.006, 0.04).rotateX(0.14).translate(0, h, 0), W), p(box(w, 0.005, 0.028, 0, 0.034, 0.05), W)],
+			fixed: [
+				...[-1, 1].flatMap((s) => [p(box(0.004, h, 0.004, s * (w / 2 - 0.006), h / 2, -0.012), DARK), p(box(0.004, h, 0.004, s * (w / 2 - 0.006), h / 2, 0.012), DARK), p(beam([s * (w / 2 - 0.006), 0.004, 0.012], [s * (w / 2 - 0.006), 0.004, 0.06], 0.004), DARK), p(box(0.004, 0.034, 0.004, s * (w / 2 - 0.006), 0.017, 0.062), DARK)]),
+				p(box(w, 0.025, 0.004, 0, 0.05, 0.064), shade(PLANK, 0.9)),
+				p(new THREE.BoxGeometry(0.03, 0.003, 0.022).rotateX(0.14).translate(-w * 0.2, h + 0.005, 0), [0.2, 0.22, 0.24]),
+				p(new THREE.BoxGeometry(0.022, 0.006, 0.016).rotateX(0.14).translate(w * 0.22, h + 0.006, 0), [0.6, 0.18, 0.16]),
+				p(box(0.008, 0.012, 0.008, w * 0.42, h + 0.008, -0.015), [0.3, 0.3, 0.34]),
+			],
+			own: [0.62, 0.46, 0.3],
+		};
+	},
+	/** A lab bench: a white top on cupboards, glassware on it, a microscope, and a fume hood at the back. */
+	labbench: () => {
+		const [w, d, h] = [U * 0.86, U * 0.44, 0.07];
+		const z = -U * 0.16;
+		return {
+			paint: [p(box(w, h - 0.006, d - 0.006, 0, (h - 0.006) / 2, z), W)],
+			fixed: [
+				p(box(w + 0.004, 0.006, d, 0, h, z), [0.2, 0.22, 0.24]),
+				...[-0.25, 0.25].map((k) => p(box(0.002, h - 0.02, 0.002, k * w, (h - 0.006) / 2, z + d / 2), DARK)),
+				// The fume hood.
+				p(box(w * 0.4, 0.08, d * 0.8, -w * 0.28, h + 0.04, z - 0.006), [0.86, 0.88, 0.9]),
+				p(box(w * 0.4 - 0.008, 0.002, 0.002, -w * 0.28, h + 0.03, z + d * 0.4 - 0.002), DARK),
+				// The microscope.
+				p(box(0.016, 0.004, 0.014, w * 0.08, h + 0.005, z), DARK),
+				p(beam([w * 0.08, h + 0.006, z - 0.004], [w * 0.08, h + 0.03, z + 0.002], 0.006), DARK),
+				p(post(0.003, 0.014, w * 0.08, h + 0.034, z + 0.004, 6), STEEL),
+				// A rack of tubes, a flask.
+				p(box(0.026, 0.006, 0.008, w * 0.3, h + 0.006, z - 0.01), STEEL),
+				...[0, 1, 2, 3].map((n) => p(post(0.0025, 0.014, w * 0.3 - 0.009 + n * 0.006, h + 0.012, z - 0.01, 5), TUBES[n] ?? STEEL)),
+			],
+			glass: [p(new THREE.ConeGeometry(0.01, 0.018, 8).translate(w * 0.36, h + 0.012, z + 0.02), SEA_GLASS), p(post(0.0035, 0.012, w * 0.36, h + 0.026, z + 0.02, 6), SEA_GLASS), p(box(w * 0.4 - 0.004, 0.05, 0.002, -w * 0.28, h + 0.03, z + d * 0.4), SEA_GLASS)],
+			own: [0.9, 0.92, 0.94],
+		};
+	},
+	/** A dredge under the water: a hopper on a frame, and a suction pipe down from it to a head on the seabed side. */
+	dredge: () => {
+		const [hop, top] = [U * 0.6, STOREY * 0.86];
+		return machine(
+			[
+				...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(beam([sx * U * 0.38, 0, sz * U * 0.38], [sx * hop * 0.45, top - 0.06, sz * hop * 0.45], 0.008), STEEL))),
+				...[-1, 1].map((s) => p(beam([s * U * 0.38, 0.06, -U * 0.38], [s * U * 0.38, 0.06, U * 0.38], 0.005), STEEL)),
+				// The pipe down, and the head at its foot with its teeth.
+				p(beam([hop * 0.3, top - 0.08, 0], [U * 0.3, 0.03, U * 0.24], 0.016), DARK),
+				p(new THREE.CylinderGeometry(0.03, 0.018, 0.03, 8).translate(U * 0.3, 0.018, U * 0.24), DARK),
+				...Array.from({ length: 6 }, (_, n) => p(box(0.004, 0.008, 0.004, U * 0.3 + Math.cos(n) * 0.026, 0.002, U * 0.24 + Math.sin(n) * 0.026), STEEL)),
+				// Ore heaped in the hopper.
+				p(blob(hop * 0.32, 0, top + 0.004, 0, [1, 0.3, 1], 8, 4), [0.42, 0.36, 0.32]),
+			],
+			[0.96, 0.78, 0.16],
+			[p(new THREE.CylinderGeometry(hop * 0.5, hop * 0.3, 0.08, 4, 1).rotateY(Math.PI / 4).translate(0, top - 0.04, 0), W)],
 		);
 	},
 };

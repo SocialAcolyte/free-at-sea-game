@@ -25,7 +25,7 @@ import {
 	type TierView,
 } from "@/game/tiers";
 import { PARTS } from "@/game/blocks";
-import { KIT_TO_COME, MARKS } from "@/game/machines";
+import { MARKS } from "@/game/machines";
 
 /** A base with nothing, and one with more than any named tier asks. */
 const view = (over: Partial<TierView> = {}): TierView => ({ residents: 0, cells: 0, machines: 0, renown: 0, food: { made: 0, needed: 0 }, power: { made: 0, needed: 0 }, water: { made: 0, needed: 0 }, afloat: false, below: 0, ...over });
@@ -267,7 +267,7 @@ describe("what a tier opens", () => {
 	});
 
 	it("names only parts the kit has or will have, the machines' marks, the seabed and the few things the game names", () => {
-		const known = new Set<string>([...PARTS.map((p) => p.id), ...KIT_TO_COME.map((p) => p.id), ...MARKS.filter(Boolean), "drone", "habitat", "coral", "foundation", "rig", "base", "lane"]);
+		const known = new Set<string>([...PARTS.map((p) => p.id), ...MARKS.filter(Boolean), "drone", "habitat", "coral", "foundation", "rig", "base", "lane"]);
 		for (const id of Object.keys(OPENS)) expect(known.has(id), id).toBe(true);
 		// No hex build or platform is opened any more.
 		for (const id of ["house", "port", "street", "flotation", "upper", "lower", "dome", "market", "hall", "yardTug"]) expect(OPENS, id).not.toHaveProperty(id);
@@ -426,6 +426,10 @@ describe("what is counted of the kit", () => {
 	it("counts the working parts, planters and the new machines, not the structure", () => {
 		for (const id of ["solar", "wind", "wave", "battery", "desal", "bed", "mussel", "kelp", "dock", "planter", "pen", "mast", "beacon", "labbench", "stall", "fueltank", "dredge"]) expect(isMachine(id), id).toBe(true);
 		for (const id of ["floor", "wall", "roof", "float", "bunk", "table", "lamp", "tank", "rail", "cot", "desk", "workbench", "cleat"]) expect(isMachine(id), id).toBe(false);
-		for (const id of MACHINES) expect([...PARTS.map((p) => p.id as string), ...KIT_TO_COME.map((p) => p.id as string)], id).toContain(id);
+		for (const id of MACHINES)
+			expect(
+				PARTS.map((p) => p.id as string),
+				id,
+			).toContain(id);
 	});
 });

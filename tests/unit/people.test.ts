@@ -5,13 +5,12 @@ import { ITEMS } from "@/game/saga";
 import { SEABED } from "@/game/seabed";
 import { START } from "@/game/tiers";
 import { PARTS } from "@/game/blocks";
-import { KIT_TO_COME } from "@/game/machines";
 
 const MOODS: Mood[] = ["happy", "fine", "sad"];
 /** Every job somebody in a town can have. */
 const JOBS = [...new Set([...Object.values(TRADES), ...Array.from({ length: 4000 }, (_, id) => callingOf(id))])];
 /** What a favour can ask to see built: the kit's parts, those it will have, and the seabed builds. */
-const BUILD_IDS = [...PARTS, ...KIT_TO_COME, ...SEABED].map((b) => b.id as string);
+const BUILD_IDS = [...PARTS, ...SEABED].map((b) => b.id as string);
 const ITEM_IDS = Object.keys(ITEMS);
 /** What the game says weighs on a household (`pressures` in game.ts), and things that hang over a town. */
 const LABELS = ["Content", "Unhappy", "Hungry", "No power", "Off the grid", "Taxes", "Tax changes", "Congestion", "Neighbours", "No work", "Fouled water", "Oil", "Cold", "Climate", "Storm", "No town hall", "No services", "Something nobody mapped"];

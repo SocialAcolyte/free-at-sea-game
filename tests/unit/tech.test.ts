@@ -6,10 +6,9 @@ import { LURKERS } from "@/game/lurkers";
 import { NATION, OPENS, opensAt } from "@/game/tiers";
 import { DAWN, DUSK, MAPS, NIGHT, secondsBetween, shown } from "@/game/world";
 import { PARTS } from "@/game/blocks";
-import { KIT_TO_COME } from "@/game/machines";
 
 /** What a plan can be for: the kit's parts, those to come, the seabed builds, a second base and a lane. */
-const SOLD = [...PARTS, ...KIT_TO_COME, ...SEABED].map((b) => b.id as string).concat("base", "lane");
+const SOLD = [...PARTS, ...SEABED].map((b) => b.id as string).concat("base", "lane");
 /** Whether following `needs` from each node ever comes back to it. */
 const loops = (nodes: readonly { id: string; needs: readonly string[] }[]) => {
 	const by = new Map(nodes.map((n) => [n.id, n]));

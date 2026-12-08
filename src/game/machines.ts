@@ -92,20 +92,3 @@ export const spentOn = (id: string, tier: number, base: Cost): Cost => {
 	return total;
 };
 
-/** The parts the free-build pivot adds, until blocks.ts has them: what each is called, where it goes, what it costs, and does. */
-export const KIT_TO_COME = [
-	{ id: "pen", label: "Fish pen", slot: "fill", needs: "under", cost: { kelp: 3, wood: 2, scrap: 1 }, does: "0.5 kg of fish a day; the catch piles up to be collected" },
-	{ id: "workbench", label: "Workbench", slot: "fill", cost: { wood: 3, scrap: 1 }, does: "Where things are made" },
-	{ id: "fueltank", label: "Fuel tank", slot: "fill", cost: { scrap: 4, credits: 20 }, does: "Holds the base's fuel; refuels boats moored within reach" },
-	{ id: "cleat", label: "Mooring cleat", slot: "edge", needs: "waterline", cost: { wood: 2, scrap: 1 }, does: "Boats berth here; it counts as a dock" },
-	{ id: "stall", label: "Trade stall", slot: "fill", cost: { wood: 3, credits: 10 }, does: "Sell the bag here; trade income each shift, more with more residents" },
-	{ id: "mast", label: "Radio mast", slot: "fill", needs: "sky", power: -0.5, cost: { scrap: 3, credits: 35 }, does: "Warns of waves; settlers call; income" },
-	{ id: "beacon", label: "Beacon", slot: "fill", needs: "sky", cost: { stone: 3, scrap: 2, credits: 20 }, does: "Two storeys up or more: waves take half as much, trade +10%" },
-	{ id: "cot", label: "Sick-bay cot", slot: "fill", sleeps: 1, cost: { wood: 2, kelp: 2, credits: 15 }, does: "A lost life mends at dawn; a service" },
-	{ id: "desk", label: "Desk", slot: "fill", cost: { wood: 2 }, does: "A service" },
-	{ id: "labbench", label: "Lab bench", slot: "fill", power: -1.5, cost: { scrap: 3, credits: 40 }, does: "Research is faster; counts as 2 Scientists" },
-	{ id: "dredge", label: "Dredge", slot: "fill", needs: "under", power: -3, cost: { scrap: 6, credits: 60 }, does: "Ore into a hopper" },
-] as const;
-export type NewPartId = (typeof KIT_TO_COME)[number]["id"];
-/** What a part to come is called; "" for an id that is not one. */
-export const labelToCome = (id: string): string => KIT_TO_COME.find((part) => part.id === id)?.label ?? "";

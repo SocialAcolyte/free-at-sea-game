@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PARTS } from "@/game/blocks";
-import { KIT_TO_COME, labelToCome, MACHINE_TIERS, machineOf, markOf, MARKS, marksOf, MOST_MARKS, spentOn, UPGRADE, upgradeCost, upgrades } from "@/game/machines";
+import { MACHINE_TIERS, machineOf, markOf, MARKS, marksOf, MOST_MARKS, spentOn, UPGRADE, upgradeCost, upgrades } from "@/game/machines";
 import { opensAt } from "@/game/tiers";
 
 const panel = { items: [["scrap", 1]] as ["scrap", number][], credits: 30 };
@@ -9,7 +9,7 @@ describe("machine marks", () => {
 	it("keeps the machines the plan upgrades, and none of the structure", () => {
 		expect(Object.keys(MACHINE_TIERS).sort()).toEqual(["battery", "beacon", "bed", "desal", "dock", "kelp", "mast", "mussel", "pen", "solar", "wave", "wind"]);
 		for (const id of ["tank", "planter", "lamp", "floor", "wall", "float"]) expect(upgrades(id), id).toBe(false);
-		const ids = new Set<string>([...PARTS.map((p) => p.id), ...KIT_TO_COME.map((p) => p.id)]);
+		const ids = new Set<string>(PARTS.map((p) => p.id));
 		for (const id of Object.keys(MACHINE_TIERS)) expect(ids.has(id), id).toBe(true);
 	});
 
@@ -60,22 +60,5 @@ describe("what an upgrade costs", () => {
 		expect(spentOn("solar", 1, panel)).toEqual(panel);
 		expect(spentOn("solar", 3, panel)).toEqual({ items: [["scrap", 6]], credits: 165 });
 		expect(spentOn("tank", 3, panel)).toEqual(panel);
-	});
-});
-
-describe("the parts to come", () => {
-	it("lists each new part once, by an id the kit does not have yet, with a label and a cost", () => {
-		const ids = KIT_TO_COME.map((p) => p.id);
-		expect(new Set(ids).size).toBe(ids.length);
-		expect(ids.sort()).toEqual(["beacon", "cleat", "cot", "desk", "dredge", "fueltank", "labbench", "mast", "pen", "stall", "workbench"]);
-		for (const part of KIT_TO_COME) {
-			expect(
-				PARTS.some((p) => (p.id as string) === part.id),
-				part.id,
-			).toBe(false);
-			expect(labelToCome(part.id)).toBe(part.label);
-			expect(Object.keys(part.cost).length, part.id).toBeGreaterThan(0);
-		}
-		expect(labelToCome("house")).toBe("");
 	});
 });
