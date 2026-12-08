@@ -87,6 +87,25 @@ describe("migrating a base", () => {
 		expect(count(home, "workbench")).toBe(1);
 	});
 
+	it("lays the starter raft round the cell the quay is over, where the base's site is not the kit's origin", () => {
+		// The decks were laid out from the site; the kit's grid from the town frame's own origin.
+		const site = { x: 20, z: -30, fish: 1, ore: 1, soil: 1, calm: 1 };
+		const [x0, z0] = [Math.floor(20 / 0.125), Math.floor(-30 / 0.125)];
+		const { save } = migrateBase(old({ site }));
+		const bench = STARTER_RAFT.find((row) => row[3] === "workbench")!;
+		expect(partsOfSave(save.kit)).toContainEqual([bench[0] + x0, bench[1], bench[2] + z0, "workbench", 0, 0, 0, 0, 0]);
+		expect(
+			partsOfSave(save.kit)
+				.filter((row) => row[3] === "float")
+				.every((row) => Math.abs(row[0] - x0) <= 2 && Math.abs(row[2] - z0) <= 2),
+		).toBe(true);
+		// A part on the second deck there stands on what is laid under it.
+		const [x, z] = (columnsOver(1, 0, 0, 0, site)[40] as string).split(",").map(Number) as [number, number];
+		expect(x).toBeGreaterThan(x0);
+		const under = partsOfSave(migrateBase(old({ site, kit: [[x, 0, z, "lamp", 0, 0, 0, 0, 0]] })).save.kit).filter((row) => row[0] === x && row[2] === z);
+		expect(under.map((row) => row[3])).toEqual(expect.arrayContaining(["lamp", "floor", "leg", "float"]));
+	});
+
 	it("never lays a starter part where the kit already has one in that slot", () => {
 		const { save } = migrateBase(old({ kit: [[0, -1, 1, "table", 0, 0, 0, 0, 0]] }));
 		expect(partsOfSave(save.kit).filter((row) => row[0] === 0 && row[1] === -1 && row[2] === 1 && row[3] !== "floor" && row[3] !== "rail")).toEqual([[0, -1, 1, "table", 0, 0, 0, 0, 0]]);

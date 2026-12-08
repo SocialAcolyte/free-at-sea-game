@@ -19,7 +19,7 @@ export interface Presence {
 	/** What they are aboard, if anything. */
 	vessel: string | null;
 	tint: [number, number, number];
-	/** Where their town is: its middle, and the decks it is made of. */
+	/** Where their base is: its middle, the footprint it stands on, what it comes to (`town`), and what is built of it (`mods`, with its key `mk`). */
 	base?: { x: number; z: number; decks: [number, number][]; town?: Town; mk?: number; mods?: Mods } | null;
 	/** Who they look like: a look's id from skins.ts. */
 	look?: string;
@@ -128,13 +128,17 @@ const rounded = <T>(value: T): T => {
 };
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
-/** A player's town as it is built: each deck's berth (its index and hex coordinates from the town's founding point), what is on it and at what level. Enough to draw it as the towns of other bases are drawn. */
+/**
+ * A player's base as the others are told of it: what it comes to, counted as the tiers count it (tiers.ts), and who
+ * lives there. What is built goes with it in `mods`, part for part. A player on a game from before the free builder
+ * sends its hex decks here instead (berths, uses, levels): that is not read, and their base is drawn from their kit
+ * alone.
+ */
 export interface Town {
-	berths: [number, number, number][];
-	uses: [number, string][];
-	levels: [number, number][];
-	/** Decks with a deck over them, and the edge its stair is on. */
-	uppers?: [number, number][];
+	/** Cells of deck built with the kit, and machines at work. */
+	cells: number;
+	machines: number;
+	residents: number;
 }
 /**
  * What a player has built freely on the grid (blocks.ts), packed: `k` changes when the build does, `o` is where the
@@ -166,15 +170,14 @@ const modsOf = (m: unknown): Mods | null => {
 	return { k, o: [o[0], o[1]], d: d as number[], ...(frames.f && which.s ? { ...frames, ...which } : {}) };
 };
 const pair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
+/** The most a count in a town can be: a base far bigger than one message could carry is still said to be so. */
+const TOWN_MOST = 1e6;
+const count = (n: unknown) => (finite(n) && n >= 0 ? Math.min(TOWN_MOST, Math.round(n)) : null);
 const townOf = (t: unknown): Town | null => {
 	if (!t || typeof t !== "object") return null;
-	const { berths, uses, levels } = t as Record<string, unknown>;
-	if (!Array.isArray(berths) || !Array.isArray(uses) || !Array.isArray(levels) || berths.length > 400 || uses.length > 400 || levels.length > 400) return null;
-	const ok = berths.every((b) => Array.isArray(b) && b.length >= 3 && finite(b[0]) && finite(b[1]) && finite(b[2])) && uses.every((u) => Array.isArray(u) && finite(u[0]) && typeof u[1] === "string" && u[1].length < 24) && levels.every((l) => Array.isArray(l) && finite(l[0]) && finite(l[1]));
-	if (!ok) return null;
-	const uppers = (t as Record<string, unknown>).uppers;
-	const over = Array.isArray(uppers) && uppers.length <= 400 && uppers.every(pair) ? { uppers: uppers.map(([i, e]) => [i, e] as [number, number]) } : {};
-	return { berths: (berths as number[][]).map((b) => [b[0], b[1], b[2]] as [number, number, number]), uses: (uses as [number, string][]).map(([i, u]) => [i, u]), levels: (levels as [number, number][]).map(([i, l]) => [i, l]), ...over };
+	const { cells, machines, residents } = t as Record<string, unknown>;
+	const [c, m, r] = [count(cells), count(machines), count(residents)];
+	return c === null || m === null || r === null ? null : { cells: c, machines: m, residents: r };
 };
 
 /** A mark of a race course, in the world's own frame: where it stands, and the way the course runs past it (radians, +x toward +z). */

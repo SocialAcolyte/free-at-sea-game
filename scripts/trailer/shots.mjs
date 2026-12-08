@@ -5,7 +5,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ease, sleep } from "./lib.mjs";
-import { answer, clear, fresh, lerp, mix, player, work } from "./stage.mjs";
+import { answer, base, clear, fresh, lerp, mix, player, town, work } from "./stage.mjs";
 
 const unit = (from, to) => {
 	const d = Math.hypot(to.x - from.x, to.z - from.z) || 1;
@@ -13,7 +13,6 @@ const unit = (from, to) => {
 };
 /** When things happened in a take, in seconds of its footage: the cut (edit.mjs) is hung on these, so it holds when a take is made again. */
 const mark = (dir, marks) => writeFileSync(join(dir, "marks.json"), JSON.stringify(marks));
-const focus = async (page) => JSON.parse(await page.eval(`JSON.stringify(window.__game().focus())`));
 /** Keeps a survivor fed, whole and breathing through a long staging. */
 const well = (page) => page.g(`g.testBody({ hunger: 100, lives: 3, breath: 20 })`);
 /** The player's own tug taken to a point by the wheel: `each(boat, n)` runs every turn of the wheel (and must run the game on). */
@@ -560,43 +559,36 @@ export const SHOTS = {
 		mark(dir, { pick: 18 / 30, learn: 50 / 30 });
 		return page;
 	},
-	/** A deck brought in on the tug's line and let go at its berth. */
-	async tow(opts, dir) {
+	/** The tug brought home from the wreck through the swell, and stopped against the base's deck. */
+	async home(opts, dir) {
 		const page = await player(opts);
 		await page.hud(false);
-		await page.g(`(g.testNight(0.2), g.testCredits(1e6), g.setAbove(true))`);
-		await page.g(`g.testOrder("flotation")`);
-		await page.g(`g.testRun(12)`);
+		await page.g(`(g.testNight(0.2), g.setAbove(true))`);
+		const state = await base(page);
+		while (state.queue.length || state.plots < 8) await work(page, state, 8, 400);
+		const home = town(state);
+		await page.g(`g.testRun(2)`);
 		await clear(page);
 		await well(page);
 		const wreck = (await page.g(`g.testPlaces()`)).wreck;
 		await page.g(`g.testGo("wreck")`);
 		await page.run(0.5);
-		const lying = (await page.g(`d.tows`))[0];
-		if (!lying) throw new Error("no platform to tow");
+		if (!(await page.g(`d.boat`))) throw new Error("not aboard the tug");
 		const quick = async () => void (await page.g(`g.testRun(0.1, 0.02)`));
-		await steerTo(page, lying.x, lying.z, 2.2, quick);
-		await page.g(`g.testRun(1.5, 0.02)`);
-		await page.g(`g.act("hook")`);
-		if (!(await page.g(`d.boat?.tow`))) throw new Error("the line was not taken");
-		// Out to sea with it first, so there is a way to come home.
-		const berth = await page.g(`d.boat.target`);
-		const home = await page.g(`d.me`);
+		// Out to sea first, so there is a way to come home.
 		const out = unit(home, wreck);
 		await steerTo(page, home.x + out.x * 13, home.z + out.z * 13, 2.5, quick);
 		await page.g(`g.testRun(0.5, 0.02)`);
 		const b0 = await page.g(`d.boat`);
-		// The camera runs ahead of the tug off its bow, over the crests, looking back: the tug large, its line, the deck
-		// coming on behind it (a bare deck is a blank white slab: it is kept small, and behind).
+		// The camera runs ahead of the tug off its bow, over the crests, looking back past it to the open sea.
 		const view = (b) => {
 			const [hx, hz] = [Math.cos(b.heading), Math.sin(b.heading)];
-			const tow = b.tow ?? { x: b.x - hx * 2, z: b.z - hz * 2 };
-			return { x: b.x + hx * 1.55 + hz * 1.0, y: 0.62, z: b.z + hz * 1.55 - hx * 1.0, tx: lerp(b.x, tow.x, 0.3), ty: 0.3, tz: lerp(b.z, tow.z, 0.3), fov: 40 };
+			return { x: b.x + hx * 1.55 + hz * 1.0, y: 0.62, z: b.z + hz * 1.55 - hx * 1.0, tx: b.x - hx * 0.6, ty: 0.3, tz: b.z - hz * 0.6, fov: 40 };
 		};
 		let cam = view(b0);
 		const smooth = (to) => (cam = mix(cam, to, 0.12));
 		await page.cam(cam);
-		let [dropped, f] = [-1, 0];
+		let [alongside, f] = [-1, 0];
 		await page.eval(`window.__vt.start()`);
 		rmSync(dir, { recursive: true, force: true });
 		mkdirSync(dir, { recursive: true });
@@ -604,44 +596,42 @@ export const SHOTS = {
 			await page.eval(`window.__vt.step(1000 / 60), window.__vt.step(1000 / 60)`);
 			await page.shot(join(dir, String(f++).padStart(5, "0") + ".jpg"), "jpeg", 95);
 		};
-		const target = berth ?? { x: home.x, z: home.z };
-		await steerTo(page, target.x, target.z, 1.7, async (b) => {
+		// In to the edge of the base on the side it comes from.
+		const back = unit(home, b0);
+		const target = { x: home.x + back.x * (home.radius + 0.5), z: home.z + back.z * (home.radius + 0.5) };
+		await steerTo(page, target.x, target.z, 1.2, async (b) => {
 			for (let k = 0; k < 3; k++) {
 				await page.cam(smooth(view(b)));
 				await frame();
 			}
 			if (f > 30 * 22) return false;
 		});
-		// Let go: it slides into its berth by itself. The camera stays where it is and lifts a little.
-		for (let k = 0; k < 40 && dropped < 0; k++) {
-			await page.g(`g.act("hook")`);
-			if (!(await page.g(`d.boat?.tow`))) dropped = f;
-			await frame();
-		}
+		// The throttle off: it comes up against the deck and lies there. The camera stays where it is and lifts a little.
+		alongside = f;
 		const still = { ...cam };
 		for (let k = 0; k < 110; k++) {
-			await page.cam(mix(still, { ...still, y: still.y + 0.7, tx: target.x, tz: target.z }, ease(k / 110)));
+			await page.cam(mix(still, { ...still, y: still.y + 0.7, tx: home.x, tz: home.z }, ease(k / 110)));
 			await frame();
 		}
 		await page.g(`g.testDrive(null)`);
-		mark(dir, { drop: dropped / 30, end: f / 30 });
-		console.log(`  tow: ${f} frames, let go at ${(dropped / 30).toFixed(2)} s`);
+		mark(dir, { alongside: alongside / 30, end: f / 30 });
+		console.log(`  home: ${f} frames, alongside at ${(alongside / 30).toFixed(2)} s`);
 		return page;
 	},
 	/**
-	 * A base from one quay to forty decks, through a day and into the night, at about twenty times life: the camera
-	 * pulls back as it grows. Creative, at Nation so that every build is open, with a yard tug to tow what is ordered.
+	 * A base from the quay to forty plots of the kit, through a day and into the night, at about twenty times life: the
+	 * camera pulls back as it grows. Creative, with every part open.
 	 */
 	async grow(opts, dir) {
 		const page = await fresh(opts, "&fast=3");
 		await page.begin({ picks: { modes: "Creative" } });
 		await page.run(0.5);
 		await clear(page);
-		await page.g(`(g.setWeather("Clear"), g.testCredits(1e6), g.testTier(5), g.testYardTug(), g.testNight(0.2))`);
+		await page.g(`(g.setWeather("Clear"), g.testCredits(1e6), g.testTier(5), g.testNight(0.2))`);
 		await clear(page);
 		await page.hud(false);
-		const state = (this.town = { built: 0, ordered: 0 });
-		const f0 = await focus(page);
+		const state = (this.town = await base(page));
+		const f0 = town(state);
 		const aim = { x: f0.x, z: f0.z, r: f0.radius };
 		const view = (t) => {
 			const far = aim.r * 1.55 + 3.2;
@@ -653,10 +643,10 @@ export const SHOTS = {
 		const SECONDS = 14;
 		await page.record(dir, SECONDS, async (t, f) => {
 			if (f % 2 === 0) {
-				// Nothing more is ordered in the last seconds: what is on its way lands, and no berth is left marked.
-				await work(page, state, t < SECONDS - 4 ? 44 : 0, 2);
+				// A plot is begun only while there is time to finish it.
+				await work(page, state, t < SECONDS - 4 ? 40 : state.plots, 14);
 				await clear(page);
-				const now = await focus(page);
+				const now = town(state);
 				aim.x = lerp(aim.x, now.x, 0.06);
 				aim.z = lerp(aim.z, now.z, 0.06);
 				aim.r = lerp(aim.r, now.radius, 0.06);
@@ -671,20 +661,15 @@ export const SHOTS = {
 	async lights(opts, dir, page) {
 		await page.hud(false);
 		const state = this.town;
-		// The rest of the order book comes in, upper decks go on, and everything is fitted out.
-		for (let n = 0; n < 120; n++) {
-			const decks = await work(page, state, 46);
-			if (n === 20) for (let k = 0; k < 6; k++) await page.g(`g.testUpper()`);
-			await page.g(`g.testRun(3)`);
+		// The last plots are laid and fitted out.
+		for (let n = 0; n < 200 && (state.queue.length || state.plots < 46); n++) {
+			await work(page, state, 46, 200);
+			await page.g(`g.testRun(1)`);
 			await clear(page);
-			const [bare, waiting] = await page.g(`[d.areas.filter(a => a.use === "bare").length, d.orders.length]`);
-			if (n > 24 && decks >= 46 && !bare && !waiting) break;
 		}
-		// A platform the tugs never got to its berth leaves the berth marked: the order is cancelled, and the mark goes.
-		for (const o of await page.g(`d.orders`)) await page.g(`g.cancelOrder(${o.i})`);
 		await page.g(`g.testRun(8)`);
 		await clear(page);
-		const f = (this.at = await focus(page));
+		const f = (this.at = town(state));
 		const r = f.radius;
 		const cam = (t) => {
 			const u = ease(t / 7);
@@ -779,7 +764,7 @@ export const SHOTS = {
 
 	// ------------------------------------------------------------------------------------------ others come
 	/**
-	 * A survivor's settlement, built properly: decks towed in by the tugs its own ports keep, homes, and everyone who
+	 * A survivor's settlement, built properly: plots of the kit laid out round the quay, homes, and everyone who
 	 * asked to come aboard taken in, until it is the thirtieth day and there are sixty of them. First, a night of
 	 * storm: their own tug coming home to it, bow lamp lit, and a bolt beyond the town.
 	 */
@@ -787,14 +772,14 @@ export const SHOTS = {
 		const page = await player(opts);
 		await page.hud(false);
 		await page.g(`(g.setWeather("Clear"), g.testNight(0.25), g.testCredits(1e6), g.testTech("locker"), g.testTech("boatLamp"))`);
+		const state = await base(page);
 		// Their own tug lies off out of the way while the town is built.
 		await page.g(`g.testGo("wreck")`);
 		await page.run(0.3);
 		await page.g(`g.testSwim(false)`);
-		const state = { built: 0, ordered: 0 };
-		let [day, people, decks] = [1, 0, 2];
+		let [day, people, plots] = [1, 0, 0];
 		for (let k = 0; k < 500; k++) {
-			decks = await work(page, state, 42);
+			plots = await work(page, state, 42, 60);
 			await well(page);
 			await page.g(`g.testRun(${day >= 30 ? 5 : 20})`);
 			for (let j = 0; j < 4 && (await answer(page)); j++);
@@ -802,10 +787,9 @@ export const SHOTS = {
 			// (The game's count of days stops at thirty until the ending has come.)
 			if (day >= 30 && people >= 60) break;
 		}
-		for (const o of await page.g(`d.orders`)) await page.g(`g.cancelOrder(${o.i})`);
-		console.log(`  settlement: day ${day}, ${people} aboard, ${decks} decks; ${JSON.stringify(await page.g(`[d.residents, d.settlers, d.everyone, d.bases.length]`))}`);
+		console.log(`  settlement: day ${day}, ${people} aboard, ${plots} plots, ${state.laid} parts; ${JSON.stringify(await page.g(`[d.residents, d.settlers, d.everyone, d.bases.length]`))}`);
 		await clear(page);
-		const f = (this.fin = await focus(page));
+		const f = (this.fin = town(state));
 		const r = f.radius;
 		// Night, and the storm comes on (a frame at a time: the weather will not take a long one).
 		await page.g(`(g.setAbove(true), g.testNight(0.76), g.setWeather("Storm"), g.setWaves(2.2))`);
@@ -857,7 +841,7 @@ export const SHOTS = {
 		});
 		mark(dir, { strike: struck, end: n / 30 });
 		console.log(`  squall: ${n} frames, the bolt at ${struck.toFixed(2)} s`);
-		// Morning, and the weather gone through; the tug lies off again, clear of the berths.
+		// Morning, and the weather gone through; the tug lies off again, clear of the base.
 		await page.g(`(g.testDrive(null), g.setWeather("Clear"), g.setWaves(1), g.testNight(0.3), g.testGo("wreck"))`);
 		await page.run(0.3);
 		await page.g(`g.testSwim(false)`);
@@ -882,6 +866,6 @@ export const SHOTS = {
 };
 
 /** Shots taken in one sitting, on what the one before left. */
-export const SITTINGS = [["eyes"], ["ring", "stand", "hunt", "tide"], ["dawn", "quay"], ["rail"], ["wreck", "lookup"], ["fin"], ["fight"], ["pod"], ["tech"], ["tow"], ["grow", "lights", "header", "night", "storm"], ["squall"], ["title"]];
+export const SITTINGS = [["eyes"], ["ring", "stand", "hunt", "tide"], ["dawn", "quay"], ["rail"], ["wreck", "lookup"], ["fin"], ["fight"], ["pod"], ["tech"], ["home"], ["grow", "lights", "header", "night", "storm"], ["squall"], ["title"]];
 /** Takes the cut does not use just now: made only when asked for by name (`capture.mjs oyster`). */
 export const SPARE = [["oyster"], ["bench"], ["eyes", "watcher"]];

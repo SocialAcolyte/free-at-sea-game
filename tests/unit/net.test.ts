@@ -433,6 +433,36 @@ describe("the town in what we say", () => {
 	});
 });
 
+describe("another player's base as it is heard", () => {
+	const heard = (base: unknown) => {
+		const { net, socket } = setup();
+		socket().open("me1");
+		socket().hear({ ...other("b"), base });
+		return net.peers()[0]?.base;
+	};
+	const AT = { x: 4, z: -6, decks: [[4, -6]] };
+	it("comes with what it comes to, counted as the tiers count it, in whole numbers", () => {
+		expect(heard({ ...AT, town: { cells: 30.4, machines: 6, residents: 4 } })?.town).toEqual({ cells: 30, machines: 6, residents: 4 });
+		expect(heard({ ...AT, town: { cells: 1e9, machines: 0, residents: 0 } })?.town?.cells).toBe(1e6);
+	});
+	it("is still heard from a game from before the free builder, without the hex decks it says it has", () => {
+		const base = heard({ ...AT, town: { berths: [[0, 0, 0]], uses: [[0, "port"]], levels: [] } });
+		expect(base).toEqual({ x: 4, z: -6, decks: [[4, -6]] });
+		for (const town of [
+			{ cells: -1, machines: 0, residents: 0 },
+			{ cells: 3, machines: "two", residents: 0 },
+			{ cells: 3, machines: 2 },
+		])
+			expect(heard({ ...AT, town })).not.toHaveProperty("town");
+	});
+	it("brings what is built with it, its structures and their frames kept", () => {
+		const mods = { k: 7, o: [-20, 30], d: [1, 0, 0, 1024, 2, 0, 0, 1024], f: [3, 1.5, -2, 0.5], s: [0, 3] };
+		expect(heard({ ...AT, town: { cells: 2, machines: 0, residents: 0 }, mk: 7, mods })).toEqual({ ...AT, town: { cells: 2, machines: 0, residents: 0 }, mk: 7, mods });
+		// Without a structure for every part, the frames go too: it is all on the first.
+		expect(heard({ ...AT, mk: 7, mods: { ...mods, s: [0] } })?.mods).toEqual({ k: 7, o: [-20, 30], d: mods.d });
+	});
+});
+
 describe("a tab with no frames", () => {
 	it("says again where it last was, once a second, marked away", () => {
 		const { net, clock, socket } = setup();

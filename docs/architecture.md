@@ -26,7 +26,7 @@ How the game is put together, written from the code. File names are under `src/`
 2. **The game** (`game/game.ts` and the modules beside it) is the simulation of the one base in play, and of the
    player, the boats, the villages and the sea round it. It owns no DOM. It draws by handing meshes to the scene.
 3. **The scene** (`lab/tessellate/scene.ts`) owns the three.js renderer, the camera, the sea, the sky and the hex
-   pontoons. It was written for something else and adapted: the game uses a handful of additions marked `Game:`.
+   prisms the last of the old decks are drawn with (on their way out: the base is built with the kit). It was written for something else and adapted: the game uses a handful of additions marked `Game:`.
 4. **Saves** (`game/bases.ts`) are the world as JSON in `localStorage`.
 
 ## The page
@@ -37,8 +37,7 @@ input handlers. The line under the title (`ui/loading.ts`) names each part as it
 page's other handles are set at its foot.
 
 The screens are held in `body[data-screen]`: `loading`, `menu`, `survey` and `play`. The stylesheet shows and hides
-by that attribute, and by others the page sets on `body`: `data-above` and `data-below` (the view), `data-shop` (the
-Supplier is open), `data-bar` and `data-building` (the bar of parts, a part in hand), `data-picker-open`,
+by that attribute, and by others the page sets on `body`: `data-above` and `data-below` (the view), `data-bar` and `data-building` (the bar of parts, a part in hand), `data-picker-open`,
 `data-helm-on`, `data-card`, `data-picture`, `data-calm` and a few more.
 
 **Starting.** The start screen asks one thing at a time (`menu[data-step]`: `start`, `look`, `world`). New World →
@@ -71,12 +70,12 @@ changed there. Keys held are kept in a set and handed to `game.walk` / `game.swi
 the phone's two sticks (`ui/touch.ts`) feed the same places. Pointer events on the canvas become
 `game.tap(x, y, alt)`, `game.hover(x, y, alt)` and the camera's drags (`game.camera`, a `follow.ts` camera); with the
 view through the eyes the mouse can be held by the view instead (pointer lock). The bar of parts (`ui/hotbar.ts`)
-calls `game.barChoose`, `barStep` and the rest; the Supplier's list (`ui/supplier.ts`) calls `game.setTool(id)`, and
-the next tap on a deck or a berth builds.
+calls `game.barChoose`, `barStep` and the rest; a seabed build picked from the picker calls `game.setTool(id)`, and
+the next tap on the bottom puts it down.
 
 **`ui/`** is the interface a file to a part. `ui/hud.ts` implements `Ui`. `ui/app.ts` holds what every part shares:
 the elements, the game in play (`app.game`), and the preferences. `ui/hotbar.ts` is the bar and the picker of every
-part, `ui/supplier.ts` the Supplier's list, `ui/panels.ts` the corner's lists (Town, Town Hall, Bases, Bag, Fleet,
+part, `ui/panels.ts` the corner's lists (Town, Town Hall, Bases, Bag, Fleet,
 Sea), `ui/sheets.ts` the sheets that lie over the scene (the Menu and its settings, Controls), with `ui/chart.ts`
 (the map), `ui/tech.ts` (the tech tree) and `ui/journal.ts`; `ui/start.ts` and `ui/lobby.ts` the start screen's parts
 and its lists of worlds and players, `ui/racing.ts` the race line, `ui/tour.ts` the first few minutes, `ui/feel.ts`
@@ -88,23 +87,22 @@ through which the map, the tech tree and the kit are asked of the game, with sta
 Declared in `game/game.ts`; the only way the game speaks to the page. Every method is a statement of what is so, not
 an instruction about elements:
 
-| Method                                                                        | What it says                                                                                                                                                                  |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hud(state)`                                                                  | The line of readouts: credits, residents, jobs, platforms, the day and the weather, mood, tugs, power, food, water, stock, harbour, drift, bases; the tier, Renown and upkeep |
-| `goals(next)`                                                                 | The goal line: the mission being followed, else what the next tier takes, each met or not                                                                                     |
-| `prices(costs, credits, bills)`                                               | What everything in the Supplier's list costs now, and which can be paid for                                                                                                   |
-| `body(state)`                                                                 | The player's own readouts: lives, breath, hunger, the bag, a warning, a hint                                                                                                  |
-| `prompt(actions)`                                                             | What the player can do just now, each with its key                                                                                                                            |
-| `helm(state)`                                                                 | The boat's instruments while aboard: knots, heading, the engine and what it burns, the tow, the boats to change to                                                            |
-| `hotbar?(state)`                                                              | The bar of parts: what is in each place, how many can be made, the one in hand                                                                                                |
-| `incident(card, pick)`                                                        | A card: who speaks, what they say, the choices; `pick(n)` answers it                                                                                                          |
-| `talk(person)`, `tip(…)`, `say(…)`                                            | Somebody speaks; a label by the pointer; a short word of refusal                                                                                                              |
-| `news(text, tone)`, `banner(text)`, `float(…)`, `floatFace(…)`, `bump(which)` | Things that pass                                                                                                                                                              |
-| `tier?(reached)`                                                              | The base has climbed to a tier: its name, and what it opens                                                                                                                   |
-| `telescope?(state)`                                                           | The telescope at the eye: the line naming what is at the middle of its round, its strength, how far the round has closed                                                      |
-| `todo?(list)`, `meters?(list)`, `took?(got)`, `work?(doing)`, `counter?(cue)` | The standing goals; what is running down; what went into the bag; work under the hand; a shark's moment to strike                                                             |
-| `fade(text)`, `hurt?()`, `feel?(kind)`, `heard?(sound, way?)`                 | The screen goes dark over a line, or clears (a life lost); the view reddens; a knock felt; a sound shown for whoever cannot hear it                                           |
-| `did(step)`                                                                   | Something the tour was waiting for has happened                                                                                                                               |
+| Method                                                                        | What it says                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hud(state)`                                                                  | The line of readouts: credits, residents and who waits for a bunk, cells of deck, the day and the weather, mood, power, food, water, the rigs, the larder, drift, bases; the tier, Renown and upkeep |
+| `goals(next)`                                                                 | The goal line: the mission being followed, else what the next tier takes, each met or not                                                                                                            |
+| `body(state)`                                                                 | The player's own readouts: lives, breath, hunger, the bag, a warning, a hint                                                                                                                         |
+| `prompt(actions)`                                                             | What the player can do just now, each with its key                                                                                                                                                   |
+| `helm(state)`                                                                 | The boat's instruments while aboard: knots, heading, the engine and what it burns, the tow, the boats to change to                                                                                   |
+| `hotbar?(state)`                                                              | The bar of parts: what is in each place, how many can be made, the one in hand                                                                                                                       |
+| `incident(card, pick)`                                                        | A card: who speaks, what they say, the choices; `pick(n)` answers it                                                                                                                                 |
+| `talk(person)`, `tip(…)`, `say(…)`                                            | Somebody speaks; a label by the pointer; a short word of refusal                                                                                                                                     |
+| `news(text, tone)`, `banner(text)`, `float(…)`, `floatFace(…)`, `bump(which)` | Things that pass                                                                                                                                                                                     |
+| `tier?(reached)`                                                              | The base has climbed to a tier: its name, and what it opens                                                                                                                                          |
+| `telescope?(state)`                                                           | The telescope at the eye: the line naming what is at the middle of its round, its strength, how far the round has closed                                                                             |
+| `todo?(list)`, `meters?(list)`, `took?(got)`, `work?(doing)`, `counter?(cue)` | The standing goals; what is running down; what went into the bag; work under the hand; a shark's moment to strike                                                                                    |
+| `fade(text)`, `hurt?()`, `feel?(kind)`, `heard?(sound, way?)`                 | The screen goes dark over a line, or clears (a life lost); the view reddens; a knock felt; a sound shown for whoever cannot hear it                                                                  |
+| `did(step)`                                                                   | Something the tour was waiting for has happened                                                                                                                                                      |
 
 A second implementation of `Ui` that records what it is told would let `game.ts` be driven without a page.
 
@@ -113,33 +111,37 @@ A second implementation of `Ui` that records what it is told would let `game.ts`
 `createGame` is one closure of about twelve thousand lines. Its state is local variables; its public face is the
 object it returns (`Game = ReturnType<typeof createGame>`). In the order things happen in it:
 
-- **Set-up.** The raft (`createRaft`: decks, berths, platforms afloat), the models, structures, boats, outposts, the
+- **Set-up.** The raft (`createRaft`: the hex quay, kept as a floor until the starter raft of the kit takes its
+  place), the models, boats, outposts (the other bases, drawn from their kit), the
   harvest (`createHarvest`), the lurkers, the bodies, the open water's life (`createPelagic`), the reef, the legends
   (`mythworld.ts`), the villages and their life (`createVillageLife`), the free-building store (`createBlocks`) and the
-  builder drones (`createFleet`). A save, if given, is laid out; otherwise a quay, one bare deck and the solar skiff.
-- **The town as numbers.** `townNow()` turns the decks into the `Town` that `economy.ts` understands (each deck's
-  use, level, household, what `areas.ts` says its neighbours and its power line make of it), and `flowOf(town)` returns
-  a shift's `Flow`. `payday()` applies one: it keeps the store's ore and goods, piles stock at pens, mines and rigs,
-  pays what is due in whole credits (carrying fractions), takes the decks' upkeep, and ships the lanes. A shift is
-  `SHIFT` seconds.
-- **Tiers and Renown.** `settle()` counts the base (`tierView()`: residents, platforms, builds, Renown, and food,
-  power and water made against what is needed) and asks `tiers.ts` how far it has climbed (`tierAfter`). Each tier
-  reached gives Renown and lives, and is said once across the view with what it opens (`ui.tier`). What is open is
-  asked of `opensAt(id)` wherever it matters: the Supplier's list, the tree's nodes, the yard tug, the builder drones,
-  another base, the lanes. Renown (`createRenown`) is added to by everything that marks progress, each with a reason.
-- **People.** Settlers come by asking (from Outpost, or once the first day is out) and live in the houses there is
-  room in; each house is a household with a mood that drifts toward what the town deserves (`pressures`: taxes,
-  hunger, blackouts, neighbours, congestion and the rest).
+  builder drones (`createFleet`). A save, if given, is laid out; otherwise the quay and the solar skiff.
+- **The base as numbers.** `baseNow()` counts what the kit makes and draws (`kitSupply` over every structure's parts:
+  panels, turbines, batteries, desalinators, beds and lines, planters, stalls), the rigs, the kelp and the lanes, and
+  `kitFlowOf(base)` in `economy.ts` returns a shift's `KitFlow`. Payday applies one: rent from every resident with a
+  bunk, the stalls' trade, the deck's upkeep, the lanes. A shift is `SHIFT` seconds.
+- **Tiers and Renown.** `settle()` counts the base (`tierView()`: residents housed, cells of deck built with the kit,
+  machines at work, Renown, food, power and water made against what is needed, whether it floats steady and how far
+  below the waterline it has a dry room) and asks `tiers.ts` how far it has climbed (`tierAfter`): a tier is earned by
+  what the base can do. Each tier reached gives Renown and lives, and is said once across the view with what it opens
+  (`ui.tier`). What is open is asked of `opensAt(id)` wherever it matters: the kit's parts, the tree's nodes, the
+  builder drones, another base, the lanes. The machines' marks (`machines.ts`: each a better machine in the same
+  cell, never a bigger one) are opened the same way; buying them where they stand is still to come. Renown (`createRenown`) is added to by everything that marks progress, each with a reason.
+- **People.** Settlers come by asking (from Outpost, or once the first day is out) and live where there is a bunk
+  free; one who comes with none waits for one. The base has one mood, which drifts toward what it deserves
+  (`pressures`: taxes, hunger, blackouts and the rest).
 - **The villages.** `villagelife.ts` is the part between the rules and the game: walking up to a villager and the
   talking card, the notice board, buying and selling, the missions (`missions.ts`) and what they put in the water,
   the chart's marks and the goal line. The villagers themselves (`npcs.ts`) keep their days.
-- **The yard and the tugs.** An order is built for `BUILD_TIME` seconds, then towed to its berth by a tug that finds
-  its way with `lanes.ts`.
 - **The boats.** The boat out is steered with `helm.ts` and burns what `fuel.ts` says it does: the skiff's battery
   charges in the sun, the rest take oil or bio-fuel from the quay's tank, a jerrycan or a village's pump, and the
   quay's still makes bio-fuel from kelp and fish. A boat run dry away from home is towed back for the asking. A
   seaplane flies; a sub dives; a boat turned hard in a big sea capsizes.
-- **Building.** Parts are set in cells (`blocks.ts`) by the bar's hand, on decks, over the water and on the land.
+- **Building.** The base is built only with the kit, the way ARK places pieces. A deck or a pontoon set down where
+  nothing is near begins a structure (`works.ts`) with its own place and turn; every other part snaps to the parts
+  already placed and is set in a cell of that structure's grid (`blocks.ts`), on decks, over the water and on the
+  land. A structure floats on its pontoons as one body, and the parts it is made of are what the tiers, the favours
+  and the flow count.
   Under the water a part is marked as a blueprint with its cost held, and the builder drones (`drones.ts`, drawn by
   `droneView.ts`) fetch it from the quay and assemble it; a squid now and then takes one, which then lies on the
   seabed as salvage.
@@ -160,7 +162,7 @@ object it returns (`Game = ReturnType<typeof createGame>`). In the order things 
 - **What it returns.** `tick`, `tap`, `hover`, `setTool`, `act`, `walk`, `swim`; the bar and the builder (`bar`,
   `barChoose`, `barStep`, `builderPick`, `builderUndo`, …); the lists the panels and sheets show (`fleet`, `taxes`,
   `bases`, `anchors`, `bag`, `town`, `sea`, `tech`, `chart`, `journal`, `missions`, `kit`, `todo`, `seas`, `tier`);
-  what they change (`setTax`, `addAnchor`, `found`, `connect`, `cancelOrder`, `sendTug`, `setWeather`, `learn`,
+  what they change (`setTax`, `addAnchor`, `found`, `connect`, `setWeather`, `learn`,
   `chooseBoat`); the labels (`explain`, `describe`); `setAbove`, `setBelow`; `save` and `dispose`; and `debug()` and
   the `test…` handles.
 
@@ -226,10 +228,11 @@ they were and slides the world under it instead (`adrift`, and `shift(dx, dz)` o
   it comes back, the villages found, the missions, the rubbish cleared and the chests put down. These are the
   world's, not any base's.
 
-`Save` (in `game.ts`) is one town: berths, what is on each deck and at what level, crops, households and their moods,
-tugs, settlers, the seabed, taxes, stock waiting, orders in the yard, drift, anchors, upper decks and the rooms under
-them, the parts built (`kit`), the bar, the drones (`rovs`), the field guide, and where the player was if they were
-off the decks.
+`Save` (in `game.ts`) is one base: the structures built with the kit (`kit`: each its frame, a place and a turn, and
+its parts, cell by cell), the bar, settlers, the base's mood, the seabed, taxes, drift and anchors, the drones
+(`rovs`), the field guide, and where the player was if they were off the decks. A base's `Summary` counts it the same
+way, by cells, machines and residents; it is also what another player on the network is told of it (`net.ts`), and
+the other bases are drawn from their kit (`outposts.ts`).
 
 `game.save()` writes the base in play into `world.bases[active].save`, refreshes `world.shared` and the summary, and
 calls `storeWorld`. It is called when the page is hidden or left, by Quit, by `dispose()`, and by the game itself at
@@ -239,8 +242,11 @@ moments of its own.
 before there were bases, wrapped as a world of one base with `site: -1`). A save that cannot be read is copied aside
 (`broken:12`), and the copy made before the last visit's first write (`bak:12`) is offered in its place. A world is
 only offered to continue if some base in it has been played and has decks. One tab holds a world at a time
-(`claimSave`, a Web Lock); another plays without saving. Fields added since are optional in the types and defaulted
-where they are read, which is the whole of the migration: there is no version-by-version upgrade step.
+(`claimSave`, a Web Lock); another plays without saving. Small fields added since are optional in the types and
+defaulted where they are read. One change has a step of its own: a world saved before the free builder (`v` under
+`WORLD_VERSION`, or with no `v`) is carried over by `migrate.ts` as it is read, once: the quay becomes the starter
+raft of the kit, kit parts that stood on a deck get a deck and pontoons under them, and the hex decks, their builds,
+levels, upper decks, rooms and domes are refunded in credits.
 
 ## Tests, and where the seams are
 

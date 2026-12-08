@@ -92,7 +92,7 @@ import { createVillageLife, type LifeSave, type VillageLife } from "./villagelif
 import { createTrash, RUBBISH } from "./trash";
 import { CHEST_REACH, CHEST_WOOD, chestGeometry, type ChestSave, type ChestSpot, CHESTS_PER_BOAT, chestsFrom, putIn, takeOut } from "./chests";
 import { lookFor as lookForSeed, lookOf } from "./skins";
-import { type Glide, glideTo, type Mods, MODS_MOST, modsKey } from "./net";
+import { type Glide, glideTo, type Mods, MODS_MOST, modsKey, type Town } from "./net";
 import { floorAt, SEABED, seabedParts } from "./seabed";
 import { type BiomeSpec, BIOMES, biomeAt, biomeOf, climateAt, currentAt, entered, eyeCalm, fullMoon, GYM, heldWeather, HOARDS, seasAt, weedAt } from "./biomes";
 import { type BaseRecord, clearWorld, goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
@@ -497,7 +497,7 @@ const RATES = ["tax", "fishTax", "mineTax"] as const;
 const isSeabed = (tool: unknown): tool is SeabedId => SEABED.some((kind) => kind.id === tool);
 
 /** Another player on the network, as `showPeers` is given them. */
-type PeerSeen = { id: string; name: string; x: number; y: number; z: number; heading: number; vessel: string | null; tint: [number, number, number]; look?: string; tool?: string; up?: boolean; on?: "deck" | "land" | "water"; craft?: { x: number; z: number; heading: number; vessel: string }; base?: { x: number; z: number; decks: [number, number][]; town?: { berths: [number, number, number][]; uses: [number, string][]; levels: [number, number][]; uppers?: [number, number][] }; mk?: number; mods?: Mods } | null };
+type PeerSeen = { id: string; name: string; x: number; y: number; z: number; heading: number; vessel: string | null; tint: [number, number, number]; look?: string; tool?: string; up?: boolean; on?: "deck" | "land" | "water"; craft?: { x: number; z: number; heading: number; vessel: string }; base?: { x: number; z: number; decks: [number, number][]; town?: Town; mk?: number; mods?: Mods } | null };
 export const createGame = ({ scene, seabed, scenery, host, place, site, compact, map: climate, mode, audio: heard, ui, save, creatures, name: called, skin, calm: keepStill }: Start) => {
 	const world = host.world;
 	const index = world.active;
@@ -7430,7 +7430,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const beaconShape = painted(new THREE.OctahedronGeometry(0.06, 0).scale(0.7, 1.3, 0.7), [1, 0.86, 0.5]);
 	const beaconPaint = scene.shader(STILL, FRAGMENT);
 	/** The town as the others were last told of it, and when. */
-	let townSaid: { at: number; dx: number; dz: number; text: string; base: { x: number; z: number; decks: [number, number][]; town: { berths: [number, number, number][]; uses: [number, string][]; levels: [number, number][]; uppers: [number, number][] }; mk?: number; mods?: Mods } } | null = null;
+	let townSaid: { at: number; dx: number; dz: number; text: string; base: { x: number; z: number; decks: [number, number][]; town: Town; mk?: number; mods?: Mods } } | null = null;
 	/** What has been built freely, as the others were last sent it, and when. */
 	let modsSaid: { at: number; stamp: number; mods: Mods } | null = null;
 	/** Other players' towns, drawn by the same means as this world's other bases; each player has a slot of their own. */
@@ -10929,7 +10929,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 						x: (world.bases[index]?.at.x ?? 0) + adrift.x,
 						z: (world.bases[index]?.at.z ?? 0) + adrift.z,
 						decks: raft.decks().slice(0, 60).map((deck) => [Math.round((deck.x + adrift.x) * 100) / 100, Math.round((deck.z + adrift.z) * 100) / 100] as [number, number]),
-						town: { berths: raft.berths().filter(([i]) => stateOf(i) === "moored").map(([i, q, r]) => [i, q, r] as [number, number, number]), uses: [...uses].filter(([i]) => stateOf(lower(i)) === "moored"), levels: [], uppers: [...uppers] },
+						// What the base comes to; what is built of it goes in `mods` (net.ts `Town`).
+						town: { cells: kitTally().cells, machines: kitTally().machines + sunk.length, residents },
 						...saidMods(),
 					},
 				};
@@ -11024,8 +11025,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					drawn.town = town && peer.base && !atop ? peer.base.decks.map(([dx, dz]) => ({ x: dx, z: dz, bx: peer.base?.x ?? dx, bz: peer.base?.z ?? dz })) : [];
 					peerDecks.length = 0;
 					for (const other of peers.values()) peerDecks.push(...(other.town ?? []));
-					if (town && peer.base && !atop) peerTowns.set(slot, { site: -1, name: peer.name, at: { x: peer.base.x, z: peer.base.z }, save: { berths: town.berths, uses: town.uses, levels: town.levels, uppers: town.uppers ?? [], drift: [0, 0] }, summary: null } as unknown as BaseRecord);
-					else peerTowns.clear(slot);
+					// What they have built is drawn from their kit as it is heard (`hearBuild`): there are no decks of theirs to draw besides.
+					peerTowns.clear(slot);
 				}
 				// A marker over each of them that turns and can be seen from far off, in any weather: gold, lit at night.
 				const [mx, mz] = [x, z];

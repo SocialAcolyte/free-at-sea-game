@@ -4,7 +4,7 @@
  * by base, in the plan's order:
  *
  * 1. The kit and the bar are kept.
- * 2. The home quay becomes the starter raft (`STARTER_RAFT`), laid round the kit grid's origin, which was the quay.
+ * 2. The home quay becomes the starter raft (`STARTER_RAFT`), laid round the cell the quay's middle was over.
  * 3. Kit parts that stood on a deck get a floor, legs and a pontoon under them; everything else on the decks is refunded.
  * 4. The refund is what the platforms, builds, levels, upper decks, rooms and domes cost, times `GIVES_BACK`, at the
  *    world's prices, in credits; a platform on order gives back what was paid for it.
@@ -15,7 +15,7 @@
  * 9. Other bases' summaries are dropped, to be measured again when each is next played.
  *
  * Pure: it reads the old save's shapes and writes new ones, and keeps the old builds' prices as they were, so the old
- * tables can be deleted. It is run from bases.ts `loadWorld` (chunk 3 of the plan).
+ * tables can be deleted. bases.ts runs it on every world saved before `WORLD_VERSION`, as it is read.
  */
 import type { BaseRecord, WorldSave } from "./bases";
 import type { BlockSave } from "./blocks";
@@ -77,9 +77,15 @@ const SQRT3 = Math.sqrt(3);
 const CELL = 0.125;
 /** Whether a point (in the raft's units, from a deck's middle) is on that deck. */
 const onHex = (x: number, z: number) => Math.abs(x) <= SQRT3 / 2 && Math.abs(z) + Math.abs(x) / SQRT3 <= 1;
-/** The kit columns over the deck at hex (q, r), counted from the quay's hex (q0, r0): the kit grid's origin is the quay's middle. */
-export const columnsOver = (q: number, r: number, q0 = 0, r0 = 0): string[] => {
-	const [cx, cz] = [SQRT3 * (q - q0 + (r - r0) / 2), 1.5 * (r - r0)];
+/** The middle of the deck at hex (q, r) in the town's own frame, the decks being laid out from the base's site (raft.ts `slotAt`). */
+const hexMiddle = (q: number, r: number, site: { x: number; z: number }) => ({ x: site.x + SQRT3 * (q + r / 2), z: site.z + 1.5 * r });
+/**
+ * The kit columns over the deck at hex (q, r), counted from the quay's hex (q0, r0), whose middle is at `quay` in the
+ * kit grid's frame. The kit's grid has its origin at the town frame's own (game.ts `GRID`), and the decks were laid
+ * out from the base's site: the quay's middle is the site, not the grid's origin, wherever the site is not the origin.
+ */
+export const columnsOver = (q: number, r: number, q0 = 0, r0 = 0, quay = { x: 0, z: 0 }): string[] => {
+	const [cx, cz] = [quay.x + SQRT3 * (q - q0 + (r - r0) / 2), quay.z + 1.5 * (r - r0)];
 	const out: string[] = [];
 	for (let x = Math.floor((cx - 1) / CELL); x <= Math.ceil((cx + 1) / CELL); x++)
 		for (let z = Math.floor((cz - 1) / CELL); z <= Math.ceil((cz + 1) / CELL); z++) if (onHex((x + 0.5) * CELL - cx, (z + 0.5) * CELL - cz)) out.push(`${x},${z}`);
@@ -107,6 +113,9 @@ export const migrateBase = (old: Save, prices = 1): { save: Save; refund: Refund
 	const levels = new Map(old.levels ?? []);
 	const quay = old.berths[0];
 	const [q0, r0] = quay ? [quay[1], quay[2]] : [0, 0];
+	// Where the quay's middle is in the kit's frame, and the cell that is in: the starter raft is laid round it.
+	const quayAt = hexMiddle(q0, r0, old.site ?? { x: 0, z: 0 });
+	const [ox, oz] = [Math.floor(quayAt.x / CELL), Math.floor(quayAt.z / CELL)];
 	let credits = 0;
 	const items = new Map<ItemId, number>();
 	const give = (id: ItemId, n: number) => n > 0 && items.set(id, (items.get(id) ?? 0) + n);
@@ -123,10 +132,10 @@ export const migrateBase = (old: Save, prices = 1): { save: Save; refund: Refund
 		taken.add(key);
 		kit.push(row);
 	};
-	for (const row of STARTER_RAFT) put([...row] as Row);
+	for (const row of STARTER_RAFT) put([row[0] + ox, row[1], row[2] + oz, ...row.slice(3)] as Row);
 
 	// 3. Kit parts on a deck get a floor under them, legs down to the raft's deck, and a pontoon at the waterline.
-	const decks = new Set((old.berths ?? []).flatMap(([, q, r]) => columnsOver(q, r, q0, r0)));
+	const decks = new Set((old.berths ?? []).flatMap(([, q, r]) => columnsOver(q, r, q0, r0, quayAt)));
 	const columns = new Map<string, number>();
 	for (const row of home) {
 		const col = `${row[0]},${row[2]}`;
