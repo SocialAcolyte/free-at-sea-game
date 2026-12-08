@@ -5495,6 +5495,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const c = raft.spot(quay);
 		return { x: c.x, y: -0.8, z: c.z };
 	};
+	/** The cradle they live in there hangs a little to one side of the quay's middle, clear of the mooring buoy and its chain. */
+	const cradleAt = () => {
+		const at = supplyAt();
+		return { x: at.x - 0.45, y: at.y, z: at.z };
+	};
 	/** Where the drones live: the cradle under the home quay, and under every Drone dock built at the water's edge. */
 	let docksAt = -1;
 	let docksNow: Dock[] = [];
@@ -5502,7 +5507,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (docksAt === blocks.stamp() && docksNow.length) return docksNow;
 		docksAt = blocks.stamp();
 		const built = blocks.all().filter((one) => one.id === "dock" && one.at[1] >= -2 && one.at[1] <= 0);
-		docksNow = [{ key: "quay", ...supplyAt() }, ...built.map((one) => ({ key: one.at.join(), x: (one.at[0] + 0.5) * B, y: Math.min(-0.12, GRID_Y + one.at[1] * RISE - 0.44), z: (one.at[2] + 0.5) * B }))];
+		docksNow = [{ key: "quay", ...supplyAt(), cradle: cradleAt() }, ...built.map((one) => ({ key: one.at.join(), x: (one.at[0] + 0.5) * B, y: Math.min(-0.12, GRID_Y + one.at[1] * RISE - 0.44), z: (one.at[2] + 0.5) * B }))];
 		return docksNow;
 	};
 	/** How much of the power the kit asks for it has: a dock short of power charges its drones that much slower. */
@@ -5542,7 +5547,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// mooring's sinker is a block of concrete ten metres across).
 		clear: (x, y, z) => !blocks.solidAt(x, y, z, GRID) && !seaSolid(x, z, y) && !sunk.some((b) => Math.abs(b.x + 0.5 - x) < 0.54 && Math.abs(b.z + 0.4 - z) < 0.54 && y < floorAt(b.wx, b.wz) + 0.72),
 	});
-	const droneScene = (dt: number): DroneScene => ({ time, dt, lift: (x, y, z) => blockLift(x, z, y), sea: (x, z) => raft.heightAt(x, z, 1), night: nightShare, eye: scene.camera.position, under: scene.camera.position.y < 0 });
+	const droneScene = (dt: number): DroneScene => ({ time, dt, lift: (x, y, z) => blockLift(x, z, y), sea: (x, z) => raft.heightAt(x, z, 1), night: nightShare, eye: scene.camera.position, under: scene.camera.position.y < 0, cradles: [cradleAt()] });
 	/** Whether a part set in a cell goes down by hand now, or is marked for the drones to build: under the water it is theirs. */
 	const placedBy = (at: Cell): "hand" | "drones" => (drowned(at) ? "drones" : "hand");
 	/** The lowest storey a cell can be at in its column: standing on the seabed there. */
@@ -10388,7 +10393,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			line: fleetLine(),
 			...rovFleet.counts(docks().length),
 			docks: docks(),
-			drones: rovFleet.drones().map((drone) => ({ id: drone.id, x: drone.x, y: drone.y, z: drone.z, state: drone.state, charge: drone.charge, load: drone.load.length, dock: drone.dock })),
+			drones: rovFleet.drones().map((drone) => ({ id: drone.id, x: drone.x, y: drone.y, z: drone.z, heading: drone.heading, state: drone.state, charge: drone.charge, load: drone.load.length, dock: drone.dock })),
 			jobs: rovFleet.jobs().map((job) => ({ kind: job.kind, at: job.at, slot: job.slot, by: job.by })),
 			plans: plans.size,
 			squid: rovFleet.squid(),
