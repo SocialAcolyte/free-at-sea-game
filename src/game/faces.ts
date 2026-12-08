@@ -57,8 +57,8 @@ const SPOKEN_FOR: ReadonlySet<string> = new Set([
 	"Idris Holm",
 	"Anders Tanaka",
 ]);
-/** Trades for households that run a business, by what it is. */
-export const TRADES: Record<string, string> = { fish: "Fisher", farm: "Farmer", mine: "Miner", port: "Docker", comms: "Radio Operator", drones: "Drone Pilot" };
+/** Trades for residents who tend a machine built with the kit, by its part id (blocks.ts, or machines.ts `KIT_TO_COME`). */
+export const TRADES: Record<string, string> = { pen: "Fisher", mussel: "Fisher", planter: "Farmer", bed: "Farmer", dredge: "Miner", cleat: "Docker", stall: "Trader", mast: "Radio Operator", dock: "Drone Pilot" };
 /** And for those that don't. Each is called on by some visitor's card (incidents.ts) or by the story. */
 const CALLINGS = ["Teacher", "Doctor", "Lawyer", "Engineer", "Scientist", "Journalist", "Diplomat", "Cook", "Carpenter", "Sailor", "Musician", "Baker"];
 

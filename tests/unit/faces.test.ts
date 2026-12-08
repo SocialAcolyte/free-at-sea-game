@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { callingOf, face, type Mood, nameOf, scribble, TRADES } from "@/game/faces";
-import { BUILDS } from "@/game/world";
+import { PARTS } from "@/game/blocks";
+import { KIT_TO_COME } from "@/game/machines";
+import { isMachine } from "@/game/tiers";
 
 const MOODS: Mood[] = ["happy", "fine", "sad"];
 
@@ -47,8 +49,12 @@ describe("a name and a calling", () => {
 		expect(callings.size).toBeGreaterThanOrEqual(8);
 	});
 
-	it("name trades only for builds that exist and give work", () => {
-		for (const id of Object.keys(TRADES)) expect(BUILDS.find((b) => b.id === id)?.jobs, id).toBeGreaterThan(0);
+	it("name trades only for machines the kit has or will have", () => {
+		const ids = new Set<string>([...PARTS.map((p) => p.id), ...KIT_TO_COME.map((p) => p.id)]);
+		for (const id of Object.keys(TRADES)) {
+			expect(ids.has(id), id).toBe(true);
+			expect(isMachine(id) || id === "cleat", id).toBe(true);
+		}
 	});
 });
 

@@ -1,12 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { BEYOND, NATION, OPENS, RENOWN, START, TIER_NAMES, UPKEEP, bodyAt, marksPassed, needsOf, openedBy, opensAt, tierAfter, tierGoals, tierLine, tierName, upkeepOf, type TierView } from "@/game/tiers";
+import {
+	BEYOND,
+	NATION,
+	OPENS,
+	PLATFORM_CELLS,
+	RENOWN,
+	START,
+	TIER_NAMES,
+	UPKEEP,
+	bodyAt,
+	cellsOf,
+	isMachine,
+	MACHINES,
+	marksPassed,
+	needsOf,
+	openedBy,
+	opensAt,
+	tierAfter,
+	tierGoals,
+	tierLine,
+	tierName,
+	upkeepOf,
+	upkeepOfCells,
+	type TierView,
+} from "@/game/tiers";
+import { PARTS } from "@/game/blocks";
+import { KIT_TO_COME, MARKS } from "@/game/machines";
 
 /** A base with nothing, and one with more than any named tier asks. */
-const view = (over: Partial<TierView> = {}): TierView => ({ residents: 0, platforms: 0, builds: 0, renown: 0, food: { made: 0, needed: 0 }, power: { made: 0, needed: 0 }, water: { made: 0, needed: 0 }, ...over });
+const view = (over: Partial<TierView> = {}): TierView => ({ residents: 0, cells: 0, machines: 0, renown: 0, food: { made: 0, needed: 0 }, power: { made: 0, needed: 0 }, water: { made: 0, needed: 0 }, afloat: false, below: 0, ...over });
 /** A base that meets exactly what tier `n` takes. */
 const meeting = (n: number, over: Partial<TierView> = {}): TierView => {
-	const { residents, platforms, builds, renown } = needsOf(n);
-	return view({ residents, platforms, builds, renown, ...over });
+	const { residents, cells, machines, renown, afloat, below } = needsOf(n);
+	return view({ residents, cells, machines, renown, afloat, below, ...over });
 };
 
 describe("tier names", () => {
@@ -33,25 +59,30 @@ describe("tier names", () => {
 
 describe("what a tier takes", () => {
 	it("asks nothing of a raft", () => {
-		expect(needsOf(0)).toEqual({ residents: 0, platforms: 0, builds: 0, renown: 0, supplies: [] });
+		expect(needsOf(0)).toEqual({ residents: 0, cells: 0, machines: 0, renown: 0, supplies: [], afloat: false, below: 0 });
 	});
 
-	it("asks an Outpost for platforms, builds and Renown but no residents", () => {
-		expect(needsOf(1)).toEqual({ residents: 0, platforms: 3, builds: 4, renown: 20, supplies: [] });
+	it("asks an Outpost for cells of deck, machines, Renown and a raft that floats, but no residents", () => {
+		expect(needsOf(1)).toEqual({ residents: 0, cells: 30, machines: 4, renown: 20, supplies: [], afloat: true, below: 0 });
+	});
+
+	it("asks a Town for a dry room under the waterline and a City for one two storeys down", () => {
+		expect([0, 1, 2, 3, 4, NATION, NATION + 2].map((n) => needsOf(n).below)).toEqual([0, 0, 0, 1, 2, 2, 2]);
+		for (let n = 1; n <= NATION + 3; n++) expect(needsOf(n).afloat).toBe(true);
 	});
 
 	it("never asks less of a higher tier", () => {
 		for (let n = 1; n <= NATION + 8; n++) {
 			const below = needsOf(n - 1);
 			const here = needsOf(n);
-			for (const key of ["residents", "platforms", "builds", "renown"] as const) expect(here[key], `${key} at ${n}`).toBeGreaterThanOrEqual(below[key]);
+			for (const key of ["residents", "cells", "machines", "renown", "below"] as const) expect(here[key], `${key} at ${n}`).toBeGreaterThanOrEqual(below[key]);
 			for (const supply of below.supplies) expect(here.supplies, `${supply} at ${n}`).toContain(supply);
 		}
 	});
 
-	it("asks strictly more platforms, builds and Renown at each tier", () => {
+	it("asks strictly more cells, machines and Renown at each tier", () => {
 		for (let n = 1; n <= NATION + 8; n++) {
-			for (const key of ["platforms", "builds", "renown"] as const) expect(needsOf(n)[key], `${key} at ${n}`).toBeGreaterThan(needsOf(n - 1)[key]);
+			for (const key of ["cells", "machines", "renown"] as const) expect(needsOf(n)[key], `${key} at ${n}`).toBeGreaterThan(needsOf(n - 1)[key]);
 		}
 	});
 
@@ -63,15 +94,15 @@ describe("what a tier takes", () => {
 	it("takes half as much again for each tier past Nation, in round numbers", () => {
 		expect(BEYOND).toBe(1.5);
 		const nation = needsOf(NATION);
-		expect(nation).toMatchObject({ residents: 100, platforms: 40, builds: 34, renown: 1100 });
-		expect(needsOf(NATION + 1)).toMatchObject({ residents: 150, platforms: 60, builds: 50, renown: 1700 });
-		expect(needsOf(NATION + 2)).toMatchObject({ residents: 230, platforms: 90, builds: 75, renown: 2500 });
+		expect(nation).toMatchObject({ residents: 100, cells: 400, machines: 34, renown: 1100 });
+		expect(needsOf(NATION + 1)).toMatchObject({ residents: 150, cells: 600, machines: 50, renown: 1700 });
+		expect(needsOf(NATION + 2)).toMatchObject({ residents: 230, cells: 900, machines: 75, renown: 2500 });
 		for (let n = NATION + 1; n <= NATION + 6; n++) {
 			const needs = needsOf(n);
 			const by = BEYOND ** (n - NATION);
 			expect(needs.residents % 10).toBe(0);
-			expect(needs.platforms % 5).toBe(0);
-			expect(needs.builds % 5).toBe(0);
+			expect(needs.cells % 10).toBe(0);
+			expect(needs.machines % 5).toBe(0);
 			expect(needs.renown % 100).toBe(0);
 			expect(Math.abs(needs.residents - nation.residents * by)).toBeLessThanOrEqual(5);
 			expect(Math.abs(needs.renown - nation.renown * by)).toBeLessThanOrEqual(50);
@@ -91,16 +122,17 @@ describe("a tier's goals", () => {
 	});
 
 	it("read as a label, what the base has and what the tier takes", () => {
-		const goals = tierGoals(1, view({ platforms: 1, builds: 4, renown: 7 }));
+		const goals = tierGoals(1, view({ cells: 12, machines: 4, renown: 7, afloat: true }));
 		expect(goals.items).toEqual([
-			{ label: "Platforms 1 / 3", done: false },
-			{ label: "Builds 4 / 4", done: true },
+			{ label: "Cells 12 / 30", done: false },
+			{ label: "Machines 4 / 4", done: true },
 			{ label: "Renown 7 / 20", done: false },
+			{ label: "Floats steady", done: true },
 		]);
 	});
 
 	it("leave out what the tier does not ask for", () => {
-		expect(tierGoals(0, view({ residents: 9, platforms: 9 })).items).toEqual([]);
+		expect(tierGoals(0, view({ residents: 9, cells: 9 })).items).toEqual([]);
 		const labels = tierGoals(1, view()).items.map((item) => item.label);
 		expect(labels.some((label) => label.startsWith("Residents"))).toBe(false);
 		expect(labels.some((label) => /^(Food|Power|Water)/.test(label))).toBe(false);
@@ -123,13 +155,20 @@ describe("a tier's goals", () => {
 		expect(tierGoals(2, view({ food: { made: 4, needed: 4 } })).items).toContainEqual({ label: "Food 4 / 4", done: true });
 	});
 
-	it("list platforms, builds, residents, supplies and Renown in that order", () => {
-		expect(tierGoals(3, view()).items.map((item) => item.label.split(" ")[0])).toEqual(["Platforms", "Builds", "Residents", "Food", "Power", "Water", "Renown"]);
+	it("list cells, machines, residents, supplies, Renown, floating and the dry room in that order", () => {
+		expect(tierGoals(3, view()).items.map((item) => item.label.split(" ")[0])).toEqual(["Cells", "Machines", "Residents", "Food", "Power", "Water", "Renown", "Floats", "A"]);
+	});
+
+	it("ask for the dry room by how deep it must go", () => {
+		expect(tierGoals(3, view({ below: 1 })).items).toContainEqual({ label: "A dry room under the waterline", done: true });
+		expect(tierGoals(4, view({ below: 1 })).items).toContainEqual({ label: "A dry room 2 storeys down", done: false });
+		expect(tierGoals(4, view({ below: 2 })).items).toContainEqual({ label: "A dry room 2 storeys down", done: true });
+		expect(tierGoals(2, view()).items.some((item) => item.label.startsWith("A dry room"))).toBe(false);
 	});
 
 	it("show whole counts and call a count met only once it is reached", () => {
-		const goals = tierGoals(1, view({ platforms: 2.9, builds: 2, renown: 20 }));
-		expect(goals.items[0]).toEqual({ label: "Platforms 2 / 3", done: false });
+		const goals = tierGoals(1, view({ cells: 29.9, machines: 2, renown: 20 }));
+		expect(goals.items[0]).toEqual({ label: "Cells 29 / 30", done: false });
 		expect(goals.items[2]).toEqual({ label: "Renown 20 / 20", done: true });
 	});
 
@@ -154,8 +193,11 @@ describe("the tier a base stands at", () => {
 
 	it("does not climb while one need is short", () => {
 		expect(tierAfter(0, meeting(1, { renown: 19 }))).toBe(0);
-		expect(tierAfter(0, meeting(1, { platforms: 2 }))).toBe(0);
-		expect(tierAfter(0, meeting(1, { builds: 1 }))).toBe(0);
+		expect(tierAfter(0, meeting(1, { cells: 29 }))).toBe(0);
+		expect(tierAfter(0, meeting(1, { machines: 3 }))).toBe(0);
+		expect(tierAfter(0, meeting(1, { afloat: false }))).toBe(0);
+		expect(tierAfter(2, meeting(3, { below: 0 }))).toBe(2);
+		expect(tierAfter(3, meeting(4, { below: 1 }))).toBe(3);
 	});
 
 	it("climbs every met tier at once", () => {
@@ -214,28 +256,34 @@ describe("what a tier opens", () => {
 		for (let n = 1; n <= 4; n++) for (const id of openedBy(n)) expect(opensAt(id)).toBe(n);
 	});
 
-	it("opens a town's own tug at Outpost, the drone at Hamlet, the clinic at Town and the sea lane at City", () => {
-		expect(opensAt("yardTug")).toBe(1);
-		expect(opensAt("drone")).toBe(2);
-		expect(opensAt("clinic")).toBe(3);
+	it("opens the kit's parts by id: the raft's own from the start, the rest as the plan has them", () => {
+		for (const id of ["floor", "wall", "rail", "float", "bunk", "planter", "solar", "tank", "mussel", "kelp", "workbench", "cleat", "fueltank", "stall", "anchor"]) expect(opensAt(id), id).toBe(0);
+		expect(openedBy(1)).toEqual(expect.arrayContaining(["wind", "bed", "desal", "battery", "mast", "mk2"]));
+		expect(openedBy(2)).toEqual(expect.arrayContaining(["dock", "hull", "lock", "glass", "ballast", "leg", "wave", "pen", "mk3", "drone"]));
+		expect(openedBy(3)).toEqual(expect.arrayContaining(["beacon", "cot", "desk", "labbench", "foundation", "mk4"]));
+		expect(openedBy(4)).toEqual(expect.arrayContaining(["base", "lane", "rig", "mk5"]));
 		// Boats are learned at the workbench: no tier of the base holds them back here.
 		for (const boat of ["dinghy", "sub"]) expect(OPENS, boat).not.toHaveProperty(boat);
-		expect(opensAt("lane")).toBe(4);
-		expect(openedBy(1)).toEqual(expect.arrayContaining(["street", "fish", "farm", "solar"]));
-		expect(openedBy(4)).toEqual(expect.arrayContaining(["port", "station", "hall"]));
+	});
+
+	it("names only parts the kit has or will have, the machines' marks, the seabed and the few things the game names", () => {
+		const known = new Set<string>([...PARTS.map((p) => p.id), ...KIT_TO_COME.map((p) => p.id), ...MARKS.filter(Boolean), "drone", "habitat", "coral", "foundation", "rig", "base", "lane"]);
+		for (const id of Object.keys(OPENS)) expect(known.has(id), id).toBe(true);
+		// No hex build or platform is opened any more.
+		for (const id of ["house", "port", "street", "flotation", "upper", "lower", "dome", "market", "hall", "yardTug"]) expect(OPENS, id).not.toHaveProperty(id);
 	});
 
 	it("says a tier reached as its name and what it opens by name", () => {
 		const nameOf = (id: string) => id.toUpperCase();
 		expect(tierLine(1, nameOf)).toBe(`Outpost · Opens ${openedBy(1).map(nameOf).join(", ")}`);
-		expect(tierLine(3, nameOf)).toContain("Town · Opens FOUNDATION");
+		expect(tierLine(3, nameOf)).toContain("Town · Opens BEACON");
 	});
 
 	it("says only the name of a tier that opens nothing, or nothing with a name", () => {
 		expect(tierLine(NATION, (id) => id)).toBe("Nation");
 		expect(tierLine(NATION + 1, (id) => id)).toBe("Nation II");
 		expect(tierLine(2, () => "")).toBe("Hamlet");
-		expect(tierLine(2, (id) => (id === "wind" ? "Wind turbine" : ""))).toBe("Hamlet · Opens Wind turbine");
+		expect(tierLine(2, (id) => (id === "pen" ? "Fish pen" : ""))).toBe("Hamlet · Opens Fish pen");
 	});
 });
 
@@ -281,30 +329,30 @@ describe("the body at a tier", () => {
 
 describe("Renown marks", () => {
 	it("gives Renown for each thing that marks progress", () => {
-		expect(RENOWN).toEqual({ tier: 30, build: 10, guide: 5, lore: 8, night: 6, residents: 15, platforms: 10 });
+		expect(RENOWN).toEqual({ tier: 30, build: 10, guide: 5, lore: 8, night: 6, residents: 15, cells: 10 });
 	});
 
 	it("passes no mark below the first", () => {
 		expect(marksPassed("residents", 0)).toBe(0);
 		expect(marksPassed("residents", 4)).toBe(0);
-		expect(marksPassed("platforms", 4)).toBe(0);
+		expect(marksPassed("cells", 49)).toBe(0);
 	});
 
 	it("passes each listed count of residents once it is reached", () => {
 		expect([5, 9, 10, 24, 25, 49, 50, 99, 100].map((count) => marksPassed("residents", count))).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5]);
 	});
 
-	it("passes each listed count of platforms once it is reached", () => {
-		expect([5, 9, 10, 19, 20, 39, 40].map((count) => marksPassed("platforms", count))).toEqual([1, 1, 2, 2, 3, 3, 4]);
+	it("passes each listed count of cells once it is reached", () => {
+		expect([50, 99, 100, 199, 200, 399, 400].map((count) => marksPassed("cells", count))).toEqual([1, 1, 2, 2, 3, 3, 4]);
 	});
 
 	it("passes one more at each doubling of the last listed count", () => {
 		expect([199, 200, 399, 400, 800, 1600].map((count) => marksPassed("residents", count))).toEqual([5, 6, 6, 7, 8, 9]);
-		expect([79, 80, 159, 160, 320].map((count) => marksPassed("platforms", count))).toEqual([4, 5, 5, 6, 7]);
+		expect([799, 800, 1599, 1600, 3200].map((count) => marksPassed("cells", count))).toEqual([4, 5, 5, 6, 7]);
 	});
 
 	it("never passes fewer marks with more", () => {
-		for (const kind of ["residents", "platforms"] as const) {
+		for (const kind of ["residents", "cells"] as const) {
 			for (let count = 1; count <= 500; count++) expect(marksPassed(kind, count)).toBeGreaterThanOrEqual(marksPassed(kind, count - 1));
 		}
 	});
@@ -338,5 +386,46 @@ describe("the upkeep of the decks", () => {
 
 	it("reads a tier below the first as Raft", () => {
 		expect(upkeepOf(10, -2)).toBe(upkeepOf(10, 0));
+	});
+
+	it("counts the kit's cells as platforms of ten", () => {
+		expect(PLATFORM_CELLS).toBe(10);
+		expect(upkeepOfCells(40, 0)).toBe(0);
+		expect(upkeepOfCells(100, 2)).toBe(upkeepOf(10, 2));
+		expect(upkeepOfCells(105, 1)).toBeCloseTo(upkeepOf(10.5, 1), 9);
+	});
+});
+
+describe("what is counted of the kit", () => {
+	it("counts each walkable cell at or above the waterline once", () => {
+		expect(cellsOf([])).toBe(0);
+		expect(
+			cellsOf([
+				{ x: 0, z: 0, top: 0.11 },
+				{ x: 1, z: 0, top: 0.11 },
+			]),
+		).toBe(2);
+		// A floor lying on a pontoon is the same cell as the pontoon's top.
+		expect(
+			cellsOf([
+				{ x: 0, z: 0, top: 0.11 },
+				{ x: 0, z: 0, top: 0.11 },
+			]),
+		).toBe(1);
+		// A storey up is another cell; under the waterline is none.
+		expect(
+			cellsOf([
+				{ x: 0, z: 0, top: 0.11 },
+				{ x: 0, z: 0, top: 0.36 },
+				{ x: 2, z: 0, top: -0.14 },
+			]),
+		).toBe(2);
+		expect(cellsOf([{ x: 3, z: 3, top: 0 }])).toBe(1);
+	});
+
+	it("counts the working parts, planters and the new machines, not the structure", () => {
+		for (const id of ["solar", "wind", "wave", "battery", "desal", "bed", "mussel", "kelp", "dock", "planter", "pen", "mast", "beacon", "labbench", "stall", "fueltank", "dredge"]) expect(isMachine(id), id).toBe(true);
+		for (const id of ["floor", "wall", "roof", "float", "bunk", "table", "lamp", "tank", "rail", "cot", "desk", "workbench", "cleat"]) expect(isMachine(id), id).toBe(false);
+		for (const id of MACHINES) expect([...PARTS.map((p) => p.id as string), ...KIT_TO_COME.map((p) => p.id as string)], id).toContain(id);
 	});
 });

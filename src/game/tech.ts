@@ -1,8 +1,9 @@
 /**
  * What the player can learn to make, and what the town can research. The player's tree is learned at the workbench
  * on the home quay and paid for in what has been gathered: tools for the hand, gear to wear, fittings for a boat, the
- * boats themselves (the skiff is theirs from the start; the tug and the rest are learned), and the plans for each
- * thing the Supplier builds. The town's is paid in credits and takes time.
+ * boats themselves (the skiff is theirs from the start; the tug and the rest are learned), and the plans for the
+ * machines and the parts past the raft's own, for the seabed's builds, a second base and the lanes. The town's is paid
+ * in credits and takes time.
  * Nothing here draws or keeps time: the game reads these tables.
  */
 import { DRONES, KNACKS, SQUID } from "./drones";
@@ -15,7 +16,7 @@ import { METRE, shown } from "./world";
 export type Branch = "Water" | "Land" | "Boat" | "Building" | "People";
 export const BRANCHES: readonly Branch[] = ["Water", "Land", "Boat", "Building", "People"];
 
-/** What a node is once it is learned: something held, something worn, something on the tug, a plan the Supplier builds from, or a knack. */
+/** What a node is once it is learned: something held, something worn, something on the tug, a plan to build from, or a knack. */
 export type NodeKind = "tool" | "gear" | "fitting" | "build" | "knack";
 
 export interface TechNode {
@@ -69,9 +70,9 @@ export const ARMOUR: Record<string, number> = { vest: 2, helmet: 1, greaves: 1 }
 /** How much more a meal feeds once there is a smoking rack. */
 export const SMOKED = 1.5;
 
-const plans = (id: string, name: string, branch: Branch, tier: number, needs: string[], bill: [ItemId, number][], gives: string, more: Partial<TechNode> = {}) => node(id, name, branch, tier, needs, opensAt(id), bill, "build", [gives, "The Supplier builds it from here on"], more);
+const plans = (id: string, name: string, branch: Branch, tier: number, needs: string[], bill: [ItemId, number][], gives: string, more: Partial<TechNode> = {}) => node(id, name, branch, tier, needs, opensAt(id), bill, "build", [gives, "Built from here on"], more);
 
-/** The colonist's tree. A build's node carries the build's own id, so the Supplier's list and the tree agree. */
+/** The colonist's tree. A plan carries the id of what it lets be built (a kit part, a seabed build, a base or a lane), so the kit and the tree agree. */
 export const TREE: readonly TechNode[] = [
 	// ── Water ──
 	node("knife", "Shell knife", "Water", 1, [], 0, [["shell", 2], ["wood", 1]], "tool", ["Cuts kelp in a third of the time, and one more comes up", "Opens oysters faster", "A shark turns after two good blows, not three"]),
@@ -109,49 +110,38 @@ export const TREE: readonly TechNode[] = [
 	node("plane", "Seaplane", "Boat", 5, ["speedboat"], 2, [["scrap", 9], ["ore", 3], ["wood", 3]], "fitting", ["Gather speed, hold Space and she lifts off", "Space climbs, C dives; she comes down on the water, never on land", `${ENERGY.plane.about}: ${rangeText(RANGE_M.plane / METRE)} at the cruise`]),
 	node("sub", "Mini-sub", "Boat", 5, ["engine"], 2, [["scrap", 8], ["ore", 3], ["pearl", 1]], "fitting", ["Down to the seabed: C dives, Space comes up", "F works the claw: what lies in front of it goes in the locker", `${ENERGY.sub.about}: charged at the quay`]),
 	// ── Building ──
-	plans("street", "Causeway plans", "Building", 1, [], [["wood", 2]], "Streets: decks beside one earn more"),
-	plans("fish", "Fish pens", "Building", 1, [], [["kelp", 2], ["wood", 1]], "Pens: food, and a catch to collect"),
-	plans("farm", "Deck farm", "Building", 2, ["fish"], [["wood", 2], ["fruit", 1]], "Farms: food each shift and a crop"),
-	plans("grass", "Park", "Building", 2, ["street"], [["wood", 1], ["fruit", 1]], "Parks lift every household's mood"),
-	plans("greenhouse", "Greenhouse", "Building", 3, ["farm"], [["scrap", 3], ["shell", 2]], "Food under glass, whatever the weather"),
-	plans("market", "Market", "Building", 4, ["farm"], [["wood", 4], ["fruit", 2]], "Stalls round a square: trade income"),
-	plans("tidal", "Tidal generator", "Building", 5, ["solar"], [["scrap", 5], ["ore", 2]], "Power from the swell, day and night"),
-	plans("solar", "Solar plans", "Building", 2, ["street"], [["scrap", 3], ["shell", 2]], "Power for decks within three"),
-	plans("kelp", "Kelp farm", "Building", 3, ["fish"], [["kelp", 4]], "Kelp from the seabed", { only: "north-swell" }),
-	plans("lower", "Lower deck", "Building", 4, ["upper"], [["scrap", 5], ["shell", 3]], "A room of glass under a deck, down in the water"),
-	plans("dome", "Glass dome", "Building", 5, ["lower"], [["scrap", 6], ["shell", 5]], "A dome of glass under the water, out beside the town"),
-	plans("upper", "Upper deck", "Building", 3, ["solar"], [["scrap", 4], ["wood", 3]], "A second deck over the first"),
-	plans("habitat", "Fish habitat", "Building", 3, ["farm"], [["stone", 3], ["shell", 2]], "A reef on the seabed that shelters fish"),
+	plans("wind", "Marine turbine", "Building", 1, [], [["scrap", 3], ["wood", 1]], "A turbine for the kit: power from the wind, more in a storm"),
+	plans("bed", "Hydroponic bed", "Building", 1, [], [["wood", 2], ["kelp", 1]], "Greens under cover, on power"),
+	plans("battery", "Battery bank", "Building", 2, ["wind"], [["scrap", 3], ["shell", 1]], "Carries the panels' power through the night"),
+	plans("desal", "Reverse osmosis", "Building", 2, ["wind"], [["scrap", 3], ["shell", 2]], "Fresh water from the sea, on power"),
+	plans("pen", "Fish pen", "Building", 2, ["bed"], [["kelp", 3], ["wood", 1]], "A pen under the water: a catch that piles up to collect"),
+	plans("wave", "Wave float", "Building", 3, ["battery"], [["scrap", 5], ["ore", 1]], "Power from the swell, day and night"),
+	plans("dock", "Drone dock", "Building", 3, ["battery"], [["scrap", 4], ["pearl", 1]], "Houses the builder drones that build under the water"),
+	plans("habitat", "Fish habitat", "Building", 3, ["pen"], [["stone", 3], ["shell", 2]], "A reef on the seabed that shelters fish"),
 	plans("coral", "Coral nursery", "Building", 4, ["habitat"], [["shell", 4], ["stone", 2]], "Coral on the seabed lifts mood", { only: "lagoon" }),
-	plans("mine", "Seabed mining", "Building", 4, ["upper"], [["ore", 4], ["scrap", 3]], "Digs ore into a heap"),
-	plans("drones", "Drone pad", "Building", 4, ["solar"], [["scrap", 4], ["pearl", 1]], "Collects from farms, pens and mines"),
-	plans("wind", "Wind turbine", "Building", 4, ["solar"], [["scrap", 4], ["wood", 2]], "Power, more in wind and storm", { only: "high-seas" }),
 	// The builder drones (drones.ts): what a fleet learns.
 	node("rovRack", "Drone racks", "Building", 2, [], 2, [["scrap", 3], ["wood", 2]], "knack", [`Each builder drone carries ${KNACKS.rack} parts a trip, not ${DRONES.carry}`]),
 	node("rovLamps", "Drone floodlights", "Building", 3, ["rovRack"], 2, [["scrap", 3], ["shell", 2]], "knack", ["Brighter lamps on every builder drone", "Squid come half as often"]),
 	node("rovThrust", "Tuned drone thrusters", "Building", 4, ["rovRack"], 2, [["scrap", 5], ["ore", 1]], "knack", [`Builder drones swim ${Math.round((KNACKS.thrust - 1) * 100)}% faster`]),
 	node("rovShock", "Shock plates", "Building", 5, ["rovLamps"], 2, [["scrap", 5], ["pearl", 1]], "knack", [`A drone a squid takes hold of throws it off ${Math.round(SQUID.shock * 100)} times in 100`]),
-	plans("foundation", "Foundations", "Building", 5, ["mine"], [["stone", 5], ["ore", 2]], "Piles to the seabed hold more decks than an anchor"),
-	plans("factory", "Factory", "Building", 5, ["mine"], [["ore", 5], ["scrap", 4]], "Turns ore into goods"),
-	plans("lighthouse", "Lighthouse", "Building", 6, ["factory"], [["stone", 5], ["shell", 3]], "Ports are paid more; waves take less", { only: "high-seas" }),
-	plans("port", "Port", "Building", 6, ["factory"], [["scrap", 6], ["wood", 4]], "Another port: berths and a store"),
-	plans("aquarium", "Aquarium", "Building", 7, ["port"], [["shell", 6], ["pearl", 2]], "Visitors pay to come", { only: "lagoon" }),
-	plans("rig", "Oil rig", "Building", 7, ["port"], [["ore", 8], ["scrap", 6]], "Oil from under the seabed", { only: "north-swell" }),
+	plans("foundation", "Foundations", "Building", 4, ["dock"], [["stone", 5], ["ore", 2]], "Piles to the seabed hold more than an anchor"),
+	plans("rig", "Oil rig", "Building", 5, ["foundation"], [["ore", 8], ["scrap", 6]], "Oil from under the seabed", { only: "north-swell" }),
+	plans("dredge", "Dredge", "Building", 5, ["foundation"], [["scrap", 5], ["ore", 3]], "Ore up from the seabed into a hopper"),
 	// ── People ──
 	node("bunks", "Spare bunks", "People", 1, [], 0, [["wood", 3], ["kelp", 2]], "knack", ["Castaways call twice as soon when there is room"]),
-	plans("comms", "Signal mast", "People", 2, ["bunks"], [["scrap", 3], ["shell", 1]], "Raises all income; warns of waves"),
+	plans("mast", "Radio mast", "People", 2, ["bunks"], [["scrap", 3], ["shell", 1]], "Raises all income; warns of waves; settlers call"),
 	node("galley", "Galley", "People", 2, ["bunks"], 1, [["stone", 3], ["scrap", 2]], "knack", ["Hunger comes on a quarter slower"]),
-	plans("school", "School", "People", 3, ["comms"], [["wood", 5], ["shell", 3]], "A service the town needs to grow"),
-	plans("clinic", "Clinic", "People", 4, ["school"], [["kelp", 5], ["pearl", 1]], "A service; and a bed for you"),
-	plans("base", "A second base", "People", 5, ["clinic"], [["scrap", 6], ["wood", 6]], "Found another quay on a surveyed site"),
-	plans("station", "Research station", "People", 5, ["clinic"], [["scrap", 5], ["pearl", 2]], "Grant income; counts as scientists", { only: "north-swell" }),
+	plans("desk", "Schoolroom desk", "People", 3, ["mast"], [["wood", 4], ["shell", 2]], "A service the base needs to grow"),
+	plans("cot", "Sick-bay cot", "People", 4, ["desk"], [["kelp", 4], ["pearl", 1]], "A service; and a lost life mends at dawn"),
+	plans("beacon", "Beacon", "People", 4, ["mast"], [["stone", 4], ["shell", 3]], "High on a tower: waves take less, trade more"),
+	plans("labbench", "Lab bench", "People", 5, ["cot"], [["scrap", 4], ["pearl", 2]], "Research is faster; counts as scientists"),
+	plans("base", "A second base", "People", 5, ["cot"], [["scrap", 6], ["wood", 6]], "Found another base on a surveyed site"),
 	plans("lane", "Shipping lanes", "People", 6, ["base"], [["wood", 6], ["kelp", 6]], "Lanes carry food and power between bases"),
-	plans("hall", "Town hall", "People", 6, ["clinic"], [["stone", 6], ["pearl", 2]], "Governs 250 residents a level"),
 ];
 
 const BY_ID = new Map(TREE.map((n) => [n.id, n]));
 export const nodeOf = (id: string) => BY_ID.get(id);
-/** Whether something the Supplier sells has a plan in the tree: without the plan it is not sold. */
+/** Whether something built has a plan in the tree: without the plan it cannot be built. */
 export const planned = (id: string) => BY_ID.get(id)?.kind === "build";
 /** The tree as it stands in a climate. */
 export const treeFor = (climate: string) => TREE.filter((n) => !n.only || n.only === climate);

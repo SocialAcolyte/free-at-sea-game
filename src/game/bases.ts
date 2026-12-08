@@ -41,6 +41,9 @@ export interface Summary {
 	platforms: number;
 	/** Things built: on the decks, on the seabed and under the water. Left out of a summary made before tiers counted them. */
 	builds?: number;
+	/** Cells of deck built with the kit, and machines at work: what the tiers count (tiers.ts). Left out of a summary from before the kit was counted. */
+	cells?: number;
+	machines?: number;
 	/** Power and food made and wanted each shift, without anything a lane brought. */
 	power: { made: number; used: number };
 	food: { made: number; eaten: number };

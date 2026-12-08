@@ -8,6 +8,15 @@ import {
 	daylightOf,
 	HOUSE_RAIN,
 	kitSunOf,
+	type Base,
+	BEACON_TRADE,
+	kitExplain,
+	kitFlowOf,
+	kitShortages,
+	kitTradeOf,
+	RENT_EACH,
+	STALL,
+	stallTrade,
 	NIGHT_STORE,
 	PORT_WATER,
 	THIRST,
@@ -512,12 +521,14 @@ describe("the labels", () => {
 /** A base as the tiers count it, with what this town makes and uses of each supply. */
 const tierView = (flow: Flow): TierView => ({
 	residents: 0,
-	platforms: 0,
-	builds: 0,
+	cells: 0,
+	machines: 0,
 	renown: 0,
 	food: { made: flow.foodMade, needed: flow.foodEaten },
 	power: { made: flow.powerMade, needed: flow.powerUsed },
 	water: { made: flow.waterMade, needed: flow.waterDrunk },
+	afloat: true,
+	below: 0,
 });
 const supplyGoal = (flow: Flow, supply: "Food" | "Power" | "Water") => tierGoals(3, tierView(flow)).items.find((item) => item.label.startsWith(supply));
 
@@ -730,5 +741,75 @@ describe("bunks built by hand", () => {
 		expect(kitSupply({ ...s, beds: s.beds }).draw).toBeCloseTo((4 * NEEDS.power) / KWH_PER_POWER, 9);
 		// Four sleepers draw four fifths of what a level-1 house of five does.
 		expect(kitSupply({ ...s, beds: 4 }).draw).toBeCloseTo((-spec("house").power * 4) / (HOUSE_HOLDS[0] as number), 9);
+	});
+});
+
+describe("the kit-only flow", () => {
+	const base = (over: Partial<Base> = {}): Base => ({ residents: 0, sun: 1, wind: 1, kelp: 0, rigs: 0, rigOre: 0, ...over });
+	// Ten panels, two hydroponic beds and four mussel lines, and the bunks for four.
+	const kit = kitSupply({ made: 18, used: 1.2, foodFree: 1, foodPowered: 0.4, solar: 18, bank: 20, rain: 0.2, pumped: 0, beds: 4 });
+
+	it("makes nothing and needs nothing with nothing built and nobody aboard", () => {
+		const flow = kitFlowOf(base());
+		expect(flow).toMatchObject({ powerMade: 0, powerUsed: 0, powered: 1, foodMade: 0, foodEaten: 0, fed: 1, waterMade: 0, watered: 1, foodSpare: 0 });
+	});
+
+	it("counts only what the kit, the seabed, the lanes and the larder make", () => {
+		const flow = kitFlowOf(base({ residents: 4, kit, kelp: 1, rigs: 1, powerIn: 2, foodIn: 1 }));
+		expect(flow.powerBy.parts).toBeCloseTo(kit.power + (kit.solar ?? 0) * kitSunOf({ sun: 1, kit } as never), 9);
+		expect(flow.powerBy.rigs).toBeGreaterThan(0);
+		expect(flow.powerMade).toBeCloseTo(flow.powerBy.parts + flow.powerBy.rigs + 2, 9);
+		expect(flow.foodBy.kelp).toBeGreaterThan(0);
+		expect(flow.foodBy.lanes).toBe(1);
+		expect(flow.foodEaten).toBeCloseTo(4 * FOOD_EACH, 9);
+		expect(flow.waterDrunk).toBeCloseTo(4 * WATER_EACH, 9);
+		expect(flow.powerUsed).toBeCloseTo(kit.draw, 9);
+	});
+
+	it("eats from the larder only when a shift runs short", () => {
+		const short = kitFlowOf(base({ residents: 10, larder: 30 }));
+		expect(short.larderUsed).toBeCloseTo(10 * FOOD_EACH, 9);
+		expect(short.fed).toBe(1);
+		const fed = kitFlowOf(base({ residents: 1, kelp: 1, larder: 30 }));
+		expect(fed.larderUsed).toBe(0);
+	});
+
+	it("runs the powered beds and membranes as far as the power goes", () => {
+		const dark = kitSupply({ made: 0, used: 6, foodFree: 0, foodPowered: 0.9, pumped: 1 });
+		const flow = kitFlowOf(base({ residents: 1, kit: dark }));
+		expect(flow.powered).toBe(0);
+		expect(flow.foodBy.parts).toBe(0);
+		expect(flow.waterMade).toBe(0);
+		expect(kitShortages(flow)["No power"]).toBeCloseTo(-BLACKOUT, 9);
+	});
+
+	it("pays rent for every resident with a berth", () => {
+		const flow = kitFlowOf(base({ residents: 6 }));
+		expect(kitTradeOf(base({ residents: 6 }), flow).rent).toBe(6 * RENT_EACH);
+	});
+
+	it("pays the trade stalls more for more residents, and nothing for a stall with nobody to serve", () => {
+		expect(stallTrade(1, 0)).toBe(0);
+		expect(stallTrade(0, 30)).toBe(0);
+		expect(stallTrade(1, 5)).toBeCloseTo(STALL.base + STALL.each * 5, 9);
+		expect(stallTrade(1, 20)).toBeGreaterThan(stallTrade(1, 5));
+		// One stall serves ten: a second with only ten to serve takes nothing more.
+		expect(stallTrade(2, 10)).toBe(stallTrade(1, 10));
+		expect(stallTrade(2, 11)).toBeGreaterThan(stallTrade(1, 11));
+		expect(stallTrade(1, 10, true)).toBeCloseTo(stallTrade(1, 10) * (1 + BEACON_TRADE), 9);
+	});
+
+	it("explains every readout in lines", () => {
+		const b = base({ residents: 4, kit, stalls: 1 });
+		const flow = kitFlowOf(b);
+		const credits = kitExplain.credits(b, flow, { tax: 10, fishTax: 10, mineTax: 10 }, 1, 2);
+		expect(credits[0]).toMatch(/credits \/ shift/);
+		expect(credits.some((line) => line.startsWith("Rent"))).toBe(true);
+		expect(credits.some((line) => line.startsWith("Trade stalls"))).toBe(true);
+		expect(credits.some((line) => line.startsWith("Upkeep −2"))).toBe(true);
+		expect(kitExplain.power(flow)[0]).toMatch(/^Made /);
+		expect(kitExplain.food(flow, 3).some((line) => line.startsWith("Larder 3"))).toBe(true);
+		expect(kitExplain.water(flow)[0]).toMatch(/^Made /);
+		for (const lines of [credits, kitExplain.power(flow), kitExplain.food(flow), kitExplain.water(flow)]) for (const line of lines) expect(line).not.toMatch(/house|deck|port|street/i);
 	});
 });

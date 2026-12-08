@@ -1,26 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { CREDITS_PER_ITEM, GATHER_PER_MINUTE, ITEMS, type ItemId, itemIn, materialsFor, named, NIGHT_LINES, WATCH_LINES, worth } from "@/game/saga";
 import { SEABED } from "@/game/seabed";
-import { BUILDS, MAPS, PLATFORMS } from "@/game/world";
+import { MAPS } from "@/game/world";
 import { sum } from "./helpers";
 
 const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
-/** Everything the Supplier sells, by the id its bill is drawn up under. */
-const SOLD = [...BUILDS.map((b) => b.id), ...PLATFORMS.map((p) => p.id), ...SEABED.map((s) => s.id), "upper", "lower", "dome", "base", "lane"];
+/** Everything bought by its price, by the id its bill is drawn up under: the seabed builds, a new base and a lane. */
+const SOLD = [...SEABED.map((s) => s.id as string), "base", "lane"];
 
 describe("bills in materials", () => {
 	it("stand four credits to an item, at ten items gathered a minute", () => {
 		expect(CREDITS_PER_ITEM).toBe(4);
 		expect(GATHER_PER_MINUTE).toBe(10);
-		// A 20-credit house is five items; nothing that costs anything is fewer than two.
-		expect(sum(Object.values(materialsFor("house", 20)))).toBe(5);
-		expect(sum(Object.values(materialsFor("house", 1)))).toBe(2);
+		// A 20-credit anchor is five items; nothing that costs anything is fewer than two.
+		expect(sum(Object.values(materialsFor("anchor", 20)))).toBe(5);
+		expect(sum(Object.values(materialsFor("anchor", 1)))).toBe(2);
 	});
 
 	it("charge nothing for what is free", () => {
-		expect(materialsFor("house", 0)).toEqual({});
-		expect(materialsFor("house", -20)).toEqual({});
-		expect(materialsFor("house", Number.NaN)).toEqual({});
+		expect(materialsFor("anchor", 0)).toEqual({});
+		expect(materialsFor("anchor", -20)).toEqual({});
+		expect(materialsFor("anchor", Number.NaN)).toEqual({});
 	});
 
 	it.each(SOLD)("charge for %s in whole items that exist, a quarter of its credits in all", (id) => {
@@ -35,11 +35,12 @@ describe("bills in materials", () => {
 		}
 	});
 
-	it("have a recipe of their own for every build but plain carpentry", () => {
+	it("have a recipe of their own for every build, and plain carpentry for anything else", () => {
 		const plain = JSON.stringify(materialsFor("no such build", 4000));
-		const carpentry = SOLD.filter((id) => JSON.stringify(materialsFor(id, 4000)) === plain);
-		// A house and an upper deck are wood and scrap, which is what anything unknown is priced as.
-		expect(carpentry.sort()).toEqual(["house", "upper"]);
+		expect(SOLD.filter((id) => JSON.stringify(materialsFor(id, 4000)) === plain)).toEqual([]);
+		// The hex builds have gone: what is left of their names is priced as carpentry, wood and scrap.
+		for (const gone of ["house", "port", "flotation", "upper", "dome"]) expect(JSON.stringify(materialsFor(gone, 4000)), gone).toBe(plain);
+		expect(Object.keys(materialsFor("no such build", 4000)).sort()).toEqual(["scrap", "wood"]);
 	});
 
 	it("never ask for food to build with in bulk", () => {
@@ -58,9 +59,8 @@ describe("bills in materials", () => {
 		}
 	});
 
-	it("round pearls away on what is cheap", () => {
-		expect(materialsFor("solar", 45).pearl ?? 0).toBeLessThanOrEqual(2);
-		expect(materialsFor("hall", 250).pearl ?? 0).toBeGreaterThan(0);
+	it("never ask for pearls for anything bought by its price", () => {
+		for (const id of SOLD) expect(materialsFor(id, 4000).pearl, id).toBeUndefined();
 	});
 });
 

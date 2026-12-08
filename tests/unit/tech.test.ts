@@ -4,9 +4,12 @@ import { SEABED } from "@/game/seabed";
 import { BOW_LAMP, BRANCHES, FIELDS, FIRE, fireReach, FITTING_IDS, GEAR_IDS, guttering, LAMP, lampReach, nodeOf, planned, RESEARCH, RESEARCH_GIVES, researchOf, SPENDS, TOOL_IDS, TORCH, torchReach, TREE, treeFor } from "@/game/tech";
 import { LURKERS } from "@/game/lurkers";
 import { NATION, OPENS, opensAt } from "@/game/tiers";
-import { BUILDS, DAWN, DUSK, MAPS, NIGHT, PLATFORMS, secondsBetween, shown } from "@/game/world";
+import { DAWN, DUSK, MAPS, NIGHT, secondsBetween, shown } from "@/game/world";
+import { PARTS } from "@/game/blocks";
+import { KIT_TO_COME } from "@/game/machines";
 
-const SOLD = [...BUILDS, ...PLATFORMS, ...SEABED].map((b) => b.id as string).concat("upper", "lower", "dome", "base", "lane");
+/** What a plan can be for: the kit's parts, those to come, the seabed builds, a second base and a lane. */
+const SOLD = [...PARTS, ...KIT_TO_COME, ...SEABED].map((b) => b.id as string).concat("base", "lane");
 /** Whether following `needs` from each node ever comes back to it. */
 const loops = (nodes: readonly { id: string; needs: readonly string[] }[]) => {
 	const by = new Map(nodes.map((n) => [n.id, n]));
@@ -78,14 +81,18 @@ describe("the colonist's tree", () => {
 		for (const node of TREE.filter((n) => n.kind !== "build" && !(n.id in OPENS))) expect([0, 1, 2], node.id).toContain(node.at);
 	});
 
-	it("carries a plan under the build's own id, at the tier the Supplier sells it, in the climate it is sold in", () => {
+	it("carries a plan under the id of what it builds, at the tier that opens it, in the climate it is built in", () => {
 		for (const node of TREE.filter((n) => n.kind === "build")) {
 			expect(SOLD, node.id).toContain(node.id);
 			expect(node.at, node.id).toBe(opensAt(node.id));
 			expect(planned(node.id)).toBe(true);
-			const spec = [...BUILDS, ...SEABED].find((b) => b.id === node.id);
-			expect(node.only, `${node.id} is sold ${spec?.only ?? "everywhere"}`).toBe(spec?.only);
+			const spec = SEABED.find((b) => b.id === node.id) as { only?: string } | undefined;
+			expect(node.only, `${node.id} is built ${spec?.only ?? "everywhere"}`).toBe(spec?.only);
 		}
+		// The raft's own parts need no plan: they are laid from the start.
+		for (const id of ["floor", "wall", "float", "bunk", "planter", "solar", "tank", "mussel", "kelp", "workbench", "cleat", "fueltank", "stall"]) expect(planned(id), id).toBe(false);
+		// Nothing of the hex town is planned any more.
+		for (const id of ["house", "port", "street", "school", "clinic", "hall", "upper", "lower", "dome"]) expect(nodeOf(id), id).toBeUndefined();
 		expect(planned("knife")).toBe(false);
 		expect(planned("no such thing")).toBe(false);
 	});

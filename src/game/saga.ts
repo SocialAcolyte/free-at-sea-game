@@ -85,36 +85,11 @@ export const GATHER_PER_MINUTE = 10;
 export const CREDITS_PER_ITEM = 4;
 
 type Recipe = readonly (readonly [ItemId, number])[];
-/** What each kind of build is made of, as shares of its total. Pearls are always a small share and round away on cheap builds. */
+/**
+ * What each thing bought by its price is made of, as shares of its total: the seabed builds, a new base and a lane.
+ * The kit's parts have bills of their own (blocks.ts `COSTS`). Pearls are always a small share and round away on cheap builds.
+ */
 const RECIPES: Record<string, Recipe> = {
-	// Platforms
-	flotation: [["scrap", 0.5], ["wood", 0.3], ["kelp", 0.2]],
-	street: [["wood", 0.7], ["kelp", 0.3]],
-	dock: [["wood", 0.7], ["stone", 0.3]],
-	upper: [["wood", 0.6], ["scrap", 0.4]],
-	lower: [["scrap", 0.5], ["shell", 0.3], ["stone", 0.2]],
-	dome: [["scrap", 0.4], ["shell", 0.4], ["stone", 0.2]],
-	// On a deck
-	grass: [["kelp", 0.5], ["fruit", 0.25], ["shell", 0.25]],
-	house: [["wood", 0.6], ["scrap", 0.4]],
-	fish: [["kelp", 0.5], ["wood", 0.3], ["scrap", 0.2]],
-	farm: [["wood", 0.4], ["kelp", 0.4], ["fruit", 0.2]],
-	mine: [["ore", 0.4], ["stone", 0.4], ["scrap", 0.2]],
-	solar: [["scrap", 0.5], ["shell", 0.4], ["pearl", 0.1]],
-	factory: [["scrap", 0.5], ["ore", 0.3], ["stone", 0.2]],
-	port: [["wood", 0.4], ["stone", 0.3], ["scrap", 0.3]],
-	comms: [["scrap", 0.7], ["shell", 0.2], ["pearl", 0.1]],
-	drones: [["scrap", 0.7], ["shell", 0.3]],
-	school: [["wood", 0.6], ["shell", 0.2], ["scrap", 0.2]],
-	clinic: [["wood", 0.4], ["kelp", 0.3], ["scrap", 0.3]],
-	hall: [["stone", 0.45], ["wood", 0.3], ["scrap", 0.2], ["pearl", 0.05]],
-	market: [["wood", 0.6], ["fruit", 0.2], ["shell", 0.2]],
-	greenhouse: [["scrap", 0.4], ["shell", 0.3], ["kelp", 0.3]],
-	tidal: [["scrap", 0.6], ["ore", 0.2], ["stone", 0.2]],
-	aquarium: [["shell", 0.4], ["scrap", 0.3], ["stone", 0.2], ["pearl", 0.1]],
-	wind: [["scrap", 0.6], ["wood", 0.4]],
-	lighthouse: [["stone", 0.6], ["scrap", 0.2], ["shell", 0.2]],
-	station: [["scrap", 0.5], ["wood", 0.3], ["ore", 0.2]],
 	// On the seabed (`SEABED` ids: "kelp" here is the Kelp Farm)
 	kelp: [["kelp", 0.6], ["stone", 0.4]],
 	habitat: [["stone", 0.6], ["shell", 0.4]],
@@ -130,8 +105,7 @@ const PLAIN: Recipe = [["wood", 0.6], ["scrap", 0.4]];
 
 /**
  * What a build costs in Survival, in place of its credits: `credits / 4` items (at least 2), split by the recipe
- * for its kind. `build` is a `BUILDS`, `PLATFORMS` or `SEABED` id, or "upper", "base", "lane"; anything else is
- * priced as plain carpentry. Pass the price as the game would charge it (an upgrade's price works the same way).
+ * for its kind. `build` is a `SEABED` id, "base" or "lane"; anything else is priced as plain carpentry. Pass the price as the game would charge it (an upgrade's price works the same way).
  * Free things cost nothing.
  */
 export const materialsFor = (build: string, credits: number): Partial<Record<ItemId, number>> => {

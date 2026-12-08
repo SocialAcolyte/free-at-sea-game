@@ -225,15 +225,17 @@ export const sayingOf = (person: { id: number; mood: Mood; label: string; job?: 
 
 /**
  * What a favour waits for. Everything here is something the game already counts. More than one given: all must hold.
- *   build / count   that many of a build stand (a `BUILDS` or `SEABED` id, or "house"), summed over levels or not as the game likes
+ *   build / count   that many of a part built with the kit stand (a blocks.ts part id, or one of machines.ts `KIT_TO_COME`), or of a seabed build
+ *   dry             and they must stand in a dry room
  *   item / n        that many of an item handed over (Survival): it is taken when the favour is done
  *   residents       people in the town
  *   taxAtMost       the income tax, in percent, at or under this
- *   parkNear        a park beside the asker's own house
+ *   parkNear        a planter within three cells of the asker's own bunk
  */
 export interface Wants {
 	build?: string;
 	count?: number;
+	dry?: boolean;
 	item?: ItemId;
 	n?: number;
 	residents?: number;
@@ -312,9 +314,9 @@ export const FAVOURS: readonly Favour[] = [
 	{
 		id: "a-lamp-on-the-far-quay",
 		from: 3,
-		ask: "From my pod you cannot see the lamp. I would sleep if I could see a light. One sun panel on a deck out my way.",
-		short: "A solar deck",
-		wants: { build: "solar", count: 1 },
+		ask: "From my pod you cannot see the lamp. I would sleep if I could see a light. Three sun panels out my way and the lamp could burn all night.",
+		short: "3 solar panels",
+		wants: { build: "solar", count: 3 },
 		reward: { items: { scrap: 4 }, renown: 6 },
 		thanks: "I can see it from the bunk. I looked at it for an hour and then I slept.",
 		sour: "I have turned the bunk round. Now I cannot see the beach either. It is not the same thing.",
@@ -323,9 +325,9 @@ export const FAVOURS: readonly Favour[] = [
 		id: "somewhere-green",
 		from: 2,
 		who: ["Farmer"],
-		ask: "I have not stood on anything green by daylight without counting the hours. One deck of grass. I will keep it cut.",
-		short: "A deck of grass",
-		wants: { build: "grass", count: 1 },
+		ask: "I have not stood on anything green by daylight without counting the hours. Two planters. I will keep them watered.",
+		short: "2 planters",
+		wants: { build: "planter", count: 2 },
 		reward: { items: { fruit: 4 }, renown: 5 },
 		thanks: "I took my boots off on it. Nobody watched the sun. Nobody had to.",
 		sour: "I have been growing moss in a tin. It is not going well.",
@@ -356,8 +358,8 @@ export const FAVOURS: readonly Favour[] = [
 		id: "a-school",
 		who: ["Teacher"],
 		ask: "I am teaching eleven children in a net shed. They can all tie a bowline and none of them can spell it.",
-		short: "A school",
-		wants: { build: "school", count: 1 },
+		short: "2 desks for a schoolroom",
+		wants: { build: "desk", count: 2 },
 		reward: { credits: 40, effect: glad("The school bell") },
 		thanks: "A room with a door. I rang the bell myself, twice, for no reason.",
 		sour: "Three of mine have gone back ashore for the term. I gave them a reading list. It was a short list.",
@@ -367,16 +369,16 @@ export const FAVOURS: readonly Favour[] = [
 		who: ["Doctor"],
 		from: 12,
 		ask: "I set a wrist on a fish crate this morning. I would like a table that does not smell of mackerel.",
-		short: "A clinic",
-		wants: { build: "clinic", count: 1 },
+		short: "A sick-bay cot",
+		wants: { build: "cot", count: 1 },
 		reward: { credits: 60, effect: glad("A doctor with a door") },
 		thanks: "A table, a lamp and a door that shuts. I have hung my certificate. It is from the Mainland. Nobody need look closely.",
 		sour: "I sent the wrist ashore to be done again properly. They charged her for both.",
 	},
 	{
 		id: "a-park-by-the-door",
-		ask: "I can see four roofs and a crane from my window. I am not asking for a view. I am asking for something green in front of the crane.",
-		short: "A park beside their house",
+		ask: "I can see four roofs and a crane from my bunk. I am not asking for a view. I am asking for something green in front of the crane.",
+		short: "A planter by their bunk",
 		wants: { parkNear: true },
 		reward: { credits: 25, effect: glad("Something green") },
 		thanks: "There is a bench. I sat on it. A gull sat on the other end. We have an arrangement.",
@@ -396,8 +398,8 @@ export const FAVOURS: readonly Favour[] = [
 		id: "more-pens",
 		who: ["Fisher", "Cook"],
 		ask: "One more pen and I can stop choosing who gets the big fish. I do not like choosing.",
-		short: "Another fish pen",
-		wants: { build: "fish", count: 2 },
+		short: "2 fish pens",
+		wants: { build: "pen", count: 2 },
 		reward: { credits: 30, effect: glad("Fish on every table") },
 		thanks: "Big fish all round. I have saved you the cheeks. They are the best part and nobody ashore knows it.",
 		sour: "I have been giving the big fish to whoever complains least. It is a bad system.",
@@ -407,8 +409,8 @@ export const FAVOURS: readonly Favour[] = [
 		who: ["Radio Operator", "Journalist"],
 		from: 12,
 		ask: "I am filing copy by holding the set over my head on the roof. A proper mast and the Mainland will hear us whether it wants to or not.",
-		short: "A comms tower",
-		wants: { build: "comms", count: 1 },
+		short: "A radio mast",
+		wants: { build: "mast", count: 1 },
 		reward: { credits: 50, effect: glad("Heard ashore") },
 		thanks: "Four bars. I rang my editor. He said it sounded like I was next door. I said that was the idea.",
 		sour: "I have been posting it. By boat. It arrives as history.",
@@ -418,8 +420,8 @@ export const FAVOURS: readonly Favour[] = [
 		who: ["Sailor", "Docker", "Fisher"],
 		from: 20,
 		ask: "I came in last night on dead reckoning and a neighbour's kitchen window. Other harbours have a light.",
-		short: "A lighthouse",
-		wants: { build: "lighthouse", count: 1 },
+		short: "A beacon",
+		wants: { build: "beacon", count: 1 },
 		reward: { credits: 70, effect: glad("A light to come home on") },
 		thanks: "I saw it from eleven miles. I knew which way home was before I knew where I was.",
 		sour: "The neighbour has put up curtains. I am navigating by smell.",
@@ -428,9 +430,9 @@ export const FAVOURS: readonly Favour[] = [
 		id: "somewhere-to-argue",
 		who: ["Lawyer", "Diplomat"],
 		from: 30,
-		ask: "The town meets in the net shed and votes by who shouts last. Give us a hall and I will write the standing orders for nothing.",
-		short: "A town hall",
-		wants: { build: "hall", count: 1 },
+		ask: "The town meets in the net shed and votes by who shouts last. Give us three tables in a dry room and I will write the standing orders for nothing.",
+		short: "3 tables in a dry room",
+		wants: { build: "table", count: 3, dry: true },
 		reward: { credits: 80, effect: glad("Order, order", 0.04, 180) },
 		thanks: "We sat for three hours and passed one motion, in order. It was beautiful.",
 		sour: "Last night's meeting was settled by Emil Moreau standing on a crate. I have minuted it under protest.",
@@ -439,9 +441,9 @@ export const FAVOURS: readonly Favour[] = [
 		id: "something-to-look-at",
 		who: ["Scientist", "Teacher"],
 		from: 40,
-		ask: "The children know every fish by price. I would like them to see one that is not for supper.",
-		short: "An aquarium",
-		wants: { build: "aquarium", count: 1 },
+		ask: "The children know every fish by price. I would like them to see one that is not for supper. Four panes of glass under the water would do it.",
+		short: "4 glass walls",
+		wants: { build: "glass", count: 4 },
 		reward: { credits: 60, effect: glad("Fish with names") },
 		thanks: "They have named the grouper Minister Voss. I did not correct them.",
 		sour: "I drew them a fish on the wall. They asked what it tasted like.",
@@ -451,8 +453,8 @@ export const FAVOURS: readonly Favour[] = [
 		who: ["Engineer"],
 		from: 16,
 		ask: "It blows a steady twelve knots across the east decks and we are doing nothing with it. That is a waste I can hear.",
-		short: "A wind turbine",
-		wants: { build: "wind", count: 1 },
+		short: "2 wind turbines",
+		wants: { build: "wind", count: 2 },
 		reward: { credits: 45, effect: glad("The east wind, put to work") },
 		thanks: "It turned over at first light. I stood under it with a cup of tea like a man with a new car.",
 		sour: "Still twelve knots. Still nothing. I have stopped going to the east side.",
@@ -472,14 +474,16 @@ export const FAVOURS: readonly Favour[] = [
 
 /** What the game tells a favour about the town and the asker. */
 export interface FavourView {
-	/** How many of each build stand, by id. */
+	/** How many of each part built with the kit stand, by id, and of each seabed build. */
 	builds: Readonly<Record<string, number>>;
+	/** Of those, how many stand in a dry room. */
+	dry?: Readonly<Record<string, number>>;
 	/** What the colonist holds of each item (bag and store). */
 	items?: Readonly<Partial<Record<ItemId, number>>>;
 	residents: number;
 	/** Income tax, percent. */
 	tax?: number;
-	/** Whether the asker's own house has a park beside it. */
+	/** Whether the asker's own bunk has a planter within three cells of it. */
 	parkNear?: boolean;
 }
 
@@ -487,7 +491,7 @@ export interface FavourView {
 export const favourMet = (favour: Favour, view: FavourView): boolean => {
 	const w = favour.wants;
 	return (
-		(w.build === undefined || (view.builds[w.build] ?? 0) >= (w.count ?? 1)) &&
+		(w.build === undefined || ((w.dry ? view.dry : view.builds)?.[w.build] ?? 0) >= (w.count ?? 1)) &&
 		(w.item === undefined || (view.items?.[w.item] ?? 0) >= (w.n ?? 1)) &&
 		(w.residents === undefined || view.residents >= w.residents) &&
 		(w.taxAtMost === undefined || (view.tax ?? 100) <= w.taxAtMost) &&

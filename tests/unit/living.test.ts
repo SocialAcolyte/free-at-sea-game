@@ -130,11 +130,11 @@ describe("learning", () => {
 		const { living, store } = colonist({ creative: true, store: {}, tier: 0 });
 		expect(living.learn("knife")).toBe(true);
 		expect(store.size).toBe(0);
-		expect(living.sells("hall")).toBe(true);
-		expect(living.lock("hall")).toBe("");
+		expect(living.sells("cot")).toBe(true);
+		expect(living.lock("cot")).toBe("");
 		// Nothing waits for a tier, only for what it needs.
 		for (const n of living.tech().nodes) expect(n.why, n.id).not.toMatch(/^At |^Short /);
-		expect(living.tech().nodes.find((n) => n.id === "street")).toMatchObject({ state: "open", can: true, cost: "" });
+		expect(living.tech().nodes.find((n) => n.id === "wind")).toMatchObject({ state: "open", can: true, cost: "" });
 	});
 
 	it("lists what a tier has just opened, whatever it costs, less what is already owned", () => {
@@ -155,8 +155,8 @@ describe("learning", () => {
 				.sort(),
 		);
 		expect(living.opened(1, 2).every((n) => n.at === 2)).toBe(true);
-		expect(living.learn("street")).toBe(true);
-		expect(living.opened(0, 1).map((n) => n.id)).not.toContain("street");
+		expect(living.learn("wind")).toBe(true);
+		expect(living.opened(0, 1).map((n) => n.id)).not.toContain("wind");
 		expect(living.opened(0, 1)).toHaveLength(outpost.length - 1);
 	});
 
@@ -169,7 +169,7 @@ describe("learning", () => {
 	});
 });
 
-describe("what the Supplier sells", () => {
+describe("what can be built", () => {
 	it("is only what has its plan learned, and anything that has no plan", () => {
 		const { living } = colonist({ store: plenty, tier: NATION });
 		const plan = TREE.find((n) => n.kind === "build" && n.needs.length === 0) ?? TREE.find((n) => n.kind === "build");
@@ -192,7 +192,7 @@ describe("what the Supplier sells", () => {
 		expect(colonist({ tier: 0 }).living.lock(late.id)).toBe(tierName(late.at));
 		expect(colonist({ tier: late.at - 1 }).living.lock(late.id)).toBe(tierName(late.at));
 		expect(colonist({ tier: late.at }).living.lock(late.id)).toBe("Workbench");
-		expect(colonist({ tier: 0 }).living.lock("street")).toBe("Outpost");
+		expect(colonist({ tier: 0 }).living.lock("wind")).toBe("Outpost");
 	});
 
 	it("is, for a save from before the tree, every plan up to the tier reached", () => {
@@ -205,7 +205,7 @@ describe("what the Supplier sells", () => {
 
 	it("takes nothing as learned for a save that already has a kit", () => {
 		const { living } = colonist({ tier: 2, grandfather: true, saved: { tech: [], left: [], worn: [], held: null, skills: [0, 0, 0] } });
-		expect(living.sells("street")).toBe(false);
+		expect(living.sells("wind")).toBe(false);
 	});
 });
 

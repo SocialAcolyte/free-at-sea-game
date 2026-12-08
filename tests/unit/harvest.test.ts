@@ -4,7 +4,8 @@ import { BACK, createHarvest, SHOAL_BACK } from "@/game/harvest";
 import { ITEMS, type ItemId, materialsFor } from "@/game/saga";
 import { SEABED } from "@/game/seabed";
 import { REACH, SHOAL_REACH } from "@/game/survive";
-import { BUILDS, MAPS, PLATFORMS } from "@/game/world";
+import { MAPS } from "@/game/world";
+import { COSTS } from "@/game/blocks";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 
 /** The scene as far as the harvest needs it: somewhere to put a mesh, and a material to give it. Nothing is drawn. */
@@ -26,7 +27,7 @@ const SHOALS = [
 const ocean = () => null;
 const island = (x: number, z: number) => (Math.hypot(x - 60, z) < 20 ? Math.max(0.1, 2 - Math.hypot(x - 60, z) / 10) : null);
 const make = (climate: string, ground: (x: number, z: number) => number | null = ocean, taken?: [number, number][]) => createHarvest(scene().scene, { climate, ground, solid: () => false, shoals: SHOALS, taken });
-const SOLD = [...BUILDS, ...PLATFORMS, ...SEABED].map((b) => b.id as string).concat("upper", "base", "lane");
+const SOLD = SEABED.map((b) => b.id as string).concat("base", "lane");
 
 describe("what lies about", () => {
 	it("is the same every time the world is made", () => {
@@ -84,7 +85,7 @@ describe("what lies about", () => {
 	it.each(MAPS.map((m) => m.id))("holds, on open ocean in the %s, every item any bill can ask for", (climate) => {
 		// A survivor's bills are paid in items: one that cannot be found anywhere on a map could never be paid.
 		const here = new Set(Object.keys(make(climate).debug().kinds).map((key) => key.split(":")[0]));
-		const asked = new Set(SOLD.flatMap((id) => Object.keys(materialsFor(id, 4000))));
+		const asked = new Set([...SOLD.flatMap((id) => Object.keys(materialsFor(id, 4000))), ...Object.values(COSTS).flatMap((styles) => styles.flatMap((price) => Object.keys(price).filter((key) => key !== "credits")))]);
 		expect([...asked].filter((item) => !here.has(item))).toEqual([]);
 	});
 

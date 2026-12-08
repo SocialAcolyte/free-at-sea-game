@@ -4,17 +4,19 @@ import { bioOf, favourCards, favourFor, favourKey, favourMet, favourOpen, FAVOUR
 import { ITEMS } from "@/game/saga";
 import { SEABED } from "@/game/seabed";
 import { START } from "@/game/tiers";
-import { BUILDS } from "@/game/world";
+import { PARTS } from "@/game/blocks";
+import { KIT_TO_COME } from "@/game/machines";
 
 const MOODS: Mood[] = ["happy", "fine", "sad"];
 /** Every job somebody in a town can have. */
 const JOBS = [...new Set([...Object.values(TRADES), ...Array.from({ length: 4000 }, (_, id) => callingOf(id))])];
-const BUILD_IDS = [...BUILDS, ...SEABED].map((b) => b.id as string);
+/** What a favour can ask to see built: the kit's parts, those it will have, and the seabed builds. */
+const BUILD_IDS = [...PARTS, ...KIT_TO_COME, ...SEABED].map((b) => b.id as string);
 const ITEM_IDS = Object.keys(ITEMS);
 /** What the game says weighs on a household (`pressures` in game.ts), and things that hang over a town. */
 const LABELS = ["Content", "Unhappy", "Hungry", "No power", "Off the grid", "Taxes", "Tax changes", "Congestion", "Neighbours", "No work", "Fouled water", "Oil", "Cold", "Climate", "Storm", "No town hall", "No services", "Something nobody mapped"];
 const nothing = (): FavourView => ({ builds: {}, items: {}, residents: 0, tax: 50, parkNear: false });
-const everything = (): FavourView => ({ builds: Object.fromEntries(BUILD_IDS.map((id) => [id, 9])), items: Object.fromEntries(ITEM_IDS.map((id) => [id, 99])), residents: 2000, tax: 0, parkNear: true });
+const everything = (): FavourView => ({ builds: Object.fromEntries(BUILD_IDS.map((id) => [id, 9])), dry: Object.fromEntries(BUILD_IDS.map((id) => [id, 9])), items: Object.fromEntries(ITEM_IDS.map((id) => [id, 99])), residents: 2000, tax: 0, parkNear: true });
 
 describe("a bio", () => {
 	it("is two whole lines for anybody: how they reached the quay, and one small thing", () => {
@@ -236,5 +238,39 @@ describe("a favour's reward, on its card", () => {
 
 	it("asks on the first card for what is wanted, in a few words", () => {
 		for (const favour of FAVOURS) expect(favourCards(favour, who).asks.choices[0]?.note).toBe(favour.short);
+	});
+});
+
+describe("favours asked of the kit", () => {
+	const view = (builds: Record<string, number>, dry: Record<string, number> = {}): FavourView => ({ builds, dry, items: {}, residents: 100, tax: 50, parkNear: false });
+	const favour = (id: string) => FAVOURS.find((f) => f.id === id) as (typeof FAVOURS)[number];
+
+	it("asks for parts by their id, in the numbers the plan has", () => {
+		const wants = Object.fromEntries(FAVOURS.filter((f) => f.wants.build).map((f) => [f.id, [f.wants.build, f.wants.count ?? 1]]));
+		expect(wants).toMatchObject({
+			"a-lamp-on-the-far-quay": ["solar", 3],
+			"somewhere-green": ["planter", 2],
+			"a-school": ["desk", 2],
+			"a-clinic": ["cot", 1],
+			"more-pens": ["pen", 2],
+			"a-mast": ["mast", 1],
+			"a-light": ["beacon", 1],
+			"somewhere-to-argue": ["table", 3],
+			"something-to-look-at": ["glass", 4],
+			"wind-on-the-east-side": ["wind", 2],
+		});
+	});
+
+	it("counts them in the numbers asked", () => {
+		expect(favourMet(favour("a-lamp-on-the-far-quay"), view({ solar: 2 }))).toBe(false);
+		expect(favourMet(favour("a-lamp-on-the-far-quay"), view({ solar: 3 }))).toBe(true);
+	});
+
+	it("counts the hall's tables only where they stand in a dry room", () => {
+		const hall = favour("somewhere-to-argue");
+		expect(hall.wants.dry).toBe(true);
+		expect(favourMet(hall, view({ table: 5 }))).toBe(false);
+		expect(favourMet(hall, view({ table: 5 }, { table: 2 }))).toBe(false);
+		expect(favourMet(hall, view({ table: 5 }, { table: 3 }))).toBe(true);
 	});
 });

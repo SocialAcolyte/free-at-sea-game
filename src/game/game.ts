@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { createRenown } from "./renown";
-import { bodyAt, marksPassed, needsOf, openedBy, opensAt, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOf } from "./tiers";
+import { bodyAt, cellsOf, isMachine, marksPassed, needsOf, openedBy, opensAt, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOf } from "./tiers";
 import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
 import { type Area, areasOf, DARK_HOUSE, FOULED_MOOD, FOULED_MOST, foulAt, harbourOf, JAM_MOOD, type Node, previewOf, spoiled } from "./areas";
@@ -869,6 +869,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** What the parts built on the grid give the town a shift (economy.ts `kitSupply`), and the bunks among them: until they are set up, below, only the saved bunks, so a load keeps who sleeps in them. */
 	const savedBeds = (save?.kit ?? []).reduce((sum, row) => sum + (partOf(String(row[3]))?.sleeps ?? 0), 0);
 	let builtNow = (): KitSupply & { beds: number } => ({ power: 0, draw: 0, food: 0, grown: 0, beds: savedBeds });
+	/** What the tiers and the favours count of what is built with the kit (set up once the grid is, below). */
+	let kitTally = (): { cells: number; machines: number; afloat: boolean; below: number; counts: Map<string, number> } => ({ cells: 0, machines: 0, afloat: false, below: 0, counts: new Map() });
 	/** Fractions of a credit the other bases are owed, and what they and the lanes last brought in a shift. */
 	let awayOwed = 0;
 	const away = { income: 0, ore: 0, goods: 0, oreOut: 0, goodsOut: 0 };
@@ -1620,20 +1622,26 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 	};
 
-	/** Every base's platforms, and everything built: on the decks, on the seabed, and the domes under the water. */
-	const platformsAll = () => raft.moored() + others().reduce((sum, { base }) => sum + (base.summary?.platforms ?? 2), 0);
+	/** Everything built on this base: on the decks, on the seabed, and the domes under the water. */
 	const buildsHere = () => [...uses].filter(([i, use]) => use !== "bare" && raft.state(i) === "moored").length + sunk.length + domes.size;
-	const buildsAll = () => buildsHere() + others().reduce((sum, { base }) => sum + (base.summary?.builds ?? 0), 0);
-	/** What the tiers count of the town (tiers.ts). */
-	const tierView = (): TierView => ({
-		residents: everyone(),
-		platforms: platformsAll(),
-		builds: buildsAll(),
-		renown: renown.total(),
-		food: { made: flow.foodMade, needed: flow.foodEaten },
-		power: { made: flow.powerMade, needed: flow.powerUsed },
-		water: { made: flow.waterMade, needed: flow.waterDrunk },
-	});
+	/** Every base's cells of kit deck and machines at work: this one's as it stands, the others' as last measured. */
+	const cellsAll = () => kitTally().cells + others().reduce((sum, { base }) => sum + (base.summary?.cells ?? 0), 0);
+	const machinesAll = () => kitTally().machines + sunk.length + others().reduce((sum, { base }) => sum + (base.summary?.machines ?? 0), 0);
+	/** What the tiers count of the base (tiers.ts): what has been built with the kit, and who has a bunk. */
+	const tierView = (): TierView => {
+		const kit = kitTally();
+		return {
+			residents: everyone(),
+			cells: cellsAll(),
+			machines: machinesAll(),
+			renown: renown.total(),
+			food: { made: flow.foodMade, needed: flow.foodEaten },
+			power: { made: flow.powerMade, needed: flow.powerUsed },
+			water: { made: flow.waterMade, needed: flow.waterDrunk },
+			afloat: kit.afloat,
+			below: kit.below,
+		};
+	};
 	/** Something of a kind built: the first of each kind is marked with Renown. */
 	const raised = (kind: string) => {
 		if (builtOnce.has(kind)) return;
@@ -1643,14 +1651,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** Residents and platforms past a mark, each paid once in Renown. A town counted for the first time is taken as it stands. */
 	const growth = () => {
-		const [people, decks] = [marksPassed("residents", everyone()), marksPassed("platforms", platformsAll())];
+		const [people, decks] = [marksPassed("residents", everyone()), marksPassed("cells", cellsAll())];
 		if (marks.residents < 0 || marks.platforms < 0) return void Object.assign(marks, { residents: people, platforms: decks });
 		if (people > marks.residents) {
 			renown.gain(RENOWN.residents * (people - marks.residents), `${everyone()} residents`);
 			marks.residents = people;
 		}
 		if (decks > marks.platforms) {
-			renown.gain(RENOWN.platforms * (decks - marks.platforms), `${platformsAll()} platforms`);
+			renown.gain(RENOWN.cells * (decks - marks.platforms), `${cellsAll()} cells of deck`);
 			marks.platforms = decks;
 		}
 	};
@@ -2202,6 +2210,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			jobs,
 			platforms: raft.moored(),
 			builds: buildsHere(),
+			cells: kitTally().cells,
+			machines: kitTally().machines + sunk.length,
 			power: { made: flow.powerMade - flow.powerBy.lanes, used: flow.powerUsed },
 			food: { made: flow.foodMade - flow.foodBy.larder - flow.foodBy.lanes, eaten: flow.foodEaten },
 			oreMade: flow.oreMade,
@@ -6102,6 +6112,33 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// Never down through a deck from on it: under a deck's planks is the hull.
 		return deck === null ? (top > -0.02 || me.y < -0.05 || raft.nearestDeck(x, z).d >= 1.02 ? top : null) : Math.max(deck, top);
 	};
+	// ── What the kit adds up to, for the tiers and the favours (tiers.ts) ─────────────────────────────────────────────────
+	let tallyAt = -1;
+	let tally = kitTally();
+	kitTally = () => {
+		if (blocks.stamp() === tallyAt) return tally;
+		tallyAt = blocks.stamp();
+		const all = blocks.all();
+		const counts = new Map<string, number>();
+		let below = 0;
+		const surfaces: { x: number; z: number; top: number }[] = [];
+		for (const one of all) {
+			counts.set(one.id, (counts.get(one.id) ?? 0) + 1);
+			const [x, y, z] = one.at;
+			const part = partOf(one.id);
+			// A floor is walked on at the foot of its cell, a pontoon on the top of its own.
+			if (part?.walk === "stand" && !one.pass) surfaces.push({ x, z, top: GRID_Y + (part.slot === "floor" ? y : y + 1) * RISE });
+			const foot = GRID_Y + y * RISE;
+			if (foot < 0 && blocks.dry(x, y, z)) below = Math.max(below, Math.ceil(-foot / RISE - 1e-6));
+		}
+		const machines = all.filter((one) => isMachine(one.id)).length;
+		const lift = blocks.buoyancy();
+		// While the hex raft is still the floor the kit is laid on, it carries whatever stands on it.
+		const afloat = raft.list().length > 0 || (lift.count > 0 && lift.spare >= 0 && lift.steady);
+		tally = { cells: cellsOf(surfaces), machines, afloat, below, counts };
+		return tally;
+	};
+
 	// ── Rubbish adrift, and taking it out of the sea (trash.ts) ────────────────────────────────────────────────────────
 	const trash = createTrash(scene, { seed: VILLAGE_SEED + 77, isLand: (x, z) => scenery.ground(x, z) !== null, taken: world.trash?.taken ?? [] });
 	trash.shift(adrift.x, adrift.z);
