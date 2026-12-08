@@ -15,12 +15,13 @@ import { createLurkers, lightOf, type Light } from "./lurkers";
 import { isMyth, type MythId, mythOf, RELICS } from "./myth";
 import { createMyth, type MythAround, type MythSaid, type Witness } from "./mythworld";
 import { type Around, createPelagic, type Kind as LifeKind } from "./pelagic";
-import { bedStorey, createFleet, type Dock, DRONE_COST, DRONES, drowned, type Env as DroneEnv, type FleetSave, middleOf, SQUID } from "./drones";
+import { bedStorey, createFleet, type Dock, DRONE_COST, DRONES, drowned, type Env as DroneEnv, type FleetSave, SQUID } from "./drones";
 import { createDroneView, type DroneScene } from "./droneView";
 import { LURKER_NAME, prop } from "./props";
 import { named, NIGHT_LINES, WATCH_LINES } from "./saga";
 import { DECK_CHOP, drapedShare, FRAGMENT, glassFragment, LAMP, painted, STILL, tinted, vertex, vertexDraped } from "./shapes";
-import { backOf, BAR_SLOTS, barFind, barFrom, barPlaceFor, type BarSave, barSave, type BarSlot, barStep, BLOCK, type BlockSave, cellAt, type Cell, COLOURS, cornerOf, createBlocks, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, madeOf, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, type Refusal, REFUSALS, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
+import { backOf, BAR_SLOTS, barFind, barFrom, barPlaceFor, type BarSave, barSave, type BarSlot, barStep, BLOCK, type BlockSave, type Blocks, cellAt, type Cell, COLOURS, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, madeOf, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, type Refusal, REFUSALS, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
+import { BASE_FRAME, cellIn, createWorks, type Frame, frameAt, isFoundation, middleIn, partsOfSave, quarterIn, toWorld, type WorksSave, yawAlong } from "./works";
 import { KIT } from "./kit";
 import { createThumbs } from "./thumbs";
 import { GUIDE, grownAt, growthStage, guideGroups } from "./fieldguide";
@@ -320,8 +321,11 @@ export interface Save {
 	sea?: [number, string[]][];
 	/** Glass domes under the water: each one's cell, the level its floor is at and what it is fitted out as. */
 	domes?: [number, number, number, string][];
-	/** Modules built freely on the grid (blocks.ts): each one's cell and what it is. */
-	kit?: BlockSave;
+	/**
+	 * Modules built freely (blocks.ts), in structures (works.ts): each structure's frame, and each part's cell in it and
+	 * what it is. A save from before there were structures has the parts alone, all on the base's grid (`migrateWorks`).
+	 */
+	kit?: BlockSave | WorksSave;
 	/** The bar of parts kept to hand (blocks.ts `barSave`). */
 	bar?: BarSave;
 	/** The builder drones (drones.ts): how many, what is marked for them, and what lies wrecked. */
@@ -867,7 +871,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** What the shipping lanes carry this shift: power and food in and out of this base, and what each other base is relieved of. */
 	const lanes = { powerIn: 0, foodIn: 0, powerOut: 0, foodOut: 0, relief: new Map<number, { power: number; food: number }>() };
 	/** What the parts built on the grid give the town a shift (economy.ts `kitSupply`), and the bunks among them: until they are set up, below, only the saved bunks, so a load keeps who sleeps in them. */
-	const savedBeds = (save?.kit ?? []).reduce((sum, row) => sum + (partOf(String(row[3]))?.sleeps ?? 0), 0);
+	const savedBeds = partsOfSave(save?.kit).reduce((sum, row) => sum + (partOf(String(row[3]))?.sleeps ?? 0), 0);
 	let builtNow = (): KitSupply & { beds: number } => ({ power: 0, draw: 0, food: 0, grown: 0, beds: savedBeds });
 	/** Fractions of a credit the other bases are owed, and what they and the lanes last brought in a shift. */
 	let awayOwed = 0;
@@ -3761,7 +3765,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			air: [...air].filter(([v]) => uppers.has(v)).map(([v, at]) => [v, at.q, at.r] as [number, number, number]),
 			sea: [...lowers].filter(([j]) => stateOf(j) === "moored").map(([j, fits]) => [j, [...fits]] as [number, string[]]),
 			domes: [...domes.values()].map((d) => [d.q, d.r, d.level, d.fit] as [number, number, number, string]),
-			kit: blocks.save(),
+			kit: kitWorks.save(),
 			bar: barSave(bar),
 			rovs: rovFleet.save(),
 			guide: [...guide],
@@ -4128,8 +4132,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** The edge of what has been built of modules, with open water beyond the way the colonist is going or facing: where stepping off it lands them. */
 	const ledgeSpot = () => {
-		if (me.stair || me.wet || me.ashore || me.cellar || me.level || !blocks.size || FREEBOARD + me.y < 0.05) return null;
-		const on = blocks.underfoot(me.x, me.z, FREEBOARD + me.y, GRID);
+		if (me.stair || me.wet || me.ashore || me.cellar || me.level || !kitWorks.size() || FREEBOARD + me.y < 0.05) return null;
+		const on = kitWorks.underfoot(me.x, me.z, FREEBOARD + me.y, GRID);
 		if (on.top === null || Math.abs(on.top - (FREEBOARD + me.y)) > 0.05) return null;
 		const going = Math.hypot(me.wx, me.wz) > 0.05;
 		const yaw = follow.yaw();
@@ -4140,7 +4144,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (raft.nearestDeck(spot.x, spot.z).d < 1.05 || (land !== null && land > -0.3)) return null;
 		for (const d of [0.08, 0.15, 0.22]) {
 			const [x, z] = [me.x + dx * d, me.z + dz * d];
-			if (d > 0.1 && blocks.stack(Math.floor(x / BLOCK), Math.floor(z / BLOCK)).some((y) => y >= -2)) return null;
+			if (d > 0.1 && kitWorks.stackAt(x, z, GRID).some((y) => y >= -2)) return null;
 		}
 		return { ...spot, high: me.y > 0.3 };
 	};
@@ -4604,15 +4608,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const DECK_TOUCH = 1.12;
 	/** How far the bow and the stern of each boat are from its middle, as each is drawn (see `scaleOf`). */
 	const HULL_HALF: Record<VesselId, number> = { tug: 0.56, dinghy: 0.17, skiff: 0.2, speedboat: 0.31, jetski: 0.14, sub: 0.23, plane: 0.45 };
-	// ── Free building: modules on a grid, set down by hand (blocks.ts) ─────────────────────────────────────────────────
-	const blocks = createBlocks(save?.kit);
+	// ── Free building: modules on a grid, set down by hand (blocks.ts), in structures each on a grid of its own (works.ts)
+	const kitWorks = createWorks(save?.kit);
+	/** Where a structure's grid lies (works.ts): the first's is the town's own. */
+	const frameOf = (s: number): Frame => kitWorks.get(s)?.frame ?? BASE_FRAME;
 	/** What the parts give the town, worked out again only when one is put or taken, or a room under a deck is; a bunk more or less is a resident more or less. */
 	let builtAt = -1;
 	let built = builtNow();
 	builtNow = () => {
-		if (blocks.stamp() === builtAt) return built;
-		builtAt = blocks.stamp();
-		const s = blocks.systems();
+		if (kitWorks.stamp() === builtAt) return built;
+		builtAt = kitWorks.stamp();
+		const s = kitWorks.systems();
 		const beds = built.beds;
 		// The rooms under the decks: a bunk room sleeps four, and a garden grows greens under its lamps, a kilo and more a day for six kWh.
 		const sea = [...[...lowers].filter(([j]) => stateOf(j) === "moored").flatMap(([, fits]) => fits), ...[...domes.values()].map((d) => d.fit)];
@@ -4646,8 +4652,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				const c = spotOf(j);
 				return raft.deckLiftAt(c.x, c.z, x, z);
 			}
-		} else if (!me.cellar && blocks.size && (me.y > 0.01 || me.y < -0.01 || raft.nearestDeck(x, z).d >= 1.02)) {
-			const under = blocks.underfoot(x, z, FREEBOARD + me.y, GRID);
+		} else if (!me.cellar && kitWorks.size() && (me.y > 0.01 || me.y < -0.01 || raft.nearestDeck(x, z).d >= 1.02)) {
+			const under = kitWorks.underfoot(x, z, FREEBOARD + me.y, GRID);
 			if (under.top !== null && Math.abs(under.top - (FREEBOARD + me.y)) < 0.05) return blockLift(x, z, under.top);
 		}
 		return raft.deckLift(x, z);
@@ -4770,7 +4776,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		price: (item) => sellsFor(item),
 		itemName: (item, n) => itemName(item, n),
 		// Anything the base has by that name: a deck put to that use, a module built on the grid, a plan learned.
-		built: (what) => [...uses.values()].filter((use) => (use as string) === what).length + blocks.all().filter((part) => part.id === what).length + (living.owned(what) ? 1 : 0),
+		built: (what) => [...uses.values()].filter((use) => (use as string) === what).length + kitWorks.all().filter((part) => part.id === what).length + (living.owned(what) ? 1 : 0),
 		tier: () => tier + 1,
 		renown,
 		plan: (id) => {
@@ -5103,13 +5109,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		grownNow = list;
 	};
 	const paintOf = (one: Placed): Rgb => COLOURS[one.colour]?.tint ?? OWN.get(`${one.id}:${one.style}`) ?? [1, 1, 1];
-	/** One of something to draw: where it stands from the grid's own corner, turned and painted how. */
+	/** One of something to draw: where it stands from the grid's own corner, turned (quarters, and `yaw` more for its structure's frame) and painted how. */
 	interface Row {
 		x: number;
 		y: number;
 		z: number;
 		turn: number;
 		tint: Rgb;
+		yaw?: number;
 	}
 	type PieceLists = Map<string, { make: () => THREE.BufferGeometry; rows: Row[] }>;
 	/** How each part is drawn in each style (and, for a roof, each step up a run of slopes), made once. */
@@ -5126,12 +5133,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const POSTED = new Set<PartId>(["wall", "window", "door", "hull", "glass", "lock"]);
 	/** The way a wall on each edge runs, from its −x end to its +x end as it is drawn: [x, z]. */
 	const RUNS = [[1, 0], [0, -1], [-1, 0], [0, 1]] as const;
-	/** The pieces a build is drawn as, each part's listed under the mesh it is an instance of; and a post wherever a run of wall ends or turns. */
-	const piecesOf = (all: readonly Placed[], store: ReturnType<typeof createBlocks>, ghosts = false) => {
-		const lists: PieceLists = new Map();
+	/**
+	 * The pieces a build is drawn as, each part's listed under the mesh it is an instance of; and a post wherever a run
+	 * of wall ends or turns. A structure's parts are laid out in its own frame (works.ts): `add` takes a row in the
+	 * frame's own terms and lists it where the frame puts it, turned with it, so every structure's are in the same
+	 * lists and one mesh draws each piece wherever it is.
+	 */
+	const piecesOf = (all: readonly Placed[], store: Blocks, ghosts = false, frame: Frame = BASE_FRAME, lists: PieceLists = new Map()) => {
 		const add = (name: string, make: () => THREE.BufferGeometry, row: Row) => {
 			const list = lists.get(name) ?? { make, rows: [] };
-			list.rows.push(row);
+			const w = frame.yaw || frame.x || frame.z ? toWorld(frame, row.x, row.z) : row;
+			list.rows.push(frame.yaw || frame.x || frame.z ? { ...row, x: w.x, z: w.z, yaw: (row.yaw ?? 0) + frame.yaw } : row);
 			lists.set(name, list);
 		};
 		const posts = new Set<string>();
@@ -5173,8 +5185,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		return { lists, add };
 	};
-	/** What friends have built on their own grids, as heard over the network: drawn and stood on here. Each is `o` from its town's middle. */
-	const peerBuilds = new Map<string, { key: number; store: ReturnType<typeof createBlocks>; pieces: PieceSet; o: [number, number]; base: { x: number; z: number } }>();
+	/** What friends have built on their own grids, as heard over the network: drawn and stood on here. Each is `o` from its town's middle, its structures each where its frame puts it from there. */
+	const peerBuilds = new Map<string, { key: number; store: ReturnType<typeof createWorks>; pieces: PieceSet; o: [number, number]; base: { x: number; z: number } }>();
 	const dropBuild = (id: string) => {
 		const build = peerBuilds.get(id);
 		if (!build) return;
@@ -5185,22 +5197,30 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		peerBuilds.delete(id);
 	};
 	/** A friend's town as heard: draws what they have built on it, again only when it is another build. */
-	const hearBuild = (id: string, base: { x: number; z: number; mk?: number; mods?: { k: number; o: [number, number]; d: number[] } } | null | undefined) => {
+	const hearBuild = (id: string, base: { x: number; z: number; mk?: number; mods?: Mods } | null | undefined) => {
 		const had = peerBuilds.get(id);
 		if (!base || (base.mk === undefined && !base.mods)) return dropBuild(id);
 		if (had) had.base = { x: base.x, z: base.z };
 		const mods = base.mods;
 		if (!mods || mods.k !== base.mk || had?.key === mods.k) return;
 		dropBuild(id);
-		const store = createBlocks();
+		const store = createWorks();
+		// Its structures, each where it lies from the grid's origin; a build from before there were any is all on the first.
+		const frames = new Map<number, number>([[0, 0]]);
+		for (let n = 0; n + 3 < (mods.f?.length ?? 0); n += 4) {
+			const [sid, x, z, yaw] = [mods.f?.[n] ?? 0, mods.f?.[n + 1] ?? 0, mods.f?.[n + 2] ?? 0, mods.f?.[n + 3] ?? 0];
+			if (sid !== 0 && !frames.has(sid)) frames.set(sid, store.add({ x, z, yaw }).id);
+		}
 		for (let n = 0; n + 3 < mods.d.length; n += 4) {
 			const what = unpackPart(mods.d[n + 3] ?? 0);
-			store.put(mods.d[n] ?? 0, mods.d[n + 1] ?? 0, mods.d[n + 2] ?? 0, what.id, what.turn, what.colour, 0, what.style, what.pass);
+			store.put(frames.get(mods.s?.[n / 4] ?? 0) ?? 0, mods.d[n] ?? 0, mods.d[n + 1] ?? 0, mods.d[n + 2] ?? 0, what.id, what.turn, what.colour, 0, what.style, what.pass);
 		}
 		// A friend building where it can be heard: their part goes down over there.
 		if (had) audio.plant({ x: base.x + mods.o[0] - adrift.x, y: FREEBOARD, z: base.z + mods.o[1] - adrift.z });
 		const build = { key: mods.k, store, pieces: new Map() as PieceSet, o: mods.o, base: { x: base.x, z: base.z } };
-		layPieces(build.pieces, piecesOf(store.all(), store).lists, mods.o[0], mods.o[1]);
+		const lists: PieceLists = new Map();
+		for (const st of store.list()) piecesOf(st.blocks.all(), st.blocks, false, st.frame, lists);
+		layPieces(build.pieces, lists, mods.o[0], mods.o[1]);
 		for (const made of build.pieces.values()) made.mesh.visible = made.mesh.count > 0;
 		peerBuilds.set(id, build);
 	};
@@ -5224,7 +5244,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const { top } = build.store.underfoot(x, z, feet, at);
 			if (top === null) continue;
 			if (top > 0.05) return { top, room: false };
-			if (!me.wet && build.store.dry(...cellAt(x, top + 0.03, z, at))) return { top, room: true };
+			if (!me.wet && build.store.dryAt(x, top + 0.03, z, at)) return { top, room: true };
 		}
 		return null;
 	};
@@ -5235,9 +5255,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const peerRoom = (x: number, y: number, z: number): number | null => {
 		for (const build of peerBuilds.values()) {
 			const at = peerOrigin(build);
-			const cell = cellAt(x, y, z, at);
-			if (!build.store.dry(cell[0], cell[1], cell[2])) continue;
-			const foot = cornerOf(cell, at).y;
+			const room = build.store.roomAt(x, y, z, at);
+			if (!room) continue;
+			const foot = GRID_Y + room.at[1] * RISE;
 			return build.store.underfoot(x, z, foot + 0.03, at).top ?? foot;
 		}
 		return null;
@@ -5248,34 +5268,34 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return top === null || !mine ? null : top + raft.heightAt(x, z, raft.deckChop()) * drapedShare(top);
 	};
 	/** Whether anything built stands across the way from one point to another (each x, y, z): looked at every hand's breadth, so a long stride does not carry through a wall. */
-	const barredIn = (store: ReturnType<typeof createBlocks>, origin: { x: number; z: number }, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot: boolean) => {
-		if (!store.size) return false;
+	const barredIn = (store: ReturnType<typeof createWorks>, origin: { x: number; z: number }, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot: boolean) => {
+		if (!store.size()) return false;
 		const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 0.012));
 		for (let i = 1; i <= n; i++) if (store.solidAt(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, z0 + ((z1 - z0) * i) / n, origin, afoot)) return true;
 		return false;
 	};
-	const barred = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot = false) => barredIn(blocks, GRID, x0, y0, z0, x1, y1, z1, afoot);
+	const barred = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot = false) => barredIn(kitWorks, GRID, x0, y0, z0, x1, y1, z1, afoot);
 	/** The same across what friends have built, heights over the still sea: their walls and machines are as solid as one's own, their doors as open. */
 	const peerBarred = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, afoot = false) => {
 		for (const build of peerBuilds.values()) if (barredIn(build.store, peerOrigin(build), x0, y0, z0, x1, y1, z1, afoot)) return true;
 		return false;
 	};
 	laidAt = (x, z) => {
-		if (!blocks.size) return false;
-		const { top } = blocks.underfoot(x, z, GRID_Y + 0.01, GRID);
+		if (!kitWorks.size()) return false;
+		const { top } = kitWorks.underfoot(x, z, GRID_Y + 0.01, GRID);
 		return top !== null && top > GRID_Y - 0.03;
 	};
 	/** After building: dresses again each deck whose rail a gangway has come to cross, or crosses no longer. */
 	let gappedAt = -1;
 	const regap = () => {
-		if (blocks.stamp() === gappedAt) return;
-		gappedAt = blocks.stamp();
+		if (kitWorks.stamp() === gappedAt) return;
+		gappedAt = kitWorks.stamp();
 		// Only decks near what lies at their height can have a gangway across them.
 		let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
-		for (const { at } of blocks.all()) {
+		for (const { at, s } of kitWorks.all()) {
 			if (at[1] !== 0 && at[1] !== -1) continue;
-			const c = cornerOf(at, GRID);
-			[x0, x1, z0, z1] = [Math.min(x0, c.x), Math.max(x1, c.x + BLOCK), Math.min(z0, c.z), Math.max(z1, c.z + BLOCK)];
+			const c = middleIn(frameOf(s), at);
+			[x0, x1, z0, z1] = [Math.min(x0, c.x - BLOCK), Math.max(x1, c.x + BLOCK), Math.min(z0, c.z - BLOCK), Math.max(z1, c.z + BLOCK)];
 		}
 		for (const k of raft.list()) {
 			if (isUpper(k) || raft.state(k) !== "moored") continue;
@@ -5288,30 +5308,41 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		regap();
 		// Drawn again when something is built or taken away, and every half day as what is under the water grows over.
 		const ghosts = building !== null;
-		const stamp = `${blocks.stamp()}:${Math.floor(worldClock() / (DAY_SECONDS / 2))}:${ghosts}:${rovFleet.stamp()}`;
+		const stamp = `${kitWorks.stamp()}:${Math.floor(worldClock() / (DAY_SECONDS / 2))}:${ghosts}:${rovFleet.stamp()}`;
 		if (blocksDrawn === stamp) return;
 		blocksDrawn = stamp;
-		const { lists, add } = piecesOf(blocks.all(), blocks, ghosts);
+		// Every structure's parts in the same lists, each laid out where its frame puts it: one mesh a piece for all of them.
+		const lists: PieceLists = new Map();
 		reef.fill(0);
-		for (const { at, top, age } of blocks.settled(worldClock())) {
-			const stage = growthStage(age / DAY_SECONDS);
-			reef[stage] = (reef[stage] ?? 0) + 1;
-			if (!stage) continue;
-			// It stands on the part's top: a floor's is at the foot of its cell, a pontoon's at the head of it.
-			for (const growth of GROWTHS) if (stage >= growth.stage) add(`grow:${growth.name}`, flat(growth.make), { x: (at[0] + 0.5) * B, y: GRID_Y + at[1] * RISE + top, z: (at[2] + 0.5) * B, turn: (at[0] * 7 + at[2] * 3) & 3, tint: growth.tint });
-			for (const id of grownAt(stage, WARM)) enter(id);
+		for (const st of kitWorks.list()) {
+			if (!st.blocks.size) continue;
+			const { add } = piecesOf(st.blocks.all(), st.blocks, ghosts, st.frame, lists);
+			for (const { at, top, age } of st.blocks.settled(worldClock())) {
+				const stage = growthStage(age / DAY_SECONDS);
+				reef[stage] = (reef[stage] ?? 0) + 1;
+				if (!stage) continue;
+				// It stands on the part's top: a floor's is at the foot of its cell, a pontoon's at the head of it.
+				for (const growth of GROWTHS) if (stage >= growth.stage) add(`grow:${growth.name}`, flat(growth.make), { x: (at[0] + 0.5) * B, y: GRID_Y + at[1] * RISE + top, z: (at[2] + 0.5) * B, turn: (at[0] * 7 + at[2] * 3) & 3, tint: growth.tint });
+				for (const id of grownAt(stage, WARM)) enter(id);
+			}
+			footings(st.blocks.all(), st.frame, (name, make, row) => add(`${name}:fixed`, make, row));
 		}
-		footings(blocks.all(), (name, make, row) => add(`${name}:fixed`, make, row));
 		layPieces(pieces, lists, -gridAt.x, -gridAt.z);
 		// What is marked for the drones: each part as a blueprint where it will stand, and a red mark on each part to come away.
-		const planned = piecesOf(plans.all(), plans);
-		footings(plans.all(), (name, make, row) => planned.add(`${name}:fixed`, make, row));
-		const marked: PieceLists = new Map([...planned.lists].map(([name, list]) => [`${name}:plan`, list]));
+		const plannedLists: PieceLists = new Map();
+		for (const st of kitWorks.list()) {
+			if (!st.plans.size) continue;
+			const planned = piecesOf(st.plans.all(), st.plans, false, st.frame, plannedLists);
+			footings(st.plans.all(), st.frame, (name, make, row) => planned.add(`${name}:fixed`, make, row));
+		}
+		const marked: PieceLists = new Map([...plannedLists].map(([name, list]) => [`${name}:plan`, list]));
 		for (const job of rovFleet.jobs()) {
 			if (job.kind !== "take") continue;
 			const shape = job.slot === "f" ? "floor" : job.slot === "c" ? "cell" : "edge";
 			const list = marked.get(`mark:${shape}:plan`) ?? { make: flat([() => (shape === "floor" ? piece(B * 1.02, 0.03, B * 1.02, 0, -0.022, 0) : shape === "cell" ? piece(B * 1.02, RISE * 1.02, B * 1.02, 0, -0.002, 0) : piece(B * 1.02, RISE, 0.03, 0, 0, B / 2 - 0.008))]), rows: [] };
-			list.rows.push({ x: (job.at[0] + 0.5) * B, y: GRID_Y + job.at[1] * RISE, z: (job.at[2] + 0.5) * B, turn: job.slot === "f" || job.slot === "c" ? 0 : Number(job.slot[1]), tint: [2, 0, 0] });
+			const f = frameOf(job.s);
+			const w = toWorld(f, (job.at[0] + 0.5) * B, (job.at[2] + 0.5) * B);
+			list.rows.push({ x: w.x, y: GRID_Y + job.at[1] * RISE, z: w.z, turn: job.slot === "f" || job.slot === "c" ? 0 : Number(job.slot[1]), tint: [2, 0, 0], yaw: f.yaw });
 			marked.set(`mark:${shape}:plan`, list);
 		}
 		layPieces(planPieces, marked, -gridAt.x, -gridAt.z);
@@ -5328,10 +5359,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		...[-1, 1].map((s) => () => painted(piece(B - 0.02, 0.008, 0.008, 0, -0.07, s * (B / 2 - 0.012)), [0.34, 0.37, 0.4])),
 		...[-1, 1].map((s) => () => painted(piece(0.008, 0.008, B - 0.02, s * (B / 2 - 0.012), -0.07, 0), [0.34, 0.37, 0.4])),
 	]);
-	const footings = (all: readonly Placed[], add: (name: string, make: () => THREE.BufferGeometry, row: Row) => void) => {
+	const footings = (all: readonly Placed[], frame: Frame, add: (name: string, make: () => THREE.BufferGeometry, row: Row) => void) => {
 		const stood = new Set<string>();
 		for (const one of all) {
-			if ((one.slot !== "f" && one.slot !== "c") || one.at[1] > -3 || one.at[1] !== bedLevel(one.at[0], one.at[2]) || stood.has(`${one.at[0]},${one.at[2]}`)) continue;
+			if ((one.slot !== "f" && one.slot !== "c") || one.at[1] > -3 || one.at[1] !== bedLevel(one.at[0], one.at[2], frame) || stood.has(`${one.at[0]},${one.at[2]}`)) continue;
 			if (one.slot === "c" && partOf(one.id)?.walk === "none") continue;
 			stood.add(`${one.at[0]},${one.at[2]}`);
 			add("pile", pileMake, { x: (one.at[0] + 0.5) * B, y: GRID_Y + one.at[1] * RISE, z: (one.at[2] + 0.5) * B, turn: 0, tint: [1, 1, 1] });
@@ -5346,7 +5377,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const tint = mesh.geometry.getAttribute("aTint") as THREE.InstancedBufferAttribute;
 			rows.forEach((row, n) => {
 				const paint = row.tint;
-				m.makeTranslation(row.x + ox, row.y, row.z + oz).multiply(turn.makeRotationY((row.turn * Math.PI) / 2));
+				m.makeTranslation(row.x + ox, row.y, row.z + oz).multiply(turn.makeRotationY((row.yaw ?? 0) + (row.turn * Math.PI) / 2));
 				mesh.setMatrixAt(n, m);
 				tint.setXYZ(n, paint[0], paint[1], paint[2]);
 			});
@@ -5359,6 +5390,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** The module in hand, while building; null when not. And the shape it is being set down as, turned and painted how. */
 	let building: PartId | null = null;
 	const making = { turn: 0, colour: 0, style: 0, pass: false };
+	/** How far a structure begun with nothing to fix to is turned past the way the builder looks, in fine steps (`FINE_TURN`). */
+	let fineTurn = 0;
 	/**
 	 * The bar: nine places of parts kept to hand, and which of them is chosen (-1 for none: an empty hand). The part in
 	 * hand, its style and its paint are the chosen place's; changing either changes the place.
@@ -5396,7 +5429,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (undone.length > 200) undone.shift();
 	};
 	/** Puts a part back as it was. */
-	const restore = (one: Placed) => blocks.put(one.at[0], one.at[1], one.at[2], one.id, one.turn, one.colour, one.born, one.style, one.pass);
+	const restore = (one: Placed) => kitWorks.put(one.s, one.at[0], one.at[1], one.at[2], one.id, one.turn, one.colour, one.born, one.style, one.pass);
 	/** Takes the part in hand: its first style if the one in hand is not one it comes in. */
 	const takeUp = (id: PartId | null) => {
 		if (!id) return barChoose(-1);
@@ -5447,7 +5480,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		mesh.visible = false;
 		return { mesh, key: "", yes: null as THREE.BufferGeometry | null, no: null as THREE.BufferGeometry | null, shown: false };
 	})();
-	const previewStep = (cell: Cell | null, refused: boolean, dt: number) => {
+	const previewStep = (cell: Cell | null, refused: boolean, dt: number, frame: Frame = BASE_FRAME, turn = 0) => {
 		const part = cell ? partInHand() : null;
 		if (!cell || !part) {
 			preview.mesh.visible = preview.shown = false;
@@ -5457,36 +5490,46 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (key !== preview.key) {
 			preview.yes?.dispose();
 			preview.no?.dispose();
-			preview.yes = partShape(part.id, part.style, paintOf({ ...part, at: cell, slot: "c", born: 0 }));
+			preview.yes = partShape(part.id, part.style, paintOf({ ...part, at: cell, slot: "c", born: 0, s: 0 }));
 			preview.no = partShape(part.id, part.style, [1, 1, 1], [0.95, 0.24, 0.2]);
 			preview.key = key;
 		}
 		const shape = refused ? preview.no : preview.yes;
 		if (!shape) return;
 		preview.mesh.geometry = shape;
-		const c = cornerOf(cell, GRID);
+		const c = middleIn(frame, cell);
+		const foot = GRID_Y + cell[1] * RISE;
 		// A deck's boards lie just under the foot of their cell, where a deck's own planks would hide them: shown a hair proud.
 		const proud = partOf(part.id)?.slot === "floor" ? 0.006 : 0;
-		const to = new THREE.Vector3(c.x + B / 2, c.y + proud + blockLift(c.x + B / 2, c.z + B / 2, c.y), c.z + B / 2);
+		const to = new THREE.Vector3(c.x, foot + proud + blockLift(c.x, c.z, foot), c.z);
 		// It slides to the next cell with the mark; from nowhere, or from far off, it is simply there.
 		if (preview.shown && preview.mesh.position.distanceTo(to) < 3 * B && dt > 0) preview.mesh.position.lerp(to, 1 - Math.exp(-GHOST_RATE * dt));
 		else preview.mesh.position.copy(to);
-		preview.mesh.rotation.y = (part.turn * Math.PI) / 2;
+		// Turned with its structure's frame (any angle), and a quarter at a time in it.
+		preview.mesh.rotation.y = frame.yaw + (turn * Math.PI) / 2;
 		preview.mesh.visible = preview.shown = true;
 	};
 	/** The same shape in red, for where the part cannot go; and where the mark is on its way to, so that it slides from cell to cell. */
 	const ghostPaint = { yes: ghost.geometry, no: painted(ghost.geometry.clone(), [0.95, 0.24, 0.2]) };
 	const ghostGoal = { position: new THREE.Vector3(), scale: new THREE.Vector3(), shown: false, refused: "" };
 	const GHOST_RATE = 26;
-	/** The quarter the colonist (or the view, below) looks along: a part set down faces that way. */
-	const facing = () => Math.round(Math.atan2(-Math.cos(follow.yaw()), -Math.sin(follow.yaw())) / (Math.PI / 2));
-	/** How the part in hand would be turned where it is set down now: a wall on the far side of its cell, a roof rising away, a stair climbing away. */
-	const turnNow = () => (((facing() + making.turn + (building === "roof" ? 2 : 0)) % 4) + 4) % 4;
+	/** The way the colonist (or the view, below) looks, across the water. */
+	const lookWay = () => ({ x: -Math.cos(follow.yaw()), z: -Math.sin(follow.yaw()) });
+	/** The quarter of a structure's frame the colonist (or the view, below) looks along: a part set down faces that way. */
+	const facing = (frame: Frame = BASE_FRAME) => quarterIn(frame, lookWay().x, lookWay().z);
+	/** How the part in hand would be turned where it is set down now, in a structure's frame: a wall on the far side of its cell, a roof rising away, a stair climbing away. */
+	const turnNow = (frame: Frame = BASE_FRAME) => (((facing(frame) + making.turn + (building === "roof" ? 2 : 0)) % 4) + 4) % 4;
+	/** One fine turn of a structure begun with nothing to fix to: 15°, the Turn key with Shift. */
+	const FINE_TURN = Math.PI / 12;
+	/** How a structure begun now would lie: along the way the builder looks, and turned as much more as they have turned it. */
+	const freeYaw = () => yawAlong(lookWay().x, lookWay().z) + fineTurn * FINE_TURN;
 	// ── Builder drones (drones.ts): what is marked under the water is theirs to build ───────────────────────────────────
 	/** What is marked to be built and is not built yet, kept as a build of its own: drawn as blueprints, aimed at and built against like the real thing. */
-	const plans = createBlocks();
+	const plans = kitWorks.plans;
 	const rovFleet = createFleet(save?.rovs);
-	for (const job of rovFleet.jobs()) if (job.kind === "put" && job.part) plans.put(job.at[0], job.at[1], job.at[2], job.part.id, job.part.turn, job.part.colour, 0, job.part.style, job.part.pass);
+	// A job in a structure of its own is where that structure's frame puts its cell.
+	rovFleet.place((job) => (job.s ? middleIn(frameOf(job.s), job.at) : null));
+	for (const job of rovFleet.jobs()) if (job.kind === "put" && job.part) plans.put(job.s, job.at[0], job.at[1], job.at[2], job.part.id, job.part.turn, job.part.colour, 0, job.part.style, job.part.pass);
 	const droneView = createDroneView(scene);
 	/** Builder drones are a Hamlet's (tiers.ts): a raft or an outpost has not the hands to run them. Creative has them from the start. */
 	const dronesOpen = () => mode.creative || tier >= opensAt("drone");
@@ -5499,19 +5542,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let docksAt = -1;
 	let docksNow: Dock[] = [];
 	const docks = () => {
-		if (docksAt === blocks.stamp() && docksNow.length) return docksNow;
-		docksAt = blocks.stamp();
-		const built = blocks.all().filter((one) => one.id === "dock" && one.at[1] >= -2 && one.at[1] <= 0);
-		docksNow = [{ key: "quay", ...supplyAt() }, ...built.map((one) => ({ key: one.at.join(), x: (one.at[0] + 0.5) * B, y: Math.min(-0.12, GRID_Y + one.at[1] * RISE - 0.44), z: (one.at[2] + 0.5) * B }))];
+		if (docksAt === kitWorks.stamp() && docksNow.length) return docksNow;
+		docksAt = kitWorks.stamp();
+		const built = kitWorks.all().filter((one) => one.id === "dock" && one.at[1] >= -2 && one.at[1] <= 0);
+		docksNow = [{ key: "quay", ...supplyAt() }, ...built.map((one) => ({ key: `${one.s ? `${one.s}:` : ""}${one.at.join()}`, ...middleIn(frameOf(one.s), one.at), y: Math.min(-0.12, GRID_Y + one.at[1] * RISE - 0.44) }))];
 		return docksNow;
 	};
 	/** How much of the power the kit asks for it has: a dock short of power charges its drones that much slower. */
 	let poweredAt = -1;
 	let poweredNow = 1;
 	const powerShare = () => {
-		if (poweredAt !== blocks.stamp()) {
-			const s = blocks.systems();
-			[poweredAt, poweredNow] = [blocks.stamp(), s.used > 0 ? Math.min(1, s.made / s.used) : 1];
+		if (poweredAt !== kitWorks.stamp()) {
+			const s = kitWorks.systems();
+			[poweredAt, poweredNow] = [kitWorks.stamp(), s.used > 0 ? Math.min(1, s.made / s.used) : 1];
 		}
 		return poweredNow;
 	};
@@ -5540,20 +5583,28 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		pace: mode.creative ? 3 : 1,
 		// Open water: not in what is built, nor in the rooms and domes under the water, nor in what stands on the seabed (a
 		// mooring's sinker is a block of concrete ten metres across).
-		clear: (x, y, z) => !blocks.solidAt(x, y, z, GRID) && !seaSolid(x, z, y) && !sunk.some((b) => Math.abs(b.x + 0.5 - x) < 0.54 && Math.abs(b.z + 0.4 - z) < 0.54 && y < floorAt(b.wx, b.wz) + 0.72),
+		clear: (x, y, z) => !kitWorks.solidAt(x, y, z, GRID) && !seaSolid(x, z, y) && !sunk.some((b) => Math.abs(b.x + 0.5 - x) < 0.54 && Math.abs(b.z + 0.4 - z) < 0.54 && y < floorAt(b.wx, b.wz) + 0.72),
 	});
 	const droneScene = (dt: number): DroneScene => ({ time, dt, lift: (x, y, z) => blockLift(x, z, y), sea: (x, z) => raft.heightAt(x, z, 1), night: nightShare, eye: scene.camera.position, under: scene.camera.position.y < 0 });
 	/** Whether a part set in a cell goes down by hand now, or is marked for the drones to build: under the water it is theirs. */
 	const placedBy = (at: Cell): "hand" | "drones" => (drowned(at) ? "drones" : "hand");
-	/** The lowest storey a cell can be at in its column: standing on the seabed there. */
-	const bedLevel = (x: number, z: number) => bedStorey(Math.max(...BED_AT.map(([dx, dz]) => floorAt((x + dx) * B + adrift.x, (z + dz) * B + adrift.z))));
+	/** The lowest storey a cell can be at in its column (of a structure's frame): standing on the seabed there. */
+	const bedLevel = (x: number, z: number, frame: Frame = BASE_FRAME) =>
+		bedStorey(
+			Math.max(
+				...BED_AT.map(([dx, dz]) => {
+					const w = toWorld(frame, (x + dx) * B, (z + dz) * B);
+					return floorAt(w.x + adrift.x, w.z + adrift.z);
+				}),
+			),
+		);
 	/** Where across a cell the seabed is asked after: its middle and its corners, so that on a slope no corner of what stands there is in the sand. */
 	const BED_AT = [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]] as const;
-	const overBed = (cell: Cell): Cell => (cell[1] < bedLevel(cell[0], cell[2]) ? [cell[0], bedLevel(cell[0], cell[2]), cell[2]] : cell);
-	/** Why the drones cannot build in a cell, said; "" where they can. */
-	const markRefused = (at: Cell): Refusal => {
-		const m = middleOf(at);
-		if (at[1] < bedLevel(at[0], at[2])) return "buried";
+	const overBed = (cell: Cell, frame: Frame = BASE_FRAME): Cell => (cell[1] < bedLevel(cell[0], cell[2], frame) ? [cell[0], bedLevel(cell[0], cell[2], frame), cell[2]] : cell);
+	/** Why the drones cannot build in a cell (of a structure's frame), said; "" where they can. */
+	const markRefused = (at: Cell, frame: Frame = BASE_FRAME): Refusal => {
+		const m = middleIn(frame, at);
+		if (at[1] < bedLevel(at[0], at[2], frame)) return "buried";
 		if (seaSolid(m.x, m.z, m.y)) return "room";
 		return !rovFleet.reached(m, docks()) ? "far" : "";
 	};
@@ -5588,14 +5639,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	 * Marks a part to be built in a cell by the drones: the hand's placing, under the water (`placeBlock`). Its cost is
 	 * held from now, and given back if the mark is taken away. Says why not, or "" when it is marked.
 	 */
-	const markPart = (at: Cell, part: PartSpec): Refusal => {
+	const markPart = (at: Cell, part: PartSpec, site: Spot = BASE_SITE): Refusal => {
 		const slot = slotOf(part.id, part.turn);
-		if (!slot || !plans.put(at[0], at[1], at[2], part.id, part.turn, part.colour, 0, part.style, part.pass)) return "taken";
-		const one = plans.at(at[0], at[1], at[2], slot);
+		const s = begin(site);
+		if (!slot || !plans.put(s, at[0], at[1], at[2], part.id, part.turn, part.colour, 0, part.style, part.pass)) return "taken";
+		const one = plans.at(s, at[0], at[1], at[2], slot);
 		if (!one) return "taken";
 		const cost = partPrice(part.id, part.style);
 		payPart(cost, true);
-		rovFleet.mark("put", at, slot, { id: one.id, turn: one.turn, colour: one.colour, style: one.style, pass: one.pass }, cost);
+		rovFleet.mark("put", at, slot, { id: one.id, turn: one.turn, colour: one.colour, style: one.style, pass: one.pass }, cost, s, middleIn(frameOf(s), at));
 		lastPut = one;
 		audio.plant();
 		if (!markSaid) ui.news("Marked: the drones build what is under the water", "good");
@@ -5628,15 +5680,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		for (const e of rovFleet.step(dt, droneEnv())) {
 			if (e.type === "built") {
 				const [job, part] = [e.job, e.job.part];
-				plans.take(job.at[0], job.at[1], job.at[2], job.slot);
+				plans.take(job.s, job.at[0], job.at[1], job.at[2], job.slot);
 				// Set down as the hand sets one down (`putPart`), paid for already when it was marked. Somebody has built
 				// there in the meantime: what was held for it is given back.
-				if (!part || putPart(job.at, { id: part.id as PartId, style: part.style, colour: part.colour, turn: part.turn, pass: part.pass }, true, false)) refundPart(job.cost);
+				if (!part || putPart(job.at, { id: part.id as PartId, style: part.style, colour: part.colour, turn: part.turn, pass: part.pass }, true, false, siteOf(job.s))) refundPart(job.cost);
 				else if (++droneBuilt === 1) renown.gain(2, "Built under the water");
 				dirty = true;
 			} else if (e.type === "took") {
-				const had = blocks.at(e.job.at[0], e.job.at[1], e.job.at[2], e.job.slot);
-				if (had && blocks.take(had.at[0], had.at[1], had.at[2], had.slot)) {
+				const had = kitWorks.at(e.job.s, e.job.at[0], e.job.at[1], e.job.at[2], e.job.slot);
+				if (had && kitWorks.take(had.s, had.at[0], had.at[1], had.at[2], had.slot)) {
 					refundPart(backOf(partPrice(had.id, had.style)));
 					audio.castOff();
 				}
@@ -5681,9 +5733,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		} else if (!below) followed = null;
 		droneView.draw(rovFleet, droneScene(dt));
 	};
-	/** A ray's nearest strike on what is built or what is marked to be, and which of the two it was. */
+	/** A ray's nearest strike on what is built or what is marked to be, in any structure: which of the two it was, and which structure. */
 	const castBoth = (eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, reach: number, lift?: (x: number, z: number, y: number) => number) => {
-		const [real, plan] = [blocks.cast(eye, dir, reach, GRID, lift), plans.size ? plans.cast(eye, dir, reach, GRID, lift) : null];
+		const [real, plan] = [kitWorks.cast(eye, dir, reach, GRID, lift), plans.size() ? plans.cast(eye, dir, reach, GRID, lift) : null];
 		if (plan && (!real || plan.far < real.far)) return { ...plan, plan: true };
 		return real ? { ...real, plan: false } : null;
 	};
@@ -5692,43 +5744,111 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		for (let t = 0.1; t <= reach; t += 0.04) if (eye.y + dir.y * t <= floorAt(eye.x + dir.x * t + adrift.x, eye.z + dir.z * t + adrift.z)) return t;
 		return Infinity;
 	};
-	/** The cell that stands on the seabed under a point; and the part in hand's place there, if one is built or marked in it already. */
-	const bedCell = (x: number, z: number): { hit: Placed | null; put: Cell; plan?: boolean } => {
-		const cell = cellAt(x, 0, z, GRID);
-		const put: Cell = [cell[0], onGround(x, z), cell[2]];
-		const slot = building ? slotOf(building, turnNow()) : null;
-		const [real, plan] = slot ? [blocks.at(put[0], put[1], put[2], slot), plans.at(put[0], put[1], put[2], slot)] : [null, null];
-		return { hit: real ?? plan, put, plan: !real && !!plan };
+	/** Where a part is to go: a structure (works.ts) by its id, or (-1) one to be begun, with the frame it would have. */
+	interface Spot {
+		s: number;
+		frame: Frame;
+	}
+	const BASE_SITE: Spot = { s: 0, frame: BASE_FRAME };
+	const siteOf = (s: number): Spot => ({ s, frame: frameOf(s) });
+	/** The structure a site is: begun now, where its frame says, if it is not one yet. */
+	const begin = (site: Spot) => (site.s >= 0 && kitWorks.get(site.s) ? site.s : kitWorks.add(site.frame).id);
+	/** A structure as whoever else (a test, a drone's caller) names it: by id, or by an aim's `on`, whose frame finds the one since begun there. */
+	type TestOn = number | { s: number; frame: Frame } | null;
+	const spotFor = (on?: TestOn): Spot => {
+		if (on === undefined || on === null) return BASE_SITE;
+		if (typeof on === "number") return siteOf(on);
+		if (on.s >= 0) return siteOf(on.s);
+		const st = kitWorks.list().find((one) => Math.abs(one.frame.x - on.frame.x) < 1e-4 && Math.abs(one.frame.z - on.frame.z) < 1e-4 && Math.abs(one.frame.yaw - on.frame.yaw) < 1e-4);
+		return st ? siteOf(st.id) : { s: -1, frame: on.frame };
 	};
 	/**
-	 * Where the hand is pointing while building: the module looked at (to take away) and the empty cell before it (to
-	 * build in); `plan` when what is looked at is only marked. Above the water that is within an arm's reach. Under it
-	 * the drones do the building, so the mark goes as far as can be seen: against what is built or marked there, onto
-	 * the seabed, and never into it.
+	 * Where the hand points while building: the module looked at (to take away), and where the part in hand would go
+	 * (`put`, a cell of the structure `on`, turned `turn` there); `plan` when what is looked at is only marked; `why`
+	 * when the part cannot go there whatever else is so (nothing to fix it to).
 	 */
-	/** For tests: a cell the hand is made to point at. */
+	interface Aim {
+		hit: Placed | null;
+		put: Cell | null;
+		plan?: boolean;
+		on?: Spot;
+		turn?: number;
+		why?: Refusal;
+		/** The point the aim came to, in the town's frame. */
+		p?: { x: number; y: number; z: number };
+	}
+	/**
+	 * Where the part in hand goes, from a point the aim has come to (in the town's frame, the grid's still one): the
+	 * place nearest it that fixes to what is built, in whichever structure (works.ts `snap`), preferring the one the
+	 * aim struck (`seen`). Failing that a foundation begins a structure of its own there, turned the way the builder
+	 * looks, its first cell at the storey `storey` gives in its frame; anything else is shown there, refused.
+	 */
+	const settleAim = (p: { x: number; y: number; z: number }, storey: (frame: Frame) => number, seen?: { hit: Placed; before: Cell; s: number; plan: boolean } | null, onDeck = false): Aim => {
+		const [hit, plan] = [seen?.hit ?? null, seen?.plan];
+		if (!building) return { hit, put: null, plan, p };
+		const snap = kitWorks.snap(building, p, { turn: (f) => turnNow(f), hit: seen?.s, before: seen?.before ?? null }, GRID);
+		if (snap) return { hit, put: snap.at, plan, on: siteOf(snap.s), turn: snap.turn, p };
+		// The town's own decks are the base's ground: anything set on one, fixed to nothing else, lies square to the base's grid.
+		if (onDeck) return { hit, put: cellIn(BASE_FRAME, p.x, p.y, p.z), plan, on: BASE_SITE, turn: turnNow(BASE_FRAME), p };
+		const on: Spot = { s: -1, frame: frameAt(p.x, p.z, freeYaw()) };
+		return { hit, put: [0, storey(on.frame), 0], plan, on, turn: turnNow(on.frame), why: isFoundation(building) ? undefined : "loose", p };
+	};
+	/** How far from a town deck's middle a point is still on it, all round its six sides. */
+	const TOWN_DECK = 0.85;
+	/** The storey of a point's height. */
+	const storeyAt = (y: number) => Math.floor((y - GRID_Y) / RISE);
+	/** For tests: a cell the hand is made to point at (of the first structure, or of `aimedSite`). */
 	let aimedAt: Cell | null = null;
+	let aimedSite: Spot | null = null;
 	let aimedHit: { hit: Placed; plan: boolean } | null = null;
 	/** How high the ground is at a point of the town's frame: the land where there is any, else the seabed. */
 	const terrainAt = (x: number, z: number) => ground(x, z) ?? floorAt(x + adrift.x, z + adrift.z);
 	/**
 	 * The storey of the cell that stands on the ground at a point: on the land, sunk in by no more than a sixth of
-	 * itself; on the seabed, clear of the sand and stood on piles (`bedLevel`).
+	 * itself; on the seabed, clear of the sand and stood on piles (`bedLevel`), for the cell of a structure's frame there.
 	 */
-	const onGround = (x: number, z: number) => {
+	const onGround = (x: number, z: number, frame: Frame = BASE_FRAME) => {
 		const land = ground(x, z) ?? null;
 		if (land !== null) return Math.ceil((land - FREEBOARD) / RISE - 0.15);
-		const cell = cellAt(x, 0, z, GRID);
-		return bedLevel(cell[0], cell[2]);
+		const cell = cellIn(frame, x, 0, z);
+		return bedLevel(cell[0], cell[2], frame);
 	};
-	/** Whether a cell is in the ground: its middle under the land or the seabed there. Nothing is built inside either. */
-	const buried = (at: Cell) => {
-		const c = cornerOf(at, GRID);
-		return c.y + RISE / 2 < terrainAt(c.x + B / 2, c.z + B / 2);
+	/** Whether a cell (of a structure's frame) is in the ground: its middle under the land or the seabed there. Nothing is built inside either. */
+	const buried = (at: Cell, frame: Frame = BASE_FRAME) => {
+		const m = middleIn(frame, at);
+		return m.y < terrainAt(m.x, m.z);
 	};
-	const aimBlock = (): { hit: Placed | null; put: Cell | null; plan?: boolean } => {
+	/**
+	 * The aim at the seabed (or the land), where a ray from the eye comes down on it `far` along: what stands on it
+	 * there. A part stands clear of the ground, so it is where the ray crosses that part's foot that it is shown: what
+	 * the eye sees it put on, and strikes again when it looks there.
+	 */
+	const onBed = (eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, far: number): Aim => {
+		const [bx, bz] = [eye.x + dir.x * far, eye.z + dir.z * far];
+		const foot = GRID_Y + onGround(bx, bz) * RISE;
+		const t = dir.y < -1e-6 ? (foot - eye.y) / dir.y : far;
+		const [x, z] = t > 0 && t < far ? [eye.x + dir.x * t, eye.z + dir.z * t] : [bx, bz];
+		const middle = (frame: Frame) => {
+			const m = middleIn(frame, cellIn(frame, x, 0, z));
+			return onGround(m.x, m.z, frame);
+		};
+		return settleAim({ x, y: foot + 0.001, z }, middle);
+	};
+	/** The aim at a part a ray struck, a hair short of it: on its near side (lifted by the swell where it is drawn, `lift`, the point brought down to the grid's still frame). */
+	const struck = (eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, seen: NonNullable<ReturnType<typeof castBoth>>, lift?: (x: number, z: number, y: number) => number) => {
+		const n = Math.hypot(dir.x, dir.y, dir.z) || 1;
+		const t = Math.max(0, seen.far - 0.006);
+		const [x, y, z] = [eye.x + (dir.x / n) * t, eye.y + (dir.y / n) * t, eye.z + (dir.z / n) * t];
+		return { x, y: y - (lift ? lift(x, z, y) : 0), z };
+	};
+	const aimBlock = (): Aim => {
 		if (aimedHit) return { ...aimedHit, put: null };
-		if (aimedAt) return { hit: null, put: aimedAt };
+		if (aimedAt) {
+			const on = aimedSite ?? BASE_SITE;
+			return { hit: null, put: aimedAt, on, turn: turnNow(on.frame) };
+		}
+		/** Under the water a cell is never in the seabed: what is aimed into it stands on it. */
+		const keepOverBed = (aim: Aim): Aim => (aim.put && aim.on ? { ...aim, put: overBed(aim.put, aim.on.frame) } : aim);
 		if (below) {
 			// Looking below, it is the view that builds: where its middle points, far further than an arm reaches. A
 			// module looked at is built against; failing that the seabed is built on; failing that, open water a little ahead.
@@ -5742,12 +5862,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const REACH = 8;
 			const seen = castBoth(eye, d, REACH, blockLift);
 			const bed = bedAlong(eye, d, REACH);
-			if (seen && seen.far <= bed) return { hit: seen.hit, put: overBed(seen.before), plan: seen.plan };
+			if (seen && seen.far <= bed) {
+				const p = struck(eye, d, seen, blockLift);
+				return keepOverBed(settleAim(p, (f) => cellIn(f, p.x, p.y, p.z)[1], seen));
+			}
 			// On the seabed: the cell that stands on it there.
-			if (Number.isFinite(bed)) return bedCell(eye.x + d.x * bed, eye.z + d.z * bed);
+			if (Number.isFinite(bed)) return onBed(eye, d, bed);
 			// Open water a little ahead: the cell that is drawn there, under the wave that is over it.
 			const [ax, ay, az] = [eye.x + d.x * 1.2, eye.y + d.y * 1.2, eye.z + d.z * 1.2];
-			return { hit: null, put: overBed(cellAt(ax, Math.min(ay - blockLift(ax, az, ay), -0.02), az, GRID)) };
+			const y = Math.min(ay - blockLift(ax, az, ay), -0.02);
+			return keepOverBed(settleAim({ x: ax, y, z: az }, () => storeyAt(y)));
 		}
 		const [yaw, pitch] = [follow.yaw(), follow.pitch()];
 		const dir = { x: -Math.cos(pitch) * Math.cos(yaw), y: -Math.sin(pitch), z: -Math.cos(pitch) * Math.sin(yaw) };
@@ -5768,28 +5892,37 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		// The level of the decks is somewhere to start from, over a deck or over open water (ashore, the land is).
 		const t = dir.y < -0.02 && eye.y > FREEBOARD && !me.ashore ? (FREEBOARD - eye.y) / dir.y : Infinity;
-		const level = t > 0 && t <= REACH ? cellAt(eye.x + dir.x * t, FREEBOARD + 0.01, eye.z + dir.z * t, GRID) : null;
-		if (seen && seen.far <= Math.min(t, bed)) return { hit: seen.hit, put: seen.before, plan: seen.plan };
-		if (bed < t) return bedCell(eye.x + dir.x * bed, eye.z + dir.z * bed);
+		const level = t > 0 && t <= REACH ? { x: eye.x + dir.x * t, y: FREEBOARD + 0.01, z: eye.z + dir.z * t } : null;
+		if (seen && seen.far <= Math.min(t, bed)) {
+			const p = struck(eye, dir, seen);
+			return settleAim(p, (f) => cellIn(f, p.x, p.y, p.z)[1], seen);
+		}
+		if (bed < t) return onBed(eye, dir, bed);
 		// A deck laid at the level of the decks lies in that plane: struck a hair past it, it is still what is looked at.
-		if (seen && level && seen.far <= t + 0.03) return { hit: seen.hit, put: level, plan: seen.plan };
-		if (level) return { hit: null, put: level };
+		if (level) return settleAim(level, () => storeyAt(level.y), seen && seen.far <= t + 0.03 ? seen : null, raft.nearestDeck(level.x, level.z).d < TOWN_DECK);
 		// Past an arm's reach, down through the water: what is built or marked under it, or the seabed. It is the drones
 		// that go there, so the mark reaches as far as the eye picks a cell out. (Ashore the hand builds on the land, no further than it reaches.)
 		if (!me.ashore && (me.wet || dir.y < -0.02)) {
 			const DEEP = 6;
-			const [far, bed] = [castBoth(eye, dir, DEEP), bedAlong(eye, dir, DEEP)];
-			if (far && far.far <= bed && (drowned(far.hit.at) || drowned(far.before))) return { hit: drowned(far.hit.at) ? far.hit : null, put: drowned(far.before) ? overBed(far.before) : null, plan: far.plan };
-			if (Number.isFinite(bed) && !(far && far.far <= bed)) return bedCell(eye.x + dir.x * bed, eye.z + dir.z * bed);
+			const [far, deep] = [castBoth(eye, dir, DEEP), bedAlong(eye, dir, DEEP)];
+			if (far && far.far <= deep && (drowned(far.hit.at) || drowned(far.before))) {
+				const p = struck(eye, dir, far);
+				const aim = keepOverBed(settleAim(p, (f) => cellIn(f, p.x, p.y, p.z)[1], far));
+				return { ...aim, hit: drowned(far.hit.at) ? far.hit : null, put: aim.put && drowned(aim.put) ? aim.put : null };
+			}
+			if (Number.isFinite(deep) && !(far && far.far <= deep)) return onBed(eye, dir, deep);
 		}
 		// In the water a module is set down in the open sea, an arm's length ahead: a seastead is begun from nothing.
-		if (me.wet) return { hit: null, put: overBed(cellAt(eye.x + dir.x * 0.5, eye.y + dir.y * 0.5, eye.z + dir.z * 0.5, GRID)) };
+		if (me.wet) {
+			const p = { x: eye.x + dir.x * 0.5, y: eye.y + dir.y * 0.5, z: eye.z + dir.z * 0.5 };
+			return keepOverBed(settleAim(p, () => storeyAt(p.y)));
+		}
 		return { hit: null, put: null };
 	};
-	/** Whether a cell has the colonist standing in it: nothing is built round their own legs. */
-	const occupied = (cell: Cell) => {
+	/** Whether a cell (of a structure's frame) has the colonist standing in it: nothing is built round their own legs. */
+	const occupied = (cell: Cell, frame: Frame = BASE_FRAME) => {
 		if (!building || partOf(building)?.slot !== "fill") return false;
-		const mine = cellAt(me.x, me.wet ? -me.depth - 0.1 : FREEBOARD + me.y + 0.02, me.z, GRID);
+		const mine = cellIn(frame, me.x, me.wet ? -me.depth - 0.1 : FREEBOARD + me.y + 0.02, me.z);
 		return cell[0] === mine[0] && cell[2] === mine[2] && cell[1] === mine[1];
 	};
 	// ── What the builder's parts cost: nothing in Creative; otherwise what they are made of (blocks.ts `COSTS`) ──────────
@@ -5830,30 +5963,35 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		pass: boolean;
 	}
 	/** The part in hand as it would go down now, or null with an empty hand. */
-	const partInHand = (): PartSpec | null => (building ? { id: building, style: making.style, colour: making.colour, turn: turnNow(), pass: making.pass } : null);
+	const partInHand = (turn = turnNow()): PartSpec | null => (building ? { id: building, style: making.style, colour: making.colour, turn, pass: making.pass } : null);
 	/**
 	 * Why a part cannot go in a cell, in a word (blocks.ts `REFUSALS` has the words); "" where it can. Any cell there
 	 * is may be asked about: in the air, under the water, on the seabed. `free` leaves what it costs out of it.
 	 */
-	const cellRefused = (at: Cell, part: Pick<PartSpec, "id" | "style" | "turn">, free = false): Refusal => {
-		if (blocks.size >= 20000) return "full";
-		if (!at.every(Number.isInteger) || buried(at)) return "buried";
+	const cellRefused = (at: Cell, part: Pick<PartSpec, "id" | "style" | "turn">, free = false, site: Spot = BASE_SITE): Refusal => {
+		if (kitWorks.size() >= 20000) return "full";
+		if (!at.every(Number.isInteger) || buried(at, site.frame)) return "buried";
 		const slot = slotOf(part.id, part.turn);
-		if (!slot || blocks.at(at[0], at[1], at[2], slot) || plans.at(at[0], at[1], at[2], slot)) return "taken";
+		if (!slot || (site.s >= 0 && (kitWorks.at(site.s, at[0], at[1], at[2], slot) || plans.at(site.s, at[0], at[1], at[2], slot)))) return "taken";
+		// Structures may stand close, even overlap to look at, but no part goes inside a part of another.
+		if (kitWorks.clash(site.s, site.frame, at, slot, GRID)) return "overlap";
 		return !free && lackOf(partPrice(part.id, part.style)) ? "short" : "";
 	};
 	/**
 	 * The same for the part in hand, by hand: nothing is built round the builder's own legs; and under the water, where
 	 * it is marked for the drones, only where they can build and reach. The mark shows it before any click does.
 	 */
-	const putRefused = (at: Cell): Refusal => {
-		const part = partInHand();
+	const putRefused = (aim: Aim & { put: Cell }): Refusal => {
+		const [at, site] = [aim.put, aim.on ?? BASE_SITE];
+		const part = partInHand(aim.turn ?? turnNow(site.frame));
 		if (!part) return "nothing";
-		if (!below && occupied(at)) return "standing";
-		const why = cellRefused(at, part);
+		// Not a foundation, and nothing to fix it to.
+		if (aim.why) return aim.why;
+		if (!below && occupied(at, site.frame)) return "standing";
+		const why = cellRefused(at, part, false, site);
 		if (why && why !== "short") return why;
 		if (placedBy(at) === "drones" && !dronesOpen()) return "drones";
-		return (placedBy(at) === "drones" ? markRefused(at) : "") || why;
+		return (placedBy(at) === "drones" ? markRefused(at, site.frame) : "") || why;
 	};
 	/**
 	 * The button held with a part in hand: after a moment a part goes down where the hand points, and then another in
@@ -5861,16 +5999,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	 */
 	let laying: { since: number; last: number; cells: Set<string>; level: number | null; yaw: number; pitch: number; x: number; z: number } | null = null;
 	const [LAY_AFTER, LAY_EVERY] = [0.22, 0.1];
-	const layOn = (put: Cell | null) => {
-		if (!laying || !put || !building || time - laying.since < LAY_AFTER || time - laying.last < LAY_EVERY) return;
-		const key = put.join();
+	const layOn = (aim: Aim | null) => {
+		const put = aim?.put ?? null;
+		if (!laying || !aim || !put || !building || time - laying.since < LAY_AFTER || time - laying.last < LAY_EVERY) return;
+		const key = `${aim.on?.s ?? 0}:${put.join()}`;
 		if (laying.cells.has(key) || (laying.level !== null && put[1] !== laying.level)) return;
 		// Held still, nothing more is built: the hand has to come to the next cell.
 		const moved = Math.abs(follow.yaw() - laying.yaw) + Math.abs(follow.pitch() - laying.pitch) > 0.012 || Math.hypot(me.x - laying.x, me.z - laying.z) > 0.04;
-		if ((laying.cells.size > 0 && !moved) || putRefused(put)) return;
-		const had = blocks.size + plans.size;
+		if ((laying.cells.size > 0 && !moved) || putRefused({ ...aim, put })) return;
+		const had = kitWorks.size() + plans.size();
 		placeBlock();
-		if (blocks.size + plans.size === had) return;
+		if (kitWorks.size() + plans.size() === had) return;
 		laying.cells.add(key);
 		Object.assign(laying, { last: time, level: laying.level ?? put[1], yaw: follow.yaw(), pitch: follow.pitch(), x: me.x, z: me.z });
 	};
@@ -5879,34 +6018,37 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	 * paid for unless `free`, settles with a pop and sounds of what it is made of. Set down by `hand` it can be undone
 	 * and a fill goes on from it; a drone's is neither. Says why not (`cellRefused`), or "" when it is down.
 	 */
-	const putPart = (at: Cell, part: PartSpec, free = false, hand = true): Refusal => {
-		const why = cellRefused(at, part, free);
+	const putPart = (at: Cell, part: PartSpec, free = false, hand = true, site: Spot = BASE_SITE): Refusal => {
+		const why = cellRefused(at, part, free, site);
 		if (why) return why;
-		if (!blocks.put(at[0], at[1], at[2], part.id, part.turn, part.colour, worldClock(), part.style, part.pass)) return "taken";
+		// A foundation with nothing to fix to begins a structure of its own here.
+		const s = begin(site);
+		if (!kitWorks.put(s, at[0], at[1], at[2], part.id, part.turn, part.colour, worldClock(), part.style, part.pass)) return "taken";
 		if (!free) payPart(partPrice(part.id, part.style), true);
 		const slot = slotOf(part.id, part.turn);
-		const one = slot ? blocks.at(at[0], at[1], at[2], slot) : null;
+		const one = slot ? kitWorks.at(s, at[0], at[1], at[2], slot) : null;
 		if (hand) lastPut = one;
 		if (one) {
 			if (hand) remember({ put: [one], took: [] });
 			settlePart(one);
 		}
-		const c = cornerOf(at, GRID);
 		partBuiltAt = time;
-		audio.plant({ x: c.x + B / 2, y: c.y + RISE / 2, z: c.z + B / 2 }, madeOf(part.id, part.style));
+		audio.plant(middleIn(frameOf(s), at), madeOf(part.id, part.style));
 		dirty = true;
 		return "";
 	};
 	const placeBlock = () => {
-		const [at, part] = [building ? aimBlock().put : null, partInHand()];
-		if (!part || !at) return audio.deny();
+		const aim = building ? aimBlock() : null;
+		const [at, site] = [aim?.put ?? null, aim?.on ?? BASE_SITE];
+		const part = partInHand(aim?.turn ?? turnNow(site.frame));
+		if (!part || !at || !aim) return audio.deny();
 		// Above the water it goes down at once; under it, it is marked for the drones to build.
-		const why = putRefused(at) || (placedBy(at) === "drones" ? markPart(at, part) : putPart(at, part));
+		const why = putRefused({ ...aim, put: at }) || (placedBy(at) === "drones" ? markPart(at, part, site) : putPart(at, part, false, true, site));
 		if (!why) return hand.play("reach", 0.25);
 		// Short of what it is made of: said once in words too, since a red mark alone does not say of what.
 		if (why === "short") ui.news(`${partOf(part.id)?.label ?? ""}: short ${lackOf(partPrice(part.id, part.style))}`, "bad");
-		// Where the drones cannot build or cannot get to: said, since the mark's sign does not say which.
-		else if (why === "room" || why === "far" || why === "drones") ui.news(REFUSALS[why], "bad");
+		// Where the drones cannot build or cannot get to, or nothing to fix it to: said, since the mark's sign does not say which.
+		else if (why === "room" || why === "far" || why === "drones" || why === "loose" || why === "overlap") ui.news(REFUSALS[why], "bad");
 		audio.deny();
 	};
 	/**
@@ -5933,11 +6075,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const through = at ? (time - settling.since) / SETTLE : 1;
 		mesh.visible = at !== null && through >= 0 && through < 1 && !keepStill?.();
 		if (!mesh.visible || !at) return;
-		const c = cornerOf(at.at, GRID);
+		const frame = frameOf(at.s);
+		const [c, foot] = [middleIn(frame, at.at), GRID_Y + at.at[1] * RISE];
 		// A little too big at first, a little too small on the way, then its own size: a pop, over in a fifth of a second.
 		const size = 1 + 0.16 * Math.cos(through * Math.PI * 1.5) * (1 - through);
-		mesh.position.set(c.x + B / 2, c.y + blockLift(c.x + B / 2, c.z + B / 2, c.y) + (RISE / 2) * (1 - size), c.z + B / 2);
-		mesh.rotation.y = (at.turn * Math.PI) / 2;
+		mesh.position.set(c.x, foot + blockLift(c.x, c.z, foot) + (RISE / 2) * (1 - size), c.z);
+		mesh.rotation.y = frame.yaw + (at.turn * Math.PI) / 2;
 		mesh.scale.setScalar(size);
 	};
 	const digBlock = () => {
@@ -5945,8 +6088,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const hit = aim?.hit ?? null;
 		if (hit && aim?.plan) {
 			// Only marked: the mark is taken away, and what was held for it comes back whole.
-			const job = rovFleet.jobAt(hit.at, hit.slot, "put");
-			if (!job || !plans.take(hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
+			const job = rovFleet.jobAt(hit.at, hit.slot, "put", hit.s);
+			if (!job || !plans.take(hit.s, hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
 			rovFleet.cancel(job.id);
 			refundPart(job.cost);
 			hand.play("pull", 0.25);
@@ -5956,16 +6099,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		if (hit && placedBy(hit.at) === "drones") {
 			// Under the water it is a drone that takes it out: marked to come away, or the mark taken off again.
-			const job = rovFleet.jobAt(hit.at, hit.slot, "take");
+			const job = rovFleet.jobAt(hit.at, hit.slot, "take", hit.s);
 			if (job) rovFleet.cancel(job.id);
-			else rovFleet.mark("take", hit.at, hit.slot, { id: hit.id, turn: hit.turn, colour: hit.colour, style: hit.style, pass: hit.pass }, FREE);
+			else rovFleet.mark("take", hit.at, hit.slot, { id: hit.id, turn: hit.turn, colour: hit.colour, style: hit.style, pass: hit.pass }, FREE, hit.s, middleIn(frameOf(hit.s), hit.at));
 			ui.news(job ? "It stays" : "Marked to come away: a drone takes it out", "good");
 			hand.play("pull", 0.25);
 			audio.castOff();
 			dirty = true;
 			return;
 		}
-		if (!hit || !blocks.take(hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
+		if (!hit || !kitWorks.take(hit.s, hit.at[0], hit.at[1], hit.at[2], hit.slot)) return audio.deny();
 		refundPart(backOf(partPrice(hit.id, hit.style)));
 		remember({ put: [], took: [hit] });
 		partBuiltAt = time;
@@ -5979,9 +6122,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	 * box between the two. No more than 600 at a time.
 	 */
 	const fillBlock = () => {
-		const at = building ? aimBlock().put : null;
+		const aim = building ? aimBlock() : null;
 		const from = lastPut;
-		if (!building || !at || !from || from.id !== building) return audio.deny();
+		if (!building || !aim?.put || !from || from.id !== building) return audio.deny();
+		// Within the structure the last part is in: the cell of its grid the hand points into, whatever the aim snapped to.
+		const [s, frame] = [from.s, frameOf(from.s)];
+		const at: Cell = (aim.on?.s ?? 0) === s || !aim.p ? aim.put : [cellIn(frame, aim.p.x, aim.p.y, aim.p.z)[0], aim.put[1], cellIn(frame, aim.p.x, aim.p.y, aim.p.z)[2]];
 		const edge = partOf(building)?.slot === "edge";
 		const [x0, x1, y0, y1, z0, z1] = [Math.min(from.at[0], at[0]), Math.max(from.at[0], at[0]), Math.min(from.at[1], at[1]), Math.max(from.at[1], at[1]), Math.min(from.at[2], at[2]), Math.max(from.at[2], at[2])];
 		const run = edge && (from.turn % 2 === 0 ? z0 === z1 : x0 === x1);
@@ -5993,15 +6139,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		for (let x = x0; x <= x1; x++)
 			for (let y = y0; y <= y1; y++)
 				for (let z = z0; z <= z1; z++) {
-					if (blocks.size + plans.size >= 20000) break;
+					if (kitWorks.size() + plans.size() >= 20000) break;
+					// Not inside another structure's parts.
+					if (kitWorks.clash(s, frame, [x, y, z], from.slot, GRID)) continue;
 					if (placedBy([x, y, z]) === "drones") {
-						if (markRefused([x, y, z]) || blocks.at(x, y, z, from.slot) || !plans.put(x, y, z, building, from.turn, from.colour, 0, from.style, from.pass)) continue;
-						const one = plans.at(x, y, z, from.slot);
+						if (markRefused([x, y, z], frame) || kitWorks.at(s, x, y, z, from.slot) || !plans.put(s, x, y, z, building, from.turn, from.colour, 0, from.style, from.pass)) continue;
+						const one = plans.at(s, x, y, z, from.slot);
 						if (one) marks.push(one);
 						continue;
 					}
-					if (!blocks.put(x, y, z, building, from.turn, from.colour, worldClock(), from.style, from.pass)) continue;
-					const one = blocks.at(x, y, z, from.slot);
+					if (!kitWorks.put(s, x, y, z, building, from.turn, from.colour, worldClock(), from.style, from.pass)) continue;
+					const one = kitWorks.at(s, x, y, z, from.slot);
 					if (one) put.push(one);
 				}
 		if (!put.length && !marks.length) return audio.deny();
@@ -6009,14 +6157,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const each = partPrice(building, from.style);
 		const lacking = lackOf(sumCosts([each], put.length + marks.length));
 		if (lacking) {
-			for (const one of put) blocks.take(one.at[0], one.at[1], one.at[2], one.slot);
-			for (const one of marks) plans.take(one.at[0], one.at[1], one.at[2], one.slot);
+			for (const one of put) kitWorks.take(one.s, one.at[0], one.at[1], one.at[2], one.slot);
+			for (const one of marks) plans.take(one.s, one.at[0], one.at[1], one.at[2], one.slot);
 			const can = howMany(each, have, credits);
 			ui.news(`Fill of ${put.length + marks.length}: short ${lacking} · enough for ${can}`, "bad");
 			return audio.deny();
 		}
 		payPart(sumCosts([each], put.length + marks.length));
-		for (const one of marks) rovFleet.mark("put", one.at, one.slot, { id: one.id, turn: one.turn, colour: one.colour, style: one.style, pass: one.pass }, each);
+		for (const one of marks) rovFleet.mark("put", one.at, one.slot, { id: one.id, turn: one.turn, colour: one.colour, style: one.style, pass: one.pass }, each, s, middleIn(frame, one.at));
 		remember({ put, took: [] });
 		lastPut = put[put.length - 1] ?? marks[marks.length - 1] ?? lastPut;
 		hand.play("reach", 0.25);
@@ -6036,7 +6184,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			ui.news(`Undo: short ${lacking}`, "bad");
 			return audio.deny();
 		}
-		refundPart(sumCosts(step.put.filter((one) => blocks.take(one.at[0], one.at[1], one.at[2], one.slot)).map((one) => partPrice(one.id, one.style))));
+		refundPart(sumCosts(step.put.filter((one) => kitWorks.take(one.s, one.at[0], one.at[1], one.at[2], one.slot)).map((one) => partPrice(one.id, one.style))));
 		payPart(sumCosts(step.took.filter((one) => restore(one)).map((one) => backOf(partPrice(one.id, one.style)))));
 		lastPut = null;
 		audio.castOff();
@@ -6051,7 +6199,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const at = barPlaceFor(bar, barAt, want);
 		barPut(at, want);
 		barChoose(at);
-		Object.assign(making, { pass: hit.pass, turn: (((hit.turn - facing() - (hit.id === "roof" ? 2 : 0)) % 4) + 4) % 4 });
+		Object.assign(making, { pass: hit.pass, turn: (((hit.turn - facing(frameOf(hit.s)) - (hit.id === "roof" ? 2 : 0)) % 4) + 4) % 4 });
 		audio.plant();
 	};
 	/** Whether the bar is out: for a colonist on their feet or in the water, wherever parts can be built. */
@@ -6067,8 +6215,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const barView = { key: "", at: -1, slots: [] as ReturnType<typeof barSeen>[] };
 	/** What has been built, weighed and counted, in a few lines: for the picker, where there is room to read. */
 	const builtSaid = () => {
-		const b = blocks.buoyancy();
-		const s = blocks.systems();
+		const b = kitWorks.buoyancy();
+		const s = kitWorks.systems();
 		const n1 = (v: number) => (v >= 100 ? Math.round(v).toLocaleString("en") : String(Math.round(v * 10) / 10));
 		// The town's units are small for one part: a mussel line is 0.03 food a shift.
 		const n2 = (v: number) => (v >= 10 ? n1(v) : String(Math.round(v * 100) / 100));
@@ -6088,7 +6236,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** What the colonist would stand on at a point, as a height over a deck's planks: a deck (0), or the top of a module they are on or can step up to. Null where there is nothing under them, or something in the way. */
 	const standAt = (x: number, z: number): number | null => {
-		const under = blocks.size ? blocks.underfoot(x, z, FREEBOARD + me.y, GRID) : { top: null, blocked: false };
+		const under = kitWorks.size() ? kitWorks.underfoot(x, z, FREEBOARD + me.y, GRID) : { top: null, blocked: false };
 		if (under.blocked) return null;
 		// Down in a room under the water the decks overhead are no floor of theirs.
 		const deck = raft.nearestDeck(x, z).d < 1.02 && me.y <= 0.08 && me.y > -0.05 ? 0 : null;
@@ -7637,20 +7785,22 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	})();
 	/** What goes with a town's message of what is built on the grid: which build it is, every time; the build itself when it is another, and every few seconds for whoever has just come. */
 	const saidMods = (): { mk?: number; mods?: Mods } => {
-		if (!blocks.size) return {};
+		if (!kitWorks.size()) return {};
 		// The build is packed again only when it has been changed. Its key is made from what it is (`modsKey`), not from
 		// the count of changes, which starts from nought whenever a base is opened: a friend who has one base's build
 		// is not left looking at it after the view has gone to another.
-		const stamp = blocks.stamp();
+		const stamp = kitWorks.stamp();
 		if (modsSaid && modsSaid.stamp === stamp && time - modsSaid.at < 4) return { mk: modsSaid.mods.k };
 		let mods = modsSaid?.stamp === stamp ? modsSaid.mods : null;
 		if (!mods) {
 			const o: [number, number] = [-(world.bases[index]?.at.x ?? 0), -(world.bases[index]?.at.z ?? 0)];
-			const d = blocks
-				.all()
-				.slice(0, MODS_MOST)
-				.flatMap((one) => [one.at[0], one.at[1], one.at[2], packPart(one)]);
-			mods = { k: modsKey(o, d), o, d };
+			const all = kitWorks.all().slice(0, MODS_MOST);
+			const d = all.flatMap((one) => [one.at[0], one.at[1], one.at[2], packPart(one)]);
+			// Where there are structures besides the first, each one's frame and which each part is in; else as before there were any.
+			const many = all.some((one) => one.s !== 0);
+			const f = many ? kitWorks.list().flatMap((st) => (st.id && st.blocks.size ? [st.id, st.frame.x, st.frame.z, st.frame.yaw] : [])) : [];
+			const which = many ? all.map((one) => one.s) : [];
+			mods = many ? { k: modsKey(o, [...d, ...f, ...which]), o, d, f, s: which } : { k: modsKey(o, d), o, d };
 		}
 		modsSaid = { at: time, stamp, mods };
 		return { mk: mods.k, mods };
@@ -8414,27 +8564,31 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			// The cell the hand is on shows while building: where a module would go, or failing that the one looked at.
 			const aim = building && barShown() ? aimBlock() : null;
 			const cell = aim?.put ?? aim?.hit?.at ?? null;
+			// The frame of the structure it is in (or would begin): the mark is turned with it, at whatever angle.
+			const frame = aim?.put ? (aim.on?.frame ?? BASE_FRAME) : frameOf(aim?.hit?.s ?? 0);
 			ghost.visible = cell !== null;
-			// Red where the part cannot go: somebody stands there, the place is taken, there is not the stuff for it, or no more can be built.
-			ghostGoal.refused = aim?.put ? putRefused(aim.put) : "";
+			// Red where the part cannot go: somebody stands there, the place is taken, there is not the stuff for it, nothing to fix it to, or no more can be built.
+			ghostGoal.refused = aim?.put ? putRefused({ ...aim, put: aim.put }) : "";
 			ghost.geometry = ghostGoal.refused ? ghostPaint.no : ghostPaint.yes;
 			if (!building || me.aboard >= 0) laying = null;
-			layOn(aim?.put ?? null);
+			layOn(aim);
 			const [wasAt, wasSize] = [ghostGoal.position.copy(ghost.position), ghostGoal.scale.copy(ghost.scale)];
 			if (cell && building) {
-				const c = cornerOf(cell, GRID);
-				const slot = aim?.put ? slotOf(building, turnNow()) : (aim?.hit?.slot ?? "c");
-				const lift = blockLift(c.x + B / 2, c.z + B / 2, c.y);
+				const foot = GRID_Y + cell[1] * RISE;
+				const slot = aim?.put ? slotOf(building, aim.turn ?? turnNow(frame)) : (aim?.hit?.slot ?? "c");
+				// Where in its cell, in the frame's own terms: the middle of its foot, or the middle of the edge it is on.
+				const [ex, ez] = slot && slot !== "f" && slot !== "c" ? (EDGES[Number(slot[1])] ?? EDGES[0]) : [0, 0];
+				const at = toWorld(frame, (cell[0] + 0.5) * B + ex * (B / 2 - 0.008), (cell[2] + 0.5) * B + ez * (B / 2 - 0.008));
+				const lift = blockLift(at.x, at.z, foot);
+				ghost.rotation.y = frame.yaw;
 				if (slot === "f") {
-					ghost.position.set(c.x + B / 2, c.y + lift - 0.02, c.z + B / 2);
+					ghost.position.set(at.x, foot + lift - 0.02, at.z);
 					ghost.scale.set(B, 0.026, B);
 				} else if (slot === "c" || !slot) {
-					ghost.position.set(c.x + B / 2, c.y + lift, c.z + B / 2);
+					ghost.position.set(at.x, foot + lift, at.z);
 					ghost.scale.set(B * 0.98, RISE * 0.98, B * 0.98);
 				} else {
-					const e = Number(slot[1]);
-					const [ex, ez] = EDGES[e] ?? EDGES[0];
-					ghost.position.set(c.x + B / 2 + ex * (B / 2 - 0.008), c.y + lift, c.z + B / 2 + ez * (B / 2 - 0.008));
+					ghost.position.set(at.x, foot + lift, at.z);
 					ghost.scale.set(ex ? 0.022 : B, RISE, ez ? 0.022 : B);
 				}
 				// It slides to the next cell, quickly; from nowhere, or from far off, it is simply there.
@@ -8445,7 +8599,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				}
 			}
 			ghostGoal.shown = ghost.visible;
-			previewStep(aim?.put ?? null, ghostGoal.refused !== "", dt);
+			previewStep(aim?.put ?? null, ghostGoal.refused !== "", dt, aim?.on?.frame ?? BASE_FRAME, aim?.turn ?? 0);
 		}
 		settleStep();
 		// The bar of parts along the foot of the view: what each place holds, which is chosen, and why the mark is red.
@@ -8737,13 +8891,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		} else if (me.wet) {
 			const [px, pz, pd] = [me.x, me.z, me.depth];
 			swimStep(dt, ix, iy);
-			if (blocks.size && me.wet) {
-				const cell = cellAt(me.x, -me.depth - 0.06, me.z, GRID);
+			if (kitWorks.size() && me.wet) {
+				const room = kitWorks.roomAt(me.x, -me.depth - 0.06, me.z, GRID);
 				// What is built is as solid to a swimmer as to a walker; through a door into a room the sea is shut out of,
 				// they stand up dry on its floor.
 				if (barred(px, -pd - 0.06, pz, me.x, -me.depth - 0.06, me.z)) Object.assign(me, { x: px, z: pz, depth: pd, vx: 0, vy: 0, vz: 0 });
-				else if (blocks.dry(cell[0], cell[1], cell[2])) {
-					Object.assign(me, { wet: false, ashore: false, depth: 0, rising: false, towed: false, level: 0, y: FREEBOARD * 0 + cornerOf(cell, GRID).y - FREEBOARD, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0 });
+				else if (room) {
+					Object.assign(me, { wet: false, ashore: false, depth: 0, rising: false, towed: false, level: 0, y: GRID_Y + room.at[1] * RISE - FREEBOARD, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0 });
 					me.y = standAt(me.x, me.z) ?? me.y;
 					audio.dock();
 					ui.news("Dry inside", "good");
@@ -8821,13 +8975,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				const clear = (x: number, z: number) => {
 					const up = standAt(x, z) ?? 0;
 					// A floor laid across a deck's rim is a gangway through its rail.
-					const laid = blocks.size > 0 && blocks.underfoot(x, z, FREEBOARD + me.y, GRID).top !== null;
+					const laid = kitWorks.size() > 0 && kitWorks.underfoot(x, z, FREEBOARD + me.y, GRID).top !== null;
 					return up > 0.2 || ((up > 0.1 || laid) && atRim(x, z));
 				};
 				const ok = (x: number, z: number) => floor(x, z) && !(!me.level && !me.cellar && barred(me.x, FREEBOARD + me.y + 0.06, me.z, x, FREEBOARD + me.y + 0.06, z, true)) && (inside || (!me.level && !me.cellar && clear(x, z)) || !hard(x, z));
 				const [fromX, fromZ] = [me.x, me.z];
 				if (ok(me.x + sx, me.z + sz)) Object.assign(me, { x: me.x + sx, z: me.z + sz });
-				else if (!me.level && !me.cellar && FREEBOARD + me.y < -0.05 && standAt(me.x + sx, me.z + sz) === null && !barred(me.x, FREEBOARD + me.y + 0.06, me.z, me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, true) && !blocks.dry(...cellAt(me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, GRID))) {
+				else if (!me.level && !me.cellar && FREEBOARD + me.y < -0.05 && standAt(me.x + sx, me.z + sz) === null && !barred(me.x, FREEBOARD + me.y + 0.06, me.z, me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, true) && !kitWorks.dryAt(me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, GRID)) {
 					// Out of a room under the water by its door: into the sea, at the depth of its floor.
 					Object.assign(me, { x: me.x + sx, z: me.z + sz, wet: true, depth: Math.max(0.1, -(FREEBOARD + me.y) - 0.07), y: 0, rising: false, vx: me.wx * 0.6, vy: 0, vz: me.wz * 0.6, wx: 0, wz: 0 });
 					audio.water();
@@ -9275,7 +9429,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (tug && (tug.depth ?? 0) > 0.3) return { kind: "room" };
 		if (!tug && me.cellar) return { kind: me.on >= DOME_IDS ? "dome" : "room" };
 		// A room built under the waterline that the sea is shut out of.
-		if (!tug && !me.wet && !me.ashore && !me.level && FREEBOARD + me.y < -0.05 && blocks.size > 0 && blocks.dry(...cellAt(me.x, FREEBOARD + me.y + 0.06, me.z, GRID))) return { kind: "room" };
+		if (!tug && !me.wet && !me.ashore && !me.level && FREEBOARD + me.y < -0.05 && kitWorks.size() > 0 && kitWorks.dryAt(me.x, FREEBOARD + me.y + 0.06, me.z, GRID)) return { kind: "room" };
 		if (below) return { kind: "under", depth: Math.max(0, -eye.y) };
 		return { kind: "open" };
 	};
@@ -10314,10 +10468,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		builder: {
 			aim: () => aimBlock(),
 			inHand: () => partInHand(),
-			refused: (at: Cell, part: { id: PartId; style: number; turn: number } | null = partInHand(), free = false): Refusal => (part ? cellRefused(at, part, free) : "nothing"),
+			refused: (at: Cell, part: { id: PartId; style: number; turn: number } | null = partInHand(), free = false, on?: TestOn): Refusal => (part ? cellRefused(at, part, free, spotFor(on)) : "nothing"),
 			why: (refusal: Refusal) => (refusal ? REFUSALS[refusal] : ""),
-			place: (at: Cell, part: { id: PartId; style: number; colour: number; turn: number; pass: boolean } | null = partInHand(), free = false): Refusal => (part ? putPart(at, part, free) : "nothing"),
-			onGround: (x: number, z: number) => onGround(x, z),
+			place: (at: Cell, part: { id: PartId; style: number; colour: number; turn: number; pass: boolean } | null = partInHand(), free = false, on?: TestOn): Refusal => (part ? putPart(at, part, free, true, spotFor(on)) : "nothing"),
+			onGround: (x: number, z: number, on?: TestOn) => onGround(x, z, spotFor(on).frame),
 		},
 		/** For tests: the colonist walks on a heading (radians, +x toward +z) for `seconds`; and the view tipped by `down` radians from level. */
 		testHead(heading: number, seconds: number) {
@@ -10344,8 +10498,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			me.held = null;
 			return { x: me.x, z: me.z, depth: me.depth, wet: me.wet };
 		},
-		/** From the builder's rows: the material, shape or paint with that place in its row; and a quarter turn more. */
-		builderPick(row: "build" | "fit" | "live" | "styles" | "colours" | "turn" | "pass", n = 0) {
+		/** From the builder's rows: the material, shape or paint with that place in its row; a quarter turn more, or a fine one. */
+		builderPick(row: "build" | "fit" | "live" | "styles" | "colours" | "turn" | "fine" | "pass", n = 0) {
 			if (!barShown()) return;
 			if (row === "build" || row === "fit" || row === "live") takeUp(PARTS.filter((m) => m.group === row)[n]?.id ?? building);
 			const slot = bar[barAt];
@@ -10355,8 +10509,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			}
 			if (row === "colours" && slot) barPut(barAt, { ...slot, colour: ((n % COLOURS.length) + COLOURS.length) % COLOURS.length });
 			if (row === "turn") making.turn = (making.turn + 1) % 4;
+			// A finer turn, for a structure begun with nothing to fix to: 15° at a time, round to where it began.
+			if (row === "fine") fineTurn = (fineTurn + 1) % 6;
 			if (row === "pass") making.pass = !making.pass;
-			if (row === "turn" || row === "pass" || row === "styles" || row === "colours") audio.ui();
+			if (row === "turn" || row === "fine" || row === "pass" || row === "styles" || row === "colours") audio.ui();
 		},
 		/** The next (1) or last (-1) part, style or paint, from the keys. */
 		builderStep(row: "shapes" | "styles" | "colours", by: number) {
@@ -10370,14 +10526,27 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		builderCopy: () => (barShown() ? copyBlock() : undefined),
 		/** Takes away the part looked at, with or without one in hand. */
 		builderDig: () => (barShown() ? digBlock() : undefined),
-		/** For tests: a module put straight into a cell; what is built; and where the hand points. */
-		testBlock: (x: number, y: number, z: number, id: string, turn = 0, colour = 0, style = 0, pass = false) => blocks.put(x, y, z, id, turn, colour, 0, style, pass),
-		testDry: (x: number, y: number, z: number) => blocks.dry(x, y, z),
-		testCellAt: (cell: [number, number, number]) => {
-			const corner = cornerOf(cell, GRID);
-			return { ...corner, lift: blockLift(corner.x + B / 2, corner.z + B / 2, corner.y) };
+		/**
+		 * For tests: a module put straight into a cell; what is built; and where the hand points. Cells are of the first
+		 * structure (the base's own grid) unless a structure is named (`on`: its id, or an aim's `on` as `testBlocks`
+		 * gives it, whose frame finds the structure begun there).
+		 */
+		testBlock: (x: number, y: number, z: number, id: string, turn = 0, colour = 0, style = 0, pass = false, on?: TestOn) => kitWorks.put(spotFor(on).s, x, y, z, id, turn, colour, 0, style, pass),
+		testDry: (x: number, y: number, z: number, on?: TestOn) => kitWorks.get(spotFor(on).s)?.blocks.dry(x, y, z) ?? false,
+		/** The low corner of a cell (of the first structure, or `on`), where it is in the town's frame, and the swell's lift over its middle. */
+		testCellAt: (cell: [number, number, number], on?: TestOn) => {
+			const frame = spotFor(on).frame;
+			const corner = { ...toWorld(frame, cell[0] * B, cell[2] * B), y: GRID_Y + cell[1] * RISE };
+			const m = middleIn(frame, cell);
+			return { ...corner, lift: blockLift(m.x, m.z, corner.y), middle: { x: m.x, z: m.z } };
 		},
-		testBorn: (x: number, y: number, z: number, id: string, daysAgo: number) => blocks.put(x, y, z, id, 0, 0, worldClock() - daysAgo * DAY_SECONDS),
+		testBorn: (x: number, y: number, z: number, id: string, daysAgo: number) => kitWorks.put(0, x, y, z, id, 0, 0, worldClock() - daysAgo * DAY_SECONDS),
+		/** For tests: every structure there is, its frame and how many parts it has (built, and marked). */
+		testStructures: () => kitWorks.list().map((st) => ({ id: st.id, frame: { ...st.frame }, count: st.blocks.size, plans: st.plans.size, parts: st.blocks.all().map((one) => ({ at: one.at, slot: one.slot, id: one.id, turn: one.turn })) })),
+		/** For tests: what a point of the town's frame is in, for a walker (`underfoot`) and in which structure's room. */
+		testWorksAt: (x: number, y: number, z: number) => ({ under: kitWorks.underfoot(x, z, y, GRID), solid: kitWorks.solidAt(x, y, z, GRID, true), room: kitWorks.roomAt(x, y, z, GRID) }),
+		/** For tests: a free foundation's turn, in fine steps (15° each), as Shift with the Turn key gives. */
+		testFine: (steps: number) => void (fineTurn = steps),
 		/** Enters everything in the guide at once, unsaid: for a test that is listening for other news. */
 		testKnown: () => GUIDE.forEach((one) => guide.add(one.id)),
 		/** Enters these in the guide, unsaid. */
@@ -10390,7 +10559,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			docks: docks(),
 			drones: rovFleet.drones().map((drone) => ({ id: drone.id, x: drone.x, y: drone.y, z: drone.z, state: drone.state, charge: drone.charge, load: drone.load.length, dock: drone.dock })),
 			jobs: rovFleet.jobs().map((job) => ({ kind: job.kind, at: job.at, slot: job.slot, by: job.by })),
-			plans: plans.size,
+			plans: plans.size(),
 			squid: rovFleet.squid(),
 			wrecks: rovFleet.wrecks().map((wreck) => ({ ...wreck })),
 			followed,
@@ -10400,18 +10569,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		testDroneAdd: (free = true) => (free ? rovFleet.add() : (buyDrone(), rovFleet.owned)),
 		testSquidOff: (on = true) => void (noSquid = on),
 		/** For tests: a part set in a cell as a click there would set it (by hand above the water, marked for the drones under it), turned as asked; and one taken away so. */
-		testMark(x: number, y: number, z: number, id: PartId, turn = 0, style = 0) {
-			const was = { building, aimedAt, turn: making.turn, style: making.style };
-			[building, aimedAt, making.style] = [id, [x, y, z], style];
-			making.turn = (((turn - facing() - (id === "roof" ? 2 : 0)) % 4) + 4) % 4;
-			const had = blocks.size + plans.size;
+		testMark(x: number, y: number, z: number, id: PartId, turn = 0, style = 0, on?: TestOn) {
+			const was = { building, aimedAt, aimedSite, turn: making.turn, style: making.style };
+			[building, aimedAt, aimedSite, making.style] = [id, [x, y, z], spotFor(on), style];
+			making.turn = (((turn - facing(spotFor(on).frame) - (id === "roof" ? 2 : 0)) % 4) + 4) % 4;
+			const had = kitWorks.size() + plans.size();
 			placeBlock();
-			[building, aimedAt, making.turn, making.style] = [was.building, was.aimedAt, was.turn, was.style];
-			return blocks.size + plans.size > had;
+			[building, aimedAt, aimedSite, making.turn, making.style] = [was.building, was.aimedAt, was.aimedSite, was.turn, was.style];
+			return kitWorks.size() + plans.size() > had;
 		},
 		/** For tests: the part in a cell's slot taken away as a Shift-click on it would: by hand, by a mark for the drones, or (only marked) its mark taken off. */
-		testDig(x: number, y: number, z: number, slot: Placed["slot"]) {
-			const [real, plan] = [blocks.at(x, y, z, slot), plans.at(x, y, z, slot)];
+		testDig(x: number, y: number, z: number, slot: Placed["slot"], on?: TestOn) {
+			const s = spotFor(on).s;
+			const [real, plan] = [kitWorks.at(s, x, y, z, slot), plans.at(s, x, y, z, slot)];
 			const hit = real ?? plan;
 			if (!hit) return false;
 			const was = building;
@@ -10421,16 +10591,30 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			return true;
 		},
 		/** For tests: the lowest storey a cell can be at in a column of the grid: standing on the seabed there. */
-		testBed: (x: number, z: number) => bedLevel(x, z),
+		testBed: (x: number, z: number, on?: TestOn) => bedLevel(x, z, spotFor(on).frame),
 		/** For tests: what somebody with their feet at a point of the grid would stand on there (a height over the still sea), or null. */
-		testFloorUnder: (x: number, y: number, z: number) => blocks.underfoot((x + 0.5) * B, (z + 0.5) * B, GRID_Y + y * RISE + 0.03, GRID).top,
+		testFloorUnder: (x: number, y: number, z: number, on?: TestOn) => {
+			const m = middleIn(spotFor(on).frame, [x, y, z]);
+			return kitWorks.underfoot(m.x, m.z, GRID_Y + y * RISE + 0.03, GRID).top;
+		},
 		testSquid: (far?: number) => rovFleet.bring(droneEnv(), far),
 		/** For tests: the last part set down, to fill on from; the hand made to point at a cell; and a fill to it. */
-		testLastPut: (x: number, y: number, z: number, slot: "f" | "c" | "e0" | "e1" | "e2" | "e3") => void (lastPut = blocks.at(x, y, z, slot)),
-		testAimAt: (x: number | null, y = 0, z = 0) => void (aimedAt = x === null ? null : [x, y, z]),
+		testLastPut: (x: number, y: number, z: number, slot: "f" | "c" | "e0" | "e1" | "e2" | "e3", on?: TestOn) => void (lastPut = kitWorks.at(spotFor(on).s, x, y, z, slot)),
+		testAimAt: (x: number | null, y = 0, z = 0, on?: TestOn) => void ([aimedAt, aimedSite] = x === null ? [null, null] : [[x, y, z], spotFor(on)]),
+		/**
+		 * For tests: the view through the colonist's eyes turned to look at a point of the town's frame (as still as the
+		 * grid: the swell's lift there added), and where the hand points then.
+		 */
+		testLookAt(x: number, y: number, z: number) {
+			const eye = { x: eyeAt.x, y: eyeAt.y - eyeLift, z: eyeAt.z };
+			const [dx, dy, dz] = [x - eye.x, y - eye.y, z - eye.z];
+			follow.face(Math.atan2(dz, dx), Math.atan2(-dy, Math.hypot(dx, dz)));
+			this.testRun(0.4);
+			return building ? aimBlock() : null;
+		},
 		/** For tests: the view turned on the middle of a cell as it is drawn this moment (lifted by the swell over it), and where the hand points then. */
-		testLookAtDrawn(x: number, y: number, z: number) {
-			const m = middleOf([x, y, z]);
+		testLookAtDrawn(x: number, y: number, z: number, on?: TestOn) {
+			const m = middleIn(spotFor(on).frame, [x, y, z]);
 			const lift = blockLift(m.x, m.z, m.y);
 			scene.camera.lookAt(m.x, m.y + lift, m.z);
 			scene.camera.updateMatrixWorld();
@@ -10444,8 +10628,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		testSea: (x: number, z: number, deck = false) => raft.heightAt(x, z, deck ? raft.deckChop() : 1),
 		/** For tests: the game's clock, and the clock the sea was last drawn by. They must be the same. */
 		testClocks: () => ({ game: time, drawn: scene.drawnAt() }),
-		testGuide: () => ({ entered: [...guide], reef: [...reef], systems: blocks.systems() }),
-		testBlocks: () => ({ lifts: { foot: footLift(), deck: raft.deckLift(me.x, me.z), grid: blockLift(me.x, me.z) }, ...blocks.buoyancy(), making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, bar: bar.map((slot) => slot?.id ?? null), barAt, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), y: me.y, building }),
+		testGuide: () => ({ entered: [...guide], reef: [...reef], systems: kitWorks.systems() }),
+		testBlocks: () => ({ lifts: { foot: footLift(), deck: raft.deckLift(me.x, me.z), grid: blockLift(me.x, me.z) }, ...kitWorks.buoyancy(), structures: kitWorks.list().filter((st) => st.blocks.size || st.plans.size).length, making: { ...making }, wet: me.wet, aim: building ? aimBlock() : null, bar: bar.map((slot) => slot?.id ?? null), barAt, at: cellAt(me.x, FREEBOARD + me.y - 0.01, me.z, GRID), y: me.y, building }),
 		/** Takes out one boat by name, from the picker: where boats can be changed, and only one that is had. */
 		chooseBoat(id: string) {
 			const tug = tugs[0];
@@ -10730,7 +10914,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		testRoof: (x: number, z: number) => scenery.roof(x, z),
 		/** For tests: the ways to steer through the land standing (an arch, a cave into a lagoon), in the world's frame. */
 		testWays: () => scenery.ways(),
-		testPeers: () => ({ builds: [...peerBuilds.values()].map((b) => ({ count: b.store.size, x: b.base.x + b.o[0], z: b.base.z + b.o[1] })), towns: peerTowns.debug(), peers: [...peers].map(([id, p]) => ({ id, kind: p.kind, tool: p.tool ?? null, crew: Boolean(p.crew?.group.visible), x: (p.figure?.group.position.x ?? p.glide.x - adrift.x) + adrift.x, y: p.figure?.group.position.y ?? null, z: (p.figure?.group.position.z ?? p.glide.z - adrift.z) + adrift.z })) }),
+		testPeers: () => ({ builds: [...peerBuilds.values()].map((b) => ({ count: b.store.size(), x: b.base.x + b.o[0], z: b.base.z + b.o[1] })), towns: peerTowns.debug(), peers: [...peers].map(([id, p]) => ({ id, kind: p.kind, tool: p.tool ?? null, crew: Boolean(p.crew?.group.visible), x: (p.figure?.group.position.x ?? p.glide.x - adrift.x) + adrift.x, y: p.figure?.group.position.y ?? null, z: (p.figure?.group.position.z ?? p.glide.z - adrift.z) + adrift.z })) }),
 		/** For tests: turns the view from the helm by `turn` radians off the bow (π looks aft). */
 		testLook(turn: number) {
 			const tug = tugs[me.aboard];
@@ -11389,7 +11573,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		/** A far sea's own store in reach, for tests and for whatever shows it: its name, or null. */
 		hoard: () => hoardHere()?.mark.label ?? null,
 		/** The practice lake: whether this world is practice, the targets reached, and how much has been built and hung under the decks. */
-		gym: () => ({ on: world.gym === true, lake: seaNow.first.id === GYM, reached: [...practised], buoys: [...practised].filter((label) => label.startsWith("Buoy")).length, parts: blocks.size, rooms: [...lowers.values()].reduce((sum, fits) => sum + fits.length, 0) }),
+		gym: () => ({ on: world.gym === true, lake: seaNow.first.id === GYM, reached: [...practised], buoys: [...practised].filter((label) => label.startsWith("Buoy")).length, parts: kitWorks.size(), rooms: [...lowers.values()].reduce((sum, fits) => sum + fits.length, 0) }),
 		/** For tests: the colonist put in the water of a sea, `dx`, `dz` from its middle, with its land built round them. Returns where that is in the world. */
 		testBiome(id: string, dx = 0, dz = 0) {
 			const sea = biomeOf(id);

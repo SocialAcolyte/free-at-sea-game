@@ -236,7 +236,7 @@ export const drawBar = (state: BarState) => {
 	if (!why.hidden && why.dataset.why !== `${state.why}|${holding?.lack.join() ?? ""}`) {
 		why.dataset.why = `${state.why}|${holding?.lack.join() ?? ""}`;
 		// Short of what it is made of: the things lacking, drawn. Anything else has a sign of its own.
-		const drawn = state.why === "short" ? (holding?.lack ?? []).slice(0, 3).map((id) => sign(MADE[id]?.path ?? SIGNS.full, id)) : [sign(state.why === "taken" || state.why === "standing" || state.why === "buried" ? SIGNS[state.why] : SIGNS.full, state.why)];
+		const drawn = state.why === "short" ? (holding?.lack ?? []).slice(0, 3).map((id) => sign(MADE[id]?.path ?? SIGNS.full, id)) : [sign(state.why === "taken" || state.why === "standing" || state.why === "buried" ? SIGNS[state.why] : state.why === "overlap" ? SIGNS.taken : SIGNS.full, state.why)];
 		whySaid.textContent = state.why in REFUSALS ? REFUSALS[state.why as keyof typeof REFUSALS] : "";
 		why.replaceChildren(...drawn, whySaid);
 	}

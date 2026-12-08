@@ -98,6 +98,7 @@ export const FIXED: readonly FixedDef[] = [
 	{ keys: "Shift click", says: { build: "Remove" } },
 	{ keys: "Middle click", says: { build: "Copy the part looked at into the bar" } },
 	{ keys: "Alt click", says: { build: "Copy the part looked at into the bar" } },
+	{ keys: "Shift /", says: { build: "Turn a new foundation 15°, one fixed to nothing" } },
 	{ keys: "Scroll", says: { build: "The bar: the next part, the one before" } },
 	{ keys: "0", says: { build: "Empty hand" } },
 	{ keys: "Pad bumpers", says: { build: "On dry feet, the bar: the next part, the one before (the pad's left and right anywhere)" } },

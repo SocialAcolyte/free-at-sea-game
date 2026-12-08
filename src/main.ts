@@ -1216,7 +1216,8 @@ const start = async () => {
 	const BUILDING: Record<string, (shift: boolean) => void> = {
 		paintPrev: () => game?.builderStep("colours", -1),
 		paintNext: () => game?.builderStep("colours", 1),
-		turn: () => game?.builderPick("turn"),
+		// With Shift, a fine turn (15°) of a new foundation that is fixed to nothing.
+		turn: (shift) => game?.builderPick(shift ? "fine" : "turn"),
 		style: (shift) => game?.builderStep("styles", shift ? -1 : 1),
 		pass: () => game?.builderPick("pass"),
 	};

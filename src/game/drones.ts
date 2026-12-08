@@ -44,6 +44,8 @@ export interface Job {
 	kind: "put" | "take" | "salvage";
 	at: Cell;
 	slot: Slot;
+	/** The structure the cell is in (works.ts): 0, the base's own grid, unless said. */
+	s: number;
 	part: PartSpec | null;
 	/** What was paid when it was marked: given back if the mark is taken away. */
 	cost: PartCost;
@@ -135,7 +137,7 @@ export type Happened =
 	| { type: "salvaged"; scrap: number; x: number; y: number; z: number }
 	| { type: "squid"; stage: "near" | "ink" | "grab" | "shock" | "wreck" | "off"; drone: number; x: number; y: number; z: number };
 
-export type JobSave = [kind: string, x: number, y: number, z: number, slot: string, part: [string, number, number, number, number] | null, items: [string, number][], credits: number];
+export type JobSave = [kind: string, x: number, y: number, z: number, slot: string, part: [string, number, number, number, number] | null, items: [string, number][], credits: number, s?: number];
 export interface FleetSave {
 	owned: number;
 	charge: number[];
@@ -213,15 +215,16 @@ export const createFleet = (saved?: FleetSave | null) => {
 	const owed: Happened[] = [];
 	const spare = [...(saved?.charge ?? [])];
 
-	const addJob = (kind: Job["kind"], at: Cell, slot: Slot, part: PartSpec | null, cost: PartCost, where?: { x: number; y: number; z: number }): Job => {
+	const addJob = (kind: Job["kind"], at: Cell, slot: Slot, part: PartSpec | null, cost: PartCost, where?: { x: number; y: number; z: number }, s = 0): Job => {
 		const mid = where ?? middleOf(at);
-		const job: Job = { id: nextId++, kind, at, slot, part, cost, x: mid.x, y: mid.y, z: mid.z, by: -1, left: kind === "put" ? DRONES.work : kind === "take" ? DRONES.strip : DRONES.lift };
+		const job: Job = { id: nextId++, kind, at, slot, s, part, cost, x: mid.x, y: mid.y, z: mid.z, by: -1, left: kind === "put" ? DRONES.work : kind === "take" ? DRONES.strip : DRONES.lift };
 		jobs.set(job.id, job);
 		return job;
 	};
-	for (const [kind, x, y, z, slot, part, items, credits] of saved?.jobs ?? []) {
+	for (const [kind, x, y, z, slot, part, items, credits, s] of saved?.jobs ?? []) {
 		if (kind !== "put" && kind !== "take") continue;
-		addJob(kind, [x, y, z], slot as Slot, part ? { id: part[0], turn: part[1], colour: part[2], style: part[3], pass: !!part[4] } : null, { items: items as PartCost["items"], credits });
+		// A job in a structure other than the first is put where it is by whoever knows the structures (`place`).
+		addJob(kind, [x, y, z], slot as Slot, part ? { id: part[0], turn: part[1], colour: part[2], style: part[3], pass: !!part[4] } : null, { items: items as PartCost["items"], credits }, undefined, Number.isInteger(s) ? (s as number) : 0);
 	}
 	for (const [x, y, z, scrap] of saved?.wrecks ?? []) wrecks.push({ x, y, z, scrap, heading: x * 7 + z * 3, down: false, job: -1 });
 
@@ -565,8 +568,18 @@ export const createFleet = (saved?: FleetSave | null) => {
 			}
 			return out;
 		},
-		/** Marks a part to be built in a cell, or (`kind` "take") the part there to be taken away. */
-		mark: (kind: "put" | "take", at: Cell, slot: Slot, part: PartSpec | null, cost: PartCost) => addJob(kind, at, slot, part, cost),
+		/**
+		 * Marks a part to be built in a cell, or (`kind` "take") the part there to be taken away: of structure `s`
+		 * (works.ts), whose cell's middle is `where` (the first structure's grid is the town's own, and needs none).
+		 */
+		mark: (kind: "put" | "take", at: Cell, slot: Slot, part: PartSpec | null, cost: PartCost, s = 0, where?: { x: number; y: number; z: number }) => addJob(kind, at, slot, part, cost, where, s),
+		/** Puts each job where its cell is: for jobs of structures other than the first, once their frames are known. */
+		place(where: (job: Job) => { x: number; y: number; z: number } | null) {
+			for (const job of jobs.values()) {
+				const at = job.kind === "salvage" ? null : where(job);
+				if (at) Object.assign(job, { x: at.x, y: at.y, z: at.z });
+			}
+		},
 		/** Takes a mark away, whether or not a drone is on its way to it. The job, for what it held to be given back. */
 		cancel(id: number) {
 			const job = jobs.get(id);
@@ -574,7 +587,7 @@ export const createFleet = (saved?: FleetSave | null) => {
 			jobs.delete(id);
 			return job;
 		},
-		jobAt: (at: Cell, slot: Slot, kind?: Job["kind"]) => [...jobs.values()].find((job) => job.at[0] === at[0] && job.at[1] === at[1] && job.at[2] === at[2] && job.slot === slot && job.kind !== "salvage" && (!kind || job.kind === kind)) ?? null,
+		jobAt: (at: Cell, slot: Slot, kind?: Job["kind"], s = 0) => [...jobs.values()].find((job) => job.s === s && job.at[0] === at[0] && job.at[1] === at[1] && job.at[2] === at[2] && job.slot === slot && job.kind !== "salvage" && (!kind || job.kind === kind)) ?? null,
 		jobs: () => [...jobs.values()],
 		/** Goes up whenever a mark is made, done or taken away: what draws the blueprints looks at this. */
 		stamp: () => `${nextId}:${jobs.size}`,
@@ -622,7 +635,7 @@ export const createFleet = (saved?: FleetSave | null) => {
 		save: (): FleetSave => ({
 			owned,
 			charge: [...drones.map((drone) => round(drone.charge)), ...spare.map(round)],
-			jobs: [...jobs.values()].filter((job) => job.kind !== "salvage").map((job) => [job.kind, job.at[0], job.at[1], job.at[2], job.slot, job.part ? [job.part.id, job.part.turn, job.part.colour, job.part.style, job.part.pass ? 1 : 0] : null, job.cost.items.map(([id, n]) => [id, n] as [string, number]), job.cost.credits]),
+			jobs: [...jobs.values()].filter((job) => job.kind !== "salvage").map((job) => [job.kind, job.at[0], job.at[1], job.at[2], job.slot, job.part ? [job.part.id, job.part.turn, job.part.colour, job.part.style, job.part.pass ? 1 : 0] : null, job.cost.items.map(([id, n]) => [id, n] as [string, number]), job.cost.credits, ...(job.s ? [job.s] : [])] as JobSave),
 			wrecks: wrecks.map((wreck) => [round(wreck.x), round(wreck.y), round(wreck.z), wreck.scrap]),
 			quiet: Math.round(Math.min(SQUID.rest, time - lastSquid)),
 		}),
