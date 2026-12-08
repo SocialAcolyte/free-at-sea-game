@@ -18,9 +18,10 @@
 // the storm, `engine` for the seaplane. Thunder is heard a moment after it is asked for (0.15 s and more, by how
 // far off it is): asked for on the frame the bolt shows, it follows its light as it should.
 //
-// Words: only the game's own. The three lines are from its story cards (src/game/saga.ts): the opening card
-// "wreck", the second opening card "afloat", and Wren Salt's card "wren". The closing line and the title are not
-// set here at all: they are the game's own closing screen and start screen, filmed.
+// Words: only the game's own. The three lines are from the story cards the game had before tiers (the scripted
+// story's opening card "wreck", its second opening card "afloat", and Wren Salt's card "wren"); the game no longer
+// shows them. The closing line and the title are not set here at all: they are the game's own closing screen (from
+// the takes already made: the game no longer has an ending to film) and start screen, filmed.
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 

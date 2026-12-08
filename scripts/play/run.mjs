@@ -3,8 +3,8 @@
  * The browser suite: plays the game in headless Chrome and checks what happens.
  *
  *   npm run test:play                      every scenario
- *   npm run test:play -- mayor             every scenario whose name has "mayor" in it
- *   npm run test:play -- colonist/dive ending
+ *   npm run test:play -- villages          every scenario whose name has "villages" in it
+ *   npm run test:play -- seas/lake telescope/raise
  *   npm run test:play -- --list            the names, and what each checks
  *
  * Options:
@@ -65,7 +65,7 @@ const runOne = async (scenario, browser, base) => {
 		/** Opens the game in a page of its own. Everything opened is closed, and checked for console errors, at the end. */
 		async open(options = {}) {
 			// Tugs at ten times their pace, and the survey the older scenarios were written on: a scenario about the survey asks for the new one.
-			// A colonist is given the tug, with full tanks, as the scenarios written before the solar skiff expect: one about
+			// The player is given the tug, with full tanks, as the scenarios written before the solar skiff expect: one about
 			// the boat a new game starts in asks for none (`query: { boat: "" }`).
 			const game = await openGame(browser, base, { slot: slug, ...options, query: { fast: "10", survey: "1", settlers: "quiet", boat: "tug", ...scenario.query, ...options.query } });
 			games.push(game);

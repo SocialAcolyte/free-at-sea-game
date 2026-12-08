@@ -38,8 +38,13 @@ Three movements and an ending, each at its own pace (`edit.mjs`):
 5. **The ending.** The tune stops on the cut. The seaplane low over the roofs (half speed); it touches down and runs
    in to the settlement; the game's own closing screen; the game's own start screen, with only its name on it.
 
-Words: only the game's. Three lines from its story cards (`src/game/saga.ts`) set in its display face, plus its own
-closing screen and title, filmed. No taglines.
+   The game no longer has this ending: the seaplane's arrival and the closing screen went with the scripted story
+   when the game became one game of tiers and Renown. Their shots (`pass`, `plane`, `closing`) are gone from
+   `shots.mjs`; `edit.mjs` still cuts them, from whatever takes of them are already in `media/raw`, until the ending
+   is cut anew.
+
+Words: only the game's. Three lines from the story cards the game had before tiers, set in its display face, plus
+its own closing screen and title, filmed. No taglines. (The game no longer shows those cards.)
 
 Sound: only the game's engine. The torch's `gutter` and `snuff`, `thunder` and `setRain` for the storm, `engine`
 for the seaplane, each on the frame its picture is on.
@@ -55,7 +60,7 @@ runner is tiny, and the first-person take says it better).
 2. **`capture.mjs`** opens it in headless Chrome and, for each shot in `shots.mjs`, starts a real game through the
    real menus, stages the moment with the handles the game exposes for its own tests (`window.__game()`:
    `testSwim`, `testShark`, `testAshore`, `testNight`, `testOrder`, `testBuildAt`, `testTech`, `testGo`, `setWeather`,
-   `testEnding` and so on), and records it. Sittings (shots that share a running game) are taken three at
+   `testTier` and so on), and records it. Sittings (shots that share a running game) are taken three at
    a time, each in its own Chrome (`POOL=n`).
    - **Time is stepped, not watched.** Before the game loads, `lib.mjs` replaces `requestAnimationFrame`,
      `performance.now`, `Date.now` and the timers with a clock it holds. Each recorded frame advances the game by
@@ -104,7 +109,7 @@ runner is tiny, and the first-person take says it better).
 |-|-|
 | `edit.mjs` | The cut: which seconds of which shot, in order, at what speed; the words; the sound cues; the fifteen-second cut; the loop; which frames are the stills. Change the film here. |
 | `shots.mjs` | How each shot is staged and where the camera goes. `SITTINGS` at its foot says which share a game; `SPARE` are takes the cut does not use just now (an oyster pried open, the workbench, the Gaunt seen over its shoulder), made only when named. `ring` (the torch from above) is taken because `stand`, `hunt` and `tide` follow from its staging; the cut does not use it. |
-| `stage.mjs` | What shots start from: a fresh save, a colonist on the quay, story cards answered, a town's yard and builders. |
+| `stage.mjs` | What shots start from: a fresh save, the player on the quay, cards answered, a town's yard and builders. |
 | `lib.mjs` | Chrome over the DevTools protocol, the stepped clock, the free camera, `record()`. |
 | `capture.mjs`, `audio.mjs`, `cut.mjs`, `make.sh` | The steps, and the one command. |
 | `lab.mjs` | A Chrome that stays up, for trying a staging by hand: `node scripts/trailer/lab.mjs start`, then `run file.mjs`, then `stop`. |
@@ -134,8 +139,8 @@ Things about the game the shots have to work round, which would be worth knowing
   landing beach has trees and sky behind it instead of a hillside: `eyes` asks for the fourth by number.
 - The landing is on a jetty; the torch is held on the open sand beside it (`ring`), where there is room for them to
   stand round and the sea is a few strides off (toward -x). Both are this world's first site: another site, another beach.
-- `focus()` for a Colonist is where they stand, with a radius of 2.5, not the town: the seaplane shots measure the
-  town from its decks (`d.areas`).
+- `focus()` is where the player stands, with a radius of 2.5, not the town: a shot that wants the town measures it
+  from its decks (`d.areas`).
 - A berth is marked yellow from the moment its platform is ordered until it lands. The time-lapse (`grow`) keeps two
   on their way at a time and orders nothing in its last four seconds, so every order lands and none is left marked.
 - A visitor makes up their mind on a `setTimeout`: `answer()` in `stage.mjs` fires it at once (`__vt.fire()`).
