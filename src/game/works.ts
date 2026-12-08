@@ -167,7 +167,8 @@ export const snapIn = (id: string, get: Query, p: { x: number; y: number; z: num
 						const [ex, ez] = EDGES[e] ?? EDGES[0];
 						// The line taken from the other side already: a wall is not stood against a wall.
 						if (get(at[0] + ex, at[1], at[2] + ez, edge(e + 2)) !== null) continue;
-						offer(at, edge(e), e, near(mx + (ex * BLOCK) / 2, foot, mz + (ez * BLOCK) / 2) - (e === facing ? 0.012 : 0));
+						// Faced, or on the deck's own side of its edge rather than out over the water, a little nearer.
+						offer(at, edge(e), e, near(mx + (ex * BLOCK) / 2, foot, mz + (ez * BLOCK) / 2) - (e === facing ? 0.012 : 0) - (surface(get, at[0], at[1], at[2]) ? 0.004 : 0));
 					}
 			}
 	return best;
@@ -305,7 +306,7 @@ export const createWorks = (saved?: unknown) => {
 					if (under.top !== null && (top === null || under.top > top)) top = under.top;
 					blocked ||= under.blocked;
 				}
-				return { top: top as number | null, blocked };
+				return { top, blocked };
 			},
 			/** Whether anything built stops a swimmer at a point, or (`afoot`) a walker. */
 			solidAt(x: number, y: number, z: number, origin: { x: number; z: number } = ZERO, afoot = false) {
