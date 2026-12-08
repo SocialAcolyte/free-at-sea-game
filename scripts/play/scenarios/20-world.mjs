@@ -250,7 +250,8 @@ export default [
 				"the base drawn from the second",
 			);
 			more(seen[0].vertices, home.cells * 30, "every cell of its kit is drawn");
-			more(seen[0].width, 2, "its footprint, in world units");
+			// Its decks were laid in rows of ten cells (`row`): ten cells across is 1.25 units.
+			more(seen[0].width, 1.2, "its footprint, in world units");
 			more(seen[0].height, 0.9, "its flag stands over it");
 			const far = Math.hypot(seen[0].x - (await game.g(`g.focus().x + d.drift.x`)), seen[0].z - (await game.g(`g.focus().z + d.drift.z`)));
 			more(far, 30, "how far off it lies");
