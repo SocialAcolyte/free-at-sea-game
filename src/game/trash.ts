@@ -147,8 +147,10 @@ export const createTrash = (scene: TessellateScene, options: { seed: number; isL
 	const taken = new Set(options.taken);
 	const squares = new Map<string, Piece[]>();
 	/**
-	 * A mesh for each kind of rubbish in each patch of it: a patch is a few metres across, so one out of view is not drawn. Each is laid where its pieces lie in the world, and the mesh
-	 * itself is moved as the world slides under a drifting town, not its pieces one by one.
+	 * A mesh for each kind of rubbish in each square of sea: one out of view is not drawn. (One for each patch, as there
+	 * used to be, left out more of what is behind the eye but cost some fifty draw calls a frame at the base, where a
+	 * square costs a dozen or so and a few tens of thousands of small triangles more.) Each is laid where its pieces lie
+	 * in the world, and the mesh itself is moved as the world slides under a drifting town, not its pieces one by one.
 	 */
 	const drawn = new Map<string, { mesh: THREE.InstancedMesh; pieces: Piece[]; square: string }>();
 	const shapes = new Map<RubbishId, THREE.BufferGeometry>();
@@ -166,8 +168,7 @@ export const createTrash = (scene: TessellateScene, options: { seed: number; isL
 	};
 	const draw = (square: string, pieces: readonly Piece[]) => {
 		for (const piece of pieces) {
-			// A piece's name is its square, its patch and its number in the patch.
-			const key = `${piece.id.slice(0, piece.id.lastIndexOf(":"))}:${piece.kind}`;
+			const key = `${square}:${piece.kind}`;
 			const one = drawn.get(key);
 			if (one) one.pieces.push(piece);
 			else drawn.set(key, { mesh: null as unknown as THREE.InstancedMesh, pieces: [piece], square });
