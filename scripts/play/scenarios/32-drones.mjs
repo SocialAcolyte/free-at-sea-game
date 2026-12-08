@@ -350,7 +350,8 @@ export default [
 	},
 	{
 		name: "watch",
-		about: "Watching them: from the view below F goes along with a drone; from the deck at night their lamps show as a glow on the water; from a glass dome they are seen at work outside it; the drone and the squid are each one mesh however many there are",
+		about:
+			"Watching them: at home they lie square in the bays of the quay's cradle, which is drawn; from the view below F goes along with a drone; from the deck at night their lamps show as a glow on the water; from a glass dome they are seen at work outside it; the drone and the squid are each one mesh however many there are",
 		timeout: 300000,
 		async run(ctx) {
 			const game = await start(ctx, "Creative");
@@ -358,6 +359,23 @@ export default [
 			await game.call(`[g.testDroneAdd(), g.testDroneAdd(), g.testRun(0.3)]`);
 			const first = (await drones(game)).drones[0];
 			await look(game, [first.x + 0.14, first.y + 0.03, first.z + 0.12], [first.x, first.y - 0.01, first.z], "drone-docked");
+			// The cradle under the quay they live in: drawn, with each of them parked square in a bay of it.
+			await game.call(`g.testRun(2)`);
+			const home = await drones(game);
+			const cradle = { ...home.docks[0], ...home.docks[0].cradle };
+			for (const one of home.drones) {
+				equal(one.state, "docked", "at home in the cradle");
+				close(Math.abs(one.x - cradle.x), 0.06, 0.01, "in a bay of it, across");
+				close(Math.abs(one.z - cradle.z), 0.06, 0.01, "and along");
+				less(Math.abs(Math.atan2(Math.sin(one.heading), Math.cos(one.heading))), 0.05, "lying square in it");
+			}
+			const drift = await game.g(`({ x: d.drift.x, z: d.drift.z })`);
+			await game.call(`[g.testEye(${cradle.x + drift.x + 0.34}, ${cradle.y + 0.1}, ${cradle.z + drift.z + 0.3}, ${cradle.x + drift.x}, ${cradle.y - 0.05}, ${cradle.z + drift.z}), g.testRun(0.05)]`);
+			await sleep(350);
+			equal((await drones(game)).drawn.cradles, 1, "the quay's cradle drawn, seen from under the water");
+			await game.page.screenshot("test-results/shots/drone-cradle.png");
+			await game.call(`g.testEye()`);
+			await look(game, [cradle.x - 0.62, cradle.y - 0.06, cradle.z + 0.5], [cradle.x, cradle.y + 0.08, cradle.z], "drone-cradle-far");
 			for (let x = 0; x < 6; x++) for (let z = 0; z < 5; z++) truthy(await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, z - 11))[1]}, ${at[2] + z - 11}, "floor")`), "marked");
 			const spot = midOf(await onBed(game, at, 11, -9));
 			await runUntil(game, (d) => d.drones.filter((one) => one.state === "work").length >= 2, { step: 0.5, what: "two drones at work together" });

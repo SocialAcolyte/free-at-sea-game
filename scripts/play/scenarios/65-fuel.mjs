@@ -4,8 +4,8 @@
  * These start as a new game does, in the skiff (`boat: ""`), not in the tug the older scenarios are given.
  */
 import { mkdirSync } from "node:fs";
-import { close, equal, falsy, less, matches, more, truthy } from "../lib/expect.mjs";
-import { sleep } from "../lib/game.mjs";
+import { atMost, close, equal, falsy, less, matches, more, truthy } from "../lib/expect.mjs";
+import { sleep, until } from "../lib/game.mjs";
 
 /** Where the pictures go: a folder to look through afterwards, if one is asked for. */
 const SHOTS = process.env.FUEL_SHOTS ?? "test-results/shots";
@@ -28,6 +28,24 @@ const NIGHT = 0.82;
 const FUEL = `d.boat.fuel`;
 const helm = (game) => game.dom(`document.querySelector("[data-helm]")?.innerText ?? ""`);
 const prompt = (game) => game.dom(`document.querySelector("[data-prompt]")?.innerText ?? document.querySelector(".prompt")?.innerText ?? ""`);
+/**
+ * Waits for the helm's readout, or the line of keys, to say something. Both are redrawn as the game runs, and the game
+ * runs on between one question put to it and the next: by the wall's clock, which a busy machine slows.
+ */
+const helmSays = (game, pattern, what) => until(async () => pattern.test(await helm(game)), { timeout: 15000, what: `the helm to read ${pattern}: ${what}` });
+const promptSays = (game, pattern, what) => until(async () => pattern.test(await prompt(game)), { timeout: 15000, what: `the keys to offer ${pattern}: ${what}` });
+/** What is in the boat out and the game's clock, read in the same moment: a burn is reckoned over the game's seconds, not the wall's. */
+const tankNow = (game) => game.call(`(() => { const d = g.debug(); return { ...d.boat.fuel, at: d.time, speed: d.boat.speed }; })()`);
+/** Steps the game's clock a second at a time until `test` holds of the tank, for up to `most` seconds of it; the seconds it took. */
+const runUntil = async (game, test, most, what) => {
+	for (let t = 0; t <= most; t++) {
+		if (test(await tankNow(game))) return t;
+		await game.call(`g.testRun(1)`);
+	}
+	throw new Error(`${what}: not within ${most} s of the game's clock (${JSON.stringify(await tankNow(game))})`);
+};
+/** The cube law's share of full power at the cruise, for an engine that ticks over at a twentieth (fuel.ts). */
+const CRUISE_BURN = 0.05 + 0.95 * 0.7 ** 3;
 /** Puts the view off the boat's beam (`side` units out, `up` units up, `ahead` along her), looking at her middle. */
 const alongside = async (game, side, up, ahead = 0, lookUp = 0.3) => {
 	// The eye is set in the world and the boat lies in the town's frame, which drifts (fast, in a hurried test): the
@@ -120,16 +138,19 @@ export default [
 			equal(night.solar, 0, "nothing from the panel at night");
 			less(night.kwh, day.kwh, "and the battery drains faster for it");
 			falsy(/SOLAR/i.test(await helm(game)), "the helm says nothing of the sun in the dark");
-			// Lying stopped: she charges in the sun, and not at night.
+			// Lying stopped: she charges in the sun, and not at night; at the panel's own 0.45 kW, reckoned over the game's clock.
+			const { hour } = await game.call(`g.fuel()`);
 			await game.call(`[g.testDrive(0, 0), g.testFuel({ level: 0.5 }), g.testRun(30)]`);
 			equal(Math.round((await game.g(`${FUEL}.kwh`)) * 1000), 5000, "no charge in the dark");
-			await game.call(`[g.testNight(${NOON}), g.testRun(30)]`);
-			const charged = await game.g(`${FUEL}.kwh`);
-			more(charged, 5.3, "charging in the sun");
-			less(charged, 5.6, "at the panel's own 0.45 kW");
+			await game.call(`[g.testNight(${NOON}), g.testRun(0.5)]`);
+			const lying = await tankNow(game);
+			await game.call(`g.testRun(30)`);
+			const charged = await tankNow(game);
+			more(charged.kwh, lying.kwh, "charging in the sun");
+			close((charged.kwh - lying.kwh) / ((charged.at - lying.at) / hour), 0.45, 0.06, "at the panel's own 0.45 kW");
 			// Left lying with nobody aboard, she charges all the same.
 			await game.call(`[g.act("jump"), g.testRun(20)]`);
-			more(await game.call(`g.testFuel().kwh`), charged + 0.2, "charging with nobody aboard");
+			more(await game.call(`g.testFuel().kwh`), charged.kwh + (0.3 * 20) / hour, "charging with nobody aboard");
 			await game.call(`[g.testGo("wreck"), g.testRun(0.3)]`);
 			// Flat by day: the panel alone turns the motor, at about half her speed.
 			await game.call(`[g.testFuel({ level: 0 }), g.testDrive(0, 1), g.testRun(10)]`);
@@ -152,7 +173,7 @@ export default [
 			const lead = await game.g(`${FUEL}.shore`);
 			if (lead > 0) {
 				await game.call(`g.testRun(10)`);
-				more(await game.g(`${FUEL}.kwh`), 3.5, "the shore lead's 6 kW");
+				more(await game.g(`${FUEL}.kwh`), 3.5, "the shore lead's 18 kW");
 				matches(await helm(game), /CHARGING AT THE QUAY/i, "the helm says she is on the lead");
 			} else ctx.note("the base makes no power to spare: no shore lead to test");
 			await game.call(`g.testDrive(null)`);
@@ -160,49 +181,57 @@ export default [
 	},
 	{
 		name: "dry",
-		about: "A tug runs dry: the engine dies with a sound and words, she loses her way and drifts; a jerrycan poured in starts her; dry again, a whistle has the Supplier's tug bring her home for a fee",
+		about:
+			"A tug runs dry: the engine dies with a sound and words, she loses her way and drifts; a jerrycan poured in starts her; dry again, a whistle has the Supplier's tug bring her home for a fee. Every burn is reckoned over the game's clock, and every readout waited for, so that a busy machine does not fail it",
 		query,
 		timeout: 180000,
 		async run(ctx) {
 			const game = await colonist(ctx);
-			equal(await game.call(`[g.testGo("wreck"), g.testVessel("tug")][1]`), "tug", "given the tug");
-			equal(await game.g(`${FUEL}.oil`), 500, "with her tank full");
-			matches(await helm(game), /FUEL/i, "the helm reads fuel, not battery");
-			// A minute at the cruise burns what the cube law says: 15 L/h, half an hour.
-			await game.call(`[g.setAbove(false), g.testLook(0), g.testDrive(0, 0.7), g.testRun(30)]`);
-			const burned = 500 - (await game.g(`${FUEL}.oil`));
-			more(burned, 12, "an hour's steaming at the cruise");
-			less(burned, 17, "burns about 15 L");
-			// Low: a warning.
-			await game.call(`[g.testFuel({ level: 0.155 }), g.testRun(6)]`);
-			less(await game.g(`${FUEL}.level`), 0.15, "below the mark");
+			equal(await game.call(`[g.testGo("wreck"), g.testVessel("tug"), g.testRun(0.2)][1]`), "tug", "given the tug");
+			equal(await game.g(`${FUEL}.level`), 1, "with her tank full");
+			await helmSays(game, /FUEL/i, "the helm reads fuel, not battery");
+			const { hour } = await game.call(`g.fuel()`);
+			// At the cruise she burns what the cube law says: 40 L/h flat out, 15 at the cruise.
+			await game.call(`[g.setAbove(false), g.testLook(0), g.testDrive(0, 0.7), g.testRun(0.5)]`);
+			const from = await tankNow(game);
+			await game.call(`g.testRun(30)`);
+			const to = await tankNow(game);
+			close((from.oil - to.oil) / ((to.at - from.at) / hour), 40 * CRUISE_BURN, 0.5, "litres an hour at the cruise");
+			// Low: a warning, once she is under the mark.
+			await game.call(`[g.testFuel({ level: 0.152 }), g.testRun(0.1)]`);
+			await runUntil(game, (tank) => tank.level < 0.15, 30, "below the mark");
 			equal(await game.dom(`document.querySelector("[data-helm-fuel]").dataset.tone`), "warn", "the readout goes amber");
 			// Nearly dry, flat out: the engine dies.
 			await game.call(`[g.testFuel({ level: 0.0004 }), g.testDrive(0, 1), g.testRun(3)]`);
-			const dead = await game.g(`({ fuel: ${FUEL}, speed: d.boat.speed })`);
-			truthy(dead.fuel.dead, "the engine has stopped");
-			equal(dead.fuel.oil + dead.fuel.bio, 0, "nothing in the tank");
-			await game.call(`g.testRun(8)`);
-			const drift = await game.g(`d.boat.speed`);
-			less(Math.abs(drift), 0.12, "she has lost her way: a tug has no oars");
-			matches(await helm(game), /OUT OF FUEL/i, "the helm says so");
-			matches(await helm(game), /EMPTY/i, "and the readout says empty");
+			const dead = await tankNow(game);
+			truthy(dead.dead, "the engine has stopped");
+			equal(dead.oil + dead.bio, 0, "nothing in the tank");
+			// A tug has no oars: she loses her way, as fast as the game's clock lets her.
+			const lost = await runUntil(game, (tank) => Math.abs(tank.speed) < 0.12, 20, "she loses her way");
+			ctx.note(`dry, she lost her way in ${lost + 3} s of the game's clock`);
+			truthy((await tankNow(game)).dead, "and the engine is still dead");
+			await helmSays(game, /OUT OF FUEL/i, "the helm says so");
+			await helmSays(game, /EMPTY/i, "and the readout says empty");
 			equal(await game.dom(`document.querySelector("[data-helm-fuel]").dataset.tone`), "bad", "in red");
-			matches(await prompt(game), /WHISTLE FOR A TOW HOME/i, "a tow home is offered");
+			await promptSays(game, /WHISTLE FOR A TOW HOME/i, "a tow home is offered");
 			await game.call(`[g.setAbove(true), g.testRun(0.5)]`);
 			await alongside(game, 2.4, 0.8);
 			await shot(game, "tug-dry", 60);
 			await game.call(`[g.testEye(), g.setAbove(false), g.testLook(0), g.testRun(0.3)]`);
 			await shot(game, "tug-dry-helm");
-			// A can of bio-fuel poured in: 20 L, and she goes.
+			// A can of bio-fuel poured in: 20 L, and she goes, burning it as bio-fuel burns, faster than oil by its energy.
 			await game.call(`[g.testFuel({ cans: { bio: 1 } }), g.testRun(0.3)]`);
-			matches(await prompt(game), /POUR IN A CAN OF BIO-FUEL/i, "the can is offered");
-			await game.call(`[g.act("feed"), g.testRun(4)]`);
-			const again = await game.g(`({ fuel: ${FUEL}, speed: d.boat.speed })`);
-			falsy(again.fuel.dead, "the engine runs again");
-			more(again.fuel.bio, 10, "on what the can held");
-			less(again.fuel.bio, 20, "less what four seconds flat out took");
-			equal(again.fuel.cans.bio, 0, "the can is used");
+			await promptSays(game, /POUR IN A CAN OF BIO-FUEL/i, "the can is offered");
+			const poured = await game.call(`[g.act("feed"), g.testRun(0.2), g.testFuel()][2]`);
+			equal(poured.cans.bio, 0, "the can is used");
+			falsy(poured.dead, "the engine runs again");
+			more(poured.bio, 18, "on what the can held");
+			atMost(poured.bio, 20, "20 L");
+			const going = await tankNow(game);
+			await game.call(`g.testRun(4)`);
+			const again = await tankNow(game);
+			falsy(again.dead, "still running");
+			close((going.bio - again.bio) / ((again.at - going.at) / hour), 40 / 0.72, 2, "bio-fuel by the hour, flat out");
 			more(again.speed, 2, "and she has way on");
 			// Bio-fuel goes seven tenths as far as oil would.
 			const bio = await game.call(`g.testFuel({ level: 0.5, kind: "bio" }).range`);
@@ -210,6 +239,7 @@ export default [
 			close(bio / oil, 0.72, 0.01, "bio-fuel's range against oil's");
 			// Dry again, and no can: H whistles for the Supplier's tug.
 			await game.call(`[g.testFuel({ level: 0 }), g.testDrive(0, 0), g.testRun(6)]`);
+			await promptSays(game, /WHISTLE FOR A TOW HOME/i, "the tow offered again");
 			const before = await game.g(`({ credits: d.credits, x: d.boat.x, z: d.boat.z, home: g.testPlaces().bench })`);
 			const far = Math.hypot(before.x - before.home.x, before.z - before.home.z);
 			more(far, 5, "well away from home");
@@ -229,8 +259,12 @@ export default [
 		timeout: 180000,
 		async run(ctx) {
 			const game = await colonist(ctx);
-			await game.call(`[g.testGo("wreck"), g.testVessel("tug"), g.testGo("quay"), g.testFuel({ level: 0.2, store: { oil: 300, bio: 60 } }), g.setAbove(false), g.testLook(0), g.testDrive(0, 0), g.testRun(0.5)]`);
-			matches(await prompt(game), /FILL UP: THE QUAY HAS 300 L OF OIL, 60 L OF BIO-FUEL/i, "the pump is offered, and what the quay has");
+			// What the tug holds is read off her: a fifth of it in her, half of it in oil at the quay and a sixth in bio-fuel.
+			await game.call(`[g.testGo("wreck"), g.testVessel("tug"), g.testGo("quay")]`);
+			const holds = Math.round((await game.call(`g.testFuel({ level: 0.2 })`)).oil / 0.2);
+			const [inHer, quayOil, quayBio] = [holds * 0.2, Math.round(holds * 0.5), Math.round(holds / 6)];
+			await game.call(`[g.testFuel({ store: { oil: ${quayOil}, bio: ${quayBio} } }), g.setAbove(false), g.testLook(0), g.testDrive(0, 0), g.testRun(0.5)]`);
+			matches(await prompt(game), new RegExp(`FILL UP: THE QUAY HAS ${quayOil} L OF OIL, ${quayBio} L OF BIO-FUEL`, "i"), "the pump is offered, and what the quay has");
 			await game.call(`[g.act("feed"), g.testRun(1)]`);
 			truthy(await game.g(`${FUEL}.pumping`), "the pump running");
 			matches(await helm(game), /FUELLING/i, "the helm says so");
@@ -247,8 +281,8 @@ export default [
 			await game.call(`g.testRun(8)`);
 			const filled = await game.g(`${FUEL}`);
 			falsy(filled.pumping, "the pump stops of itself");
-			equal(Math.round(filled.oil), 400, "all the quay's oil went in, on top of her 100 L");
-			equal(Math.round(filled.bio), 60, "and then its bio-fuel");
+			equal(Math.round(filled.oil), Math.round(inHer + quayOil), `all the quay's oil went in, on top of her ${inHer} L`);
+			equal(Math.round(filled.bio), quayBio, "and then its bio-fuel");
 			equal([Math.round(filled.store.oil), Math.round(filled.store.bio)], [0, 0], "the quay's tank is dry");
 			less(filled.level, 1, "and she is not full");
 			matches(await prompt(game), /THE QUAY'S TANK IS DRY/i, "the helm's line says the quay is dry");
@@ -256,7 +290,7 @@ export default [
 			await game.call(`[g.testFuel({ store: { oil: 900 } }), g.act("feed"), g.testRun(6)]`);
 			const full = await game.g(`${FUEL}`);
 			close(full.level, 1, 0.001, "full");
-			equal(Math.round(full.store.oil), 860, "the quay is down by what she took");
+			equal(Math.round(full.store.oil), Math.round(900 - (holds - inHer - quayOil - quayBio)), "the quay is down by what she took");
 			// The skiff takes nothing from the pump: she is electric.
 			// On the quay, on foot: a can at the fuel point.
 			await game.call(`[g.testFuel({ store: { oil: 30, bio: 60 } }), g.testGo("fuel"), g.testRun(0.5)]`);
@@ -296,9 +330,10 @@ export default [
 			equal((await game.call(`g.testFuel()`)).cans, { bio: 0, oil: 1 }, "a can of oil in the bag");
 			// A tug with room: into her tank.
 			await game.call(`[g.testVessel("tug"), g.testFuel({ level: 0.5, cans: { oil: 0 } }), g.testRun(0.2)]`);
+			const was = (await game.call(`g.testFuel()`)).oil;
 			truthy(await game.call(`g.villageFuel(20)`), "the tug takes it");
 			const half = await game.call(`g.testFuel()`);
-			equal(Math.round(half.oil), 270, "20 L on top of her 250");
+			equal(Math.round(half.oil), Math.round(was + 20), "20 L on top of her half tank");
 			equal(half.cans.oil, 0, "and no can");
 			// Nearly full: a can instead, and then, two cans carried, the last few litres of room.
 			await game.call(`g.testFuel({ level: 0.99 })`);
@@ -312,7 +347,7 @@ export default [
 	},
 	{
 		name: "plane",
-		about: "The seaplane takes a run to unstick, flies at 18 units a second flat out and 12.6 at the cruise (it was 7.7), burns 95 L an hour doing it, and with the tank dry glides down onto the water where a paddle moves her",
+		about: "The seaplane takes a run to unstick, flies at 18 units a second flat out and 12.6 at the cruise (it was 7.7), burns 95 L an hour doing it (reckoned over the game's clock), and with the tank dry glides down onto the water where a paddle moves her",
 		query,
 		timeout: 240000,
 		async run(ctx) {
@@ -337,24 +372,27 @@ export default [
 			more(off.speed, 0.4 * 18 - 0.3, "at four tenths of her speed");
 			// Climbing out, then level and flat out: 18 units a second.
 			more(await game.call(`[g.swim(1), g.testRun(5, 1 / 60), g.testAir().alt][2]`), 3, "climbing");
-			await game.call(`[g.swim(0), g.testFuel({ level: 1 }), g.testRun(12, 1 / 60)]`);
-			const top = await game.g(`({ speed: d.boat.speed, fuel: ${FUEL}, alt: g.testAir().alt })`);
+			const { hour } = await game.call(`g.fuel()`);
+			await game.call(`[g.swim(0), g.testFuel({ level: 1 })]`);
+			const full = await tankNow(game);
+			await game.call(`g.testRun(12, 1 / 60)`);
+			const top = await game.g(`({ speed: d.boat.speed, fuel: ${FUEL}, alt: g.testAir().alt, at: d.time })`);
 			close(top.speed, 18, 0.4, "her top speed");
 			more(top.alt, 3, "holding her height with the throttle open");
-			// Twelve seconds flat out is 0.4 of an hour: 38 L.
-			close(240 - top.fuel.oil, (95 * 12) / 30, 3, "the burn to match: 95 L an hour");
+			// Reckoned over the game's clock: 95 L an hour flat out.
+			close((full.oil - top.fuel.oil) / ((top.at - full.at) / hour), 95, 3, "the burn to match: 95 L an hour");
 			await shot(game, "plane-speed");
 			await game.call(`[g.setAbove(false), g.testLook(0), g.testRun(0.3, 1 / 60)]`);
 			await shot(game, "plane-cockpit");
 			await game.call(`g.setAbove(true)`);
 			// At the cruise: 12.6, and a third of the burn.
 			await game.call(`[g.testDrive(0, 0.7), g.testRun(16, 1 / 60)]`);
-			const before = await game.g(`${FUEL}.oil`);
+			const before = await tankNow(game);
 			await game.call(`g.testRun(6, 1 / 60)`);
-			const cruise = await game.g(`({ speed: d.boat.speed, oil: ${FUEL}.oil, alt: g.testAir().alt })`);
+			const cruise = await game.g(`({ speed: d.boat.speed, oil: ${FUEL}.oil, alt: g.testAir().alt, at: d.time })`);
 			close(cruise.speed, 12.6, 0.4, "her cruise");
 			more(cruise.alt, 1, "still flying at the cruise");
-			close(before - cruise.oil, (95 * (0.05 + 0.95 * 0.343) * 6) / 30, 1, "the cruise's burn");
+			close((before.oil - cruise.oil) / ((cruise.at - before.at) / hour), 95 * CRUISE_BURN, 1.5, "the cruise's burn: a third of flat out's");
 			matches(await helm(game), /RANGE \d+ KM/i, "tens of kilometres of range on the readout");
 			// A banked turn at speed stays a turn: she comes round without falling out of the sky.
 			await game.call(`[g.testDrive(1, 1), g.testRun(4, 1 / 60)]`);

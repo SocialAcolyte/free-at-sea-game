@@ -102,6 +102,53 @@ export const rov = (): Species => {
 	);
 };
 
+/** Where a drone hangs in the cradle's `k`th berth, in the drone's own measure (drones.ts `berthAt`: 0.06 out each way, 0.05 down). */
+const BERTH = 0.06 / (1.3 * METRE);
+const BERTH_DOWN = 0.05 / (1.3 * METRE);
+
+/**
+ * The cradle the drones live in under the home quay, in the drone's own measure about the dock's point: a rack of
+ * galvanised tube slung on four wires from the hull, four bays in it, one to a drone. Each bay has two rubbered bunks
+ * its skids sit on, and a brass charging shoe let down from the head frame onto its foam, with a lamp over it.
+ */
+export const cradle = (): Species => {
+	const tubeOf = (a: readonly [number, number, number], b: readonly [number, number, number], t = 0.05) => beam(a, b, t).toNonIndexed();
+	// The bunks' tops are where a berthed drone's skids are; the head frame clears its foam.
+	const [HX, HZ, BED, TOP, HANG] = [1.14, 1.04, -0.8, 0.04, 2.4];
+	const SILL = BED - 0.05;
+	const bays = [-BERTH, BERTH].flatMap((x) => [-BERTH, BERTH].map((z) => [x, z] as const));
+	const frame: THREE.BufferGeometry[] = [];
+	// The sill: a rectangle, a spine each way, and a cross member under each pair of bays.
+	for (const s of [1, -1]) frame.push(tubeOf([-HX, SILL, HZ * s], [HX, SILL, HZ * s], 0.06), tubeOf([HX * s, SILL, -HZ], [HX * s, SILL, HZ], 0.06));
+	frame.push(tubeOf([-HX, SILL, 0], [HX, SILL, 0]), tubeOf([0, SILL, -HZ], [0, SILL, HZ]));
+	for (const x of [-BERTH, BERTH]) frame.push(tubeOf([x, SILL, -HZ], [x, SILL, HZ], 0.04));
+	// The posts: at the corners and half way along each long side; braced across the ends.
+	for (const [x, z] of [[-HX, -HZ], [HX, -HZ], [-HX, HZ], [HX, HZ], [0, -HZ], [0, HZ]] as const) frame.push(tubeOf([x, SILL, z], [x, TOP, z]));
+	for (const s of [1, -1]) frame.push(tubeOf([HX * s, SILL, -HZ], [HX * s, TOP, HZ], 0.03), tubeOf([HX * s, SILL, HZ], [HX * s, TOP, -HZ], 0.03));
+	// The head frame, painted, and the members across it the shoes hang from.
+	const head: THREE.BufferGeometry[] = [];
+	for (const s of [1, -1]) head.push(tubeOf([-HX, TOP, HZ * s], [HX, TOP, HZ * s], 0.07), tubeOf([HX * s, TOP, -HZ], [HX * s, TOP, HZ], 0.07));
+	head.push(tubeOf([0, TOP, -HZ], [0, TOP, HZ], 0.06));
+	for (const x of [-BERTH, BERTH]) head.push(tubeOf([x, TOP, -HZ], [x, TOP, HZ], 0.045));
+	// Each bay: two bunks along it under the skids, and a shoe on a stalk over the foam.
+	const bunks = bays.flatMap(([x, z]) => [1, -1].map((s) => tubeOf([x - 0.42, BED, z + 0.27 * s], [x + 0.42, BED, z + 0.27 * s], 0.05)));
+	const shoes = bays.flatMap(([x, z]) => [box(0.32, 0.03, 0.14, x, -BERTH_DOWN + 0.33, z).toNonIndexed(), tubeOf([x, TOP, z], [x, -BERTH_DOWN + 0.34, z], 0.025)]);
+	const lamps = bays.map(([x, z]) => orb(0.035, x - 0.2, TOP + 0.05, z, 1, 1, 1, 6, 4).toNonIndexed());
+	// The wires up to the hull, from each corner of the head frame.
+	const wires = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => tubeOf([sx * HX, TOP, sz * HZ], [sx * HX * 0.7, HANG, sz * HZ * 0.7], 0.018)));
+	return build(
+		[
+			part(mergeGeometries(frame), [0.6, 0.64, 0.66]),
+			part(mergeGeometries(head), [0.96, 0.78, 0.16]),
+			part(mergeGeometries(bunks), DARK),
+			part(mergeGeometries(shoes), [0.78, 0.6, 0.26]),
+			part(mergeGeometries(wires), [0.3, 0.32, 0.34]),
+			part(mergeGeometries(lamps), [0.4, 1, 0.55], { glow: 1 }),
+		],
+		{ length: 1.3 * METRE, beat: 0, cruise: 0, bend: "none", reach: [0, 0, 0], wave: 0, glow: [0.5, 1.4, 0.7] },
+	);
+};
+
 /**
  * A Humboldt squid, 2.4 m from the point of its mantle (+x: it jets tail first) to the tips of its arms: a long
  * muscular mantle, broad rhomboid fins that take up the last two fifths of it, a great eye each side, eight thick
@@ -180,6 +227,8 @@ export interface DroneScene {
 	eye: { x: number; y: number; z: number };
 	/** Whether the eye is under the water. */
 	under: boolean;
+	/** Where the cradles the drones live in are drawn: the one slung under the home quay (a Drone dock built has its own). */
+	cradles?: readonly { x: number; y: number; z: number }[];
 }
 
 /** A spark, a bubble or a puff of ink: where it is, how it moves, how long it has lived of how long it will. */
@@ -224,6 +273,7 @@ void main() {
 export const createDroneView = (scene: TessellateScene) => {
 	const rovs = createHerd(scene, "rov", rov(), 48, true);
 	const squids = createHerd(scene, "humboldt", humboldt(), 2, true);
+	const racks = createHerd(scene, "cradle", cradle(), 4, true);
 	const MOTES = 360;
 	const moteGeometry = new THREE.IcosahedronGeometry(1, 0);
 	moteGeometry.deleteAttribute("uv");
@@ -284,6 +334,9 @@ export const createDroneView = (scene: TessellateScene) => {
 			const drawnY = (x: number, y: number, z: number) => y + ctx.lift(x, y, z) - ctx.sea(x, z);
 			rovs.begin();
 			squids.begin();
+			racks.begin();
+			// The cradle, square to the world as the berths are, riding with what it hangs from; its lamps lit.
+			for (const at of ctx.cradles ?? []) if (seen(at.x, at.y, at.z)) racks.put(poseOf(at.x, drawnY(at.x, at.y, at.z), at.z, 0, 0, { glow: 0.6 + 0.4 * ctx.night }));
 			let glows = 0;
 			sparkOwed += ctx.dt;
 			const spark = sparkOwed > 0.05;
@@ -292,7 +345,7 @@ export const createDroneView = (scene: TessellateScene) => {
 				const lamp = lampOf(drone, ctx);
 				if (seen(drone.x, drone.y, drone.z)) {
 					// It rolls a little into its turns and with the water; at work its arm trembles with the tool.
-					rovs.put(poseOf(drone.x, drawnY(drone.x, drone.y, drone.z), drone.z, drone.heading, drone.pitch, { roll: 0.05 * Math.sin(ctx.time * 1.3 + drone.id * 2.1), phase: ctx.time * 31, effort: drone.state === "work" && drone.arm >= 1 ? 1 : 0, pose: drone.arm, glow: lamp, grown: drone.cargo ? 1 : 0.001 }));
+					rovs.put(poseOf(drone.x, drawnY(drone.x, drone.y, drone.z), drone.z, drone.heading, drone.pitch, { roll: drone.state === "docked" ? 0 : 0.05 * Math.sin(ctx.time * 1.3 + drone.id * 2.1), phase: ctx.time * 31, effort: drone.state === "work" && drone.arm >= 1 ? 1 : 0, pose: drone.arm, glow: lamp, grown: drone.cargo ? 1 : 0.001 }));
 				}
 				if (drone.state === "work" && drone.arm >= 1 && spark && Math.hypot(drone.x - ctx.eye.x, drone.y - ctx.eye.y, drone.z - ctx.eye.z) < 30) {
 					// The tool is at the wrist, a reach ahead of the bow.
@@ -332,6 +385,7 @@ export const createDroneView = (scene: TessellateScene) => {
 			}
 			rovs.end();
 			squids.end();
+			racks.end();
 			glowMesh.count = glows;
 			glowMesh.visible = glows > 0;
 			if (glows) {
@@ -402,10 +456,11 @@ export const createDroneView = (scene: TessellateScene) => {
 				});
 		},
 		/** For tests: how many of each thing are drawn. */
-		debug: () => ({ rovs: rovs.mesh.count, squids: squids.mesh.count, motes: moteMesh.count, glows: glowMesh.count }),
+		debug: () => ({ rovs: rovs.mesh.count, squids: squids.mesh.count, cradles: racks.mesh.count, motes: moteMesh.count, glows: glowMesh.count }),
 		dispose() {
 			rovs.dispose();
 			squids.dispose();
+			racks.dispose();
 			scene.drop(moteMesh);
 			scene.drop(inkMesh);
 			scene.drop(glowMesh);

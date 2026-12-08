@@ -76,7 +76,7 @@ import { createLiving } from "./living";
 import { LORE, type Lore, loreAt, loreBeat, loreCount, loreGroups, loreRead } from "./lore";
 import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourMet, type FavourView, PATIENCE, sayingOf } from "./people";
 import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf, TOOL_IDS } from "./tech";
-import { BARREL, CAN, CANS_MOST, ENERGY, fill, FUEL_KINDS, type FuelKind, FUELS, fullTank, levelOf as tankLevel, limpOf, litresIn, LOW, PUMP, RANGE_M, rangeOf, rangeText, run as runMotor, SHORE, solarOf, STILL as BATCH, STORE_MOST, STORE_START, type FuelSave, type Tank, towFee } from "./fuel";
+import { BARREL, CAN, CANS_MOST, ENERGY, fill, FUEL_KINDS, type FuelKind, FUELS, fullTank, keptTank, levelOf as tankLevel, limpOf, litresIn, LOW, PUMP, RANGE_M, rangeOf, rangeText, run as runMotor, RUN_HOUR, SHORE, solarOf, STILL as BATCH, STORE_MOST, STORE_START, type FuelSave, type Tank, towFee } from "./fuel";
 import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createClock, createTimers, type Due, dueFrom } from "./timers";
@@ -4449,7 +4449,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** Puts the colonist on the home quay, looking at their town from close by. */
 	// ── Fuel: what each boat runs on, what the quay has in its tank, and the cans carried (fuel.ts) ─────────────────────
 	/** Each boat's tank or battery. A boat is full when it is first had: built, learned or given. */
-	const tanks = new Map<VesselId, Tank>((Object.entries(fuelKept?.tanks ?? {}) as [VesselId, [number, number, number]][]).map(([id, [bio, oil, kwh]]) => [id, { bio, oil, kwh }]));
+	const tanks = new Map<VesselId, Tank>((Object.entries(fuelKept?.tanks ?? {}) as [VesselId, [number, number, number]][]).filter(([id]) => id in ENERGY).map(([id, kept]) => [id, keptTank(id, kept)]));
 	const tankOf = (id: VesselId) => {
 		let tank = tanks.get(id);
 		if (!tank) {
@@ -5495,6 +5495,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const c = raft.spot(quay);
 		return { x: c.x, y: -0.8, z: c.z };
 	};
+	/** The cradle they live in there hangs a little to one side of the quay's middle, clear of the mooring buoy and its chain. */
+	const cradleAt = () => {
+		const at = supplyAt();
+		return { x: at.x - 0.45, y: at.y, z: at.z };
+	};
 	/** Where the drones live: the cradle under the home quay, and under every Drone dock built at the water's edge. */
 	let docksAt = -1;
 	let docksNow: Dock[] = [];
@@ -5502,7 +5507,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (docksAt === blocks.stamp() && docksNow.length) return docksNow;
 		docksAt = blocks.stamp();
 		const built = blocks.all().filter((one) => one.id === "dock" && one.at[1] >= -2 && one.at[1] <= 0);
-		docksNow = [{ key: "quay", ...supplyAt() }, ...built.map((one) => ({ key: one.at.join(), x: (one.at[0] + 0.5) * B, y: Math.min(-0.12, GRID_Y + one.at[1] * RISE - 0.44), z: (one.at[2] + 0.5) * B }))];
+		docksNow = [{ key: "quay", ...supplyAt(), cradle: cradleAt() }, ...built.map((one) => ({ key: one.at.join(), x: (one.at[0] + 0.5) * B, y: Math.min(-0.12, GRID_Y + one.at[1] * RISE - 0.44), z: (one.at[2] + 0.5) * B }))];
 		return docksNow;
 	};
 	/** How much of the power the kit asks for it has: a dock short of power charges its drones that much slower. */
@@ -5542,7 +5547,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// mooring's sinker is a block of concrete ten metres across).
 		clear: (x, y, z) => !blocks.solidAt(x, y, z, GRID) && !seaSolid(x, z, y) && !sunk.some((b) => Math.abs(b.x + 0.5 - x) < 0.54 && Math.abs(b.z + 0.4 - z) < 0.54 && y < floorAt(b.wx, b.wz) + 0.72),
 	});
-	const droneScene = (dt: number): DroneScene => ({ time, dt, lift: (x, y, z) => blockLift(x, z, y), sea: (x, z) => raft.heightAt(x, z, 1), night: nightShare, eye: scene.camera.position, under: scene.camera.position.y < 0 });
+	const droneScene = (dt: number): DroneScene => ({ time, dt, lift: (x, y, z) => blockLift(x, z, y), sea: (x, z) => raft.heightAt(x, z, 1), night: nightShare, eye: scene.camera.position, under: scene.camera.position.y < 0, cradles: [cradleAt()] });
 	/** Whether a part set in a cell goes down by hand now, or is marked for the drones to build: under the water it is theirs. */
 	const placedBy = (at: Cell): "hand" | "drones" => (drowned(at) ? "drones" : "hand");
 	/** The lowest storey a cell can be at in its column: standing on the seabed there. */
@@ -10388,7 +10393,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			line: fleetLine(),
 			...rovFleet.counts(docks().length),
 			docks: docks(),
-			drones: rovFleet.drones().map((drone) => ({ id: drone.id, x: drone.x, y: drone.y, z: drone.z, state: drone.state, charge: drone.charge, load: drone.load.length, dock: drone.dock })),
+			drones: rovFleet.drones().map((drone) => ({ id: drone.id, x: drone.x, y: drone.y, z: drone.z, heading: drone.heading, state: drone.state, charge: drone.charge, load: drone.load.length, dock: drone.dock })),
 			jobs: rovFleet.jobs().map((job) => ({ kind: job.kind, at: job.at, slot: job.slot, by: job.by })),
 			plans: plans.size,
 			squid: rovFleet.squid(),
@@ -10777,6 +10782,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				level: tankLevel(me.vessel, tankOf(me.vessel)),
 				ranges: Object.fromEntries(VESSEL_ORDER.filter(hasBoat).map((id) => [id, ((units) => (Number.isFinite(units) ? Math.round(units * METRE) : null))(rangeOf(id, tankOf(id), { sun, tuned: id === "tug" && living.owned("engine") }))])) as Partial<Record<VesselId, number | null>>,
 				full: RANGE_M,
+				/** Seconds under way that burn an hour's fuel (fuel.ts): what a test reckons a burn by. */
+				hour: RUN_HOUR,
 				store: { ...fuelStore },
 				cans: { ...cans },
 			};

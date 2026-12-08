@@ -7,8 +7,10 @@
  *
  *  - `RUN_HOUR`. The sky turns an hour in 13.6 s (a Colonist's day is 326 s) and a boat covers an hour of her shown
  *    speed in 300 s (a unit is 12 m, and she is said to make 1.94 kn for each unit a second). Fuel is burned between
- *    the two: 30 s under way is an hour's running. So a jet ski flat out, good for 1¾ hours, lasts under a minute, and
- *    the tug's day tank a quarter of an hour of steady steaming.
+ *    the two: a minute and a half under way is an hour's running. So a tank of the early boats is an outing: the jet
+ *    ski goes seven minutes at the cruise and the speedboat ten, the tug's day tank twenty; flat out, a jet ski's lasts
+ *    under three. The solar skiff goes a quarter of an hour on a charge in the dark, longer in the sun, and on a
+ *    gentle throttle by day her panel keeps up with her motor.
  *  - Throttle. The game's hulls make speed in step with the throttle, and a propeller's power goes as the cube of the
  *    speed it drives a hull at (the propeller law: P ∝ n³), so W alone (0.7 of the throttle) draws a third of what
  *    Shift does and goes twice as far on a tank.
@@ -17,7 +19,7 @@ import { CRUISE, FULL, LADEN, type VesselId, VESSELS } from "./helm";
 import { DAWN, METRE, NIGHT } from "./world";
 
 /** Real seconds under way that burn an hour's fuel or charge. */
-export const RUN_HOUR = 30;
+export const RUN_HOUR = 90;
 
 /**
  * The two fuels, by the energy in a litre against refined oil's.
@@ -86,7 +88,7 @@ export interface Energy {
  *    hardtop of 2 m² of panel at the game's own 220 W/m² (blocks.ts): 0.45 kW. Oars in the rowlocks.
  *  - Tug: a Damen Stan Tug 1606 makes 11 kn free running on 900 kW; by the cube law the game's 6.2 kn takes 160 kW,
  *    and a marine diesel burns 0.25 L for a kWh (210 g/kWh at 0.84 kg/L): 40 L/h. She is fuelled for harbour work a
- *    day at a time: a 500 L day tank, not the real boat's 12.7 m³ of bunkers.
+ *    day at a time from a drum: a 200 L day tank, not the real boat's 12.7 m³ of bunkers.
  *  - Speedboat: a 5.5 m runabout with a 115 hp four-stroke outboard, 39 L/h wide open (Mercury's own figures for the
  *    115 FourStroke), a 100 L tank under the sole. A paddle under the gunwale.
  *  - Jet ski: a three-seat runabout (a Sea-Doo GTI 130 or a Yamaha VX): a 60 L tank and 34 L/h wide open. A paddle.
@@ -98,15 +100,18 @@ export interface Energy {
  */
 export const ENERGY: Record<VesselId, Energy> = {
 	skiff: { drive: "electric", holds: 10, full: 3, idle: 0, solar: 0.45, hotel: 0, oars: 0.5, unit: "kWh", about: "3 kW electric outboard, 10 kWh, 0.45 kW of panel" },
-	tug: { drive: "liquid", holds: 500, full: 40, idle: 0.05, solar: 0, hotel: 0, oars: 0, unit: "L", about: "160 kW diesel, 40 L/h flat out, 500 L day tank" },
+	tug: { drive: "liquid", holds: 200, full: 40, idle: 0.05, solar: 0, hotel: 0, oars: 0, unit: "L", about: "160 kW diesel, 40 L/h flat out, 200 L day tank" },
 	dinghy: { drive: "wind", holds: 0, full: 0, idle: 0, solar: 0, hotel: 0, oars: 0, unit: "L", about: "The wind" },
 	speedboat: { drive: "liquid", holds: 100, full: 39, idle: 0.05, solar: 0, hotel: 0, oars: 0.35, unit: "L", about: "115 hp outboard, 39 L/h flat out, 100 L tank" },
 	jetski: { drive: "liquid", holds: 60, full: 34, idle: 0.05, solar: 0, hotel: 0, oars: 0.35, unit: "L", about: "130 hp jet, 34 L/h flat out, 60 L tank" },
 	sub: { drive: "electric", holds: 20, full: 6, idle: 0, solar: 0, hotel: 1, oars: 0, unit: "kWh", about: "Four 1.5 kW thrusters, 1 kW of life support under, 20 kWh" },
 	plane: { drive: "liquid", holds: 240, full: 95, idle: 0.05, solar: 0, hotel: 0, oars: 0.3, unit: "L", about: "300 hp, 95 L/h at full power, 240 L in the wings" },
 };
-/** kW the quay's shore lead gives a battery lying beside it, while the base has power to spare: a 32 A single-phase lead is 7.4 kW; the charger takes 6. */
-export const SHORE = 6;
+/**
+ * kW the quay's shore lead gives a battery lying beside it, while the base has power to spare: a 32 A three-phase charge
+ * point is 22 kW, and the boat's charger takes 18. A flat skiff is full again in under a minute.
+ */
+export const SHORE = 18;
 
 /** What is in a boat: litres of each fuel in a tank, or kWh in a battery. */
 export interface Tank {
@@ -119,6 +124,16 @@ export const emptyTank = (): Tank => ({ bio: 0, oil: 0, kwh: 0 });
 export const fullTank = (id: VesselId, kind: FuelKind = "oil"): Tank => {
 	const e = ENERGY[id];
 	return { ...emptyTank(), ...(e.drive === "electric" ? { kwh: e.holds } : e.drive === "liquid" ? { [kind]: e.holds } : {}) };
+};
+/**
+ * A tank as it was saved, fitted to what the boat holds now: a tank kept from when she held more is cut down to the
+ * brim, its fuels in the proportion they were in.
+ */
+export const keptTank = (id: VesselId, [bio, oil, kwh]: readonly [number, number, number]): Tank => {
+	const e = ENERGY[id];
+	const [b, o, k] = [bio, oil, kwh].map((n) => (Number.isFinite(n) ? Math.max(0, n) : 0)) as [number, number, number];
+	const over = e.drive === "liquid" && b + o > e.holds ? e.holds / (b + o) : 1;
+	return { bio: b * over, oil: o * over, kwh: e.drive === "electric" ? Math.min(e.holds, k) : k };
 };
 /** Litres in a tank, of both fuels. */
 export const litresIn = (tank: Tank) => tank.bio + tank.oil;

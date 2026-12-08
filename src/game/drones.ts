@@ -87,6 +87,8 @@ export interface Dock {
 	x: number;
 	y: number;
 	z: number;
+	/** Where its drones hang, if not under its point: the home quay's cradle is a little to one side of its middle. */
+	cradle?: { x: number; z: number };
 }
 export interface Squid {
 	x: number;
@@ -264,8 +266,11 @@ export const createFleet = (saved?: FleetSave | null) => {
 			drones.push({ id: nextId++, dock: dock.key, ...berthAt(dock, k), heading: k * 1.6, pitch: 0, speed: 0, state: "docked", charge: Math.max(0, Math.min(1, spare.shift() ?? 1)), load: [], t: 0, arm: 0, fear: 0, spent: false, cargo: false });
 		}
 	};
-	/** Where the drone in a dock's `k`th berth hangs: under it, one at each corner. */
-	const berthAt = (dock: Dock, k: number) => ({ x: dock.x + (k % 2 ? 0.06 : -0.06), y: dock.y - 0.05 - 0.05 * Math.floor(k / 4), z: dock.z + (k % 4 < 2 ? 0.06 : -0.06) });
+	/** Where the drone in a dock's `k`th berth hangs: under it (or its cradle), one at each corner. */
+	const berthAt = (dock: Dock, k: number) => {
+		const at = dock.cradle ?? dock;
+		return { x: at.x + (k % 2 ? 0.06 : -0.06), y: dock.y - 0.05 - 0.05 * Math.floor(k / 4), z: at.z + (k % 4 < 2 ? 0.06 : -0.06) };
+	};
 	const dockOf = (drone: Drone, env: Env) => env.docks.find((dock) => dock.key === drone.dock);
 	const inReach = (job: { x: number; y: number; z: number }, dock: Dock) => Math.hypot(job.x - dock.x, job.y - dock.y, job.z - dock.z) <= DRONES.reach;
 	/** Where a drone hovers to work on a job: off its cell on the side the parts come from, clear of the seabed. */
@@ -361,6 +366,8 @@ export const createFleet = (saved?: FleetSave | null) => {
 			}
 			drone.speed = 0;
 			drone.pitch *= Math.max(0, 1 - 3 * dt);
+			// Berthed, it lies square in its bay of the cradle, bow to +x.
+			drone.heading += Math.atan2(Math.sin(-drone.heading), Math.cos(-drone.heading)) * Math.min(1, 3 * dt);
 			drone.charge = Math.min(1, drone.charge + (dt * Math.max(0.15, Math.min(1, env.power)) * pace) / DRONES.recharge);
 			if (drone.charge >= 0.999) drone.spent = false;
 			if (drone.spent || drone.charge < 0.35 || takeOn(drone, env)) return;
