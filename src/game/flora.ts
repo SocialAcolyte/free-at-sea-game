@@ -395,17 +395,26 @@ const marker = (): Part[] => [p(beam([0, -0.03, 0], [0.012, 0.24, 0], 0.012), PL
 const coral = (seed: number): Part[] => [p(lump(0.2, seed, 0.75, 0.3, true).translate(0, 0.08, 0), ([[0.95, 0.45, 0.5], [0.98, 0.64, 0.32], [0.72, 0.42, 0.85]] as Rgb[])[seed % 3] as Rgb), p(lump(0.11, seed + 1, 0.9, 0.3).translate(0.18, 0.05, 0.07), ([[0.98, 0.64, 0.32], [0.72, 0.42, 0.85], [0.95, 0.45, 0.5]] as Rgb[])[seed % 3] as Rgb)];
 const kelp = (seed: number): Part[] => Array.from({ length: 3 }, (_, n) => p(leaf(n * 2.1 + hash(seed + n), 0.16, 0.5 + hash(seed + n * 3) * 0.3, -0.35, 0.1), n % 2 ? [0.2, 0.42, 0.2] : [0.16, 0.34, 0.2]));
 
-/** A mangrove: a short trunk held clear of the mud on arching prop roots, and a low wide crown. */
-const mangrove = (seed: number): Part[] => {
-	const roots = 5 + (seed % 2);
-	const lift = 0.16 + 0.05 * hash(seed);
-	const parts: Part[] = [p(stem([[0, lift, 0], [0.015, lift + 0.12, 0.01], [0.01, lift + 0.2, -0.01]], 0.022, 0.014, 5), [0.36, 0.27, 0.2])];
-	for (let n = 0; n < roots; n++) {
-		const a = (n / roots) * TAU + hash(seed + n) * 0.5;
-		const r = 0.13 + 0.07 * hash(seed + n * 3);
+/**
+ * A mangrove: a short trunk held clear of the mud on arching prop roots, and a low wide crown, rounded on top and a
+ * little paler there. `lift` is how high the roots hold it: more for one standing out in deeper water. One in the middle
+ * of a stand (`roots` false), whose roots its neighbours' crowns hide, is a trunk down into the mud and its crown, at
+ * half the faces.
+ */
+const mangrove = (seed: number, lift = 0.16 + 0.05 * hash(seed), roots = true): Part[] => {
+	const count = roots ? 5 + (seed % 2) : 0;
+	const parts: Part[] = [p(stem([[0, roots ? lift : -0.06, 0], [0.015, lift + 0.12, 0.01], [0.01, lift + 0.2, -0.01]], 0.022, 0.014, roots ? 5 : 4), [0.36, 0.27, 0.2])];
+	for (let n = 0; n < count; n++) {
+		const a = (n / count) * TAU + hash(seed + n) * 0.5;
+		const r = (0.13 + 0.07 * hash(seed + n * 3)) * (0.75 + lift * 1.6);
 		parts.push(p(stem([[0, lift + 0.02, 0], [r * 0.55 * Math.cos(a), lift * 0.85, r * 0.55 * Math.sin(a)], [r * Math.cos(a), -0.08, r * Math.sin(a)]], 0.011, 0.007, 3), [0.3, 0.23, 0.18]));
 	}
-	parts.push(p(lump(0.2, seed, 0.5, 0.26, true).translate(0, lift + 0.25, 0), JUNGLE2), p(lump(0.13, seed + 2, 0.55, 0.3).translate(0.13, lift + 0.2, 0.06), JUNGLE), p(lump(0.12, seed + 4, 0.55, 0.3).translate(-0.11, lift + 0.22, -0.08), JUNGLE3));
+	parts.push(
+		p(lump(0.2, seed, 0.5, 0.26, true).translate(0, lift + 0.25, 0), JUNGLE2),
+		p(lump(0.13, seed + 2, 0.55, 0.3).translate(0.13, lift + 0.2, 0.06), JUNGLE),
+		p(lump(0.12, seed + 4, 0.55, 0.3).translate(-0.11, lift + 0.22, -0.08), JUNGLE3),
+		p(lump(0.11, seed + 6, 0.5, 0.3).translate(0.02, lift + 0.31, 0.01), [0.29, 0.53, 0.2]),
+	);
 	return parts;
 };
 /** Giant kelp: a stalk a unit tall with blades and floats up its length, hanging from the surface or rising from the floor. */
@@ -483,7 +492,9 @@ const make = () => ({
 	ice: several(ice, 3, 0.85),
 	coral: several(coral, 3, 0.7),
 	kelp: several(kelp, 2, 0.8),
-	mangrove: several(mangrove, 4, 0.6),
+	mangrove: several((seed) => mangrove(seed), 4, 0.6),
+	mangroveDeep: several((seed) => mangrove(seed, 0.36 + 0.08 * hash(seed)), 3, 0.6),
+	mangroveCrown: several((seed) => mangrove(seed, 0.2 + 0.06 * hash(seed), false), 4, 0.6),
 	giantKelp: several(giantKelp, 3, 0.85),
 	weedMat: several(weedMat, 3, 1),
 	puff: several(puff, 3, 0.85),

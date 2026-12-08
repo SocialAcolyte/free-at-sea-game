@@ -1616,22 +1616,62 @@ const COAST: readonly Isle[] = [
 	{ x: 118, z: 34, r: 12, seed: 317, base: 0.8, low: true, rough: 0.9, hills: [[2, 0.2, 1, 0.6]], signs: [["shelter", 0.4, 4]] },
 	{ x: -140, z: 24, r: 9, seed: 331, base: 0.8, low: true, rough: 0.8, hills: [[0, 0.1, 0.8, 0.6]] },
 ];
+/** How far apart the mangrove stands' middles are, and the greens the stands come in: plain, dark, olive, fresh, yellow, sea-blue, dun. */
+const STAND = 7.5;
+const MANGROVE_TONES: readonly Rgb[] = [
+	[0.9, 0.96, 0.9],
+	[0.52, 0.66, 0.64],
+	[1.4, 1.2, 0.55],
+	[1.05, 1.32, 0.85],
+	[1.7, 1.45, 0.5],
+	[0.6, 0.84, 1],
+	[0.78, 0.76, 0.52],
+];
 const coast: Plan = {
 	palette: "mangrove",
 	reach: 250,
 	blocked: offIsles(COAST),
 	build(clim) {
 		const chunks = raise(COAST, clim);
-		// Mangroves stand in the shallows on their roots, thick along the mainland and round every bank, thinning as the water deepens.
+		// Mangroves stand in the shallows on their roots, in stands: each a clump of crowns, the biggest and tallest in its
+		// middle, all of it its own green, with open water between one stand and the next (channels a boat can nose along)
+		// and creeks winding through. The trees round a stand's edge show their roots; those inside are crowns on a trunk.
 		const stands = Array.from({ length: 6 }, () => new Batch());
 		let stood = 0;
-		for (let x = -150; x < 140; x += 1.25) {
-			for (let z = 10; z < 190; z += 1.25) {
-				const [px, pz] = [x + (hash2(x, z) - 0.5) * 1.1, z + (hash2(z, x + 3) - 0.5) * 1.1];
+		/** A stand's middle, how far it reaches, its tone, and how big and high its trees are, for each cell of the coast. */
+		const clump = (i: number, j: number) => {
+			const [hx, hz] = [hash2(i * 3.1, j + 0.7), hash2(j * 1.7, i - 0.3)];
+			return { x: (i + 0.15 + 0.7 * hx) * STAND, z: (j + 0.15 + 0.7 * hz) * STAND, r: 2 + 3 * hash2(i + 11, j * 2.3) ** 1.3, tone: MANGROVE_TONES[Math.floor(hash2(i - 4, j + 9) * MANGROVE_TONES.length)] as Rgb, big: 0.8 + 0.45 * hash2(j + 5, i * 1.3) };
+		};
+		for (let x = -150; x < 140; x += 1.12) {
+			for (let z = 10; z < 190; z += 1.12) {
+				const [px, pz] = [x + (hash2(x, z) - 0.5) * 0.8, z + (hash2(z, x + 3) - 0.5) * 0.8];
 				const y = LAND.at(px, pz);
-				if (y === null || y > 0.2 || y < -1.1 || noise(px / 5, pz / 5, 41) < 0.4 || hash2(px + 5, pz) > 0.34 + 0.3 * smoothstep(-1.1, 0, y)) continue;
-				const s = 1.5 + 1.7 * hash2(pz, px);
-				(stands[Math.min(5, Math.floor((x + 150) / 49))] as Batch).put(flora("mangrove", stood++), px, y + 0.02, pz, hash2(px, pz) * TAU, s, s * (0.9 + 0.4 * hash2(px + 2, pz)), 0.85 + 0.3 * hash2(pz + 1, px));
+				if (y === null || y > 0.42 || y < -1.35) continue;
+				// Creeks wind through, and the stands thin out into the deeper water.
+				if (Math.abs(noise(px / 17, pz / 17, 43) - 0.5) < 0.035 || hash2(px + 5, pz) > 0.95 - 0.6 * smoothstep(-0.6, -1.35, y)) continue;
+				let [near, f] = [null as ReturnType<typeof clump> | null, Infinity];
+				const [ci, cj] = [Math.floor(px / STAND), Math.floor(pz / STAND)];
+				for (let i = ci - 1; i <= ci + 1; i++) {
+					for (let j = cj - 1; j <= cj + 1; j++) {
+						const c = clump(i, j);
+						// A ragged edge, not a disc.
+						const k = Math.hypot(px - c.x, pz - c.z) / (c.r * (0.8 + 0.4 * noise(px / 2.5, pz / 2.5, 47)));
+						if (k < f) [near, f] = [c, k];
+					}
+				}
+				if (!near || f > 1) continue;
+				const edge = f > 0.7 || y < -0.75;
+				// Bigger and higher in the middle, so that a stand is a low dome of crowns.
+				const s = (1.5 + 1.1 * hash2(pz, px)) * near.big * (1.18 - 0.4 * f * f);
+				const deep = y < -0.55;
+				const lift = edge ? (deep ? 0.4 : 0.18) : 0.23;
+				// The crown held clear of the water however deep it stands, a little higher in the middle.
+				const tall = clamp((0.7 + 0.5 * (1 - f) + 0.3 * hash2(px + 2, pz) - y) / (lift + 0.25), s * 0.85, s * 1.2);
+				// Not a crown afloat: one that could not be held clear of the water does not stand there.
+				if (y + (lift + 0.25) * tall < 0.4) continue;
+				const tone = shade(near.tone, 0.88 + 0.24 * hash2(pz + 1, px));
+				(stands[Math.min(5, Math.floor((x + 150) / 49))] as Batch).put(flora(edge ? (deep ? "mangroveDeep" : "mangrove") : "mangroveCrown", stood++), px, y + 0.02, pz, hash2(px, pz) * TAU, s, tall, tone);
 				SOLID.push([px, pz, 0.1 * s]);
 			}
 		}
