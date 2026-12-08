@@ -39,6 +39,11 @@ at 1280 × 800 and a device pixel ratio of 1: a player's laptop at a higher pixe
   ratio where it is instead of letting it follow the frame rate; and with `?gpu`, which has the scene time the GPU
   with `EXT_disjoint_timer_query_webgl2` where the browser offers it. `?gpu` on its own, in any browser, also puts a
   line in the corner of the page saying what the drawing costs.
+- `--census` says where a scene's draw calls go: for each view (the picture, the sun's, any other target) the calls
+  of a frame put down to the line of the game's that made what each one drew, with its name and its triangles, most
+  first, and by file. Run it without `--build`, so that the lines are the source's: `npm run perf -- town --census`
+  (`--census-rows <n>` for more than thirty lines a view). It also says how many pictures a frame drew: more than one
+  is a frame drawn twice over.
 
 ## Budgets
 
@@ -60,25 +65,25 @@ Measured 2026-12-08 on Apple M1 Pro, 16 GB, Chrome/158.0.8127.90, GPU through AN
 
 | Scene          | CPU per frame, median |    p95 |  worst | Frames a second | Draw calls: picture + sun's view | Triangles: picture + sun's view | Sent to the GPU a frame | Allocated |  JS heap |
 | -------------- | --------------------: | -----: | -----: | --------------: | -------------------------------: | ------------------------------: | ----------------------: | --------: | -------: |
-| start          |                0.5 ms | 0.6 ms | 0.7 ms |            60.2 |                          34 + 15 |               371,740 + 151,952 |                    0 kB |  2.3 MB/s | 169.2 MB |
-| survey         |                0.5 ms | 0.6 ms | 0.8 ms |              60 |                          38 + 13 |                353,736 + 42,868 |                    0 kB |  2.3 MB/s | 178.1 MB |
-| town           |                3.3 ms | 3.7 ms |   4 ms |              60 |                        480 + 362 |               820,139 + 359,506 |                 11.4 kB | 24.6 MB/s | 254.9 MB |
-| town-below     |                3.6 ms |   4 ms | 4.3 ms |              60 |                        560 + 400 |             1,398,215 + 800,639 |                 12.9 kB | 27.6 MB/s | 259.9 MB |
-| underwater     |                2.6 ms | 2.9 ms | 3.9 ms |              60 |                        283 + 139 |               896,872 + 265,802 |                 27.7 kB | 20.2 MB/s | 220.2 MB |
-| quay           |                2.1 ms | 2.3 ms | 2.6 ms |              60 |                         239 + 98 |                466,426 + 88,944 |                  6.3 kB | 13.4 MB/s |   226 MB |
-| quay-telescope |                1.8 ms | 2.1 ms | 3.1 ms |              60 |                         118 + 97 |                301,040 + 88,324 |                  5.7 kB | 13.3 MB/s | 225.4 MB |
-| myth-none      |                2.3 ms | 2.5 ms | 3.6 ms |              60 |                        262 + 126 |                387,295 + 69,849 |                  5.7 kB | 26.4 MB/s | 217.3 MB |
-| myth-kraken    |                2.4 ms | 2.9 ms | 3.9 ms |              60 |                        271 + 126 |                427,419 + 69,849 |                  5.7 kB | 30.2 MB/s |   224 MB |
-| myth-serpent   |                2.4 ms | 2.8 ms | 3.4 ms |              60 |                        271 + 136 |                435,083 + 73,113 |                  6.5 kB | 27.6 MB/s | 222.4 MB |
-| myth-island    |                  2 ms | 2.3 ms | 2.7 ms |              60 |                        199 + 128 |                406,558 + 70,469 |                  6.2 kB | 14.9 MB/s | 225.3 MB |
-| myth-dutchman  |                2.2 ms | 2.7 ms | 5.6 ms |              60 |                        254 + 111 |                417,717 + 69,309 |                  5.8 kB | 29.7 MB/s | 237.5 MB |
-| karst          |                2.5 ms | 2.7 ms |   3 ms |              60 |                        297 + 197 |               519,286 + 185,248 |                  6.2 kB | 15.7 MB/s | 243.8 MB |
-| island-night   |                  2 ms | 2.9 ms | 6.1 ms |              60 |                         234 + 96 |               788,564 + 489,890 |                  2.5 kB | 29.8 MB/s |   235 MB |
-| deck           |                1.9 ms | 2.1 ms | 3.4 ms |              60 |                        202 + 100 |                430,752 + 94,188 |                  2.6 kB | 14.9 MB/s | 235.2 MB |
+| start          |                0.7 ms | 1.1 ms | 1.7 ms |              60 |                          34 + 15 |               371,740 + 151,952 |                    0 kB |  2.3 MB/s |   168 MB |
+| survey         |                0.6 ms | 0.7 ms |   1 ms |              60 |                          38 + 13 |                353,736 + 42,868 |                    0 kB |  2.3 MB/s | 178.6 MB |
+| town           |                2.7 ms |   3 ms | 3.5 ms |              60 |                        209 + 128 |               773,657 + 343,578 |                 13.2 kB | 22.5 MB/s | 264.1 MB |
+| town-below     |                3.1 ms | 3.4 ms | 3.9 ms |              60 |                        299 + 167 |             1,416,143 + 786,411 |                 15.8 kB | 27.5 MB/s |   266 MB |
+| underwater     |                2.3 ms | 2.6 ms | 3.1 ms |              60 |                         207 + 93 |               909,552 + 276,516 |                 36.1 kB | 20.7 MB/s |   224 MB |
+| quay           |                1.9 ms | 2.3 ms | 4.5 ms |              60 |                         156 + 51 |                459,028 + 99,626 |                  6.7 kB | 12.9 MB/s |   230 MB |
+| quay-telescope |                1.8 ms | 2.1 ms | 2.4 ms |              60 |                          68 + 50 |                320,492 + 99,006 |                  7.2 kB | 13.9 MB/s | 240.8 MB |
+| myth-none      |                2.2 ms | 2.6 ms | 2.8 ms |              60 |                         173 + 58 |                417,341 + 84,881 |                  7.4 kB | 26.3 MB/s | 240.5 MB |
+| myth-kraken    |                2.3 ms | 2.7 ms |   4 ms |              60 |                         182 + 58 |                457,465 + 84,881 |                  7.4 kB |   30 MB/s | 224.4 MB |
+| myth-serpent   |                2.2 ms | 2.6 ms | 3.4 ms |              60 |                         180 + 68 |                432,625 + 88,145 |                  6.6 kB | 27.4 MB/s | 245.6 MB |
+| myth-island    |                1.8 ms | 2.1 ms | 2.7 ms |              60 |                         109 + 62 |                423,220 + 89,765 |                  7.2 kB | 14.5 MB/s | 227.2 MB |
+| myth-dutchman  |                1.9 ms | 2.2 ms | 3.3 ms |              60 |                         179 + 57 |                445,851 + 84,341 |                  6.4 kB | 28.6 MB/s | 223.9 MB |
+| karst          |                1.9 ms | 2.2 ms | 2.6 ms |              60 |                         159 + 71 |               539,804 + 193,728 |                    8 kB | 14.7 MB/s | 230.9 MB |
+| island-night   |                1.7 ms | 2.6 ms | 3.2 ms |              60 |                         166 + 66 |               793,406 + 507,702 |                  2.5 kB | 29.9 MB/s | 222.2 MB |
+| deck           |                1.6 ms | 1.8 ms | 2.6 ms |              60 |                         116 + 53 |               449,954 + 104,870 |                    4 kB | 14.4 MB/s | 231.8 MB |
 
 - **start**: The start screen: the sea, the loose pontoons, the animals.
 - **survey**: The survey: six sites in the first sea.
-- **town**: A base of 40 platforms with something built on every deck, from above, at midday (40 platforms, 76 residents).
+- **town**: A base of 40 platforms with something built on every deck, from above, at midday (40 platforms, 83 residents).
 - **town-below**: The same town, looking up from under the water.
 - **underwater**: The player three metres under, off the quay, by day.
 - **quay**: The player on the quay by day, looking out over the base, the telescope in hand.
@@ -88,17 +93,17 @@ Measured 2026-12-08 on Apple M1 Pro, 16 GB, Chrome/158.0.8127.90, GPU through AN
 - **myth-serpent**: A sea serpent alongside a tug at dusk: eight lengths of it, its coils out.
 - **myth-island**: The island fish asleep a short way off a tug by day, its back out.
 - **myth-dutchman**: The Flying Dutchman under sail near a tug in a storm at night, lanterns lit.
-- **karst**: A player in a boat among the Stone Forest's towers by day, the giants, the arch and the hong in view (land 188539 triangles in 17 draws, built in 175 ms).
+- **karst**: A player in a boat among the Stone Forest's towers by day, the giants, the arch and the hong in view (land 188539 triangles in 17 draws, built in 174 ms).
 - **island-night**: The player ashore on the island at night, with the Gaunts out.
 - **deck**: The player standing on the first deck, by day.
 
 | File in the production bundle                     |          Size |    Gzipped |
 | ------------------------------------------------- | ------------: | ---------: |
-| `assets/index-[hash].js`                          |     1387.8 kB |   536.6 kB |
+| `assets/index-[hash].js`                          |     1388.1 kB |   536.7 kB |
 | `assets/three-[hash].js`                          |      740.3 kB |   189.9 kB |
-| `assets/index-[hash].css`                         |       66.9 kB |    14.8 kB |
+| `assets/index-[hash].css`                         |         67 kB |    14.8 kB |
 | `assets/scene-[hash].js`                          |       48.2 kB |    18.6 kB |
-| `assets/rig-[hash].js`                            |       33.1 kB |    13.7 kB |
+| `assets/rig-[hash].js`                            |       35.2 kB |    14.6 kB |
 | `assets/anton-latin-ext-400-normal-[hash].woff2`  |       30.6 kB |    30.6 kB |
 | `assets/anton-latin-ext-400-normal-[hash].woff`   |       27.4 kB |    27.4 kB |
 | `assets/anton-latin-400-normal-[hash].woff2`      |       18.2 kB |    18.2 kB |
@@ -108,7 +113,7 @@ Measured 2026-12-08 on Apple M1 Pro, 16 GB, Chrome/158.0.8127.90, GPU through AN
 | `assets/anton-vietnamese-400-normal-[hash].woff2` |        8.5 kB |     8.5 kB |
 | `assets/anton-vietnamese-400-normal-[hash].woff`  |        6.7 kB |     6.7 kB |
 | `assets/lights-[hash].js`                         |        1.7 kB |     0.9 kB |
-| **Total**                                         | **2411.5 kB** | **890 kB** |
+| **Total**                                         | **2414.1 kB** | **891 kB** |
 
 <!-- baseline:end -->
 
@@ -123,11 +128,18 @@ Measured 2026-12-08 on Apple M1 Pro, 16 GB, Chrome/158.0.8127.90, GPU through AN
   `src/lab/tessellate/scene.ts`). The player on a deck draws about 0.43 million triangles for the picture and under
   0.1 million for shadows. The telescope at the eye draws less than the eye alone (fewer calls, fewer triangles): the
   view is narrowed, not drawn twice.
-- The town and the town from below are over their budgets: their draw calls are about three times what the last
-  baseline taken before the one game measured for a town of forty platforms (158 + 123 then, on 2026-12-06; 480 + 362
-  now), and their triangles somewhat more. The scene is not the same one (a base in the Kelp Coast, settled with
-  `testSettle`, where it was a Mayor's town), so how much of that is the scene and how much the game has yet to be
-  found; the budgets are left where they were so that the run says so.
+- The town and the town from below are within their budgets for draw calls again: 209 + 128 and 299 + 167, where they
+  were 480 + 362 and 560 + 400 on the morning of 2026-12-08. What the calls were, `--census` says: a person was fourteen
+  calls in each view, one for each part of the figure; what floats beside each of forty-one villages (canoes, buoys,
+  lines) was drawn whether it could be seen or not, in both views; a chimney's smoke was a call for each puff; and the
+  rubbish on the sea a call for each kind of it in each patch. A figure is now one call (`asOne` in `rig.ts`: its parts
+  merged, each corner placed by the joint it hangs from), and so is the hand before the eyes; what floats by a village
+  is left out where it cannot be seen; the smoke is one call; and the rubbish is one for each kind in each square of
+  sea, which costs a few tens of thousands of small triangles more. Every other scene draws fewer calls for it too.
+  Their triangles are still over their budgets, as they were before: those are left where they are so that the run says
+  so.
+- The town is seen through the player's eyes from the first deck, as the one game begins, and not from above as its
+  line says; from above (the view's Above) the same town draws about 195 + 135 calls.
 - three.js is in a file of its own, and the scene loads apart from the game's script as `main.ts` asks. The game
   itself is still one script: its modules import three.js directly, so it is fetched with the page either way. That
   script has grown from 1,092 kB (420 kB gzipped) at the last baseline to 1,388 kB (537 kB).
