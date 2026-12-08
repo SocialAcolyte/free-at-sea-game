@@ -9557,9 +9557,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				}
 				eye.y += ((chaseY() ?? Math.max(-Math.max(follow.plunge(), 9), floorAt(eye.x + adrift.x, eye.z + adrift.z) + 1.3)) - eye.y) * sunkBy * sunkBy * (3 - 2 * sunkBy);
 			}
-			// From above the view rides over wherever they are, close in.
-			// Over a boat under way it keeps up with her and looks where she is going.
-			const flat = above && !me.move ? follow.update({ x: tug ? tug.x : eye.x, z: tug ? tug.z : eye.z, radius: 2.6 }, dt, undefined, tug && tug.upset === undefined ? { heading: tug.heading, speed: tug.speed } : undefined) : follow.update(raft.bounds(), dt, eye);
+			// From above the view rides over wherever they are, close in: as close as the base is small, so a starter raft is
+			// seen whole and near, a grown base as before. Over a boat under way it keeps up with her and looks where she is going.
+			const flat = above && !me.move ? follow.update({ x: tug ? tug.x : eye.x, z: tug ? tug.z : eye.z, radius: tug ? 2.6 : Math.min(2.6, Math.max(0.7, raft.bounds().radius * 1.3)) }, dt, undefined, tug && tug.upset === undefined ? { heading: tug.heading, speed: tug.speed } : undefined) : follow.update(raft.bounds(), dt, eye);
 			// From above, the view goes down with a sub and up with a seaplane: it is the boat it rides over, not the
 			// water. Under the surface it closes in until it is under too, so the sub is seen and not the waves over it.
 			const rides = above && !me.move && tug ? ((tug.depth ?? 0) > 0.05 ? -(tug.depth ?? 0) : (tug.alt ?? 0)) : 0;

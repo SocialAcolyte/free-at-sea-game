@@ -11,8 +11,9 @@ interface Bounds {
 	radius: number;
 }
 
-/** Raft reach framed at the starting distance; past it the camera backs off in proportion. */
+/** Raft reach framed at the starting distance; past it the camera backs off in proportion, and short of it comes in, as far as a small raft (a starter raft some 1.5 units across) is still seen whole with the water round it. */
 const FRAMED = 3.6;
+const MIN_SCALE = 0.15;
 const MAX_SCALE = 60;
 const SETTLE = 1.6;
 /** Starting distance from the raft, and tilt down onto it (radians). */
@@ -63,7 +64,8 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 	const target = new THREE.Vector3();
 	const goal = { yaw: Math.atan2(camera.position.z - start.z, camera.position.x - start.x), pitch: PITCH, zoom: 1 };
 	const now = { ...goal };
-	let scale = 1;
+	/** How far back the view stands for the base's size; 0 until it is first framed. */
+	let scale = 0;
 	let reach = start.radius;
 	let eyes = false;
 	/** The lens the orbit view uses, as the lab's scene makes it (a camera handed on from a game that ended behind someone's eyes still has theirs). */
@@ -254,10 +256,13 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 				goal.zoom = 1;
 				slide.set(0, 0, 0);
 				centre.set(bounds.x, 0, bounds.z);
+				scale = 0;
 				cut();
 			}
 			reach = bounds.radius;
-			scale = damp(scale, clamp(bounds.radius / FRAMED, 1, MAX_SCALE), SETTLE, dt);
+			// Framed to the base at once when the view comes above, then easing as the base grows.
+			const framing = clamp(bounds.radius / FRAMED, MIN_SCALE, MAX_SCALE);
+			scale = scale > 0 ? damp(scale, framing, SETTLE, dt) : framing;
 			// Over a boat under way the view keeps up with it and looks ahead of it, where it is going; over a town it settles.
 			const lead = ride ? leadOf(ride.speed) : 0;
 			const rate = ride ? CHASE : SETTLE;
@@ -277,10 +282,12 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 				const side = 1 - 2 * sunk * sunk * (3 - 2 * sunk);
 				// Tipped past level, the camera stays just under the surface and looks down instead: at the seabed under the town.
 				const pitch = Math.max(now.pitch, LEVEL);
-				target.y = 0.6 * side - distance * Math.cos(pitch) * Math.tan(pitch - now.pitch);
+				// What it looks at stands over the water in proportion, so a small raft framed close is in the middle of the view.
+				const over = 0.6 * Math.min(1, scale);
+				target.y = over * side - distance * Math.cos(pitch) * Math.tan(pitch - now.pitch);
 				cam.position.set(
 					target.x + distance * Math.cos(pitch) * Math.cos(now.yaw),
-					(0.6 + distance * Math.sin(pitch)) * side,
+					(over + distance * Math.sin(pitch)) * side,
 					target.z + distance * Math.cos(pitch) * Math.sin(now.yaw),
 				);
 				// The seabed is a floor: the camera rides over it, never through.
