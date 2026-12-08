@@ -10645,6 +10645,29 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		/** For tests: where the bench, the bunk and the wreck are, in the town's metres; and the player put by one of them. */
 		testPlaces: () => ({ fuel: fuelPointAt(), still: stillAt(), bench: benchAt(), bunk: bunkAt(), wreck: { x: wreckAt.x - adrift.x, z: wreckAt.z - adrift.z, floor: floorAt(wreckAt.x, wreckAt.z) }, crates: crates.map((c) => ({ n: c.n, x: c.wx - adrift.x, z: c.wz - adrift.z, up: lifted_.has(c.n) })) }),
 		testGo(where: "bench" | "bunk" | "wreck" | "quay" | "fuel" | "still") {
+			// On a starter raft: beside the part that does it, a step in from it toward the raft's middle, facing it; the boat at the cleat.
+			if (quay < 0 && where !== "wreck") {
+				const own = tugs[0];
+				const tied = cleatBerth({ ...homeSpot(), heading: 0 });
+				if (where === "quay") {
+					if (!own || !tied) return;
+					Object.assign(own, tied.boat, { heading: tied.heading, speed: 0, turn: 0, kx: 0, kz: 0, placed: true, called: null });
+					own.boat.moveTo(own.x, own.z);
+					own.boat.face(-own.heading);
+					Object.assign(me, { aboard: 0, wet: false, ashore: false, move: null });
+					return;
+				}
+				embark();
+				const id = where === "bench" ? "workbench" : where === "bunk" ? "bunk" : "fueltank";
+				const home = homeSpot();
+				const spot = nearestPart(id, home.x, home.z);
+				if (!spot) return;
+				const far = Math.hypot(spot.x - home.x, spot.z - home.z) || 1;
+				Object.assign(me, { x: spot.x - ((spot.x - home.x) / far) * 0.13, z: spot.z - ((spot.z - home.z) / far) * 0.13, y: spot.y - FREEBOARD });
+				follow.face(Math.atan2(spot.z - home.z, spot.x - home.x), 0.25);
+				ui.helm(null);
+				return;
+			}
 			if (where === "quay") {
 				// Aboard their boat, lying stopped off the home quay, within the reach of its pump and its shore lead.
 				const own = tugs[0];
