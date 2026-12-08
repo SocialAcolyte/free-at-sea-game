@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { daylightOf } from "@/game/economy";
-import { BARREL, CAN, cruiseOf, drawOf, emptyTank, ENERGY, fill, FUELS, fullTank, levelOf, limpOf, litresIn, LOW, oilWorth, RANGE_M, rangeOf, rangeText, run, RUN_HOUR, SHORE, solarOf, STILL, SUN_PEAK, towFee } from "@/game/fuel";
+import { BARREL, CAN, cruiseOf, drawOf, emptyTank, ENERGY, fill, FUELS, fullTank, keptTank, levelOf, limpOf, litresIn, LOW, oilWorth, RANGE_M, rangeOf, rangeText, run, RUN_HOUR, SHORE, solarOf, STILL, SUN_PEAK, towFee } from "@/game/fuel";
 import { CRUISE, FLIGHT, FULL, LADEN, type VesselId, VESSELS } from "@/game/helm";
-import { METRE } from "@/game/world";
+import { dayAfter, DAWN, METRE, NIGHT } from "@/game/world";
 
 const IDS = Object.keys(VESSELS) as VesselId[];
 const DT = 1 / 60;
@@ -37,10 +37,10 @@ describe("what each boat runs on", () => {
 
 	it("hands a boat over full, and reads how full she is", () => {
 		expect(fullTank("skiff")).toEqual({ bio: 0, oil: 0, kwh: 10 });
-		expect(fullTank("tug")).toEqual({ bio: 0, oil: 500, kwh: 0 });
+		expect(fullTank("tug")).toEqual({ bio: 0, oil: ENERGY.tug.holds, kwh: 0 });
 		expect(fullTank("jetski", "bio")).toEqual({ bio: 60, oil: 0, kwh: 0 });
 		for (const id of IDS) expect(levelOf(id, fullTank(id)), id).toBe(1);
-		expect(levelOf("tug", { bio: 100, oil: 150, kwh: 0 })).toBeCloseTo(0.5, 6);
+		expect(levelOf("tug", { bio: ENERGY.tug.holds * 0.2, oil: ENERGY.tug.holds * 0.3, kwh: 0 })).toBeCloseTo(0.5, 6);
 		expect(levelOf("tug", emptyTank())).toBe(0);
 		expect(levelOf("dinghy", emptyTank())).toBe(1);
 	});
@@ -63,7 +63,7 @@ describe("burning it", () => {
 	it("takes an hour's fuel in RUN_HOUR seconds", () => {
 		const tug = fullTank("tug");
 		drive("tug", tug, 1, RUN_HOUR);
-		expect(500 - tug.oil).toBeCloseTo(ENERGY.tug.full, 0);
+		expect(ENERGY.tug.holds - tug.oil).toBeCloseTo(ENERGY.tug.full, 0);
 		const skiff = fullTank("skiff");
 		drive("skiff", skiff, 1, RUN_HOUR);
 		expect(10 - skiff.kwh).toBeCloseTo(3, 1);
@@ -82,9 +82,6 @@ describe("burning it", () => {
 			expect(lasts(id, 1), id).toBeGreaterThan(hours * RUN_HOUR - 0.5);
 			expect(lasts(id, 1), id).toBeLessThan(hours * RUN_HOUR + 0.5);
 		}
-		// A jet ski flat out lasts under a minute; at the cruise, well over two.
-		expect(lasts("jetski", 1)).toBeLessThan(60);
-		expect(lasts("jetski", CRUISE)).toBeGreaterThan(130);
 		// The seaplane is the thirstiest of them by the hour.
 		expect(Math.max(...IDS.map((id) => (ENERGY[id].drive === "liquid" ? ENERGY[id].full : 0)))).toBe(ENERGY.plane.full);
 	});
@@ -103,6 +100,68 @@ describe("burning it", () => {
 		const tank = fullTank("speedboat");
 		drive("speedboat", tank, 0, 600);
 		expect(tank.oil).toBe(100);
+	});
+});
+
+describe("how long a tank lasts, as the player feels it", () => {
+	/** Real minutes a full boat runs at a throttle. */
+	const minutes = (id: VesselId, throttle: number, more: Parameters<typeof run>[4] = {}) => lasts(id, throttle, more) / 60;
+	it("makes a tank of an early boat an outing: six to ten minutes at the cruise, the tug's day tank longer", () => {
+		for (const id of ["jetski", "speedboat"] as const) {
+			expect(minutes(id, CRUISE), id).toBeGreaterThan(6);
+			expect(minutes(id, CRUISE), id).toBeLessThan(10.5);
+		}
+		expect(minutes("tug", CRUISE)).toBeGreaterThan(15);
+		expect(minutes("tug", CRUISE)).toBeLessThan(25);
+		// Flat out a tank goes in a few minutes: under three for the jet ski.
+		expect(minutes("jetski", 1)).toBeLessThan(3);
+		expect(minutes("jetski", 1)).toBeGreaterThan(2);
+	});
+
+	it("is the tank over the burn, in RUN_HOUR seconds an hour", () => {
+		for (const id of ["tug", "speedboat", "jetski", "plane"] as const) expect(lasts(id, CRUISE), id).toBeCloseTo((ENERGY[id].holds / drawOf(id, CRUISE)) * RUN_HOUR, 0);
+		expect(lasts("skiff", CRUISE)).toBeCloseTo((ENERGY.skiff.holds / drawOf("skiff", CRUISE)) * RUN_HOUR, 0);
+	});
+
+	it("takes the skiff a quarter of an hour on a charge in the dark, longer in the sun, and not long flat out", () => {
+		expect(minutes("skiff", CRUISE)).toBeGreaterThan(12);
+		expect(minutes("skiff", CRUISE)).toBeLessThan(18);
+		expect(minutes("skiff", CRUISE, { sun: SUN_PEAK })).toBeGreaterThan(1.5 * minutes("skiff", CRUISE));
+		// Shift held: even under the high sun she is flat in minutes, and then she limps on the panel.
+		expect(minutes("skiff", 1, { sun: SUN_PEAK })).toBeLessThan(7);
+		expect(minutes("skiff", 1)).toBeLessThan(6);
+	});
+
+	it("lets the skiff potter on a gentle throttle from dawn to dusk with her panel keeping up", () => {
+		const POTTER = 0.4;
+		// Under the panel's average over the daylight hours: it is two over pi of its noon.
+		expect(drawOf("skiff", POTTER)).toBeLessThan(((ENERGY.skiff.solar * 2) / Math.PI) * 0.9);
+		const tank = { bio: 0, oil: 0, kwh: ENERGY.skiff.holds / 2 };
+		let [cycle, low, t] = [DAWN, tank.kwh, 0];
+		for (; t < 5000; t += DT) {
+			const ran = run("skiff", tank, POTTER, DT, { sun: daylightOf(cycle) });
+			expect(ran.throttle).toBe(POTTER);
+			low = Math.min(low, tank.kwh);
+			const next = dayAfter(cycle, DT) % 1;
+			if (cycle < NIGHT && next >= NIGHT) break;
+			cycle = next;
+		}
+		expect(t / 60).toBeGreaterThan(3);
+		expect(tank.kwh).toBeGreaterThan(ENERGY.skiff.holds / 2);
+		expect(low).toBeGreaterThan(ENERGY.skiff.holds / 2 - 0.5);
+		// Flat by day she is never stranded: the panel alone turns the motor.
+		expect(limpOf("skiff", SUN_PEAK)).toBeGreaterThan(POTTER);
+	});
+});
+
+describe("a tank as it was saved", () => {
+	it("is kept as it was, or cut to the brim of a tank that holds less now, its fuels in proportion", () => {
+		expect(keptTank("tug", [10, 30, 0])).toEqual({ bio: 10, oil: 30, kwh: 0 });
+		const cut = keptTank("tug", [ENERGY.tug.holds, ENERGY.tug.holds * 3, 0]);
+		expect(litresIn(cut)).toBeCloseTo(ENERGY.tug.holds, 6);
+		expect(cut.oil / cut.bio).toBeCloseTo(3, 6);
+		expect(keptTank("skiff", [0, 0, 99]).kwh).toBe(ENERGY.skiff.holds);
+		expect(keptTank("jetski", [Number.NaN, -4, 0])).toEqual({ bio: 0, oil: 0, kwh: 0 });
 	});
 });
 
@@ -181,13 +240,15 @@ describe("the skiff's sun", () => {
 		expect(10 - night.kwh).toBeCloseTo((drawOf("skiff", CRUISE) * 60) / RUN_HOUR, 1);
 	});
 
-	it("never overfills, and charges fast on the quay's lead", () => {
+	it("never overfills, and charges fast on the quay's lead: flat to full in under a minute", () => {
 		const tank = { bio: 0, oil: 0, kwh: 9.99 };
 		drive("skiff", tank, 0, 600, { sun: noon, shore: SHORE });
 		expect(tank.kwh).toBe(10);
 		const flat = emptyTank();
-		drive("skiff", flat, 0, RUN_HOUR, { shore: SHORE });
-		expect(flat.kwh).toBeCloseTo(SHORE, 1);
+		drive("skiff", flat, 0, RUN_HOUR / 4, { shore: SHORE });
+		expect(flat.kwh).toBeCloseTo(SHORE / 4, 1);
+		expect((ENERGY.skiff.holds / SHORE) * RUN_HOUR).toBeLessThan(60);
+		expect((ENERGY.sub.holds / SHORE) * RUN_HOUR).toBeLessThan(120);
 	});
 
 	it("limps on the panel alone with the battery flat by day: about half speed, and nothing at night", () => {
@@ -223,7 +284,7 @@ describe("how far it goes", () => {
 		const hours = ENERGY.tug.holds / drawOf("tug", CRUISE);
 		expect(rangeOf("tug", fullTank("tug"))).toBeCloseTo(hours * RUN_HOUR * cruiseOf("tug"), 6);
 		// Half a tank, half as far; a tow takes its share off.
-		expect(rangeOf("tug", { bio: 0, oil: 250, kwh: 0 })).toBeCloseTo(rangeOf("tug", fullTank("tug")) / 2, 6);
+		expect(rangeOf("tug", { bio: 0, oil: ENERGY.tug.holds / 2, kwh: 0 })).toBeCloseTo(rangeOf("tug", fullTank("tug")) / 2, 6);
 		expect(rangeOf("tug", fullTank("tug"), { laden: true })).toBeCloseTo(rangeOf("tug", fullTank("tug")) * LADEN, 6);
 		expect(rangeOf("tug", emptyTank())).toBe(0);
 	});
@@ -241,12 +302,12 @@ describe("how far it goes", () => {
 		expect(rangeOf("skiff", fullTank("skiff"), { sun: SUN_PEAK })).toBeGreaterThan(1.5 * rangeOf("skiff", fullTank("skiff")));
 	});
 
-	it("is given for the chart in metres: a few kilometres for the small boats, the plane's the longest", () => {
+	it("is given for the chart in metres: kilometres for the small boats, the plane's the longest", () => {
 		expect(RANGE_M.dinghy).toBe(Infinity);
 		for (const id of ["skiff", "tug", "speedboat", "jetski", "sub", "plane"] as const) {
 			expect(RANGE_M[id], id).toBeCloseTo(rangeOf(id, fullTank(id)) * METRE, 6);
 			expect(RANGE_M[id], id).toBeGreaterThan(3000);
-			expect(RANGE_M[id], id).toBeLessThan(60000);
+			expect(RANGE_M[id], id).toBeLessThan(150000);
 		}
 		expect(RANGE_M.plane).toBe(Math.max(...IDS.filter((id) => id !== "dinghy").map((id) => RANGE_M[id])));
 		// The starter crosses the old chart (3.4 km) and comes back on a charge, in the dark.
@@ -289,9 +350,9 @@ describe("the seaplane", () => {
 		expect(FLIGHT.climb).toBeGreaterThan(1.1);
 	});
 
-	it("burns to match: flat out she is dry in under a minute and a half, and goes furthest of all at the cruise", () => {
-		expect(lasts("plane", 1)).toBeLessThan(90);
-		expect(lasts("plane", 1)).toBeGreaterThan(60);
+	it("burns to match: flat out she is dry in a few minutes, and goes furthest of all at the cruise", () => {
+		expect(lasts("plane", 1) / 60).toBeGreaterThan(2.5);
+		expect(lasts("plane", 1) / 60).toBeLessThan(5);
 		expect(lasts("plane", CRUISE) * cruiseOf("plane") * METRE).toBeGreaterThan(25000);
 	});
 });

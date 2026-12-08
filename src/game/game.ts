@@ -76,7 +76,7 @@ import { createLiving } from "./living";
 import { LORE, type Lore, loreAt, loreBeat, loreCount, loreGroups, loreRead } from "./lore";
 import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourMet, type FavourView, PATIENCE, sayingOf } from "./people";
 import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf, TOOL_IDS } from "./tech";
-import { BARREL, CAN, CANS_MOST, ENERGY, fill, FUEL_KINDS, type FuelKind, FUELS, fullTank, levelOf as tankLevel, limpOf, litresIn, LOW, PUMP, RANGE_M, rangeOf, rangeText, run as runMotor, SHORE, solarOf, STILL as BATCH, STORE_MOST, STORE_START, type FuelSave, type Tank, towFee } from "./fuel";
+import { BARREL, CAN, CANS_MOST, ENERGY, fill, FUEL_KINDS, type FuelKind, FUELS, fullTank, keptTank, levelOf as tankLevel, limpOf, litresIn, LOW, PUMP, RANGE_M, rangeOf, rangeText, run as runMotor, RUN_HOUR, SHORE, solarOf, STILL as BATCH, STORE_MOST, STORE_START, type FuelSave, type Tank, towFee } from "./fuel";
 import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
 import { type Berth, createRaft, HURRY } from "./raft";
 import { createClock, createTimers, type Due, dueFrom } from "./timers";
@@ -4449,7 +4449,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** Puts the colonist on the home quay, looking at their town from close by. */
 	// ── Fuel: what each boat runs on, what the quay has in its tank, and the cans carried (fuel.ts) ─────────────────────
 	/** Each boat's tank or battery. A boat is full when it is first had: built, learned or given. */
-	const tanks = new Map<VesselId, Tank>((Object.entries(fuelKept?.tanks ?? {}) as [VesselId, [number, number, number]][]).map(([id, [bio, oil, kwh]]) => [id, { bio, oil, kwh }]));
+	const tanks = new Map<VesselId, Tank>((Object.entries(fuelKept?.tanks ?? {}) as [VesselId, [number, number, number]][]).filter(([id]) => id in ENERGY).map(([id, kept]) => [id, keptTank(id, kept)]));
 	const tankOf = (id: VesselId) => {
 		let tank = tanks.get(id);
 		if (!tank) {
@@ -10777,6 +10777,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				level: tankLevel(me.vessel, tankOf(me.vessel)),
 				ranges: Object.fromEntries(VESSEL_ORDER.filter(hasBoat).map((id) => [id, ((units) => (Number.isFinite(units) ? Math.round(units * METRE) : null))(rangeOf(id, tankOf(id), { sun, tuned: id === "tug" && living.owned("engine") }))])) as Partial<Record<VesselId, number | null>>,
 				full: RANGE_M,
+				/** Seconds under way that burn an hour's fuel (fuel.ts): what a test reckons a burn by. */
+				hour: RUN_HOUR,
 				store: { ...fuelStore },
 				cans: { ...cans },
 			};
