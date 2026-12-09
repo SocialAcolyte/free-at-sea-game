@@ -4,6 +4,7 @@
  */
 import { $, app, audio, prefs, remember, touch } from "./app";
 import { techOf } from "./fake";
+import { phone } from "./phone";
 
 interface Step {
 	/** What the player does to move on. */
@@ -11,36 +12,38 @@ interface Step {
 	text: string;
 	/** The same, said for a finger. */
 	touch?: string;
+	/** The same on a phone: a few words, all its small line has room for. */
+	phone?: string;
 	/** Moves on by itself after this many seconds: for a thing the game cannot see being done. */
 	after?: number;
 }
 
 /** The first minutes: over the rail, the first finds, the first thing made, the tug, and the first part built. After that the line under the readouts leads. */
 const STEPS: readonly Step[] = [
-	{ wait: "aim", text: "You are alone on a raft at sea. Gather what the water gives, make tools at the workbench, and build out from the raft.", after: 10 },
-	{ wait: "look", text: "Drag to look around.", touch: "Drag to look around." },
-	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
-	{ wait: "swim", text: "Into the sea: run at the rail, or press J.", touch: "Tap Vault the rail." },
-	{ wait: "take", text: "Look at driftwood or scrap in the water. F takes it.", touch: "Look at driftwood or scrap in the water and tap Take." },
-	{ wait: "climb", text: "Swim to the ladder. E climbs it.", touch: "Swim to the ladder and tap Climb." },
-	{ wait: "learn", text: "At the workbench, K makes the first thing you can.", touch: "At the workbench, Menu, Tech: learn the first thing." },
-	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call, then Board." },
-	{ wait: "drive", text: "W drives. A D steer. Shift is full speed.", touch: "Push the stick to drive.", after: 10 },
-	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. What you build is what the next tier counts.", touch: "Tap Build, pick a part and tap to place it.", after: 14 },
-	{ wait: "end", text: "The line under your readouts is what the next tier takes. ? lists every key.", touch: "The line under your readouts is what the next tier takes. Menu, Help lists the rest.", after: 10 },
+	{ wait: "aim", text: "You are alone on a raft at sea. Gather what the water gives, make tools at the workbench, and build out from the raft.", after: 10, phone: "Gather, make tools, build out" },
+	{ wait: "look", text: "Drag to look around.", touch: "Drag to look around.", phone: "Drag to look around" },
+	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk.", phone: "Push the stick to walk" },
+	{ wait: "swim", text: "Into the sea: run at the rail, or press J.", touch: "Tap Vault the rail.", phone: "Tap Vault to jump in" },
+	{ wait: "take", text: "Look at driftwood or scrap in the water. F takes it.", touch: "Look at driftwood or scrap in the water and tap Take.", phone: "Look at driftwood, tap Take" },
+	{ wait: "climb", text: "Swim to the ladder. E climbs it.", touch: "Swim to the ladder and tap Climb.", phone: "Swim to the ladder, tap Climb" },
+	{ wait: "learn", text: "At the workbench, K makes the first thing you can.", touch: "At the workbench, Menu, Tech: learn the first thing.", phone: "Menu, Tech: learn something" },
+	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call, then Board.", phone: "Tap Call, then Board" },
+	{ wait: "drive", text: "W drives. A D steer. Shift is full speed.", touch: "Push the stick to drive.", after: 10, phone: "Push the stick to drive" },
+	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. What you build is what the next tier counts.", touch: "Tap Build, pick a part and tap to place it.", after: 14, phone: "Tap Build, then tap to place" },
+	{ wait: "end", text: "The line under your readouts is what the next tier takes. ? lists every key.", touch: "The line under your readouts is what the next tier takes. Menu, Help lists the rest.", after: 10, phone: "Menu, Help has the rest" },
 ];
 
 /** The practice lake: each thing there is to do, done once, building out from the starter raft among them; the goal line asks for more with the kit. Nothing here can go wrong, and nothing costs anything. */
 const GYM: readonly Step[] = [
-	{ wait: "look", text: "The lake: safe water, and everything is free. Drag to look around." },
-	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
-	{ wait: "swim", text: "Into the water: run at the rail, or press J.", touch: "Tap Vault the rail." },
-	{ wait: "climb", text: "Swim to the ladder. E climbs it.", touch: "Swim to the ladder and tap Climb." },
-	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. Shift click takes it away.", touch: "Tap Build, pick a part and tap to place it." },
-	{ wait: "out", text: "The raft's open side has no rail. With a deck in hand, look out over it and click: the raft grows. Hold the button and look along to lay a row.", touch: "With a deck in hand, tap the water past the raft's open side: the raft grows." },
-	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call the tug, then Board." },
-	{ wait: "buoys", text: "W drives, A D steer. Pass three of the buoys.", touch: "Push the stick to drive. Pass three of the buoys." },
-	{ wait: "end", text: "The channel in the east shore runs out to the sea. Menu, New World begins for real.", after: 16 },
+	{ wait: "look", text: "The lake: safe water, and everything is free. Drag to look around.", phone: "The lake: drag to look around" },
+	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk.", phone: "Push the stick to walk" },
+	{ wait: "swim", text: "Into the water: run at the rail, or press J.", touch: "Tap Vault the rail.", phone: "Tap Vault to jump in" },
+	{ wait: "climb", text: "Swim to the ladder. E climbs it.", touch: "Swim to the ladder and tap Climb.", phone: "Swim to the ladder, tap Climb" },
+	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. Shift click takes it away.", touch: "Tap Build, pick a part and tap to place it.", phone: "Tap Build, then tap to place" },
+	{ wait: "out", text: "The raft's open side has no rail. With a deck in hand, look out over it and click: the raft grows. Hold the button and look along to lay a row.", touch: "With a deck in hand, tap the water past the raft's open side: the raft grows.", phone: "Tap the water past the open side" },
+	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call the tug, then Board.", phone: "Tap Call, then Board" },
+	{ wait: "buoys", text: "W drives, A D steer. Pass three of the buoys.", touch: "Push the stick to drive. Pass three of the buoys.", phone: "Drive past three buoys" },
+	{ wait: "end", text: "The channel in the east shore runs out to the sea. Menu, New World begins for real.", after: 16, phone: "Menu, New World when ready" },
 ];
 
 const el = $("[data-tour]");
@@ -67,7 +70,7 @@ const show = () => {
 	el.hidden = !step;
 	read = 0;
 	if (!step) return;
-	text.textContent = (touch() && step.touch) || step.text;
+	text.textContent = (phone() && step.phone) || (touch() && step.touch) || step.text;
 	count.textContent = `${at + 1} of ${steps.length}`;
 	el.style.animation = "none";
 	void el.offsetWidth;
