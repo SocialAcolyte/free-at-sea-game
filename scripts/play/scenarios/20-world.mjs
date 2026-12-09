@@ -38,7 +38,7 @@ const spentSince = async (game, was) => {
 	return was.credits - now.credits - Math.max(was.keep, now.keep) * (now.paid - was.paid);
 };
 /** What a save must bring back. */
-const SNAPSHOT = `({ residents: d.residents, decks: d.areas.map((a) => [a.i, a.use, a.level]).sort(), town: g.town(), tier: d.tier.n, renown: d.renown.total, built: [...d.tier.built].sort(), seen: d.story.seen, choices: d.story.choices, kit: d.kit.counts, cells: d.kit.cells, seabed: d.sunk, drift: [Math.round(d.drift.x), Math.round(d.drift.z)], anchorsUp: d.anchoring.up, bases: d.bases.length, tugs: d.tugs.length, ore: d.ore, goods: d.goods })`;
+const SNAPSHOT = `({ residents: d.residents, town: g.town(), tier: d.tier.n, renown: d.renown.total, built: [...d.tier.built].sort(), seen: d.story.seen, choices: d.story.choices, kit: d.kit.counts, cells: d.kit.cells, seabed: d.sunk, drift: [Math.round(d.drift.x), Math.round(d.drift.z)], anchorsUp: d.anchoring.up, bases: d.bases.length, tugs: d.tugs.length, ore: d.ore, goods: d.goods })`;
 
 export default [
 	{
@@ -103,7 +103,7 @@ export default [
 			await game.waitDom(`document.body.dataset.screen === "menu" && !window.__game?.()`, { timeout: 30000, what: "the start screen after Quit" });
 			await game.waitVisible("[data-continue]");
 			await game.begin({ mode: "Easy" });
-			equal(await game.g(`[d.areas.length, d.kit.cells, d.credits, d.tier.n]`), [0, game.atStart.cells, 10, 0], "a new world's decks (its starter raft alone), credits and tier");
+			equal(await game.g(`[d.kit.cells, d.credits, d.tier.n]`), [game.atStart.cells, 10, 0], "a new world's starter raft, credits and tier");
 			more(cells, game.atStart.cells, "the old base had more built than a starter raft");
 			await game.reload();
 			await game.resume();
@@ -185,11 +185,11 @@ export default [
 			const purse = await game.g(`d.credits`);
 			await game.click(`[data-bases] [data-found="${site}"]`, { dom: true });
 			await game.waitFor(`d.bases.length === 2 && d.bases[1].active`, { timeout: 20000, what: "the second base to open" });
-			const second = await game.g(`({ credits: d.credits, uses: d.areas.map((a) => a.use).sort(), cells: d.kit.cells, residents: d.residents, state: d.drift.state, tier: d.tier.name, wet: d.swimmer.wet })`);
-			// A shift's upkeep of the home decks may be paid between the two readings.
+			const second = await game.g(`({ credits: d.credits, cells: d.kit.cells, residents: d.residents, state: d.drift.state, tier: d.tier.name, wet: d.swimmer.wet })`);
+			// A shift's upkeep of the home base may be paid between the two readings.
 			const cost = purse - second.credits;
 			truthy(cost >= 300 && cost <= 303, `what a second base costs, from the shared purse (${cost})`);
-			equal([second.uses, second.cells], [[], game.atStart.cells], "a new base: a starter raft of its own, and no hex decks");
+			equal(second.cells, game.atStart.cells, "a new base: a starter raft of its own");
 			equal(second.residents, 0, "a new base's residents");
 			equal(second.tier, "City", "the tier is shared");
 			falsy(second.wet, "the player stands on the new base's starter raft");

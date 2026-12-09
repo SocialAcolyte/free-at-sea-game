@@ -300,7 +300,7 @@ export const REFUSALS = {
 	far: "Out of the drones' reach: build a Drone dock nearer",
 	// The drones are a Hamlet's (tiers.ts): before then nothing is built under the water.
 	drones: "Builder drones come with a Hamlet",
-	// Building as structures do (structures.ts): a part that is not a foundation goes only where it fixes to one.
+	// Building as structures do (works.ts): a part that is not a foundation goes only where it fixes to one.
 	loose: "Nothing to fix it to: start on a deck or a pontoon",
 	overlap: "Another build is in the way",
 } as const;
@@ -322,7 +322,7 @@ export interface Placed {
 	style: number;
 	/** Walked and swum through as if it were not there, and keeps no sea out: a curtain, a hatch, a secret way in. */
 	pass: boolean;
-	/** The structure it is part of (structures.ts): 0 is the first, the base's own grid. */
+	/** The structure it is part of (works.ts): 0 is the first, the base's own grid. */
 	s: number;
 	/** Its mark, for a machine that upgrades where it stands (machines.ts): 1 is Mk I, and every part that does not upgrade. */
 	tier: number;
@@ -363,7 +363,7 @@ export const unpackPart = (code: number) => {
 
 /**
  * What a build makes and uses in a day, before it is worked out how many it keeps (`systemsFrom`): kept apart so that
- * several builds (structures.ts) can be added together and worked out as one.
+ * several builds (works.ts) can be added together and worked out as one.
  */
 export interface Tally {
 	made: number;
@@ -733,7 +733,7 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 		systems() {
 			return systemsFrom(tally());
 		},
-		/** What `systems` is worked out from, before it is: for adding several builds together (structures.ts). */
+		/** What `systems` is worked out from, before it is: for adding several builds together (works.ts). */
 		tally,
 		/**
 		 * What is under the water with open sea over it, where life settles: each floor and each solid thing filling a

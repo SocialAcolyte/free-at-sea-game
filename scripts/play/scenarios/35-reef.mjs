@@ -1,10 +1,10 @@
 /**
  * Life on the bottom and round what is built under the water (reef.ts): the reef of warm water and the kelp and
  * boulders of cold water teem with fish and animals near a swimmer, and are entered in the field guide when swum
- * close to; a glass dome and the rooms beside it draw fish, grow over with time, and are looked out of.
+ * close to.
  */
-import { equal, includes, more } from "../lib/expect.mjs";
-import { sleep, until } from "../lib/game.mjs";
+import { equal, more } from "../lib/expect.mjs";
+import { sleep } from "../lib/game.mjs";
 
 const total = (counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
 
@@ -100,55 +100,6 @@ export default [
 			more(total(counts.critters), 0, "animals on the bottom");
 			await game.page.screenshot("test-results/shots/reef-cold.png");
 			ctx.note(`fish ${total(counts.fish)}, animals ${total(counts.critters)}`);
-			await game.call(`g.testEye()`);
-		},
-	},
-	{
-		name: "dome",
-		about: "Fish gather round a glass dome and the rooms beside it and graze its frames; with the days it grows over (shells, then coral in warm water) on its steel and not its glass, and they are seen from inside",
-		timeout: 150000,
-		async run(ctx) {
-			const game = await ctx.open();
-			await game.begin({ mode: "Creative", name: "Mara Voe", map: "Tropics" });
-			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
-			const deck = await game.call(`g.testLower()`);
-			more(deck, -1, "rooms under a deck");
-			const dome = await game.call(`g.testDome(${deck}, undefined, "garden")`);
-			more(dome, -1, "a dome beside them");
-			await game.call(`g.testInSea(${dome}, 1, -0.3, 0.1)`);
-			const fresh = await until(
-				async () => {
-					const counts = await game.call(`g.testReef()`);
-					return counts.built.snapper + counts.built.chromis > 0 ? counts : null;
-				},
-				{ timeout: 10000, what: "fish to gather round the dome" },
-			);
-			more(fresh.built.snapper + fresh.built.chromis, 10, "fish round the dome the day it is built");
-			await game.call(`g.testAge(6)`);
-			// The seabed fills the water again on its next drawn frame.
-			const after = await until(
-				async () => {
-					const counts = await game.call(`g.testReef()`);
-					return counts.growth.barnacles + counts.growth.mussels > 0 ? counts : null;
-				},
-				{ timeout: 10000, what: "what grows on the dome to show" },
-			);
-			more(after.growth.barnacles + after.growth.mussels, 20, "shells on the steel");
-			more(after.growth.coral + after.growth.anemone, 5, "coral and anemones in warm water");
-			more(after.built.tang + after.built.parrot + after.built.sergeant, 0, "grazers at the frames");
-			includes((await game.call(`g.testGuide()`)).entered, "coral", "the coral entered in the guide");
-			ctx.note(`growth ${JSON.stringify(after.growth)}`);
-			// From inside, looking out through the glass.
-			const [one] = await game.g(`d.domes`);
-			const room = await game.g(`d.sea[0]`);
-			await game.call(`g.testTip(${Math.atan2(room.z - one.z, room.x - one.x) + Math.PI * 0.75}, -0.1)`);
-			await sleep(500);
-			await game.page.screenshot("test-results/shots/reef-dome-inside.png");
-			// And from outside in the water.
-			const drift = await game.call(`g.testAfloat().adrift`);
-			await game.call(`[g.testEye(${one.x + drift.x + 1.5}, -0.75, ${one.z + drift.z + 1.1}, ${one.x + drift.x}, -0.6, ${one.z + drift.z}), g.testRun(0.2)]`);
-			await sleep(500);
-			await game.page.screenshot("test-results/shots/reef-dome-outside.png");
 			await game.call(`g.testEye()`);
 		},
 	},

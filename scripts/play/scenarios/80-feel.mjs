@@ -373,17 +373,21 @@ export default [
 	{
 		name: "moves",
 		about:
-			"The body keeps what it had: a drop of a storey is a short fall with a give at the knees and a hatch is a way gone (each was one frame); a vault begins with a crouch and carries seven tenths of the run into the water (it left at 0.5 whatever the run); a boat jumped from carries her way on (she stopped dead); a key pressed in the last quarter second of a vault is done on landing (it was dropped)",
+			"The body keeps what it had: a drop of a storey is a short fall with a give at the knees (it was one frame); a vault begins with a crouch and carries seven tenths of the run into the water (it left at 0.5 whatever the run); a boat jumped from carries her way on (she stopped dead); a key pressed in the last quarter second of a vault is done on landing (it was dropped)",
 		timeout: 180000,
 		async run(ctx) {
 			const game = await colonist(ctx);
-			// A stair up to a landing a storey over the deck, and off its end onto floor a storey down.
+			// Clear of the starter raft, to its west (the vault below goes over its east rail): a stair up to a landing a storey over the deck, and off its end onto floor a storey down.
 			const at = (await game.call(`g.testBlocks()`)).at;
-			const put = (x, y, z, id, turn = 0) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, 0)`);
-			for (const x of [1, 2]) await put(x, 0, 0, "floor");
+			const O = -24;
+			const put = (x, y, z, id, turn = 0) => game.call(`g.testBlock(${at[0] + O + x}, ${y}, ${at[2] + z}, "${id}", ${turn}, 0)`);
+			for (const x of [0, 1, 2]) await put(x, 0, 0, "floor");
 			await put(3, 0, 0, "stair", 1);
 			for (const x of [4, 5]) await put(x, 1, 0, "floor");
 			for (const x of [6, 7, 8]) await put(x, 0, 0, "floor");
+			const home = await game.call(`(g.testStand(0, 0), { x: g.debug().me.x, z: g.debug().me.z })`);
+			const start = (await game.call(`g.testCellAt([${at[0] + O}, 0, ${at[2]}])`)).middle;
+			await game.call(`[g.testStand(${start.x - home.x}, ${start.z - home.z}), g.testRun(0.2)]`);
 			// Each frame: the feet's height, how far the eye is from where the feet have it, and whether they are in the water.
 			const walk = await game.call(
 				`(() => { g.camera.face(0); g.testRun(0.2); const rows = []; g.testDrive(0, 0.7); for (let k = 0; k < 170; k++) { g.testRun(1 / 60, 1 / 60); const d = g.debug(); rows.push([d.me.y, d.feel.eyeLag, d.swimmer.wet ? 1 : 0]); } g.testDrive(null); return rows; })()`,
@@ -415,28 +419,10 @@ export default [
 			more(drop.dipBelowStanding, -0.03, "a little");
 			less(drop.secondsToSettle, 0.65, "and is standing again soon after");
 
-			// A hatch: the eye goes down it over most of half a second.
-			const deck = await game.call(`g.testLower()`);
-			more(deck, -1, "a room under a deck");
-			more(await game.call(`g.testHatch(${deck})`), -1, "standing by its hatch");
-			await game.call(`g.testRun(0.5)`);
-			const hatch = await frames(game, `g.act("use")`, 50, `g.debug().swimmer.eye.y`);
-			const top = await game.g(`d.me.cellar`);
-			truthy(top, "down the hatch");
-			const steps = hatch.map((y, n) => (n ? y - hatch[n - 1] : 0));
-			// When it has gone nineteen twentieths of the way: the room it goes to rides the swell, so the last of it is never still.
-			const through = hatch.findIndex((y) => Math.abs(y - hatch[0]) > 0.95 * Math.abs(hatch.at(-1) - hatch[0])) / 60;
-			say(ctx, "down a hatch", { storey: +(hatch[0] - hatch.at(-1)).toFixed(2), eyeMostInOneFrame: +Math.min(...steps).toFixed(3), seconds: +through.toFixed(2), was: "the whole storey in one frame" });
-			more(Math.min(...steps), -0.25 * Math.abs(hatch[0] - hatch.at(-1)) - 0.02, "no frame takes the eye a quarter of the way");
-			atLeast(through, 0.3, "it takes the better part of half a second");
-			atMost(through, 0.5, "and no more");
-			await game.call(`[g.act("use"), g.testRun(0.8)]`);
-			falsy(await game.g(`d.me.cellar`), "and back up it");
-
 			// A vault at a run: the crouch, and the run carried into the water.
 			const vault = (press) =>
 				game.call(
-					`(() => { g.testGo("bench"); g.testStand(0.6, 0); g.camera.face(0); g.testRun(0.3); g.testDrive(0, 1); const rows = []; let t = 0, started = -1, ended = -1, pressed = null; const tool = g.debug().feel.tool; for (let k = 0; k < 360; k++) { g.testRun(1 / 60, 1 / 60); t += 1 / 60; const d = g.debug(); if (started < 0 && d.swimmer.moving) started = t; if (started >= 0 && ended < 0 && !d.swimmer.moving) ended = t; if (started >= 0 && pressed === null && ended < 0 && t - started >= ${press ?? 99}) { g.act("tool"); pressed = t - started; } rows.push([t, d.me.x, d.me.z, d.swimmer.eye.x, d.swimmer.eye.y, d.swimmer.eye.z]); if (ended > 0 && t > ended + 0.6) break; } g.testDrive(null); return { started, ended, rows, pressed, tool, toolAfter: g.debug().feel.tool }; })()`,
+					`(() => { g.testGo("bench"); g.testStand(0, 0); g.camera.face(0); g.testRun(0.3); g.testDrive(0, 1); const rows = []; let t = 0, started = -1, ended = -1, pressed = null; const tool = g.debug().feel.tool; for (let k = 0; k < 360; k++) { g.testRun(1 / 60, 1 / 60); t += 1 / 60; const d = g.debug(); if (started < 0 && d.swimmer.moving) started = t; if (started >= 0 && ended < 0 && !d.swimmer.moving) ended = t; if (started >= 0 && pressed === null && ended < 0 && t - started >= ${press ?? 99}) { g.act("tool"); pressed = t - started; } rows.push([t, d.me.x, d.me.z, d.swimmer.eye.x, d.swimmer.eye.y, d.swimmer.eye.z]); if (ended > 0 && t > ended + 0.6) break; } g.testDrive(null); return { started, ended, rows, pressed, tool, toolAfter: g.debug().feel.tool }; })()`,
 				);
 			const first = await vault(null);
 			more(first.started, 0, "they went over the rail at a run");

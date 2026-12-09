@@ -25,9 +25,7 @@ export default [
 		about: "A new world is playable at once: the Tropics, an island, ten credits, the name given, a Raft's body of three lives, a bag of sixteen and twenty-four seconds of breath, standing dry on the starter raft with nothing told first",
 		async run(ctx) {
 			const game = await newWorld(ctx);
-			const start = await game.g(
-				`({ credits: d.credits, climate: g.town().climate, uses: d.areas.map((a) => a.use).sort(), cells: d.kit.cells, y: d.me.y, name: d.body.name, land: d.shore.land, tier: g.tier(), card: d.story.telling, where: ${WHERE}, body: ${BODY} })`,
-			);
+			const start = await game.g(`({ credits: d.credits, climate: g.town().climate, cells: d.kit.cells, y: d.me.y, name: d.body.name, land: d.shore.land, tier: g.tier(), card: d.story.telling, where: ${WHERE}, body: ${BODY} })`);
 			equal(start.climate, "lagoon", "the Islands are in the Tropics");
 			equal(start.land, true, "there is an island");
 			equal(start.credits, 10, "credits a new world begins with");
@@ -36,7 +34,7 @@ export default [
 			equal([start.body.lives, start.body.kit], [3, { life: 3, carry: 16, breath: 24, pace: 1 }], "lives and what the body can do at Raft");
 			equal(start.body.carried, 0, "an empty bag at the start");
 			more(start.body.hunger, 99, "and a full stomach");
-			equal([start.uses, start.cells], [[], 20], "no hex decks: the starter raft's twenty cells, built with the kit");
+			equal(start.cells, 20, "the starter raft's twenty cells, built with the kit");
 			// Nothing is told first: no card is up, and the player stands on the raft.
 			falsy(start.card, "no card to answer before playing");
 			equal([start.where.wet, start.where.ashore, start.where.aboard, start.y], [false, false, -1, -0.25], "standing dry on the starter raft's deck");
@@ -574,229 +572,6 @@ export default [
 			less(gap, 0.75, "the boat's middle within a hull's half-length of the raft's side");
 			more(gap, 0.1, "and not inside it");
 			close(boat.speed, 0, 0.05, "and she has stopped there");
-		},
-	},
-	{
-		name: "stack",
-		about: "Upper decks stack: four over a deck and no more; a house goes on each; the player walks up the stairs from the water deck to the top, storey by storey, and back down; taking the top one off leaves the rest; all of it is there after a reload",
-		timeout: 120000,
-		async run(ctx) {
-			const game = await ctx.open();
-			await game.begin({ mode: "Creative", name: "Mara Voe" });
-			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
-			const first = await game.call(`g.testUpper()`);
-			more(first, 0, "an upper deck over the bare deck");
-			const j = first % 100000;
-			let top = first;
-			for (let n = 2; n <= 4; n++) {
-				equal(await game.call(`g.testBuildAt(${top}, "house")`), true, `a house on deck ${n - 1} of the stack`);
-				top = await game.call(`g.testUpper(${top})`);
-				equal(Math.floor(top / 100000), n, `deck ${n} of the stack`);
-			}
-			equal(await game.call(`g.testUpper(${top})`), -1, "a fifth is refused");
-			equal(await game.g(`d.layers[0].storeys`), 4, "four decks over the one on the water");
-			await game.call(`g.testRun(1.5)`);
-			// Up: onto the foot of each stair in turn.
-			for (let n = 0; n < 4; n++) {
-				const at = await game.call(`g.testStair(${j}, ${n}, 0.735, 0.4, 9)`);
-				equal([at.level, at.stair], [n + 1, false], `up the stair from deck ${n} to deck ${n + 1}`);
-				close(at.y, n + 1, 0.01, "its height");
-			}
-			await game.call(`g.testEye(${(await game.call(`g.presence()`)).x + 5}, 3.2, ${(await game.call(`g.presence()`)).z + 4}, ${(await game.call(`g.presence()`)).x}, 2.2, ${(await game.call(`g.presence()`)).z})`);
-			await game.call(`g.testRun(0.1)`);
-			await sleep(300);
-			await game.page.screenshot("test-results/shots/stack.png");
-			await game.call(`g.testEye()`);
-			// Down again: onto the head of each stair.
-			for (let n = 4; n > 0; n--) {
-				const at = await game.call(`g.testStair(${j}, ${n}, 0.625, 0.43, 9)`);
-				equal([at.level, at.stair], [n - 1, false], `down the stair from deck ${n} to deck ${n - 1}`);
-			}
-			await game.call(`g.save()`);
-			await game.reload();
-			await game.resume();
-			await game.call(`g.testRun(0.5)`);
-			equal(await game.g(`d.layers[0].storeys`), 4, "four decks still, after a reload");
-			equal((await game.g(`d.areas.filter((a) => a.use === "house").length`)) >= 3, true, "and the houses on them");
-		},
-	},
-	{
-		name: "sideways",
-		about: "A deck is built out sideways from an upper deck, over open water, with nothing under it; it is walked onto straight from the deck beside it, built on, and built up from; it is all there after a reload",
-		timeout: 120000,
-		async run(ctx) {
-			const game = await ctx.open();
-			await game.begin({ mode: "Creative", name: "Mara Voe" });
-			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
-			const first = await game.call(`g.testUpper()`);
-			more(first, 0, "an upper deck over the bare deck");
-			let out = -1;
-			for (let edge = 0; edge < 6 && out < 0; edge++) out = await game.call(`g.testBuildOut(${first}, ${edge})`);
-			more(out, 0, "a deck built out over open water");
-			equal(Math.floor(out / 100000), 1, "at the height of the deck it was built out from");
-			await game.call(`g.testRun(1.2)`);
-			// Walked onto from the deck beside it: no rail between them, and floor all the way.
-			const over = await game.call(`g.testCross(${first}, ${out}, 5)`);
-			equal([over.on, over.level, over.wet], [out % 100000, 1, false], "across onto the deck in the air");
-			less(over.far, 0.9, "and on it, inside its rail");
-			more(over.fromA, 1.2, "well clear of the deck they set out from");
-			// Built on, and built up from, and out again from up there.
-			equal(await game.call(`g.testBuildAt(${out}, "solar")`), true, "a build on the deck in the air");
-			const upper = await game.call(`g.testUpper(${out})`);
-			equal(Math.floor(upper / 100000), 2, "a deck over the deck in the air");
-			let further = -1;
-			for (let edge = 0; edge < 6 && further < 0; edge++) further = await game.call(`g.testBuildOut(${upper}, ${edge})`);
-			more(further, 0, "and out sideways again from up there");
-			await game.call(`g.testRun(1.2)`);
-			const at = await game.call(`g.presence()`);
-			await game.call(`[g.testEye(${at.x + 5}, 2.6, ${at.z + 4.5}, ${at.x}, 1.4, ${at.z}), g.testRun(0.1)]`);
-			await sleep(300);
-			await game.page.screenshot("test-results/shots/sideways.png");
-			await game.call(`g.testEye()`);
-			const before = await game.g(`d.areas.length`);
-			await game.call(`g.save()`);
-			await game.reload();
-			await game.resume();
-			await game.call(`g.testRun(0.5)`);
-			equal(await game.g(`d.areas.length`), before, "every deck still there after a reload");
-			equal(await game.g(`d.areas.some((a) => a.i === ${out} && a.use === "solar")`), true, "and what was built on the deck in the air");
-		},
-	},
-	{
-		name: "lower-deck",
-		about:
-			"Rooms hang under a deck, a level at a time, down to four; E at the deck's hatch goes down and E comes back up, C goes down the ladder a level; the room is walked about in and not out into the sea; K fits it out; a room under the deck beside joins it at the same level through a tunnel; the hull has nothing hanging through them; they are there after a reload",
-		timeout: 150000,
-		async run(ctx) {
-			const game = await ctx.open();
-			await game.begin({ mode: "Creative", name: "Mara Voe" });
-			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
-			const deck = await game.call(`g.testLower()`);
-			more(deck, -1, "a room under a deck");
-			equal(await game.call(`g.testLower(${deck})`), deck, "and a second level under it");
-			const levels = await game.g(`d.sea.find((s) => s.j === ${deck}).fits.length`);
-			equal(levels, 2, "two levels");
-			more(await game.call(`g.testHatch(${deck})`), -1, "standing by the hatch");
-			await game.call(`[g.act("use"), g.testRun(0.3)]`);
-			await sleep(300);
-			const down = await game.g(`({ y: d.me.y, deep: d.me.deep, cellar: d.me.cellar, eye: d.camera.y })`);
-			equal(down.cellar, true, "down the hatch");
-			equal(down.deep, 1, "into the top level");
-			less(down.y, -1, "under the hull");
-			less(down.eye, -0.5, "the eye under the sea");
-			await game.call(`[g.act("dive"), g.testRun(0.3)]`);
-			const deeper = await game.g(`({ y: d.me.y, deep: d.me.deep })`);
-			equal(deeper.deep, 2, "C at the ladder: down a level");
-			less(deeper.y, down.y - 0.2, "a storey further down");
-			await game.call(`[g.testDrive(0, 0.6), g.testRun(4), g.testDrive(null)]`);
-			equal(await game.g(`d.swimmer.wet`), false, "walked to its wall and not out into the water");
-			const fit = await game.g(`d.sea.find((s) => s.j === ${deck}).fits[1]`);
-			await game.call(`[g.act("make"), g.testRun(0.2)]`);
-			const refit = await game.g(`d.sea.find((s) => s.j === ${deck}).fits[1]`);
-			equal(refit !== fit, true, `K fits it out as something else: ${fit} to ${refit}`);
-			// A room under the deck beside, at the top level: the two join.
-			// The quay stands on a pile, and a pile and rooms cannot share a deck: refused until it is taken up.
-			const quay = await game.g(`d.areas.find((a) => a.use === "port").i`);
-			equal(await game.call(`g.testLower(${quay})`), -1, "no rooms under a deck held by a pile");
-			await game.call(`g.testUnpile(${quay})`);
-			const beside = await game.call(`g.testLower()`);
-			more(beside, -1, "a room under another deck");
-			await game.call(`g.testRun(0.1)`);
-			const rooms = await game.g(`d.sea`);
-			const [a, b] = [rooms.find((s) => s.j === deck), rooms.find((s) => s.j === beside)];
-			const apart = Math.hypot(b.x - a.x, b.z - a.z);
-			less(apart, 1.8, "under the deck beside");
-			{
-				more(a.joins[0], 0, "the top level joins the room beside");
-				const [ux, uz] = [(b.x - a.x) / apart, (b.z - a.z) / apart];
-				equal(await game.call(`g.testInSea(${deck}, 1, ${ux * 0.8}, ${uz * 0.8})`), deck, "the tunnel is floor");
-				equal(await game.call(`g.testInSea(${deck}, 1, ${ux * 1.0}, ${uz * 1.0})`), beside, "and goes on under the deck beside");
-				equal(await game.call(`g.testInSea(${deck}, 1, ${-uz * 0.8}, ${ux * 0.8})`), -1, "no way out through a wall with nothing beside it");
-				// Walked along it, under the deck beside.
-				await game.call(`g.testInSea(${deck}, 1, ${ux * 0.6}, ${uz * 0.6})`);
-				await game.call(`g.testTip(${Math.atan2(uz, ux)}, 0.05)`);
-				await sleep(300);
-				await game.page.screenshot("test-results/shots/lower-tunnel.png");
-			}
-			await game.call(`g.testInSea(${deck}, 1, 0.3, 0)`);
-			await game.call(`g.testTip(${Math.PI}, 0.05)`);
-			await sleep(300);
-			await game.page.screenshot("test-results/shots/lower-inside.png");
-			await game.call(`g.testInSea(${deck}, 1)`);
-			await game.call(`[g.act("use"), g.testRun(0.3)]`);
-			close(await game.g(`d.me.y`), 0, 0.01, "back up on the deck");
-			equal(await game.g(`d.me.cellar`), false, "out of the hatch");
-			const at = await game.call(`g.presence()`);
-			await game.call(`[g.testEye(${at.x + 3}, -1.3, ${at.z + 2.4}, ${at.x}, -1.3, ${at.z}), g.testRun(0.1)]`);
-			await sleep(300);
-			await game.page.screenshot("test-results/shots/lower-outside.png");
-			await game.call(`g.testEye()`);
-			equal(await game.call(`g.testRaiseLower(${deck})`), 1, "the bottom level taken away");
-			await game.call(`g.save()`);
-			await game.reload();
-			await game.resume();
-			await game.call(`g.testRun(0.5)`);
-			equal(await game.g(`d.sea.find((s) => s.j === ${deck})?.fits.length`), 1, "the rooms, after a reload");
-		},
-	},
-	{
-		name: "glass-dome",
-		about:
-			"A glass dome stands under open water beside a deck with rooms under it and joins them through a tunnel; it is walked into from the rooms and fitted out; C at its moon pool goes out into the sea and E under it comes back up into it; the sea round it is solid to a swimmer; tapped again it goes a level deeper; it is there after a reload and can be taken away",
-		timeout: 150000,
-		async run(ctx) {
-			const game = await ctx.open();
-			await game.begin({ mode: "Creative", name: "Mara Voe" });
-			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
-			const deck = await game.call(`g.testLower()`);
-			more(deck, -1, "a room under a deck");
-			const dome = await game.call(`g.testDome(${deck}, undefined, "garden")`);
-			more(dome, -1, "a dome beside it");
-			await game.call(`g.testRun(0.1)`);
-			const [one] = await game.g(`d.domes`);
-			equal(one.level, 1, "at the first level");
-			more(one.joins, 0, "joined to the room beside it");
-			more(await game.g(`d.sea.find((s) => s.j === ${deck}).joins[0]`), 0, "and the room to it");
-			const room = await game.g(`d.sea.find((s) => s.j === ${deck})`);
-			const apart = Math.hypot(one.x - room.x, one.z - room.z);
-			const [ux, uz] = [(one.x - room.x) / apart, (one.z - room.z) / apart];
-			equal(await game.call(`g.testInSea(${deck}, 1, ${ux * 0.8}, ${uz * 0.8})`), deck, "the tunnel from the room");
-			equal(await game.call(`g.testInSea(${deck}, 1, ${ux * 1.0}, ${uz * 1.0})`), dome, "goes on into the dome");
-			// Inside, looking about.
-			equal(await game.call(`g.testInSea(${dome}, 1, ${-ux * 0.3}, ${-uz * 0.3})`), dome, "standing in the dome");
-			await game.call(`g.testTip(${Math.atan2(uz, ux)}, -0.25)`);
-			await sleep(300);
-			await game.page.screenshot("test-results/shots/dome-inside.png");
-			const fit = await game.g(`d.domes[0].fit`);
-			await game.call(`[g.act("make"), g.testRun(0.2)]`);
-			equal((await game.g(`d.domes[0].fit`)) !== fit, true, "K fits it out as something else");
-			// Out through the moon pool, and back up into it.
-			await game.call(`g.testInSea(${dome}, 1)`);
-			await game.call(`[g.act("dive"), g.testRun(0.2)]`);
-			const out = await game.g(`({ wet: d.swimmer.wet, depth: d.swimmer.depth, cellar: d.me.cellar })`);
-			equal(out.wet, true, "C at the moon pool: into the sea");
-			equal(out.cellar, false, "out of the dome");
-			more(out.depth, 1, "under it");
-			equal(await game.call(`g.testUnderPool(${dome})`), true, "under the moon pool");
-			await game.call(`[g.act("use"), g.testRun(0.2)]`);
-			const back = await game.g(`({ cellar: d.me.cellar, on: d.me.on, wet: d.swimmer.wet })`);
-			equal([back.cellar, back.on, back.wet], [true, dome, false], "E: up into the dome");
-			// From outside, in the water.
-			await game.call(`[g.testEye(${one.x + ux * 1.8 + uz * 1.2}, -1.0, ${one.z + uz * 1.8 - ux * 1.2}, ${(one.x + room.x) / 2}, -1.0, ${(one.z + room.z) / 2}), g.testRun(0.1)]`);
-			await sleep(300);
-			await game.page.screenshot("test-results/shots/dome-outside.png");
-			await game.call(`g.testEye()`);
-			equal(await game.call(`g.testSinkDome(${dome})`), "Not with you in it", "not sunk with the player in it");
-			await game.call(`g.testUnderPool(${dome})`);
-			equal(await game.call(`g.testSinkDome(${dome})`), "", "tapped again: a level deeper");
-			await game.call(`g.testRun(0.1)`);
-			equal(await game.g(`[d.domes[0].level, d.domes[0].joins]`), [2, 0], "level 2, where nothing beside it is");
-			await game.call(`g.save()`);
-			await game.reload();
-			await game.resume();
-			await game.call(`g.testRun(0.5)`);
-			equal(await game.g(`d.domes.map((d) => d.level)`), [2], "the dome, after a reload");
-			equal(await game.call(`g.testRemoveDome(${dome})`), 0, "taken away");
 		},
 	},
 	{
@@ -1819,7 +1594,7 @@ export default [
 			await until(async () => (base = (await game.call(`[g.testRun(0.5), g.presence()][1]`)).base).mods?.d.length === (atStart + n) * 4, { what: "the whole build to be sent" });
 			equal([base.mk, base.mods.k, base.mods.d.length], [base.mk, base.mk, (atStart + n) * 4], "the build goes with the town, four numbers a part");
 			// The same town, heard from a friend 14 off to one side.
-			const moved = { ...base, x: base.x + 14, decks: base.decks.map(([x, z]) => [x + 14, z]) };
+			const moved = { ...base, x: base.x + 14 };
 			await game.call(`[g.testPlant([{ id: "friend", name: "Ben Shoal", x: ${moved.x}, y: 0.4, z: ${moved.z}, heading: 0, vessel: null, tint: [0.2, 0.6, 0.9], base: ${JSON.stringify(moved)} }]), g.testRun(0.3)]`);
 			await sleep(300);
 			const seen = await game.call(`g.testPeers()`);

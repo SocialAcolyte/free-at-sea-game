@@ -1,8 +1,8 @@
 /**
- * The builder drones: what is wanted under the water is marked, and small ROVs from the dock under the home quay
+ * The builder drones: what is wanted under the water is marked, and small ROVs from the cradle on the starter raft
  * build it; more of them build faster; now and then a squid wrecks one, and it lies on the seabed as salvage.
  */
-import { atLeast, close, equal, falsy, less, matches, more, truthy } from "../lib/expect.mjs";
+import { close, equal, falsy, less, matches, more, truthy } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
 const B = 0.125;
@@ -251,7 +251,7 @@ export default [
 			matches(await game.text("[data-news]"), /DRONE 2 LAUNCHED/i, "and launched");
 			await game.call(`[g.testDroneAdd(), g.testDroneAdd(), g.testRun(0.2)]`);
 			let fleet = await drones(game);
-			equal([fleet.drones.length, fleet.berths], [4, 4], "four drones, and the quay's cradle is full");
+			equal([fleet.drones.length, fleet.berths], [4, 4], "four drones, and the raft's cradle is full");
 			matches(fleet.line, /^Drones 4 · 0 working · 0 parts queued$/, "the fleet's line");
 			// A fifth has nowhere to live until a Drone dock is built.
 			await game.call(`g.act("make")`);
@@ -422,32 +422,6 @@ export default [
 			await game.page.screenshot("test-results/shots/drones-from-deck.png");
 			await look(game, [spot[0] + ox * 2.2, 1.1, spot[2] + oz * 2.2], [spot[0], 0, spot[2]], "drones-glow-night");
 			await game.call(`g.testNight(0.3)`);
-		},
-	},
-	{
-		name: "watch-dome",
-		about: "From a glass dome under a hex deck the drones are seen at work outside it (the dome hangs under a hex deck: it goes with the hex decks)",
-		timeout: 200000,
-		async run(ctx) {
-			const game = await start(ctx, "Creative");
-			await game.call(`[g.testDroneAdd(), g.testDroneAdd(), g.testRun(0.3)]`);
-			// From a dome: marks beside it at its own depth, and the drones seen at them through the glass.
-			const deck = await game.call(`g.testLower()`);
-			const dome = await game.call(`g.testDome(${deck}, undefined, "lounge")`);
-			more(dome, -1, "a dome");
-			await game.call(`g.testRun(0.2)`);
-			const [one] = await game.g(`d.domes`);
-			const room = await game.g(`d.sea.find((s) => s.j === ${deck})`);
-			const apart = Math.hypot(one.x - room.x, one.z - room.z);
-			const [ux, uz] = [(one.x - room.x) / apart, (one.z - room.z) / apart];
-			const out = [Math.floor((one.x + ux * 1.15) / B), -5, Math.floor((one.z + uz * 1.15) / B)];
-			for (let a = -2; a <= 2; a++) for (let b = 0; b < 3; b++) await game.call(`g.testMark(${out[0] + Math.round(-uz * a + ux * b)}, ${out[1]}, ${out[2] + Math.round(ux * a + uz * b)}, "floor")`);
-			equal(await game.call(`g.testInSea(${dome}, 1, ${-ux * 0.2}, ${-uz * 0.2})`), dome, "standing in the dome");
-			await game.call(`g.testTip(${Math.atan2(uz, ux)}, 0.05)`);
-			await runUntil(game, (d) => d.drones.filter((o) => o.state === "work").length >= 1, { step: 0.5, what: "a drone at work by the dome" });
-			await sleep(400);
-			await game.page.screenshot("test-results/shots/drones-from-dome.png");
-			atLeast((await drones(game)).drawn.rovs, 1, "drawn, seen from in the dome");
 		},
 	},
 ];

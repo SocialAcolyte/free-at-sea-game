@@ -42,9 +42,6 @@ const outOnTheWater = async (ctx) => {
 	// Straight out along the base's +z from where the colonist stands (the long gangway trims the raft a little, and they with it).
 	const me = await game.g(`({ x: d.me.x, z: d.me.z })`);
 	const ahead = { x: me.x, y: FREEBOARD, z: end.z + 1.5 * B + 0.45 };
-	const decks = (await game.call(`g.testAfloat()`)).decks;
-	const nearest = Math.min(...decks.map((d) => Math.hypot(d.x - ahead.x, d.z - ahead.z)));
-	more(nearest, 1.2, "the water off the gangway's side is clear of the town's decks");
 	return { game, quay, at, end, ahead };
 };
 /** The structures with anything in them. */

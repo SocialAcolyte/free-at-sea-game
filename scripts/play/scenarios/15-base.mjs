@@ -94,11 +94,10 @@ export default [
 			equal(await game.visible("[data-continue]"), false, "Continue is offered with nothing saved");
 			await game.begin({ mode: "Medium", map: "High Seas", place: "Open Ocean" });
 			const start = await game.g(
-				`({ credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use), tugs: d.tugs.length, tier: g.tier(), town: g.town(), drift: d.drift.state, bases: d.bases.length, wet: d.swimmer.wet, card: d.story.telling ?? null, cells: d.kit.cells, counts: d.kit.counts, y: d.me.y })`,
+				`({ credits: d.credits, residents: d.residents, tugs: d.tugs.length, tier: g.tier(), town: g.town(), drift: d.drift.state, bases: d.bases.length, wet: d.swimmer.wet, card: d.story.telling ?? null, cells: d.kit.cells, counts: d.kit.counts, y: d.me.y })`,
 			);
 			equal(start.credits, 10, "credits a Medium base begins with");
 			equal(start.residents, 0, "residents at the founding");
-			equal(start.uses, [], "no hex decks: the base is built with the kit from the start");
 			equal(start.tugs, 1, "tugs at the founding: the player's own");
 			equal(start.tier, { n: 0, name: "Raft" }, "the tier at the founding");
 			equal(start.town.climate, "high-seas", "the climate chosen");

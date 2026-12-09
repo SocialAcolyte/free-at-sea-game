@@ -7330,7 +7330,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				// they stand up dry on its floor.
 				if (barred(px, -pd - 0.06, pz, me.x, -me.depth - 0.06, me.z)) Object.assign(me, { x: px, z: pz, depth: pd, vx: 0, vy: 0, vz: 0 });
 				else if (room) {
-					Object.assign(me, { wet: false, ashore: false, depth: 0, rising: false, towed: false, level: 0, y: GRID_Y + room.at[1] * RISE - FREEBOARD, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0 });
+					Object.assign(me, { wet: false, ashore: false, depth: 0, rising: false, towed: false, y: GRID_Y + room.at[1] * RISE - FREEBOARD, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0 });
 					me.y = standAt(me.x, me.z) ?? me.y;
 					audio.dock();
 					ui.news("Dry inside", "good");
@@ -8476,7 +8476,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		},
 		/** For tests: the colonist put in the sea at a point of the town's frame (y below the water's level); and swum on a heading for `seconds`. */
 		testSwimAt(x: number, y: number, z: number) {
-			Object.assign(me, { x, z, wet: true, ashore: false, aboard: -1, depth: Math.max(0.1, -y), level: 0, y: 0, stair: null, move: null, cellar: false, rising: false, vx: 0, vy: 0, vz: 0 });
+			Object.assign(me, { x, z, wet: true, ashore: false, aboard: -1, depth: Math.max(0.1, -y), y: 0, move: null, rising: false, vx: 0, vy: 0, vz: 0 });
 		},
 		testSwimDir(heading: number, seconds: number) {
 			follow.face(heading);
@@ -8714,7 +8714,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if (!find) return null;
 			const [x, z] = [find.x - adrift.x, find.z - adrift.z];
 			// Within arm's reach of it (half a unit): a step east in the water, all but over it on the land, where the ground may fall away between.
-			Object.assign(me, { x: x + (lies === "land" ? 0.12 : 0.3), z, aboard: -1, level: 0, stair: null, y: 0, move: null, wet: lies !== "land", ashore: lies === "land", depth: lies === "bed" ? -find.y - 0.3 : lies === "shoal" ? -find.y : 0, rising: false });
+			Object.assign(me, { x: x + (lies === "land" ? 0.12 : 0.3), z, aboard: -1, y: 0, move: null, wet: lies !== "land", ashore: lies === "land", depth: lies === "bed" ? -find.y - 0.3 : lies === "shoal" ? -find.y : 0, rising: false });
 			return find;
 		},
 		/** For tests: into the water over the nearest thick seagrass, `over` units above it (or at the surface if it is shallower than that); null if the place has none. */
@@ -8727,7 +8727,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			// On the deck beside it: from the spot, toward the village's middle, until there is deck underfoot.
 			let spot = { x: at.x, z: at.z };
 			for (let k = 0; k <= 10 && villageGround(allVillages(), spot.x, spot.z) === null; k++) spot = { x: at.x + ((v.x - at.x) * k) / 20, z: at.z + ((v.z - at.z) * k) / 20 };
-			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, move: null, wet: false, ashore: true, depth: 0 });
+			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, y: 0, move: null, wet: false, ashore: true, depth: 0 });
 			return { name: v.name, ground: ground(me.x, me.z) };
 		},
 		/** For tests: the heart of a storm (fury 0..1, null to let the forecast decide), and the boat's flights so far. */
@@ -8867,17 +8867,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		testShallows(over = 0.25) {
 			const spot = scenery.meadowNear(me.x + adrift.x, me.z + adrift.z, 600);
 			if (!spot) return null;
-			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, wet: true, ashore: false, depth: Math.max(0.05, -spot.y - over), rising: false, move: null });
+			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, y: 0, wet: true, ashore: false, depth: Math.max(0.05, -spot.y - over), rising: false, move: null });
 			return spot;
 		},
 		testAshore(x?: number, z?: number) {
 			if (x !== undefined && z !== undefined) {
-				Object.assign(me, { x: x - adrift.x, z: z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, move: null, wet: false, ashore: true, depth: 0 });
+				Object.assign(me, { x: x - adrift.x, z: z - adrift.z, aboard: -1, y: 0, move: null, wet: false, ashore: true, depth: 0 });
 				return ground(me.x, me.z);
 			}
 			const find = finds.find("wood", "land", me.x + adrift.x, me.z + adrift.z) ?? finds.find("stone", "land", me.x + adrift.x, me.z + adrift.z);
 			if (!find) return false;
-			Object.assign(me, { x: find.x - adrift.x + 0.5, z: find.z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, move: null, wet: false, ashore: true, depth: 0 });
+			Object.assign(me, { x: find.x - adrift.x + 0.5, z: find.z - adrift.z, aboard: -1, y: 0, move: null, wet: false, ashore: true, depth: 0 });
 			return ground(me.x, me.z);
 		},
 		/** For tests: the nearest shark comes for the swimmer; the pod comes now; things into the bag or the store; lives, hunger and breath set. */
@@ -8919,7 +8919,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		testFace: (heading: number) => follow.face(heading),
 		/** For tests: the colonist put in the water at a point of the world's frame. */
 		testPut(x: number, z: number, depth = 0) {
-			Object.assign(me, { x: x - adrift.x, z: z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, wet: true, ashore: false, depth, rising: false, move: null, vx: 0, vy: 0, vz: 0 });
+			Object.assign(me, { x: x - adrift.x, z: z - adrift.z, aboard: -1, y: 0, wet: true, ashore: false, depth, rising: false, move: null, vx: 0, vy: 0, vz: 0 });
 		},
 		/** What has been brought away from the sea's legends, by id (myth.ts `RELICS`). */
 		relics: () => [...relics],
@@ -9060,7 +9060,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					break;
 				}
 			}
-			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, level: 0, stair: null, y: 0, move: null, wet: false, ashore: true, depth: 0 });
+			Object.assign(me, { x: spot.x - adrift.x, z: spot.z - adrift.z, aboard: -1, y: 0, move: null, wet: false, ashore: true, depth: 0 });
 			return who ? { name: who.name, trade: who.trade, x: who.x, z: who.z } : { name: "Notice board", trade: "board", x: at.x, z: at.z };
 		},
 		/** What is worn, what can be held and which is in the hand, and the tug's fittings. */
@@ -9366,7 +9366,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		testBiome(id: string, dx = 0, dz = 0) {
 			const sea = biomeOf(id);
 			const [x, z] = [sea.x - origin[0] + dx, sea.z - origin[1] + dz];
-			Object.assign(me, { x: x - adrift.x, z: z - adrift.z, wet: true, ashore: false, aboard: -1, depth: 0.02, level: 0, y: 0, stair: null, move: null, cellar: false, rising: false, vx: 0, vy: 0, vz: 0 });
+			Object.assign(me, { x: x - adrift.x, z: z - adrift.z, wet: true, ashore: false, aboard: -1, depth: 0.02, y: 0, move: null, rising: false, vx: 0, vy: 0, vz: 0 });
 			for (let n = 0; n < 6 && scenery.near(x, z); n++);
 			seaChecked = -10;
 			weatherUntil = 0;

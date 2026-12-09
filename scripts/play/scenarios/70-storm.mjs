@@ -167,23 +167,20 @@ export default [
 	},
 	{
 		name: "waterline-arctic",
-		about: "An Arctic town in a storm, at the town and at the storm's heart: the decks and what is on them ride the sea, their hulls stay in it, the rooms' windows and a glass dome stay under it, and the villages' canoes and the survey buoys float",
+		about: "An Arctic base in a storm, at the base and at the storm's heart: what is built with the kit rides the sea, its pontoons stay in it, and the villages' canoes and the survey buoys float",
 		timeout: 240000,
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Creative", map: "Arctic", place: "Open Ocean" });
-			// The hex floor's bare deck dressed as a house with rooms hung under it and a dome beside, and decks on pontoons laid with the kit.
-			const bare = await game.g(`d.areas.find((a) => a.use === "bare").i`);
-			await game.call(`g.testBuildAt(${bare}, "house")`);
-			more(await game.call(`g.testLower(${bare}, "lounge")`), -1, "rooms hung under a deck");
-			more(await game.call(`g.testDome(${bare})`), -1, "a glass dome beside the base");
+			// Decks on pontoons laid with the kit beside the starter raft.
 			const deckRow = row("floor", 6);
 			await game.lay([...deckRow, ...deckRow.map(([x, , z]) => [x, -1, z, "float"]), ...deckRow.map(([x, , z]) => [x, -2, z, "float"])]);
 			await clearCards(game);
 			// A storm at the town, which is only ever its edge; and the storm's heart.
 			await game.call(`[g.testNight(0.3), g.setWeather("Storm"), g.testRun(10)]`);
 			judge(ctx, "Arctic storm", await gather(game, "arctic"));
-			const deck = (await game.call(`g.testAfloat()`)).decks[0];
+			const [x0, z0, x1, z1] = (await game.call(`g.testAfloat()`)).kit;
+			const deck = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
 			await shot(game, "storm-arctic-town", { x: deck.x + 7, y: 5, z: deck.z + 5 }, { x: deck.x, y: 0, z: deck.z });
 			await shot(game, "storm-arctic-under", { x: deck.x + 3, y: -3.5, z: deck.z + 2 }, { x: deck.x, y: -1, z: deck.z });
 			await game.call(`[g.testStorm(1), g.testRun(10)]`);

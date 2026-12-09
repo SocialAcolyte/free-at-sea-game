@@ -5,7 +5,7 @@
  * been played.
  */
 import { atLeast, equal, less, more, truthy } from "../lib/expect.mjs";
-import { sleep } from "../lib/game.mjs";
+import { dryRoom, sleep } from "../lib/game.mjs";
 
 /** The player in Creative on a clear morning, with the sound running. */
 const colonist = async (ctx) => {
@@ -101,19 +101,16 @@ export default [
 	},
 	{
 		name: "space",
-		about: "The place is heard: the open deck (nothing in the way, no reverb), a steel room under it (duller, a short ring), a glass dome (a longer one), and under the water (dull, and duller the deeper)",
+		about: "The place is heard: the open deck (nothing in the way, no reverb), a dry room built under the sea (duller, a short ring), and under the water (dull, and duller the deeper)",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await colonist(ctx);
 			const open = await heard(game);
 			equal([open.space, open.cutoff, open.send], ["open", 20000, 0], "the open deck");
 
-			// Down the hatch into the room under a deck.
-			const deck = await game.call(`g.testLower()`);
-			more(deck, -1, "a room under a deck");
-			more(await game.call(`g.testHatch(${deck})`), -1, "standing by the hatch");
-			await game.call(`[g.act("use"), g.testRun(0.3)]`);
-			await game.waitFor(`d.me.cellar`, { what: "to be down the hatch" });
+			// In through the lock door of a dry room built with the kit under the sea.
+			await dryRoom(game);
+			equal(await game.g(`d.swimmer.wet`), false, "in the room, dry");
 			await hears(game, `a.space === "room" && a.ring === "room"`, "the room to be heard, with its own ring");
 			const room = await heard(game);
 			less(room.cutoff, 3000, "walls in the way");
@@ -121,20 +118,6 @@ export default [
 			more(room.send, 0, "and it rings");
 			less(room.beds.sea, open.beds.sea, "the sea is further off down here");
 			more(room.beds.rumble, 0, "and its weight is on the walls");
-
-			// Through the tunnel into a glass dome.
-			const dome = await game.call(`g.testDome(${deck}, undefined, "garden")`);
-			more(dome, -1, "a dome beside it");
-			await game.call(`g.testRun(0.1)`);
-			const [one] = await game.g(`d.domes`);
-			const below = await game.g(`d.sea.find((s) => s.j === ${deck})`);
-			const apart = Math.hypot(one.x - below.x, one.z - below.z);
-			equal(await game.call(`g.testInSea(${dome}, 1, ${(-(one.x - below.x) / apart) * 0.3}, ${(-(one.z - below.z) / apart) * 0.3})`), dome, "standing in the dome");
-			await game.call(`g.testRun(0.2)`);
-			await hears(game, `a.space === "dome" && a.ring === "dome"`, "the dome to be heard, with its own ring");
-			const glass = await heard(game);
-			more(glass.send, room.send, "a bigger, harder room rings more");
-			less(glass.cutoff, 5000, "glass in the way");
 
 			// And out into the water.
 			await game.call(`[g.testSwim(true, 0.6), g.testRun(0.2)]`);

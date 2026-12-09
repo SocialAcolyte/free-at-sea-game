@@ -115,7 +115,7 @@ const SQRT3 = Math.sqrt(3);
 const CELL = 0.125;
 /** Whether a point (in the raft's units, from a deck's middle) is on that deck. */
 const onHex = (x: number, z: number) => Math.abs(x) <= SQRT3 / 2 && Math.abs(z) + Math.abs(x) / SQRT3 <= 1;
-/** The middle of the deck at hex (q, r) in the town's own frame, the decks being laid out from the base's site (raft.ts `slotAt`). */
+/** The middle of the deck at hex (q, r) in the town's own frame, the decks being laid out from the base's site as the old raft laid them. */
 const hexMiddle = (q: number, r: number, site: { x: number; z: number }) => ({ x: site.x + SQRT3 * (q + r / 2), z: site.z + 1.5 * r });
 /**
  * The kit columns over the deck at hex (q, r), counted from the quay's hex (q0, r0), whose middle is at `quay` in the

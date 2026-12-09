@@ -91,7 +91,7 @@ export const glassFragment = (alpha: number) => {
 
 /** A number for a shader, or an expression of its own (such as `DECK_CHOP`). */
 const glsl = (value: number | string, digits: number) => (typeof value === "number" ? value.toFixed(digits) : value);
-/** How much of the chop a moored deck rides, and how far it leans with the swell, as `hex.vert` has it: what is on a deck or hung under it rides so. */
+/** How much of the chop a moored deck rides, and how far it leans with the swell, as the old hex decks did (swell.ts `deckLeanOf`): what is on a deck or hung under it rides so. */
 export const DECK_CHOP = "rough()";
 export const DECK_LEAN = "(.15 + .85 * rough())";
 

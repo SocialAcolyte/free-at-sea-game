@@ -23,10 +23,30 @@ const js = (value) => JSON.stringify(value);
  * climate, "Open Ocean" the open one. The climate is the Tropics unless another is named.
  */
 /**
- * `n` of a part on the cells off the quay from the `from`th on, in rows of ten, for `game.lay`: decks (a "floor"), or
- * what stands on them. The cells begin 14 out from the colonist's, clear of the quay.
+ * `n` of a part on the cells off the starter raft from the `from`th on, in rows of ten, for `game.lay`: decks (a "floor"), or
+ * what stands on them. The cells begin 14 out from the colonist's, clear of the raft.
  */
 export const row = (id, n, from = 0) => Array.from({ length: n }, (_, k) => [14 + ((from + k) % 10), 0, Math.floor((from + k) / 10), id]);
+/**
+ * A dry room built with the kit `Y` storeys down and `X` cells out from home's cell, three cells by two, as the
+ * colonist's "below-build" scenario builds one: decks under and over it, glass along one side, hull round the rest
+ * and a lock door at one end. The colonist swims in through the door and stands in it. Returns its middle cell.
+ */
+export const dryRoom = async (game, X = 26, Y = -4) => {
+	const [hx, hz] = (await game.call(`g.testBlocks()`)).home;
+	const put = (x, y, z, id, turn = 0) => `g.testBlock(${hx + x}, ${y}, ${hz + z}, ${js(id)}, ${turn}, 0)`;
+	const parts = [];
+	for (let x = 0; x < 3; x++) for (let z = 0; z < 2; z++) parts.push(put(X + x, Y, z, "floor"), put(X + x, Y + 1, z, "floor"));
+	for (let x = 0; x < 3; x++) parts.push(put(X + x, Y, 1, "glass", 0), put(X + x, Y, 0, "hull", 2));
+	for (const z of [0, 1]) parts.push(put(X + 2, Y, z, "hull", 1));
+	parts.push(put(X, Y, 0, "hull", 3), put(X, Y, 1, "lock", 3));
+	await game.call(`[${parts.join(", ")}]`);
+	// Swum in through the lock door, as the colonist would.
+	const door = await game.call(`g.testCellAt(${js([hx + X - 1, Y, hz + 1])})`);
+	await game.call(`[g.testSwimAt(${door.x + 0.07}, ${door.y + 0.1}, ${door.z + 0.0625}), g.testHead(0, 0.1)]`);
+	await game.call(`g.testSwimDir(0, 3)`);
+	return [hx + X + 1, Y, hz];
+};
 export const seaFor = (place = "Islands", map = "Tropics") =>
 	({ "Open Ocean": { Tropics: "Blue Water", "High Seas": "High Seas", Arctic: "Ice Field" }, Islands: { Tropics: "Coral Isles", "High Seas": "Kelp Coast", Arctic: "Ice Field" } })[place]?.[map] ?? "Coral Isles";
 
@@ -202,12 +222,6 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			if (clear) await page.click(x, y);
 			else await call(`g.tap(${x}, ${y}, g.debug().camera.below)`);
 		},
-		async tapDeck(i) {
-			const at = await call(`g.testScreen(${i})`);
-			await game.tap(at.x, at.y);
-		},
-		/** Where a moored deck is on the screen. */
-		deckAt: (i) => call(`g.testScreen(${i})`),
 		/** Holds a key down for a while. */
 		async hold(name, ms) {
 			await page.keyDown(name);

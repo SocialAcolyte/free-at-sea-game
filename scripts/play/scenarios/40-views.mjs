@@ -120,19 +120,20 @@ export default [
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium", map: "High Seas", place: "Open Ocean" });
 			await game.call(`g.testCredits(2000)`);
+			const raft = await game.g(`d.kit.cells`);
 			await game.lay([...row("floor", 6), ...row("bunk", 2), ...row("solar", 2, 2), ...row("bed", 1, 4)]);
 			await game.call(`g.testSettle(4)`);
-			const town = await game.g(`({ credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use).sort(), cells: d.kit.cells, kit: d.body.kit, tier: d.tier.n })`);
-			equal(town.cells, 6, "six decks laid with the kit");
+			const town = await game.g(`({ credits: d.credits, residents: d.residents, cells: d.kit.cells, kit: d.body.kit, tier: d.tier.n })`);
+			equal(town.cells, raft + 6, "six decks laid with the kit beside the starter raft");
 			equal(town.kit, { life: 3, carry: 16, breath: 24, pace: 1 }, "the body's kit at Raft");
 			await game.call(`g.setAbove(true)`);
 			await game.waitFor(`g.above && d.camera.y > 2`, { what: "the view to lift above the player" });
-			const up = await game.g(`({ uses: d.areas.map((a) => a.use).sort(), cells: d.kit.cells, kit: d.body.kit, tier: d.tier.n })`);
-			equal([up.uses, up.cells, up.kit, up.tier], [town.uses, town.cells, town.kit, town.tier], "the base and the body from above");
+			const up = await game.g(`({ cells: d.kit.cells, kit: d.body.kit, tier: d.tier.n })`);
+			equal([up.cells, up.kit, up.tier], [town.cells, town.kit, town.tier], "the base and the body from above");
 			await game.call(`g.setAbove(false)`);
 			await game.waitFor(`!g.above && d.camera.y < 2`, { what: "the view to come back behind their eyes" });
-			const back = await game.g(`({ credits: d.credits, residents: d.residents, uses: d.areas.map((a) => a.use).sort(), cells: d.kit.cells, y: d.camera.y })`);
-			equal([back.uses, back.cells], [town.uses, town.cells], "the base through their eyes again");
+			const back = await game.g(`({ credits: d.credits, residents: d.residents, cells: d.kit.cells, y: d.camera.y })`);
+			equal(back.cells, town.cells, "the base through their eyes again");
 			atLeast(back.credits, town.credits, "credits afterwards");
 			atLeast(back.residents, town.residents, "residents afterwards");
 		},
