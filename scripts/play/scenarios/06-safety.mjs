@@ -28,7 +28,7 @@ export default [
 			truthy(report.userAgent.includes("Chrome"), "the browser");
 			matches(report.mode, /^creative \S+/i, "the world it is played in");
 			equal(report.errors.length, 1, "the errors");
-			equal([typeof report.game.clock, Array.isArray(report.game.areas), report.game.tier?.name], ["number", true, "Raft"], "and the game's account of itself");
+			equal([typeof report.game.clock, Array.isArray(report.game.bases), report.game.tier?.name], ["number", true, "Raft"], "and the game's account of itself");
 			more(60000, JSON.stringify(report).length, "short enough to paste");
 			ctx.note(`the report is ${JSON.stringify(report).length} characters`);
 			// A promise nobody caught is kept too.

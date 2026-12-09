@@ -482,7 +482,7 @@ const SCENARIOS = [
 				);
 			const sums = sites.map((site) => site.v.reduce((sum, v) => sum + v, 0));
 			equal(sums[sites.findIndex((site) => site.pressed)], Math.max(...sums), `the site the survey opens on is the best all round (${sums})`);
-			matches(await ocean.text("[data-site-about]"), /FISH ×[\d.]+: A PEN LANDS .* \| ORE .* \| SOIL .* \| WAVES/i, "the chosen site, as a town reads it");
+			matches(await ocean.text("[data-site-about]"), /FISH ×[\d.]+ · ORE ×[\d.]+ · SOIL ×[\d.]+ \| WAVES ×[\d.]+/i, "the chosen site, as a town reads it");
 			ctx.note(`open ocean: ${sites.map((site) => site.v.join("")).join(" ")}, opens on site ${sites.findIndex((site) => site.pressed) + 1}`);
 		},
 	},

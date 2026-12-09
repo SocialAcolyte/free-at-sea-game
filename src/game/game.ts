@@ -2808,8 +2808,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** The nearest way out of the water: a ladder, a dock, or the colonist's own tug. `d` is how far off it is. */
 	const wayOut = (tugToo = true) => {
-		let best: { kind: "ladder" | "tug"; x: number; z: number; d: number; to: { x: number; z: number }; top: number } | null = null;
-		const offer = (kind: "ladder" | "tug", x: number, z: number, to: { x: number; z: number }, reach: number, top: number) => {
+		let best: { kind: "ladder" | "tug"; x: number; z: number; d: number; to: { x: number; z: number }; top?: number } | null = null;
+		const offer = (kind: "ladder" | "tug", x: number, z: number, to: { x: number; z: number }, reach: number, top?: number) => {
 			const d = Math.max(0, Math.hypot(me.x - x, me.z - z) - reach);
 			if (!best || d < best.d) best = { kind, x, z, d, to, top };
 		};
@@ -2817,8 +2817,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const low = kitEdgeNear();
 		if (low) offer("ladder", low.x, low.z, low.to, KIT_CLIMB, low.top);
 		const own = tugs[0];
-		if (tugToo && own?.placed) offer("tug", own.x, own.z, { x: own.x, z: own.z }, TUG_REACH, 0);
-		return best as { kind: "ladder" | "tug"; x: number; z: number; d: number; to: { x: number; z: number }; top: number } | null;
+		if (tugToo && own?.placed) offer("tug", own.x, own.z, { x: own.x, z: own.z }, TUG_REACH);
+		return best as { kind: "ladder" | "tug"; x: number; z: number; d: number; to: { x: number; z: number }; top?: number } | null;
 	};
 	/** Up onto the edge of what is built, or aboard the boat. */
 	const climbOut = (out: NonNullable<ReturnType<typeof wayOut>>) => {
@@ -2826,7 +2826,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const aboard = out.kind === "tug" && own;
 		const to = aboard
 			? { x: own.x + Math.cos(own.heading) * 0.32, y: raft.heightAt(own.x, own.z, 1) + 0.62, z: own.z + Math.sin(own.heading) * 0.32 }
-			: { x: out.to.x, y: blockLift(out.to.x, out.to.z) + out.top + EYE, z: out.to.z };
+			: { x: out.to.x, y: blockLift(out.to.x, out.to.z) + (out.top ?? 0) + EYE, z: out.to.z };
 		me.towed = false;
 		audio.water();
 		hand.play("climb", out.kind === "ladder" ? 1.1 : 0.7);
@@ -2843,7 +2843,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					me.aboard = 0;
 					Object.assign(own, { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
 					follow.face(own.heading, helmOf(me.vessel).look);
-				} else Object.assign(me, { x: out.to.x, z: out.to.z, y: out.top - FREEBOARD });
+				} else Object.assign(me, { x: out.to.x, z: out.to.z, y: (out.top ?? 0) - FREEBOARD });
 				audio.dock();
 			},
 		};
