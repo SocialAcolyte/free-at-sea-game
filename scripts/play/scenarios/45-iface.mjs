@@ -500,11 +500,12 @@ export default [
 					await sleep(300);
 					await shot(game, `08-picker-${size}`);
 					const picker = await game.dom(
-						`(() => { const sheet = document.querySelector("[data-picker]"); const tiles = [...sheet.querySelectorAll("[data-part]")]; return { groups: [...sheet.querySelectorAll(".group")].filter((g) => !g.hidden).map((g) => g.getAttribute("aria-label")), parts: sheet.querySelectorAll(".groups [data-part]").length, wide: tiles.every((t) => { const b = t.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }), reach: sheet.scrollHeight <= sheet.clientHeight + 1 || getComputedStyle(sheet).overflowY === "auto", written: [...sheet.querySelectorAll(".groups, .variants, .paints")].map((el) => el.innerText.trim()).join(""), barUp: (() => { const b = document.querySelector("[data-hotbar] .slots").getBoundingClientRect(); const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!top?.closest("[data-hotbar]"); })() }; })()`,
+						`(() => { const sheet = document.querySelector("[data-picker]"); const tiles = [...sheet.querySelectorAll("[data-part]")]; return { groups: [...sheet.querySelectorAll(".group")].filter((g) => !g.hidden).map((g) => g.getAttribute("aria-label")), parts: sheet.querySelectorAll(".groups [data-part]").length, ids: [...sheet.querySelectorAll(".groups [data-part]")].map((t) => t.dataset.part), wide: tiles.every((t) => { const b = t.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }), reach: sheet.scrollHeight <= sheet.clientHeight + 1 || getComputedStyle(sheet).overflowY === "auto", written: [...sheet.querySelectorAll(".groups, .variants, .paints")].map((el) => el.innerText.trim()).join(""), barUp: (() => { const b = document.querySelector("[data-hotbar] .slots").getBoundingClientRect(); const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!top?.closest("[data-hotbar]"); })() }; })()`,
 					);
 					await check(ctx, `the picker (${size})`, () => {
 						equal(picker.groups.slice(0, 3), ["Build", "Fit", "Live"], "the groups, in order, named for a screen reader");
-						equal([picker.parts, picker.written], [29, ""], "every part there is (the Drone dock among them), and none of it written out");
+						equal([picker.parts, picker.written], [41, ""], "every part there is (the Drone dock among them), and none of it written out");
+						for (const part of ["dock", "pen", "workbench", "fueltank", "cleat", "stall", "mast", "beacon", "cot", "desk", "labbench", "dredge", "crane"]) truthy(picker.ids.includes(part), `the ${part} in the picker`);
 						truthy(picker.wide && picker.reach, "every picture within the page, or a scroll away");
 						truthy(picker.barUp, "the bar still on top, to be filled");
 					});
