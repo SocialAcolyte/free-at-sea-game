@@ -39,10 +39,11 @@ const el = {
 };
 
 /**
- * News as a phone says it: a few words, the first of what is said ("Rescued by the tug · The bag is lost" is "Rescued
- * by the tug"), cut at a word if it runs on.
+ * News as a phone says it: a few words. What is short already is said whole ("Thunder · ahead"); what runs on is
+ * the first of what is said ("Rescued by the tug · The bag is lost" is "Rescued by the tug"), cut at a word if that runs on.
  */
 export const brief = (text: string, most = 34) => {
+	if (text.length <= most) return text;
 	const first = (text.split(/\s+·\s+|:\s+|\.\s+|;\s+/)[0] ?? text).trim();
 	if (first.length <= most) return first;
 	const cut = first.slice(0, most);
