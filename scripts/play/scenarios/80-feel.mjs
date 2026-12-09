@@ -87,6 +87,8 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await colonist(ctx);
+			// The view given time to come round to the workbench it was turned to, and rest there: what moves it after is the knock.
+			await game.call(`g.testRun(2)`);
 			const rows = await frames(game, `g.camera.kick(0.9)`, 60, `(() => { const f = g.debug().feel; return [f.trauma, Math.hypot(f.shake.yaw, f.shake.pitch, f.shake.roll), g.debug().camera.yaw]; })()`);
 			const gone = rows.findIndex((r) => r[0] === 0) / 60;
 			const most = Math.max(...rows.map((r) => r[1]));
