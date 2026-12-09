@@ -1039,7 +1039,8 @@ export default [
 			more(b.spare, 0, "and that air carries the whole of it");
 			// Swum in through the lock door: dry, standing on the floor. Walked back out through it: in the sea again.
 			const door = await game.call(`g.testCellAt([${at[0] + X - 1}, ${Y}, ${at[2] + 1}])`);
-			await game.call(`[g.testSwimAt(${door.x + 0.07}, ${door.y + 0.1}, ${door.z + 0.0625}), g.testHead(0, 0.1)]`);
+			// Turned to the door at once: the colonist comes aboard looking another way, and a turn eased into carries the first strokes off.
+			await game.call(`[g.testSwimAt(${door.x + 0.07}, ${door.y + 0.1}, ${door.z + 0.0625}), g.camera.face(0, 0.05, true), g.testHead(0, 0.1)]`);
 			equal((await game.call(`g.testBlocks()`)).wet, true, "outside the door, in the sea");
 			await game.call(`g.testSwimDir(0, 3)`);
 			const inside = await game.call(`g.testBlocks()`);
