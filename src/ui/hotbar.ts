@@ -12,6 +12,10 @@ import { BAR_SLOTS, COLOURS, type PartId, partOf, PARTS, REFUSALS, stylesOf } fr
 import { SEABED, type SeabedId } from "../game/seabed";
 import { $, $$, app, audio, body, keys, prefs } from "./app";
 import { signOf } from "./glyphs";
+import { touchMode } from "./input";
+
+/** How many of the bar's places a phone shows: fewer and bigger, the picker after them (touch.css hides the rest). */
+export const PHONE_SLOTS = 5;
 
 type BarState = { slots: ({ id: string; style: number; colour: number; n: number | null; lack: string[] } | null)[]; at: number; pass: boolean; turn: number; why: string; tool?: { id: string; name: string; up: boolean } | null } | null;
 
@@ -43,8 +47,11 @@ const SIGNS = {
 	solid: "M-7.5-7.5H7.5V7.5H-7.5ZM-7.5-2.5H7.5M-7.5 2.5H7.5",
 	through: "M-7.5-3V-7.5H-3M3-7.5H7.5V-3M7.5 3V7.5H3M-3 7.5H-7.5V3M-9.5 0H3.5M0-3.5L3.5 0L0 3.5",
 	undo: "M-7-2.5H2.5Q8-2.5 8 2.8T2.5 8H-3.5M-7-2.5L-2.8-6.7M-7-2.5L-2.8 1.7",
+	// A dropper: the look of the part looked at, taken up.
+	copy: "M3.5-9.5L9.5-3.5M1.5-7.5L7.5-1.5M5.2-4.8L-4.5 4.9L-8.5 8.5L-8-4.6L1.7-.5M-6.4 2.5H.3",
 	place: "M0-8.5V8.5M-8.5 0H8.5",
 	dig: "M-8.5 0H8.5",
+	more3: "M-8 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0",
 	more: [-6.5, 0, 6.5].flatMap((y) => [-6.5, 0, 6.5].map((x) => `M${x - 1.8} ${y - 1.8}h3.6v3.6h-3.6Z`)).join(""),
 	close: "M-7-7L7 7M7-7L-7 7",
 	// Why the mark is red.
@@ -133,17 +140,44 @@ const drawTool = (held: { id: string; name: string; up: boolean } | null | undef
 	tool.replaceChildren(sign(signOf(held.id), held.id));
 };
 
-/** What the hand can do with the part in it: each a drawn sign, with its key beside it where there are keys. */
-const HINTS: { id: "place" | "turn" | "style" | "paint" | "pass" | "undo" | "dig"; key: () => string; label: string }[] = [
-	{ id: "place", key: () => "", label: "Set the part down" },
-	{ id: "dig", key: () => "", label: "Take away the part looked at" },
-	{ id: "turn", key: () => keys.name("turn"), label: "Turn" },
-	{ id: "style", key: () => keys.name("style"), label: "Next style" },
-	{ id: "paint", key: () => keys.name("paintNext"), label: "Next paint" },
-	{ id: "pass", key: () => keys.name("pass"), label: "Solid or walked through" },
-	{ id: "undo", key: () => "", label: "Undo" },
+/**
+ * What the hand can do with the part in it: each a drawn sign, with its key beside it where there are keys. For a
+ * finger each says its word as well (`word`), and the ones a mouse's buttons and Cmd Z do are there too: set down,
+ * take away, copy and undo.
+ */
+const HINTS: { id: "place" | "turn" | "style" | "paint" | "pass" | "copy" | "undo" | "dig"; key: () => string; label: string; word: (pass: boolean) => string }[] = [
+	{ id: "place", key: () => "", label: "Set the part down", word: () => "Place" },
+	{ id: "dig", key: () => "", label: "Take away the part looked at", word: () => "Remove" },
+	{ id: "turn", key: () => keys.name("turn"), label: "Turn", word: () => "Turn" },
+	{ id: "style", key: () => keys.name("style"), label: "Next style", word: () => "Style" },
+	{ id: "paint", key: () => keys.name("paintNext"), label: "Next paint", word: () => "Paint" },
+	{ id: "pass", key: () => keys.name("pass"), label: "Solid or walked through", word: (pass) => (pass ? "Walk thru" : "Solid") },
+	{ id: "copy", key: () => "", label: "Copy the part looked at", word: () => "Copy" },
+	{ id: "undo", key: () => "", label: "Undo", word: () => "Undo" },
 ];
 const hintButtons = new Map<string, HTMLButtonElement>();
+/**
+ * For a finger the hand's three big ones (set down, take away, turn) are by the right thumb, and the rest wait in a
+ * tray that one more button opens. With a mouse and keys the tray is nothing of its own: its signs are in the row.
+ */
+const tray = document.createElement("span");
+tray.className = "tray";
+const trayOpen = document.createElement("button");
+trayOpen.type = "button";
+trayOpen.dataset.tray = "";
+trayOpen.setAttribute("aria-label", "More: style, paint, solid, copy, undo");
+trayOpen.setAttribute("aria-expanded", "false");
+trayOpen.append(sign(SIGNS.more3));
+const TRAYED = new Set(["style", "paint", "pass", "copy", "undo"]);
+/** Opens the tray, or shuts it. */
+export const toggleTray = (open = trayOpen.getAttribute("aria-expanded") !== "true") => {
+	trayOpen.setAttribute("aria-expanded", String(open));
+	tray.toggleAttribute("data-open", open);
+};
+trayOpen.addEventListener("click", () => {
+	toggleTray();
+	audio.ui();
+});
 let hintsKey = "";
 const drawHints = (state: NonNullable<BarState>) => {
 	const slot = state.slots[state.at] ?? null;
@@ -151,6 +185,7 @@ const drawHints = (state: NonNullable<BarState>) => {
 	if (key === hintsKey) return;
 	hintsKey = key;
 	hints.hidden = !slot;
+	if (!slot) toggleTray(false);
 	if (!slot) return;
 	if (!hintButtons.size) {
 		for (const hint of HINTS) {
@@ -159,8 +194,9 @@ const drawHints = (state: NonNullable<BarState>) => {
 			button.dataset.do = hint.id;
 			button.setAttribute("aria-label", hint.label);
 			hintButtons.set(hint.id, button);
-			hints.append(button);
+			(TRAYED.has(hint.id) ? tray : hints).append(button);
 		}
+		hints.append(trayOpen, tray);
 	}
 	for (const hint of HINTS) {
 		const button = hintButtons.get(hint.id);
@@ -172,7 +208,10 @@ const drawHints = (state: NonNullable<BarState>) => {
 		if (tint) drawn.style.setProperty("--fill", `rgb(${tint.map((v) => Math.round(v * 255)).join(" ")})`);
 		const letter = document.createElement("kbd");
 		letter.textContent = hint.key();
-		button.replaceChildren(drawn, ...(hint.key() ? [letter] : []));
+		const word = document.createElement("span");
+		word.className = "word";
+		word.textContent = hint.word(state.pass);
+		button.replaceChildren(drawn, word, ...(hint.key() ? [letter] : []));
 		if (hint.id === "pass") button.setAttribute("aria-pressed", String(state.pass));
 		// A part with one style has no next one.
 		if (hint.id === "style") button.hidden = stylesOf(slot.id).length < 2;
@@ -263,6 +302,7 @@ hints.addEventListener("click", (event) => {
 	if (what === "style") game.builderStep("styles", 1);
 	if (what === "paint") game.builderStep("colours", 1);
 	if (what === "undo") game.builderUndo();
+	if (what === "copy") game.builderCopy();
 	if (what === "dig") game.builderDig();
 	if (what === "place") game.act("place");
 	if (event.detail > 0) (event.target as Element).closest<HTMLElement>("[data-do]")?.blur();
@@ -492,9 +532,11 @@ export const picker = (open: boolean) => {
 	app.dropMouse();
 	build();
 	const state = lastState;
-	if (game && state && state.at < 0) {
-		const empty = state.slots.findIndex((slot) => slot === null);
-		game.barChoose(empty >= 0 ? empty : 0);
+	// A phone shows the bar's first few places only: the place to fill is one of those.
+	const most = touchMode() ? PHONE_SLOTS : BAR_SLOTS;
+	if (game && state && (state.at < 0 || state.at >= most)) {
+		const empty = state.slots.slice(0, most).findIndex((slot) => slot === null);
+		game.barChoose(empty >= 0 ? empty : state.at < 0 ? 0 : most - 1);
 	}
 	pickerKey = "";
 	looked = null;

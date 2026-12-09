@@ -4424,27 +4424,13 @@ body[data-picker-open] .hotbar [data-slot]:not([aria-pressed="true"], [data-over
 	display: none;
 }
 
-body:has(.touch[data-on]) .hotbar .hints :is([data-do="place"], [data-do="dig"], [data-do="undo"]) {
-	display: flex;
-}
-
 /* Setting down is what a finger is there for: its sign is the gold one. */
 .hotbar .hints [data-do="place"] {
 	color: var(--gold);
 	opacity: 1;
 }
 
-body:has(.touch[data-on]) .hotbar .hints kbd {
-	display: none;
-}
-
-body:has(.touch[data-on]) .hotbar .hints {
-	gap: 0.4rem;
-}
-
-body:has(.touch[data-on]) .hotbar .hints button {
-	padding: 0.55rem 0.6rem;
-}
+/* For a finger the hand's signs are by the right thumb and in a tray: touch.css. */
 
 /* The name of the part in hand, for a moment when it changes. */
 .hotbar .named {

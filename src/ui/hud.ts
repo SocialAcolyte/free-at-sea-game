@@ -8,6 +8,7 @@ import { type Act, type Ui } from "../game/game";
 import { $, $$, again, body, calm, canvas, esc, keys, prefs } from "./app";
 import { feel, type FeelKind, hurt } from "./feel";
 import { drawBar } from "./hotbar";
+import { touchMode } from "./input";
 import { tour } from "./tour";
 
 const el = {
@@ -34,6 +35,18 @@ const el = {
 	news: $("[data-news]"),
 	self: $("[data-self]"),
 	helm: $("[data-helm]"),
+};
+
+/**
+ * News as a phone says it: a few words, the first of what is said ("Rescued by the tug · The bag is lost" is "Rescued
+ * by the tug"), cut at a word if it runs on.
+ */
+export const brief = (text: string, most = 34) => {
+	const first = (text.split(/\s+·\s+|:\s+|\.\s+|;\s+/)[0] ?? text).trim();
+	if (first.length <= most) return first;
+	const cut = first.slice(0, most);
+	const space = cut.lastIndexOf(" ");
+	return `${cut.slice(0, space > most / 2 ? space : most).trim()}…`;
 };
 
 /** Sets an element's words only when they change: nothing is redrawn for a number that stood still. */
@@ -567,7 +580,8 @@ export const ui: Ui & Extras = {
 	news(text, tone) {
 		newsAt = performance.now();
 		el.news.removeAttribute("data-sound");
-		el.news.textContent = text;
+		el.news.textContent = touchMode() ? brief(text) : text;
+		el.news.title = text;
 		el.news.dataset.tone = tone ?? "";
 		again(el.news);
 		// Said and gone: the line gives back the room it took, and the tour's line and the race come back up under it.
@@ -590,6 +604,16 @@ export const ui: Ui & Extras = {
 			air.toggleAttribute("data-short", state.breath.have <= 7);
 		}
 		$("[data-self-food]").style.width = `${Math.round(state.fed)}%`;
+		// How fed as a number too, for a phone, which has no room for the line (touch.css).
+		const fed = $("[data-self-fed]");
+		let fedNumber = fed.querySelector<HTMLElement>("[data-self-fednum]");
+		if (!fedNumber) {
+			fedNumber = document.createElement("b");
+			fedNumber.dataset.selfFednum = "";
+			fed.append(fedNumber);
+		}
+		const fedSaid = `${Math.round(state.fed)}`;
+		if (fedNumber.textContent !== fedSaid) fedNumber.textContent = fedSaid;
 		$("[data-self-fed]").toggleAttribute("data-short", state.fed < 20);
 		put("[data-self-fedword]", state.fed < 20 ? "Hungry" : "");
 		put("[data-self-bag]", `${state.bag.count} / ${state.bag.limit}`);

@@ -4,6 +4,7 @@
  */
 import { createAudio } from "../game/audio";
 import type { Game } from "../game/game";
+import { touchMode } from "./input";
 import { createKeys } from "./keys";
 
 const PREFS_KEY = "free-at-sea:prefs:1";
@@ -97,8 +98,8 @@ export const applyMotion = () => body.toggleAttribute("data-calm", calm());
 applyMotion();
 matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", applyMotion);
 
-/** A finger rather than a mouse and keys. */
-export const touch = () => matchMedia("(any-pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
+/** A finger rather than a mouse and keys, just now (input.ts). */
+export const touch = touchMode;
 
 export const signed = (v: number, fmt: (n: number) => string) => `${v > 0 ? "+" : "−"}${fmt(Math.abs(v))}`;
 

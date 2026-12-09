@@ -1,23 +1,58 @@
 /*
- * The Colonist's controls for a finger (src/ui/touch.ts). Words on the scene, as everywhere else: the pad is the
- * stick's four arrows and its knob, the right thumb's words are the prompts' own in the Anton face, and every hit area
- * is invisible. Nothing here reaches above the news line, which sits under --hud-end.
+ * Playing by touch (src/ui/touch.ts, input.ts). On a phone the screen is the scene and very little else: a few signs
+ * and numbers at the top, the stick under the left thumb, the rest of the screen to look with, and by the right thumb
+ * one button for the thing most wanted now, with at most one other, Jump, and Surface and Dive. With a part in hand
+ * those make way for Place, Remove and Turn, and one more button opens a tray of the rest. Nothing written that is
+ * not needed in the next few seconds; nothing over anything else.
  *
- *   bottom left   the walking stick, where the old stick was (that one stands down while this is up)
- *   bottom right  the looking stick
- *   right half    looking about by a drag, under everything else on the page
- *   over the right stick  what the prompts offer now, the nearest the thumb first; Surface and Dive in the water
+ *   top left      lives, how fed, the bag (a tap opens it), breath in the water: signs and numbers
+ *   top right     the view (one sign that goes the round of eyes, above, below) and the Menu
+ *   bottom left   the stick
+ *   bottom middle the bar: five parts and the picker
+ *   bottom right  the buttons: "main" in the corner, "a" above it, "b" beside it, "c" between
+ *
+ * Everything for a finger is under `[data-input="touch"]` (on the root); the desktop is as style.css has it.
  */
-.touch {
-	display: contents;
-	--touch-top: calc(var(--hud-end) + 3.5rem);
-	--touch-left: max(var(--edge), calc(env(safe-area-inset-left, 0px) + 0.5rem));
-	--touch-right: max(var(--edge), calc(env(safe-area-inset-right, 0px) + 0.5rem));
-	--touch-bottom: env(safe-area-inset-bottom, 0px);
-	--pad-w: 9rem;
+
+/* ───────────── What only a finger has: away with a mouse and keys. ───────────── */
+.hotbar .hints :is([data-do="copy"], [data-tray]),
+.hotbar .hints .word,
+[data-self-fednum],
+.touch-view {
+	display: none;
 }
 
-.touch :is(.touch-look, .touch-pad, .touch-right) {
+.hotbar .hints .tray {
+	display: contents;
+}
+
+/* ───────────── The places by the thumbs, measured once. ───────────── */
+[data-input="touch"] {
+	--tp-l: max(1rem, calc(env(safe-area-inset-left, 0px) + 0.6rem));
+	--tp-r: max(1rem, calc(env(safe-area-inset-right, 0px) + 0.6rem));
+	--tp-b: max(0.9rem, calc(env(safe-area-inset-bottom, 0px) + 0.3rem));
+	--stick: 6.5rem;
+	--main: 4.4rem;
+	--small: 3.1rem;
+	--tp-gap: 0.6rem;
+}
+
+/* While playing, the page itself never zooms, scrolls past its ends, selects or offers to save a picture. */
+[data-input="touch"]:has(body[data-screen="play"]),
+[data-input="touch"] body[data-screen="play"] {
+	touch-action: pan-x pan-y;
+	overscroll-behavior: none;
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-text-size-adjust: 100%;
+}
+
+.touch {
+	display: contents;
+}
+
+.touch :is(.touch-look, .touch-pad, .touch-act, .touch-hold) {
 	touch-action: none;
 	user-select: none;
 	-webkit-user-select: none;
@@ -35,38 +70,38 @@ body:has(.touch[data-on]) .stick {
 	display: none;
 }
 
-/* ───────────── Looking: the right half below the news line, beneath every word and card. ───────────── */
+/* ───────────── Looking: the whole of the view, under every button, word and card. ───────────── */
 .touch-look {
 	position: fixed;
 	z-index: 2;
-	top: var(--touch-top);
-	right: 0;
-	bottom: 0;
-	left: 50%;
+	inset: 0;
 }
 
-/* ───────────── The pad. ───────────── */
+/* ───────────── The stick: a ring that can be seen against sky and sea, and a knob. ───────────── */
 .touch-pad {
 	position: fixed;
 	z-index: 3;
-	left: var(--touch-left);
-	bottom: calc(var(--floor) + var(--touch-bottom));
-	width: var(--pad-w);
-	height: 8rem;
+	left: var(--tp-l);
+	bottom: var(--tp-b);
+	width: calc(var(--stick) + 2rem);
+	height: calc(var(--stick) + 1.6rem);
 	display: grid;
-	place-items: center;
-	cursor: grab;
+	place-items: end start;
 }
 
 .touch-ring {
 	position: relative;
-	width: 7rem;
-	height: 7rem;
+	width: var(--stick);
+	height: var(--stick);
 	display: grid;
 	place-items: center;
-	font-size: 0.75rem;
-	text-shadow: var(--glow);
-	opacity: 0.6;
+	border-radius: 50%;
+	background: radial-gradient(circle, oklch(0.18 0.04 250 / 0.22) 30%, oklch(0.18 0.04 250 / 0.42));
+	box-shadow:
+		inset 0 0 0 2px oklch(1 0 0 / 0.62),
+		0 0 0 1px oklch(0.15 0.04 250 / 0.35),
+		0 0.3rem 1rem oklch(0.12 0.04 250 / 0.25);
+	opacity: 0.85;
 	pointer-events: none;
 	transition: opacity 0.2s;
 }
@@ -76,174 +111,536 @@ body:has(.touch[data-on]) .stick {
 	transition: none;
 }
 
-.touch-ring i {
-	position: absolute;
-	font-style: normal;
-}
-
-.touch-ring i:nth-child(1) {
-	top: 0;
-}
-
-.touch-ring i:nth-child(2) {
-	right: 0;
-}
-
-.touch-ring i:nth-child(3) {
-	bottom: 0;
-}
-
-.touch-ring i:nth-child(4) {
-	left: 0;
-}
-
 .touch-knob {
-	font-size: 1.1rem;
-	font-weight: 400;
+	width: 42%;
+	height: 42%;
+	border-radius: 50%;
+	background: oklch(0.965 0.008 85 / 0.92);
+	box-shadow: 0 0.15rem 0.5rem oklch(0.12 0.04 250 / 0.45);
 }
 
-/* The looking stick: the walking stick's twin under the right thumb. */
-.touch-turn {
-	left: auto;
-	right: var(--touch-right);
+/* Out in the ring's outer band the walk is a run: its sign at the top of the ring lights. */
+.touch-run {
+	position: absolute;
+	top: 0.35rem;
+	left: 50%;
+	translate: -50% 0;
+	color: var(--paper);
+	opacity: 0.45;
 }
 
-/* ───────────── What the right thumb is offered. ───────────── */
+.touch-pad[data-run] .touch-run {
+	color: var(--gold);
+	opacity: 1;
+}
+
+:is(.touch, .touch-view) svg {
+	display: block;
+	overflow: visible;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	filter: drop-shadow(0 1px 1px oklch(0.15 0.04 250 / 0.6));
+}
+
+.touch-run svg {
+	width: 0.85rem;
+	height: 0.85rem;
+}
+
+/* ───────────── The buttons by the right thumb, and the hand's while a part is in it. ───────────── */
 .touch-right {
-	position: fixed;
-	z-index: 3;
-	right: var(--touch-right);
-	bottom: calc(var(--floor) + 8.2rem + var(--touch-bottom));
-	max-width: min(18rem, calc(100vw - var(--touch-left) - var(--touch-right) - var(--pad-w) - 0.75rem));
-	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	pointer-events: none;
-}
-
-body[data-helm-on] .touch-right {
-	bottom: calc(var(--floor) + 8.6rem + var(--touch-bottom));
-}
-
-.touch-acts,
-.touch-holds {
-	display: flex;
-	flex-direction: column-reverse;
-	align-items: flex-end;
-}
-
-.touch-holds {
-	flex-direction: column;
+	display: contents;
 }
 
 .touch-act,
-.touch-hold {
-	display: block;
-	min-height: 3rem;
-	padding: 0.45rem 0 0.45rem 1.5rem;
-	font-family: var(--hero);
-	font-size: 1.45rem;
-	letter-spacing: 0.04em;
-	line-height: 1.05;
-	text-align: right;
-	text-transform: uppercase;
-	text-wrap: balance;
-	text-shadow: var(--glow);
+.touch-hold,
+[data-input="touch"] .hotbar .hints > button {
+	position: fixed;
+	z-index: 3;
+	display: grid;
+	place-items: center;
+	align-content: center;
+	gap: 0.1rem;
+	width: var(--small);
+	height: var(--small);
+	min-width: 0;
+	min-height: 0;
+	padding: 0;
+	border-radius: 50%;
+	background: oklch(0.17 0.04 250 / 0.55);
+	box-shadow:
+		inset 0 0 0 1.5px oklch(1 0 0 / 0.55),
+		0 0.25rem 0.8rem oklch(0.12 0.04 250 / 0.25);
+	color: var(--paper);
+	opacity: 1;
 	pointer-events: auto;
-	touch-action: none;
 	transition:
-		color 0.1s,
+		background 0.1s,
 		scale 0.1s;
 }
 
-.touch-act {
-	color: var(--good);
-}
-
-.touch-act[data-act="counter"] {
-	color: var(--gold);
-	font-size: 1.9rem;
-}
-
-.touch-hold {
-	color: var(--paper);
+.touch-act svg,
+.touch-hold svg,
+[data-input="touch"] .hotbar .hints svg {
+	width: 1.4rem;
+	height: 1.4rem;
+	filter: none;
 }
 
 .touch-hold[hidden] {
 	display: none;
 }
 
-.touch-hold i {
-	margin-right: 0.4em;
-	font-family: var(--sans);
-	font-size: 0.7em;
-	font-style: normal;
-	vertical-align: 0.15em;
+/* The main one, in the corner: bigger, its sign and one word. */
+:is(.touch-act, .touch-hold, [data-input="touch"] .hotbar .hints > button)[data-at="main"],
+[data-input="touch"] .hotbar .hints > [data-do="place"] {
+	right: var(--tp-r);
+	bottom: var(--tp-b);
+	width: var(--main);
+	height: var(--main);
+}
+
+.touch-act[data-at="main"] {
+	color: var(--good);
+	box-shadow:
+		inset 0 0 0 2px oklch(0.9 0.14 135 / 0.85),
+		0 0.25rem 0.8rem oklch(0.12 0.04 250 / 0.3);
+}
+
+.touch-act[data-at="main"] svg {
+	width: 1.6rem;
+	height: 1.6rem;
+}
+
+.touch-act span {
+	font-size: 0.75rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	line-height: 1;
+	text-transform: uppercase;
+	text-shadow: 0 1px 2px oklch(0.15 0.04 250 / 0.8);
+}
+
+.touch-act[data-act="counter"] {
+	color: var(--gold);
+	box-shadow:
+		inset 0 0 0 2.5px var(--gold),
+		0 0.25rem 0.8rem oklch(0.12 0.04 250 / 0.3);
+}
+
+/* Above the main one, beside it, and between. */
+:is(.touch-act, .touch-hold)[data-at="a"],
+[data-input="touch"] .hotbar .hints > [data-do="turn"] {
+	right: calc(var(--tp-r) + (var(--main) - var(--small)) / 2);
+	bottom: calc(var(--tp-b) + var(--main) + var(--tp-gap));
+}
+
+:is(.touch-act, .touch-hold)[data-at="b"],
+[data-input="touch"] .hotbar .hints > [data-do="dig"] {
+	right: calc(var(--tp-r) + var(--main) + var(--tp-gap));
+	bottom: calc(var(--tp-b) + (var(--main) - var(--small)) / 2);
+}
+
+:is(.touch-act, .touch-hold)[data-at="c"],
+[data-input="touch"] .hotbar .hints > [data-tray] {
+	right: calc(var(--tp-r) + var(--main) + var(--tp-gap) * 0.4);
+	bottom: calc(var(--tp-b) + var(--main) + var(--tp-gap) * 0.4);
 }
 
 .touch-act[data-pressed],
-.touch-hold[data-pressed] {
-	color: var(--paper);
+.touch-hold[data-pressed],
+[data-input="touch"] .hotbar .hints button:active {
+	background: var(--good);
+	color: var(--ink);
 	scale: 0.94;
 	transition: none;
 }
 
-.touch-hold[data-pressed] {
-	color: var(--good);
+/* With a part in hand the hand's buttons have the thumb's places: what the prompts offer waits. In the water Surface
+   and Dive go over the stick, where nothing else is. */
+[data-input="touch"] body[data-building] .touch-act {
+	display: none;
 }
 
-/* Landscape on a phone: too short for one column, so Surface and Dive stand beside the words, at the edge. */
-@media (max-height: 30rem) {
-	.touch {
-		--touch-top: calc(var(--hud-end) + 2.8rem);
-		--pad-w: 8.5rem;
+[data-input="touch"] body[data-building] .touch-hold[data-at] {
+	right: auto;
+	left: calc(var(--tp-l) + 0.4rem);
+	bottom: calc(var(--tp-b) + var(--stick) + 2.4rem);
+}
+
+[data-input="touch"] body[data-building] .touch-hold[data-at="b"] {
+	left: calc(var(--tp-l) + 0.4rem + var(--small) + var(--tp-gap));
+}
+
+/* ───────────── The bar: five parts, bigger, and the picker as a sixth place. ───────────── */
+[data-input="touch"] .hotbar {
+	--slot: 3.2rem;
+	left: 0;
+	right: 0;
+	bottom: max(0.35rem, var(--safe-b));
+	translate: none;
+	margin-inline: auto;
+	gap: 0;
+}
+
+[data-input="touch"] .hotbar :is([data-slot="5"], [data-slot="6"], [data-slot="7"], [data-slot="8"]) {
+	display: none;
+}
+
+[data-input="touch"] .hotbar .slots {
+	gap: 0.15rem;
+	overflow: visible;
+}
+
+[data-input="touch"] .hotbar [data-slot] {
+	width: var(--slot);
+	height: calc(var(--slot) + 0.3rem);
+	padding: 0 0 0.3rem;
+}
+
+[data-input="touch"] .hotbar [data-slot] img {
+	scale: 0.94;
+}
+
+[data-input="touch"] .hotbar [data-slot][aria-pressed="true"] img {
+	scale: 1.06;
+}
+
+[data-input="touch"] .hotbar [data-slot] i svg {
+	width: 0.8rem;
+	height: 0.8rem;
+}
+
+[data-input="touch"] .hotbar :is([data-picker-open], [data-bar-tool]) {
+	display: grid;
+	place-items: center;
+	width: var(--slot);
+	height: var(--slot);
+	margin: 0 0 0.3rem;
+	padding: 0;
+	border-radius: 0.8rem;
+	background: oklch(0.17 0.04 250 / 0.5);
+	box-shadow: inset 0 0 0 1.5px oklch(1 0 0 / 0.45);
+	opacity: 1;
+}
+
+[data-input="touch"] .hotbar [data-bar-tool][hidden] {
+	display: none;
+}
+
+/* The hand's buttons are each where the thumb is (above); the row they stood in is nothing of its own. */
+[data-input="touch"] .hotbar .hints:not([hidden]) {
+	display: contents;
+}
+
+[data-input="touch"] .hotbar .hints kbd {
+	display: none;
+}
+
+[data-input="touch"] .hotbar .hints > [data-do="place"] {
+	color: var(--gold);
+	box-shadow:
+		inset 0 0 0 2.5px var(--gold),
+		0 0.25rem 0.8rem oklch(0.12 0.04 250 / 0.3);
+}
+
+[data-input="touch"] .hotbar .hints > [data-do="place"] svg {
+	width: 1.8rem;
+	height: 1.8rem;
+}
+
+[data-input="touch"] .hotbar .hints > :is([data-do="turn"], [data-do="dig"], [data-tray]) {
+	width: 3.3rem;
+	height: 3.3rem;
+}
+
+[data-input="touch"] .hotbar .hints > [data-tray][aria-expanded="true"] {
+	color: var(--gold);
+}
+
+/* The tray: the rest of what the hand can do, a sign and a word each, in a row over the thumb's buttons. */
+[data-input="touch"] .hotbar .hints .tray {
+	display: none;
+}
+
+[data-input="touch"] .hotbar .hints .tray[data-open] {
+	position: fixed;
+	z-index: 3;
+	right: var(--tp-r);
+	bottom: calc(var(--tp-b) + var(--main) + 3.3rem + var(--tp-gap) * 2);
+	display: flex;
+	gap: 0.3rem;
+	padding: 0.3rem;
+	border-radius: 1.6rem;
+	background: oklch(0.15 0.035 250 / 0.78);
+	pointer-events: auto;
+	animation: rise 0.12s both;
+}
+
+[data-input="touch"] .hotbar .tray button {
+	display: grid;
+	place-items: center;
+	align-content: center;
+	gap: 0.2rem;
+	width: 3.3rem;
+	height: 3.3rem;
+	border-radius: 50%;
+	opacity: 1;
+}
+
+[data-input="touch"] .hotbar .tray button[hidden] {
+	display: none;
+}
+
+[data-input="touch"] .hotbar .tray .word {
+	display: block;
+	font-size: 0.75rem;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	line-height: 1;
+	text-transform: uppercase;
+}
+
+[data-input="touch"] .hotbar .tray [data-do="copy"] {
+	display: grid;
+}
+
+[data-input="touch"] .hotbar .tray [aria-pressed="true"] {
+	color: var(--gold);
+}
+
+[data-input="touch"] .hotbar .hints > [data-tray] {
+	display: grid;
+}
+
+/* ───────────── The picker: inside the screen's edges, clear of the bar, its close button clear of the parts. ───────────── */
+[data-input="touch"] .picker {
+	--tile: 2.85rem;
+	padding: 0.5rem calc(var(--tp-r) + 3rem) calc(max(0.35rem, var(--safe-b)) + var(--slot, 3.2rem) + 1.2rem) calc(var(--tp-l) + 3rem);
+	gap: 0.35rem;
+}
+
+[data-input="touch"] .picker .variants {
+	--tile: 2.75rem;
+}
+
+[data-input="touch"] .picker .figures {
+	display: none;
+}
+
+[data-input="touch"] .picker .shut {
+	top: max(0.4rem, env(safe-area-inset-top, 0px));
+	right: var(--tp-r);
+	width: 2.75rem;
+	height: 2.75rem;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border-radius: 50%;
+	background: oklch(0.17 0.04 250 / 0.6);
+}
+
+/* ───────────── The top: signs and numbers. ───────────── */
+[data-input="touch"] .status {
+	top: max(0.35rem, env(safe-area-inset-top, 0px));
+	left: var(--tp-l);
+}
+
+[data-input="touch"] :is(.vitals br, .vitals .tier, .vitals [data-explain="renown"], .vitals .when, .vitals [data-self-fed] .bar, [data-self-fedword], [data-self-store], .goals, .todo, .meters, .self-lines),
+[data-input="touch"] .vitals > [data-self-breath][hidden] {
+	display: none !important;
+}
+
+[data-input="touch"] .vitals::before {
+	display: none;
+}
+
+[data-input="touch"] .vitals > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	margin-right: 0.95rem;
+	font-size: 0;
+}
+
+[data-input="touch"] .vitals b {
+	font-size: 1.2rem;
+	line-height: 1.15;
+}
+
+[data-input="touch"] [data-self-fednum] {
+	display: inline;
+}
+
+[data-input="touch"] .vitals > span::before {
+	content: "";
+	width: 1.05rem;
+	height: 1.05rem;
+	background: currentColor;
+	-webkit-mask: var(--sign) center / contain no-repeat;
+	mask: var(--sign) center / contain no-repeat;
+	filter: drop-shadow(0 1px 1px oklch(0.15 0.04 250 / 0.7));
+}
+
+[data-input="touch"] .vitals > span::after {
+	content: none !important;
+}
+
+[data-input="touch"] .vitals > span:has([data-self-lives]) {
+	--sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22' fill='black' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 8.5L-7.5 1A4.3 4.3 0 0 1 0-6A4.3 4.3 0 0 1 7.5 1Z'/%3E%3C/svg%3E");
+}
+
+[data-input="touch"] .vitals > [data-self-fed] {
+	--sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-8.5-1H8.5Q8.5 8 0 8T-8.5-1ZM-2.5-3.5Q-1-8 3.5-9'/%3E%3C/svg%3E");
+}
+
+[data-input="touch"] .vitals > span:has([data-self-bag]) {
+	--sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-7.5-4H7.5L6.5 9H-6.5ZM-3.5-4V-6.5A3.5 3.5 0 0 1 3.5-6.5V-4'/%3E%3C/svg%3E");
+	/* A tap on the bag's count opens the bag: it takes a press as tall as a finger. */
+	padding-block: 0.7rem;
+	margin-block: -0.7rem;
+	pointer-events: auto;
+	cursor: pointer;
+}
+
+[data-input="touch"] .vitals > [data-self-breath] {
+	--sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-4 4m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4-4m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 6m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'/%3E%3C/svg%3E");
+}
+
+[data-input="touch"] .vitals [data-self-seconds] {
+	width: auto;
+}
+
+/* The corner: the view, as one sign, and the Menu, as one. */
+[data-input="touch"] .corner {
+	top: max(0.2rem, env(safe-area-inset-top, 0px));
+	right: var(--tp-r);
+	gap: 0.35rem;
+}
+
+[data-input="touch"] .corner > button:not([data-menu-open], .touch-view),
+[data-input="touch"] .corner .views {
+	display: none;
+}
+
+[data-input="touch"] .corner :is([data-menu-open], .touch-view) {
+	display: grid;
+	place-items: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	padding: 0;
+	border-radius: 50%;
+	background: oklch(0.17 0.04 250 / 0.4);
+	font-size: 0;
+	opacity: 0.95;
+}
+
+[data-input="touch"] .corner [data-menu-open]::before {
+	content: "";
+	width: 1.35rem;
+	height: 1.35rem;
+	background: currentColor;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-8-6H8M-8 0H8M-8 6H8'/%3E%3C/svg%3E") center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-8-6H8M-8 0H8M-8 6H8'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+[data-input="touch"] .touch-view svg {
+	width: 1.45rem;
+	height: 1.45rem;
+}
+
+body:not([data-screen="play"]) .touch-view {
+	display: none !important;
+}
+
+/* At the helm: the speed and the tank, and no more. */
+[data-input="touch"] .helm :is([data-helm-engine], [data-helm-steer], [data-helm-fuel-label], [data-helm-range], [data-helm-sun]),
+[data-input="touch"] .helm > span:nth-child(2),
+[data-input="touch"] .boats {
+	display: none !important;
+}
+
+/* Up at the top between the signs and the corner, one line high: the news and the tour stay where they were. */
+[data-input="touch"] .helm {
+	top: max(0.35rem, env(safe-area-inset-top, 0px));
+	bottom: auto;
+	flex-wrap: nowrap;
+	max-width: calc(100vw - 2 * 17rem);
+	gap: 0 1rem;
+}
+
+[data-input="touch"] body[data-helm-on] .news {
+	margin-bottom: 0;
+}
+
+/* The news line under the top, no wider than the space between the corners. */
+[data-input="touch"] .middle {
+	top: calc(var(--hud-end) + 0.2rem);
+}
+
+[data-input="touch"] .news {
+	font-size: 1.05rem;
+}
+
+/* ───────────── Held upright: the game is played sideways, and says so with a picture. ───────────── */
+@media (orientation: portrait) and (any-pointer: coarse) and (max-width: 47.99rem) {
+	html body[data-screen="play"] .turn {
+		align-content: center;
+		gap: 1.4rem;
+		background: oklch(0.2 0.04 245);
+		font-size: 1.9rem;
 	}
 
-	.touch-pad {
-		height: 7rem;
+	html body[data-screen="play"] .turn::before {
+		content: "";
+		justify-self: center;
+		width: 4.5rem;
+		height: 4.5rem;
+		background: currentColor;
+		-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-4.5-9.5H4.5V9.5H-4.5ZM-1.5 7H1.5'/%3E%3C/svg%3E") center / contain no-repeat;
+		mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-4.5-9.5H4.5V9.5H-4.5ZM-1.5 7H1.5'/%3E%3C/svg%3E") center / contain no-repeat;
+		animation: sideways 2.4s ease-in-out infinite;
 	}
 
-	.touch-ring {
-		width: 6rem;
-		height: 6rem;
+	html body[data-screen="play"] .turn span {
+		rotate: none;
 	}
 
-	.touch-right,
-	body[data-helm-on] .touch-right {
-		bottom: calc(var(--floor) + 6.6rem + var(--touch-bottom));
-	}
-
-	.touch-right {
-		flex-direction: row;
-		align-items: flex-end;
-		gap: 1.2rem;
-		max-width: min(28rem, calc(100vw - var(--touch-left) - var(--touch-right) - var(--pad-w) - 0.75rem));
-	}
-
-	/* The words in a row over the right stick, the nearest the thumb at the right, wrapping upward if they must. */
-	.touch-acts {
-		flex-direction: row-reverse;
-		flex-wrap: wrap-reverse;
-		justify-content: flex-start;
-		gap: 0 1.1rem;
-	}
-
-	.touch-act,
-	.touch-hold {
-		min-height: 2.6rem;
-		padding: 0.3rem 0 0.3rem 0;
-		font-size: 1.15rem;
-		max-width: 11rem;
-	}
-
-	.touch-act[data-act="counter"] {
-		font-size: 1.6rem;
+	html body[data-screen="play"] .turn::after {
+		content: "Free at Sea is played with the phone on its side";
+		max-width: 16rem;
+		justify-self: center;
+		font-family: var(--sans);
+		font-size: 0.8rem;
+		font-weight: 600;
+		letter-spacing: 0.14em;
+		line-height: 1.6;
+		text-align: center;
+		opacity: 0.8;
 	}
 }
 
-/* Sideways on a phone there is no room for the run's lines and the goals as well as the play: the counts stay. */
-@media (max-height: 30rem) {
-	body:has(.touch[data-on]) :is(.goals, .todo) {
-		display: none;
+@keyframes sideways {
+	0%,
+	25% {
+		rotate: 0deg;
 	}
+	55%,
+	100% {
+		rotate: -90deg;
+	}
+}
+
+[data-calm] .turn::before {
+	animation: none;
+	rotate: -90deg;
+}
+
+/* The picker is a choice to be made first: the hand's buttons wait under it. */
+[data-input="touch"] body[data-picker-open] .hotbar .hints > button,
+[data-input="touch"] body[data-picker-open] .hotbar .hints .tray {
+	display: none;
 }

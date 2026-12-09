@@ -26,12 +26,13 @@ import { createSurvey } from "./game/survey";
 import { climateLines, modeLines } from "./game/economy";
 import { bestSite, lookFor, MAPS, MODES, mixLook, shown, surveySites } from "./game/world";
 import { wreckNear } from "./game/survive";
-import { $, $$, app, audio, body, calm, canvas, keys, prefs, remember, touch as touchOnly } from "./ui/app";
+import { $, $$, app, audio, body, calm, canvas, keys, prefs, remember } from "./ui/app";
 import { chartKey, chartPoint, toggleChart } from "./ui/chart";
 import "./ui/controls";
 import { FAKE } from "./ui/fake";
 import { answerCard, cueUp, currentPrompts, tipUnder, ui } from "./ui/hud";
-import { buttonsFor, createTouch, lookRate, wantsTouch } from "./ui/touch";
+import { touchMode } from "./ui/input";
+import { buttonsFor, createTouch, lookRate } from "./ui/touch";
 import { BUTTON, FACES, justPressed, PAD_DEAD, PAD_OUTER, readPad } from "./ui/pad";
 import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
@@ -502,6 +503,8 @@ const start = async () => {
 			if (shown) label.style.transform = `translate(${((projected.x + 1) / 2) * box.width}px, ${((1 - projected.y) / 2) * box.height}px) translate(-50%, -100%)`;
 		}
 	};
+	/** A click or a tap on the scene (set where the canvas's own handlers are). */
+	let tapScene = (_event: Pick<MouseEvent, "clientX" | "clientY" | "altKey" | "metaKey" | "ctrlKey" | "shiftKey">, _finger: boolean) => {};
 	// On a phone or a tablet: a pad to move, a side to look with, and the prompt line's actions as buttons.
 	const touch = createTouch({
 		hold: (key, down) => (down ? held.add(key) : held.delete(key)),
@@ -510,6 +513,15 @@ const start = async () => {
 		// A finger dragged over the view is followed at once; the stick, a rate, eases as a held key does.
 		look: (dx, dy, direct) => game?.camera.turnBy(dx * (prefs.look ?? 1), dy * (prefs.look ?? 1) * (prefs.invert ? -1 : 1), direct),
 		prompts: currentPrompts,
+		// A tap on the view is a click on the scene: from above it builds, behind the eyes with a part in hand it sets it down.
+		tap: (x, y) => {
+			if (cueUp()) return void act("counter");
+			tapScene({ clientX: x, clientY: y, altKey: false, metaKey: false, ctrlKey: false, shiftKey: false }, true);
+		},
+		// Two fingers spread: the telescope stronger at the eye, else the view comes closer.
+		zoom: (factor) => {
+			if (!game?.telescopePower({ factor })) eye()?.zoomBy(1 / factor);
+		},
 	});
 	/**
 	 * Picture: the readouts, the prompts and every other word go, the view is freed from the body (it lifts above
@@ -1107,19 +1119,18 @@ const start = async () => {
 	canvas.addEventListener("pointerup", (event) => {
 		fingered = event.pointerType === "touch";
 	});
-	canvas.addEventListener("click", (event) => {
-		// A press that laid a row has done its building.
-		if (travelled >= 6 || countered || laid) return;
+	/** A click or a tap on the scene, wherever it came from: the canvas itself, or the touch controls' side of the view. */
+	tapScene = (event: Pick<MouseEvent, "clientX" | "clientY" | "altKey" | "metaKey" | "ctrlKey" | "shiftKey">, finger: boolean) => {
 		// In Picture nothing is built or asked; a finger's tap saves the picture and leaves.
 		if (picture) {
-			if (fingered) {
+			if (finger) {
 				snap();
 				window.setTimeout(() => setPicture(false), 300);
 			}
 			return;
 		}
 		// A mouse's click on the scene, behind the eyes, is also what gives the view the mouse.
-		if ((event as PointerEvent).pointerType !== "touch" && (event as PointerEvent).pointerType !== "pen" && !wantsTouch(location.search, touchOnly())) holdMouse();
+		if (!finger && !touchMode()) holdMouse();
 		// With a module in hand a click builds, and with Shift takes away.
 		if (game?.building()) {
 			// Alt takes the look of the part looked at; Cmd (Ctrl off a Mac) fills from the last part to here.
@@ -1128,8 +1139,14 @@ const start = async () => {
 			return void act(event.shiftKey ? "dig" : "place");
 		}
 		// Alt reaches the deck under an upper deck.
-		game?.tap(...local(event), event.altKey);
+		game?.tap(...local(event as MouseEvent), event.altKey);
 		loop.redraw();
+	};
+	canvas.addEventListener("click", (event) => {
+		// A press that laid a row has done its building.
+		if (travelled >= 6 || countered || laid) return;
+		const type = (event as PointerEvent).pointerType;
+		tapScene(event, picture ? fingered : type === "touch" || type === "pen");
 	});
 	canvas.addEventListener("pointerleave", () => ui.tip(null));
 	// A middle button's press on the scene is the copy, never the browser's own scrolling.
