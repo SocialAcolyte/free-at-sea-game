@@ -1,6 +1,6 @@
 /**
  * The ways of looking: through the player's own eyes on the decks and in the water, from above them, and below the
- * water; and a phone's two sticks.
+ * water; and a phone's stick and the drag that looks.
  */
 import { atLeast, equal, falsy, less, matches, more, truthy } from "../lib/expect.mjs";
 import { row, sleep } from "../lib/game.mjs";
@@ -14,7 +14,7 @@ const drawn = async (game) => {
 export default [
 	{
 		name: "phone",
-		about: "On a phone held sideways the start screen keeps clear of the title and fits; in play there are two sticks, one to walk and one to look, and the prompts' words sit over the right one; held upright, it asks to be turned sideways",
+		about: "On a phone held sideways the start screen keeps clear of the title and fits; in play there is one stick, to walk, the rest of the screen looks; held upright, it asks to be turned sideways",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.page.phone(844, 390);
@@ -31,20 +31,18 @@ export default [
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.5)]`);
 			await sleep(300);
 			const sticks = await game.dom(`[...document.querySelectorAll(".touch-pad")].map((el) => { const b = el.getBoundingClientRect(); return { x: Math.round(b.x), w: Math.round(b.width), shown: getComputedStyle(el).display !== "none" }; })`);
-			equal(sticks.length, 2, "two sticks");
 			equal(
 				sticks.map((one) => one.shown),
-				[true, true],
-				"both shown",
+				[true],
+				"one stick, shown",
 			);
-			less(sticks[0].x, 422, "one on the left");
-			more(sticks[1].x, 422, "one on the right");
+			less(sticks[0].x, 422, "on the left");
 			const yaw = await game.g(`d.camera.yaw`);
-			// The right stick held over to the right turns the view.
-			const box = await game.dom(`(() => { const b = document.querySelector(".touch-turn .touch-ring").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, r: b.width / 2 }; })()`);
-			await game.page.move(box.x, box.y);
-			await game.page.drag(box.x, box.y, box.x + box.r, box.y, 4);
+			// The rest of the screen looks: a drag across the right of it turns the view.
+			await game.page.move(600, 200);
+			await game.page.drag(600, 200, 680, 200, 4);
 			await sleep(50);
+			more(Math.abs((await game.g(`d.camera.yaw`)) - yaw), 0.05, "radians the view turned by the drag");
 			await game.page.screenshot("test-results/shots/phone-play.png");
 			await game.page.phone(390, 844);
 			await sleep(400);
@@ -53,7 +51,7 @@ export default [
 			await game.page.phone(844, 390);
 			await sleep(200);
 			equal(await game.dom(`getComputedStyle(document.querySelector(".turn")).display`), "none", "sideways again, the game");
-			ctx.note(`view turned ${(await game.g(`d.camera.yaw`)) - yaw} by the drag on the stick`);
+			ctx.note(`view turned ${(await game.g(`d.camera.yaw`)) - yaw} by the drag on the scene`);
 		},
 	},
 	{

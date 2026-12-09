@@ -459,7 +459,7 @@ export default [
 	{
 		name: "kit-groups",
 		about:
-			"The bar of parts is nine pictures along the foot of the view with nothing written on it, clear of the prompts and the sticks on a desk and on a phone held sideways; a part in hand is marked and brings out drawn signs for what the hand can do; the picker shows every part as a picture in its groups (Build, Fit, Live) with nothing written but the name of the one pointed at, and a part picked or dragged from it goes into the bar",
+			"The bar of parts is nine pictures along the foot of the view (five on a phone) with nothing written on it, clear of the prompts and the sticks on a desk and on a phone held sideways; a part in hand is marked and brings out drawn signs for what the hand can do; the picker shows every part as a picture in its groups (Build, Fit, Live) with nothing written but the name of the one pointed at, and a part picked or dragged from it goes into the bar",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
 				try {
@@ -471,14 +471,14 @@ export default [
 					await shot(game, `08-bar-idle-${size}`);
 					const bar = () =>
 						game.dom(
-							`(() => { const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; }; const nav = document.querySelector("[data-hotbar]"); const slots = [...nav.querySelectorAll("[data-slot]")]; return { slots: slots.length, onPage: slots.filter(seen).length, written: nav.querySelector(".slots").innerText.trim(), named: slots.filter((b) => b.getAttribute("aria-label")).length, pressed: slots.findIndex((b) => b.getAttribute("aria-pressed") === "true"), signs: [...nav.querySelectorAll(".hints button")].filter(seen).map((b) => b.dataset.do), boxed: slots.filter((b) => { const s = getComputedStyle(b); return s.borderTopWidth !== "0px" || (s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent"); }).length, more: seen(nav.querySelector("[data-picker-open]")) }; })()`,
+							`(() => { const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; }; const nav = document.querySelector("[data-hotbar]"); const slots = [...nav.querySelectorAll("[data-slot]")]; return { slots: slots.length, onPage: slots.filter(seen).length, written: nav.querySelector(".slots").innerText.trim(), named: slots.filter((b) => b.getAttribute("aria-label")).length, pressed: slots.findIndex((b) => b.getAttribute("aria-pressed") === "true"), signs: [...nav.querySelectorAll(".hints button")].filter(seen).map((b) => b.dataset.do ?? (b.hasAttribute("data-tray") ? "more" : "")), boxed: slots.filter((b) => { const s = getComputedStyle(b); return s.borderTopWidth !== "0px" || (s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent"); }).length, more: seen(nav.querySelector("[data-picker-open]")) }; })()`,
 						);
 					const idle = await bar();
 					await check(ctx, `the bar with an empty hand (${size})`, async () => {
-						equal([idle.slots, idle.onPage, idle.named], [9, 9, 9], "nine places, all on the page, each named for a screen reader");
+						equal([idle.slots, idle.onPage, idle.named], [9, phone ? 5 : 9, 9], "nine places, each named for a screen reader, all on the page on a desk and the first five on a phone");
 						equal([idle.written, idle.pressed, idle.signs, idle.boxed], ["", -1, [], 0], "nothing written on it, none in hand, no signs yet, and no box round any place");
 						truthy(idle.more, "the way into the picker is on the page");
-						for (const other of ["[data-prompt]", ".touch-pad", ".touch-right", "[data-news]"]) truthy(apart(await game.dom(box("[data-hotbar] .slots")), await game.dom(box(other))), `the bar is clear of ${other}`);
+						for (const other of ["[data-prompt]", ".touch-pad", ".touch-act", "[data-news]"]) truthy(apart(await game.dom(box("[data-hotbar] .slots")), await game.dom(box(other))), `the bar is clear of ${other}`);
 					});
 					if (phone) await check(ctx, "a finger can press each place (phone)", async () => equal(await game.dom(LOW_HITS("[data-hotbar] [data-slot], [data-hotbar] [data-picker-open]")), [], "places too low to press"));
 					// A wall in hand: its place marked, the signs for what the hand can do above the bar.
@@ -489,7 +489,7 @@ export default [
 					const hand = await bar();
 					await check(ctx, `a part in hand (${size})`, async () => {
 						equal(await game.call(`g.testBlocks().building`), "wall", "a tap on the bar's second place takes the wall in hand");
-						equal(hand.signs, phone ? ["place", "dig", "turn", "style", "paint", "pass", "undo"] : ["turn", "style", "paint", "pass"], "the signs: turn, style, paint, solid; and for a finger, set down, take away and undo");
+						equal(hand.signs, phone ? ["place", "dig", "turn", "more"] : ["turn", "style", "paint", "pass"], "the signs: turn, style, paint, solid; and for a finger, set down, take away, turn and the dots for the rest");
 						equal(hand.written, "", "still nothing written on the bar");
 						truthy(apart(await game.dom(box("nav[data-hotbar]")), await game.dom(box("[data-prompt]"))), "the bar and its signs clear of the prompts");
 					});

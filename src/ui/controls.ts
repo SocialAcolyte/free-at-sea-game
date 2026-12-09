@@ -8,10 +8,11 @@ import { bindable, linesFor, type Where, whereNow, WHERES } from "./keys";
 import { controlsFor, onSheet, sheetOpen } from "./sheets";
 
 const TOUCH: [string, string][] = [
-	["Stick", "Walk; on the tug, the wheel and throttle"],
-	["Drag", "Look"],
-	["The list by the stick", "What can be done here: tap one"],
-	["Tap, from Above", "Build what is in hand, pump a rig"],
+	["Stick", "Walk, and run at its edge; on the tug, the wheel and throttle"],
+	["Drag", "Look; two fingers zoom"],
+	["Tap", "Do what a click does: take, build what is in hand"],
+	["The big button", "What can be done here; the small ones beside it, Jump, Up and Down"],
+	["A part in hand", "Place, Remove and Turn by the thumb; the dots for the rest"],
 ];
 const BASE = ["Each bunk sleeps two: settlers come when a bunk is free", "The next tier counts cells of deck, machines, residents and what the base makes", "Each anchor holds 40 cells of what you've built: a base with too few drifts"];
 const SELF = ["The hand takes what you look at: the mark turns over it and the list names it", "Half of what is carried is lost with a life; the store is safe", "A lit torch keeps the island's night off; it burns out", "Sleep in the bunk brings the morning"];
@@ -27,7 +28,7 @@ const paint = () => {
 	const page = controlsFor();
 	const row = (key: string, does: string) => `<div><dt>${key}</dt><dd>${esc(does)}</dd></div>`;
 	$("[data-help-notes]").innerHTML = [...SELF, ...BASE].map((line) => `<span>${line}</span>`).join("");
-	// A finger has no keys to change: what it does, in three lines.
+	// A finger has no keys to change: what it does, in a few lines.
 	if (page.touch) {
 		groups.replaceChildren();
 		acts.hidden = true;
