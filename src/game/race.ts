@@ -45,7 +45,7 @@ export const WAIT_FINISH = 120_000;
 export const NOTE = 6000;
 /** Only somebody this near can be challenged: the course is laid where the challenger is. */
 export const REACH = 40;
-/** A move longer than this between two frames is a jump (a reload, being put back at the quay), not sailing: it passes no buoy. */
+/** A move longer than this between two frames is a jump (a reload, being put back at the raft), not sailing: it passes no buoy. */
 export const JUMP = 12;
 
 /** The buoys' colours, in the order they are passed: the first is red, the second yellow, and so on. */

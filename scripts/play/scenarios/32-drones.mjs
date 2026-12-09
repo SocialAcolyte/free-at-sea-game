@@ -8,7 +8,7 @@ import { sleep } from "../lib/game.mjs";
 const B = 0.125;
 const RISE = 0.25;
 const DECK_Y = 0.36;
-/** A new Colonist with the opening told, a clear day, stood on the home quay, with the squid kept away unless asked for. */
+/** A new Colonist with the opening told, a clear day, stood on the starter raft, with the squid kept away unless asked for. */
 const start = async (ctx, mode = "Medium", options = {}) => {
 	const game = await ctx.open(options);
 	await game.begin({ mode, name: "Mara Voe" });
@@ -61,7 +61,7 @@ export default [
 			await game.call(`g.testTip(0.6, 0.5)`);
 			equal((await game.call(`g.testBlocks()`)).aim.put[1], -1, "from the raft, a deck at the level of its deck");
 			matches((await game.call(`g.builtSaid()`)).lines.join(" | "), /Drones 1 · 0 working · 0 parts queued/i, "the fleet, said in the builder's figures");
-			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE/i, "and the key for another, stood over the quay's cradle");
+			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE/i, "and the key for another, stood over the raft's cradle");
 			// From below, tipped down: the cell that stands on the seabed, marked plainly.
 			await game.click(`[data-view="below"]`);
 			await game.call(`g.testRun(1.5)`);
@@ -224,14 +224,14 @@ export default [
 	{
 		name: "fleet",
 		about:
-			"At a drone dock (the cradle under the middle of the home quay, or a Drone dock built) K builds another drone for scrap and credits, and no other key does; the quay's cradle houses four and a fifth wants a Drone dock; four drones build a floor on the seabed in under half the time one takes",
+			"At a drone dock (the cradle under the middle of the starter raft, or a Drone dock built) K builds another drone for scrap and credits, and no other key does; the raft's cradle houses four and a fifth wants a Drone dock; four drones build a floor on the seabed in under half the time one takes",
 		timeout: 300000,
 		async run(ctx) {
 			const game = await start(ctx);
 			const at = (await game.call(`g.testBlocks()`)).at;
 			await game.call(`[g.testGive("wood", 120, true), g.testGive("scrap", 60, true), g.testCredits(400)]`);
-			// Stood over the quay's cradle, with or without a part in hand.
-			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE · 6 SCRAP · 30 CREDITS/i, "what another drone costs, at the quay's cradle");
+			// Stood over the raft's cradle, with or without a part in hand.
+			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE · 6 SCRAP · 30 CREDITS/i, "what another drone costs, at the raft's cradle");
 			await game.page.press("1");
 			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE · 6 SCRAP · 30 CREDITS/i, "and with a part in hand");
 			// Away from it, no key builds one.
@@ -357,7 +357,7 @@ export default [
 	{
 		name: "watch",
 		about:
-			"Watching them: at home they lie square in the bays of the quay's cradle, which is drawn; from the view below F goes along with a drone; from the deck at night their lamps show as a glow on the water; the drone and the squid are each one mesh however many there are",
+			"Watching them: at home they lie square in the bays of the raft's cradle, which is drawn; from the view below F goes along with a drone; from the deck at night their lamps show as a glow on the water; the drone and the squid are each one mesh however many there are",
 		timeout: 300000,
 		async run(ctx) {
 			const game = await start(ctx, "Creative");
@@ -378,7 +378,7 @@ export default [
 			const drift = await game.g(`({ x: d.drift.x, z: d.drift.z })`);
 			await game.call(`[g.testEye(${cradle.x + drift.x + 0.34}, ${cradle.y + 0.1}, ${cradle.z + drift.z + 0.3}, ${cradle.x + drift.x}, ${cradle.y - 0.05}, ${cradle.z + drift.z}), g.testRun(0.05)]`);
 			await sleep(350);
-			equal((await drones(game)).drawn.cradles, 1, "the quay's cradle drawn, seen from under the water");
+			equal((await drones(game)).drawn.cradles, 1, "the raft's cradle drawn, seen from under the water");
 			await game.page.screenshot("test-results/shots/drone-cradle.png");
 			await game.call(`g.testEye()`);
 			await look(game, [cradle.x - 0.62, cradle.y - 0.06, cradle.z + 0.5], [cradle.x, cradle.y + 0.08, cradle.z], "drone-cradle-far");

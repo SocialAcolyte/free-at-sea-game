@@ -107,7 +107,7 @@ const BERTH = 0.06 / (1.3 * METRE);
 const BERTH_DOWN = 0.05 / (1.3 * METRE);
 
 /**
- * The cradle the drones live in under the home quay, in the drone's own measure about the dock's point: a rack of
+ * The cradle the drones live in under the starter raft, in the drone's own measure about the dock's point: a rack of
  * galvanised tube slung on four wires from the hull, four bays in it, one to a drone. Each bay has two rubbered bunks
  * its skids sit on, and a brass charging shoe let down from the head frame onto its foam, with a lamp over it.
  */
@@ -227,7 +227,7 @@ export interface DroneScene {
 	eye: { x: number; y: number; z: number };
 	/** Whether the eye is under the water. */
 	under: boolean;
-	/** Where the cradles the drones live in are drawn: the one slung under the home quay (a Drone dock built has its own). */
+	/** Where the cradles the drones live in are drawn: the one slung under the starter raft (a Drone dock built has its own). */
 	cradles?: readonly { x: number; y: number; z: number }[];
 }
 

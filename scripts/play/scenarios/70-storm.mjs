@@ -101,7 +101,7 @@ export default [
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Creative", name: "Mara Voe" });
-			// Kit off the quay: a deck on pontoons, a wave float at the waterline beside it, mussel and kelp lines under the water.
+			// Kit off the raft: a deck on pontoons, a wave float at the waterline beside it, mussel and kelp lines under the water.
 			await game.call(`[g.setWeather("Clear"), g.testStand(0, 0), g.testRun(0.3)]`);
 			const at = (await game.call(`g.testBlocks()`)).at;
 			const put = (x, y, z, id) => game.call(`g.testBlock(${at[0] + x}, ${y}, ${at[2] + z}, "${id}")`);

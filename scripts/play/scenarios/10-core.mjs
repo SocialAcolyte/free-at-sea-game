@@ -151,10 +151,10 @@ export default [
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
 			await game.call(`[g.testGive("wood", 40, true), g.testGive("kelp", 40, true), g.testGive("scrap", 40, true), g.testGive("fruit", 10, true)]`);
-			const tech = await game.call(`g.tech().nodes.filter((n) => ["wind", "bed", "nets"].includes(n.id)).map((n) => [n.id, n.at, n.state, n.why])`);
+			const tech = await game.call(`g.tech().nodes.filter((n) => ["wind", "bed", "market"].includes(n.id)).map((n) => [n.id, n.at, n.state, n.why])`);
 			equal(tech.find((row) => row[0] === "wind")?.slice(1, 3), [1, "locked"], "a turbine's plan waits for Outpost");
 			includes(tech.find((row) => row[0] === "bed")?.[3], "Outpost", "and a plan with nothing else in its way says so");
-			includes(tech.find((row) => row[0] === "nets")?.[3], "Outpost", "the town's research waits for a tier too");
+			includes(tech.find((row) => row[0] === "market")?.[3], "Outpost", "the town's research waits for a tier too");
 			equal(await game.call(`g.testTier(1)`), "Outpost", "the base is put at Outpost");
 			const open = await game.call(`g.tech().nodes.find((n) => n.id === "bed").state`);
 			equal(open, "open", "what Outpost opens can now be learned");
@@ -186,14 +186,14 @@ export default [
 	},
 	{
 		name: "last-life",
-		about: "Losing the last life ends nothing: the player wakes on the home quay with the bag gone, the purse lighter and the lives back",
+		about: "Losing the last life ends nothing: the player wakes on the starter raft with the bag gone, the purse lighter and the lives back",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
 			await game.call(`[g.testCredits(100), g.testGive("shell", 6), g.testBody({ lives: 1 }), g.testSwim(true, 2)]`);
 			await game.call(`g.testBody({ breath: 0 })`);
 			await game.waitFor(`d.body.fading`, { what: "the screen to go dark" });
-			await game.waitFor(`!d.body.fading && !d.swimmer.wet`, { timeout: 12000, what: "to wake on the quay" });
+			await game.waitFor(`!d.body.fading && !d.swimmer.wet`, { timeout: 12000, what: "to wake on the raft" });
 			const d = await game.g(`({ lives: d.body.lives, bag: d.body.carried, credits: d.credits, time: d.time })`);
 			equal(d.lives, 3, "the lives are back");
 			equal(d.bag, 0, "the bag is gone");

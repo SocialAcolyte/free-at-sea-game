@@ -6,7 +6,7 @@ import { atLeast, atMost, close, equal, falsy, less, more, truthy } from "../lib
 import { row, sleep } from "../lib/game.mjs";
 
 /**
- * A Medium base with money and thirty decks laid with the kit off the quay: five bunks and the ten people who sleep
+ * A Medium base with money and thirty decks laid with the kit off the raft: five bunks and the ten people who sleep
  * in them, panels, beds and a desalinator. It is put at Hamlet from the start, which is what a base of this size comes
  * to by itself, so that no tier is reached part of the way through a scenario; `tier` puts it higher, and `plans`
  * gives it plans learned.

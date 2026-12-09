@@ -10,7 +10,7 @@ import { sleep, until } from "../lib/game.mjs";
 const census = (game) => game.dom(`window.__creatures.census()`);
 const shown = async (game, kind) => (await census(game)).filter((a) => a.shown && (!kind || a.kind === kind));
 
-/** The player in the water off the quay, on a clear day. */
+/** The player in the water off the raft, on a clear day. */
 const swimmer = async (ctx) => {
 	const game = await ctx.open();
 	await game.begin({ mode: "Creative", name: "Mara Voe" });

@@ -48,7 +48,7 @@ const SMALL = `(() => { const out = []; const walk = document.createTreeWalker(d
 const LOW_HITS = (selectors, least = 35) =>
 	`(() => { const out = []; for (const el of document.querySelectorAll(${JSON.stringify(selectors)})) { const b = el.getBoundingClientRect(); const s = getComputedStyle(el); if (b.width < 1 || b.height < 1 || s.visibility === "hidden" || s.pointerEvents === "none" || b.top < 0 || b.bottom > innerHeight) continue; const x = b.left + b.width / 2; const mid = b.top + b.height / 2; const mine = (y) => { const top = document.elementFromPoint(x, y); return !!top && (top === el || el.contains(top)); }; if (!mine(mid)) continue; let [up, down] = [0, 0]; while (up < 40 && mine(mid - up - 1)) up++; while (down < 40 && mine(mid + down + 1)) down++; if (up + down + 1 < ${least}) out.push((el.textContent.trim().slice(0, 18) || el.tagName) + " " + (up + down + 1)); } return out; })()`;
 
-/** The player on the home quay on a clear day, the words round the scene up. */
+/** The player on the starter raft on a clear day, the words round the scene up. */
 const player = async (ctx, { phone = false, mode = "Creative" } = {}) => {
 	const game = await ctx.open();
 	if (phone) {
@@ -328,7 +328,7 @@ export default [
 						);
 					const first = await rows();
 					await check(ctx, "the keys for on foot", () => {
-						equal(first.group, "On foot", "the group that is out, on the quay");
+						equal(first.group, "On foot", "the group that is out, on the raft");
 						equal(first.groups, ["On foot", "In the water", "At the helm", "Building", "From above", "Lists"], "the groups");
 						truthy(first.rows > 8 && first.rows < 30, `a group's lines, not the whole list (${first.rows})`);
 						equal(first.fish, "F", "Fish, as the table has it");

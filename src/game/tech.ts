@@ -97,14 +97,14 @@ export const TREE: readonly TechNode[] = [
 	node("lamp", "Oil lamp", "Land", 3, ["fire"], 1, [["scrap", 2], ["shell", 1], ["fish", 2]], "tool", [`Burns ${LAMP.burns} seconds on a fill`, `The Gaunts keep ${shown(LAMP.keeps)} m off, steady to the last`, "One fish fills it again"]),
 	node("greaves", "Shin plates", "Land", 4, ["helmet"], 1, [["scrap", 3], ["kelp", 2]], "gear", ["Take one blow before they are spent"], { slot: "legs" }),
 	// ── Boat ──
-	node("locker", "Deck locker", "Boat", 1, [], 0, [["wood", 3], ["scrap", 1]], "fitting", ["Stow the bag aboard your boat", "It is the same store as the quay's"]),
-	node("tug", "Harbour tug", "Boat", 2, ["locker"], 0, [["scrap", 5], ["wood", 4]], "fitting", ["Takes a platform in tow, and carries the trawl and the crane", `${ENERGY.tug.about}: ${rangeText(RANGE_M.tug / METRE)} at the cruise`, "Fill her at the quay, or from a jerrycan"]),
-	node("still", "Fuel still", "Boat", 3, ["tug"], 0, [["scrap", 3], ["stone", 2]], "knack", [`At the quay: ${STILL.kelp} kelp and ${STILL.fish} fish make ${STILL.litres} L of bio-fuel`, `Bio-fuel takes a boat ${Math.round(FUELS.bio.energy * 100)}% as far as oil`]),
+	node("locker", "Deck locker", "Boat", 1, [], 0, [["wood", 3], ["scrap", 1]], "fitting", ["Stow the bag aboard your boat", "It is the same store as your raft's"]),
+	node("tug", "Harbour tug", "Boat", 2, ["locker"], 0, [["scrap", 5], ["wood", 4]], "fitting", ["Pushes your base along when nothing holds it, and carries the trawl and the crane", `${ENERGY.tug.about}: ${rangeText(RANGE_M.tug / METRE)} at the cruise`, "Fill her at the quay, or from a jerrycan"]),
+	node("still", "Fuel still", "Boat", 3, ["tug"], 0, [["scrap", 3], ["stone", 2]], "knack", [`At your raft's fuel tank: ${STILL.kelp} kelp and ${STILL.fish} fish make ${STILL.litres} L of bio-fuel`, `Bio-fuel takes a boat ${Math.round(FUELS.bio.energy * 100)}% as far as oil`]),
 	node("boatNet", "Trawl net", "Boat", 3, ["tug"], 0, [["kelp", 6], ["wood", 2]], "fitting", ["Shoot it at the tug's helm and drag it through a shoal", "A fish every second and a half, into the locker", "The tug is a sixth slower with it out"]),
 	node("boatLamp", "Bow lamp", "Boat", 2, ["locker"], 0, [["scrap", 2], ["shell", 1], ["fish", 1]], "fitting", [`Beached at night, the Gaunts keep ${shown(BOW_LAMP.keeps)} m off your boat`]),
 	node("boatArm", "Crane arm", "Boat", 4, ["boatNet"], 1, [["scrap", 5], ["wood", 2]], "fitting", ["Lifts what lies under or beside the tug into the locker", "Brings up the wreck's cargo, which no swimmer can", "A platform on the line seats from twice as far"]),
 	node("engine", "Tuned engine", "Boat", 4, ["boatNet"], 1, [["scrap", 4], ["ore", 2]], "fitting", ["The tug is a fifth faster, and burns a fifth more"]),
-	node("dinghy", "Sailboat", "Boat", 2, ["locker"], 0, [["wood", 4], ["kelp", 3]], "fitting", ["A small boat that sails on the wind: no engine, no noise, no fuel", "Y at the quay changes boat", "Fastest on a reach; head to wind she stops"]),
+	node("dinghy", "Sailboat", "Boat", 2, ["locker"], 0, [["wood", 4], ["kelp", 3]], "fitting", ["A small boat that sails on the wind: no engine, no noise, no fuel", "Y beside your raft changes boat", "Fastest on a reach; head to wind she stops"]),
 	node("jetski", "Jet ski", "Boat", 3, ["tug"], 1, [["scrap", 5], ["kelp", 2]], "fitting", ["Small, quick and the quickest to turn", `${ENERGY.jetski.about}: ${rangeText(RANGE_M.jetski / METRE)} at the cruise`, "Too light to tow"]),
 	node("speedboat", "Speedboat", "Boat", 4, ["jetski"], 1, [["scrap", 6], ["wood", 2]], "fitting", ["Over twice the tug's speed: fast enough to fly off a storm's seas", `${ENERGY.speedboat.about}: ${rangeText(RANGE_M.speedboat / METRE)} at the cruise`, "Too light to tow"]),
 	node("plane", "Seaplane", "Boat", 5, ["speedboat"], 2, [["scrap", 9], ["ore", 3], ["wood", 3]], "fitting", ["Gather speed, hold Space and she lifts off", "Space climbs, C dives; she comes down on the water, never on land", `${ENERGY.plane.about}: ${rangeText(RANGE_M.plane / METRE)} at the cruise`]),
@@ -156,8 +156,8 @@ export const SPENDS = new Set(["torch", "vest", "helmet", "greaves"]);
 
 // ── The town's research ────────────────────────────────────────────────────────────────────────────────────────────
 
-export type Field = "Industry" | "Harbour" | "Civic";
-export const FIELDS: readonly Field[] = ["Industry", "Harbour", "Civic"];
+export type Field = "Harbour" | "Civic";
+export const FIELDS: readonly Field[] = ["Harbour", "Civic"];
 export interface Research {
 	id: string;
 	name: string;
@@ -173,17 +173,10 @@ export interface Research {
 const study = (id: string, name: string, branch: Field, tier: number, needs: string[], at: number, cost: number, seconds: number, gives: string[]): Research => ({ id, name, branch, tier, needs, at, cost, seconds, gives });
 
 /** What each piece of research changes, as numbers the game reads. */
-export const RESEARCH_GIVES = { nets: 1.15, rotation: 1.25, seams: 1.2, yard: 0.75, bulk: 0.9, tugs: 1.25, drones: 0.6, pilots: 0.8, market: 0.03, clerks: 40, festival: 0.04, relief: 0.5 } as const;
+export const RESEARCH_GIVES = { tugs: 1.25, market: 0.03, clerks: 40, festival: 0.04, relief: 0.5 } as const;
 
 export const RESEARCH: readonly Research[] = [
-	study("nets", "Finer nets", "Industry", 1, [], 1, 60, 45, ["Fish pens land 15% more"]),
-	study("rotation", "Crop rotation", "Industry", 1, [], 1, 50, 45, ["Crops ripen a quarter faster"]),
-	study("seams", "Seam survey", "Industry", 2, ["nets"], 2, 140, 75, ["Mines dig a fifth more"]),
-	study("drones", "Quick drones", "Industry", 2, ["rotation"], 2, 120, 60, ["Drone pads collect in 60% of the time"]),
-	study("yard", "Yard cranes", "Harbour", 1, [], 1, 70, 45, ["Platforms are built in three quarters of the time"]),
-	study("bulk", "Bulk orders", "Harbour", 2, ["yard"], 2, 150, 75, ["Platforms cost a tenth less"]),
-	study("tugs", "Tug overhaul", "Harbour", 2, ["yard"], 2, 110, 60, ["The fleet's tugs are a quarter faster"]),
-	study("pilots", "Harbour pilots", "Harbour", 3, ["bulk", "tugs"], 3, 260, 100, ["A jammed harbour slows the yard a fifth less"]),
+	study("tugs", "Tug overhaul", "Harbour", 1, [], 2, 110, 60, ["The fleet's tugs are a quarter faster"]),
 	study("market", "Night market", "Civic", 1, [], 1, 60, 45, ["Every household a little happier"]),
 	study("clerks", "Tax clerks", "Civic", 2, ["market"], 2, 130, 60, ["A tax change sinks in after 40 seconds, not 60"]),
 	study("festival", "Founding day", "Civic", 2, ["market"], 2, 160, 75, ["Every household happier again"]),

@@ -453,7 +453,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const ground = (x: number, z: number) => scenery.ground(x + adrift.x, z + adrift.z) ?? villageGround(allVillages(), x + adrift.x, z + adrift.z) ?? peerGround(x, z) ?? mythGround(x, z);
 	const walled = (x: number, z: number) => scenery.solid(x + adrift.x, z + adrift.z) || villageSolid(allVillages(), x + adrift.x, z + adrift.z);
 	/** Things to gather, in the world's metres; and what lives on the land. */
-	/** Where the supply barge went down: on the seabed a little way off the first quay, clear of the land. In the world's metres. */
+	/** Where the supply barge went down: on the seabed a little way off the starter raft, clear of the land. In the world's metres. */
 	const wreckAt = wreckNear(world.bases[0]?.at ?? site, scenery.ground);
 	// Where the seas run big (the Arctic, the High Seas) a village is a rig, built up on steel legs out of their reach.
 	const villageLift = climate.calm > 1.3 ? 1.5 : climate.calm > 0.8 ? 0.45 : 0;
@@ -1330,7 +1330,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (state !== way.state) {
 			way.state = state;
 			// Not on arriving at a base: only when it changes while it is being watched.
-			if (way.told && time - way.since > 4) ui.news(state === "Anchored" ? "Anchored" : state === "Aground" ? "Aground: held by the shore" : state === "Dragging" ? `Dragging: hold ${h.hold} of ${h.need} platforms` : state === "Pushed" ? "The tug is pushing the town" : "Adrift", state === "Anchored" ? "good" : "bad");
+			if (way.told && time - way.since > 4) ui.news(state === "Anchored" ? "Anchored" : state === "Aground" ? "Aground: held by the shore" : state === "Dragging" ? `Dragging: anchors hold ${h.hold * PLATFORM_CELLS} of ${kitTally().cells} cells` : state === "Pushed" ? "The tug is pushing the base" : "Adrift", state === "Anchored" ? "good" : "bad");
 			way.since = time;
 		}
 		way.told = true;
@@ -1663,7 +1663,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const pump = (rig: Rig, x: number, y: number, byDrone = false) => {
 		const whole = oilPay(rig);
 		if (whole < 1) return false;
-		// A unit of what a rig holds is a barrel of crude: refined, it is fuel in the quay's tank as well as credits.
+		// A unit of what a rig holds is a barrel of crude: refined, it is fuel in the raft's fuel tank as well as credits.
 		fuelStore.oil = Math.min(STORE_MOST, fuelStore.oil + rig.held * BARREL);
 		rig.held = 0;
 		credits += whole;
@@ -2944,7 +2944,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (find.lies === "shoal" && time - me.netted < netWait()) return audio.deny();
 		if (carried() >= kit().carry) {
 			audio.deny();
-			return ui.news("The bag is full: stow it at a Port or a Dock", "bad");
+			return ui.news("The bag is full: stow it on your raft", "bad");
 		}
 		if (find.lies === "shoal") {
 			const tool = shoalTool();
@@ -2988,7 +2988,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		ui.work?.({ label: work.label, done });
 	};
-	/** A life is lost. The screen goes dark; they wake on the home quay with half of what was in the bag, or it is over. */
+	/** A life is lost. The screen goes dark; they wake on the starter raft with half of what was in the bag, or it is over. */
 	let fade: null | { since: number; turned: boolean; why: "shark" | "drowned" | "starved" | "lurker" | "cold" } = null;
 	const loseLife = (why: "shark" | "drowned" | "starved" | "lurker" | "cold") => {
 		if (fade) return;
@@ -3025,7 +3025,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			else body.bag.delete(id);
 		}
 		if (body.lives <= 0) {
-			// The last life: fished out by the town's tug and put back on the home quay, the bag gone and the town's purse lighter. Nothing ends.
+			// The last life: fished out by the town's tug and put back on the starter raft, the bag gone and the town's purse lighter. Nothing ends.
 			const fine = mode.creative ? 0 : Math.min(FINE_MOST, Math.ceil(credits * FINE));
 			credits -= fine;
 			body.lives = kit().life;
@@ -3051,8 +3051,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		living.holdTool(id);
 		syncKit();
 	};
-	/** Puts the colonist on the home quay, looking at their town from close by. */
-	// ── Fuel: what each boat runs on, what the quay has in its tank, and the cans carried (fuel.ts) ─────────────────────
+	/** Puts the colonist on the starter raft, looking at their town from close by. */
+	// ── Fuel: what each boat runs on, what the raft has in its tank, and the cans carried (fuel.ts) ─────────────────────
 	/** Each boat's tank or battery. A boat is full when it is first had: built, learned or given. */
 	const tanks = new Map<VesselId, Tank>((Object.entries(fuelKept?.tanks ?? {}) as [VesselId, [number, number, number]][]).filter(([id]) => id in ENERGY).map(([id, kept]) => [id, keptTank(id, kept)]));
 	const tankOf = (id: VesselId) => {
@@ -3063,7 +3063,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		return tank;
 	};
-	/** Litres of each fuel in the quay's tank, and full jerrycans carried. */
+	/** Litres of each fuel in the raft's fuel tank, and full jerrycans carried. */
 	const fuelStore: Record<FuelKind, number> = { bio: fuelKept?.store[0] ?? STORE_START.bio, oil: fuelKept?.store[1] ?? STORE_START.oil };
 	const cans: Record<FuelKind, number> = { bio: fuelKept?.cans[0] ?? 0, oil: fuelKept?.cans[1] ?? 0 };
 	/** Whether a boat is the colonist's to take out: the skiff always, one given, one learned, or any in Creative. */
@@ -3133,9 +3133,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const kitWorks = createWorks(save?.kit);
 	/** Where a structure's grid lies (works.ts): the first's is the town's own. */
 	const frameOf = (s: number): Frame => kitWorks.get(s)?.frame ?? BASE_FRAME;
-	// A new base begins on its starter raft (migrate.ts `STARTER_RAFT`), laid in the first structure where the home quay
+	// A new base begins on its starter raft (migrate.ts `STARTER_RAFT`), laid in the first structure where the starter raft
 	// used to be: pontoons at the waterline, a deck over them, rails on three sides, and what a castaway starts with.
-	// The same cell migrate.ts lays an old base's starter raft round: the one the quay's middle was in.
+	// The same cell migrate.ts lays an old base's starter raft round: the one the raft's middle was in.
 	const homeCell = [Math.floor(site.x / BLOCK), Math.floor(site.z / BLOCK)] as const;
 	if (!save) for (const [x, y, z, id, turn] of STARTER_RAFT) kitWorks.put(0, Number(x) + homeCell[0], Number(y), Number(z) + homeCell[1], String(id), Number(turn ?? 0), 0, 0);
 	let kitBoxAt = -1;
@@ -4009,17 +4009,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const droneView = createDroneView(scene);
 	/** Builder drones are a Hamlet's (tiers.ts): a raft or an outpost has not the hands to run them. Creative has them from the start. */
 	const dronesOpen = () => mode.creative || tier >= opensAt("drone");
-	/** Where the drones take parts on, and where the first of them live: slung under the home quay, below its hull. */
+	/** Where the drones take parts on, and where the first of them live: slung under the starter raft, below its hull. */
 	const supplyAt = () => {
 		const c = homeSpot();
 		return { x: c.x, y: -0.8, z: c.z };
 	};
-	/** The cradle they live in there hangs a little to one side of the quay's middle, clear of the mooring buoy and its chain. */
+	/** The cradle they live in there hangs a little to one side of the raft's middle, clear of the mooring buoy and its chain. */
 	const cradleAt = () => {
 		const at = supplyAt();
 		return { x: at.x - 0.45, y: at.y, z: at.z };
 	};
-	/** Where the drones live: the cradle under the home quay, and under every Drone dock built at the water's edge. */
+	/** Where the drones live: the cradle under the starter raft, and under every Drone dock built at the water's edge. */
 	let docksAt = -1;
 	let docksNow: Dock[] = [];
 	const docks = () => {
@@ -4045,7 +4045,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let nightShare = 0;
 	let noSquid = false;
 	/**
-	 * The drone dock the player is at, where drones are built: the cradle under the middle of the home quay, stood over;
+	 * The drone dock the player is at, where drones are built: the cradle under the middle of the starter raft, stood over;
 	 * or a Drone dock built at the water's edge, stood or swum beside. Null before a Hamlet, and anywhere else.
 	 */
 	const DOCK_REACH_AT = 0.36;
@@ -4157,7 +4157,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let droneBuilt = 0;
 	/** One frame of the drones: they go on with what is marked, and what they did is done to the build; the squid and the wrecks. */
 	const runDrones = (dt: number) => {
-		// Before a Hamlet there are no drones to run or to draw: the first comes to the quay with the tier.
+		// Before a Hamlet there are no drones to run or to draw: the first comes to the raft with the tier.
 		if (!dronesOpen()) return;
 		for (const e of rovFleet.step(dt, droneEnv())) {
 			if (e.type === "built") {
@@ -5033,7 +5033,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		dirty = true;
 	};
-	/** Until when the quay's crane has something to lift: a bag stowed or a sale made sets it going for a round. */
+	/** Until when the raft's crane has something to lift: a bag stowed or a sale made sets it going for a round. */
 	let craneUntil = 0;
 	const craneHooks = new Map<string, { hook: ReturnType<typeof models.craneHook>; clock: number; out: number; drop: number; post: { x: number; z: number } }>();
 	/** A crane's round, in seconds: down and up at the deck, out along the jib, down and up over the water, back. */
@@ -5756,7 +5756,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		if (me.trawl) return Math.abs(tug.speed) > 0.35 ? `Trawling · ${trawled} fish` : "Trawl out: get way on";
 		if (stormAhead(tug)) return "Storm ahead";
-		if (pushing) return "Pushing the town";
+		if (pushing) return "Pushing the base";
 		if (iy > CRUISE + 0.05) return "Full ahead";
 		if (iy > 0.05) return "Ahead";
 		if (iy < -0.05) return tug.speed > 0.3 ? "Braking" : "Astern";
@@ -5884,7 +5884,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const note = pumping ? "Fuelling" : shore > 0 && level < 0.999 ? "Charging at home" : solar >= 0.01 && (level < 0.999 || motorNow.level > 0.02) ? `Solar ${solar.toFixed(2)} kW` : "";
 		return { label: energy.drive === "electric" ? "Battery" : "Fuel", level, range: level <= 0.001 ? "Empty" : Number.isFinite(range) ? `Range ${rangeText(range)}` : "", note, tone: level <= 0.001 ? "bad" : level < LOW ? "warn" : "" };
 	};
-	/** What the helm's line offers for the tank: filling up beside the quay, a can poured in, a tow home when it is low. */
+	/** What the helm's line offers for the tank: filling up beside the raft, a can poured in, a tow home when it is low. */
 	const fuelKeys = (tug: (typeof tugs)[number]): { key?: string; label: string; act?: Act }[] => {
 		const energy = ENERGY[me.vessel];
 		if (energy.drive === "wind" || mode.creative) return [];
@@ -5902,7 +5902,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (tankLevel(me.vessel, tank) < LOW && !nearQuay(tug.x, tug.z) && (tug.depth ?? 0) < 0.05 && !(tug.alt ?? 0)) list.push({ key: "H", label: `Whistle for a tow home: ${Math.min(Math.max(0, Math.floor(credits)), towFee(Math.hypot(home.x - tug.x, home.z - tug.z)))} credits`, act: "hold" });
 		return list;
 	};
-	/** What the quay's fuel point and its still offer somebody standing at them. */
+	/** What the raft's fuel point and its still offer somebody standing at them. */
 	const quayFuelKeys = (): { key?: string; label: string; act?: Act }[] => {
 		const list: { key?: string; label: string; act?: Act }[] = [];
 		if (atFuelPoint()) {
@@ -5915,7 +5915,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		return list;
 	};
-	/** G at the helm: the quay's pump into the tank when she lies beside it, else a can from aboard. */
+	/** G at the helm: the raft's pump into the tank when she lies beside it, else a can from aboard. */
 	const fillUp = () => {
 		const tug = tugs[0];
 		const energy = ENERGY[me.vessel];
@@ -5956,7 +5956,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (took) ui.news(`${full ? "Tank full" : "Fuelled"}: ${took} from the fuel tank`, "good");
 		dirty = true;
 	};
-	/** G at the fuel point, on foot: a jerrycan filled from the quay's tank, oil before bio-fuel. */
+	/** G at the fuel point, on foot: a jerrycan filled from the raft's fuel tank, oil before bio-fuel. */
 	const fillCan = () => {
 		if (cans.bio + cans.oil >= CANS_MOST) {
 			audio.deny();
@@ -5973,7 +5973,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		dirty = true;
 		ui.news(`A jerrycan of ${FUELS[kind].name}: ${cans.bio + cans.oil} carried`, "good");
 	};
-	/** K at the still: a batch of bio-fuel from kelp and fish, into the quay's tank. */
+	/** K at the still: a batch of bio-fuel from kelp and fish, into the raft's fuel tank. */
 	const pressFuel = () => {
 		if (have("kelp") < BATCH.kelp || have("fish") < BATCH.fish) {
 			audio.deny();
@@ -5992,7 +5992,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/**
 	 * Fuel from somewhere else (a village's pump, a trader, a find): `into` the boat the colonist is aboard, a can in
-	 * the bag, or the quay's tank. Returns the litres that went in, for whoever sells it to charge for.
+	 * the bag, or the raft's fuel tank. Returns the litres that went in, for whoever sells it to charge for.
 	 */
 	const takeFuel = (kind: FuelKind, litres: number, into: "tank" | "can" | "store") => {
 		let took = 0;
@@ -6035,7 +6035,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/**
 	 * H at the helm, low or dry and away from home: a salvage tug takes the boat's line and brings her in to the
-	 * quay, for a callout and so much a hundred metres. Whoever cannot pay it all pays what they have.
+	 * raft, for a callout and so much a hundred metres. Whoever cannot pay it all pays what they have.
 	 */
 	const towHome = () => {
 		const tug = tugs[0];
@@ -6076,7 +6076,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		audio.horn();
 		return ui.news(dry ? `The ${boatWord()} is dry: a salvage tug brings her${fee ? `, for ${fee} credits` : ""}` : `${VESSELS[me.vessel].name} coming`, "good");
 	};
-	/** Every frame: the sun on a panel and the shore lead on a battery, for every boat nobody is driving; and the quay's pump while it runs. */
+	/** Every frame: the sun on a panel and the shore lead on a battery, for every boat nobody is driving; and the raft's pump while it runs. */
 	const fuelTick = (dt: number) => {
 		if (mode.creative) return;
 		const sun = sunNow();
@@ -6085,7 +6085,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		for (const id of VESSEL_ORDER) {
 			if (ENERGY[id].drive !== "electric" || !hasBoat(id)) continue;
 			const lying = spares.find((one) => one.kind === id);
-			// The one out is run by its own helm while somebody is at it; one put away is at the quay.
+			// The one out is run by its own helm while somebody is at it; one put away is at the raft.
 			if (id === me.vessel) {
 				if (me.aboard !== 0 && own?.placed) runMotor(id, tankOf(id), 0, dt, { sun, shore: shoreFor(id, own.x, own.z) });
 			} else runMotor(id, tankOf(id), 0, dt, { sun, shore: lying ? shoreFor(id, lying.x - adrift.x, lying.z - adrift.z) : powered ? SHORE : 0 });
@@ -6108,7 +6108,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const range = rangeOf(me.vessel, tank, { sun: sunNow(), laden: false, tuned: tunedNow() });
 		return { drive: ENERGY[me.vessel].drive, level: mode.creative ? 1 : tankLevel(me.vessel, tank), bio: tank.bio, oil: tank.oil, kwh: tank.kwh, range: Number.isFinite(range) ? range * METRE : null, dead: motorNow.dead, rowing: motorNow.rowing, limp: motorNow.limp, solar: motorNow.solar, throttle: motorNow.level, pumping, shore: shoreFor(me.vessel, tug.x, tug.z), sun: sunNow(), store: { ...fuelStore }, cans: { ...cans } };
 	};
-	/** Boats left lying on the water when another was taken out away from the quay, in the world's frame: each can be swum to and boarded again. */
+	/** Boats left lying on the water when another was taken out away from the raft, in the world's frame: each can be swum to and boarded again. */
 	const spares: { kind: VesselId; x: number; z: number; heading: number; boat: ReturnType<typeof createBoat> }[] = [];
 	const placeFleet = () => {
 		for (const one of spares) {
@@ -6148,8 +6148,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const next = to ?? nextVessel();
 		if (!tug || me.aboard !== 0 || !next || (!anywhere && !canChange(tug))) return audio.deny();
 		const lying = spares.find((one) => one.kind === next);
-		// Away from the quay the boat left is left lying, and the new one put out beside it: there can be a tug, a sub and
-		// a seaplane all out at once. At the quay one is put away for the other, as before.
+		// Away from the raft the boat left is left lying, and the new one put out beside it: there can be a tug, a sub and
+		// a seaplane all out at once. At the raft one is put away for the other, as before.
 		const beside = { x: tug.x - Math.sin(tug.heading) * 1.5, z: tug.z + Math.cos(tug.heading) * 1.5 };
 		const room = !atQuay(tug) && !anywhere && (ground(beside.x, beside.z) ?? -9) < -0.3 && offBase(beside.x, beside.z) > TUG_ROOM;
 		if (lying) takeSpare(lying);
@@ -6381,8 +6381,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			changeBoat();
 			return;
 		}
-		// At the helm G fills the tank (from the quay beside her, or a can aboard) and H whistles for a tow home; on
-		// the quay G fills a can at the fuel point and K runs the still.
+		// At the helm G fills the tank (from the raft beside her, or a can aboard) and H whistles for a tow home; on
+		// the raft G fills a can at the fuel point and K runs the still.
 		if (what === "feed" && me.aboard === 0) return fillUp();
 		if (what === "hold" && me.aboard === 0) return towHome();
 		if (what === "feed" && atFuelPoint()) return fillCan();
@@ -6420,7 +6420,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (what === "sleep") return sleep();
 		// Looking at a machine, K raises it a mark where it stands.
 		if (what === "make" && machineAimed()) return upgradeAimed();
-		// At a drone dock (the cradle in the middle of the home quay, or a Drone dock built at the water's edge), K builds a drone.
+		// At a drone dock (the cradle in the middle of the starter raft, or a Drone dock built at the water's edge), K builds a drone.
 		if (what === "make" && dockHere() && !atBench()) return buyDrone();
 		if (what === "make") return make();
 		if (what === "horn") {
@@ -6524,7 +6524,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				return ui.news("Fish from the edge of a deck, looking out over open water", "bad");
 			}
 			if (netOut() > 0) return audio.deny();
-			// A cast from the quay lands food for the larder; often there is a fish in it for the bag as well.
+			// A cast from the raft lands food for the larder; often there is a fish in it for the bag as well.
 			if (put("fish", 1)) {
 				body.harvested++;
 				todo.add("fish");
@@ -6591,7 +6591,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const who = { id, name: nameOf(id), job: callingOf(id), mood: "happy" as Mood };
 		audio.babble("happy");
 		calling = true;
-		ui.incident({ who, says: "I saw your decks from the rocks. I have not slept in three nights. Is there room?", choices: [{ label: "Come aboard", note: "", dim: false }, { label: "Not now", note: "", dim: false }] }, (n) => {
+		ui.incident({ who, says: "I saw your raft from the rocks. I have not slept in three nights. Is there room?", choices: [{ label: "Come aboard", note: "", dim: false }, { label: "Not now", note: "", dim: false }] }, (n) => {
 			calling = false;
 			ui.incident(null);
 			if (n !== 0) return;
@@ -7181,7 +7181,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				tug.boat.trim(me.boom, heel + (tug.roll ?? 0));
 			}
 			// A sub goes down while C is held and up while Space is, no deeper than half a metre off the bottom, on its battery:
-			// charged at the quay, and nowhere else.
+			// charged at the raft, and nowhere else.
 			if (vessel.dives) {
 				const floor = floorAt(tug.x + adrift.x, tug.z + adrift.z);
 				// Flat, she drops her weight and comes up of herself: that takes no power.
@@ -8251,7 +8251,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			/** What has been found and read, what was answered to a favour, the card that is up, and whether a villager is talking. */
 			story: { seen: [...story.seen], choices: { ...story.choices }, telling: telling?.id ?? null, asking: life.talking() ? "village" : null },
 		}),
-		/** For tests: run a shift now; cast a net off the quay; collect from a deck (or everything); bring a fragment of lore on as its card; answer the card that is up. */
+		/** For tests: run a shift now; cast a net off the raft; collect from a deck (or everything); bring a fragment of lore on as its card; answer the card that is up. */
 		testShift() {
 			payday();
 		},
@@ -8689,7 +8689,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			harbour: atHarbour() || !!atMarket(),
 			credits: !mode.creative,
 			rows: ITEM_IDS.filter((id) => have(id) > 0).map((id) => ({ id, label: itemName(id, 2), carried: body.bag.get(id) ?? 0, stored: body.store.get(id) ?? 0, price: atHarbour() ? sellsFor(id) : (atMarket()?.pays(id) ?? sellsFor(id)), food: foodOf(id) })),
-			// Full jerrycans carried, by what is in them, and what the quay's tank holds: nothing of either in Creative.
+			// Full jerrycans carried, by what is in them, and what the raft's fuel tank holds: nothing of either in Creative.
 			cans: mode.creative ? [] : FUEL_KINDS.filter((kind) => cans[kind] > 0).map((kind) => ({ label: `Jerrycan of ${FUELS[kind].name}, ${CAN} L`, n: cans[kind] })),
 			quayFuel: mode.creative ? "" : storeWord(),
 		}),
@@ -8829,7 +8829,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		},
 		/**
 		 * For tests: sets what is in the boat out (`level` 0 to 1 of her tank or battery, of `kind` for a tank), in the
-		 * quay's tank (litres of each) and how many full cans are carried. Returns the fuel as `debug().boat.fuel` has it.
+		 * raft's fuel tank (litres of each) and how many full cans are carried. Returns the fuel as `debug().boat.fuel` has it.
 		 */
 		testFuel(set: { level?: number; kind?: FuelKind; store?: Partial<Record<FuelKind, number>>; cans?: Partial<Record<FuelKind, number>> } = {}) {
 			const tank = tankOf(me.vessel);
@@ -8845,7 +8845,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		/**
 		 * Fuel, for the chart, a hotbar or a village's pump: the boat out and what is in her, how far each boat the
 		 * colonist has would go from here on what is in it (metres at the cruise; null without end), each boat's range on
-		 * a full tank (`full`), the quay's tank and the cans carried.
+		 * a full tank (`full`), the raft's fuel tank and the cans carried.
 		 */
 		fuel() {
 			const sun = sunNow();
@@ -8860,7 +8860,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				cans: { ...cans },
 			};
 		},
-		/** Fuel from outside the base (a village's pump, a trader): into the boat the colonist is aboard, a can in the bag, or the quay's tank. Returns the litres taken. */
+		/** Fuel from outside the base (a village's pump, a trader): into the boat the colonist is aboard, a can in the bag, or the raft's fuel tank. Returns the litres taken. */
 		takeFuel,
 		/** A village's pump, as the villages' trading posts sell it: litres of oil into the boat out, or a can; false if nothing could be taken. */
 		villageFuel,
@@ -9311,14 +9311,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					title: d.state === "Anchored" ? "Anchored" : `${d.state} · ${fmt(d.knots)} kn ${d.point}`,
 					lines: [
 						`Current ${fmt(Math.hypot(s.vx, s.vz) * 1.94)} kn toward ${flowing.point}: it swings round with the days${weather === "Clear" ? "" : ` · ×${CURRENT_IN[weather]} in ${weather.toLowerCase()} weather`}`,
-						`Hold ${d.hold} for ${d.need} platforms: ${d.anchors} anchor${d.anchors === 1 ? "" : "s"} × ${ANCHOR_HOLDS}${d.up ? " (hauled up)" : ""}${d.piles ? ` · ${d.piles} foundation${d.piles === 1 ? "" : "s"} × ${FOUNDATION_HOLDS}` : ""}`,
-						d.hold >= d.need ? "Held: the town does not move" : d.hold > 0 ? `Short of hold: it drags at ${Math.round(DRAG * (1 - d.hold / Math.max(1, d.need)) * 100)}% of the current` : "Nothing down: it goes with the current",
+						`Holds ${d.hold * PLATFORM_CELLS} of ${kitTally().cells} cells built: ${d.anchors} anchor${d.anchors === 1 ? "" : "s"} × ${ANCHOR_HOLDS * PLATFORM_CELLS}${d.up ? " (hauled up)" : ""}${d.piles ? ` · ${d.piles} foundation${d.piles === 1 ? "" : "s"} × ${FOUNDATION_HOLDS * PLATFORM_CELLS}` : ""}`,
+						d.hold >= d.need ? "Held: the base does not move" : d.hold > 0 ? `Short of hold: it drags at ${Math.round(DRAG * (1 - d.hold / Math.max(1, d.need)) * 100)}% of the current` : "Nothing down: it goes with the current",
 						d.state === "Aground" ? "Aground: the shore is holding it" : "",
 						`Water here: Fish ${dots(pips(here.fish, 0.5, 1.8))} · Ore ${dots(pips(here.ore, 0.45, 2.1))} · Soil ${dots(pips(here.soil, 0.65, 1.65))} · Shelter ${dots(pips(-here.calm, -1.3, -0.6))}`,
 						`${shown(Math.hypot(adrift.x, adrift.z))} m from where it was founded`,
 						`Seabed builds serve within ${shown(SEABED_REACH)} m of the town's edge: ${serving.filter((b) => !tied(b)).length} in reach, ${sunk.length - serving.length} left behind`,
 						"Sea: drop or haul up the anchors, and add one. Anchors and Foundations are built from the Seabed group of the parts",
-						"With nothing down, your tug pushes the town: bow against a deck, engine ahead",
+						"With nothing down, your tug pushes the base: bow against its hull, engine ahead",
 					].filter(Boolean),
 				};
 			}

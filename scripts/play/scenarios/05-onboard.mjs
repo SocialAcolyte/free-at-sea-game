@@ -19,7 +19,7 @@ const enter = async (game, { mode } = {}) => {
 	await game.click("[data-establish]");
 	await game.waitDom(`document.body.dataset.screen === "play" && !!window.__game?.()`, { timeout: 20000, what: "the game to start" });
 };
-/** A new world with the first steps put away: somebody standing on the home quay. */
+/** A new world with the first steps put away: somebody standing on the starter raft. */
 const fresh = async (ctx, { mode = "Medium", site = 0, map, place, ...options } = {}) => {
 	const game = await ctx.open(options);
 	await game.begin({ mode, name: "Mara Voe", site, map, place });
@@ -88,11 +88,11 @@ const SCENARIOS = [
 			await enter(game);
 			equal(await game.dom(TOUR), "", "the tour in the game's first moment");
 			const premise = await until(async () => (await game.dom(TOUR)) || false, { timeout: 8000, what: "the premise" });
-			matches(premise, /^1 OF 11 \| You are alone on a quay at sea\. Gather what the water gives, make tools at the workbench, and build out from the quay\./i, "the first line");
+			matches(premise, /^1 OF 11 \| You are alone on a raft at sea\. Gather what the water gives, make tools at the workbench, and build out from the raft\./i, "the first line");
 			// The view is turned while the premise is up.
 			await game.page.drag(1040, 420, 1120, 420);
 			await sleep(7000);
-			matches(await game.dom(TOUR), /You are alone on a quay/i, "the premise, seven seconds on");
+			matches(await game.dom(TOUR), /You are alone on a raft/i, "the premise, seven seconds on");
 			// The view was turned under the premise: that step is passed over, and the next is to walk.
 			const next = await until(
 				async () => {
@@ -160,7 +160,7 @@ const SCENARIOS = [
 	},
 	{
 		name: "easy-idle",
-		about: "The world step says what Easy means for the body and for the town; on Easy hunger comes on at 0.6 of the pace, the first day never goes under hungry, and somebody who only stands on the quay is alive at 600 s",
+		about: "The world step says what Easy means for the body and for the town; on Easy hunger comes on at 0.6 of the pace, the first day never goes under hungry, and somebody who only stands on the raft is alive at 600 s",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -236,7 +236,7 @@ const SCENARIOS = [
 	},
 	{
 		name: "first-wood",
-		about: "A new save has three pieces of driftwood within 10 m of the ladder, a gull over each and one sitting on it; scrap and shells glint near the eye; a line through a hull reads round the quay; following the line, something is in the bag within 45 s",
+		about: "A new save has three pieces of driftwood within 10 m of the ladder, a gull over each and one sitting on it; scrap and shells glint near the eye; a line through a hull reads round the raft; following the line, something is in the bag within 45 s",
 		timeout: 150000,
 		query: { fast: "1" },
 		async run(ctx) {
@@ -301,7 +301,7 @@ const SCENARIOS = [
 			atLeast(bright, 1, "scrap or shells near enough to glint");
 			atLeast(glints, 1, "glints drawn in four and a half seconds beside a shell");
 
-			// A newcomer on the quay: over the rail, then whatever the line says.
+			// A newcomer on the raft: over the rail, then whatever the line says.
 			await game.call(`g.testSwim(false)`);
 			await sleep(300);
 			const before = await game.g(`d.body.carried`);
@@ -397,7 +397,7 @@ const SCENARIOS = [
 	},
 	{
 		name: "start-flow",
-		about: "The first screen is New World alone, and with a save Continue, its line and Other worlds; the look is chosen on its own step, with the figure standing on the quay behind",
+		about: "The first screen is New World alone, and with a save Continue, its line and Other worlds; the look is chosen on its own step, with the figure standing on the raft behind",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -410,7 +410,7 @@ const SCENARIOS = [
 			equal(await game.dom(`document.querySelectorAll('[data-looks] button').length`), 14, "looks to choose from");
 			await until(async () => (await game.dom(`window.__stage.debug().shown`)) >= 1, { what: "the view to come to the figure" });
 			const stood = await game.dom(`window.__stage.debug()`);
-			equal([stood.on, stood.look, Array.isArray(stood.figure)], [true, "deckhand", true], "the figure on the quay");
+			equal([stood.on, stood.look, Array.isArray(stood.figure)], [true, "deckhand", true], "the figure on the raft");
 			// On the canvas, in the upper half of the picture.
 			const where = await game.dom(`(() => { const s = window.__scene; const v = s.camera.position.clone().set(...window.__stage.debug().figure).project(s.camera); return { x: v.x, y: v.y, z: v.z }; })()`);
 			truthy(where.z < 1 && Math.abs(where.x) < 0.3 && where.y > -0.2 && where.y < 0.6, `where the figure stands in the view (${JSON.stringify(where)})`);
@@ -501,7 +501,7 @@ const SCENARIOS = [
 			await game.waitDom(`document.body.dataset.screen === "survey"`, { timeout: 20000, what: "the survey" });
 			await game.click("[data-establish]");
 			await game.started();
-			close(await game.g(`d.onboard.zoom`), 1, 0.02, "the view is not held close on the quay");
+			close(await game.g(`d.onboard.zoom`), 1, 0.02, "the view is not held close on the raft");
 
 			// A Raft is left alone however long it stays one: a day and a half on, nothing has come.
 			await game.call(`[g.testBody({ hunger: 100 }), g.testRun(320, 0.1)]`);

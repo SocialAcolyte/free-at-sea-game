@@ -5,7 +5,7 @@
 import { atLeast, atMost, close, equal, falsy, less, more, truthy } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
-/** The player on the home quay in Creative, in clear weather by day. */
+/** The player on the starter raft in Creative, in clear weather by day. */
 const colonist = async (ctx, mode = "Creative") => {
 	const game = await ctx.open();
 	await game.begin({ mode, name: "Mara Voe" });

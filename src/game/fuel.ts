@@ -38,7 +38,7 @@ export const FUELS: Record<FuelKind, { name: string; energy: number }> = {
 export const FUEL_KINDS: readonly FuelKind[] = ["oil", "bio"];
 
 /**
- * The fuel still on the quay: one batch, by hand. An item stands for some 80 kg of what it is (blocks.ts: 60 to 100).
+ * The fuel still on the raft: one batch, by hand. An item stands for some 80 kg of what it is (blocks.ts: 60 to 100).
  * Eighty kilos of wet kelp is about 12 kg dry, and engineered fermentation gets 0.28 kg of ethanol from a kilo of dry
  * kelp (Wargacki et al., Science 335, 2012): 4.3 L a bundle, 13 L from three. Oily fish render about a tenth of their
  * weight as oil, and oil makes its own volume of ester: 9 L from one catch. Together a jerrycan's worth.
@@ -52,10 +52,10 @@ export const CANS_MOST = 2;
  * petrol, diesel and jet fuel (US EIA: 19 to 20 gallons of petrol and 11 to 13 of distillate from a 42-gallon barrel).
  */
 export const BARREL = 120;
-/** What the quay's tank holds of each: six drums' worth. And what the yard leaves in it for a new quay. */
+/** What the raft's fuel tank holds of each: six drums' worth. And what the yard leaves in it for a new raft. */
 export const STORE_MOST = 1200;
 export const STORE_START: Record<FuelKind, number> = { oil: 0, bio: 60 };
-/** Litres a second the quay's pump delivers, as the game counts seconds: a hand-cranked drum pump's 30 L a minute would take all day. */
+/** Litres a second the raft's pump delivers, as the game counts seconds: a hand-cranked drum pump's 30 L a minute would take all day. */
 export const PUMP = 60;
 /** Below this share of a tank or a battery the helm warns. */
 export const LOW = 0.15;
@@ -93,7 +93,7 @@ export interface Energy {
  *    115 FourStroke), a 100 L tank under the sole. A paddle under the gunwale.
  *  - Jet ski: a three-seat runabout (a Sea-Doo GTI 130 or a Yamaha VX): a 60 L tank and 34 L/h wide open. A paddle.
  *  - Mini-sub: a two-seat U-Boat Worx or Triton carries about 20 kWh of lithium for four 1.5 kW thrusters and 1 kW of
- *    life support, lamps and pumps while she is under. No panel and no oars: she is charged at the quay.
+ *    life support, lamps and pumps while she is under. No panel and no oars: she is charged at the raft.
  *  - Seaplane: a Cessna 185 Skywagon on floats: a 300 hp IO-520 burning 95 L/h at full power (26 US gal/h, full
  *    rich) and 55 at the cruise, with 240 L in the wings. A paddle, as every floatplane carries.
  *  - Sailboat: the wind.
@@ -108,7 +108,7 @@ export const ENERGY: Record<VesselId, Energy> = {
 	plane: { drive: "liquid", holds: 240, full: 95, idle: 0.05, solar: 0, hotel: 0, oars: 0.3, unit: "L", about: "300 hp, 95 L/h at full power, 240 L in the wings" },
 };
 /**
- * kW the quay's shore lead gives a battery lying beside it, while the base has power to spare: a 32 A three-phase charge
+ * kW the raft's shore lead gives a battery lying beside it, while the base has power to spare: a 32 A three-phase charge
  * point is 22 kW, and the boat's charger takes 18. A flat skiff is full again in under a minute.
  */
 export const SHORE = 18;
@@ -179,7 +179,7 @@ export interface Ran {
 }
 /**
  * One frame's running: takes what the throttle draws out of the tank, and puts in what the panel (and, lying beside a
- * quay with power, the shore lead: `shore` kW) makes. A liquid tank burns both its fuels in the proportion they are
+ * raft with power, the shore lead: `shore` kW) makes. A liquid tank burns both its fuels in the proportion they are
  * mixed in. Says what throttle the motor could give.
  */
 export const run = (id: VesselId, tank: Tank, throttle: number, dt: number, more: { sun?: number; under?: boolean; tuned?: boolean; shore?: number } = {}): Ran => {
@@ -254,7 +254,7 @@ export const rangeText = (units: number) => {
 export const TOW_FEE = { callout: 5, per100m: 1 } as const;
 export const towFee = (units: number) => TOW_FEE.callout + Math.round((units * METRE) / 100) * TOW_FEE.per100m;
 
-/** The tanks as saved: each boat's, the quay's store, the cans carried, and which boats were given without being learned. */
+/** The tanks as saved: each boat's, the raft's store, the cans carried, and which boats were given without being learned. */
 export interface FuelSave {
 	vessel: VesselId;
 	tanks: Partial<Record<VesselId, [bio: number, oil: number, kwh: number]>>;

@@ -331,7 +331,7 @@ const frameOver = () => {
 /** Why a thing cannot be learned just now, in a line; "" when it can. What is not the town's research is learned at the workbench and nowhere else. */
 const stops = (node: TechNode) => {
 	if (!node.can) return node.why || "Locked";
-	if (!node.town && !selfNow.bench && node.cost !== "") return "At the workbench on the home quay";
+	if (!node.town && !selfNow.bench && node.cost !== "") return "At the workbench on your raft";
 	return "";
 };
 

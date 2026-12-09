@@ -20,7 +20,7 @@ const list = async (game, name) => {
 	await game.waitVisible(`[data-${name}]`);
 };
 
-/** Stands the colonist on the quay in clear weather, for the kit to be laid off it. */
+/** Stands the colonist on the raft in clear weather, for the kit to be laid off it. */
 const onQuay = (game) => game.call(`[g.setWeather("Clear"), g.testStand(0, 0), g.testRun(0.3)]`);
 
 export default [

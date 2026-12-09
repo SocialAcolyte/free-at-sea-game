@@ -1,7 +1,7 @@
 /**
  * Builder drones: small ROVs that build under the water, where no hand can. A part wanted under the water is marked
  * (the game keeps the mark as a blueprint and holds its cost); a drone leaves its dock, takes the part on at the
- * supply point by the home quay, swims it to its cell and assembles it there, then goes on to the next. More drones
+ * supply point by the starter raft, swims it to its cell and assembles it there, then goes on to the next. More drones
  * build faster, more docks reach further, and now and then a squid takes one, which then lies on the seabed as
  * salvage.
  *
@@ -89,7 +89,7 @@ export interface Dock {
 	x: number;
 	y: number;
 	z: number;
-	/** Where its drones hang, if not under its point: the home quay's cradle is a little to one side of its middle. */
+	/** Where its drones hang, if not under its point: the starter raft's cradle is a little to one side of its middle. */
 	cradle?: { x: number; z: number };
 }
 export interface Squid {
@@ -116,7 +116,7 @@ export interface Wreck {
 /** What the drones go by this step. */
 export interface Env {
 	docks: readonly Dock[];
-	/** Where parts are taken on: the foot of the home quay. */
+	/** Where parts are taken on: the foot of the starter raft. */
 	supply: { x: number; y: number; z: number };
 	/** The seabed's height at a point of the town's frame. */
 	floor: (x: number, z: number) => number;
@@ -345,7 +345,7 @@ export const createFleet = (saved?: FleetSave | null) => {
 		if (!load.length) return false;
 		for (const job of load) job.by = drone.id;
 		drone.load = load.map((job) => job.id);
-		// Parts are taken on at the quay; what is only to be taken away or brought up needs nothing carried out.
+		// Parts are taken on at the raft; what is only to be taken away or brought up needs nothing carried out.
 		drone.state = load.some((job) => job.kind === "put") ? "fetch" : "carry";
 		return true;
 	};

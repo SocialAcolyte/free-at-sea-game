@@ -17,7 +17,7 @@ interface Step {
 
 /** The first minutes: over the rail, the first finds, the first thing made, the tug, and the first part built. After that the line under the readouts leads. */
 const STEPS: readonly Step[] = [
-	{ wait: "aim", text: "You are alone on a quay at sea. Gather what the water gives, make tools at the workbench, and build out from the quay.", after: 10 },
+	{ wait: "aim", text: "You are alone on a raft at sea. Gather what the water gives, make tools at the workbench, and build out from the raft.", after: 10 },
 	{ wait: "look", text: "Drag to look around.", touch: "Drag to look around." },
 	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
 	{ wait: "swim", text: "Into the sea: run at the rail, or press J.", touch: "Tap Vault the rail." },

@@ -24,7 +24,7 @@ const shot = async (game, name) => {
 const EYE = 68;
 const through = (power) => (2 * Math.atan(Math.tan((EYE * Math.PI) / 360) / power) * 180) / Math.PI;
 
-/** The player in Creative on the quay at midday in clear weather. */
+/** The player in Creative on the raft at midday in clear weather. */
 const colonist = async (ctx, map) => {
 	const game = await ctx.open();
 	await game.begin({ mode: "Creative", name: "Mara Voe", map });
@@ -71,7 +71,7 @@ const patches = async (game, rects) => {
 const light = (grid) => grid.map(([r, g, b]) => (r + g + b) / 3);
 const mean = (grid) => light(grid).reduce((sum, v) => sum + v, 0) / grid.length;
 const brightest = (grid) => Math.max(...light(grid));
-/** A friend in a dinghy `far` units off the quay on a bearing, for something to look at; where she is in the scene. */
+/** A friend in a dinghy `far` units off the raft on a bearing, for something to look at; where she is in the scene. */
 const sailor = async (game, far, bearing = -0.6) => {
 	const [me, drift] = [await game.g(`d.me`), await game.g(`d.drift`)];
 	const at = { x: me.x + Math.cos(bearing) * far, z: me.z + Math.sin(bearing) * far };
@@ -97,7 +97,7 @@ export default [
 			falsy((await game.g(`d.living.owned`)).includes("glass"), "no magnifying glass beside it");
 			await game.call(`[g.testStand(0.5, -0.5), g.testRun(0.3)]`);
 			equal(await game.call(`g.testHold("telescope")`), "telescope", "what is in the hand");
-			// A sailing boat three hundred metres off the quay.
+			// A sailing boat three hundred metres off the raft.
 			const boat = await sailor(game, 300 / 12);
 			await face(game, boat.x, 0.2, boat.z);
 			await sleep(500);
@@ -216,7 +216,7 @@ export default [
 	{
 		name: "whale",
 		about:
-			"At the helm of a sailing dinghy off the quay, a humpback rolling at the surface a few hundred metres off is not entered in the field guide by the bare eye however long it is looked at; through the telescope (one hand off the tiller) it is, and the line under the round gives its name, its length and how far off it is",
+			"At the helm of a sailing dinghy off the raft, a humpback rolling at the surface a few hundred metres off is not entered in the field guide by the bare eye however long it is looked at; through the telescope (one hand off the tiller) it is, and the line under the round gives its name, its length and how far off it is",
 		timeout: 180000,
 		async run(ctx) {
 			const game = await colonist(ctx);
@@ -273,7 +273,7 @@ export default [
 		timeout: 150000,
 		async run(ctx) {
 			const game = await colonist(ctx);
-			// Somewhere ashore with things to pick up, for where the land is; then back on the quay to look at it.
+			// Somewhere ashore with things to pick up, for where the land is; then back on the raft to look at it.
 			const ashore = await game.call(`g.testAshore()`);
 			truthy(ashore !== false, "land in the place a Colonist starts in");
 			const me = await game.g(`d.me`);

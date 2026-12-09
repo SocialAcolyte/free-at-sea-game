@@ -106,7 +106,7 @@ export interface WorldSave {
 	body?: BodySave;
 	/** What has been gathered from the world and is not back yet: each find and the clock time it returns. */
 	harvest?: [number, number][];
-	/** Where a new world's first driftwood was laid, by the home quay's ladder: empty for a world begun before there was any. */
+	/** Where a new world's first driftwood was laid, by the starter raft's ladder: empty for a world begun before there was any. */
 	flotsam?: [number, number][];
 	/** The stilt villages out on the water (villages.ts): those found, and the caches taken from them. */
 	villages?: { seen: string[]; taken: string[] };

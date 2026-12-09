@@ -171,9 +171,9 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 		into.innerHTML = `
 			<h3>Anchors</h3>
 			<div class="rows">
-				<p class="line" data-about-title="Drift" data-about="An unanchored town goes with the current|Each anchor down holds 4 platforms, each Foundation 8|Short of hold, it drags at half the current for the share it is short|The water under the town sets its fish, ore, soil and shelter"><span>${state}</span><b>Hold ${hold.hold} / ${hold.need}</b><span class="acts">
-					${hold.anchors ? `<button type="button" data-anchors="${hold.up ? "down" : "up"}" data-about-title="${hold.up ? "Drop anchors" : "Haul up anchors"}" data-about="${hold.up ? "Lets every anchor go where the town lies now" : "Hauls every anchor up: the town goes with the current|Foundations stay where they are"}">${hold.up ? "Drop anchors" : "Haul up"}</button>` : ""}
-					${hold.room ? `<button type="button" data-anchor-add data-about-title="Anchor" data-about="One more anchor, off the base where nothing holds it yet|Holds 4 platforms">Anchor${hold.cost ? ` · ${hold.cost}` : ""}</button>` : ""}
+				<p class="line" data-about-title="Drift" data-about="An unanchored base goes with the current|Each anchor down holds 40 cells of what you've built, each Foundation 80|Short of hold, it drags at half the current for the share it is short|The water under the base sets its fish, ore, soil and shelter"><span>${state}</span><b>Hold ${hold.hold} / ${hold.need}</b><span class="acts">
+					${hold.anchors ? `<button type="button" data-anchors="${hold.up ? "down" : "up"}" data-about-title="${hold.up ? "Drop anchors" : "Haul up anchors"}" data-about="${hold.up ? "Lets every anchor go where the base lies now" : "Hauls every anchor up: the base goes with the current|Foundations stay where they are"}">${hold.up ? "Drop anchors" : "Haul up"}</button>` : ""}
+					${hold.room ? `<button type="button" data-anchor-add data-about-title="Anchor" data-about="One more anchor, off the base where nothing holds it yet|Holds 40 cells of what you've built">Anchor${hold.cost ? ` · ${hold.cost}` : ""}</button>` : ""}
 				</span></p>
 			</div>
 			<h3>Waves</h3>
@@ -236,7 +236,7 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 					? `<h3>Open sites</h3><div class="rows">${open
 							.map(
 								(site) =>
-									`<p class="line" data-about-title="Site ${site.n + 1}" data-about="${esc([site.why, ...site.lines, "A new base is a quay, one deck and one anchor"].filter(Boolean).join("|"))}"><span>Site ${site.n + 1} · ${esc(site.good)}</span><b>${metresOf(site.far)} m</b><span class="acts"><button type="button" data-found="${site.n}" ${site.why ? "data-dear" : ""}>Found${site.cost ? ` · ${site.cost}` : ""}</button></span></p>`,
+									`<p class="line" data-about-title="Site ${site.n + 1}" data-about="${esc([site.why, ...site.lines, "A new base is a starter raft and one anchor"].filter(Boolean).join("|"))}"><span>Site ${site.n + 1} · ${esc(site.good)}</span><b>${metresOf(site.far)} m</b><span class="acts"><button type="button" data-found="${site.n}" ${site.why ? "data-dear" : ""}>Found${site.cost ? ` · ${site.cost}` : ""}</button></span></p>`,
 							)
 							.join("")}</div>`
 					: ""
@@ -280,7 +280,7 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 		const bag = game.bag();
 		const kit = kitOf(game);
 		const html = `<h3>${esc(bag.name)}</h3>
-			<p class="note"><span>Bag ${bag.count} / ${bag.limit} · Store ${bag.stored}</span><span>${bag.harbour ? "At the harbour: stow, sell, eat from the store" : "Stow and sell at a Port or a Dock"}</span></p>
+			<p class="note"><span>Bag ${bag.count} / ${bag.limit} · Store ${bag.stored}</span><span>${bag.harbour ? "At the stall: stow, sell, eat from the store" : "Stow it on your raft; sell at a trade stall or a village"}</span></p>
 			<div class="rows">${
 				bag.rows.length
 					? bag.rows
@@ -290,7 +290,7 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 							)
 							.join("")
 					: '<p class="line"><span>Nothing yet: swim, dive and gather</span></p>'
-			}${bag.cans.map((can) => `<p class="line" data-can><span>${esc(can.label)}</span><b>${can.n}</b><span class="acts"></span></p>`).join("")}</div>${bag.quayFuel ? `<p class="note" data-quay-fuel><span>Fuel at the quay: ${esc(bag.quayFuel)}</span></p>` : ""}${bag.harbour && bag.count ? '<p class="acts"><button type="button" data-stow>Stow the bag</button></p>' : ""}${
+			}${bag.cans.map((can) => `<p class="line" data-can><span>${esc(can.label)}</span><b>${can.n}</b><span class="acts"></span></p>`).join("")}</div>${bag.quayFuel ? `<p class="note" data-quay-fuel><span>Fuel on your raft: ${esc(bag.quayFuel)}</span></p>` : ""}${bag.harbour && bag.count ? '<p class="acts"><button type="button" data-stow>Stow the bag</button></p>' : ""}${
 				kit
 					? `<h3>Worn</h3><div class="rows">${kit.worn
 							.map(

@@ -46,7 +46,7 @@ export default [
 	},
 	{
 		name: "fish-eat",
-		about: "F casts the net off the quay for a fish, and not again until it is back in; hunger falls with time; R eats a fish and it feeds",
+		about: "F casts the net off the raft for a fish, and not again until it is back in; hunger falls with time; R eats a fish and it feeds",
 		async run(ctx) {
 			const game = await newWorld(ctx);
 			await game.page.press("f");
@@ -158,16 +158,16 @@ export default [
 			await game.waitFor(`d.swimmer.depth === 0`, { timeout: 20000, what: "to surface" });
 			await game.page.keyUp(" ");
 			await game.waitFor(`d.body.breath >= d.body.kit.breath - 0.01`, { timeout: 15000, what: "breath to come back" });
-			// Out of breath under water costs a life, and puts the swimmer back on the quay.
+			// Out of breath under water costs a life, and puts the swimmer back on the raft.
 			await game.call(`[g.testSwim(true, 3), g.testBody({ breath: 0.4 })]`);
 			await game.waitFor(`d.body.lives === 2`, { timeout: 15000, what: "a life to be lost to drowning" });
-			await game.waitFor(`!d.swimmer.wet && !d.body.fading`, { timeout: 20000, what: "to be brought back to the quay" });
-			close(await game.g(`d.body.breath`), 24, 0.5, "breath back, on the quay");
+			await game.waitFor(`!d.swimmer.wet && !d.body.fading`, { timeout: 20000, what: "to be brought back to the raft" });
+			close(await game.g(`d.body.breath`), 24, 0.5, "breath back, on the raft");
 		},
 	},
 	{
 		name: "harvest",
-		about: "Everything that can be gathered, wherever it lies: F takes it into the bag, it is gone from the world (a shoal after five throws), and the bag is stowed at the quay",
+		about: "Everything that can be gathered, wherever it lies: F takes it into the bag, it is gone from the world (a shoal after five throws), and the bag is stowed at the raft",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await newWorld(ctx);
@@ -179,10 +179,10 @@ export default [
 			for (const key of Object.keys(kinds).sort()) {
 				const [item, lies] = key.split(":");
 				await clearCards(game);
-				// Room in the bag: back to the quay to stow it.
+				// Room in the bag: back to the raft to stow it.
 				if ((await game.g(`d.body.kit.carry - d.body.carried`)) < 3) {
 					await game.call(`g.testSwim(false)`);
-					await game.waitFor(`!d.swimmer.wet && !d.swimmer.ashore`, { what: "to be on the quay" });
+					await game.waitFor(`!d.swimmer.wet && !d.swimmer.ashore`, { what: "to be on the raft" });
 					const carried = await game.g(`d.body.carried`);
 					await game.call(`g.act("stow")`);
 					await game.waitFor(`d.body.carried === 0`, { what: "the bag to be stowed" });
@@ -261,7 +261,7 @@ export default [
 			await game.call(`g.testShark()`);
 			await game.waitFor(`d.body.lives === 2`, { timeout: 40000, what: "the shark to bite" });
 			await game.waitText("[data-fade]", /A SHARK TOOK YOU · 2 LIVES LEFT/i);
-			await game.waitFor(`!d.swimmer.wet && !d.body.fading`, { timeout: 20000, what: "to come to on the quay" });
+			await game.waitFor(`!d.swimmer.wet && !d.body.fading`, { timeout: 20000, what: "to come to on the raft" });
 			const bitten = await game.g(BODY);
 			equal(bitten.bag.wood, 3, "half of each stack in the bag is lost with a life");
 			equal(await game.g(`d.body.escaped`), 1, "sharks got away from");
@@ -314,7 +314,7 @@ export default [
 	},
 	{
 		name: "boats",
-		about: "The dinghy sails on the wind and says its point of sail; the electric skiff is a little slower than the tug and the speedboat outruns both; the sub dives on its battery, says its depth, and is charged at the quay and nowhere else",
+		about: "The dinghy sails on the wind and says its point of sail; the electric skiff is a little slower than the tug and the speedboat outruns both; the sub dives on its battery, says its depth, and is charged at the raft and nowhere else",
 		async run(ctx) {
 			const game = await newWorld(ctx);
 			await game.call(`[g.setWeather("Windy"), g.testNight(0.2), g.testTech("dinghy"), g.testTech("speedboat"), g.testTech("sub"), g.testGo("wreck")]`);
@@ -347,14 +347,14 @@ export default [
 			await game.call(`[g.swim(1), g.testRun(8), g.swim(0), g.testRun(6)]`);
 			const up = await game.g(`({ depth: d.boat.depth, battery: d.boat.battery })`);
 			less(up.depth, 0.05, "back on the surface");
-			atMost(up.battery, under.battery, "and not charging there: a sub is charged at the quay");
+			atMost(up.battery, under.battery, "and not charging there: a sub is charged at the raft");
 			// Flat under the water, she drops her weight and comes up of herself.
 			await game.call(`[g.swim(-1), g.testRun(4), g.swim(0), g.testFuel({ level: 0 }), g.testRun(1)]`);
 			await game.call(`g.testRun(8)`);
 			less(await game.g(`d.boat.depth`), 0.05, "flat, she comes up with no power");
 			// Beside the quay the shore lead charges her.
 			await game.call(`[g.testGo("home"), g.testRun(6)]`);
-			if ((await game.g(`d.boat.fuel.shore`)) > 0) more(await game.g(`d.boat.battery`), 0.5, "charging at the quay");
+			if ((await game.g(`d.boat.fuel.shore`)) > 0) more(await game.g(`d.boat.battery`), 0.5, "charging at the raft");
 			await game.call(`g.testDrive(null)`);
 		},
 	},
@@ -754,7 +754,7 @@ export default [
 			const atStart = (await game.call(`g.testBlocks()`)).count;
 			const count = async () => (await game.call(`g.testBlocks()`)).count - atStart;
 			const PONTOON = `{ id: "float", style: 0, colour: 0, turn: 0, pass: false }`;
-			// In the water a little off the quay, just over the seabed, looking down at it with a pontoon in hand.
+			// In the water a little off the raft, just over the seabed, looking down at it with a pontoon in hand.
 			const off = await game.g(`({ x: d.me.x + 6, z: d.me.z + 6 })`);
 			await game.call(`[g.testSwimAt(${off.x}, -0.2, ${off.z}), g.testRun(0.2)]`);
 			const floor = await game.g(`d.swimmer.floor`);
@@ -1688,7 +1688,7 @@ export default [
 	},
 	{
 		name: "fleet",
-		about: "Away from the quay a boat changed for another is left lying beside it, so a tug, a sub and a seaplane can all be out at once; asking for one that is lying takes it where it lies; a boat lying near a swimmer is climbed into with E",
+		about: "Away from the raft a boat changed for another is left lying beside it, so a tug, a sub and a seaplane can all be out at once; asking for one that is lying takes it where it lies; a boat lying near a swimmer is climbed into with E",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Creative", name: "Mara Voe" });
@@ -2034,7 +2034,7 @@ export default [
 			const far = await game.waitFor(`d.shore.near`, { what: "a Gaunt in sight" });
 			await game.waitFor(`d.shore.near !== null && d.shore.near < ${far} - 1`, { timeout: 20000, what: "the Gaunts to come nearer" });
 			await game.waitFor(`d.body.lives === 2`, { timeout: 40000, what: "the Gaunts to reach the player" });
-			await game.waitFor(`!d.swimmer.ashore && !d.body.fading`, { timeout: 20000, what: "to come to on the quay" });
+			await game.waitFor(`!d.swimmer.ashore && !d.body.fading`, { timeout: 20000, what: "to come to on the raft" });
 			// A night seen out afloat is counted, and is worth Renown.
 			await clearCards(game);
 			const before = await game.g(`({ nights: d.body.nights, renown: d.renown.total })`);
@@ -2061,7 +2061,7 @@ export default [
 			equal([outpost.kit.life, outpost.kit.carry, outpost.kit.breath, outpost.lives], [3, 22, 30, 3], "lives, carry and breath at Outpost");
 			await game.waitText("[data-self]", /BAG \| 0 \/ 22/i);
 			await game.waitText("[data-self-tier]", /OUTPOST/i);
-			// Everything the turbine's plan needs, in order, then the plan: each is paid for from the store, and only at the bench on the home quay.
+			// Everything the turbine's plan needs, in order, then the plan: each is paid for from the store, and only at the bench on the starter raft.
 			const tree = (await game.call(`g.tech()`)).nodes;
 			const chain = [];
 			const need = (id) => {
@@ -2213,7 +2213,7 @@ export default [
 	{
 		name: "last-life",
 		about:
-			"From the second day starving costs a life and leaves the player half fed; the last life lost ends nothing: they wake on the home quay with every life back, the whole bag gone and a fifth of the credits paid, and the world is still there to continue",
+			"From the second day starving costs a life and leaves the player half fed; the last life lost ends nothing: they wake on the starter raft with every life back, the whole bag gone and a fifth of the credits paid, and the world is still there to continue",
 		async run(ctx) {
 			const game = await newWorld(ctx);
 			// Nobody starves on their first day: on to the second morning.
@@ -2231,9 +2231,9 @@ export default [
 			equal(await game.g(`d.credits`), 100, "credits before the last life goes");
 			await game.call(`g.testBody({ hunger: 0.3, lives: 1 })`);
 			await game.waitFor(`d.credits < 100`, { timeout: 30000, what: "the last life to be lost and the rescue paid for" });
-			await game.waitFor(`!d.body.fading`, { timeout: 20000, what: "to come round on the quay" });
+			await game.waitFor(`!d.body.fading`, { timeout: 20000, what: "to come round on the raft" });
 			const woken = await game.g(`({ where: ${WHERE}, lives: d.body.lives, carried: d.body.carried, credits: d.credits, hunger: d.body.hunger })`);
-			equal([woken.where.wet, woken.where.ashore, woken.where.aboard], [false, false, -1], "awake on the home quay");
+			equal([woken.where.wet, woken.where.ashore, woken.where.aboard], [false, false, -1], "awake on the starter raft");
 			equal(woken.lives, 3, "every life back");
 			equal(woken.carried, 0, "the whole bag gone");
 			equal(woken.credits, 80, "a fifth of the credits paid");

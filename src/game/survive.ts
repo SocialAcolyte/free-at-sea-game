@@ -86,7 +86,7 @@ export interface BodySave {
 	breath: number;
 	hunger: number;
 	bag: [ItemId, number][];
-	/** What has been stowed at the quay: it is not carried, and is not lost with a life. */
+	/** What has been stowed at the raft: it is not carried, and is not lost with a life. */
 	store: [ItemId, number][];
 	/** Fish fed to the pod, ever. */
 	friends: number;
@@ -107,7 +107,7 @@ export interface BodySave {
 	chart?: string;
 	/** The standing goals: what has been counted, which three stand, which are done. */
 	todo?: TodoSave;
-	/** The boat out, what is in each boat's tank or battery, the quay's fuel and the cans carried (fuel.ts). */
+	/** The boat out, what is in each boat's tank or battery, the raft's fuel and the cans carried (fuel.ts). */
 	fuel?: FuelSave;
 }
 

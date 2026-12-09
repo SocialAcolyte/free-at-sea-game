@@ -13,7 +13,7 @@ const TOUCH: [string, string][] = [
 	["The list by the stick", "What can be done here: tap one"],
 	["Tap, from Above", "Build what is in hand, pump a rig"],
 ];
-const BASE = ["Each bunk sleeps two: settlers come when a bunk is free", "The next tier counts cells of deck, machines, residents and what the base makes", "Each anchor holds 4 platforms: a base with too few drifts"];
+const BASE = ["Each bunk sleeps two: settlers come when a bunk is free", "The next tier counts cells of deck, machines, residents and what the base makes", "Each anchor holds 40 cells of what you've built: a base with too few drifts"];
 const SELF = ["The hand takes what you look at: the mark turns over it and the list names it", "Half of what is carried is lost with a life; the store is safe", "A lit torch keeps the island's night off; it burns out", "Sleep in the bunk brings the morning"];
 
 const groups = $("[data-help-view]");

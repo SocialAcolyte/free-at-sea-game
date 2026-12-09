@@ -273,7 +273,7 @@ export default [
 			more(far, 5, "well away from home");
 			await game.call(`[g.act("hold"), g.testRun(1.5)]`);
 			const towed = await game.g(`({ credits: d.credits, x: d.boat.x, z: d.boat.z, aboard: d.me.aboard })`);
-			less(Math.hypot(towed.x - before.home.x, towed.z - before.home.z), 4.2, "brought in to the quay");
+			less(Math.hypot(towed.x - before.home.x, towed.z - before.home.z), 4.2, "brought in to the raft");
 			equal(towed.aboard, 0, "still aboard her");
 			less(towed.credits, before.credits + 0.001, "for a fee, or all there was");
 			truthy(before.credits === 0 || towed.credits < before.credits, "something was paid");
@@ -282,12 +282,12 @@ export default [
 	},
 	{
 		name: "quay",
-		about: "Beside the home quay G runs its pump into the tank, oil before bio-fuel, until she is full or the quay is dry; on the quay G fills a jerrycan at the fuel point and K runs a batch through the still",
+		about: "Beside the starter raft G runs its pump into the tank, oil before bio-fuel, until she is full or the quay is dry; on the raft G fills a jerrycan at the fuel point and K runs a batch through the still",
 		query,
 		timeout: 180000,
 		async run(ctx) {
 			const game = await colonist(ctx);
-			// What the tug holds is read off her: a fifth of it in her, half of it in oil at the quay and a sixth in bio-fuel.
+			// What the tug holds is read off her: a fifth of it in her, half of it in oil at the raft and a sixth in bio-fuel.
 			await game.call(`[g.testGo("wreck"), g.testVessel("tug"), g.testGo("home")]`);
 			const holds = Math.round((await game.call(`g.testFuel({ level: 0.2 })`)).oil / 0.2);
 			const [inHer, quayOil, quayBio] = [holds * 0.2, Math.round(holds * 0.5), Math.round(holds / 6)];
@@ -298,7 +298,7 @@ export default [
 			matches(await helm(game), /FUELLING/i, "the helm says so");
 			await game.call(`[g.setAbove(true), g.testRun(0.3)]`);
 			const [boat, drift, places] = [await game.g(`d.boat`), await game.g(`d.drift`), await game.call(`g.testPlaces()`)];
-			// From seaward of her, looking in over her at the fuel point on the quay.
+			// From seaward of her, looking in over her at the fuel point on the raft.
 			const [qx, qz] = [places.fuel.x + drift.x, places.fuel.z + drift.z];
 			const [bx, bz] = [boat.x + drift.x, boat.z + drift.z];
 			const away = Math.hypot(bx - qx, bz - qz) || 1;
@@ -340,7 +340,7 @@ export default [
 			await shot(game, "fuel-still");
 			await game.call(`[g.act("make"), g.testRun(0.3)]`);
 			const after = await game.g(`({ fuel: g.testFuel(), kelp: d.body.store.kelp ?? 0, fish: d.body.store.fish ?? 0 })`);
-			equal(after.fuel.store.bio, 60, "20 L of bio-fuel into the quay's tank");
+			equal(after.fuel.store.bio, 60, "20 L of bio-fuel into the raft's tank");
 			equal([after.kelp, after.fish], [0, 0], "for three kelp and a fish");
 			matches(await prompt(game), /FUEL STILL: WANTS 3/i, "and it wants as much again");
 		},

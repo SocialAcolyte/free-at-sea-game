@@ -30,7 +30,7 @@ export default [
 			const game = await colonist(ctx);
 			await hears(game, `a.mood === "harbour"`, "the harbour's music by day");
 			const calm = await heard(game);
-			equal([calm.space, calm.beds.hiss, calm.danger], ["open", 0, 0], "a clear day on the quay: the open air, no rain, no danger");
+			equal([calm.space, calm.beds.hiss, calm.danger], ["open", 0, 0], "a clear day on the raft: the open air, no rain, no danger");
 			less(calm.beds.wind, 0.3, "hardly any wind");
 			more(calm.beds.sea, 0, "the sea is always there");
 			truthy(calm.voices <= calm.cap, "no more sounding than may");
@@ -47,7 +47,7 @@ export default [
 			await game.call(`[g.testSwim(true, 2.5), g.testRun(0.2)]`);
 			await hears(game, `a.mood === "below" && a.beds.hiss === 0 && a.beds.rumble > 0.5 && a.beds.wind === 0`, "well down: the water's music, no rain, no wind, the weight of the sea");
 
-			// The night, back on the quay.
+			// The night, back on the raft.
 			await game.call(`[g.setWeather("Clear"), g.testSwim(false), g.testNight(0.78), g.testRun(5)]`);
 			await hears(game, `a.mood === "night" && a.space === "open"`, "the night's music");
 
@@ -144,7 +144,7 @@ export default [
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium", name: "Mara Voe" });
 			await game.waitDom(`window.__audio.debug().state === "running"`, { what: "the sound to be running" });
-			equal((await heard(game)).danger, 0, "nothing after anybody on the quay");
+			equal((await heard(game)).danger, 0, "nothing after anybody on the raft");
 			const fins = await count(game, "fin");
 			await game.call(`g.testSwim(true)`);
 			await game.waitFor(`d.swimmer.wet`);

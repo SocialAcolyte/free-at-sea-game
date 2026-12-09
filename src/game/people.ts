@@ -121,7 +121,7 @@ export const SAYINGS: Record<Mind, Lines> = {
 		fine: ["We are eating. I would not say dining.", "More pens. That is all I will say. More pens."],
 	},
 	dark: {
-		sad: ["I read by the neighbour's window.", "The line stops two decks short of us. I have measured.", "No power since Tuesday. The fish do not mind. I do.", "A town with one lamp is a boat."],
+		sad: ["I read by the neighbour's window.", "The line stops two rooms short of us. I have measured.", "No power since Tuesday. The fish do not mind. I do.", "A town with one lamp is a boat."],
 		fine: ["The lights dip when the factory starts. You get used to it. You should not have to."],
 	},
 	taxed: {
@@ -452,7 +452,7 @@ export const FAVOURS: readonly Favour[] = [
 		id: "wind-on-the-east-side",
 		who: ["Engineer"],
 		from: 16,
-		ask: "It blows a steady twelve knots across the east decks and we are doing nothing with it. That is a waste I can hear.",
+		ask: "It blows a steady twelve knots across the east side and we are doing nothing with it. That is a waste I can hear.",
 		short: "2 wind turbines",
 		wants: { build: "wind", count: 2 },
 		reward: { credits: 45, effect: glad("The east wind, put to work") },
