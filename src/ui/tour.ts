@@ -30,13 +30,14 @@ const STEPS: readonly Step[] = [
 	{ wait: "end", text: "The line under your readouts is what the next tier takes. ? lists every key.", touch: "The line under your readouts is what the next tier takes. Menu, Help lists the rest.", after: 10 },
 ];
 
-/** The practice lake: each thing there is to do, done once. Nothing here can go wrong, and nothing costs anything. */
+/** The practice lake: each thing there is to do, done once, building out from the starter raft among them; the goal line asks for more with the kit. Nothing here can go wrong, and nothing costs anything. */
 const GYM: readonly Step[] = [
 	{ wait: "look", text: "The lake: safe water, and everything is free. Drag to look around." },
 	{ wait: "walk", text: "W A S D to walk. Shift runs.", touch: "Push the stick to walk." },
 	{ wait: "swim", text: "Into the water: run at the rail, or press J.", touch: "Tap Vault the rail." },
 	{ wait: "climb", text: "Swim to the ladder. E climbs it.", touch: "Swim to the ladder and tap Climb." },
 	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. Shift click takes it away.", touch: "Tap Build, pick a part and tap to place it." },
+	{ wait: "out", text: "The raft's open side has no rail. With a deck in hand, look out over it and click: the raft grows. Hold the button and look along to lay a row.", touch: "With a deck in hand, tap the water past the raft's open side: the raft grows." },
 	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call the tug, then Board." },
 	{ wait: "buoys", text: "W drives, A D steer. Pass three of the buoys.", touch: "Push the stick to drive. Pass three of the buoys." },
 	{ wait: "end", text: "The channel in the east shore runs out to the sea. Menu, New World begins for real.", after: 16 },
@@ -100,6 +101,7 @@ setInterval(() => {
 	if (game) {
 		const gym = game.gym();
 		if (gym.parts > built) tour.did("kit");
+		if (steps === GYM && gym.out > 0) tour.did("out");
 		if (steps === GYM && gym.buoys >= 3) tour.did("buoys");
 	}
 	if (covered() || app.paused) return;

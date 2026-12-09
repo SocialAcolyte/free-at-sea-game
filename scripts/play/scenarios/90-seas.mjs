@@ -415,7 +415,7 @@ export default [
 	},
 	{
 		name: "lake",
-		about: "The lake is practice: reached from the start screen, a player in Creative on flat fresh water where no shark comes, no storm, no current and no hunger; its prompts teach by doing; nothing of it is saved; and the channel leads out to the real sea",
+		about: "The lake is practice: reached from the start screen, a player in Creative on flat fresh water where no shark comes, no storm, no current and no hunger; its prompts teach by doing, building out from the starter raft among them, and its goals say what to build with the kit; nothing of it is saved; and the channel leads out to the real sea",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -435,6 +435,14 @@ export default [
 			mkdirSync(SHOTS, { recursive: true });
 			await sleep(500);
 			await game.page.screenshot(`${SHOTS}/sea-gym.png`);
+			// Its own goals say what to build with the kit, from the starter raft out.
+			const goals = await game.text("[data-goals]");
+			for (const goal of [/Practice/i, /Decks out from the raft 0 \/ 6/i, /A room/i, /A machine/i, /Buoys 0 \/ 3/i]) matches(goals, goal, "the practice goals");
+			// A deck laid looking out over the raft's open side: the raft grows, and the step and the goal count it.
+			await game.call(`[g.testStand(0.125, -0.17), g.camera.face(-Math.PI / 2, 0.6), g.testRun(0.4), g.pickBlock(1), g.testRun(0.1), g.act("place"), g.testRun(0.3)]`);
+			equal((await game.call(`g.gym()`)).out, 1, "a deck laid out from the raft");
+			await game.waitText("[data-goals]", /Decks out from the raft 1 \/ 6/i);
+			await game.call(`[g.pickBlock(1), g.testRun(0.1)]`);
 
 			// No shark comes for a swimmer, in any weather the sky has elsewhere.
 			await game.call(`[g.testSwim(true), g.testRun(40)]`);

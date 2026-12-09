@@ -2539,6 +2539,34 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const step = todo.list().find((one) => FIRST_STEPS.includes(one.id));
 		return step ? { label: "", chapter: "First steps", items: [{ label: `${step.label} · ${step.done} / ${step.of}`, done: false }] } : null;
 	};
+	/** What practice on the lake asks of the kit, beyond the steps (tour.ts): decks laid out from the starter raft, a room shut in, a machine set down, and the buoys. */
+	const GYM_DECKS = 6;
+	/** The starter raft as practice began: what is built beyond it is what has been practised. */
+	let gymFrom: { cells: number; machines: number } | null = null;
+	let gymAt = -1;
+	let gymBuilt = { out: 0, machines: 0, rooms: 0 };
+	const gymDone = () => {
+		if (gymAt !== kitWorks.stamp()) {
+			gymAt = kitWorks.stamp();
+			const t = kitTally();
+			gymFrom ??= { cells: t.cells, machines: t.machines };
+			gymBuilt = { out: Math.max(0, t.cells - gymFrom.cells), machines: Math.max(0, t.machines - gymFrom.machines), rooms: kitWorks.buoyancy().rooms };
+		}
+		return { ...gymBuilt, buoys: [...practised].filter((label) => label.startsWith("Buoy")).length };
+	};
+	const gymGoals = () => {
+		const done = gymDone();
+		return {
+			label: "",
+			chapter: "Practice",
+			items: [
+				{ label: `Decks out from the raft ${Math.min(done.out, GYM_DECKS)} / ${GYM_DECKS}`, done: done.out >= GYM_DECKS },
+				{ label: "A room walled and decked over", done: done.rooms > 0 },
+				{ label: "A machine set down", done: done.machines > 0 },
+				{ label: `Buoys ${Math.min(done.buoys, 3)} / 3`, done: done.buoys >= 3 },
+			],
+		};
+	};
 	/** What stands between the player and something to be built: its plan is not learned ("Workbench"), or the base's tier is short ("Outpost"); "" when it is sold. */
 	const lockOf = (what: string) => living.lock(what);
 	const titleOf = (id: string) => [...SEABED, ...PARTS].find((kind) => kind.id === id)?.label ?? ({ base: "A second base", lane: "Shipping lanes", dinghy: "Sailboat", sub: "Mini-sub", drone: "Builder drones" } as Record<string, string>)[id] ?? id;
@@ -7935,8 +7963,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 
 			flow = kitFlowOf(baseNow());
 			// The goal line says one thing: the tracked mission's next step; else, in the first hour, its next step; else
-			// what the next tier takes. Practice has its own steps (tour.ts), and none of these over them.
-			ui.goals(world.gym ? null : (missionGoal() ?? firstStep() ?? tierGoals(tier + 1, tierView())));
+			// what the next tier takes. Practice has its own steps (tour.ts) and its own goals: what to build with the kit.
+			ui.goals(world.gym ? gymGoals() : (missionGoal() ?? firstStep() ?? tierGoals(tier + 1, tierView())));
 			ui.body(
 				{
 							lives: body.lives,
@@ -9361,7 +9389,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		/** A far sea's own store in reach, for tests and for whatever shows it: its name, or null. */
 		hoard: () => hoardHere()?.mark.label ?? null,
 		/** The practice lake: whether this world is practice, the targets reached, and how much has been built. */
-		gym: () => ({ on: world.gym === true, lake: seaNow.first.id === GYM, reached: [...practised], buoys: [...practised].filter((label) => label.startsWith("Buoy")).length, parts: kitWorks.size() }),
+		gym: () => ({ on: world.gym === true, lake: seaNow.first.id === GYM, reached: [...practised], parts: kitWorks.size(), ...gymDone() }),
 		/** For tests: the colonist put in the water of a sea, `dx`, `dz` from its middle, with its land built round them. Returns where that is in the world. */
 		testBiome(id: string, dx = 0, dz = 0) {
 			const sea = biomeOf(id);
