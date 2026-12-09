@@ -45,8 +45,9 @@ export default [
 			say(ctx, "radians turned by 100 px of a held mouse, no button down", +turned.toFixed(3));
 			close(turned, 100 * 0.45 * 0.006, 0.02, "the mouse's travel turns the head with no button held");
 
-			// A click under it builds where the middle of the view points, as it always has.
-			await game.call(`[g.camera.face(0, 0.6), g.testRun(0.3), g.pickBlock(1)]`);
+			// A click under it builds where the middle of the view points, as it always has: a deck, looked at out over the
+			// starter raft's open side (its own deck is all taken).
+			await game.call(`[g.testStand(0.125, -0.17), g.camera.face(-Math.PI / 2, 0.6), g.testRun(0.3), g.pickBlock(1)]`);
 			const before = (await game.call(`g.testBlocks()`)).count;
 			await game.page.click(at.x, at.y);
 			await sleep(150);
@@ -596,8 +597,9 @@ export default [
 			less(there, 0.2, "and is there in under a fifth of a second");
 			await game.call(`g.testAimAt(null)`);
 
-			// The button held and the view swept: a row. With the mouse held by the view, as it is played.
-			await game.call(`[g.pickBlock(99), g.testStand(0, 0), g.camera.face(0, 0.75), g.testRun(0.4)]`);
+			// The button held and the view swept: a row, laid out along the starter raft's open side from a step in from it,
+			// looking out over it. With the mouse held by the view, as it is played.
+			await game.call(`[g.pickBlock(99), g.testStand(0.125, -0.0625), g.camera.face(-Math.PI / 2 - 0.35, 0.5), g.testRun(0.6)]`);
 			const mid = await middle(game);
 			await game.page.click(mid.x, mid.y);
 			await game.waitDom(`!!document.pointerLockElement`, { what: "the view to take the mouse" });
@@ -622,9 +624,10 @@ export default [
 			equal((await game.call(`g.testBlocks()`)).count, after, "and letting go builds no more");
 			// Held still, it lays one and no more.
 			const freeSpot = async () => {
-				for (const heading of [3.1, 2.3, -2.3, -1.5, 1.5]) {
+				// At the open side, looking out over it: at the water past the edge, or past the row just laid.
+				for (const [x, pitch] of [[-0.125, 0.75], [0.125, 0.75], [-0.125, 0.5], [0.125, 0.5], [0, 0.5]]) {
 					// The view is given the time to come round and rest there: the cell the hand is on is the one it ends on.
-					await game.call(`[g.camera.face(${heading}, 0.75), g.testRun(0.6)]`);
+					await game.call(`[g.testStand(${x}, -0.17), g.camera.face(-Math.PI / 2, ${pitch}), g.testRun(0.6)]`);
 					await sleep(250);
 					const mark = await game.call(`g.testGhost()`);
 					if (mark.shown && !mark.red) return;
