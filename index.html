@@ -6,6 +6,7 @@
 		<title>Free at Sea</title>
 		<link rel="icon" href="data:," />
 		<link rel="stylesheet" href="/src/style.css" />
+		<link rel="stylesheet" href="/src/ui/phone.css" />
 	</head>
 	<body data-screen="loading">
 		<div aria-hidden="true" class="ground"></div>
@@ -25,6 +26,10 @@
 						<button type="button" class="start" data-new>New World</button>
 						<button type="button" class="start" data-continue hidden>Continue</button>
 						<button type="button" class="start" data-practice aria-label="Lake: practice">Lake</button>
+						<!-- A phone's way in: one word that plays (the saved world, else a new one), the rest small under it. -->
+						<button type="button" class="start phone-only" data-play>Play</button>
+						<button type="button" class="phone-only" data-phone-worlds aria-expanded="false">Worlds</button>
+						<button type="button" class="phone-only" data-phone-settings>Settings</button>
 					</div>
 					<p class="saved" data-saved></p>
 				</div>
@@ -48,6 +53,7 @@
 		<section class="survey" data-survey aria-label="Survey">
 			<div class="sites" data-sites></div>
 			<p class="about site-about" data-site-about></p>
+			<p class="site-step phone-only"><button type="button" data-site-prev aria-label="Previous site">‹</button><button type="button" data-site-next aria-label="Next site">›</button></p>
 			<p class="survey-acts">
 				<button type="button" class="start" data-establish>Establish</button>
 				<button type="button" class="below" data-below aria-pressed="false">Look below</button>
@@ -146,7 +152,9 @@
 		<nav class="boats" data-boats hidden aria-label="Boats"></nav>
 		<nav class="hotbar" data-hotbar hidden aria-label="Build"></nav>
 		<section class="picker" data-picker role="dialog" aria-label="Parts" hidden></section>
-		<p class="turn" aria-live="polite"><span>Turn sideways</span></p>
+		<p class="turn" aria-live="polite">
+			<svg class="turn-icon" viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="12" width="20" height="36" rx="3" /><path d="M46 10a22 22 0 0 1 8 30M54 40l-7-2M54 40l2-7" /></svg><span>Rotate</span>
+		</p>
 		<p class="helm" data-helm hidden>
 			<span><b data-helm-knots></b> <i data-helm-way></i></span>
 			<span><b data-helm-heading></b> <i data-helm-point></i></span>
@@ -203,6 +211,7 @@
 				<div class="group" data-pause-game>
 					<h3>Game</h3>
 					<button type="button" data-help-open>Help</button>
+					<button type="button" class="phone-only" data-menu-settings>Settings</button>
 					<button type="button" data-tour-open>Tour</button>
 					<button type="button" data-picture-open>Picture</button>
 					<button type="button" data-quit>Leave</button>
@@ -212,6 +221,7 @@
 				</div>
 				<div class="group">
 					<h3>Settings</h3>
+					<button type="button" class="phone-only" data-menu-back>Back</button>
 					<div class="rows" data-settings></div>
 					<small data-settings-note></small>
 				</div>

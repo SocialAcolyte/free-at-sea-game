@@ -1,0 +1,952 @@
+/*
+ * A phone: a finger on a small screen, held either way. What a player does not need in the next few seconds is not
+ * shown, and nothing lies over anything else. The title is the name and one word to play; a new world is one screen,
+ * Start pinned at its foot; the survey is a site at a time; the Menu, the lists and the sheets each take the whole
+ * screen, one title and one Close at the top right, and rows big enough to press; the tour is one short line.
+ *
+ * Every word that does something takes a press 44 px tall (--press); nothing is set under 12 px, nor an input under
+ * 16 px (an iPhone zooms the page into one smaller). The words keep the game's own look, the Anton face with a dark
+ * halo; where one is chosen among several they are cards, the chosen one filled in the paper of the talking card.
+ *
+ * The media queries are src/ui/phone.ts's PHONE:
+ *   on its side   (any-pointer: coarse) and (max-height: 30rem)
+ *   upright       (any-pointer: coarse) and (max-width: 47.99rem)
+ * A desk, a narrow window on a desk included, keeps the layout of style.css: the words added for a phone are not shown.
+ */
+:root {
+	--safe-t: env(safe-area-inset-top, 0px);
+	/* A press: the least a thumb can be sure of. */
+	--press: 2.75rem;
+	/* What a sheet, a list, the survey or the tour's line lies on. */
+	--shade: oklch(0.14 0.035 250 / 0.82);
+	--card: oklch(0.14 0.035 250 / 0.42);
+	--rule: oklch(0.965 0.008 85 / 0.12);
+	--edge-line: inset 0 0 0 1px oklch(0.965 0.008 85 / 0.24);
+}
+
+.phone-only {
+	display: none;
+}
+
+/* Over play, held upright: a phone, turning, and one word. */
+.turn-icon {
+	width: 4.5rem;
+	height: 4.5rem;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+@media (orientation: portrait) and (any-pointer: coarse) and (max-width: 47.99rem) {
+	body[data-screen="play"] .turn {
+		align-content: center;
+		background: oklch(0.16 0.035 250 / 0.97);
+		gap: 1rem;
+		font-size: 1.8rem;
+	}
+
+	body[data-screen="play"] .turn span {
+		rotate: none;
+	}
+
+	/* A sheet or a list opened upright is read upright. */
+	body:is([data-sheet], [data-panel])[data-screen="play"] .turn {
+		display: none;
+	}
+}
+
+@media (any-pointer: coarse) and (max-height: 30rem), (any-pointer: coarse) and (max-width: 47.99rem) {
+	/* ───────────── The title: the name, Play, and a row of small words under it. ───────────── */
+	.settings-open,
+	[data-step-of="start"] .saved,
+	.menu .go [data-continue] {
+		display: none;
+	}
+
+	.menu .go {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.5rem;
+		padding-inline: var(--edge-l) var(--edge-r);
+		font-size: 1rem;
+	}
+
+	.menu[data-step="start"] [data-step-of="start"] {
+		justify-self: center;
+		width: min(100%, 36rem);
+	}
+
+	.menu .go > * {
+		order: 1;
+		min-height: var(--press);
+		padding: 0.35rem 0.75rem;
+		border-radius: 0.7rem;
+		background: var(--card);
+		box-shadow: var(--edge-line);
+		font-family: var(--sans);
+		font-size: 0.8rem;
+		font-weight: 600;
+		letter-spacing: 0.1em;
+		opacity: 1;
+		animation: none;
+	}
+
+	.menu .go .phone-only {
+		display: inline-block;
+	}
+
+	.menu .go [data-phone-worlds] {
+		display: none;
+	}
+
+	.menu:has([data-other-worlds]:not([hidden])) .go [data-phone-worlds] {
+		display: inline-block;
+	}
+
+	.menu .go [data-play] {
+		order: 0;
+		flex-basis: 100%;
+		max-width: 18rem;
+		min-height: 4rem;
+		margin-bottom: 0.3rem;
+		border-radius: 1rem;
+		background: var(--paper);
+		color: var(--ink);
+		text-shadow: none;
+		box-shadow: 0 0.4rem 1.6rem oklch(0.12 0.04 250 / 0.35);
+		font-family: var(--hero);
+		font-size: 2.4rem;
+		font-weight: 400;
+		letter-spacing: 0.04em;
+	}
+
+	[data-phone-worlds][aria-expanded="true"] {
+		box-shadow: inset 0 0 0 1.5px var(--gold);
+	}
+
+	/* The other worlds: under the row, only once asked for. Who else is on the network, likewise. */
+	[data-step-of="start"] .lobby {
+		display: none;
+		width: min(36rem, 100%);
+		margin-top: 0.4rem;
+		padding-inline: var(--edge-l) var(--edge-r);
+	}
+
+	.menu[data-worlds-open] [data-step-of="start"] .lobby {
+		display: grid;
+	}
+
+	[data-step-of="start"] .lobby-row {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		align-items: center;
+		gap: 0.4rem 0.5rem;
+	}
+
+	[data-step-of="start"] .lobby-head {
+		display: none;
+	}
+
+	[data-step-of="start"] .lobby :is([data-worlds], [data-lobby-people]) {
+		display: contents;
+	}
+
+	[data-step-of="start"] .lobby button,
+	[data-step-of="start"] .lobby-row > [data-world-new] {
+		min-height: var(--press);
+		margin: 0;
+		padding: 0.3rem 0.85rem;
+		border-radius: 0.7rem;
+		background: var(--card);
+		box-shadow: var(--edge-line);
+		font-size: 1rem;
+	}
+
+	[data-step-of="start"] .lobby [aria-pressed]::before {
+		content: none;
+	}
+
+	[data-step-of="start"] .lobby [aria-pressed="true"] {
+		box-shadow: inset 0 0 0 1.5px var(--gold);
+	}
+
+	/* A name typed: a full press, and 16 px or more so that the page is not zoomed to type it. */
+	.naming input,
+	.lobby input {
+		min-height: var(--press);
+		font-size: max(1rem, 16px);
+	}
+
+	/* ───────────── A new world: one screen, the look and the world together, Start at the foot. ───────────── */
+	.menu:not([data-step="start"]) :is(.title, .step-name) {
+		display: none;
+	}
+
+	.menu:not([data-step="start"]) .choices {
+		top: max(0.5rem, var(--safe-t));
+		bottom: 0;
+		max-height: none;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		align-items: stretch;
+		gap: 0.55rem;
+		overflow: hidden;
+		background: linear-gradient(to bottom, transparent 28%, oklch(0.14 0.035 250 / 0.5) 52%, oklch(0.14 0.035 250 / 0.72));
+	}
+
+	.menu:is([data-step="look"], [data-step="world"]) :is([data-step-of="look"], [data-step-of="world"]) {
+		flex: 0 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.55rem;
+		padding-inline: var(--edge-l) var(--edge-r);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: none;
+	}
+
+	/* The name: its box alone, "A name" written in it. */
+	.naming {
+		font-size: 0;
+		gap: 0;
+	}
+
+	.naming input {
+		width: 100%;
+		font-size: 1.35rem;
+	}
+
+	/* The looks: a row of numbered cards that slides under the thumb. */
+	[data-step-of="look"] .lobby {
+		width: 100%;
+		min-width: 0;
+		margin: 0;
+	}
+
+	[data-step-of="look"] .lobby-row {
+		display: block;
+	}
+
+	[data-step-of="look"] .lobby-head {
+		display: none;
+	}
+
+	.lobby [data-looks] {
+		display: flex;
+		flex-wrap: nowrap;
+		gap: 0.4rem;
+		max-width: 100%;
+		overflow-x: auto;
+		scrollbar-width: none;
+		mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+	}
+
+	.lobby [data-looks] button {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: var(--press);
+		height: var(--press);
+		padding: 0;
+		border-radius: 0.7rem;
+		background: var(--card);
+		box-shadow: var(--edge-line);
+		font-family: var(--hero);
+		font-size: 1.2rem;
+	}
+
+	.lobby [data-looks] button::before {
+		content: none;
+	}
+
+	.lobby [data-looks] button[aria-pressed="true"] {
+		background: var(--paper);
+		color: var(--ink);
+		text-shadow: none;
+		box-shadow: none;
+	}
+
+	/* The sea and how hard: cards, unnamed; the chosen one filled. */
+	.world {
+		gap: 0.55rem;
+	}
+
+	.pick {
+		display: block;
+		width: 100%;
+	}
+
+	.pick > span:first-child {
+		display: none;
+	}
+
+	.pick .row {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.4rem;
+		padding: 0;
+		font-size: 1rem;
+	}
+
+	/* The difficulties and Creative: one row of four. */
+	.pick > .row:has(> [data-modes]) {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+
+	.pick .row .row {
+		display: contents;
+	}
+
+	.pick .row :is(button, .toggle) {
+		min-height: var(--press);
+		margin: 0;
+		padding: 0.3rem 0.75rem;
+		border-radius: 0.7rem;
+		background: var(--card);
+		box-shadow: var(--edge-line);
+		text-align: center;
+		white-space: nowrap;
+		opacity: 0.92;
+	}
+
+	.pick .toggle::before,
+	.pick .toggle[aria-pressed="true"]::before {
+		content: none;
+	}
+
+	.pick .row button[aria-checked="true"],
+	.pick .toggle[aria-pressed="true"] {
+		background: var(--paper);
+		color: var(--ink);
+		text-shadow: none;
+		box-shadow: none;
+		opacity: 1;
+	}
+
+	.pick .toggle[aria-pressed="true"] {
+		background: var(--good);
+	}
+
+	.pick .row[data-off] > button {
+		opacity: 0.4;
+	}
+
+	/* What the sea is: its first line, two lines at most. The rest is for a desk. */
+	.world .about {
+		max-width: 100%;
+		min-height: 0;
+		margin: 0;
+	}
+
+	.world .about > p:not([data-world-about]),
+	[data-world-about] > :not(span:first-of-type) {
+		display: none;
+	}
+
+	[data-world-about] {
+		display: block;
+	}
+
+	[data-world-about] > span:first-of-type {
+		display: -webkit-box;
+		overflow: hidden;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		letter-spacing: 0.08em;
+		text-align: center;
+	}
+
+	/* Back and Start: two halves of a bar along the foot, Start filled. Next is not needed: there is one screen. */
+	.menu:not([data-step="start"]) .nav {
+		flex: none;
+		width: 100%;
+		margin: 0;
+		padding: 0.2rem var(--edge-r) max(0.7rem, calc(var(--safe-b) + 0.2rem)) var(--edge-l);
+		gap: 0.75rem;
+		font-size: 1.6rem;
+	}
+
+	.menu:not([data-step="start"]) .nav [data-next] {
+		display: none;
+	}
+
+	.menu:not([data-step="start"]) .nav [data-start] {
+		display: block;
+	}
+
+	.menu:not([data-step="start"]) .nav button {
+		justify-self: stretch;
+		min-height: 3.1rem;
+		border-radius: 0.8rem;
+		text-align: center;
+		opacity: 1;
+	}
+
+	.menu:not([data-step="start"]) .nav [data-back] {
+		background: var(--card);
+		box-shadow: var(--edge-line);
+	}
+
+	.menu:not([data-step="start"]) .nav [data-start] {
+		background: var(--good);
+		color: var(--ink);
+		text-shadow: none;
+		box-shadow: 0 0.3rem 1.2rem oklch(0.12 0.04 250 / 0.35);
+	}
+
+	/* ───────────── The survey: one site at a time, stepped through, and Establish. ───────────── */
+	.survey {
+		left: 0;
+		right: 0;
+		bottom: 0;
+		max-width: none;
+		padding: 2.5rem var(--edge-r) max(0.7rem, calc(var(--safe-b) + 0.2rem)) var(--edge-l);
+		grid-template-columns: var(--press) minmax(0, 1fr) var(--press);
+		grid-template-areas:
+			"prev card next"
+			"go go go";
+		align-items: center;
+		justify-items: stretch;
+		gap: 0.6rem 0.5rem;
+		background: linear-gradient(to top, oklch(0.14 0.035 250 / 0.8), oklch(0.14 0.035 250 / 0.6) 70%, transparent);
+	}
+
+	.survey .site-step {
+		display: contents;
+	}
+
+	.site-step button {
+		width: var(--press);
+		height: var(--press);
+		border-radius: 50%;
+		background: var(--card);
+		box-shadow: var(--edge-line);
+		font-family: var(--sans);
+		font-size: 1.6rem;
+		font-weight: 300;
+		line-height: 1;
+		text-align: center;
+	}
+
+	[data-site-prev] {
+		grid-area: prev;
+	}
+
+	[data-site-next] {
+		grid-area: next;
+	}
+
+	/* The card: the site's name, its numbers, and what each is under it. Only the chosen site is shown. */
+	.survey .sites,
+	.survey .sites[data-afoot] {
+		grid-area: card;
+		grid-auto-flow: row;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-rows: none;
+		gap: 0.15rem 0.5rem;
+		justify-self: center;
+		width: min(20rem, 100%);
+		text-align: center;
+	}
+
+	.survey .sites[data-afoot] {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.survey .sites .head,
+	.survey .sites button {
+		grid-template-columns: subgrid;
+		grid-template-rows: none;
+		grid-column: 1 / -1;
+		grid-row: auto;
+		justify-items: center;
+	}
+
+	.survey .sites .head {
+		order: 1;
+		padding: 0;
+	}
+
+	.survey .sites .head > span:first-child,
+	.survey .sites .bar,
+	.survey .sites button:not([aria-pressed="true"]) {
+		display: none;
+	}
+
+	.survey .sites button {
+		padding: 0;
+		opacity: 1;
+		color: var(--paper);
+		pointer-events: none;
+	}
+
+	.survey .sites .name {
+		grid-column: 1 / -1;
+		padding: 0;
+		font-size: 1.6rem;
+		color: var(--gold);
+	}
+
+	.survey .sites button[aria-pressed="true"] .name::before {
+		content: none;
+	}
+
+	.survey .sites .cell b {
+		font-size: 1.25rem;
+	}
+
+	.survey .sites .cell[data-best] b {
+		color: var(--good);
+	}
+
+	.survey :is(.site-about, .below) {
+		display: none;
+	}
+
+	.survey-acts {
+		grid-area: go;
+		justify-content: center;
+	}
+
+	.survey .start {
+		width: min(22rem, 100%);
+		min-height: 3.2rem;
+		border-radius: 0.9rem;
+		background: var(--good);
+		color: var(--ink);
+		text-shadow: none;
+		font-size: 1.9rem;
+		text-align: center;
+		box-shadow: 0 0.3rem 1.2rem oklch(0.12 0.04 250 / 0.35);
+	}
+
+	/* ───────────── The Menu, the lists and the sheets: the whole screen, a title, Close at the top right. ───────────── */
+	.panel,
+	.sheet:is(.pause, .help, .journal) {
+		inset: 0;
+		z-index: 8;
+		width: 100%;
+		padding: 0 var(--edge-r) max(1rem, var(--safe-b)) var(--edge-l);
+		display: block;
+		justify-items: stretch;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		text-align: left;
+		background: oklch(0.12 0.035 250 / 0.96);
+		animation: rise 0.18s both;
+	}
+
+	:is(.panel, .sheet) > header {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		justify-content: flex-start;
+		gap: 0.8rem;
+		margin-inline: calc(-1 * var(--edge-l)) calc(-1 * var(--edge-r));
+		padding: max(0.4rem, var(--safe-t)) var(--edge-r) 0.4rem var(--edge-l);
+		background: oklch(0.12 0.035 250 / 0.97);
+	}
+
+	.sheet:is(.tech, .chart) > header {
+		margin: 0;
+		padding-inline: 0;
+		background: none;
+	}
+
+	:is(.panel, .sheet) h2 {
+		font-size: 1.7rem;
+	}
+
+	:is(.panel, .sheet) header :is([data-panel-close], [data-sheet-close]) {
+		order: 9;
+		margin-left: auto;
+		min-height: var(--press);
+		padding: 0 1rem;
+		border-radius: 0.7rem;
+		background: oklch(0.965 0.008 85 / 0.14);
+		font-size: 0.8rem;
+		text-decoration: none;
+		opacity: 1;
+	}
+
+	/* Under a list or a sheet the scene's words and controls wait: none of them show through. */
+	body[data-panel] :is(.middle, .prompt, .stick, .talk, .hotbar, .why, .boats, .helm, .work, .cue, .dot, .tip, .touch > *) {
+		display: none;
+	}
+
+	body[data-panel] .status :is(.self, .goals, .todo) {
+		visibility: hidden;
+	}
+
+	/* The Menu: one column of rows (two, on its side), each a word and a chevron. */
+	.pause .columns {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0;
+		margin-top: 0.3rem;
+	}
+
+	.pause .group.lists,
+	.pause [data-pause-game] {
+		display: contents;
+	}
+
+	.pause .group > button,
+	.pause .group > h3 + button[data-menu-back] {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		min-height: 3.2rem;
+		padding: 0.2rem 0.2rem;
+		border-bottom: 1px solid var(--rule);
+		font-size: 1.45rem;
+		opacity: 1;
+	}
+
+	.pause .group > button::after {
+		content: "›";
+		font-family: var(--sans);
+		font-weight: 300;
+		opacity: 0.45;
+	}
+
+	.pause .group > [data-menu-back] {
+		justify-content: flex-start;
+		gap: 0.6rem;
+	}
+
+	.pause .group > [data-menu-back]::after {
+		content: none;
+	}
+
+	.pause .group > [data-menu-back]::before {
+		content: "‹";
+		font-family: var(--sans);
+		font-weight: 300;
+		opacity: 0.6;
+	}
+
+	/* On the title the Menu is the settings alone, and says so. */
+	body:not([data-screen="play"]) .pause h2 {
+		font-size: 0;
+	}
+
+	body:not([data-screen="play"]) .pause h2::after {
+		content: "Settings";
+		font-size: 1.7rem;
+	}
+
+	body:not([data-screen="play"]) .pause header [data-sheet-close] {
+		font-size: 0;
+	}
+
+	body:not([data-screen="play"]) .pause header [data-sheet-close]::after {
+		content: "Close";
+		font-size: 0.8rem;
+	}
+
+	.pause .group > .phone-only {
+		display: flex;
+	}
+
+	/* What is seldom wanted on a phone is not offered: the town's own lists are in Town, and the tour, the pictures and the reset are a desk's. */
+	.pause .group > :is(h3, small, [data-list="hall"], [data-list="bases"], [data-list="fleet"], [data-list="sea"], [data-tour-open], [data-picture-open], [data-reset], [data-reset-sure]) {
+		display: none;
+	}
+
+	/* The settings: behind their own word in play; on the title they are all the Menu has. */
+	.pause .group:has(> [data-settings]) {
+		display: none;
+	}
+
+	.pause[data-settings-shown] .group:has(> [data-settings]),
+	body:not([data-screen="play"]) .pause .group:has(> [data-settings]) {
+		display: grid;
+		gap: 0;
+		justify-items: stretch;
+	}
+
+	.pause[data-settings-shown] :is(.group.lists, [data-pause-game]) > *,
+	body:not([data-screen="play"]) .pause :is(.group.lists, [data-pause-game], [data-menu-back]) {
+		display: none;
+	}
+
+	.pause .rows {
+		display: grid;
+		min-width: 0;
+		gap: 0;
+	}
+
+	.pause .line {
+		display: flex;
+		flex-wrap: nowrap;
+		justify-content: space-between;
+		align-items: center;
+		min-height: 3rem;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.pause .line > span {
+		font-size: 0.8rem;
+	}
+
+	/* A mouse's setting and the report for a bug are a desk's. */
+	.pause .line:has(:is([data-set="capture"], [data-set="report"])) {
+		display: none;
+	}
+
+	/* Controls: the touch words, without the notes. */
+	.help :is(.notes, .acts) {
+		display: none;
+	}
+
+	.help dl {
+		display: grid;
+		gap: 0;
+		margin-top: 0.4rem;
+	}
+
+	.help dl > div {
+		display: grid;
+		grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+		gap: 0.8rem;
+		align-items: baseline;
+		padding-block: 0.55rem;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.help dt {
+		text-align: left;
+		font-size: 1.15rem;
+	}
+
+	/* The lists: a row to a thing, its name at the left and its number and buttons at the right. */
+	.panel .body,
+	.panel .rows {
+		justify-items: stretch;
+	}
+
+	.panel .body {
+		margin-top: 0.3rem;
+	}
+
+	.panel .line,
+	.panel div.stepper {
+		justify-content: space-between;
+		align-items: center;
+		min-height: 3rem;
+		padding-block: 0.2rem;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.panel :is(.line, div.stepper) > span:first-child {
+		margin-right: auto;
+	}
+
+	.panel h3 {
+		justify-self: start;
+	}
+
+	.panel :is(.note, .set, .acts) {
+		justify-items: start;
+		justify-content: flex-start;
+		text-align: left;
+	}
+
+	/* What explains a thing is for a desk; what is short and what the numbers are stay. */
+	.panel .rows .note > span:not(.warn),
+	.panel .note > span + span:not(.warn),
+	.panel [data-yield] > :not([data-now]) {
+		display: none;
+	}
+
+	.panel .acts button {
+		min-height: var(--press);
+		padding-inline: 0.6rem;
+	}
+
+	/* The town's numbers, in their list under its words. */
+	body[data-panel="town"] .status {
+		z-index: 9;
+	}
+
+	body[data-panel="town"] .town {
+		top: calc(max(0.4rem, var(--safe-t)) + 7.2rem);
+		left: var(--edge-l);
+		right: var(--edge-r);
+		bottom: max(0.8rem, var(--safe-b));
+		max-height: none;
+		justify-items: stretch;
+	}
+
+	body[data-panel="town"] .town :is(.lead, .quiet) {
+		justify-items: stretch;
+	}
+
+	body[data-panel="town"] .town span {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+		min-height: 2.4rem;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	body[data-panel="town"] .town span > :first-child {
+		margin-right: auto;
+	}
+
+	/* ───────────── The tour: one short line in a pill at the top of the middle. ───────────── */
+	.middle .tour {
+		order: -1;
+		display: flex;
+		align-items: center;
+		gap: 0.2rem;
+		width: auto;
+		max-width: min(24rem, 100%);
+		padding: 0 0 0 0.9rem;
+		border-radius: 999px;
+		background: var(--shade);
+		text-align: left;
+	}
+
+	.middle .tour i {
+		display: none;
+	}
+
+	.middle .tour span {
+		overflow: hidden;
+		font-size: 1rem;
+		line-height: 1.3;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.middle .tour button {
+		position: relative;
+		flex: none;
+		width: 2.25rem;
+		min-width: 2.25rem;
+		height: 2.25rem;
+		min-height: 2.25rem;
+		margin: 0;
+		padding: 0;
+		font-size: 0;
+		text-decoration: none;
+		text-align: center;
+	}
+
+	.middle .tour button::before {
+		content: "✕";
+		font-size: 0.95rem;
+	}
+
+	/* Its press is a thumb's, wider than it looks. */
+	.middle .tour button::after {
+		content: "";
+		position: absolute;
+		inset: -0.25rem;
+	}
+}
+
+/* ───────────── Upright. ───────────── */
+@media (any-pointer: coarse) and (max-width: 47.99rem) {
+	.menu .go {
+		max-width: 22rem;
+		margin-inline: auto;
+	}
+}
+
+/* ───────────── On its side. ───────────── */
+@media (any-pointer: coarse) and (max-height: 30rem) {
+	/* The other worlds asked for: the name gives them its room. */
+	.menu[data-worlds-open] .title {
+		display: none;
+	}
+
+	.menu[data-worlds-open][data-step="start"] .choices {
+		max-height: calc(100svh - 1.5rem);
+	}
+
+	.menu:not([data-step="start"]) .choices {
+		background: linear-gradient(to bottom, transparent, oklch(0.14 0.035 250 / 0.45) 30%, oklch(0.14 0.035 250 / 0.7));
+	}
+
+	/* The name and the looks share a row; the seas lie in one that slides. */
+	.menu:is([data-step="look"], [data-step="world"]) [data-step-of="look"] {
+		flex-direction: row;
+		align-items: center;
+		flex: none;
+		overflow: visible;
+	}
+
+	.naming {
+		flex: none;
+		width: 12rem;
+	}
+
+	.pick [data-seas] {
+		flex-wrap: nowrap;
+		justify-content: flex-start;
+		overflow-x: auto;
+		scrollbar-width: none;
+		mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+	}
+
+	.pick [data-seas] button {
+		flex: none;
+	}
+
+	.menu:not([data-step="start"]) .nav {
+		width: min(34rem, 100%);
+		align-self: center;
+		font-size: 1.45rem;
+	}
+
+	.menu:not([data-step="start"]) .nav button {
+		min-height: var(--press);
+	}
+
+	/* The survey: the card and Establish side by side, low, so the site shows over them. */
+	.survey {
+		left: 50%;
+		right: auto;
+		width: min(46rem, 100%);
+		translate: -50% 0;
+		padding-top: 1.6rem;
+		grid-template-columns: var(--press) minmax(0, 1fr) var(--press) auto;
+		grid-template-areas: "prev card next go";
+		column-gap: 0.6rem;
+	}
+
+	.survey .start {
+		width: auto;
+		padding-inline: 1.4rem;
+	}
+
+	/* The Menu's rows two to a line. */
+	.pause .columns,
+	.pause .rows {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		column-gap: 1.6rem;
+	}
+
+	.pause .group:has(> [data-settings]) {
+		grid-column: 1 / -1;
+	}
+
+	body[data-panel="town"] .town {
+		top: calc(max(0.4rem, var(--safe-t)) + 6.6rem);
+	}
+}

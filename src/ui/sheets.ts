@@ -8,6 +8,7 @@ import { FAKE } from "./fake";
 import { BUILD } from "./report";
 import { feel } from "./feel";
 import { closePanel, panel, type PanelName } from "./panels";
+import "./phone";
 import { tour } from "./tour";
 
 const SHEETS = ["pause", "help", "chart", "tech", "journal"] as const;

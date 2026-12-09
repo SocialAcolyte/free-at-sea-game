@@ -175,8 +175,11 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "look"`, { what: "the step that asks for a look" });
 			if (look) await game.click(`[data-looks] button:nth-of-type(${look})`);
 			if (name) await dom(`(() => { const input = document.querySelector("[data-name]"); input.value = ${js(name)}; input.dispatchEvent(new Event("input")); })()`);
-			await game.click("[data-next]");
-			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the step that asks for the world" });
+			// On a phone the look and the world are one screen: there is no Next.
+			if (await game.visible("[data-next]")) {
+				await game.click("[data-next]");
+				await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "world"`, { what: "the step that asks for the world" });
+			}
 			await game.choose("seas", wanted);
 			const creative = mode === "Creative";
 			if ((await dom(`document.querySelector("[data-creative]").getAttribute("aria-pressed") === "true"`)) !== creative) await game.click("[data-creative]");
@@ -189,8 +192,9 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 		},
 		/** Continues the saved world from the start screen. */
 		async resume() {
-			await game.waitVisible("[data-continue]", { what: "Continue to be offered" });
-			await game.click("[data-continue]");
+			// On a phone Play goes on with the saved world.
+			await until(async () => (await game.visible("[data-continue]")) || ((await game.visible("[data-play]")) && !(await game.dom(`document.querySelector("[data-continue]").hidden`))), { what: "Continue to be offered" });
+			await game.click((await game.visible("[data-continue]")) ? "[data-continue]" : "[data-play]");
 			await game.started();
 		},
 		/** Waits for a game to be running and drawing, and puts the tour away if it came up. */
