@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SEABED } from "@/game/seabed";
 import {
-	BUILDS,
 	CURRENT_EDGE,
 	CURRENT_IN,
 	DAWN,
@@ -9,16 +8,11 @@ import {
 	DAY_SECONDS,
 	dayAfter,
 	dayLength,
-	DRONE_REACH,
 	DUSK,
 	fishAt,
-	FIXED,
-	HOUSE_HOLDS,
 	inWeather,
-	LEVEL_WORTH,
 	lookFor,
 	MAPS,
-	MAX_LEVEL,
 	MAX_STEP,
 	METRE,
 	MODES,
@@ -26,7 +20,6 @@ import {
 	oreAt,
 	phaseAt,
 	pips,
-	PLATFORMS,
 	secondsBetween,
 	secondsInto,
 	shown,
@@ -40,7 +33,6 @@ import {
 	SITE_COLUMNS,
 	TAX_MAX,
 	TAX_STEP,
-	UPPER_BUILDS,
 	weatherAt,
 	WIND,
 } from "@/game/world";
@@ -48,61 +40,15 @@ import {
 const unique = (list: readonly string[]) => new Set(list).size === list.length;
 const open = () => false;
 
-describe("builds", () => {
-	it("have unique ids and labels", () => {
-		expect(unique([...BUILDS, ...FIXED].map((b) => b.id))).toBe(true);
-		expect(unique(BUILDS.map((b) => b.label))).toBe(true);
-	});
-
-	it.each(BUILDS.map((b) => [b.id, b] as const))("%s costs something, and its numbers are sane", (_id, b) => {
-		expect(b.cost).toBeGreaterThan(0);
-		expect(Number.isInteger(b.jobs)).toBe(true);
-		expect(b.jobs).toBeGreaterThanOrEqual(0);
-		expect(b.pay).toBeGreaterThanOrEqual(0);
-		expect(b.food).toBeGreaterThanOrEqual(0);
-		expect(b.label.length).toBeGreaterThan(0);
-		expect(b.about.length).toBeGreaterThan(0);
-	});
-
+describe("seabed builds", () => {
 	it("are sold only in climates that exist", () => {
 		const maps = MAPS.map((m) => m.id);
-		for (const b of [...BUILDS, ...SEABED]) if (b.only) expect(maps, `${b.id} only in ${b.only}`).toContain(b.only);
+		for (const b of SEABED) if (b.only) expect(maps, `${b.id} only in ${b.only}`).toContain(b.only);
 	});
 
-	it("leave every climate something that makes power, food and homes", () => {
-		for (const map of MAPS) {
-			const here = BUILDS.filter((b) => !b.only || b.only === map.id);
-			expect(here.some((b) => b.power > 0 && b.jobs === 0)).toBe(true);
-			expect(here.some((b) => b.food > 0)).toBe(true);
-			expect(here.some((b) => b.id === "house")).toBe(true);
-		}
-	});
-
-	it("allow on an upper deck only real builds, and none that needs the water or the ground", () => {
-		const ids = BUILDS.map((b) => b.id);
-		for (const id of UPPER_BUILDS) expect(ids).toContain(id);
-		for (const wet of ["fish", "farm", "mine", "port"] as const) expect(UPPER_BUILDS).not.toContain(wet);
-		expect(unique([...UPPER_BUILDS])).toBe(true);
-	});
-
-	it("price platforms and seabed builds above nothing, with unique ids", () => {
-		for (const p of [...PLATFORMS, ...SEABED]) expect(p.cost).toBeGreaterThan(0);
-		expect(unique(PLATFORMS.map((p) => p.id))).toBe(true);
+	it("are priced above nothing, with unique ids", () => {
+		for (const p of SEABED) expect(p.cost).toBeGreaterThan(0);
 		expect(unique(SEABED.map((p) => p.id))).toBe(true);
-	});
-});
-
-describe("levels", () => {
-	it("are worth more each time, and hold more", () => {
-		expect(LEVEL_WORTH).toHaveLength(MAX_LEVEL);
-		expect(HOUSE_HOLDS).toHaveLength(MAX_LEVEL);
-		expect(DRONE_REACH).toHaveLength(MAX_LEVEL);
-		expect(LEVEL_WORTH[0]).toBe(1);
-		for (let n = 1; n < MAX_LEVEL; n++) {
-			expect(LEVEL_WORTH[n]).toBeGreaterThan(LEVEL_WORTH[n - 1] as number);
-			expect(HOUSE_HOLDS[n]).toBeGreaterThan(HOUSE_HOLDS[n - 1] as number);
-			expect(DRONE_REACH[n]).toBeGreaterThan(DRONE_REACH[n - 1] as number);
-		}
 	});
 });
 

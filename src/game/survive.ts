@@ -52,12 +52,6 @@ export const SLOPE = 1.4;
 export const DROP = 1.2;
 /** How far under the still water land may lie and still be walked on: deeper, it is swum over. */
 export const WADE = -0.07;
-/** Where a ladder's foot is, and where its head lets a climber off, from the deck's middle. */
-export const LADDER_FOOT = 0.98;
-export const LADDER_HEAD = 0.6;
-/** How near a swimmer must be to a ladder's foot, a dock's edge or their tug to climb out. */
-export const CLIMB_REACH = 0.6;
-export const DOCK_REACH = 1.3;
 export const TUG_REACH = 1.2;
 
 /** Where the supply barge went down: on the seabed a little way off a quay at `home`, clear of the land. `ground` is how high the land stands at a point, null over water. */

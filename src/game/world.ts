@@ -111,49 +111,8 @@ export const MODES: readonly ModeSpec[] = [
 	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true, hunger: 1, shark: 1, mends: true },
 ];
 
-export type BuildId = "grass" | "house" | "fish" | "farm" | "mine" | "port" | "comms" | "drones" | "hall" | "school" | "clinic" | "solar" | "factory" | "street" | "dock" | "aquarium" | "wind" | "lighthouse" | "station" | "market" | "greenhouse" | "tidal";
 
-export interface BuildSpec {
-	id: BuildId;
-	label: string;
-	cost: number;
-	/** Residents it needs to run, at level 1. */
-	jobs: number;
-	/** Credits a fully staffed one makes each shift, before tax; the town takes its tax from this. */
-	pay: number;
-	/** Power it makes (+) or uses (−) each shift, at level 1. */
-	power: number;
-	/** Food it makes each shift at level 1, before the climate and the site. */
-	food: number;
-	/** What it is for, in a few words. */
-	about: string;
-	/** The one climate (a `MAPS` id) it can be built in; anywhere when left out. */
-	only?: string;
-}
 
-/** What can go on a bare deck. */
-export const BUILDS: readonly BuildSpec[] = [
-	{ id: "grass", label: "Park", cost: 8, jobs: 0, pay: 0, power: 0, food: 0, about: "Lifts every household's mood" },
-	{ id: "house", label: "House", cost: 20, jobs: 0, pay: 0, power: -1, food: 0, about: "Residents: they pay rent, eat and work" },
-	{ id: "fish", label: "Fish", cost: 25, jobs: 2, pay: 6, power: -1, food: 6, about: "Fish pens: food, and a catch that piles up to collect" },
-	{ id: "farm", label: "Farm", cost: 20, jobs: 1, pay: 0, power: 0, food: 4, about: "Food each shift, and a crop to harvest" },
-	{ id: "mine", label: "Mining", cost: 80, jobs: 4, pay: 0, power: -4, food: 0, about: "Digs ore into a heap: collect it for ports and factories" },
-	{ id: "solar", label: "Solar", cost: 45, jobs: 0, pay: 0, power: 10, food: 0, about: "Makes power for decks within 3; Streets carry it" },
-	{ id: "factory", label: "Factory", cost: 160, jobs: 4, pay: 0, power: -6, food: 0, about: "Turns 2 ore into 1 goods, which ships for twice as much" },
-	{ id: "port", label: "Port", cost: 240, jobs: 3, pay: 12, power: 6, food: 2, about: "Ships ore and goods; berths for 4 ships a level" },
-	{ id: "comms", label: "Communications", cost: 50, jobs: 1, pay: 0, power: -2, food: 0, about: "Raises all income; warns of tidal waves" },
-	{ id: "drones", label: "Drones", cost: 70, jobs: 2, pay: 0, power: -2, food: 0, about: "Collects from farms, pens and mines in its reach" },
-	{ id: "school", label: "School", cost: 120, jobs: 3, pay: 0, power: -2, food: 0, about: "A service: lifts mood, needed to grow" },
-	{ id: "clinic", label: "Clinic", cost: 140, jobs: 3, pay: 0, power: -3, food: 0, about: "A service: lifts mood, needed to grow" },
-	{ id: "hall", label: "Town Hall", cost: 250, jobs: 4, pay: 0, power: -3, food: 0, about: "Governs 250 residents per level" },
-	{ id: "market", label: "Market", cost: 90, jobs: 2, pay: 16, power: -1, food: 0, about: "Stalls round a square: trade income every shift" },
-	{ id: "greenhouse", label: "Greenhouse", cost: 75, jobs: 2, pay: 0, power: -2, food: 9, about: "Food under glass: the same in any climate or weather" },
-	{ id: "tidal", label: "Tidal Generator", cost: 110, jobs: 0, pay: 0, power: 14, food: 0, about: "Power from the swell, day and night, for decks within 3" },
-	{ id: "aquarium", label: "Aquarium", cost: 150, jobs: 3, pay: 22, power: -3, food: 0, about: "Visitors pay to come; lifts mood", only: "lagoon" },
-	{ id: "wind", label: "Wind Turbine", cost: 60, jobs: 0, pay: 0, power: 8, food: 0, about: "Power for decks within 3, more in wind and storm", only: "high-seas" },
-	{ id: "lighthouse", label: "Lighthouse", cost: 110, jobs: 1, pay: 0, power: -1, food: 0, about: "Ports are paid more; tidal waves take less", only: "high-seas" },
-	{ id: "station", label: "Research Station", cost: 180, jobs: 4, pay: 20, power: -3, food: 0, about: "Grant income; counts as Scientists", only: "north-swell" },
-];
 
 /** Seconds between paydays: one shift. Everything made, eaten and paid is per shift. */
 export const SHIFT = 5;
@@ -163,70 +122,29 @@ export const HARVEST = 30;
 export const FOOD_EACH = 0.2;
 /** Credits each unit of food the town does not eat sells for, before tax. */
 export const FOOD_PRICE = 0.5;
-/** Ore a level-1 mine digs each shift, before the site's richness. */
-export const ORE_MINE = 5;
-/** Ore a factory uses for each unit of goods. */
-export const ORE_PER_GOODS = 2;
-/** Goods a level-1 factory makes each shift. */
-export const GOODS_FACTORY = 2;
-/** Credits a port is paid for each unit of ore it ships, before tax. */
-export const ORE_PRICE = 4;
-/** Credits a port is paid for each unit of goods it ships, before tax. */
-export const GOODS_PRICE = 16;
-/** Units of ore and goods together that a level-1 port ships each shift. */
-export const PORT_SHIPS = 8;
-/** Units of ore, and of goods, a level-1 port stores. */
-export const PORT_STORE = 40;
 /** Power a seabed oil rig feeds the town each shift. */
 export const RIG_POWER = 25;
 /** Credits a rig on ordinary ground makes each shift, before the mining tax. */
 export const RIG_PAY = 34;
 /** Food a kelp farm lands each shift in ordinary water. */
 export const KELP_FOOD = 3;
-/** Fish-pen output each seabed habitat adds, and the most habitats can add in all. */
-export const HABITAT_LIFT = 0.06;
-export const HABITAT_MOST = 0.6;
 /** Mood every household loses when the town has no food at all; a part-fed town loses a share. */
 export const HUNGER = 0.35;
 /** Mood every household loses when the town has no power at all; a part-powered town loses a share. */
 export const BLACKOUT = 0.2;
 /** What a wind turbine makes in each weather, against a clear day. */
 export const WIND: Record<Weather, number> = { Clear: 1, Windy: 1.5, Storm: 2 };
-/** Mood an aquarium adds per level, and the most aquariums add in all. */
+/** Mood a room with a view under the water adds. */
 export const AQUARIUM_MOOD = 0.03;
-export const AQUARIUM_MOST = 0.09;
-/** What each lighthouse level adds to what ports are paid, the most levels that count, and the share of tidal-wave losses a lighthouse leaves. */
-export const LIGHTHOUSE_LIFT = 0.1;
-export const LIGHTHOUSE_MOST = 3;
-export const LIGHTHOUSE_WAVE = 0.5;
-/** Scientists each research-station level counts as when a visitor's choice calls on them. */
+/** Scientists each lab bench counts as when a visitor's choice calls on them. */
 export const STATION_SCIENTISTS = 2;
 /** Mood each coral nursery adds, and the most they add in all. */
 export const CORAL_MOOD = 0.02;
 export const CORAL_MOST = 0.08;
-/** Share of the sun a solar deck still gets in a storm. */
+/** Share of the sun a solar panel still gets in a storm. */
 export const STORM_SUN = 0.5;
-/** What the yard builds: a flotation is a full deck to build on, a street a narrow causeway, a dock a pier for boats. */
-export const PLATFORMS = [
-	{ id: "flotation", label: "Flotation", cost: 30 },
-	{ id: "street", label: "Street", cost: 12 },
-	{ id: "dock", label: "Dock", cost: 18 },
-] as const;
-export type PlatformId = (typeof PLATFORMS)[number]["id"];
-/** Income a street adds to the decks beside it: houses, and everything else. */
-export const STREET_RENT = 1.25;
-export const STREET_TRADE = 1.15;
-/** Streets and docks, for the things that ask what a deck is. */
-export const FIXED: readonly BuildSpec[] = [
-	{ id: "street", label: "Street", cost: 0, jobs: 0, pay: 0, power: 0, food: 0, about: "A causeway: decks beside it earn more" },
-	{ id: "dock", label: "Dock", cost: 0, jobs: 0, pay: 0, power: 0, food: 0, about: "A pier on open water: berths for 3 ships" },
-];
-/** What a producer holds before it must be collected, at level 1: a pen's catch in credits before tax, a mine's heap in ore, a rig's oil in credits before tax. */
-export const FISH_HOLD = 72;
-export const MINE_HOLD = 60;
+/** The oil a rig holds before it must be collected, in credits before tax. */
 export const RIG_HOLD = 420;
-/** Metres a drone pad reaches at each level, and seconds between its pickups at level 1. */
-export const DRONE_REACH = [5.4, 7.2, 9, 10.8, 12.6] as const;
 /** Fishing by hand: seconds between casts, how far from a deck a net can be thrown, and what a cast lands in ordinary water where fish are thinnest and thickest. */
 export const CAST_EVERY = 4;
 export const CAST_REACH = 7;
@@ -234,8 +152,6 @@ export const CAST_FOOD = [2, 6] as const;
 export const CAST_PAY = [1, 3] as const;
 /** Food the larder keeps from hand fishing: it is eaten only when a shift runs short. */
 export const LARDER = 30;
-/** How long the yard takes to build one, in seconds. */
-export const BUILD_TIME = 4;
 
 /** Real seconds in one day of the town's calendar. The day the player lives through is longer: see `DAY_PARTS`. */
 export const DAY_SECONDS = 210;
@@ -371,10 +287,6 @@ export const TAX_MAX = 60;
 
 export type Weather = "Clear" | "Windy" | "Storm";
 
-/** What each level of a build is worth against the first, and how many a house of each level holds. */
-export const LEVEL_WORTH = [1, 1.8, 3, 4.4, 6] as const;
-export const HOUSE_HOLDS = [5, 9, 16, 26, 40] as const;
-export const MAX_LEVEL = 5;
 /** What each resident's household pays in before tax, each shift. */
 export const RENT = 1;
 
@@ -515,29 +427,12 @@ export const surveySites = (blocked: (x: number, z: number) => boolean, version 
 export const CURRENT = 0.12;
 export const CURRENT_IN: Record<Weather, number> = { Clear: 1, Windy: 1.6, Storm: 2.5 };
 export const CURRENT_EDGE = [70, 110] as const;
-/** Platforms an Anchor and a Foundation each hold against the current; a town short of hold drags at this share of the current for the share it is short. */
+/** Platforms (each ten cells of what is built) an Anchor and a Foundation each hold against the current; a base short of hold drags at this share of the current for the share it is short. */
 export const ANCHOR_HOLDS = 4;
 export const FOUNDATION_HOLDS = 8;
 export const DRAG = 0.5;
-/** Metres from the town's edge within which a seabed build still serves it. */
+/** Metres from the base's edge within which a seabed build still serves it. */
 export const SEABED_REACH = 25;
-/** Metres a second a tug pushing on the town adds, with no anchor down. */
-export const TUG_PUSH = 0.35;
-/** An upper deck: what it costs, and how tall a build may stand under one. */
-export const UPPER_COST = 60;
-export const UPPER_CLEAR = 0.9;
-/** How far under a deck's planks the floor of its lower deck is, and what one costs. */
-export const LOWER_DEPTH = 1.5;
-/**
- * Sea rooms stacked under a deck: level L (from 1) has its floor at `top - L * height` under the deck's planks and its
- * ceiling `height` over that, so level 1's ceiling is the hull's bottom. Corner radius `radius`; at most `levels` deep.
- */
-export const SEA_ROOM = { top: -0.96, height: 0.3, radius: 0.82, levels: 4 } as const;
-export const LOWER_COST = 90;
-/** The most decks that can be stacked over one on the water. */
-export const MOST_STOREYS = 4;
-/** What can be built on an upper deck: nothing that needs the water, the ground or a hull of its own. */
-export const UPPER_BUILDS: readonly BuildId[] = ["house", "solar", "comms", "drones", "school", "clinic", "hall", "lighthouse", "station", "aquarium", "factory", "wind"];
 /** Founding another base: its price for the second (each one after costs as much again). The tier it opens at is tiers.ts's. */
 export const BASE_COST = 300;
 /** A shipping lane: what it costs, and what one carries each way each shift of power, food, ore and goods. */

@@ -24,7 +24,7 @@ import { createLobby } from "./ui/lobby";
 import { claimSave, clearWorld, exportWorld, loadBackup, loadWorld, newWorld, saveBroken, storeWorld, type WorldHost } from "./game/bases";
 import { createSurvey } from "./game/survey";
 import { climateLines, modeLines } from "./game/economy";
-import { bestSite, type BuildId, lookFor, MAPS, MODES, mixLook, shown, surveySites } from "./game/world";
+import { bestSite, lookFor, MAPS, MODES, mixLook, shown, surveySites } from "./game/world";
 import { wreckNear } from "./game/survive";
 import { $, $$, app, audio, body, calm, canvas, keys, prefs, remember, touch as touchOnly } from "./ui/app";
 import { chartKey, chartPoint, toggleChart } from "./ui/chart";
@@ -1339,4 +1339,4 @@ const start = async () => {
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));
-export type { BuildId, Mood };
+export type { Mood };

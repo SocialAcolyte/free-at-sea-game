@@ -7,9 +7,9 @@ import type * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { box, painted, type Rgb, shade } from "./shapes";
 
-/** What a chest stands on. Land (and a village's decks) in the world's own frame; a town deck by its index and the
- * offset from its middle, with the height of the floor it is on; a boat by how far forward of the middle and to
- * starboard it is lashed. */
+/** What a chest stands on. Land (and a village's decks) in the world's own frame; a deck built with the kit (`deck`
+ * −1; an old save's hex deck by its index, which is no longer drawn) by where it stands in the base's frame, with the
+ * height of the floor it is on; a boat by how far forward of the middle and to starboard it is lashed. */
 export type ChestSpot =
 	| { on: "land"; x: number; z: number }
 	| { on: "deck"; deck: number; dx: number; dz: number; y: number; dock: boolean }

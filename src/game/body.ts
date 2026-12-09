@@ -10,13 +10,13 @@ import * as THREE from "three";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { createBoatArm } from "./gear";
 import type { Look } from "./skins";
-import { box, DECK_CHOP, DECK_LEAN, FRAGMENT, painted, type Rgb, STILL, vertex, vertexMany } from "./shapes";
+import { box, DECK_CHOP, DECK_LEAN, FRAGMENT, painted, type Rgb, STILL, vertex } from "./shapes";
 
 export type Gait = "idle" | "walk" | "run" | "swim" | "tread" | "dive" | "vault" | "climb" | "fall" | "sleep" | "sit" | "hurt";
 export type ToolId = "knife" | "spear" | "torch" | "net" | "lamp" | "hammer" | "telescope";
 export type GearId = "mask" | "fins" | "tank" | "wetsuit" | "vest" | "helmet" | "greaves" | "boots";
 export type HandAction = "idle" | "reach" | "grab" | "swing" | "thrust" | "throw" | "pull" | "raise" | "stroke" | "climb" | "eat";
-export type GearPiece = ToolId | GearId | "bunk" | "workbench" | "fuelPoint" | "fuelStill" | "jerrycan" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
+export type GearPiece = ToolId | GearId | "bunk" | "workbench" | "fuelPoint" | "fuelStill" | "jerrycan" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "wreck" | "crate";
 
 export interface Body {
 	group: THREE.Group;
@@ -130,10 +130,6 @@ const standIn = (id: GearPiece): THREE.BufferGeometry => {
 			return merge([p(box(0.03, 0.2, 0.03, 0, 0.1, 0.16), STEEL), p(box(0.03, 0.2, 0.03, 0, 0.1, -0.16), STEEL), p(box(0.03, 0.02, 0.34, 0, 0.2, 0), STEEL), p(box(0.16, 0.1, 0.3, -0.06, 0.08, 0), ROPE)]);
 		case "boatLamp":
 			return merge([p(box(0.016, 0.2, 0.016, 0, 0.1, 0), STEEL), p(box(0.05, 0.05, 0.05, 0, 0.22, 0), EMBER)]);
-		case "gangway":
-			return merge([p(box(0.3, 0.012, 0.16, 0, 0.006, 0), [0.62, 0.6, 0.55]), p(box(0.3, 0.004, 0.012, 0, 0.014, 0.05), [0.85, 0.75, 0.2]), p(box(0.3, 0.004, 0.012, 0, 0.014, -0.05), [0.85, 0.75, 0.2])]);
-		case "coupling":
-			return merge([p(box(0.14, 0.03, 0.05, 0, 0.015, 0), STEEL), p(box(0.03, 0.045, 0.07, 0.04, 0.022, 0), [0.25, 0.27, 0.3]), p(box(0.03, 0.045, 0.07, -0.04, 0.022, 0), [0.25, 0.27, 0.3])]);
 		case "wreck":
 			return merge([p(box(2.6, 0.5, 0.9, 0, 0.25, 0), [0.36, 0.3, 0.26]), p(box(0.7, 0.5, 0.7, -0.7, 0.75, 0), [0.5, 0.42, 0.34]), p(box(1.1, 0.08, 1.0, 0.6, 0.54, 0.1), [0.42, 0.4, 0.38]), p(box(0.06, 0.9, 0.06, 0.2, 0.9, 0), STEEL)]);
 		case "crate":
@@ -379,14 +375,6 @@ export const createBodies = (scene: TessellateScene) => {
 			scene.adopt(made.group);
 			all.add(made.group);
 			return made;
-		},
-		/** Many of one piece that ride the swell, each under its own middle: couplings between decks. */
-		pieces(id: GearPiece, count: number) {
-			const mesh = scene.adopt(new THREE.InstancedMesh(gearOf(id), scene.shader(vertexMany(DECK_CHOP, DECK_LEAN), FRAGMENT), count));
-			mesh.frustumCulled = false;
-			mesh.count = 0;
-			all.add(mesh);
-			return mesh;
 		},
 		remove(object: THREE.Object3D) {
 			scene.drop(object);

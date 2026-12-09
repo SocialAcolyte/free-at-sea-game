@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASTERN, bearing, CRUISE, fend, FULL, type Hull, LADEN, pointOfSail, post, RESPONSE, ROPE, steer, TOW_ROOM, type Towed, trail, TUG_ROOM, type VesselId, VESSELS } from "@/game/helm";
+import { ASTERN, bearing, CRUISE, fend, FULL, type Hull, LADEN, pointOfSail, RESPONSE, steer, TUG_ROOM, type VesselId, VESSELS } from "@/game/helm";
 
 const hull = (extra: Partial<Hull> = {}): Hull => ({ x: 0, z: 0, heading: 0, speed: 0, turn: 0, kx: 0, kz: 0, ...extra });
 const DT = 1 / 60;
@@ -153,61 +153,6 @@ describe("a bump", () => {
 	});
 });
 
-describe("a tow", () => {
-	const tow = (extra: Partial<Towed> = {}): Towed => ({ x: -3, z: 0, vx: 0, vz: 0, ...extra });
-
-	it("makes fast behind the wheelhouse", () => {
-		const at = post(hull({ x: 2, z: 3, heading: Math.PI / 2 }));
-		expect(at.x).toBeCloseTo(2);
-		expect(at.z).toBeLessThan(3);
-	});
-
-	it("is never further from the post than the line is long", () => {
-		const h = hull();
-		const t = tow();
-		for (let s = 0; s < 15; s += DT) {
-			steer(h, 1, Math.sin(s * 0.7), true, DT);
-			trail(t, h, [], DT);
-			const at = post(h);
-			expect(Math.hypot(at.x - t.x, at.z - t.z)).toBeLessThanOrEqual(ROPE + 1e-6);
-		}
-		// It followed.
-		expect(Math.hypot(t.x - h.x, t.z - h.z)).toBeLessThan(ROPE + 1);
-	});
-
-	it("is only ever pulled: a slack line moves nothing", () => {
-		const t = tow({ x: -1.5 });
-		trail(t, hull(), [], DT);
-		expect(t).toEqual(tow({ x: -1.5 }));
-	});
-
-	it("carries its own way on after the tug stops, and loses it", () => {
-		const t = tow({ x: -2, vx: 1 });
-		const h = hull({ x: 40 });
-		trail(t, hull({ x: 0.3 }), [], DT);
-		expect(t.x).toBeGreaterThan(-2);
-		const free = tow({ x: -2, vx: 1 });
-		for (let s = 0; s < 10; s += DT) trail(free, { ...h, x: free.x + 1 }, [], DT);
-		expect(Math.abs(free.vx)).toBeLessThan(0.01);
-	});
-
-	it("keeps off the decks and off its own tug", () => {
-		const solid = [{ x: -3, z: 1 }];
-		const t = tow({ x: -3, z: 0.2, vz: 1 });
-		trail(t, hull(), solid, DT);
-		expect(Math.hypot(t.x - (solid[0]?.x ?? 0), t.z - (solid[0]?.z ?? 0))).toBeGreaterThanOrEqual(TOW_ROOM - 1e-6);
-		const close = tow({ x: -0.5, z: 0 });
-		trail(close, hull(), [], DT);
-		expect(Math.hypot(close.x, close.z)).toBeGreaterThanOrEqual(1.5 - 1e-6);
-	});
-
-	it("does nothing in a frame that takes no time", () => {
-		const t = tow({ x: -30, vx: 2 });
-		trail(t, hull(), [], 0);
-		expect(t).toEqual(tow({ x: -30, vx: 2 }));
-	});
-});
-
 describe("a bearing", () => {
 	it("reads north for −z and clockwise from there", () => {
 		expect(bearing(0, -1)).toEqual({ degrees: 0, point: "N" });
@@ -255,16 +200,11 @@ describe("sailing", () => {
 	it("lets the boom further out as the wind comes aft", () => {
 		expect(Math.abs(pointOfSail(-Math.PI / 2, WIND).boom)).toBeGreaterThan(Math.abs(pointOfSail(0, WIND).boom));
 	});
-	it("gives each boat its handling, and only the tug tows", () => {
+	it("gives each boat its handling", () => {
 		// The skiff is the starter, on an electric outboard: a little under the tug's pace. The petrol boats outrun both.
 		expect(VESSELS.skiff.power).toBeLessThan(VESSELS.tug.power);
 		expect(VESSELS.skiff.power).toBeGreaterThan(0.8 * VESSELS.tug.power);
 		expect(VESSELS.speedboat.power).toBeGreaterThan(VESSELS.tug.power);
-		expect(
-			Object.entries(VESSELS)
-				.filter(([, v]) => v.tows)
-				.map(([id]) => id),
-		).toEqual(["tug"]);
 		expect(VESSELS.sub.dives).toBe(true);
 		const quick = steer;
 		const [a, b] = [

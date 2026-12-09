@@ -1,6 +1,6 @@
 /**
  * The colonist's tug under their own hand: a hull with way on it, a rudder that bites harder the faster it goes,
- * a tow that swings behind on its line, and decks that are bumped off, not passed through.
+ * and whatever is built or moored is bumped off, not passed through.
  * Plain numbers only, so it can be checked outside a browser.
  */
 export interface Vec {
@@ -19,15 +19,7 @@ export interface Hull {
 	kz: number;
 }
 
-/** A platform on the line: where it is and how it is moving. */
-export interface Towed {
-	x: number;
-	z: number;
-	vx: number;
-	vz: number;
-}
-
-/** Metres a second at full ahead and full astern; a tow takes this share of both off. */
+/** Metres a second at full ahead and full astern; laden, a hull makes this share of both. */
 export const FULL = 3.2;
 export const ASTERN = 1.2;
 export const LADEN = 0.6;
@@ -49,13 +41,8 @@ export interface Response {
 	helm: number;
 }
 export const RESPONSE: Response = { gather: 1.1, coast: 2, brake: 0.7, helm: 0.28 };
-/** The tow line, from the post on the afterdeck. */
-export const ROPE = 2.2;
-const POST = 0.42;
-/** How near a tug's middle comes to a deck's, and a tow's to a deck's and to its tug. */
+/** How near a tug's middle comes to whatever it is kept off. */
 export const TUG_ROOM = 1.45;
-export const TOW_ROOM = 1.76;
-const TOW_OFF_TUG = 1.5;
 
 const ease = (dt: number, seconds: number) => 1 - Math.exp(-dt / seconds);
 
@@ -109,50 +96,6 @@ export const fend = (hull: Hull, solid: readonly Vec[], room: number) => {
 	return hit;
 };
 
-/** Where the tow line makes fast on a hull. */
-export const post = (hull: Hull): Vec => ({ x: hull.x - Math.cos(hull.heading) * POST, z: hull.z - Math.sin(hull.heading) * POST });
-
-/** One frame for a platform on the line: it carries its own way, the line only ever pulls, and it keeps off the tug and the decks. */
-export const trail = (tow: Towed, hull: Hull, solid: readonly Vec[], dt: number) => {
-	if (dt <= 0) return;
-	const fade = Math.exp(-dt / 1.3);
-	tow.vx *= fade;
-	tow.vz *= fade;
-	tow.x += tow.vx * dt;
-	tow.z += tow.vz * dt;
-	const at = post(hull);
-	const [dx, dz] = [at.x - tow.x, at.z - tow.z];
-	const d = Math.hypot(dx, dz);
-	if (d > ROPE) {
-		const [ux, uz] = [dx / d, dz / d];
-		const slack = d - ROPE;
-		tow.x += ux * slack;
-		tow.z += uz * slack;
-		// The line comes taut: the platform takes up the tug's way along it.
-		const along = tow.vx * ux + tow.vz * uz;
-		const pull = Math.min(FULL, slack / dt);
-		if (pull > along) {
-			tow.vx += ux * (pull - along) * 0.8;
-			tow.vz += uz * (pull - along) * 0.8;
-		}
-	}
-	const push = (c: Vec, room: number) => {
-		const [ox, oz] = [tow.x - c.x, tow.z - c.z];
-		const off = Math.hypot(ox, oz);
-		if (off >= room) return;
-		const [nx, nz] = off > 1e-3 ? [ox / off, oz / off] : [1, 0];
-		tow.x = c.x + nx * room;
-		tow.z = c.z + nz * room;
-		const into = tow.vx * nx + tow.vz * nz;
-		if (into < 0) {
-			tow.vx -= nx * into * 1.3;
-			tow.vz -= nz * into * 1.3;
-		}
-	};
-	for (const c of solid) push(c, TOW_ROOM);
-	push(hull, TOW_OFF_TUG);
-};
-
 const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 /** A heading as a compass bearing in degrees, north being −z, and its point. */
 export const bearing = (dx: number, dz: number) => {
@@ -161,8 +104,7 @@ export const bearing = (dx: number, dz: number) => {
 };
 
 /**
- * The colonist's boats: how much of the tug's speed each makes and how quickly it turns; whether it can take a
- * platform in tow; whether it sails (then its speed is the wind's, by `pointOfSail`); whether it dives; and how it
+ * The colonist's boats: how much of the tug's speed each makes and how quickly it turns; whether it sails (then its speed is the wind's, by `pointOfSail`); whether it dives; and how it
  * answers (`Response`): a tug is heavy, slow to gather way, long to lose it and slow on the wheel; a jet ski is
  * none of those. What each runs on, and how far that takes her, is in fuel.ts.
  *
@@ -176,13 +118,13 @@ export const bearing = (dx: number, dz: number) => {
  * speed, flat out); in the air she answers as `FLIGHT.air` says.
  */
 export const VESSELS = {
-	tug: { name: "Tug", power: 1, turn: 1, tows: true, sails: false, dives: false, flies: false, answers: { gather: 1.8, coast: 3.5, brake: 1.2, helm: 0.45 } },
-	dinghy: { name: "Sailboat", power: 1.25, turn: 1.25, tows: false, sails: true, dives: false, flies: false, answers: { gather: 1.4, coast: 2.6, brake: 1, helm: 0.3 } },
-	skiff: { name: "Skiff", power: 0.9, turn: 1.5, tows: false, sails: false, dives: false, flies: false, answers: { gather: 0.9, coast: 1.8, brake: 0.6, helm: 0.22 } },
-	speedboat: { name: "Speedboat", power: 2.2, turn: 1.3, tows: false, sails: false, dives: false, flies: false, answers: { gather: 1, coast: 2.2, brake: 0.65, helm: 0.2 } },
-	jetski: { name: "Jet ski", power: 1.9, turn: 2.3, tows: false, sails: false, dives: false, flies: false, answers: { gather: 0.5, coast: 1, brake: 0.4, helm: 0.12 } },
-	sub: { name: "Mini-sub", power: 0.8, turn: 0.9, tows: false, sails: false, dives: true, flies: false, answers: { gather: 1.6, coast: 3, brake: 1.1, helm: 0.4 } },
-	plane: { name: "Seaplane", power: 5.625, turn: 1, tows: false, sails: false, dives: false, flies: true, answers: { gather: 6, coast: 2.4, brake: 0.9, helm: 0.3 } },
+	tug: { name: "Tug", power: 1, turn: 1, sails: false, dives: false, flies: false, answers: { gather: 1.8, coast: 3.5, brake: 1.2, helm: 0.45 } },
+	dinghy: { name: "Sailboat", power: 1.25, turn: 1.25, sails: true, dives: false, flies: false, answers: { gather: 1.4, coast: 2.6, brake: 1, helm: 0.3 } },
+	skiff: { name: "Skiff", power: 0.9, turn: 1.5, sails: false, dives: false, flies: false, answers: { gather: 0.9, coast: 1.8, brake: 0.6, helm: 0.22 } },
+	speedboat: { name: "Speedboat", power: 2.2, turn: 1.3, sails: false, dives: false, flies: false, answers: { gather: 1, coast: 2.2, brake: 0.65, helm: 0.2 } },
+	jetski: { name: "Jet ski", power: 1.9, turn: 2.3, sails: false, dives: false, flies: false, answers: { gather: 0.5, coast: 1, brake: 0.4, helm: 0.12 } },
+	sub: { name: "Mini-sub", power: 0.8, turn: 0.9, sails: false, dives: true, flies: false, answers: { gather: 1.6, coast: 3, brake: 1.1, helm: 0.4 } },
+	plane: { name: "Seaplane", power: 5.625, turn: 1, sails: false, dives: false, flies: true, answers: { gather: 6, coast: 2.4, brake: 0.9, helm: 0.3 } },
 } as const;
 /**
  * A seaplane lifts off at this share of its top speed (a 185 on floats unsticks at 55 kn of its 140: 0.4), climbs and

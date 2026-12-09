@@ -18,7 +18,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { GearId, ToolId } from "./rig";
 import { arc, beam, blob, box, cone, cut, dome, faces, LAMP, mix, painted, post, raised, type Rgb, ring, shade, smooth, spun, taper, tinted, tube, turned, wheel, type Xyz } from "./shapes";
 
-export type FitId = "bunk" | "workbench" | "fuelPoint" | "fuelStill" | "jerrycan" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "gangway" | "coupling" | "wreck" | "crate";
+export type FitId = "bunk" | "workbench" | "fuelPoint" | "fuelStill" | "jerrycan" | "campfire" | "torchPost" | "boatArm" | "boatNet" | "boatNetOut" | "boatLamp" | "wreck" | "crate";
 
 type Part = THREE.BufferGeometry;
 const p = painted;
@@ -1159,86 +1159,6 @@ const boatLamp = (): Part[] => [
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
-// What joins two decks. Both are drawn about the middle of the seam between two flat edges, at deck height (y = 0 is
-// the top of the decks), +x running across the seam from one deck to the other. The decks' edges are 0.039 either side.
-// ---------------------------------------------------------------------------------------------------------------
-
-/** How far apart two neighbouring decks' edges stand, which these span. */
-export const SEAM = 0.078;
-
-/**
- * A gangway: a chequer plate 0.2 long (x) by 0.15 wide (z) hinged to one deck and resting on the other, its top 0.007
- * above them, with a kick plate and a low rail (0.046) down each side. Walk it along x.
- */
-const gangway = (): Part[] => {
-	const [L, W, TOP] = [0.2, 0.15, 0.007];
-	return [
-		p(box(L - 0.016, 0.006, W, 0, TOP - 0.003, 0), STEEL),
-		// A ramp down to each deck, painted to be seen.
-		...[-1, 1].map((side) => p(faces([[side * (L / 2 - 0.008), TOP, -W / 2], [side * (L / 2 - 0.008), TOP, W / 2], [side * (L / 2 + 0.008), 0.001, W / 2], [side * (L / 2 + 0.008), 0.001, -W / 2], [side * (L / 2 - 0.008), 0.001, -W / 2], [side * (L / 2 - 0.008), 0.001, W / 2]], [[0, 1, 2, 3], [0, 3, 4], [1, 5, 2]], [0, -0.01, 0]), YELLOW)),
-		// Treads across it.
-		...[-0.066, -0.033, 0, 0.033, 0.066].map((x) => p(box(0.007, 0.0022, W - 0.02, x, TOP + 0.001, 0), shade(STEEL, 0.72))),
-		// The hinge on the first deck: three knuckles on a pin.
-		...[-0.05, 0, 0.05].map((z, n) => p(wheel(0.0052, 0.03, -L / 2 + 0.004, TOP + 0.001, z, 6), n === 1 ? DARK : STEEL)),
-		...[-1, 1].flatMap((side) => [
-			p(box(L - 0.02, 0.014, 0.004, 0, TOP + 0.006, side * (W / 2 - 0.002)), shade(STEEL, 0.8)),
-			...[-0.085, 0, 0.085].map((x) => p(box(0.006, 0.042, 0.006, x, TOP + 0.021, side * (W / 2 - 0.003)), WHITE)),
-			p(tube([-0.09, TOP + 0.041, side * (W / 2 - 0.003)], [0.09, TOP + 0.041, side * (W / 2 - 0.003)], 0.0038, 0.0038, 5), WHITE),
-			...[-0.0425, 0.0425].map((x) => p(beam([x - 0.04, TOP + 0.026, side * (W / 2 - 0.003)], [x + 0.04, TOP + 0.026, side * (W / 2 - 0.003)], 0.0024), DARK)),
-		]),
-	];
-};
-
-/**
- * A coupling: what holds two hulls together below the gangway. A bracket bolted to each hull, a yellow link pinned
- * between them, a ribbed rubber roller taking the squeeze beneath it, and a safety chain. It hangs from y = -0.06
- * down to -0.31 (the water is at -0.36), 0.15 along the seam (z).
- */
-const couplingSide = (side: number): Part[] => {
-	const face = SEAM / 2;
-	return [
-		// The bracket: a plate on the hull with its bolts, and a lug standing off it.
-		p(box(0.007, 0.15, 0.13, side * (face - 0.0035), -0.15, 0), DARK),
-		...[-0.05, 0.05].map((z) => p(box(0.004, 0.012, 0.012, side * (face - 0.0085), -0.09, z), PLATE)),
-		...[-1, 1].map((sz) => p(box(0.02, 0.03, 0.006, side * (face - 0.015), -0.105, sz * 0.014), DARK)),
-		p(post(0.0055, 0.04, side * (face - 0.019), -0.105, 0, 5), PLATE),
-		// The roller's hangers.
-		...[-1, 1].map((sz) => p(beam([side * (face - 0.007), -0.17, sz * 0.058], [side * 0.004, -0.235, sz * 0.058], 0.004), STEEL)),
-	];
-};
-const couplingMiddle = (): Part[] => {
-	const face = SEAM / 2;
-	return [
-		// The link, pinned at both ends.
-		p(box(0.05, 0.014, 0.02, 0, -0.105, 0), YELLOW),
-		...[-1, 1].map((side) => p(box(0.008, 0.016, 0.022, side * 0.012, -0.105, 0), DARK)),
-		// The roller: rubber on an axle along the seam, ribbed.
-		p(wheel(0.036, 0.1, 0, -0.245, 0, 8), RUBBER),
-		...[-0.03, 0.03].map((z) => p(wheel(0.0378, 0.008, 0, -0.245, z, 8), [0.2, 0.2, 0.21])),
-		p(wheel(0.009, 0.126, 0, -0.245, 0, 5), PLATE),
-		...[-1, 1].map((sz) => p(wheel(0.02, 0.004, 0, -0.245, sz * 0.052, 6), YELLOW)),
-		// A safety chain each side of the link, slack between the brackets.
-		...[-0.045, 0.045].flatMap((z) =>
-			bent(
-				[
-					[-face + 0.006, -0.075, z],
-					[0, -0.094, z],
-					[face - 0.006, -0.075, z],
-				],
-				0.0045,
-				PLATE,
-			),
-		),
-	];
-};
-const coupling = (): Part[] => [...couplingSide(-1), ...couplingSide(1), ...couplingMiddle()];
-/**
- * The coupling as one deck's dressing lays it: that deck's own bracket (on the -x side of the seam) and the link,
- * roller and chains between. The deck across the seam lays the same, turned about, and the two make the whole.
- */
-export const couplingHalf = (): Part[] => [...couplingSide(-1), ...couplingMiddle()];
-
-// ---------------------------------------------------------------------------------------------------------------
 // The wreck
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -1423,7 +1343,7 @@ const wreck = (): Part[] => {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-const FITS: Record<FitId, () => Part[]> = { bunk, workbench, fuelPoint, fuelStill, jerrycan, campfire, torchPost, boatArm: () => boatArm(), boatNet, boatNetOut, boatLamp, gangway, coupling, wreck, crate };
+const FITS: Record<FitId, () => Part[]> = { bunk, workbench, fuelPoint, fuelStill, jerrycan, campfire, torchPost, boatArm: () => boatArm(), boatNet, boatNetOut, boatLamp, wreck, crate };
 const made = new Map<string, THREE.BufferGeometry>();
 const merge = (key: string, make: () => Part[]) => {
 	let geometry = made.get(key);
@@ -1461,7 +1381,7 @@ export function flame(): THREE.BufferGeometry {
 
 /**
  * How far each thing reaches from its origin across the ground, and how high it stands above y = 0 (for the tug's
- * net shot and the coupling, which hang below their origins, `height` is what stands above it).
+ * net shot, which hangs below its origin, `height` is what stands above it).
  */
 export const GEAR_SIZE: Record<string, { radius: number; height: number }> = {
 	knife: { radius: 0.03, height: 0.007 },
@@ -1490,8 +1410,6 @@ export const GEAR_SIZE: Record<string, { radius: number; height: number }> = {
 	boatNet: { radius: 0.245, height: 0.255 },
 	boatNetOut: { radius: 1.3, height: 0.255 },
 	boatLamp: { radius: 0.041, height: 0.073 },
-	gangway: { radius: 0.131, height: 0.052 },
-	coupling: { radius: 0.076, height: 0 },
 	wreck: { radius: 3.3, height: 3.4 },
 	crate: { radius: 0.05, height: 0.072 },
 };

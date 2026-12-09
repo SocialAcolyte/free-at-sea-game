@@ -347,7 +347,7 @@ if (query.has("gear")) {
 	};
 	if (what === "sizes") {
 		// Every piece measured, to check `GEAR_SIZE` against: reach across the ground from the origin, top and bottom.
-		for (const id of ["knife", "spear", "torch", "net", "lamp", "hammer", "mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots", "bunk", "workbench", "campfire", "torchPost", "boatArm", "boatNet", "boatNetOut", "boatLamp", "gangway", "coupling", "wreck", "crate"] as (ToolId | GearId | FitId)[]) {
+		for (const id of ["knife", "spear", "torch", "net", "lamp", "hammer", "mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots", "bunk", "workbench", "campfire", "torchPost", "boatArm", "boatNet", "boatNetOut", "boatLamp", "wreck", "crate"] as (ToolId | GearId | FitId)[]) {
 			const at = gear(id).getAttribute("position");
 			let [reach, top, bottom] = [0, -9, 9];
 			for (let i = 0; i < at.count; i++) {
