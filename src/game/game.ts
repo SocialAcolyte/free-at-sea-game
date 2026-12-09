@@ -3351,8 +3351,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		lookAt: (x, z) => follow.face(Math.atan2(z - adrift.z - me.z, x - adrift.x - me.x), -0.16),
 		refuel,
 		busy: () => !!telling || !!fade || calling || tierSaying(),
-		// The settlers wait until the base is more than a Raft, or the first night is behind it (the first day is day 1), for a quiet moment a little way into a sitting, and say nothing where they are asked to keep quiet.
-		settlersAsk: () => (tier >= 1 || day >= 2) && time > 40 && QUERY.get("settlers") !== "quiet",
+		// Only somebody living on the base asks (a castaway alone has nobody to); they wait until the base is more than a Raft, or the first night is behind it (the first day is day 1), for a quiet moment a little way into a sitting, and say nothing where they are asked to keep quiet.
+		settlersAsk: () => residents > 0 && (tier >= 1 || day >= 2) && time > 40 && QUERY.get("settlers") !== "quiet",
 		settlerFace: () => ({ id: 8200 + index, name: nameOf(8200 + index), job: `${callingOf(8200 + index)} · ${world.bases[index]?.name ?? "Home"}` }),
 	});
 	const toTell: string[] = [];
