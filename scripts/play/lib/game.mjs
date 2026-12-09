@@ -47,6 +47,19 @@ export const dryRoom = async (game, X = 26, Y = -4) => {
 	await game.call(`g.testSwimDir(0, 3)`);
 	return [hx + X + 1, Y, hz];
 };
+/**
+ * A walk laid with the kit clear of the starter raft, to its west, for walking further than the raft is wide (7.5 m):
+ * `length` cells along +x and `width` across, pontoons at the waterline decked over at the raft's own level, as the
+ * starter raft is laid. Returns the middle of its west end from home, in `g.testStand`'s terms.
+ */
+export const walkway = async (game, { length = 20, width = 5, from = -40 } = {}) => {
+	const [hx, hz] = (await game.call(`g.testBlocks()`)).home;
+	const z0 = hz - Math.floor(width / 2);
+	await game.call(`(() => { for (let x = 0; x < ${length}; x++) for (let z = 0; z < ${width}; z++) { g.testBlock(${hx + from} + x, -2, ${z0} + z, "float"); g.testBlock(${hx + from} + x, -1, ${z0} + z, "floor"); } })()`);
+	const home = await game.call(`(g.testStand(0, 0), { x: g.debug().me.x, z: g.debug().me.z })`);
+	const end = (await game.call(`g.testCellAt(${js([hx + from, -1, hz])})`)).middle;
+	return { x: end.x - home.x, z: end.z - home.z };
+};
 export const seaFor = (place = "Islands", map = "Tropics") =>
 	({ "Open Ocean": { Tropics: "Blue Water", "High Seas": "High Seas", Arctic: "Ice Field" }, Islands: { Tropics: "Coral Isles", "High Seas": "Kelp Coast", Arctic: "Ice Field" } })[place]?.[map] ?? "Coral Isles";
 

@@ -3,7 +3,7 @@
  * thumb's push walks, what a game pad's sticks and buttons do. Each says the number it found.
  */
 import { atLeast, atMost, close, equal, falsy, less, more, truthy } from "../lib/expect.mjs";
-import { sleep } from "../lib/game.mjs";
+import { sleep, walkway } from "../lib/game.mjs";
 
 /** The player on the starter raft in Creative, in clear weather by day. */
 const colonist = async (ctx, mode = "Creative") => {
@@ -121,10 +121,12 @@ export default [
 		timeout: 120000,
 		async run(ctx) {
 			const game = await colonist(ctx);
+			// A run is further in a second than the starter raft is wide: the thumb walks a walk laid with the kit, along it.
+			const walk = await walkway(game);
 			const pad = await game.dom(`(() => { const el = document.querySelector(".touch-pad .touch-ring"); const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, r: b.width / 2 }; })()`);
 			/** A thumb held at a share of the ring's radius for forty-six of the page's own frames: the speed over the later ones. */
 			const push = async (fx, fy) => {
-				await game.call(`[g.testStand(-0.8, -0.1), g.camera.face(0), g.testRun(0.3)]`);
+				await game.call(`[g.testStand(${walk.x} + 0.1, ${walk.z}), g.camera.face(0), g.testRun(0.3)]`);
 				const rows = JSON.parse(
 					await game.page.eval(
 						`new Promise((done) => { const g = window.__game(); const rows = []; let n = 0; const t0 = performance.now(); const el = document.querySelector(".touch-pad"); const ev = (type, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: 7, clientX: x, clientY: y, bubbles: true, pointerType: "touch", isPrimary: true })); ev("pointerdown", ${pad.x}, ${pad.y}); ev("pointermove", ${pad.x + pad.r * fx}, ${pad.y - pad.r * fy}); const tick = () => { const m = g.debug().me; rows.push([performance.now() - t0, m.x, m.z]); if (++n < 46) requestAnimationFrame(tick); else { ev("pointerup", ${pad.x}, ${pad.y}); done(JSON.stringify(rows)); } }; requestAnimationFrame(tick); })`,
@@ -189,8 +191,8 @@ export default [
 				`(() => { const pad = { connected: true, mapping: "standard", id: "Test pad", index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), rumbles: [], vibrationActuator: { playEffect: (type, params) => { pad.rumbles.push([type, params.duration, params.strongMagnitude]); return Promise.resolve("complete"); } } }; window.__pad = pad; navigator.getGamepads = () => [pad]; window.__press = (n, v = 1) => { pad.buttons[n] = { pressed: v > 0.5, value: v }; }; })()`,
 			);
 			const frame = () => sleep(80);
-			// The left stick, half over: a steady walk, ahead.
-			await game.call(`[g.testStand(-0.5, -0.1), g.camera.face(0), g.testRun(0.3)]`);
+			// The left stick, half over: a steady walk, ahead, across the starter raft from its west rail.
+			await game.call(`[g.testStand(-0.25, -0.06), g.camera.face(0), g.testRun(0.3)]`);
 			const from = await game.g(`[d.me.x, d.me.z]`);
 			await game.dom(`void (window.__pad.axes = [0, -0.5, 0, 0])`);
 			await sleep(500);

@@ -5,7 +5,7 @@
  * been played.
  */
 import { atLeast, equal, less, more, truthy } from "../lib/expect.mjs";
-import { dryRoom, sleep } from "../lib/game.mjs";
+import { dryRoom, sleep, walkway } from "../lib/game.mjs";
 
 /** The player in Creative on a clear morning, with the sound running. */
 const colonist = async (ctx) => {
@@ -171,8 +171,9 @@ export default [
 			const still = await count(game, "step");
 			await sleep(1000);
 			equal(await count(game, "step"), still, "nobody walking, nothing heard");
-			// Up and down the quay for three seconds, turning before the rail.
-			await game.call(`[g.testStand(-0.5, 0), g.camera.face(0), g.testRun(0.1)]`);
+			// Up and down a walk laid with the kit for three seconds (the starter raft is crossed in under one), turning before its end.
+			const walk = await walkway(game);
+			await game.call(`[g.testStand(${walk.x} + 0.3, ${walk.z}), g.camera.face(0), g.testRun(0.1)]`);
 			const from = await game.g(`({ strode: d.motion.strode })`);
 			await game.page.keyDown("w");
 			for (let n = 0; n < 3; n++) {
