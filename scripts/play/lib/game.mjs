@@ -43,7 +43,9 @@ export const dryRoom = async (game, X = 26, Y = -4) => {
 	await game.call(`[${parts.join(", ")}]`);
 	// Swum in through the lock door, as the colonist would.
 	const door = await game.call(`g.testCellAt(${js([hx + X - 1, Y, hz + 1])})`);
-	await game.call(`[g.testSwimAt(${door.x + 0.07}, ${door.y + 0.1}, ${door.z + 0.0625}), g.testHead(0, 0.1)]`);
+	// Turned to face the door at once: the colonist comes aboard looking another way, and a turn eased into would carry
+	// the first strokes off past the door.
+	await game.call(`[g.testSwimAt(${door.x + 0.07}, ${door.y + 0.1}, ${door.z + 0.0625}), g.camera.face(0, 0.05, true), g.testHead(0, 0.1)]`);
 	await game.call(`g.testSwimDir(0, 3)`);
 	return [hx + X + 1, Y, hz];
 };

@@ -843,9 +843,21 @@ export default [
 				// Counted from what stands at the start (the starter raft): what is built here.
 				const atStart = (await game.call(`g.testBlocks()`)).count;
 				const count = async () => (await game.call(`g.testBlocks()`)).count - atStart;
-				/** Takes place `n` of the bar in hand: its number on a desk, a tap on it on a phone. */
+				/**
+				 * Takes place `n` of the bar in hand: its number on a desk, a tap on it on a phone. A phone shows the bar's first five
+				 * places only: a part from further along is picked from the picker, into the place in hand.
+				 */
 				const take = async (n) => {
 					if ((await game.call(`g.bar().at`)) === n - 1) return;
+					if (phone && n > 5) {
+						const id = (await game.call(`g.testBlocks()`)).bar[n - 1];
+						await game.click(`[data-hotbar] [data-picker-open]`);
+						await game.waitVisible("[data-picker]");
+						await game.click(`[data-picker] [data-part="${id}"]`);
+						await game.waitDom(`window.__game().testBlocks().building === ${JSON.stringify(id)}`, { what: `the ${id} to be in hand from the picker` });
+						await game.click(`[data-picker] [data-picker-close]`);
+						return game.waitHidden("[data-picker]");
+					}
 					if (phone) await game.click(`[data-hotbar] [data-slot="${n - 1}"]`);
 					else await game.page.press(String(n));
 					await game.waitDom(`document.querySelector('[data-hotbar] [data-slot="${n - 1}"]').getAttribute("aria-pressed") === "true"`, { what: `place ${n} of the bar to be in hand` });
@@ -961,7 +973,8 @@ export default [
 				// Weighed with the starter raft it is built off: the raft's pontoons float it, but a house a storey up on so small a raft is top-heavy.
 				matches(weighed.said, new RegExp(`^${atStart + 18} parts · .*weigh \\d+ t · sea lifts \\d+ t · floats, spare \\d+ t · top-heavy`), "what is built, in words for whoever asks");
 				equal([weighed.signs, weighed.tone], [["afloat", "power", "keeps", "beds"], "warn"], "and as signs: afloat with a warning that it is top-heavy, and the starter raft's panel, keep and bunk");
-				matches(weighed.text, /^\+\d+ t\n/, "with the figure alone written beside its sign");
+				// A phone keeps the picker to the parts: the figures are for a desk's room.
+				if (!phone) matches(weighed.text, /^\+\d+ t\n/, "with the figure alone written beside its sign");
 				await sleep(300);
 				await shot("7-picker");
 				await game.close();

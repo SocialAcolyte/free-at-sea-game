@@ -153,7 +153,7 @@ export default [
 	},
 	{
 		name: "readouts",
-		about: "Breath has a place kept for it, so the tier and the day are where they were above and under water; nothing written is under 12 px; a readout that is short says so in a word as well as in red",
+		about: "Breath has a place kept for it, so the tier and the day are where they were above and under water (a phone shows neither); nothing written is under 12 px; a readout that is short says so in a word as well as in red",
 		run: lenient(async (ctx) => {
 			for (const phone of [false, true]) {
 				try {
@@ -174,7 +174,9 @@ export default [
 					await shot(game, `03-readouts-${size}-under`);
 					await check(ctx, `the tier keeps its place (${size})`, () => {
 						falsy(dry.breath, "Breath shown on a dry deck");
-						truthy(dry.tier?.shown, "the tier shown");
+						// A phone keeps to lives, how fed and the bag at the top: the tier is in the Menu's lists.
+						if (phone) equal([dry.tier?.shown, wet.tier?.shown], [false, false], "the tier shown on a phone");
+						else truthy(dry.tier?.shown, "the tier shown");
 						equal(wet.tier, dry.tier, "the box of the tier, under water against above it");
 					});
 					// Other lines come and go in the water (what is near, the air meter that Breath stands in for): Breath itself moves nothing.
