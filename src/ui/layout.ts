@@ -1,7 +1,7 @@
 /**
  * The page's regions keep clear of each other by measuring, not by guessing: where the readouts end, how wide the
  * corner's words are, how high the Colonist's prompts reach, how wide the talking card is,
- * where the news line ends and how tall the tug's instruments are, are written to the page as lengths the stylesheet uses.
+ * how far right the prompts reach, where the news line ends and how tall the tug's instruments are, are written to the page as lengths the stylesheet uses.
  */
 import { $ } from "./app";
 
@@ -23,7 +23,8 @@ export const watchLayout = () => {
 		const acts = prompt.getBoundingClientRect();
 		const reach = Math.round(acts.height > 0 ? acts.top : innerHeight);
 		const card = Math.round(talk.offsetWidth);
-		const key = `${end}|${wide}|${tall}|${reach}|${card}`;
+		const across = Math.round(acts.height > 0 ? acts.right : 0);
+		const key = `${end}|${wide}|${tall}|${reach}|${card}|${across}`;
 		if (key !== last) {
 			last = key;
 			root.style.setProperty("--hud-end", `${end}px`);
@@ -31,6 +32,7 @@ export const watchLayout = () => {
 			root.style.setProperty("--corner-end", `${tall}px`);
 			root.style.setProperty("--prompt-top", `${reach}px`);
 			root.style.setProperty("--talk-w", `${card}px`);
+			root.style.setProperty("--prompt-end", `${across}px`);
 		}
 		// Where the news line ends, once it hangs from the readouts as just measured, and how tall the tug's instruments
 		// are: on a small window the instruments sit between the news and the tour's line.

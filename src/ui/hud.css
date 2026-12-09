@@ -1,0 +1,18 @@
+/*
+ * The readouts round the scene with a mouse and keys, where style.css does not already keep them apart.
+ *
+ * On a short window the prompts' column reaches up into the middle, where the tour's line is: the middle then starts
+ * past the column's right edge (--prompt-end, layout.ts) and is centred in what is left, so the tour's words are never
+ * written over the keys.
+ */
+@media (max-height: 34rem) {
+	:root:not([data-input="touch"]) body[data-screen="play"]:has(.prompt > *) .middle {
+		left: calc(var(--prompt-end, 0px) + 1.2rem);
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	:root:not([data-input="touch"]) body[data-screen="play"]:has(.prompt > *) .middle .tour {
+		width: auto;
+		max-width: 100%;
+	}
+}

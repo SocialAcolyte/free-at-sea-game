@@ -2,6 +2,7 @@
  * What the game tells the page: the readouts, the Colonist's own, the prompts, the news line, the banner, the cards,
  * the numbers that float up, and how it ends. This is the `Ui` the game is given.
  */
+import "./hud.css";
 import { fmt } from "../game/economy";
 import { face, scribble } from "../game/faces";
 import { type Act, type Ui } from "../game/game";
