@@ -127,7 +127,7 @@ const main = async () => {
 			let result = await runOne(scenario, browser, server.url);
 			for (let again = 0; !result.ok && again < retries; again++) result = { ...(await runOne(scenario, browser, server.url)), retried: again + 1 };
 			results.push(result);
-			console.log(`${result.ok ? "  ok  " : " FAIL "} ${result.name.padEnd(34)} ${(result.ms / 1000).toFixed(1).padStart(5)} s${result.retried ? `  (passed on retry ${result.retried})` : ""}`);
+			console.log(`${result.ok ? "  ok  " : " FAIL "} ${result.name.padEnd(34)} ${(result.ms / 1000).toFixed(1).padStart(5)} s${result.retried ? (result.ok ? `  (passed on retry ${result.retried})` : `  (failed ${result.retried + 1} times)`) : ""}`);
 			for (const note of result.notes) console.log(`         · ${note}`);
 			if (!result.ok) console.log(`         ${result.error.split("\n").join("\n         ")}`);
 			if (!result.ok && flag("bail")) break;
