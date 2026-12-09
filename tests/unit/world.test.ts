@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { extentOf } from "@/game/models";
 import { SEABED } from "@/game/seabed";
 import {
 	BUILDS,
@@ -76,15 +75,6 @@ describe("builds", () => {
 			expect(here.some((b) => b.power > 0 && b.jobs === 0)).toBe(true);
 			expect(here.some((b) => b.food > 0)).toBe(true);
 			expect(here.some((b) => b.id === "house")).toBe(true);
-		}
-	});
-
-	it.each([...BUILDS, ...FIXED].map((b) => b.id))("%s has a model at each of the three levels", (id) => {
-		for (let level = 1; level <= MAX_LEVEL; level++) {
-			const { height, clear } = extentOf(id, level);
-			expect(Number.isFinite(height)).toBe(true);
-			expect(height, `${id} level ${level} draws nothing above the deck`).toBeGreaterThan(0);
-			expect(clear).toHaveLength(6);
 		}
 	});
 

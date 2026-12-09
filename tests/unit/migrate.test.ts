@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { WorldSave } from "@/game/bases";
-import type { Save } from "@/game/game";
 import { partsOfSave } from "@/game/works";
-import { BUNK_ITEMS, columnsOver, GIVES_BACK, migrateBase, migrateWorld, OLD_GOODS, OLD_LOWER, OLD_PRICES, OLD_UPPER, STARTER_RAFT } from "@/game/migrate";
+import { BUNK_ITEMS, columnsOver, GIVES_BACK, migrateBase, migrateWorld, OLD_GOODS, OLD_LOWER, OLD_PRICES, OLD_UPPER, STARTER_RAFT, type OldSave } from "@/game/migrate";
 
 /** An old base: a quay (a level-1 Port) at hex 0,0 and the decks given, with what stood on them. */
-const old = (over: Partial<Save> = {}): Save =>
+const old = (over: Partial<OldSave> = {}): OldSave =>
 	({
 		map: "lagoon",
 		place: "lagoon",
@@ -37,7 +36,7 @@ const old = (over: Partial<Save> = {}): Save =>
 		goods: 0,
 		shipped: 0,
 		...over,
-	}) as Save;
+	}) as OldSave;
 const count = (rows: readonly (readonly unknown[])[], id: string) => rows.filter((row) => row[3] === id).length;
 
 describe("the starter raft", () => {
@@ -78,7 +77,7 @@ describe("migrating a base", () => {
 
 	it("lays the starter raft in the base's own structure, and keeps any other as it was", () => {
 		const other: [number, number, number, number, [number, number, number, string, number, number, number, number, number][]] = [3, 12, -4, 0.5, [[0, 0, 0, "floor", 0, 0, 0, 0, 0]]];
-		const { save } = migrateBase(old({ kit: { v: 2, s: [[0, 0, 0, 0, [[9, 0, 9, "lamp", 0, 0, 0, 0, 0]]], other] } as Save["kit"] }));
+		const { save } = migrateBase(old({ kit: { v: 2, s: [[0, 0, 0, 0, [[9, 0, 9, "lamp", 0, 0, 0, 0, 0]]], other] } as OldSave["kit"] }));
 		const works = save.kit as { v: number; s: unknown[][] };
 		expect(works.v).toBe(2);
 		expect(works.s.find((row) => row[0] === 3)).toEqual(other);
@@ -198,7 +197,7 @@ describe("migrating a base", () => {
 		expect(refund.items).toContainEqual(["ore", 17]);
 		const decks = (2 * (OLD_PRICES.flotation as number) + (OLD_PRICES.mine as number) + (OLD_PRICES.fish as number)) * GIVES_BACK;
 		expect(refund.credits).toBe(Math.round(decks + 2 * OLD_GOODS + 33));
-		expect([save.ore, save.goods]).toEqual([0, 0]);
+		expect([(save as OldSave).ore, (save as OldSave).goods]).toEqual([undefined, undefined]);
 	});
 
 	it("ties anchors and foundations to the structure and leaves the rest of the seabed be", () => {
@@ -222,15 +221,14 @@ describe("migrating a base", () => {
 
 	it("drops the decks, the households and the yard's tugs, and counts the marks again", () => {
 		const { save } = migrateBase(old({ homes: [[1, 0.7, 0]], owners: [[2, 1]], crops: [[1, 0.5]], marks: [3, 4], domes: [[1, 1, 1, "lounge"]] }));
-		expect(save).toMatchObject({ berths: [], uses: [], levels: [], homes: [], owners: [], crops: [], tugs: 1 });
+		for (const gone of ["berths", "uses", "levels", "homes", "owners", "crops", "tugs", "domes"] as const) expect((save as OldSave)[gone], gone).toBeUndefined();
 		expect(save.marks).toBeUndefined();
-		expect(save.domes).toBeUndefined();
 	});
 
 	it("leaves a save that is already new as it is", () => {
 		const once = migrateBase(old()).save;
 		const twice = migrateBase(once);
-		expect(twice.save).toBe(once);
+		expect(twice.save).toEqual(once);
 		expect(twice.refund).toEqual({ credits: 0, items: [] });
 	});
 });
@@ -261,7 +259,7 @@ describe("migrating a world", () => {
 			]),
 		);
 		expect(after.bases.map((b) => b.summary)).toEqual([null, null]);
-		expect(after.bases[0]?.save?.berths).toEqual([]);
+		expect((after.bases[0]?.save as OldSave | null)?.berths).toBeUndefined();
 		expect(after.bases[1]?.save).toBeNull();
 	});
 });

@@ -35,7 +35,7 @@ class FakeSocket {
 	}
 }
 
-const ME: Omit<Presence, "id"> = { name: "Ana", x: 1.23456, y: 0.5, z: -7.0004, heading: 3.14159265, vessel: null, tint: [0.12345, 0.5, 1], base: { x: 10.00049, z: 2, decks: [[1.11111, 2]] } };
+const ME: Omit<Presence, "id"> = { name: "Ana", x: 1.23456, y: 0.5, z: -7.0004, heading: 3.14159265, vessel: null, tint: [0.12345, 0.5, 1], base: { x: 10.00049, z: 2.22222 } };
 const other = (id: string, x = 0): Presence & { t: string } => ({ t: "me", id, name: id, x, y: 0, z: 0, heading: 0, vessel: "tug", tint: [1, 0, 0], base: null });
 
 /** The address a page asks the relay at: the relay's, with the id it would like and the key that is its claim to it. */
@@ -82,7 +82,7 @@ describe("saying where we are", () => {
 		expect(SEND_EVERY).toBe(100);
 		expect(socket().sent).toHaveLength(10);
 		const sent = JSON.parse(socket().sent[0]!) as Record<string, unknown>;
-		expect(sent).toEqual({ t: "me", id: "me1", name: "Ana", x: 1.235, y: 0.5, z: -7, heading: 3.142, vessel: null, tint: [0.123, 0.5, 1], base: { x: 10, z: 2, decks: [[1.111, 2]] } });
+		expect(sent).toEqual({ t: "me", id: "me1", name: "Ana", x: 1.235, y: 0.5, z: -7, heading: 3.142, vessel: null, tint: [0.123, 0.5, 1], base: { x: 10, z: 2.222 } });
 	});
 });
 
@@ -168,7 +168,7 @@ describe("the others", () => {
 			{ ...other("b"), name: 7 },
 			{ ...other("b"), vessel: 3 },
 			{ ...other("b"), tint: [1, 2] },
-			{ ...other("b"), base: { x: 1, z: 1, decks: [[1]] } },
+			{ ...other("b"), base: { x: 1, z: "near" } },
 			{ t: "gone" },
 		])
 			socket().hear(junk);
@@ -400,14 +400,7 @@ describe("the town in what we say", () => {
 		// It changes: it goes with the next thing said.
 		const grown = {
 			...ME,
-			base: {
-				x: 10,
-				z: 2,
-				decks: [
-					[1, 2],
-					[3, 4],
-				] as [number, number][],
-			},
+			base: { x: 10, z: 2, town: { cells: 8, machines: 1, residents: 1 } },
 		};
 		clock.t += SEND_EVERY;
 		net.send(grown);
@@ -440,14 +433,14 @@ describe("another player's base as it is heard", () => {
 		socket().hear({ ...other("b"), base });
 		return net.peers()[0]?.base;
 	};
-	const AT = { x: 4, z: -6, decks: [[4, -6]] };
+	const AT = { x: 4, z: -6 };
 	it("comes with what it comes to, counted as the tiers count it, in whole numbers", () => {
 		expect(heard({ ...AT, town: { cells: 30.4, machines: 6, residents: 4 } })?.town).toEqual({ cells: 30, machines: 6, residents: 4 });
 		expect(heard({ ...AT, town: { cells: 1e9, machines: 0, residents: 0 } })?.town?.cells).toBe(1e6);
 	});
 	it("is still heard from a game from before the free builder, without the hex decks it says it has", () => {
-		const base = heard({ ...AT, town: { berths: [[0, 0, 0]], uses: [[0, "port"]], levels: [] } });
-		expect(base).toEqual({ x: 4, z: -6, decks: [[4, -6]] });
+		const base = heard({ ...AT, decks: [[4, -6]], town: { berths: [[0, 0, 0]], uses: [[0, "port"]], levels: [] } });
+		expect(base).toEqual({ x: 4, z: -6 });
 		for (const town of [
 			{ cells: -1, machines: 0, residents: 0 },
 			{ cells: 3, machines: "two", residents: 0 },

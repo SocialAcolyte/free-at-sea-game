@@ -7,7 +7,7 @@ import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferG
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { beam, blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, rooted, STILL, swaying, taper, WINDOW } from "./shapes";
 import { createReef, type Home, type Structure } from "./reef";
-import { fishAt, oreAt } from "./world";
+import { fishAt, oreAt, shown } from "./world";
 
 const SAND: Rgb = [0.5, 0.56, 0.5];
 const SILT: Rgb = [0.3, 0.4, 0.42];
@@ -50,6 +50,23 @@ const floor = (x: number, z: number): number => DEPTH + 2.2 * Math.sin(x * 0.045
 
 /** How deep the seabed lies under a point of the world: its height, below 0. */
 export const floorAt = (x: number, z: number) => floor(x, z);
+
+/** Metres from a seabed rig that its spill spoils a reef (a habitat or a coral nursery) or a kelp bed. */
+export const RIG_FOUL = 8;
+/** Mood the whole base loses for each reef or kelp bed spoiled, and the most. */
+export const FOULED_MOOD = 0.02;
+export const FOULED_MOST = 0.1;
+/** Something on the seabed, where it lies. */
+export interface Sunk {
+	kind: string;
+	x: number;
+	z: number;
+}
+const rigNear = (x: number, z: number, sunk: readonly Sunk[]) => sunk.some((rig) => rig.kind === "rig" && Math.hypot(rig.x - x, rig.z - z) <= RIG_FOUL);
+/** Whether a reef or a kelp bed is spoiled: a rig's spill reaches it. */
+export const spoiled = (b: Sunk, sunk: readonly Sunk[]) => (b.kind === "habitat" || b.kind === "coral" || b.kind === "kelp") && rigNear(b.x, b.z, sunk);
+/** Why a spot on the seabed would be spoiled, or "". */
+export const foulAt = (x: number, z: number, sunk: readonly Sunk[]) => (rigNear(x, z, sunk) ? `Within ${shown(RIG_FOUL)} m of an Oil Rig: spoiled` : "");
 
 /** What can be built under the water. `only` names the one climate a build is sold in; without it, it is sold everywhere. */
 export type SeabedId = "kelp" | "habitat" | "rig" | "foundation" | "coral" | "anchor";

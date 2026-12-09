@@ -355,7 +355,7 @@ export default [
 			await game.call(`g.testRun(8)`);
 			less(await game.g(`d.boat.depth`), 0.05, "flat, she comes up with no power");
 			// Beside the quay the shore lead charges her.
-			await game.call(`[g.testGo("quay"), g.testRun(6)]`);
+			await game.call(`[g.testGo("home"), g.testRun(6)]`);
 			if ((await game.g(`d.boat.fuel.shore`)) > 0) more(await game.g(`d.boat.battery`), 0.5, "charging at the quay");
 			await game.call(`g.testDrive(null)`);
 		},

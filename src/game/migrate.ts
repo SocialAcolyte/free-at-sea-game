@@ -23,6 +23,44 @@ import type { Save } from "./game";
 import { migrateWorks, type WorksSave } from "./works";
 import type { ItemId } from "./saga";
 
+/** One cell of the hex raft, as an old save kept it: instance, slot q and r, deck kind. */
+type Berth = readonly [i: number, q: number, r: number, kind: number];
+/**
+ * A base as it was saved before the free builder: what it is now, with the hex decks and everything that stood on
+ * them, hung under them and over them, and the town's old trade. Read here and nowhere else; none of it is written again.
+ */
+export type OldSave = Save & {
+	play?: string;
+	shipped?: number;
+	berths?: Berth[];
+	uses?: [number, string][];
+	levels?: [number, number][];
+	crops?: [number, number][];
+	homes?: [number, number, number][];
+	owners?: [number, number][];
+	tugs?: number;
+	ore?: number;
+	goods?: number;
+	orders?: [number, number, string, number, [ItemId, number][]?][];
+	stock?: [number, number][];
+	uppers?: [number, number][];
+	storeys?: [number, number][];
+	air?: [number, number, number][];
+	firsts?: [number, number][];
+	lowers?: number[];
+	sea?: [number, string[]][];
+	domes?: [number, number, number, string][];
+	since?: [string, number][];
+};
+/** The old save's fields that are dropped as it is carried over. */
+const DROPPED = ["play", "shipped", "berths", "uses", "levels", "crops", "homes", "owners", "tugs", "ore", "goods", "orders", "stock", "uppers", "storeys", "air", "firsts", "lowers", "sea", "domes", "since"] as const;
+/** A base saved as it is now, with any old fields it still carries left behind. */
+export const dropOld = (old: OldSave): Save => {
+	const out: Record<string, unknown> = { ...old };
+	for (const key of DROPPED) delete out[key];
+	return out as unknown as Save;
+};
+
 /** What was given back for anything taken down (blocks.ts `GIVES_BACK`). */
 export const GIVES_BACK = 0.75;
 /** The old builds' and platforms' prices in credits at Medium, as world.ts had them, frozen here for the refund. */
@@ -107,11 +145,11 @@ const builtAt = (use: string, level: number) => {
 };
 
 /** One base's save, old to new, and what it gives back. `prices` is the mode's price multiplier. A save with no decks is already new and is left as it is. */
-export const migrateBase = (old: Save, prices = 1): { save: Save; refund: Refund } => {
-	if (!old.berths?.length && !old.uses?.length) return { save: old, refund: { credits: 0, items: [] } };
+export const migrateBase = (old: OldSave, prices = 1): { save: Save; refund: Refund } => {
+	if (!old.berths?.length && !old.uses?.length) return { save: dropOld(old), refund: { credits: 0, items: [] } };
 	const uses = new Map(old.uses ?? []);
 	const levels = new Map(old.levels ?? []);
-	const quay = old.berths[0];
+	const quay = old.berths?.[0];
 	const [q0, r0] = quay ? [quay[1], quay[2]] : [0, 0];
 	// Where the quay's middle is in the kit's frame, and the cell that is in: the starter raft is laid round it.
 	const quayAt = hexMiddle(q0, r0, old.site ?? { x: 0, z: 0 });
@@ -193,29 +231,11 @@ export const migrateBase = (old: Save, prices = 1): { save: Save; refund: Refund
 
 	// 8. What the decks were is dropped; the marks are counted again.
 	const save: Save = {
-		...old,
-		berths: [],
-		uses: [],
-		levels: [],
-		crops: [],
-		homes: [],
-		owners: [],
-		tugs: 1,
+		...dropOld(old),
 		seabed,
 		settlers,
-		ore: 0,
-		goods: 0,
 		kit: { v: 2, s: [[0, 0, 0, 0, kit], ...works.s.filter((row) => row[0] !== 0)] } satisfies WorksSave,
 		marks: undefined,
-		orders: undefined,
-		stock: undefined,
-		uppers: undefined,
-		storeys: undefined,
-		air: undefined,
-		firsts: undefined,
-		lowers: undefined,
-		sea: undefined,
-		domes: undefined,
 	};
 	return { save, refund: { credits: Math.round(credits), items: [...items] } };
 };
@@ -226,7 +246,7 @@ export const migrateWorld = (world: WorldSave, prices = 1): WorldSave => {
 	const store = new Map<ItemId, number>(world.body?.store ?? []);
 	const bases: BaseRecord[] = world.bases.map((base) => {
 		if (!base.save) return { ...base, summary: null };
-		const { save, refund } = migrateBase(base.save, prices);
+		const { save, refund } = migrateBase(base.save as OldSave, prices);
 		credits += refund.credits;
 		for (const [id, n] of refund.items) store.set(id, (store.get(id) ?? 0) + n);
 		return { ...base, save, summary: null };

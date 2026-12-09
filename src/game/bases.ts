@@ -3,7 +3,7 @@
  * One base is played at a time; the rest are kept as their saves and a summary of what each last made and needed.
  */
 import type { Save } from "./game";
-import { migrateWorld } from "./migrate";
+import { migrateWorld, type OldSave } from "./migrate";
 import type { BodySave } from "./survive";
 import { partsOfSave } from "./works";
 import { MODES, pips, type Site } from "./world";
@@ -50,31 +50,17 @@ export interface Summary {
 	/** Cells of deck built with the kit, and machines at work (with what stands on the seabed): what the tiers count (tiers.ts). */
 	cells: number;
 	machines: number;
-	/** The hex decks and the builds on them, from before the free builder: a world's summaries are dropped as it is carried over (migrate.ts), so these are only ever what a base on the frozen hex floor still writes. */
-	platforms?: number;
-	builds?: number;
 	/** Power and food made and wanted each shift, without anything a lane brought. */
 	power: { made: number; used: number };
 	food: { made: number; eaten: number };
-	/** Ore dug and goods made a shift, goods and ore its ports shipped, what they could still ship, and what its store holds of each. */
-	oreMade: number;
-	oreUsed: number;
-	goodsMade: number;
-	/** Goods its factories could make with ore enough. */
-	goodsCould: number;
-	shipGoods: number;
-	shipOre: number;
-	shipSpare: number;
-	store: number;
-	/** Whether it has a factory to use ore, and a port or dock for a lane. */
-	factory: boolean;
+	/** Whether it has a mooring cleat for a lane. */
 	harbour: boolean;
 	/** Credits a shift at its own taxes, and the shares of its food and power it had then. */
 	income: number;
 	fed: number;
 	powered: number;
 	mood: string;
-	/** Where its middle is on the world's water now, and how far its decks reach from it. */
+	/** Where its middle is on the world's water now, and how far what is built reaches from it. */
 	x: number;
 	z: number;
 	radius: number;
@@ -144,7 +130,7 @@ export const goodFor = (site: Site) => {
 };
 
 /** Whether a base has been played: it has something built with the kit, or (a save from before the free builder) hex decks. */
-const played = (save: Save | null) => !!save && ((Array.isArray(save.berths) && save.berths.length > 0) || partsOfSave(save.kit).length > 0);
+const played = (save: OldSave | null) => !!save && ((Array.isArray(save.berths) && save.berths.length > 0) || partsOfSave(save.kit).length > 0);
 const sound = (world: WorldSave | null): world is WorldSave => !!world && Array.isArray(world.bases) && world.bases.length > 0 && world.bases.some((base) => played(base.save));
 
 /**
@@ -200,7 +186,7 @@ export const loadWorld = (): WorldSave | null => {
 	try {
 		const world = (read(SAVE_KEY) ?? JSON.parse(localStorage.getItem(LAST_SAVE_KEY) ?? "null")) as WorldSave | null;
 		if (sound(world)) return whole(world);
-		const town = JSON.parse(localStorage.getItem(OLD_SAVE_KEY) ?? "null") as Save | null;
+		const town = JSON.parse(localStorage.getItem(OLD_SAVE_KEY) ?? "null") as OldSave | null;
 		if (!town || !Array.isArray(town.berths) || town.berths.length === 0 || !Array.isArray(town.homes)) return null;
 		return whole({
 			v: 10,

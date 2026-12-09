@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SUB_TOP, subRide } from "@/game/boat";
-import { deckLeanOf, roughOf } from "@/game/raft";
+import { deckLeanOf, roughOf } from "@/game/swell";
 
 /** The most the sea stands over or under its still level for a swell as rough as `calm` (the three trains together). */
 const most = (calm: number) => 0.805 * calm;

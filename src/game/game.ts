@@ -1,28 +1,27 @@
 /**
- * One play session: the raft and what is built on it, the tug that tows platforms in, the households who live and
- * work there and how they feel about it, the town's taxes, the tier it has climbed to, and the weather.
+ * One play session: the base built with the kit and the sea it floats on, the boats, the residents and how they feel
+ * about it, the base's taxes, the tier it has climbed to, and the weather.
  */
 import * as THREE from "three";
 import { createRenown } from "./renown";
 import { machineOf, marksOf, spentOn, upgradeCost, upgrades } from "./machines";
 import { STARTER_RAFT } from "./migrate";
 import { bodyAt, cellsOf, isMachine, marksPassed, needsOf, openedBy, opensAt, PLATFORM_CELLS, RENOWN, tierAfter, tierGoals, tierLine, tierName, type TierView, upkeepOfCells } from "./tiers";
-import { FREEBOARD, KIND } from "@/lab/tessellate/layout";
+import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { Look, TessellateScene } from "@/lab/tessellate/scene";
-import { FOULED_MOOD, FOULED_MOST, foulAt, type Node, spoiled } from "./areas";
 import type { BoatHeard, GameAudio, Space, Surface } from "./audio";
 import { type createCreatures, SHARK, type Swimmer } from "./creatures";
 import { createHarvest, type Find } from "./harvest";
 import { createLurkers, lightOf, type Light } from "./lurkers";
-import { isMyth, type MythId, mythOf, RELICS } from "./myth";
+import { type MythId, mythOf, RELICS } from "./myth";
 import { createMyth, type MythAround, type MythSaid, type Witness } from "./mythworld";
 import { type Around, createPelagic, type Kind as LifeKind } from "./pelagic";
 import { bedStorey, createFleet, type Dock, DRONE_COST, DRONES, drowned, type Env as DroneEnv, type FleetSave, SQUID } from "./drones";
 import { createDroneView, type DroneScene } from "./droneView";
-import { LURKER_NAME, prop } from "./props";
+import { LURKER_NAME } from "./props";
 import { named, NIGHT_LINES, WATCH_LINES } from "./saga";
-import { DECK_CHOP, drapedShare, FRAGMENT, glassFragment, LAMP, painted, STILL, tinted, vertex, vertexDraped } from "./shapes";
-import { backOf, BAR_SLOTS, barFind, barFrom, barPlaceFor, type BarSave, barSave, type BarSlot, barStep, BLOCK, type BlockSave, type Blocks, cellAt, type Cell, COLOURS, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, madeOf, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, type Refusal, REFUSALS, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
+import { DECK_CHOP, drapedShare, FRAGMENT, glassFragment, painted, STILL, tinted, vertex, vertexDraped } from "./shapes";
+import { backOf, BAR_SLOTS, barFrom, barPlaceFor, type BarSave, barSave, type BarSlot, barStep, BLOCK, type BlockSave, type Blocks, cellAt, type Cell, COLOURS, DECK_Y as GRID_Y, EDGES, FREE, howMany, isFree, madeOf, packPart, partCost, type PartCost, type PartId, partOf, PARTS, type Placed, pricedAt, type Refusal, REFUSALS, RISE, shortOf, slotOf, stylesOf, sumCosts, unpackPart } from "./blocks";
 import { BASE_FRAME, cellIn, createWorks, type Frame, frameAt, isFoundation, middleIn, partsOfSave, quarterIn, toWorld, type WorksSave, yawAlong } from "./works";
 import { CRANE as KIT_CRANE, KIT, kitMarked } from "./kit";
 import { createThumbs } from "./thumbs";
@@ -37,9 +36,7 @@ import {
 	billText,
 	BREATH_BACK,
 	BREATH_LOW,
-	CLIMB_REACH,
 	DIVE,
-	DOCK_REACH,
 	DROP,
 	FED,
 	FINE,
@@ -53,8 +50,6 @@ import {
 	ITEM_IDS,
 	type ItemId,
 	labelOf,
-	LADDER_FOOT,
-	LADDER_HEAD,
 	LOSS,
 	NET_EVERY,
 	priceOf as itemPrice,
@@ -68,7 +63,7 @@ import {
 	WADE,
 } from "./survive";
 import { createBoat, helmOf, scaleOf, subRide, TUG_DECK } from "./boat";
-import { type Base, BEACON_WAVE, daylightOf, fmt, type KitFlow, kitExplain, kitFlowOf, kitShortages, MAST_LIFT, type KitSupply, kitSupply, kitTradeOf, seabedLines, siteLines, specOf, sunOf, type Use } from "./economy";
+import { type Base, BEACON_WAVE, daylightOf, fmt, type KitFlow, kitExplain, kitFlowOf, kitShortages, MAST_LIFT, type KitSupply, kitSupply, kitTradeOf, seabedLines, siteLines, sunOf } from "./economy";
 import type { Beat, Choices } from "./story";
 import { callingOf, type Mood, nameOf, TRADES } from "./faces";
 import { COLLAPSE, type Effect, odds } from "./incidents";
@@ -80,10 +75,10 @@ import { LORE, type Lore, loreAt, loreBeat, loreCount, loreGroups, loreRead } fr
 import { bioOf, type Favour, FAVOURS, favourCards, favourFor, favourKey, favourMet, type FavourView, PATIENCE, sayingOf } from "./people";
 import { BOW_LAMP, FIELDS, FIRE, fireReach, FITTING_IDS, guttering, nodeOf, RESEARCH, RESEARCH_GIVES, researchOf, TOOL_IDS } from "./tech";
 import { BARREL, CAN, CANS_MOST, ENERGY, fill, FUEL_KINDS, type FuelKind, FUELS, fullTank, keptTank, levelOf as tankLevel, limpOf, litresIn, LOW, PUMP, RANGE_M, rangeOf, rangeText, run as runMotor, RUN_HOUR, SHORE, solarOf, STILL as BATCH, STORE_MOST, STORE_START, type FuelSave, type Tank, towFee } from "./fuel";
-import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, type Towed, trail, TUG_ROOM, VESSELS, type VesselId } from "./helm";
-import { type Berth, createRaft, HURRY } from "./raft";
+import { bearing, CRUISE, FLIGHT, fend, FULL, type Hull, pointOfSail, steer, SUB, TUG_ROOM, VESSELS, type VesselId } from "./helm";
+import { createSwell, HURRY } from "./swell";
 import { createClock, createTimers, type Due, dueFrom } from "./timers";
-import { createModels, DOCK_DECK, DOME_RADIUS, extentOf, type Gap, RAIL_HALF, RAIL_OUT, SEA_FITS, type SeaFit, seaRoomSolid, turnOf, UPPER_HEIGHT } from "./models";
+import { createModels } from "./models";
 import type { createSeabed, SeabedId } from "./seabed";
 import { STOWED } from "./gear";
 import { createVillages, planVillages, styleFor, type Village, villageGround, villageSolid } from "./villages";
@@ -93,18 +88,15 @@ import { createTrash, RUBBISH } from "./trash";
 import { CHEST_REACH, CHEST_WOOD, chestGeometry, type ChestSave, type ChestSpot, CHESTS_PER_BOAT, chestsFrom, putIn, takeOut } from "./chests";
 import { lookFor as lookForSeed, lookOf } from "./skins";
 import { type Glide, glideTo, type Mods, MODS_MOST, modsKey, type Town } from "./net";
-import { floorAt, SEABED, seabedParts } from "./seabed";
+import { floorAt, FOULED_MOOD, FOULED_MOST, foulAt, SEABED, seabedParts, spoiled } from "./seabed";
 import { type BiomeSpec, BIOMES, biomeAt, biomeOf, climateAt, currentAt, entered, eyeCalm, fullMoon, GYM, heldWeather, HOARDS, seasAt, weedAt } from "./biomes";
-import { clearWorld, goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
+import { goodFor, saveElsewhere, type Shared, storeWorld, type Summary, type WorldHost } from "./bases";
 import { createOutposts } from "./outposts";
 import { seaway } from "./lanes";
 import { createTodo, FIRST_STEPS } from "./todo";
 import type { createScenery } from "./scenery";
 import { createSurvey } from "./survey";
-import { createStructures, DECK, FINISH, type Prism } from "./structures";
 import {
-	BUILDS,
-	type BuildId,
 	CAST_EVERY,
 	CAST_FOOD,
 	CAST_PAY,
@@ -133,8 +125,6 @@ import {
 	type ModeSpec,
 	phaseAt,
 	SHIFT,
-	type PlatformId,
-	PLATFORMS,
 	type Site,
 	TAX_MAX,
 	TAX_STEP,
@@ -145,8 +135,6 @@ import {
 	CORAL_MOST,
 	STATION_SCIENTISTS,
 	ANCHOR_HOLDS,
-	GOODS_PRICE,
-	ORE_PER_GOODS,
 	BASE_COST,
 	CURRENT,
 	CURRENT_EDGE,
@@ -158,11 +146,6 @@ import {
 	pips,
 	SEABED_REACH,
 	siteAt,
-	TUG_PUSH,
-	UPPER_BUILDS,
-	UPPER_CLEAR,
-	MOST_STOREYS,
-	SEA_ROOM,
 } from "./world";
 
 /** The save is the world's (`bases.ts`, key `free-at-sea:save:11`): this file writes one base's town into it. */
@@ -179,59 +162,26 @@ const TUG_SPEED = 3.6 * HURRY;
 const OPENS = 10;
 /** Seconds from the horn to the tidal wave reaching the decks. */
 const WAVE_COMES = 16 / HURRY;
-/** How near two tugs' middles come, and a tug's to a platform that is not its own. */
-const TUG_APART = 1.7;
-const TUG_OFF_TOW = 1.75;
 /** Seconds a tax decision takes to sink in: another inside it annoys people. A flurry of steps this close together is one decision. */
 const TAX_REST = 60;
 const TAX_FLURRY = 6;
 /** Mood lost for each tax decision made too soon, and the most that can build up. */
 const TAX_UNREST = 0.05;
 const TAX_UNREST_MOST = 3;
-/** How near the colonist must be to board their tug, and the tug to a deck for them to step off. */
+/** How near the colonist must be to board their boat. */
 const BOARD_REACH = 3;
-const STEP_REACH = 2.8;
-const HOOK_REACH = 4;
 /** Where the villages' seed starts, before the climate's own is added. */
 const VILLAGE_SEED = 8090;
 /** How near a cache must be to be taken, and how near a village to be found. */
 const [CACHE_REACH, VILLAGE_FOUND] = [0.45, 1.2];
 /** A colonist's eye level above the deck: they stand about 0.14 tall. */
 const EYE = 0.13;
-/** Keys the structures pool files berth markers under. */
-const MARKER = -1000;
-const AIM = -5000;
-/** Keys the marks over the decks are filed under. */
-const AREA = -40000;
 /** How full a rig is before it counts as waiting to be pumped. */
 const FLAG_AT = 0.5;
 /** Metres from a rig's head that a tap on the water collects its oil. */
 const RIG_TAP = 2.6;
 /** Seconds between story beats, so two never come on top of each other. */
 const BEAT_REST = 60;
-/** An upper deck is filed under the deck it stands over, this much higher. */
-const UP = 100000;
-const isUpper = (i: number) => i >= UP;
-const lower = (i: number) => i % UP;
-/** Which deck of a stack one is: 0 on the water, 1 the first over it, and so on up. */
-const storeyOf = (i: number) => Math.floor(i / UP);
-const up = (j: number, n: number) => (n <= 0 ? j : UP * n + j);
-/** How far over (or under) the deck on the water a deck of a stack has its planks. */
-const heightOf = (i: number) => UPPER_HEIGHT * storeyOf(i);
-/** Decks in the air with no pontoon under them are numbered from here: clear of every pontoon's own number. */
-const AIR = 50000;
-/** The stair on a deck whose stair is on edge 0 (facing +x): where a walker is along it, as x, z from the deck's middle and height above it. */
-const STAIR: readonly (readonly [number, number, number])[] = [
-	[0.735, 0.34, 0],
-	[0.735, -0.29, UPPER_HEIGHT / 2],
-	[0.68, -0.37, UPPER_HEIGHT / 2],
-	[0.625, -0.29, UPPER_HEIGHT / 2],
-	[0.625, 0.29, UPPER_HEIGHT],
-	[0.625, 0.44, UPPER_HEIGHT],
-];
-/** The well the stair comes up through, and how far in from an upper deck's rail a walker keeps. */
-const WELL = { x0: 0.54, x1: 0.71, z0: -0.1, z1: 0.36 };
-const UPPER_WALK = 0.76;
 /** Seconds between looks at what the water under the town is good for. */
 const RATE_EVERY = 1;
 
@@ -247,40 +197,21 @@ export interface Save {
 	fishTax: number;
 	mineTax: number;
 	site: Site;
-	/** Saves from when there were two ways to play say which this was ("mayor", "colonist" or "survival"): read once, to carry the town over, and not written again. */
-	play?: string;
-	berths: Berth[];
-	uses: [number, Use][];
-	/** Crop growth per farm, by pontoon instance. */
-	crops: [number, number][];
-	/** Each household: its house, its mood, how long it has been unhappy. Older saves only: the base has one mood now (`mood`). */
-	homes: [number, number, number][];
 	/** The base's mood, and how long it has been unhappy. */
 	mood?: [number, number];
-	/** Workplace → the house of the household that runs it. */
-	owners: [number, number][];
-	levels: [number, number][];
-	tugs: number;
-	/** What stands on the seabed: its kind, where, and for a foundation the deck it holds. */
+	/** What stands on the seabed: its kind, where, and whether it is tied to what is built (−1 if it is not). */
 	seabed: [SeabedId, number, number, number][];
 	/** Colonist: how many have come to live here. */
 	settlers: number;
-	/** Ore and goods in the ports' store, and goods shipped since the founding. */
-	ore: number;
-	goods: number;
-	shipped: number;
 	/** The tier reached (tiers.ts), and the kinds of thing built once already. A save from before tiers has `rank` in its place. */
 	tier?: number;
 	rank?: number;
 	built?: string[];
-	/** How many of the residents' and the platforms' marks have been passed and paid in Renown. */
+	/** How many of the residents' and the cells' marks have been passed and paid in Renown. */
 	marks?: [number, number];
-	/** Platforms ordered and not yet moored: the berth each is for, its kind and what was paid. */
-	orders?: [number, number, PlatformId, number, Bill?][];
 	/** Tax decisions made too soon that people are still sore about, and seconds since the last decision. */
 	unrest?: [number, number];
-	/** Stock waiting at each fish pen (credits before tax) and mine (ore); oil at each rig, in step with `seabed`; food in the larder. */
-	stock?: [number, number][];
+	/** Oil at each rig, in step with `seabed`; food in the larder. */
 	oil?: number[];
 	larder?: number;
 	/** What waits in each fish pen and each dredge's hopper to be collected, by the part (structure, then cell). */
@@ -291,19 +222,6 @@ export interface Save {
 	drift?: [number, number];
 	/** Whether the anchors are hauled up. */
 	anchorsUp?: boolean;
-	/** Upper decks: the deck each stands over, and the edge its stair is on. Its own build is filed under 100000 + that deck. */
-	uppers?: [number, number][];
-	/** How many decks stand over each of those, where it is more than one. */
-	storeys?: [number, number][];
-	/** Decks built out over open water, with no deck on the water under them: each one's own number and the cell it is over; and the lowest deck each has. */
-	air?: [number, number, number][];
-	firsts?: [number, number][];
-	/** Decks with a lower deck hung under them (the old way: one room each). */
-	lowers?: number[];
-	/** The rooms hung under each deck, a level at a time from the top: what each is fitted out as. */
-	sea?: [number, string[]][];
-	/** Glass domes under the water: each one's cell, the level its floor is at and what it is fitted out as. */
-	domes?: [number, number, number, string][];
 	/**
 	 * Modules built freely (blocks.ts), in structures (works.ts): each structure's frame, and each part's cell in it and
 	 * what it is. A save from before there were structures has the parts alone, all on the base's grid (`migrateWorks`).
@@ -319,8 +237,6 @@ export interface Save {
 	renown?: number;
 	/** What has been brought away from the sea's legends, by id (myth.ts `RELICS`); and, as `feat:` and a legend's id, each meeting that has been had to the full. */
 	relics?: string[];
-	/** When each dome (`dome:q,r`) and each deck's rooms (`sea:j`) went under the water, on the world's clock: what grows on them grows from then. */
-	since?: [string, number][];
 	/** Where the colonist is when they are off the decks: x, z in the town's metres, 1 in the water or 2 on land, and how deep. */
 	me?: [number, number, number, number];
 	/** Campfires ashore: where each is in the world, and the clock time it burns out. */
@@ -423,7 +339,7 @@ export interface Ui {
 	 * Null when there is no bar.
 	 */
 	hotbar?(state: { slots: ({ id: string; style: number; colour: number; n: number | null; lack: string[] } | null)[]; at: number; pass: boolean; turn: number; why: string; tool?: { id: string; name: string; up: boolean } | null } | null): void;
-	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; tow: string | null; berth: string | null; fleet?: { id: string; name: string; on: boolean }[] | null; steer?: { label: string; degrees: number; point: string } | null; fuel?: FuelView | null } | null): void;
+	helm(state: { knots: number; astern: boolean; degrees: number; point: string; engine: string; fleet?: { id: string; name: string; on: boolean }[] | null; steer?: { label: string; degrees: number; point: string } | null; fuel?: FuelView | null } | null): void;
 	/** A line of news across the top for a few seconds. */
 	news(text: string, tone?: "good" | "bad"): void;
 	/** The telescope coming to the eye and at it: the line that names what is at the middle of its round ("" for nothing), how strong it is, and how far the eyepiece's round has closed in over the view (0 to 1); null with it down. */
@@ -488,16 +404,12 @@ export const moodOf = (value: number): Mood => (value >= 0.6 ? "happy" : value >
 const RESIDENT = 8100;
 
 /** The berth a hauled platform would take if let go now: a tall post in the middle of it. */
-const AIM_PRISM: Prism[] = [
-	[0, 0, 0.96, 0.1, -FREEBOARD + 0.03, FINISH.berth],
-	[0, 0, 0.07, 1.1, -FREEBOARD + 0.1, FINISH.beacon],
-];
 type Rates = { tax: number; fishTax: number; mineTax: number };
 const RATES = ["tax", "fishTax", "mineTax"] as const;
 const isSeabed = (tool: unknown): tool is SeabedId => SEABED.some((kind) => kind.id === tool);
 
 /** Another player on the network, as `showPeers` is given them. */
-type PeerSeen = { id: string; name: string; x: number; y: number; z: number; heading: number; vessel: string | null; tint: [number, number, number]; look?: string; tool?: string; up?: boolean; on?: "deck" | "land" | "water"; craft?: { x: number; z: number; heading: number; vessel: string }; base?: { x: number; z: number; decks: [number, number][]; town?: Town; mk?: number; mods?: Mods } | null };
+type PeerSeen = { id: string; name: string; x: number; y: number; z: number; heading: number; vessel: string | null; tint: [number, number, number]; look?: string; tool?: string; up?: boolean; on?: "deck" | "land" | "water"; craft?: { x: number; z: number; heading: number; vessel: string }; base?: { x: number; z: number; town?: Town; mk?: number; mods?: Mods } | null };
 export const createGame = ({ scene, seabed, scenery, host, place, site, compact, map: climate, mode, audio: heard, ui, save, creatures, name: called, skin, calm: keepStill }: Start) => {
 	const world = host.world;
 	const index = world.active;
@@ -527,25 +439,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let ambient = climateAt(origin[0] + site.x, origin[1] + site.z);
 	const fishHere = (x: number, z: number) => fishAt(x + adrift.x, z + adrift.z);
 	const oreHere = (x: number, z: number) => oreAt(x + adrift.x, z + adrift.z);
-	const grow = scene.cells.getAttribute("aGrow") as THREE.InstancedBufferAttribute;
-	const structures = createStructures(scene);
 	const models = createModels(scene);
 	/** People as they are seen, the hand before the eyes, gear and furniture, and what the water shows a swimmer. */
 	const bodies = createBodies(scene);
 	const hand = bodies.hand();
 	/** How high the land stands at a point in the town's own metres; null where there is none. */
-	/** Other players' decks, in the world's frame, each riding the swell under its own middle as ours do, and the middle of the town each is in. */
-	const peerDecks: { x: number; z: number; bx: number; bz: number }[] = [];
-	/** A friend's deck underfoot: its planks' height as this game draws them, riding the swell under the deck's own middle. */
 	/** Where the colonist's feet were on a friend's build, over the still sea; and the top of such a build under a point (set once the builder is made). */
 	const peerFoot = { y: 0.36 };
 	let buildTopAt: ((x: number, z: number) => number | null) | null = null;
-	const peerGround = (x: number, z: number): number | null => {
-		const top = buildTopAt?.(x, z);
-		if (top != null) return top;
-		for (const deck of peerDecks) if (Math.abs(deck.x - x - adrift.x) < 0.95 && Math.abs(deck.z - z - adrift.z) < 0.95 && Math.hypot(deck.x - x - adrift.x, deck.z - z - adrift.z) < 0.93) return FREEBOARD + 0.03 + raft.deckLiftAt(deck.x - adrift.x, deck.z - adrift.z, x, z);
-		return null;
-	};
+	const peerGround = (x: number, z: number): number | null => buildTopAt?.(x, z) ?? null;
 	/** The island fish's back, while it lies asleep (mythworld.ts): set once the legends are made. */
 	let mythGround: (x: number, z: number) => number | null = () => null;
 	const ground = (x: number, z: number) => scenery.ground(x + adrift.x, z + adrift.z) ?? villageGround(allVillages(), x + adrift.x, z + adrift.z) ?? peerGround(x, z) ?? mythGround(x, z);
@@ -725,7 +627,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const mythWho = (): Witness | null => {
 		const tug = tugs[me.aboard];
 		if (tug) return (tug.alt ?? 0) > 0.05 ? null : { x: tug.x, z: tug.z, heading: tug.heading, speed: Math.abs(tug.speed), afloat: (tug.depth ?? 0) > 0.05 ? "sub" : "boat", depth: tug.depth ?? 0, mast: MASTHEAD[me.vessel]?.[0] ?? 0.4, stepped: MASTHEAD[me.vessel]?.[1] ?? 0 };
-		if (me.move || me.level || me.cellar) return null;
+		if (me.move) return null;
 		return { x: me.x, z: me.z, heading: 0, speed: me.wet ? Math.hypot(me.vx, me.vz) : Math.hypot(me.wx, me.wz), afloat: me.wet ? "swim" : me.ashore ? "shore" : "deck", depth: me.wet ? me.depth : 0, mast: 0 };
 	};
 	const gazing = new THREE.Vector3();
@@ -734,17 +636,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		scene.camera.getWorldDirection(gazing);
 		return { time, drift: adrift, eye: scene.camera.position, gaze: { x: gazing.x, z: gazing.z }, night, storm: stormNow, day, climate: climate.id, home: { x: home.x + adrift.x, z: home.z + adrift.z }, who: mythWho(), depthAt: (x, z) => -floorAt(x, z), land: (x, z) => ground(x - adrift.x, z - adrift.z) !== null, still: keepStill?.() ?? false, biome: (x, z) => biomeAt(x + origin[0], z + origin[1]).id };
 	};
-	/** Deck → the edge its boarding ladder hangs on. */
-	const ladderOf = new Map<number, number>();
-	let laddersStale = true;
-	/** What each deck of the hex raft is dressed as. The raft is only a floor now: set as it is loaded, and not changed. */
-	const uses = new Map<number, Use>();
 	/** Fractions of a credit of upkeep carried from shift to shift. */
 	let keepOwed = 0;
 	/** Fractions of a credit the base is owed. */
 	const owed = new Map<number, number>();
 	/** The base's one mood (0–1), the seconds it has been unhappy, and when it last showed it. An older save's households are taken at their average. */
-	const townMood = { mood: save?.mood?.[0] ?? (save?.homes?.length ? save.homes.reduce((sum, [, mood]) => sum + mood, 0) / save.homes.length : 0.72), sad: save?.mood?.[1] ?? 0, cried: 0 };
+	const townMood = { mood: save?.mood?.[0] ?? 0.72, sad: save?.mood?.[1] ?? 0, cried: 0 };
 
 	let credits = shared?.credits ?? save?.credits ?? Math.min(SURVIVAL_CREDITS, mode.credits);
 	let day = shared?.day ?? save?.day ?? 1;
@@ -769,10 +666,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		ui.news(`${label} · Renown +${amount}`, "good");
 		dirty = true;
 	});
-	/** Ore and goods in the ports' store, and goods shipped since the founding. */
-	let ore = save?.ore ?? 0;
-	let goods = save?.goods ?? 0;
-	let shipped = shared?.shipped ?? save?.shipped ?? 0;
 	let residents = 0;
 	/** The seabed build in hand: the next tap on the bottom (or, for a foundation or an anchor, on a deck) builds it. */
 	let tool: SeabedId | null = null;
@@ -809,9 +702,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** What on the seabed still serves the town: within reach of its edge, or tied to one of its decks. Worked out with the areas. */
 	let serving: typeof sunk = [];
-	const sunken = (kind: string) => (areas(), serving.filter((b) => (b.kind as string) === kind));
+	const sunken = (kind: string) => (rateBed(), serving.filter((b) => (b.kind as string) === kind));
 	/** Reefs: habitats and coral nurseries both shelter fish, unless mining or a rig has spoiled them. */
-	const reefs = () => (areas(), bed.reefs);
+	const reefs = () => (rateBed(), bed.reefs);
 	/** Food kept from fishing by hand, and when the net was last cast. */
 	let larder = save?.larder ?? 0;
 	/** What waits in each fish pen (fish) and dredge's hopper (ore), by the part's key: filled a shift at a time. */
@@ -823,9 +716,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let telling: Beat | null = null;
 	let nextBeat = 0;
 	let lastTold = 0;
-	/** What every deck gets from where it stands, worked out again whenever the town changes. */
-	let areasStale = true;
-	let nodeList: Node[] = [];
+	/** What the seabed gives the base, worked out again whenever the base or the seabed changes. */
+	let bedStale = true;
 	const bed = { reefs: 0, kelp: 0, fouled: 0 };
 	/** What the shipping lanes carry this shift: power and food in and out of this base, and what each other base is relieved of. */
 	const lanes = { powerIn: 0, foodIn: 0, powerOut: 0, foodOut: 0, relief: new Map<number, { power: number; food: number }>() };
@@ -838,8 +730,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let kitTally = (): { cells: number; machines: number; afloat: boolean; below: number; counts: Map<string, number>; dry: Map<string, number> } => ({ cells: 0, machines: 0, afloat: false, below: 0, counts: new Map(), dry: new Map() });
 	/** Fractions of a credit the other bases are owed, and what they and the lanes last brought in a shift. */
 	let awayOwed = 0;
-	const away = { income: 0, ore: 0, goods: 0, oreOut: 0, goodsOut: 0 };
-	let areaMarks = 0;
+	const away = { income: 0 };
 	/** Whether a build belongs to this climate: one marked `only` for another cannot go up here. */
 	const allowed = (kind: object) => {
 		const only = "only" in kind ? (kind.only as string | undefined) : undefined;
@@ -858,7 +749,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let lastShift = OPENS + due.shift - SHIFT;
 	let shiftsPaid = 0;
 	let size = { width: 1, height: 1 };
-	let markers = 0;
 	let weather: Weather = QUERY.get("weather") === "storm" ? "Storm" : "Clear";
 	let weatherUntil = 50;
 	let calm = map.calm;
@@ -880,8 +770,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		sent: boolean;
 		boat: ReturnType<typeof createBoat>;
 		line: THREE.Line;
-		/** The way it is following, and what that was worked out for. */
-		way: { path: { x: number; z: number }[]; gx: number; gz: number; at: number; stamp: number } | null;
 		/** The colonist's tug, whistled for: where it is to come to. */
 		called: { x: number; z: number } | null;
 		/** How far under the surface it is: only a sub goes down. */
@@ -929,7 +817,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		x: 0,
 		z: 0,
 		aboard: -1,
-		towing: -1,
 		moving: 0,
 		mesh: null as Body | null,
 		/** How they are moving through the water and over the ground, metres a second; where the stroke is in its beat; how far the legs have gone; and whether Shift is down. */
@@ -959,18 +846,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		ix: 0,
 		iy: 0,
 		held: null as { ix: number; iy: number } | null,
-		/** The platform on the line, and the berth it would take. */
-		tow: { x: 0, z: 0, vx: 0, vz: 0 } as Towed,
-		aim: "",
 		bumped: 0,
-		/** 0 on the decks, 1 on an upper deck; the deck that upper deck stands over; height above the lower deck; and, on a stair, how far along it and which way they came on. */
-		level: 0,
-		on: -1,
+		/** Height over the planks of the decks: the top of what is built that they stand on. */
 		y: 0,
-		stair: null as null | { s: number; dir: 1 | -1; seg: number; base: number },
-		/** Down in the rooms under deck `on`, and which level of them (1 the top). */
-		cellar: false,
-		deep: 1,
 	};
 	const line = () => {
 		const made = scene.adopt(
@@ -982,16 +860,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		made.visible = false;
 		return made;
 	};
-	const stretch = (made: THREE.Line, from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }) => {
-		const ends = made.geometry.getAttribute("position") as THREE.BufferAttribute;
-		ends.setXYZ(0, from.x, from.y, from.z);
-		ends.setXYZ(1, to.x, to.y, to.z);
-		ends.needsUpdate = true;
-		made.geometry.computeBoundingSphere();
-	};
-	/** From a hauled platform to the berth it would take. */
-	const aimLine = line();
-	(aimLine.material as THREE.LineBasicMaterial).color.set(0xffd27a);
 	// A new base is the castaway alone: the starter raft's bunk is theirs until somebody comes by the radio or a friend's visit.
 	let settlers = save?.settlers ?? 0;
 	/** Campfires ashore, in the world's metres: each burns until a time on the world's clock. */
@@ -1093,16 +961,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const [x, z] = [at.x - adrift.x, at.z - adrift.z];
 			return { x, y: ground(x, z) ?? 0, z, yaw: chest.yaw };
 		}
-		if (at.on === "deck" && at.deck < 0) {
-			// On a deck built with the kit (deck −1): where it stands in the town's frame, on the floor it was set on, riding the swell with it.
+		if (at.on === "deck") {
+			// On a deck built with the kit (deck −1): where it stands in the town's frame, on the floor it was set on, riding
+			// the swell with it. One left on a hex deck (an old save's) went with the decks.
+			if (at.deck >= 0) return null;
 			const [x, z] = [at.dx, at.dz];
 			return { x, y: raft.heightAt(x, z, raft.deckChop()) + FREEBOARD + at.y, z, yaw: chest.yaw };
-		}
-		if (at.on === "deck") {
-			if (raft.state(at.deck) !== "moored") return null;
-			const c = raft.spot(at.deck);
-			const [x, z] = [c.x + at.dx, c.z + at.dz];
-			return { x, y: raft.deckLift(x, z) + FREEBOARD + at.y + (at.dock ? DOCK_DECK : 0), z, yaw: chest.yaw };
 		}
 		const tug = tugs[0];
 		if (!tug || tug.upset !== undefined || Math.abs(tug.roll ?? 0) > 0.3) return null;
@@ -1144,7 +1008,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** Where a new chest would go: a step in front, on whatever is underfoot there; null where none can stand. */
 	const chestSpot = (): ChestSpot | null => {
-		if (me.wet || me.move || me.stair) return null;
+		if (me.wet || me.move) return null;
 		if (me.aboard >= 0) {
 			const onBoat = chests.filter((c) => c.at.on === "boat").length;
 			if (onBoat >= CHESTS_PER_BOAT || me.vessel === "sub") return null;
@@ -1158,16 +1022,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (me.ashore && ground(x, z) === null) [x, z] = [me.x, me.z];
 		if (me.ashore) return ground(x, z) !== null ? { on: "land", x: x + adrift.x, z: z + adrift.z } : null;
 		// On a deck built with the kit: a step in front if the floor goes on there at the same height, or else at their feet.
-		if (onKitDeck()) {
-			const feet = FREEBOARD + me.y;
-			const ahead = kitWorks.underfoot(x, z, feet + 0.03, GRID).top;
-			if (ahead === null || Math.abs(ahead - feet) > 0.03 || kitWorks.solidAt(x, feet + 0.05, z, GRID, true)) [x, z] = [me.x, me.z];
-			return { on: "deck", deck: -1, dx: x, dz: z, y: me.y, dock: false };
-		}
-		const deck = me.level ? me.on : raft.nearestDeck(x, z).i;
-		if (deck < 0 || raft.nearestDeck(x, z).d > 0.9) return null;
-		const c = raft.spot(deck);
-		return { on: "deck", deck, dx: x - c.x, dz: z - c.z, y: me.y, dock: !me.level && uses.get(deck) === "dock" };
+		if (!onKitDeck()) return null;
+		const feet = FREEBOARD + me.y;
+		const ahead = kitWorks.underfoot(x, z, feet + 0.03, GRID).top;
+		if (ahead === null || Math.abs(ahead - feet) > 0.03 || kitWorks.solidAt(x, feet + 0.05, z, GRID, true)) [x, z] = [me.x, me.z];
+		return { on: "deck", deck: -1, dx: x, dz: z, y: me.y, dock: false };
 	};
 	const chestKey = () => {
 		const near = chestNear();
@@ -1219,7 +1078,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** Fish taken from each shoal since it last scattered: it gives so many, then is gone a while. */
 	const netted = new Map<number, number>();
 	const SHOAL_HOLDS = 5;
-	let seamsStale = true;
 	let yawWas = 0;
 	/** A clock the tests can run ahead of the frame's. */
 	const ticking = createClock(OPENS);
@@ -1228,11 +1086,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	let calling = false;
 	const guests: { mesh: Body; until: number }[] = [];
 	const addTug = () => {
-		tugs.push({ x: 0, z: 0, heading: 0, speed: 0, turn: 0, kx: 0, kz: 0, placed: false, job: -1, sent: false, boat: createBoat(scene, "tug"), line: line(), way: null, called: null });
+		tugs.push({ x: 0, z: 0, heading: 0, speed: 0, turn: 0, kx: 0, kz: 0, placed: false, job: -1, sent: false, boat: createBoat(scene, "tug"), line: line(), called: null });
 	};
-	for (let n = 0; n < (save?.tugs ?? 1); n++) addTug();
+	addTug();
 
-	const spec = specOf;
 	/** The fleet the base keeps: the player's own boat. */
 	const crew = () => {
 		while (tugs.length < 1) addTug();
@@ -1240,88 +1097,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** Credits a shift the kit's deck costs to keep afloat (tiers.ts): what makes growing a choice. */
 	const upkeep = () => (mode.creative ? 0 : Math.round(upkeepOfCells(kitTally().cells, tier) * mode.prices * 10) / 10);
 
-	/** Lays or lifts what joins deck `i` to each neighbour. */
-	const relink = (i: number) => {
-		if (isUpper(i)) return;
-		const a = uses.get(i) ?? "bare";
-		for (const j of hull.around(i)) {
-			const b = uses.get(j) ?? "bare";
-			const built = (use: Use) => use !== "bare" && use !== "grass" && use !== "street";
-			// A street is a causeway: road to the next street, a path onto anything else it touches.
-			void built;
-			const kind = a === "grass" && b === "grass" ? "lawn" : a === "street" && b === "street" ? "road" : a === "street" || b === "street" ? "path" : null;
-			models.link(`${Math.min(i, j)}-${Math.max(i, j)}`, kind, raft.spot(i), raft.spot(j));
-		}
-		// The deck and each of its neighbours are dressed for what now lies across their edges: rails to water, plates to decks, gates to streets.
-		for (const k of [i, ...hull.around(i)]) dressUp(k);
-	};
-	/** What lies across each of deck `k`'s edges, for dressing it: open water, a street, a park or another deck. */
-	const sidesOf = (k: number) =>
-		raft.beside(k).map((j) => {
-			const use = j < 0 ? null : (uses.get(j) ?? "bare");
-			return use === null ? "water" : use === "street" ? "street" : use === "grass" ? "park" : "deck";
-		});
-	/** Whether what is built lies at a point at the height of the decks' planks, to be walked across their rims (set once the builder is made). */
-	let laidAt: ((x: number, z: number) => boolean) | null = null;
-	/**
-	 * Where a gangway of built parts crosses each edge of deck `k` that is railed against open water: the stretches of
-	 * that rail it lies across, along it as the rail is drawn. A street's and a dock's edges are left as they are.
-	 */
-	const gangways = (k: number, sides: readonly string[]): Gap[][] => {
-		const use = uses.get(k) ?? "bare";
-		const laid = laidAt;
-		if (!laid || use === "street" || use === "dock") return sides.map(() => []);
-		const c = raft.spot(k);
-		const STEP = 0.01;
-		return sides.map((side, n) => {
-			if (side !== "water") return [];
-			const a = (n * Math.PI) / 3;
-			const runs: [number, number][] = [];
-			for (let s = -RAIL_HALF; s <= RAIL_HALF + 1e-9; s += STEP) {
-				if (!laid(c.x + RAIL_OUT * Math.cos(a) + s * Math.sin(a), c.z + RAIL_OUT * Math.sin(a) - s * Math.cos(a))) continue;
-				const last = runs[runs.length - 1];
-				if (last && s - last[1] < STEP * 1.5) last[1] = s;
-				else runs.push([s, s]);
-			}
-			// Open a post's breadth past the planks either side.
-			return runs.map(([from, to]): Gap => [Math.max(-RAIL_HALF, from - 0.012), Math.min(RAIL_HALF, to + 0.012)]);
-		});
-	};
-	/** The gaps in a deck's rails as one string, empty if there are none; and what each deck's were when it was last dressed. */
-	const gapsSaid = (gaps: readonly (readonly Gap[])[]) => (gaps.some((one) => one.length) ? gaps.map((one) => one.map(([a, b]) => `${a.toFixed(2)}:${b.toFixed(2)}`).join(",")).join("/") : "");
-	const railGaps = new Map<number, string>();
-	const dressUp = (k: number) => {
-		if (isUpper(k) || raft.state(k) !== "moored") return;
-		const sides = sidesOf(k);
-		// The rail opens where a gangway of built parts is laid across it.
-		const gaps = gangways(k, sides);
-		railGaps.set(k, gapsSaid(gaps));
-		// A deck with rooms hung under it has nothing hanging from its bottom: they would hang through the rooms.
-		models.dress(k, raft.spot(k), uses.get(k) ?? "bare", sides, gaps, !lowers.has(k));
-		// One boarding ladder to a deck with open water beside it, on the edge that looks most away from the town, and not where a gangway comes aboard. A dock is climbed straight onto; a causeway has no room for one.
-		const use = uses.get(k) ?? "bare";
-		const [c, b] = [raft.spot(k), raft.bounds()];
-		const open = sides.map((side, n) => ({ n, out: side === "water" && !gaps[n]?.length ? (c.x - b.x) * Math.cos((n * Math.PI) / 3) + (c.z - b.z) * Math.sin((n * Math.PI) / 3) : Number.NEGATIVE_INFINITY })).sort((p, q) => q.out - p.out)[0];
-		if (open && Number.isFinite(open.out) && use !== "dock" && use !== "street") ladderOf.set(k, open.n);
-		else ladderOf.delete(k);
-		laddersStale = true;
-	};
-
 	/** What on the seabed still serves the base, and what its reefs and kelp are worth: worked out once after every change. */
-	const areas = () => {
-		if (!areasStale) return;
-		areasStale = false;
-		nodeList = raft
-			.list()
-			.filter((i) => raft.state(i) === "moored")
-			.map((i) => ({ i, use: uses.get(i) ?? "bare", level: 1, ...raft.spot(i), around: raft.around(i) }));
+	const rateBed = () => {
+		if (!bedStale) return;
+		bedStale = false;
 		// What the base has drifted away from serves it no longer.
 		const b0 = raft.bounds();
 		serving = sunk.filter((b) => tied(b) || Math.hypot(b.x - b0.x, b.z - b0.z) <= b0.radius + SEABED_REACH);
 		// The seabed: reefs and kelp that a rig has spoiled count for nothing, or for half.
 		bed.reefs = bed.kelp = bed.fouled = 0;
 		for (const b of serving) {
-			const foul = spoiled(b, nodeList, serving);
+			const foul = spoiled(b, serving);
 			if (foul) bed.fouled++;
 			if ((b.kind === "habitat" || b.kind === "coral") && !foul) bed.reefs++;
 			if (b.kind === "kelp") bed.kelp += (0.5 + fishHere(b.x, b.z)) * (foul ? 0.5 : 1);
@@ -1330,7 +1116,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 
 	/** Who lives here: those who have come and have a bunk. The rest wait for a bed; nobody is sent away for want of one. */
 	const census = () => {
-		areasStale = true;
+		bedStale = true;
 		crew();
 		residents = Math.min(settlers, builtNow().beds);
 	};
@@ -1358,95 +1144,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** This shift's power, food and water: refreshed every frame and on every payday. */
 	let flow: KitFlow = kitFlowOf({ residents: 0, sun: 1, wind: 1, kelp: 0, rigs: 0, rigOre: 0 });
 	const homeOnScreen = new THREE.Vector3();
-	/** Where a deck is on the screen; for none (-1), where home is: the starter raft. */
-	const at = (i: number) => {
-		if (i >= 0) return raft.screen(i, size.width, size.height);
+	/** Where home is on the screen: the middle of the starter raft. */
+	const at = () => {
 		const c = homeSpot();
 		homeOnScreen.set(c.x, FREEBOARD, c.z).project(scene.camera);
 		return { x: ((homeOnScreen.x + 1) / 2) * size.width, y: ((1 - homeOnScreen.y) / 2) * size.height };
-	};
-	const sight = new THREE.Raycaster();
-	/** The pontoon under a point on screen. Up close, as a colonist is, the deck underfoot fills the view and has no outline to hit: there the ray is followed down to deck level instead. */
-	const pickAt = (x: number, y: number, under = false) => {
-		sight.setFromCamera(new THREE.Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), scene.camera);
-		const { origin, direction } = sight.ray;
-		// An upper deck is where the ray meets its planks: what shows of the deck below it, round its edge, is still that deck's.
-		// `under` reaches the lower deck straight through the upper one.
-		if (!under && uppers.size && Math.abs(direction.y) > 1e-4) {
-			let best = -1;
-			let nearest = Infinity;
-			for (const j of uppers.keys()) {
-				if (stateOf(j) !== "moored") continue;
-				const c = spotOf(j);
-				for (let n = storeys(j); n >= firstOf(j); n--) {
-					const t = (hull.heightAt(c.x, c.z, hull.deckChop()) + FREEBOARD + UPPER_HEIGHT * n - origin.y) / direction.y;
-					if (t <= 0 || t >= nearest || !inHex(origin.x + direction.x * t - c.x, origin.z + direction.z * t - c.z, 0.955)) continue;
-					best = up(j, n);
-					nearest = t;
-				}
-			}
-			if (best >= 0) return best;
-		}
-		const i = hull.pick(x, y, size.width, size.height);
-		if (i >= 0) return i;
-		if (Math.abs(direction.y) < 0.01) return -1;
-		const t = (FREEBOARD - origin.y) / direction.y;
-		if (t <= 0) return -1;
-		const deck = raft.nearestDeck(origin.x + direction.x * t, origin.z + direction.z * t);
-		return deck.d < 0.98 ? deck.i : -1;
-	};
-	/** Whether a point, measured from a deck's middle, is on a hexagon of that reach whose flat edges face 0°, 60° and so on. */
-	const inHex = (x: number, z: number, reach: number) => [0, 1, 2].every((n) => Math.abs(x * Math.cos((n * Math.PI) / 3) + z * Math.sin((n * Math.PI) / 3)) <= reach * 0.866);
-	/** Whether a build at a level can stand on deck `i`: on an upper deck only what is listed, clear of the stair's well; under one only what is low enough, clear of the stair. "" if it can, or why not. */
-	const refused = (i: number, use: Use, to = 1): string => {
-		if (use === "bare" || !uppers.has(lower(i))) return "";
-		const free = edgeWith(i, use, to) >= 0;
-		if (isUpper(i) && !UPPER_BUILDS.includes(use)) return "Not on an upper deck";
-		// With a deck over it, whatever deck of the stack it is, a build has only the room between them.
-		const tall = extentOf(use, to).height;
-		if (storeyOf(i) < storeys(lower(i)) && tall > UPPER_CLEAR) return `Too tall under an upper deck: ${shown(tall)} m, room for ${shown(UPPER_CLEAR)}`;
-		return free ? "" : "It would block the stair on every edge";
-	};
-	/** The edge the stair can take with `use` at a level on deck `i`, one of a pair of levels: where it is if that stays clear, else another both levels leave clear; -1 if there is none. */
-	const edgeWith = (i: number, use: Use, to: number) => {
-		const j = lower(i);
-		const now = uppers.get(j) ?? 0;
-		// The stair runs up the same edge of every deck in the stack: all of them must leave it clear.
-		const others = Array.from({ length: storeys(j) + 1 }, (_, n) => up(j, n)).filter((deck) => deck !== i && (isUpper(deck) ? has(j, storeyOf(deck)) : !air.has(j)));
-		const fits = (deck: number, what: Use, at: number, edge: number) => what === "bare" || (extentOf(what, at).clear[(edge + turnOf(what, deck)) % 6] ?? false);
-		const ok = (edge: number) => fits(i, use, to, edge) && others.every((other) => fits(other, uses.get(other) ?? "bare", 1, edge));
-		return ok(now) ? now : ([0, 1, 2, 3, 4, 5].find(ok) ?? -1);
-	};
-	/** Moves a stair to the edge a new build leaves it, if it has to move. */
-	const turnStair = (i: number, use: Use, to = 1) => {
-		const j = lower(i);
-		const edge = edgeWith(i, use, to);
-		if (!uppers.has(j) || edge < 0 || edge === uppers.get(j)) return;
-		uppers.set(j, edge);
-		drawStack(j, true);
-		if (me.on === j) Object.assign(me, { level: 0, y: 0, stair: null, on: -1 });
-	};
-
-	/** Dresses pontoon `i` of the hex floor as `use`: its deck and what stands on it. Only as a save is loaded: the raft is not built on any more. */
-	const fit = (i: number, use: Use, instant = false) => {
-		models.clear(i);
-		areasStale = true;
-		uses.set(i, use);
-		if (isUpper(i)) {
-			// An upper deck is planks on columns: it has no hull and no deck pattern of its own.
-			if (use !== "bare") models.put(i, raft.spot(i), use, 1, time, instant, heightOf(i));
-		} else {
-			grow.setX(i, -1);
-			grow.needsUpdate = true;
-			raft.setKind(i, use === "farm" || use === "grass" ? KIND.garden : use === "comms" ? KIND.hatch : KIND.plain);
-			structures.deck(i, use === "fish" ? DECK.pool : use === "mine" ? DECK.ore : use === "port" ? DECK.quay : use === "drones" ? DECK.pad : DECK.lab);
-			// The lab's own block never shows: every house is one of the game's.
-			raft.showBuilding(i, false);
-			// A street rides on a small float of its own; a dock is all pier, with no float drawn under it.
-			raft.setGirth(i, use === "street" ? 0.42 : use === "dock" ? 0 : 0.955);
-			if (use !== "bare") models.put(i, raft.spot(i), use, 1, time, instant);
-		}
-		if (raft.state(i) === "moored") relink(i);
 	};
 
 	/** Every base's cells of kit deck and machines at work: this one's as it stands, the others' as last measured. */
@@ -1516,205 +1218,16 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		dirty = true;
 	};
 
-	/** Upper decks: the deck each stands over, and the edge its stair is on. */
-	const uppers = new Map<number, number>(save?.uppers ?? []);
-	/** How many decks stand over each deck that has any: one where nothing more is said. */
-	const tops = new Map<number, number>(save?.storeys ?? []);
-	const storeys = (j: number) => (uppers.has(j) ? Math.max(1, Math.min(MOST_STOREYS, tops.get(j) ?? 1)) : 0);
-	/**
-	 * Decks built out sideways, over open water: each stands over a cell of the raft's grid with nothing on the water
-	 * under it, and has a number of its own in place of a pontoon's. `firsts` is the lowest deck there is over a cell:
-	 * 1 over a deck on the water, the height it was built out at over open water.
-	 */
-	const air = new Map<number, { q: number; r: number }>((save?.air ?? []).map(([v, q, r]) => [v, { q, r }]));
-	const firsts = new Map<number, number>(save?.firsts ?? []);
-	/** Decks on the water with rooms hung under them, a level at a time from the top: what each level is fitted out as. */
-	const FITS = SEA_FITS.map((f) => f.id);
-	const lowers = new Map<number, SeaFit[]>([
-		...(save?.lowers ?? []).map((j) => [j, ["lounge"]] as [number, SeaFit[]]),
-		...(save?.sea ?? []).map(([j, fits]) => [j, fits.filter((f): f is SeaFit => FITS.includes(f as SeaFit)).slice(0, SEA_ROOM.levels)] as [number, SeaFit[]]),
-	].filter(([, fits]) => fits.length > 0));
-	/** How many levels of rooms hang under deck `j`. */
-	const seaLevels = (j: number) => lowers.get(j)?.length ?? 0;
-	/** How far under a deck's planks the floor of its rooms' level `n` (1 the top) is. */
-	const seaFloor = (n: number) => SEA_ROOM.top - n * SEA_ROOM.height;
-	/** Glass domes under the water, out over open water beside the town, by cell: the level their floor is at and what they are fitted out as. */
-	const domes = new Map<string, { q: number; r: number; level: number; fit: SeaFit }>(
-		(save?.domes ?? []).filter(([, , level, fit]) => level >= 1 && level <= SEA_ROOM.levels && FITS.includes(fit as SeaFit)).map(([q, r, level, fit]) => [`${q},${r}`, { q, r, level, fit: fit as SeaFit }]),
-	);
-	/** Rooms are filed by the deck they hang under; a dome by a number of its own from here, made from its cell. */
-	const DOME_IDS = 8_000_000;
-	const domeId = (q: number, r: number) => DOME_IDS + (q + 2000) * 4000 + (r + 2000);
-	const domeOf = (id: number) => (id < DOME_IDS ? undefined : domes.get(`${Math.floor((id - DOME_IDS) / 4000) - 2000},${((id - DOME_IDS) % 4000) - 2000}`));
-	/** Whether the room filed as `id` has a level `n` (1 the top). */
-	const roomHas = (id: number, n: number) => (id >= DOME_IDS ? domeOf(id)?.level === n : seaLevels(id) >= n);
-	/** What the room filed as `id` is fitted out as at level `n`. */
-	const fitOf = (id: number, n: number): SeaFit => (id >= DOME_IDS ? domeOf(id)?.fit : lowers.get(id)?.[n - 1]) ?? "lounge";
-	const firstOf = (j: number) => firsts.get(j) ?? 1;
-	/** Whether there is a deck at storey `n` (1 and up) of the stack over `j`. */
-	const has = (j: number, n: number) => uppers.has(j) && n >= firstOf(j) && n <= storeys(j);
-	const spotOf = (j: number) => {
-		const cell = air.get(j);
-		return cell ? bare.slot(cell.q, cell.r) : bare.spot(j);
-	};
-	const stateOf = (j: number) => (air.has(j) ? ("moored" as const) : bare.state(j));
-	/** Which cell lies across each edge: edge n faces n × 60° from +x toward +z. */
-	const EDGE_CELLS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const;
-	/** What stands in the cell across each of the six edges of `j`'s: a moored deck, a deck in the air, or -1. */
-	const besideOf = (j: number) => {
-		const cell = air.get(j) ?? bare.cell(j);
-		if (!cell) return [-1, -1, -1, -1, -1, -1];
-		return EDGE_CELLS.map(([dq, dr]) => {
-			const [q, r] = [cell.q + dq, cell.r + dr];
-			const moored = bare.at(q, r);
-			if (moored >= 0) return moored;
-			for (const [v, at] of air) if (at.q === q && at.r === r) return v;
-			return -1;
-		});
-	};
-	/** Which edges of level `n` (1 the top) of the rooms under `j` join a room at the same level under the deck beside. */
-	const seaJoins = (j: number, n: number) => {
-		const c = bare.cell(j);
-		return c ? joinsAt(c.q, c.r, n) : [false, false, false, false, false, false];
-	};
-	/** Where the middle of the room filed as `id` is. */
-	const roomSpot = (id: number) => {
-		const d = domeOf(id);
-		return d ? bare.slot(d.q, d.r) : spotOf(id);
-	};
-	/** The room at level `n` in a cell of the grid: the deck it hangs under, a dome, or -1. */
-	const roomIn = (q: number, r: number, n: number) => {
-		const j = bare.at(q, r);
-		if (j >= 0) return seaLevels(j) >= n ? j : -1;
-		const d = domes.get(`${q},${r}`);
-		return d && d.level === n ? domeId(q, r) : -1;
-	};
-	/** Which edges of a cell join a room at level `n` in the cell across them. */
-	const joinsAt = (q: number, r: number, n: number) => EDGE_CELLS.map(([dq, dr]) => roomIn(q + dq, r + dr, n) >= 0);
-	/** Stands the dome in a cell as it is now (or takes it away), joined to whatever is beside it at its level, its wires down to the seabed. */
-	const drawDome = (key: string) => {
-		const d = domes.get(key);
-		if (!d) return models.dome(key, null);
-		const at = bare.slot(d.q, d.r);
-		models.dome(key, at, d.level, joinsAt(d.q, d.r, d.level), d.fit, Math.max(0, seaFloor(d.level) - floorAt(at.x + adrift.x, at.z + adrift.z)));
-	};
-	/** Draws again the rooms in a cell and in every cell beside it: the tunnels between them come and go with them. */
-	const drawNear = (q: number, r: number) => {
-		for (const [dq, dr] of [[0, 0], ...EDGE_CELLS]) {
-			const j = bare.at(q + dq, r + dr);
-			if (j >= 0 && (lowers.has(j) || (dq === 0 && dr === 0))) drawSea(j);
-			if (domes.has(`${q + dq},${r + dr}`)) drawDome(`${q + dq},${r + dr}`);
-		}
-	};
-	/** Draws the rooms under deck `j`, each level joined to the rooms beside it at that level; and its hull without the weed and chain that would hang through them. */
-	const drawSea = (j: number) => {
-		models.lower(j, lowers.has(j) && stateOf(j) === "moored" ? spotOf(j) : null, (lowers.get(j) ?? []).map((fit, n) => ({ joins: seaJoins(j, n + 1), fit })));
-		if (uses.has(j)) dressUp(j);
-	};
-	/** The edges of deck `n` of `j`'s stack with a deck at the same height across them, as bits for the deck's model (whose edge 0 is the stair's). */
-	const openEdges = (j: number, n: number) => {
-		const edge = uppers.get(j) ?? 0;
-		return besideOf(j).reduce((bits, k, e) => (k >= 0 && has(k, n) ? bits | (1 << ((e - edge + 6) % 6)) : bits), 0);
-	};
-	/** Draws every deck of a stack: each on the one below, its stair on the stack's edge. */
-	const drawStack = (j: number, instant: boolean, from = firstOf(j)) => {
-		for (let n = Math.max(from, firstOf(j)); n <= storeys(j); n++) models.upper(up(j, n - 1), spotOf(j), uppers.get(j) ?? 0, time, instant, UPPER_HEIGHT * (n - 1), openEdges(j, n), air.has(j) && n === firstOf(j));
-	};
-	/** A stack and those beside it, drawn again: a deck gone up or come down changes which rails its neighbours wear. */
-	const drawRound = (j: number) => {
-		for (const k of besideOf(j)) if (k >= 0 && uppers.has(k)) drawStack(k, true);
-	};
 	/** What is built with the kit, as a box across the water: found once the kit is (below). */
 	let kitBox = (): readonly [number, number, number, number] | null => null;
-	const bare = createRaft(scene, {
-		calm: () => calm,
-		gardens: 0,
-		origin: site,
-		restore: save?.berths,
-		// A new base has no decks: it stands on its starter raft, built with the kit; so does one moved onto the kit (migrate.ts).
-		none: !save?.berths?.length,
-		around: () => kitBox(),
-		onDock: (i) => {
-			// It seats against its neighbours: a knock, the couplings going home, and the water thrown out of the seam.
-			const seat = spotOf(i);
-			audio.seat({ x: seat.x, y: FREEBOARD, z: seat.z });
-			scene.ripple(seat.x, seat.z, 1.5);
-			seamsStale = true;
-			if (raft.hasBuilding(i)) setTimeout(() => audio.rise({ x: seat.x, y: FREEBOARD, z: seat.z }), 380);
-		},
-		onMoored: (i) => {
-			// Nothing is ordered any more: whatever comes in is a bare deck of the floor.
-			fit(i, "bare");
-			census();
-			dirty = true;
-			settle();
-		},
-	});
-	const lifted = new THREE.Vector3();
-	/** The raft with its upper decks: each is a deck like any other, filed under 100000 + the deck below, and the two are neighbours. */
-	const hull = bare;
-	const raft = {
-		...hull,
-		state: (i: number) => (isUpper(i) ? (has(lower(i), storeyOf(i)) ? stateOf(lower(i)) : undefined) : stateOf(i)),
-		spot: (i: number) => spotOf(lower(i)),
-		around: (i: number) =>
-			isUpper(i)
-				? [
-						...(has(lower(i), storeyOf(i) - 1) || (storeyOf(i) === 1 && !air.has(lower(i))) ? [up(lower(i), storeyOf(i) - 1)] : []),
-						...(has(lower(i), storeyOf(i) + 1) ? [up(lower(i), storeyOf(i) + 1)] : []),
-						...besideOf(lower(i))
-							.filter((j) => j >= 0 && has(j, storeyOf(i)))
-							.map((j) => up(j, storeyOf(i))),
-					]
-				: [...hull.around(i), ...(uppers.has(i) ? [UP + i] : [])],
-		list: () => [...hull.list(), ...[...uppers.keys()].flatMap((j) => Array.from({ length: storeys(j) - firstOf(j) + 1 }, (_, n) => up(j, firstOf(j) + n)))] as readonly number[],
-		moored: () => hull.moored() + [...uppers.keys()].filter((j) => stateOf(j) === "moored").reduce((sum, j) => sum + storeys(j) - firstOf(j) + 1, 0),
-		setKind: (i: number, kind: number) => (isUpper(i) ? undefined : hull.setKind(i, kind)),
-		showBuilding: (i: number, on: boolean) => (isUpper(i) ? undefined : hull.showBuilding(i, on)),
-		setGirth: (i: number, radius: number) => (isUpper(i) ? undefined : hull.setGirth(i, radius)),
-		screen(i: number, width: number, height: number) {
-			if (!isUpper(i)) return hull.screen(i, width, height);
-			const c = spotOf(lower(i));
-			lifted.set(c.x, hull.heightAt(c.x, c.z, hull.deckChop()) + FREEBOARD + heightOf(i), c.z).project(scene.camera);
-			return { x: ((lifted.x + 1) / 2) * width, y: ((1 - lifted.y) / 2) * height };
-		},
-	};
-	const follow = createFollow(scene.camera, hull.bounds(), keepStill);
-
-	// A new base is its home quay and one bare deck.
-	const OPENING: Use[] = ["port", "bare"];
-	const savedUses = new Map(save?.uses ?? []);
-	for (const j of [...lowers.keys()]) if (stateOf(j) !== "moored") lowers.delete(j);
-	for (const j of lowers.keys()) drawSea(j);
-	for (const [key, d] of domes) {
-		bare.close(d.q, d.r, true);
-		drawDome(key);
-	}
-	for (const [j, edge] of uppers) {
-		void edge;
-		if (stateOf(j) === "moored") drawStack(j, true);
-		else uppers.delete(j);
-	}
-	raft.list().forEach((i, n) => fit(i, savedUses.get(i) ?? (isUpper(i) ? "bare" : (OPENING[n] ?? "bare")), true));
-	const quay = raft.list()[0] ?? -1;
-	/**
-	 * Home: where the colonist wakes, the drones hang and the boat comes back to. The middle of the starter raft, or of
-	 * what stands of the kit's first structure; an old base's home quay until it is moved onto the kit.
-	 */
-	let homeSpot = (): { x: number; z: number } => (quay >= 0 ? raft.spot(quay) : { x: site.x, z: site.z });
-	// Every new base has one anchor down under its quay; a town from before drift has enough to hold what it had grown to.
-	if (save?.drift === undefined && !sunk.some((b) => b.kind === "anchor")) {
-		const piles = sunk.filter((b) => b.kind === "foundation").length;
-		const short = Math.max(1, Math.ceil((hull.moored() - FOUNDATION_HOLDS * piles) / ANCHOR_HOLDS));
-		for (const deck of hull.list().filter((i) => stateOf(i) === "moored" && !sunk.some((b) => b.deck === i)).slice(0, save ? short : 1)) {
-			const spot = raft.spot(deck);
-			sunk.push({ kind: "anchor", x: spot.x, z: spot.z, wx: spot.x + adrift.x, wz: spot.z + adrift.z, deck, held: 0, at: null });
-		}
-		// A new base's anchor is tied to its starter raft: down off the raft's open edge, its chain to the kit.
-		if (!save) {
-			const [x, z] = [site.x, site.z - 0.45];
-			sunk.push({ kind: "anchor", x, z, wx: x + adrift.x, wz: z + adrift.z, deck: KIT_TIED, held: 0, at: null });
-		}
+	const raft = createSwell({ calm: () => calm, origin: site, around: () => kitBox() });
+	const follow = createFollow(scene.camera, raft.bounds(), keepStill);
+	/** Home: where the colonist wakes, the drones hang and the boat comes back to. The middle of the starter raft, or of what stands of the kit's first structure. */
+	let homeSpot = (): { x: number; z: number } => ({ x: site.x, z: site.z });
+	// A new base's anchor is tied to its starter raft: down off the raft's open edge, its chain to the kit.
+	if (!save) {
+		const [x, z] = [site.x, site.z - 0.45];
+		sunk.push({ kind: "anchor", x, z, wx: x + adrift.x, wz: z + adrift.z, deck: KIT_TIED, held: 0, at: null });
 	}
 	for (const b of sunk) stand(b);
 	census();
@@ -1731,7 +1244,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const angle = 0.6 + 1.3 * Math.sin(clock / 97 + 1.1) + 0.8 * Math.sin(clock / 41 + 2.3);
 		const pace = CURRENT * (0.75 + 0.25 * Math.sin(clock / 63)) * CURRENT_IN[weather];
 		let [vx, vz] = [pace * Math.cos(angle), pace * Math.sin(angle)];
-		const b = hull.bounds();
+		const b = raft.bounds();
 		const [wx, wz] = [b.x + adrift.x, b.z + adrift.z];
 		const far = Math.hypot(wx, wz);
 		const back = smooth(CURRENT_EDGE[0], CURRENT_EDGE[1], far);
@@ -1745,8 +1258,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const anchors = sunk.filter((b) => b.kind === "anchor").length;
 		const piles = sunk.filter((b) => b.kind === "foundation").length;
 		const hold = FOUNDATION_HOLDS * piles + (anchorsUp ? 0 : ANCHOR_HOLDS * anchors);
-		// What must be held: each deck still moored, and what is built with the kit, a platform to each ten cells of it.
-		const need = raft.moored() + Math.ceil(kitTally().cells / PLATFORM_CELLS);
+		// What must be held: what is built with the kit, a platform to each ten cells of it.
+		const need = Math.ceil(kitTally().cells / PLATFORM_CELLS);
 		return { anchors, piles, hold, need, share: Math.min(1, hold / Math.max(1, need)) };
 	};
 	type Way = "Anchored" | "Dragging" | "Adrift" | "Aground" | "Pushed";
@@ -1755,7 +1268,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const push = { x: 0, z: 0 };
 	/** Which way the land lies from the town moved by `dx`, `dz`: the sum of the ways to each point round its edge that is on land or too near it, and how many there are. */
 	const landward = (dx: number, dz: number) => {
-		const b = hull.bounds();
+		const b = raft.bounds();
 		const [x, z] = [b.x + adrift.x + dx, b.z + adrift.z + dz];
 		const to = { x: 0, z: 0, count: host.blocked(x, z) ? 1 : 0 };
 		for (let k = 0; k < 8; k++) {
@@ -1786,7 +1299,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** Rates the water under the town again, and says so when it has changed. */
 	const rate = (quiet = false) => {
-		const b = hull.bounds();
+		const b = raft.bounds();
 		const next = siteAt(b.x + adrift.x, b.z + adrift.z, host.blocked);
 		const marks = (s: Site) => [pips(s.fish, 0.5, 1.8), pips(s.ore, 0.45, 2.1), pips(s.soil, 0.65, 1.65)];
 		const [was, now] = [marks(here), marks(next)];
@@ -1838,7 +1351,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			way.gone += Math.hypot(mx, mz);
 			if (way.gone > 0.25) {
 				way.gone = 0;
-				areasStale = true;
+				bedStale = true;
 				dirty = true;
 			}
 		}
@@ -1862,15 +1375,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		anchorsUp = !down;
 		for (const b of sunk) if (b.kind === "anchor") stand(b);
 		audio[down ? "dock" : "castOff"]();
-		areasStale = true;
+		bedStale = true;
 		dirty = true;
 	};
-	/** Puts an anchor or a foundation under a deck, or, with `spot`, off what is built with the kit there (the town's own metres). */
-	const tie = (kind: SeabedId, deck: number, spot = raft.spot(deck)) => {
-		const b = { kind, x: spot.x, z: spot.z, wx: spot.x + adrift.x, wz: spot.z + adrift.z, deck, held: 0, at: null };
+	/** Puts an anchor or a foundation down off what is built with the kit, at `spot` (the town's own metres). */
+	const tie = (kind: SeabedId, spot: { x: number; z: number }) => {
+		const b = { kind, x: spot.x, z: spot.z, wx: spot.x + adrift.x, wz: spot.z + adrift.z, deck: KIT_TIED, held: 0, at: null };
 		sunk.push(b);
 		stand(b);
-		areasStale = true;
+		bedStale = true;
 		dirty = true;
 	};
 	/** How many anchors and foundations what is built with the kit has room for: one to each platform's worth of cells. */
@@ -1886,6 +1399,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const reach = Math.min((box[2] - box[0]) / 2 / Math.max(1e-3, Math.abs(ux)), (box[3] - box[1]) / 2 / Math.max(1e-3, Math.abs(uz))) + 0.3;
 		return { x: x + ux * reach, z: z + uz * reach };
 	};
+	const sight = new THREE.Raycaster();
 	/** Where a tap on the screen lands on what is built with the kit, or on the water just round it: the town's own metres, or null. */
 	const kitTapSpot = (x: number, y: number) => {
 		const box = kitBox();
@@ -1907,7 +1421,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** Where a base lies on the world's water. */
 	const whereIs = (n: number) => {
 		if (n === index) {
-			const b = hull.bounds();
+			const b = raft.bounds();
 			return { x: b.x + adrift.x, z: b.z + adrift.z, radius: b.radius };
 		}
 		const base = world.bases[n];
@@ -1972,67 +1486,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const now = sharesOf(n);
 		return (sum.income * (0.5 + 0.5 * Math.min(now.fed, now.powered))) / (0.5 + 0.5 * Math.min(sum.fed, sum.powered));
 	};
-	/** A shift at the bases that are not being played, and along the lanes: they pay in, their stores fill, and ore and goods move to where they are used and shipped. */
+	/** A shift at the bases that are not being played: they pay in. */
 	const shipLanes = () => {
 		planLanes();
-		Object.assign(away, { income: 0, ore: 0, goods: 0, oreOut: 0, goodsOut: 0 });
-		for (const { base, n } of others()) {
-			const [sum, town] = [base.summary, base.save];
-			if (!sum || !town) continue;
-			away.income += awayPay(n);
-			town.ore = Math.min(sum.store, Math.max(0, town.ore + sum.oreMade - sum.oreUsed - sum.shipOre));
-			town.goods = Math.min(sum.store, Math.max(0, town.goods + sum.goodsMade - sum.shipGoods));
-			shipped += sum.shipGoods;
-		}
-		// Ore goes from a base with no factory to one with; goods a base cannot ship go to one whose ports have room.
-		// A base built with the kit ships neither ore nor goods: what others send it has nowhere to go.
-		const mine = { factory: false, ships: 0, spare: 0, store: 0 };
-		const stores = (n: number) => {
-			const [sum, town] = [world.bases[n]?.summary, world.bases[n]?.save];
-			if (n === index) return { ...mine, ore, goods, could: 0, made: 0, tax, put: (o: number, g: number) => ([ore, goods] = [ore + o, goods + g]) };
-			if (!sum || !town) return null;
-			return { factory: sum.factory, ships: sum.shipGoods + sum.shipOre + sum.shipSpare, spare: sum.shipSpare, store: sum.store, ore: town.ore, goods: town.goods, could: sum.goodsCould, made: sum.goodsMade, tax: town.tax, put: (o: number, g: number) => ([town.ore, town.goods] = [town.ore + o, town.goods + g]) };
-		};
-		for (const [a, b] of world.lanes) {
-			for (const [from, to] of [
-				[a, b],
-				[b, a],
-			] as const) {
-				const [have, want] = [stores(from), stores(to)];
-				if (!have || !want) continue;
-				const sentOre = !have.factory && want.factory ? Math.min(LANE_CARRIES.ore, have.ore, Math.max(0, want.store - want.ore)) : 0;
-				if (sentOre > 0.01) {
-					have.put(-sentOre, 0);
-					if (to === index) {
-						want.put(sentOre, 0);
-						away.ore += sentOre;
-					} else {
-						// A factory base that is not being played works it up at once, as far as its factories have room, and ships what its ports can.
-						const worked = Math.max(0, Math.min(sentOre / ORE_PER_GOODS, want.could - want.made));
-						const sold = Math.min(worked, want.spare);
-						want.put(sentOre - worked * ORE_PER_GOODS, worked - sold);
-						shipped += sold;
-						away.income += sold * GOODS_PRICE * lift() * want.tax;
-						if (from === index) away.oreOut += sentOre;
-					}
-				}
-				const again = stores(from);
-				const there = stores(to);
-				if (!again || !there) continue;
-				const sentGoods = Math.min(LANE_CARRIES.goods, Math.max(0, again.goods - again.ships), there.spare, Math.max(0, there.store - there.goods));
-				if (sentGoods > 0.01) {
-					again.put(0, -sentGoods);
-					if (to === index) {
-						there.put(0, sentGoods);
-						away.goods += sentGoods;
-					} else {
-						shipped += sentGoods;
-						away.income += sentGoods * GOODS_PRICE * lift() * there.tax;
-						if (from === index) away.goodsOut += sentGoods;
-					}
-				}
-			}
-		}
+		away.income = 0;
+		for (const { base, n } of others()) if (base.summary && base.save) away.income += awayPay(n);
 		if (mode.creative) return;
 		awayOwed += away.income;
 		const whole = Math.floor(awayOwed);
@@ -2044,26 +1502,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** This base as the others will know it while it is not being played. */
 	const summarise = (): Summary => {
-		const b = hull.bounds();
+		const b = raft.bounds();
 		const made = takings(rates());
 		return {
 			residents,
 			jobs: 0,
-			platforms: raft.moored(),
-			builds: kitTally().machines + sunk.length,
 			cells: kitTally().cells,
 			machines: kitTally().machines + sunk.length,
 			power: { made: flow.powerMade - flow.powerBy.lanes, used: flow.powerUsed },
 			food: { made: flow.foodMade - flow.foodBy.larder - flow.foodBy.lanes, eaten: flow.foodEaten },
-			oreMade: 0,
-			oreUsed: 0,
-			goodsMade: 0,
-			goodsCould: 0,
-			shipGoods: 0,
-			shipOre: 0,
-			shipSpare: 0,
-			store: 0,
-			factory: false,
 			harbour: moorings(),
 			income: mode.creative ? 0 : made.tax + made.fishTax + made.mineTax - upkeep(),
 			fed: flow.fed,
@@ -2075,8 +1522,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			anchored: holding().share >= 1,
 		};
 	};
-	/** Whether boats can berth here: at the quay while the hex floor is still there, or at a mooring cleat. */
-	const moorings = () => quay >= 0 || (kitTally().counts.get("cleat") ?? 0) > 0;
+	/** Whether boats can berth here: at a mooring cleat. */
+	const moorings = () => (kitTally().counts.get("cleat") ?? 0) > 0;
 	const foundCost = () => (mode.creative ? 0 : Math.round(BASE_COST * mode.prices * world.bases.length));
 	const laneCost = () => (mode.creative ? 0 : Math.round(LANE_COST * mode.prices));
 	/** Why a base cannot be founded on site `n`, or "". */
@@ -2095,7 +1542,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			: connected(a, b)
 				? "Connected already"
 				: !harbour(a) || !harbour(b)
-					? "Each end needs a quay or a mooring cleat"
+					? "Each end needs a mooring cleat"
 					: !afford("lane", laneCost())
 						? `Takes ${tag("lane", laneCost())}`
 						: "";
@@ -2103,14 +1550,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** What a base makes and what it is short of, in a few words each. */
 	const tradeAt = (n: number) => {
 		const s = spare(n);
-		const sum = world.bases[n]?.summary;
 		const got = n === index ? { power: lanes.powerIn, food: lanes.foodIn } : (lanes.relief.get(n) ?? { power: 0, food: 0 });
 		const live = n === index;
-		const made = { ore: live ? 0 : (sum?.oreMade ?? 0) - (sum?.oreUsed ?? 0), goods: live ? 0 : (sum?.goodsMade ?? 0) };
 		const income = live ? (mode.creative ? 0 : Object.values(takings(rates())).reduce((sum2, v) => sum2 + v, 0)) : awayPay(n);
 		return {
-			makes: [s.power > 0.05 && `Power +${fmt(s.power)}`, s.food > 0.05 && `Food +${fmt(s.food)}`, made.ore > 0.05 && `Ore ${fmt(made.ore)}`, made.goods > 0.05 && `Goods ${fmt(made.goods)}`, income > 0.05 && `Credits ${fmt(income)}`].filter(Boolean) as string[],
-			needs: [s.power + got.power < -0.05 && `Power −${fmt(-(s.power + got.power))}`, s.food + got.food < -0.05 && `Food −${fmt(-(s.food + got.food))}`, (live ? false : !!sum?.factory && sum.goodsMade < sum.goodsCould - 0.05) && "Ore for its factories"].filter(Boolean) as string[],
+			makes: [s.power > 0.05 && `Power +${fmt(s.power)}`, s.food > 0.05 && `Food +${fmt(s.food)}`, income > 0.05 && `Credits ${fmt(income)}`].filter(Boolean) as string[],
+			needs: [s.power + got.power < -0.05 && `Power −${fmt(-(s.power + got.power))}`, s.food + got.food < -0.05 && `Food −${fmt(-(s.food + got.food))}`].filter(Boolean) as string[],
 			brought: [got.power > 0.05 && `Power ${fmt(got.power)}`, got.food > 0.05 && `Food ${fmt(got.food)}`].filter(Boolean) as string[],
 		};
 	};
@@ -2189,10 +1634,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return passing * (1 + ((kitTally().counts.get("mast") ?? 0) > 0 ? MAST_LIFT : 0));
 	};
 
-	const earn = (amount: number, i: number) => {
+	const earn = (amount: number) => {
 		if (amount <= 0) return;
 		credits += amount;
-		const p = at(i);
+		const p = at();
 		ui.float(`+${amount}`, p.x, p.y - 6, "good");
 		ui.bump("credits");
 	};
@@ -2272,179 +1717,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (!point) return;
 		const rig = sunken("rig").find((b) => Math.hypot(b.x - point.x, b.z - point.z) < RIG_TAP);
 		if (rig && pump(rig, x, y)) return;
-		const off = raft.nearestDeck(point.x, point.z).d;
-		// On a deck after all (the home quay answers to no pick), or far out at sea: nothing.
-		if (off < 0.98 || off > CAST_REACH * 2) return;
-		if (off > CAST_REACH) return ui.say(`Too far out: within ${shown(CAST_REACH)} m of a deck`, x, y);
+		const off = offBase(point.x, point.z);
+		// Over what is built after all, or far out at sea: nothing.
+		if (off <= 0 || off > CAST_REACH * 2) return;
+		if (off > CAST_REACH) return ui.say(`Too far out: within ${shown(CAST_REACH)} m of your base`, x, y);
 		if (netOut() > 0) return ui.say(`Net is out · ${Math.ceil(netOut())} s`, x, y);
 		cast(point.x, point.z, x, y);
 	};
-	/** Where a colonist on a dock or the quay throws their net: the water just outside it. */
+	/** Where a net goes from a deck built with the kit: over its nearest side to open water, a way out. */
 	const fishingSpot = () => {
-		const deck = raft.nearestDeck(me.x, me.z);
-		const use = uses.get(deck.i);
-		if (!Number.isFinite(deck.d) || (use !== "dock" && use !== "port") || raft.around(deck.i).length >= 6) return kitFishingSpot();
-		const b = raft.bounds();
-		const [dx, dz] = [deck.x - b.x, deck.z - b.z];
-		const d = Math.hypot(dx, dz) || 1;
-		return { x: deck.x + (dx / d) * 1.8, z: deck.z + (dz / d) * 1.8 };
-	};
-	/** Where a net goes from a deck built with the kit: over its nearest side to open water, a way out, as from the quay. */
-	const kitFishingSpot = () => {
 		const over = kitVaultSpot();
 		if (!over) return null;
 		const d = Math.hypot(over.x - me.x, over.z - me.z) || 1;
 		return { x: me.x + ((over.x - me.x) / d) * (d + 1), z: me.z + ((over.z - me.z) / d) * (d + 1) };
-	};
-	/** Clears the marks over the decks. */
-	const showAreas = () => {
-		for (let n = 0; n < areaMarks; n++) structures.clear(AREA - n);
-		areaMarks = 0;
-	};
-	/** Why an upper deck cannot stand over deck `i`, or "" if it can; and the edge its stair would take. */
-	const stairEdge = (i: number) => {
-		const use = uses.get(i) ?? "bare";
-		if (use === "bare") return 0;
-		const size = extentOf(use, 1);
-		const turn = turnOf(use, i);
-		return [0, 1, 2, 3, 4, 5].find((edge) => size.clear[(edge + turn) % 6]) ?? -1;
-	};
-	const upperRefused = (i: number): string => {
-		const use = uses.get(i) ?? "bare";
-		// Another deck goes on the top of the stack, whichever deck of it is tapped.
-		if (storeyOf(i) < storeys(lower(i))) return "There is a deck over this one already: tap the top one";
-		if (storeyOf(i) >= MOST_STOREYS) return `${MOST_STOREYS + 1} levels is the most`;
-		if (raft.state(i) !== "moored") return "Not moored";
-		if (use === "street" || use === "dock") return "Only over a full deck";
-		if (use !== "bare" && extentOf(use, 1).height > UPPER_CLEAR) return `${spec(use)?.label ?? ""} is too tall to go under: ${shown(extentOf(use, 1).height)} m, room for ${shown(UPPER_CLEAR)}`;
-		if (isUpper(i)) return edgeWith(i, use, 1) < 0 ? "No edge is clear for the stair" : "";
-		return stairEdge(i) < 0 ? "No edge is clear for the stair" : "";
-	};
-	/** Builds a deck out over open water in a cell, at storey `n`: it hangs from the decks beside it, with no stair of its own. */
-	const buildOut = (q: number, r: number, n: number) => {
-		let v = AIR;
-		while (air.has(v)) v++;
-		air.set(v, { q, r });
-		uppers.set(v, 0);
-		firsts.set(v, n);
-		tops.set(v, n);
-		drawStack(v, false);
-		fit(up(v, n), "bare");
-		drawRound(v);
-		census();
-		settle();
-		showAreas();
-		dirty = true;
-		return up(v, n);
-	};
-	/** Why another level of rooms cannot hang under deck `i`, or "". */
-	const lowerRefused = (i: number): string => {
-		const use = uses.get(i) ?? "bare";
-		if (isUpper(i) || air.has(i)) return "Under a deck on the water";
-		if (seaLevels(i) >= SEA_ROOM.levels) return `${SEA_ROOM.levels} levels down already`;
-		if (raft.state(i) !== "moored") return "Not moored";
-		if (use === "street" || use === "dock") return "Only under a full deck";
-		if (sunk.some((b) => b.deck === i)) return "Held by a pile or anchor under it: no room";
-		if (floorAt(spotOf(i).x + adrift.x, spotOf(i).z + adrift.z) > seaFloor(seaLevels(i) + 1) - 0.15) return "The water is too shallow here";
-		return "";
-	};
-	/** Why a dome cannot stand in a cell with its floor at level `level`, or "". */
-	const domeRefused = (q: number, r: number, level = 1): string => {
-		if (bare.at(q, r) >= 0 || !bare.free(q, r)) return "A deck is here, or is on its way";
-		for (const at of air.values()) if (at.q === q && at.r === r) return "Under a deck built out over the water";
-		if (!EDGE_CELLS.some(([dq, dr]) => bare.at(q + dq, r + dr) >= 0 || domes.has(`${q + dq},${r + dr}`))) return "Only beside the town or another dome";
-		const c = bare.slot(q, r);
-		if (floorAt(c.x + adrift.x, c.z + adrift.z) > seaFloor(level) - 0.2) return "The water is too shallow here";
-		return "";
-	};
-	/** Stands a dome in a cell; it joins whatever is beside it at its level. Its number. */
-	const placeDome = (q: number, r: number, level = 1, fit: SeaFit = "lounge") => {
-		domes.set(`${q},${r}`, { q, r, level, fit });
-		bare.close(q, r, true);
-		drawNear(q, r);
-		builtAt = -1;
-		census();
-		dirty = true;
-		return domeId(q, r);
-	};
-	/** Takes the dome in a cell away; whoever is in it is put in the sea under it. */
-	const removeDome = (q: number, r: number) => {
-		const key = `${q},${r}`;
-		if (!domes.has(key)) return;
-		if (me.cellar && me.on === domeId(q, r)) swimOut();
-		domes.delete(key);
-		bare.close(q, r, false);
-		models.dome(key, null);
-		drawNear(q, r);
-		builtAt = -1;
-		census();
-		dirty = true;
-	};
-	/** Sets the dome in a cell a level deeper, or back up to the first from the last. Why not, or "". */
-	const sinkDome = (q: number, r: number) => {
-		const d = domes.get(`${q},${r}`);
-		if (!d) return "No dome";
-		const next = (d.level % SEA_ROOM.levels) + 1;
-		const c = bare.slot(q, r);
-		if (floorAt(c.x + adrift.x, c.z + adrift.z) > seaFloor(next) - 0.2) return "The water is too shallow for it deeper";
-		if (me.cellar && me.on === domeId(q, r)) return "Not with you in it";
-		d.level = next;
-		drawNear(q, r);
-		dirty = true;
-		return "";
-	};
-	/** Hangs another level of rooms under deck `i`, under the last; it and the rooms beside it at that level are joined. Its number. */
-	const sinkDeck = (i: number, fit?: SeaFit) => {
-		const fits = lowers.get(i) ?? [];
-		fits.push(fit ?? (["lounge", "bunks", "garden", "workshop"] as const)[fits.length % 4] ?? "lounge");
-		lowers.set(i, fits);
-		const c = bare.cell(i);
-		if (c) drawNear(c.q, c.r);
-		else drawSea(i);
-		builtAt = -1;
-		census();
-		showAreas();
-		dirty = true;
-		return i;
-	};
-	/** Takes the bottom level of the rooms under deck `i` away (or all of them), with whoever is in it brought up a level. */
-	const raiseLower = (i: number, all = false) => {
-		const fits = lowers.get(i);
-		if (!fits) return;
-		fits.splice(all ? 0 : fits.length - 1);
-		if (!fits.length) lowers.delete(i);
-		if (me.cellar && me.on === i && me.deep > fits.length) {
-			if (fits.length) Object.assign(me, { deep: fits.length, y: seaFloor(fits.length) });
-			else Object.assign(me, { cellar: false, y: 0, deep: 1, on: -1 });
-		}
-		const c = bare.cell(i);
-		if (c) drawNear(c.q, c.r);
-		else drawSea(i);
-		builtAt = -1;
-		census();
-		dirty = true;
-	};
-	/** Stands an upper deck over deck `i`, its stair on the first edge the build below leaves clear. */
-	const raise = (i: number) => {
-		const j = lower(i);
-		if (isUpper(i)) {
-			// One more on a stack: on the same edge as the stairs under it.
-			tops.set(j, storeys(j) + 1);
-			drawStack(j, false, storeys(j));
-			fit(up(j, storeys(j)), "bare");
-			drawRound(j);
-		} else {
-			const edge = Math.max(0, stairEdge(i));
-			uppers.set(i, edge);
-			tops.delete(i);
-			drawStack(i, false);
-			fit(UP + i, "bare");
-			drawRound(i);
-		}
-		census();
-		settle();
-		showAreas();
-		dirty = true;
 	};
 	const rates = (): Rates => ({ tax, fishTax, mineTax });
 	/** A shift's takings under each of the three rates, at the given rates: payday pays exactly this, and the tax panel previews it. Oil waits at the rig. */
@@ -2466,7 +1751,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const whole = Math.floor(made);
 		owed.set(-1, made - whole);
 		if (whole > 0) {
-			earn(whole, quay);
+			earn(whole);
 			audio.coin();
 		}
 		// The deck's upkeep comes out of the purse a shift at a time, fractions carried: an empty purse owes nothing more.
@@ -2528,7 +1813,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		settlers = Math.max(0, settlers - 1);
 		townMood.sad = 0;
 		const b = raft.bounds();
-		const p = at(quay);
+		const p = at();
 		ui.float("−1", p.x, p.y - 20, "bad");
 		ui.floatFace(RESIDENT, "sad", p.x, p.y - 46);
 		const start = { x: b.x + b.radius + 1.4, z: b.z };
@@ -2553,143 +1838,61 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		townMood.sad += dt;
 		if (time - townMood.cried > 9) {
 			townMood.cried = time;
-			const p = at(quay);
+			const p = at();
 			ui.floatFace(RESIDENT, "sad", p.x, p.y - 30);
 		}
 		if (townMood.sad > mode.patience) leave();
 	};
 
-	/** Clears the marks over the berths: platforms are not ordered any more. */
-	const mark = () => {
-		for (let n = 0; n < markers; n++) structures.clear(MARKER - n);
-		markers = 0;
-	};
-
-	/** The next point for a tug to make for on its way to `goal`: between the decks, never over one. The way is kept until the goal moves or the raft changes. */
-	const wayTo = (tug: Tug, goal: { x: number; z: number }) => {
-		const w = tug.way;
-		if (!w || w.stamp !== raft.stamp() || Math.hypot(w.gx - goal.x, w.gz - goal.z) > 0.6 || time - w.at > 1.5) {
-			tug.way = { path: raft.lane(tug, goal), gx: goal.x, gz: goal.z, at: time, stamp: raft.stamp() };
-		}
-		const path = tug.way?.path ?? [];
-		while (path.length > 1 && Math.hypot((path[0]?.x ?? 0) - tug.x, (path[0]?.z ?? 0) - tug.z) < 0.4) path.shift();
-		return path.length > 1 ? (path[0] ?? goal) : goal;
-	};
-	/** How fast the colonist's parked tug is eased out of the way; seconds a tug tries for a line before it throws it from where it is; and seconds a finished platform lies with no tug to take it before the yard has it back. */
-	const PARKED_YIELD = 1.4;
 	const wakes = new Map<number, { x: number; z: number; heading: number; speed: number; trail: number }>();
+	/** The colonist's boat: it lies where it was left, carrying any way it had, and comes when it is whistled for. */
 	const sail = (dt: number) => {
 		const b = raft.bounds();
-		const docks = [...uses].filter(([i, use]) => use === "dock" && raft.state(i) === "moored").map(([i]) => i);
-		const lying = raft.tows();
 		tugs.forEach((tug, n) => {
-			// Idle tugs tie up off the docks, one to a dock; the rest lie off the raft, spaced round it.
-			const berth = 0.4 + n * ((2 * Math.PI) / Math.max(8, tugs.length));
-			let goal = { x: b.x + (b.radius + 1.6) * Math.cos(berth), z: b.z + (b.radius + 1.6) * Math.sin(berth) };
-			const pier = docks[n];
-			if (pier !== undefined) {
-				const at = raft.spot(pier);
-				const d = Math.hypot(at.x - b.x, at.z - b.z) || 1;
-				goal = { x: at.x + ((at.x - b.x) / d) * 1.7, z: at.z + ((at.z - b.z) / d) * 1.7 };
-			}
-			// The colonist's own boat starts moored at a cleat on the starter raft, where there is one.
-			const tied = !tug.placed && n === 0 && quay < 0 ? cleatBerth({ ...homeSpot(), heading: 0 }) : null;
-			if (tied) {
+			tug.job = -1;
+			// It starts moored at a cleat on the starter raft, where there is one, or else lying off the raft.
+			if (!tug.placed) {
 				tug.placed = true;
-				Object.assign(tug, tied.boat, { heading: tied.heading });
-				tug.boat.moveTo(tug.x, tug.z);
-				tug.boat.face(-tug.heading);
-			} else if (!tug.placed) {
-				tug.placed = true;
-				Object.assign(tug, raft.clearOfDecks(goal.x, goal.z), { heading: Math.atan2(goal.z - b.z, goal.x - b.x) + Math.PI / 2 });
+				const berth = 0.4 + n * ((2 * Math.PI) / Math.max(8, tugs.length));
+				const off = { x: b.x + (b.radius + 1.6) * Math.cos(berth), z: b.z + (b.radius + 1.6) * Math.sin(berth) };
+				const tied = n === 0 ? cleatBerth({ ...homeSpot(), heading: 0 }) : null;
+				if (tied) Object.assign(tug, tied.boat, { heading: tied.heading });
+				else Object.assign(tug, off, { heading: Math.atan2(off.z - b.z, off.x - b.x) + Math.PI / 2 });
 				tug.boat.moveTo(tug.x, tug.z);
 				tug.boat.face(-tug.heading);
 			}
-			// The colonist's own tug does nothing by itself, but comes when it is whistled for.
-			const mine = n === 0;
-			if (mine) {
-				tug.job = -1;
-				if (me.aboard === 0) return;
-				if (!tug.called) {
-					// Left lying, it is never in the way of the work: a tug on a job, a platform under way or one at the yard eases it aside.
-					const [wasX, wasZ] = [tug.x, tug.z];
-					// Left with way on (they jumped from her), she carries it and loses it, as she does with the engine stopped.
-					const coasting = Math.abs(tug.speed) > 0.02 && tug.upset === undefined;
-					if (coasting) {
-						steer(tug, 0, 0, false, dt, 1, 1, VESSELS[me.vessel].answers);
-						tug.boat.face(-tug.heading);
-					} else tug.speed = 0;
-					const ease = (other: { x: number; z: number }, room: number) => {
-						const [ox, oz] = [tug.x - other.x, tug.z - other.z];
-						const off = Math.hypot(ox, oz);
-						if (off >= room) return;
-						const [ux, uz] = off > 1e-3 ? [ox / off, oz / off] : [Math.cos(n * 2.4 + 1), Math.sin(n * 2.4 + 1)];
-						const by = Math.min(room - off, PARKED_YIELD * dt);
-						[tug.x, tug.z] = [tug.x + ux * by, tug.z + uz * by];
-					};
-					for (const other of tugs) if (other !== tug && other.placed && other.job >= 0) ease(other, TUG_APART + 0.5);
-					for (const tow of lying) ease(tow, TUG_OFF_TOW + 0.6);
-					const [freeX, freeZ] = [tug.x, tug.z];
-					Object.assign(tug, raft.clearOfDecks(tug.x, tug.z));
-					// A deck or the land in her way stops her.
-					if (coasting && Math.hypot(tug.x - freeX, tug.z - freeZ) > 1e-3) tug.speed *= Math.max(0, 1 - 6 * dt);
-					if ((ground(tug.x, tug.z) ?? -9) > -0.3) Object.assign(tug, { x: wasX, z: wasZ, speed: 0 });
-					tug.boat.moveTo(tug.x, tug.z);
-					tug.line.visible = false;
-					return;
-				}
-				goal = tug.called;
+			if (me.aboard === n) return;
+			tug.line.visible = false;
+			if (!tug.called) {
+				const [wasX, wasZ] = [tug.x, tug.z];
+				// Left with way on (they jumped from her), she carries it and loses it, as she does with the engine stopped.
+				const coasting = Math.abs(tug.speed) > 0.02 && tug.upset === undefined;
+				if (coasting) {
+					steer(tug, 0, 0, false, dt, 1, 1, VESSELS[me.vessel].answers);
+					tug.boat.face(-tug.heading);
+				} else tug.speed = 0;
+				// The land in her way stops her.
+				if ((ground(tug.x, tug.z) ?? -9) > -0.3) Object.assign(tug, { x: wasX, z: wasZ, speed: 0 });
+				tug.boat.moveTo(tug.x, tug.z);
+				return;
 			}
-			// Wherever it was called to, it stops on open water, clear of every deck.
-			if (mine) goal = raft.clearOfDecks(goal.x, goal.z, TUG_ROOM + 0.05);
-			const straight: { x: number; z: number } | null = null;
-			// No platform is ordered any more, so there is none to tow: a tug only keeps its berth.
-			const job = (tug.job = -1);
-			const towing = false;
-			const next = straight ?? wayTo(tug, goal);
-			raft.makeWay(tug.x, tug.z, 1.7, job);
-			const [dx, dz] = [next.x - tug.x, next.z - tug.z];
+			const goal = tug.called;
+			const [dx, dz] = [goal.x - tug.x, goal.z - tug.z];
 			const d = Math.hypot(dx, dz);
 			const [fx, fz] = [tug.x, tug.z];
 			// Easing in to where it is going, so it settles there and does not hunt.
-			const pace = TUG_SPEED * (studied("tugs") ? RESEARCH_GIVES.tugs : 1) * (straight ? 1 : Math.min(1, 0.25 + Math.hypot(goal.x - tug.x, goal.z - tug.z) / 1.2));
+			const pace = TUG_SPEED * (studied("tugs") ? RESEARCH_GIVES.tugs : 1) * Math.min(1, 0.25 + d / 1.2);
 			const step = Math.min(d, pace * dt);
 			if (d > 1e-3) {
 				tug.x += (dx / d) * step;
 				tug.z += (dz / d) * step;
 			}
-			// Tugs keep off each other, passing on the same hand; one with a tow, or with the colonist at the wheel, holds its course.
-			const slide = Math.hypot(goal.x - tug.x, goal.z - tug.z) > 1.5 ? 0.6 : 0;
-			const apart = (other: { x: number; z: number }, room: number, share: number, salt: number) => {
-				let [ox, oz] = [tug.x - other.x, tug.z - other.z];
-				let off = Math.hypot(ox, oz);
-				if (off >= room || share <= 0) return;
-				if (off < 1e-3) [ox, oz, off] = [Math.cos(salt * 2.4), Math.sin(salt * 2.4), 1];
-				const push = Math.min((room - off) * share, 4 * TUG_SPEED * dt);
-				tug.x += (ox / off) * push - (oz / off) * push * slide;
-				tug.z += (oz / off) * push + (ox / off) * push * slide;
-			};
-			tugs.forEach((other, k) => {
-				if (other === tug || !other.placed) return;
-				// The colonist's tug left lying gives way itself (above): a working tug is not held off by it.
-				if (k === 0 && me.aboard !== 0 && !other.called && job >= 0) return;
-				const theirs = (k === 0) || (other.job >= 0 && !raft.waiting(other.job));
-				apart(other, TUG_APART, theirs && !towing ? 1 : towing && !theirs ? 0 : 0.5, n);
-			});
-			// It goes round platforms on the water, its own included, and never through one.
-			for (const tow of lying) apart(tow, tow.i === job ? 1.35 : TUG_OFF_TOW, 1, n + tow.i);
-			// Whatever it is doing, a tug never sails over a deck.
-			Object.assign(tug, raft.clearOfDecks(tug.x, tug.z, TUG_ROOM));
 			if (Math.hypot(tug.x - fx, tug.z - fz) > 1e-4) tug.heading = Math.atan2(tug.z - fz, tug.x - fx);
 			tug.speed = dt > 0 ? Math.hypot(tug.x - fx, tug.z - fz) / dt : 0;
 			tug.boat.moveTo(tug.x, tug.z, dt);
 			// Called to someone on the land, it comes as far as the shore and waits there.
-			if (mine && [0.6, 0].some((d) => (ground(tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d) ?? -9) > -0.3)) Object.assign(tug, { x: fx, z: fz, speed: 0, called: null });
-			if (mine && tug.called && Math.hypot(tug.called.x - tug.x, tug.called.z - tug.z) < 0.3) tug.speed = 0;
-			// The line shows once the tug has the tow.
-			const p = towing ? raft.afloat(job) : null;
-			tug.line.visible = p !== null;
-			if (p) stretch(tug.line, tug.boat.stern(), { x: p.x, y: FREEBOARD + 0.05, z: p.z });
+			if ([0.6, 0].some((d) => (ground(tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d) ?? -9) > -0.3)) Object.assign(tug, { x: fx, z: fz, speed: 0, called: null });
+			if (tug.called && Math.hypot(tug.called.x - tug.x, tug.called.z - tug.z) < 0.3) tug.speed = 0;
 		});
 		// Every tug under way lays a wake: its speed and heading are read from how it has just moved, and it reaches no
 		// further astern than the boat has come on this course, so it grows out behind a boat that sets off, and starts
@@ -2771,7 +1974,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		nextBeat = time + BEAT_REST;
 		dirty = true;
-		areasStale = true;
+		bedStale = true;
 		settle();
 	};
 	const showBeat = (beat: Beat, items: typeof tellingItems = null) => {
@@ -3033,15 +2236,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const power = flick(fire.wx) * low;
 			list.push({ x: fire.wx - adrift.x, y: (scenery.ground(fire.wx, fire.wz) ?? 0) + 0.1, z: fire.wz - adrift.z, r: 1.7 * power, g: 0.7 * power, b: 0.22 * power, reach: Math.max(0.5, fireReach(fire.until - now) * wet * 1.2) });
 		}
-		// What is lit only once the light goes: the post on the home quay or the lamps built with the kit, the tug's bow lamp.
+		// What is lit only once the light goes: the lamps built with the kit, the tug's bow lamp.
 		if (night > 0.15) {
 			const dim = Math.min(1, (night - 0.15) / 0.3);
-			const at = homeSpot();
 			const power = flick(3) * dim;
-			// The post on the home quay, or the lamps on the decks, the nearest three: home is a light to make for.
-			if (quay >= 0) list.push({ x: at.x + POST[0], y: FREEBOARD + 0.42, z: at.z + POST[1], r: 1.4 * power, g: 0.8 * power, b: 0.4 * power, reach: 1.4 });
-			else
-				for (const spot of [...partSpots("lamp")].sort((a, b) => Math.hypot(a.x - eyeAt.x, a.z - eyeAt.z) - Math.hypot(b.x - eyeAt.x, b.z - eyeAt.z)).slice(0, 3)) {
+			// The lamps on the decks, the nearest three: home is a light to make for.
+			for (const spot of [...partSpots("lamp")].sort((a, b) => Math.hypot(a.x - eyeAt.x, a.z - eyeAt.z) - Math.hypot(b.x - eyeAt.x, b.z - eyeAt.z)).slice(0, 3)) {
 					// The lamp hangs off its post toward the way the part is turned.
 					const yaw = frameOf(spot.one.s).yaw + (spot.one.turn * Math.PI) / 2;
 					const [x, z] = [spot.x + Math.sin(yaw) * 0.026, spot.z + Math.cos(yaw) * 0.026];
@@ -3155,7 +2355,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const books = () => ({ tax, fishTax, mineTax, lift: bonus() * mode.wages });
 	const persist = () => {
 		if (gone) return;
-		const moored = (i: number) => raft.state(i) === "moored";
 		const data: Save = {
 			map: map.id,
 			place,
@@ -3168,37 +2367,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			fishTax,
 			mineTax,
 			site,
-			berths: raft.berths().filter(([i]) => moored(i)),
-			uses: [...uses].filter(([i]) => moored(i)),
-			crops: [],
-			homes: [],
-			owners: [],
 			mood: [Math.round(townMood.mood * 100) / 100, Math.round(townMood.sad)],
 			seabed: sunk.map((b) => [b.kind, Math.round(b.wx * 100) / 100, Math.round(b.wz * 100) / 100, b.deck]),
 			drift: [Math.round(adrift.x * 100) / 100, Math.round(adrift.z * 100) / 100],
 			anchorsUp,
-			uppers: [...uppers].filter(([j]) => stateOf(j) === "moored"),
-			storeys: [...uppers.keys()].filter((j) => stateOf(j) === "moored" && storeys(j) > 1).map((j) => [j, storeys(j)] as [number, number]),
-			air: [...air].filter(([v]) => uppers.has(v)).map(([v, at]) => [v, at.q, at.r] as [number, number, number]),
-			sea: [...lowers].filter(([j]) => stateOf(j) === "moored").map(([j, fits]) => [j, [...fits]] as [number, string[]]),
-			domes: [...domes.values()].map((d) => [d.q, d.r, d.level, d.fit] as [number, number, number, string]),
 			kit: kitWorks.save(),
 			bar: barSave(bar),
 			rovs: rovFleet.save(),
 			guide: [...guide],
 			renown: renown.total(),
 			relics: [...relics, ...feats],
-			since: [...since].map(([key, at]) => [key, Math.round(at)] as [string, number]),
-			firsts: [...firsts].filter(([j]) => uppers.has(j)),
 			settlers,
-			ore: Math.round(ore * 10) / 10,
-			goods: Math.round(goods * 10) / 10,
-			shipped: Math.round(shipped * 10) / 10,
 			tier,
 			built: [...builtOnce],
 			marks: [marks.residents, marks.platforms],
-			levels: [],
-			tugs: tugs.length,
 			unrest: [Math.round(churn * 100) / 100, Math.round(rested)],
 			oil: sunk.map((b) => Math.round(b.held)),
 			larder: Math.round(larder * 10) / 10,
@@ -3248,7 +2430,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			record.save = data;
 			record.summary = summarise();
 		}
-		world.shared = { credits, day, cycle, tier, renown: renown.total(), shipped: data.shipped, story: { seen: [...story.seen], choices: { ...story.choices } } };
+		world.shared = { credits, day, cycle, tier, renown: renown.total(), shipped: world.shared?.shipped ?? 0, story: { seen: [...story.seen], choices: { ...story.choices } } };
 		world.active = index;
 		// A save that does not go is said once, not every few seconds; and again if it fails after going.
 		const kept = storeWorld(world);
@@ -3359,7 +2541,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** What stands between the player and something to be built: its plan is not learned ("Workbench"), or the base's tier is short ("Outpost"); "" when it is sold. */
 	const lockOf = (what: string) => living.lock(what);
-	const titleOf = (id: string) => [...BUILDS, ...PLATFORMS, ...SEABED, ...PARTS].find((kind) => kind.id === id)?.label ?? ({ upper: "Upper Deck", lower: "Lower Deck", dome: "Glass Dome", base: "A second base", lane: "Shipping lanes", grass: "Park", yardTug: "A yard tug", dinghy: "Sailboat", sub: "Mini-sub", drone: "Builder drones" } as Record<string, string>)[id] ?? id;
+	const titleOf = (id: string) => [...SEABED, ...PARTS].find((kind) => kind.id === id)?.label ?? ({ base: "A second base", lane: "Shipping lanes", dinghy: "Sailboat", sub: "Mini-sub", drone: "Builder drones" } as Record<string, string>)[id] ?? id;
 	/**
 	 * What something costs just now: its bill in things, of which what is held is paid in kind, and credits for the
 	 * rest at the same share of its price. So a full store builds for nothing and a full purse builds without gathering.
@@ -3405,19 +2587,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** The world's clock in seconds, for what comes back in time. */
 	const clock = () => day * dayLength() + secondsInto(cycle);
-	/** The deck the colonist stands on, when they stand on one. */
-	const standing = () => (me.wet || me.ashore || me.aboard >= 0 || me.level || me.stair || me.move || me.cellar ? -1 : raft.nearestDeck(me.x, me.z).i);
-	const atHarbour = () => {
-		const use = uses.get(standing());
-		return use === "port" || use === "dock" || partHere("stall") !== null;
-	};
+	/** At a stall built with the kit: the bag sells there. */
+	const atHarbour = () => partHere("stall") !== null;
 	const sellsFor = (id: ItemId) => Math.max(1, Math.round(itemPrice(id) * mode.wages));
 	/** A village that buys, when the colonist is standing in one: the bag sells there as it does at a Port, at the village's prices. */
 	const atMarket = () => (me.ashore && me.aboard < 0 ? life.market() : null);
-	/** Everything in the bag goes into the store: only at a Port or a Dock. */
 	/** On foot on a deck the base has built with the kit: anywhere on it, the bag can be stowed in the base's store. */
 	const onKitDeck = () => {
-		if (!onFoot() || me.ashore || me.wet || me.cellar || !kitWorks.size()) return false;
+		if (!onFoot() || !kitWorks.size()) return false;
 		const feet = FREEBOARD + me.y;
 		const top = kitWorks.underfoot(me.x, me.z, feet + 0.03, GRID).top;
 		return top !== null && Math.abs(top - feet) < 0.06;
@@ -3481,28 +2658,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const eyeAt = { x: 0, y: 0, z: 0 };
 	/** How far the swell had lifted what is built, under the eye, when it was put there. */
 	let eyeLift = 0;
-	/** Whether a hull is in the way at a point on the water: a full deck's float is, a pier or a causeway is not. */
-	const hullAt = (x: number, z: number) => {
-		const deck = raft.nearestDeck(x, z);
-		const use = uses.get(deck.i);
-		return (deck.d < 0.97 && use !== "dock" && use !== "street") || inKitBox(x, z, 0.04);
-	};
+	/** Whether what is built is in the way at a point on the water. */
+	const hullAt = (x: number, z: number) => inKitBox(x, z, 0.04);
 	/** Whether a point is over what is built with the kit, or within `by` of the box round it. */
 	const inKitBox = (x: number, z: number, by: number) => {
 		const box = kitBox();
 		const out = BLOCK / 2 + by;
 		return !!box && x > box[0] - out && x < box[2] + out && z > box[1] - out && z < box[3] + out;
 	};
-	/** Hangs every ladder where it is now marked. */
-	const hangLadders = () => {
-		laddersStale = false;
-		for (const i of [...ladderOf.keys()]) if (stateOf(i) !== "moored") ladderOf.delete(i);
-		models.ladders([...ladderOf].map(([i, edge]) => ({ ...spotOf(i), edge })));
-		strewFirst();
-	};
 	/**
-	 * A new world's first driftwood: three pieces afloat within ten metres of the home quay's ladder, where the first
-	 * swim begins and ends. Where they were laid is kept with the world, so they are the same finds every time it is
+	 * A new world's first driftwood: three pieces afloat off the starter raft's open edge, where the first swim begins
+	 * and ends. Where they were laid is kept with the world, so they are the same finds every time it is
 	 * opened; a world begun before there were any has none.
 	 */
 	let strewn = false;
@@ -3510,51 +2676,23 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (strewn) return;
 		strewn = true;
 		if (world.flotsam === undefined) {
-			const edge = ladderOf.get(quay);
 			world.flotsam = [];
 			if (!save && world.bases.length === 1 && day === 1) {
-				// Off the quay's ladder; on a starter raft, off its open edge, where the cleat is.
-				const [c, a] = edge !== undefined ? [spotOf(quay), (edge * Math.PI) / 3] : [homeSpot(), -Math.PI / 2];
-				const out = edge !== undefined ? LADDER_FOOT : 0.3;
-				const foot = { x: c.x + out * Math.cos(a), z: c.z + out * Math.sin(a) };
+				// Off the starter raft's open edge, where the cleat is.
+				const [c, a] = [homeSpot(), -Math.PI / 2];
+				const foot = { x: c.x + 0.3 * Math.cos(a), z: c.z + 0.3 * Math.sin(a) };
 				for (const [r, turn] of [[0.45, 0], [0.62, 0.55], [0.75, -0.5], [0.7, 0.2], [0.55, -0.9], [0.6, 1]] as const) {
 					const at = { x: foot.x + r * Math.cos(a + turn), z: foot.z + r * Math.sin(a + turn) };
-					if (world.flotsam.length < 3 && raft.nearestDeck(at.x, at.z).d > 1.12 && !inKitBox(at.x, at.z, 0.12) && ground(at.x, at.z) === null) world.flotsam.push([Math.round((at.x + adrift.x) * 100) / 100, Math.round((at.z + adrift.z) * 100) / 100]);
+					if (world.flotsam.length < 3 && !inKitBox(at.x, at.z, 0.12) && ground(at.x, at.z) === null) world.flotsam.push([Math.round((at.x + adrift.x) * 100) / 100, Math.round((at.z + adrift.z) * 100) / 100]);
 				}
 			}
 			dirty = true;
 		}
 		finds.strew(world.flotsam.map(([x, z]) => ({ x, z })));
 	};
-	/** The rail the colonist is at, if it has open water beyond: where a hop over it would land them. */
-	const vaultSpot = () => {
-		if (me.stair || me.wet || me.ashore || me.cellar) return null;
-		const j = me.level ? me.on : raft.nearestDeck(me.x, me.z).i;
-		if (j < 0 || stateOf(j) !== "moored") return null;
-		// Out on what has been built past a deck's edge there is no rail of that deck's to vault.
-		if (!me.level && raft.nearestDeck(me.x, me.z).d > 1.05) return null;
-		const c = spotOf(j);
-		const use = uses.get(j) ?? "bare";
-		const sides = hull.beside(j);
-		let best = -1;
-		let most = me.level ? 0.5 : use === "street" ? 0.25 : 0.5;
-		for (let n = 0; n < 6; n++) {
-			if ((sides[n] ?? -1) >= 0) continue;
-			const d = (me.x - c.x) * Math.cos((n * Math.PI) / 3) + (me.z - c.z) * Math.sin((n * Math.PI) / 3);
-			if (d > most) [best, most] = [n, d];
-		}
-		if (best < 0) return null;
-		const a = (best * Math.PI) / 3;
-		// Just clear of the rail from where they stand, not out from the deck's middle.
-		const along = -(me.x - c.x) * Math.sin(a) + (me.z - c.z) * Math.cos(a);
-		const spot = { x: c.x + 1.28 * Math.cos(a) - along * Math.sin(a) * 0.8, z: c.z + 1.28 * Math.sin(a) + along * Math.cos(a) * 0.8 };
-		const land = ground(spot.x, spot.z);
-		if (raft.nearestDeck(spot.x, spot.z).d < 1 || (land !== null && land > -0.3)) return null;
-		return { ...spot, high: me.level > 0, dock: use === "dock" };
-	};
 	/** The edge of what has been built of modules, with open water beyond the way the colonist is going or facing: where stepping off it lands them. */
 	const ledgeSpot = () => {
-		if (me.stair || me.wet || me.ashore || me.cellar || me.level || !kitWorks.size() || FREEBOARD + me.y < 0.05) return null;
+		if (me.wet || me.ashore || !kitWorks.size() || FREEBOARD + me.y < 0.05) return null;
 		const on = kitWorks.underfoot(me.x, me.z, FREEBOARD + me.y, GRID);
 		if (on.top === null || Math.abs(on.top - (FREEBOARD + me.y)) > 0.05) return null;
 		const going = Math.hypot(me.wx, me.wz) > 0.05;
@@ -3563,7 +2701,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const spot = { x: me.x + dx * 0.22, z: me.z + dz * 0.22 };
 		// Open water there: no deck, no land, and nothing built at any height they could land on.
 		const land = ground(spot.x, spot.z);
-		if (raft.nearestDeck(spot.x, spot.z).d < 1.05 || (land !== null && land > -0.3)) return null;
+		if (land !== null && land > -0.3) return null;
 		for (const d of [0.08, 0.15, 0.22]) {
 			const [x, z] = [me.x + dx * d, me.z + dz * d];
 			if (d > 0.1 && kitWorks.stackAt(x, z, GRID).some((y) => y >= -2)) return null;
@@ -3599,7 +2737,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** Over the edge of a deck built with the kit, rail or no rail: the nearest way to open water from where they stand, the way they face first. */
 	const kitVaultSpot = () => {
-		if (me.stair || me.wet || me.ashore || me.cellar || me.level || !kitWorks.size()) return null;
+		if (me.wet || me.ashore || !kitWorks.size()) return null;
 		const feet = FREEBOARD + me.y;
 		const on = kitWorks.underfoot(me.x, me.z, feet + 0.03, GRID);
 		if (on.top === null || Math.abs(on.top - feet) > 0.06) return null;
@@ -3614,14 +2752,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				if (kitWorks.stackAt(x, z, GRID).some((y) => y >= -2)) continue;
 				const spot = { x: me.x + ux * (d + 0.1), z: me.z + uz * (d + 0.1) };
 				const land = ground(spot.x, spot.z);
-				if (raft.nearestDeck(spot.x, spot.z).d < 1.05 || (land !== null && land > -0.3) || kitWorks.stackAt(spot.x, spot.z, GRID).some((y) => y >= -2)) break;
+				if ((land !== null && land > -0.3) || kitWorks.stackAt(spot.x, spot.z, GRID).some((y) => y >= -2)) break;
 				best = { ...spot, d };
 				break;
 			}
 		}
 		return best && best.d <= 0.45 ? { x: best.x, z: best.z, high: feet > 0.6 } : null;
 	};
-	/** Over the side. From a deck's rail, an upper deck's or the tug's, into the water beside it. */
+	/** Over the side. From the edge of what is built, or from the boat, into the water beside it. */
 	const jump = () => {
 		const tug = tugs[me.aboard];
 		let spot: { x: number; z: number; high: boolean } | null = null;
@@ -3629,7 +2767,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// The way they were going and how fast, on their feet or with the boat under them: it goes over the side with them.
 		let [wayX, wayZ] = [me.wx, me.wz];
 		if (tug) {
-			const side = raft.clearOfDecks(tug.x - Math.sin(tug.heading) * 0.75, tug.z + Math.cos(tug.heading) * 0.75, 1.1);
+			const side = { x: tug.x - Math.sin(tug.heading) * 0.75, z: tug.z + Math.cos(tug.heading) * 0.75 };
 			const land = ground(side.x, side.z);
 			if (land !== null && land > -0.3) return audio.deny();
 			spot = { ...side, high: false };
@@ -3637,14 +2775,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			[wayX, wayZ] = [Math.cos(tug.heading) * going, Math.sin(tug.heading) * going];
 			// Off a boat under way they come down further along, where her way has taken them, if that is open water too.
 			const on = Math.sign(going) * Math.min(1.4, Math.abs(going) * 0.3);
-			const along = raft.clearOfDecks(side.x + Math.cos(tug.heading) * on, side.z + Math.sin(tug.heading) * on, 1.1);
-			if (Math.abs(on) > 0.05 && (ground(along.x, along.z) ?? -9) <= -0.3 && Math.hypot(along.x - side.x - Math.cos(tug.heading) * on, along.z - side.z - Math.sin(tug.heading) * on) < 0.05) spot = { ...along, high: false };
-			unhook();
+			const along = { x: side.x + Math.cos(tug.heading) * on, z: side.z + Math.sin(tug.heading) * on };
+			if (Math.abs(on) > 0.05 && (ground(along.x, along.z) ?? -9) <= -0.3) spot = { ...along, high: false };
 			// She is left with her way on, and loses it as a boat does with nobody at the wheel; one that has gone over lies where she is.
 			Object.assign(tug, { speed: going, turn: 0, kx: 0, kz: 0, called: null });
 			me.aboard = -1;
 			ui.helm(null);
-		} else spot = vaultSpot() ?? ledgeSpot() ?? kitVaultSpot();
+		} else spot = ledgeSpot() ?? kitVaultSpot();
 		if (!spot) return audio.deny();
 		const to = spot;
 		hand.play("pull", to.high ? 0.8 : 0.5);
@@ -3662,7 +2799,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				const [hx, hz] = [to.x - from.x, to.z - from.z];
 				const [dx, dz] = entry > 0.3 ? [wayX / entry, wayZ / entry] : Math.hypot(hx, hz) > 1e-3 ? [hx / Math.hypot(hx, hz), hz / Math.hypot(hx, hz)] : [-Math.cos(follow.yaw()), -Math.sin(follow.yaw())];
 				const keep = wayKept(entry);
-				Object.assign(me, { x: to.x, z: to.z, wet: true, ashore: false, depth: to.high ? 0.9 : 0.4, rising: true, level: 0, on: -1, y: 0, stair: null, eye: -0.3, vx: dx * keep, vy: to.high ? -0.8 : -0.3, vz: dz * keep });
+				Object.assign(me, { x: to.x, z: to.z, wet: true, ashore: false, depth: to.high ? 0.9 : 0.4, rising: true, y: 0, eye: -0.3, vx: dx * keep, vy: to.high ? -0.8 : -0.3, vz: dz * keep });
 				bodies.breathe(to.x, -0.2, to.z, to.high ? 12 : 7);
 				audio.plunge(to.high ? 1.6 : 1);
 				scene.ripple(to.x, to.z, to.high ? 1.8 : 1);
@@ -3671,39 +2808,25 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** The nearest way out of the water: a ladder, a dock, or the colonist's own tug. `d` is how far off it is. */
 	const wayOut = (tugToo = true) => {
-		let best: { kind: "ladder" | "dock" | "tug"; x: number; z: number; d: number; to: { x: number; z: number }; dock: boolean; top?: number } | null = null;
-		const offer = (kind: "ladder" | "dock" | "tug", x: number, z: number, to: { x: number; z: number }, reach: number, top?: number) => {
+		let best: { kind: "ladder" | "tug"; x: number; z: number; d: number; to: { x: number; z: number }; top: number } | null = null;
+		const offer = (kind: "ladder" | "tug", x: number, z: number, to: { x: number; z: number }, reach: number, top: number) => {
 			const d = Math.max(0, Math.hypot(me.x - x, me.z - z) - reach);
-			if (!best || d < best.d) best = { kind, x, z, d, to, dock: kind === "dock", top };
+			if (!best || d < best.d) best = { kind, x, z, d, to, top };
 		};
 		// The edge of a deck built with the kit, low over the water: hauled up onto it, as up a ladder.
 		const low = kitEdgeNear();
 		if (low) offer("ladder", low.x, low.z, low.to, KIT_CLIMB, low.top);
-		for (const [i, edge] of ladderOf) {
-			if (stateOf(i) !== "moored") continue;
-			const c = spotOf(i);
-			const [ux, uz] = [Math.cos((edge * Math.PI) / 3), Math.sin((edge * Math.PI) / 3)];
-			offer("ladder", c.x + LADDER_FOOT * ux, c.z + LADDER_FOOT * uz, { x: c.x + LADDER_HEAD * ux, z: c.z + LADDER_HEAD * uz }, CLIMB_REACH);
-		}
-		for (const [i, use] of uses) {
-			if (use !== "dock" || raft.state(i) !== "moored") continue;
-			const c = raft.spot(i);
-			const d = Math.hypot(me.x - c.x, me.z - c.z) || 1;
-			offer("dock", c.x, c.z, { x: c.x + ((me.x - c.x) / d) * 0.7, z: c.z + ((me.z - c.z) / d) * 0.7 }, DOCK_REACH);
-		}
 		const own = tugs[0];
-		if (tugToo && own?.placed) offer("tug", own.x, own.z, { x: own.x, z: own.z }, TUG_REACH);
-		return best as { kind: "ladder" | "dock" | "tug"; x: number; z: number; d: number; to: { x: number; z: number }; dock: boolean; top?: number } | null;
+		if (tugToo && own?.placed) offer("tug", own.x, own.z, { x: own.x, z: own.z }, TUG_REACH, 0);
+		return best as { kind: "ladder" | "tug"; x: number; z: number; d: number; to: { x: number; z: number }; top: number } | null;
 	};
-	/** Up a ladder, onto a dock or aboard the tug. */
+	/** Up onto the edge of what is built, or aboard the boat. */
 	const climbOut = (out: NonNullable<ReturnType<typeof wayOut>>) => {
 		const own = tugs[0];
 		const aboard = out.kind === "tug" && own;
 		const to = aboard
 			? { x: own.x + Math.cos(own.heading) * 0.32, y: raft.heightAt(own.x, own.z, 1) + 0.62, z: own.z + Math.sin(own.heading) * 0.32 }
-			: out.top !== undefined
-				? { x: out.to.x, y: blockLift(out.to.x, out.to.z) + out.top + EYE, z: out.to.z }
-				: { x: out.to.x, y: raft.deckLift(out.to.x, out.to.z) + FREEBOARD + EYE + (out.dock ? DOCK_DECK : 0), z: out.to.z };
+			: { x: out.to.x, y: blockLift(out.to.x, out.to.z) + out.top + EYE, z: out.to.z };
 		me.towed = false;
 		audio.water();
 		hand.play("climb", out.kind === "ladder" ? 1.1 : 0.7);
@@ -3718,9 +2841,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				Object.assign(me, { wet: false, depth: 0, rising: false, towed: false });
 				if (aboard) {
 					me.aboard = 0;
-					Object.assign(own, raft.clearOfDecks(own.x, own.z, TUG_ROOM + 0.05), { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
+					Object.assign(own, { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
 					follow.face(own.heading, helmOf(me.vessel).look);
-				} else Object.assign(me, { x: out.to.x, z: out.to.z, ...(out.top !== undefined ? { y: out.top - FREEBOARD, level: 0 } : {}) });
+				} else Object.assign(me, { x: out.to.x, z: out.to.z, y: out.top - FREEBOARD });
 				audio.dock();
 			},
 		};
@@ -3967,9 +3090,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const embark = () => {
 		fitOwn();
 		const home = homeSpot();
-		// On the quay beside its middle; on a starter raft, in the middle of its deck, a storey down from a quay's.
-		const [off, y] = quay >= 0 ? [0.45, 0] : [0, -RISE];
-		Object.assign(me, { x: home.x + off, z: home.z + off, aboard: -1, towing: -1, ix: 0, iy: 0, level: 0, on: -1, y, stair: null, wet: false, depth: 0, ashore: false, up: 0, rising: false, towed: false, move: null, trip: false });
+		// In the middle of the starter raft's deck.
+		Object.assign(me, { x: home.x, z: home.z, aboard: -1, ix: 0, iy: 0, y: -RISE, wet: false, depth: 0, ashore: false, up: 0, rising: false, towed: false, move: null, trip: false });
 		Object.assign(me, { vx: 0, vy: 0, vz: 0, wx: 0, wz: 0, work: null, trawl: false, lift: null, asleep: -1 });
 		me.mesh ??= bodies.body(undefined, lookOf(skin));
 		syncKit();
@@ -3982,7 +3104,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const own = tugs[0];
 		if (where === 3 && own) {
 			// Aboard the tug: it lies where it lay, heading as it headed, with them at the wheel.
-			Object.assign(own, raft.clearOfDecks(x, z, TUG_ROOM + 0.05), { heading: depth, placed: true, speed: 0, turn: 0, kx: 0, kz: 0, called: null });
+			Object.assign(own, { x, z, heading: depth, placed: true, speed: 0, turn: 0, kx: 0, kz: 0, called: null });
 			own.boat.moveTo(own.x, own.z);
 			own.boat.face(-own.heading);
 			me.aboard = 0;
@@ -3990,19 +3112,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		} else if (where === 2 && land !== null && land >= WADE) Object.assign(me, { x, z, ashore: true });
 		else if (!hullAt(x, z) || depth >= HULL) Object.assign(me, { x, z, wet: true, depth: where === 1 ? depth : 0 });
 	}
-	/** Shows where the platform on the line would go if let go now: a post in that berth and a line to it. */
-	const aim = () => {
-		const target = me.towing >= 0 ? raft.dropTarget(me.towing, towReach()) : null;
-		const key = target ? `${target.q},${target.r}` : "";
-		if (key !== me.aim) {
-			me.aim = key;
-			structures.clear(AIM);
-			if (target) structures.raise(AIM, target, AIM_PRISM, time, true);
-		}
-		aimLine.visible = target !== null;
-		if (target) stretch(aimLine, { x: me.tow.x, y: FREEBOARD + 0.08, z: me.tow.z }, { x: target.x, y: 0.12, z: target.z });
-		return target;
-	};
 	/** The wheel and throttle while aboard, the legs ashore: `ix` right, `iy` ahead, each −1 to 1. Call every frame. */
 	const walk = (ix: number, iy: number) => {
 		// A diver hangs under the deck they went in from: the legs and the wheel wait for them.
@@ -4018,67 +3127,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const swim = (up: number) => {
 		me.up = Math.max(-1, Math.min(1, up));
 	};
-	// The stair, as lengths along it.
-	const flights = STAIR.slice(1).map((to, n) => Math.hypot(to[0] - (STAIR[n]?.[0] ?? 0), to[1] - (STAIR[n]?.[1] ?? 0)));
-	const stairLength = flights.reduce((sum, d) => sum + d, 0);
-	/** Where a walker `s` metres up the stair is: from the deck's middle, with the stair on edge 0. */
-	const stairAt = (s: number) => {
-		let left = Math.min(stairLength, Math.max(0, s));
-		for (let n = 0; n < flights.length; n++) {
-			const long = flights[n] ?? 0;
-			if (left <= long || n === flights.length - 1) {
-				const [a, b] = [STAIR[n] as readonly [number, number, number], STAIR[n + 1] as readonly [number, number, number]];
-				const u = long ? Math.min(1, left / long) : 0;
-				return { x: a[0] + (b[0] - a[0]) * u, z: a[1] + (b[1] - a[1]) * u, y: a[2] + (b[2] - a[2]) * u, seg: n, turn: Math.atan2(b[1] - a[1], b[0] - a[0]) };
-			}
-			left -= long;
-		}
-		return { x: 0, z: 0, y: 0, seg: 0, turn: 0 };
-	};
-	/** A point measured from deck `j`'s middle with its stair on edge 0, and back again. */
-	const onDeck = (j: number, x: number, z: number) => {
-		const c = spotOf(j);
-		const a = ((uppers.get(j) ?? 0) * Math.PI) / 3;
-		const [dx, dz] = [x - c.x, z - c.z];
-		return { x: dx * Math.cos(a) + dz * Math.sin(a), z: -dx * Math.sin(a) + dz * Math.cos(a) };
-	};
-	const offDeck = (j: number, x: number, z: number) => {
-		const c = spotOf(j);
-		const a = ((uppers.get(j) ?? 0) * Math.PI) / 3;
-		return { x: c.x + x * Math.cos(a) - z * Math.sin(a), z: c.z + x * Math.sin(a) + z * Math.cos(a) };
-	};
-	/**
-	 * Which stack's deck a walker on the colonist's level stands on at a point, or -1 if there is no floor there: the
-	 * deck they are on or one beside it at the same height, inside its rail (but out to the very edge where another deck
-	 * carries on from it), and not in a stair's well.
-	 */
-	const levelBase = (x: number, z: number) => {
-		if (!me.level || me.on < 0) return -1;
-		const near = [me.on, ...besideOf(me.on).filter((k) => k >= 0 && has(k, me.level))];
-		let best = -1;
-		let d = Infinity;
-		for (const k of near) {
-			const c = spotOf(k);
-			const far = Math.hypot(c.x - x, c.z - z);
-			if (far < d) [best, d] = [k, far];
-		}
-		if (best < 0 || !has(best, me.level)) return -1;
-		const l = onDeck(best, x, z);
-		// A deck built out sideways has no stair, so no well in its planks.
-		const welled = !(air.has(best) && me.level === firstOf(best));
-		if (welled && l.x > WELL.x0 && l.x < WELL.x1 && l.z > WELL.z0 && l.z < WELL.z1) return -1;
-		if (inHex(l.x, l.z, UPPER_WALK / 0.866)) return best;
-		if (!inHex(l.x, l.z, 1.02)) return -1;
-		// Past the line of the rail: only where a deck at this height lies across that edge.
-		return besideOf(best).some((k) => k >= 0 && has(k, me.level) && Math.hypot(spotOf(k).x - x, spotOf(k).z - z) < 1.14) ? best : -1;
-	};
-	/** Whether a walker on deck `j`'s upper deck can stand at a point: inside its rail, and not in the stair's well. */
-	const upperFloor = (j: number, x: number, z: number) => {
-		const l = onDeck(j, x, z);
-		return inHex(l.x, l.z, UPPER_WALK / 0.866) && !(l.x > WELL.x0 && l.x < WELL.x1 && l.z > WELL.z0 && l.z < WELL.z1);
-	};
-	/** How far from a deck's middle a hull's bow, middle or stern is stopped: the deck's corners, and half a boat's beam. */
-	const DECK_TOUCH = 1.12;
 	/** How far the bow and the stern of each boat are from its middle, as each is drawn (see `scaleOf`). */
 	const HULL_HALF: Record<VesselId, number> = { tug: 0.56, dinghy: 0.17, skiff: 0.2, speedboat: 0.31, jetski: 0.14, sub: 0.23, plane: 0.45 };
 	// ── Free building: modules on a grid, set down by hand (blocks.ts), in structures each on a grid of its own (works.ts)
@@ -4103,11 +3151,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		return (kitBoxNow = box);
 	};
-	/** How far a point lies off the base: from the middle of the nearest deck, or from the edge of what is built with the kit, whichever is nearer. */
+	/** How far a point lies off the base: from the edge of what is built with the kit (0 over it). */
 	const offBase = (x: number, z: number) => {
 		const box = kitBox();
-		const kit = box ? Math.hypot(Math.max(box[0] - BLOCK / 2 - x, 0, x - box[2] - BLOCK / 2), Math.max(box[1] - BLOCK / 2 - z, 0, z - box[3] - BLOCK / 2)) : Infinity;
-		return Math.min(raft.nearestDeck(x, z).d, kit);
+		return box ? Math.hypot(Math.max(box[0] - BLOCK / 2 - x, 0, x - box[2] - BLOCK / 2), Math.max(box[1] - BLOCK / 2 - z, 0, z - box[3] - BLOCK / 2)) : Infinity;
 	};
 	/** The starter raft's middle, while any of it stands: the middle of its deck. */
 	const starterAt = (): { x: number; z: number } | null => {
@@ -4118,13 +3165,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	let homeAt = -1;
 	let homeNow: { x: number; z: number } = homeSpot();
-	const quayHome = homeSpot;
 	homeSpot = () => {
-		if (quay >= 0) return quayHome();
 		if (homeAt !== kitWorks.stamp()) [homeAt, homeNow] = [kitWorks.stamp(), starterAt() ?? homeNow];
 		return homeNow;
 	};
-	/** What the parts give the town, worked out again only when one is put or taken, or a room under a deck is; a bunk more or less is a resident more or less. */
+	/** What the parts give the town, worked out again only when one is put or taken; a bunk more or less is a resident more or less. */
 	let builtAt = -1;
 	let built = builtNow();
 	builtNow = () => {
@@ -4132,12 +3177,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		builtAt = kitWorks.stamp();
 		const s = kitWorks.systems();
 		const beds = built.beds;
-		// The rooms under the decks: a bunk room sleeps four, and a garden grows greens under its lamps, a kilo and more a day for six kWh.
-		const sea = [...[...lowers].filter(([j]) => stateOf(j) === "moored").flatMap(([, fits]) => fits), ...[...domes.values()].map((d) => d.fit)];
-		const count = (fit: SeaFit) => sea.filter((f) => f === fit).length;
-		const sleeps = s.beds + 4 * count("bunks");
-		built = { ...kitSupply({ ...s, used: s.used + 6 * count("garden"), foodPowered: s.foodPowered + 1.2 * count("garden"), beds: sleeps }), beds: sleeps };
-		if (sleeps !== beds) census();
+		built = { ...kitSupply(s), beds: s.beds };
+		if (s.beds !== beds) census();
 		return built;
 	};
 	/**
@@ -4153,18 +3194,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** How far the swell lifts what is built on the grid at a point: the water just under it, as the decks ride it. */
 	const blockLift = (x = gridAt.x, z = gridAt.z, y = 0) => raft.heightAt(x, z, raft.deckChop()) * drapedShare(y);
 	/**
-	 * How far the swell lifts what the colonist stands on, where they stand: a deck on the water rides its own middle
-	 * and tilts across; a deck built out in the air rides the middle of its own cell, not the nearest deck's on the
-	 * water; and what is built of modules rides as one piece with the grid. Feet stay on the planks they are on.
+	 * How far the swell lifts what the colonist stands on, where they stand: what is built of modules rides as one piece
+	 * with the grid. Feet stay on the planks they are on.
 	 */
 	const footLift = (x = me.x, z = me.z) => {
-		if (me.level) {
-			const j = levelBase(x, z);
-			if (j >= 0 && air.has(j)) {
-				const c = spotOf(j);
-				return raft.deckLiftAt(c.x, c.z, x, z);
-			}
-		} else if (!me.cellar && kitWorks.size() && (me.y > 0.01 || me.y < -0.01 || raft.nearestDeck(x, z).d >= 1.02)) {
+		if (kitWorks.size()) {
 			const under = kitWorks.underfoot(x, z, FREEBOARD + me.y, GRID);
 			if (under.top !== null && Math.abs(under.top - (FREEBOARD + me.y)) < 0.05) return blockLift(x, z, under.top);
 		}
@@ -4259,7 +3293,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		},
 		home: () => {
 			const b = raft.bounds();
-			return { x: b.x + adrift.x, z: b.z + adrift.z, here: standing() >= 0 };
+			return { x: b.x + adrift.x, z: b.z + adrift.z, here: onKitDeck() };
 		},
 		card: (card, pick) => ui.incident(card, pick),
 		news: (text, tone) => ui.news(text, tone),
@@ -4287,8 +3321,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		},
 		price: (item) => sellsFor(item),
 		itemName: (item, n) => itemName(item, n),
-		// Anything the base has by that name: a deck put to that use, a module built on the grid, a plan learned.
-		built: (what) => [...uses.values()].filter((use) => (use as string) === what).length + kitWorks.all().filter((part) => part.id === what).length + (living.owned(what) ? 1 : 0),
+		// Anything the base has by that name: a module built on the grid, a plan learned.
+		built: (what) => kitWorks.all().filter((part) => part.id === what).length + (living.owned(what) ? 1 : 0),
 		tier: () => tier + 1,
 		renown,
 		plan: (id) => {
@@ -4407,7 +3441,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		drift: { yaw: 0, pitch: 0 },
 	};
 	/** What stands under the water round the town and how far each is grown over, as the seabed was last told. */
-	let grownNow: { x: number; z: number; floor: number; stage?: number }[] = [];
 	/** Where each of the other players' names stood when they were last drawn. */
 	let peerNames: { name: string; x: number; y: number; z: number }[] = [];
 	/** Animals too large for a point: about how far each reaches from its middle. */
@@ -4495,11 +3528,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// The sea's legends are known through it from as far off as a ship is.
 		for (const one of myth.seen(eye.x, eye.y, eye.z, TELESCOPE.far)) animal(one, TELESCOPE.far);
 		if (!dry) {
-			// What has grown on the town's own modules, seen out of the panes.
-			for (const st of grownNow) {
-				const id = (st.stage ?? 0) >= 3 ? (WARM ? "coral" : "kelp") : (st.stage ?? 0) >= 2 ? "mussel" : null;
-				if (id) list.push({ x: st.x, y: st.floor + 0.25, z: st.z, size: 0.45, reach: TELESCOPE.murk, what: { name: guideName(id), guide: id, fact: factOf(id) } });
-			}
 			list.push({ x: wreckAt.x - adrift.x, y: floorAt(wreckAt.x, wreckAt.z) + 0.4, z: wreckAt.z - adrift.z, size: 1.5, reach: TELESCOPE.murk, what: { name: "The barge" } });
 			return list;
 		}
@@ -4581,45 +3609,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				},
 		{ name: "sponge", stage: 3, tint: [0.95, 0.72, 0.24], make: [() => new THREE.SphereGeometry(B * 0.08, 6, 3).scale(1.3, 0.5, 1).translate(-0.06 * B, B * 0.02, 0.36 * B), () => new THREE.SphereGeometry(B * 0.05, 6, 3).scale(1.2, 0.6, 1).translate(0.04 * B, B * 0.02, 0.4 * B)] },
 	];
-	/** When what is under the water went under: what grows on the domes and rooms grows from then. */
-	const since = new Map<string, number>(save?.since ?? []);
-	let reefAt = -1;
-	/**
-	 * Tells the seabed what is built under the water round the town, and how far each is grown over, so that fish
-	 * gather round it and things grow on it (the artificial-reef effect): each dome, each deck's stack of rooms, and the
-	 * hulls of the decks that have none hung under them.
-	 */
-	const gatherReef = () => {
-		const now = worldClock();
-		const grown = (key: string) => {
-			if (!since.has(key)) since.set(key, now);
-			const stage = growthStage((now - (since.get(key) ?? now)) / DAY_SECONDS);
-			for (const id of grownAt(stage, WARM)) enter(id);
-			return stage;
-		};
-		const kept = new Set<string>();
-		const list: Parameters<typeof seabed.gather>[0][number][] = [];
-		for (const d of domes.values()) {
-			const key = `dome:${d.q},${d.r}`;
-			kept.add(key);
-			const at = bare.slot(d.q, d.r);
-			const open = EDGE_CELLS.map(([dq, dr]) => bare.at(d.q + dq, d.r + dr) < 0 && !domes.has(`${d.q + dq},${d.r + dr}`) && ![...air.values()].some((c) => c.q === d.q + dq && c.r === d.r + dr));
-			list.push({ kind: "dome", x: at.x, z: at.z, floor: FREEBOARD + seaFloor(d.level), joins: [joinsAt(d.q, d.r, d.level)], stage: grown(key), open });
-		}
-		for (const [j, fits] of lowers) {
-			if (stateOf(j) !== "moored") continue;
-			const key = `sea:${j}`;
-			kept.add(key);
-			const at = spotOf(j);
-			const c = bare.cell(j);
-			const open = EDGE_CELLS.map(([dq, dr]) => !c || (!lowers.has(bare.at(c.q + dq, c.r + dr)) && !domes.has(`${c.q + dq},${c.r + dr}`)));
-			list.push({ kind: "room", x: at.x, z: at.z, floor: FREEBOARD + seaFloor(1), levels: fits.length, joins: fits.map((_, n) => seaJoins(j, n + 1)), stage: grown(key), open });
-		}
-		for (const k of raft.list()) if (!isUpper(k) && !lowers.has(k) && stateOf(k) === "moored") list.push({ kind: "hull", x: spotOf(k).x, z: spotOf(k).z, floor: -0.6 });
-		for (const key of [...since.keys()]) if (!kept.has(key)) since.delete(key);
-		seabed.gather(list);
-		grownNow = list;
-	};
 	const paintOf = (one: Placed): Rgb => COLOURS[one.colour]?.tint ?? OWN.get(`${one.id}:${one.style}`) ?? [1, 1, 1];
 	/** One of something to draw: where it stands from the grid's own corner, turned (quarters, and `yaw` more for its structure's frame) and painted how. */
 	interface Row {
@@ -4792,32 +3781,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		for (const build of peerBuilds.values()) if (barredIn(build.store, peerOrigin(build), x0, y0, z0, x1, y1, z1, afoot)) return true;
 		return false;
 	};
-	laidAt = (x, z) => {
-		if (!kitWorks.size()) return false;
-		const { top } = kitWorks.underfoot(x, z, GRID_Y + 0.01, GRID);
-		return top !== null && top > GRID_Y - 0.03;
-	};
-	/** After building: dresses again each deck whose rail a gangway has come to cross, or crosses no longer. */
-	let gappedAt = -1;
-	const regap = () => {
-		if (kitWorks.stamp() === gappedAt) return;
-		gappedAt = kitWorks.stamp();
-		// Only decks near what lies at their height can have a gangway across them.
-		let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
-		for (const { at, s } of kitWorks.all()) {
-			if (at[1] !== 0 && at[1] !== -1) continue;
-			const c = middleIn(frameOf(s), at);
-			[x0, x1, z0, z1] = [Math.min(x0, c.x - BLOCK), Math.max(x1, c.x + BLOCK), Math.min(z0, c.z - BLOCK), Math.max(z1, c.z + BLOCK)];
-		}
-		for (const k of raft.list()) {
-			if (isUpper(k) || raft.state(k) !== "moored") continue;
-			const c = raft.spot(k);
-			const near = c.x > x0 - 1 && c.x < x1 + 1 && c.z > z0 - 1 && c.z < z1 + 1;
-			if ((near || railGaps.get(k)) && gapsSaid(gangways(k, sidesOf(k))) !== (railGaps.get(k) ?? "")) dressUp(k);
-		}
-	};
 	const drawBlocks = () => {
-		regap();
 		// Drawn again when something is built or taken away, and every half day as what is under the water grows over.
 		const ghosts = building !== null;
 		const stamp = `${kitWorks.stamp()}:${Math.floor(worldClock() / (DAY_SECONDS / 2))}:${ghosts}:${rovFleet.stamp()}`;
@@ -5086,7 +4050,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	 */
 	const DOCK_REACH_AT = 0.36;
 	const dockHere = () => {
-		if (!dronesOpen() || me.aboard >= 0 || me.move || me.level || me.stair || me.cellar || me.ashore || (me.wet && me.depth > 0.4)) return null;
+		if (!dronesOpen() || me.aboard >= 0 || me.move || me.ashore || (me.wet && me.depth > 0.4)) return null;
 		return docks().find((dock) => Math.hypot(dock.x - me.x, dock.z - me.z) < DOCK_REACH_AT) ?? null;
 	};
 	const droneEnv = (): DroneEnv => ({
@@ -5100,9 +4064,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		calm: noSquid,
 		// In Creative nothing is waited for long.
 		pace: mode.creative ? 3 : 1,
-		// Open water: not in what is built, nor in the rooms and domes under the water, nor in what stands on the seabed (a
-		// mooring's sinker is a block of concrete ten metres across).
-		clear: (x, y, z) => !kitWorks.solidAt(x, y, z, GRID) && !seaSolid(x, z, y) && !sunk.some((b) => Math.abs(b.x + 0.5 - x) < 0.54 && Math.abs(b.z + 0.4 - z) < 0.54 && y < floorAt(b.wx, b.wz) + 0.72),
+		// Open water: not in what is built, nor in what stands on the seabed (a mooring's sinker is a block of concrete ten
+		// metres across).
+		clear: (x, y, z) => !kitWorks.solidAt(x, y, z, GRID) && !sunk.some((b) => Math.abs(b.x + 0.5 - x) < 0.54 && Math.abs(b.z + 0.4 - z) < 0.54 && y < floorAt(b.wx, b.wz) + 0.72),
 	});
 	const droneScene = (dt: number): DroneScene => ({ time, dt, lift: (x, y, z) => blockLift(x, z, y), sea: (x, z) => raft.heightAt(x, z, 1), night: nightShare, eye: scene.camera.position, under: scene.camera.position.y < 0, cradles: [cradleAt()] });
 	/** Whether a part set in a cell goes down by hand now, or is marked for the drones to build: under the water it is theirs. */
@@ -5124,7 +4088,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const markRefused = (at: Cell, frame: Frame = BASE_FRAME): Refusal => {
 		const m = middleIn(frame, at);
 		if (at[1] < bedLevel(at[0], at[2], frame)) return "buried";
-		if (seaSolid(m.x, m.z, m.y)) return "room";
 		return !rovFleet.reached(m, docks()) ? "far" : "";
 	};
 	const fleetLine = () => {
@@ -5302,18 +4265,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	 * aim struck (`seen`). Failing that a foundation begins a structure of its own there, turned the way the builder
 	 * looks, its first cell at the storey `storey` gives in its frame; anything else is shown there, refused.
 	 */
-	const settleAim = (p: { x: number; y: number; z: number }, storey: (frame: Frame) => number, seen?: { hit: Placed; before: Cell; s: number; plan: boolean } | null, onDeck = false): Aim => {
+	const settleAim = (p: { x: number; y: number; z: number }, storey: (frame: Frame) => number, seen?: { hit: Placed; before: Cell; s: number; plan: boolean } | null): Aim => {
 		const [hit, plan] = [seen?.hit ?? null, seen?.plan];
 		if (!building) return { hit, put: null, plan, p };
 		const snap = kitWorks.snap(building, p, { turn: (f) => turnNow(f), hit: seen?.s, before: seen?.before ?? null }, GRID);
 		if (snap) return { hit, put: snap.at, plan, on: siteOf(snap.s), turn: snap.turn, p };
-		// The town's own decks are the base's ground: anything set on one, fixed to nothing else, lies square to the base's grid.
-		if (onDeck) return { hit, put: cellIn(BASE_FRAME, p.x, p.y, p.z), plan, on: BASE_SITE, turn: turnNow(BASE_FRAME), p };
 		const on: Spot = { s: -1, frame: frameAt(p.x, p.z, freeYaw()) };
 		return { hit, put: [0, storey(on.frame), 0], plan, on, turn: turnNow(on.frame), why: isFoundation(building) ? undefined : "loose", p };
 	};
-	/** How far from a town deck's middle a point is still on it, all round its six sides. */
-	const TOWN_DECK = 0.85;
 	/** The storey of a point's height. */
 	const storeyAt = (y: number) => Math.floor((y - GRID_Y) / RISE);
 	/** For tests: a cell the hand is made to point at (of the first structure, or of `aimedSite`). */
@@ -5409,9 +4368,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				break;
 			}
 		}
-		// The level of the decks is somewhere to start from, over a deck or over open water (ashore, the land is). With no
-		// hex decks it is the level of the deck stood on: on a starter raft, its boards, a storey under where a quay's were.
-		const plane = FREEBOARD + (quay < 0 && !me.wet ? me.y : 0);
+		// The level of the deck stood on is somewhere to start from, over a deck or over open water (ashore, the land is).
+		const plane = FREEBOARD + (!me.wet ? me.y : 0);
 		const t = dir.y < -0.02 && eye.y > plane && !me.ashore ? (plane - eye.y) / dir.y : Infinity;
 		const level = t > 0 && t <= REACH ? { x: eye.x + dir.x * t, y: plane + 0.01, z: eye.z + dir.z * t } : null;
 		if (seen && seen.far <= Math.min(t, bed)) {
@@ -5420,7 +4378,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		if (bed < t) return onBed(eye, dir, bed);
 		// A deck laid at the level of the decks lies in that plane: struck a hair past it, it is still what is looked at.
-		if (level) return settleAim(level, () => storeyAt(level.y), seen && seen.far <= t + 0.03 ? seen : null, raft.nearestDeck(level.x, level.z).d < TOWN_DECK);
+		if (level) return settleAim(level, () => storeyAt(level.y), seen && seen.far <= t + 0.03 ? seen : null);
 		// Past an arm's reach, down through the water: what is built or marked under it, or the seabed. It is the drones
 		// that go there, so the mark reaches as far as the eye picks a cell out. (Ashore the hand builds on the land, no further than it reaches.)
 		if (!me.ashore && (me.wet || dir.y < -0.02)) {
@@ -5454,7 +4412,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	// ── Machine marks: a machine looked at is raised a mark where it stands (K), the same cell, the same slot ──────────
 	/** The machine looked at that can be raised a mark, built (not only marked for the drones), within an arm's reach. */
 	const machineAimed = (): Placed | null => {
-		if (me.aboard >= 0 || me.cellar || above) return null;
+		if (me.aboard >= 0 || above) return null;
 		const aim = aimBlock();
 		const hit = aim.plan ? null : aim.hit;
 		return hit && upgrades(hit.id) ? hit : null;
@@ -5813,16 +4771,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		];
 		return { lines, figures: { parts: b.count, spare: Math.round(b.spare), afloat: b.spare >= 0, steady: b.lift > 0 && b.steady, made: n1(s.made), used: n1(s.used), water: n1(s.water), food: n1(s.food), keeps: s.keeps, beds: s.beds } };
 	};
-	/** What the colonist would stand on at a point, as a height over a deck's planks: a deck (0), or the top of a module they are on or can step up to. Null where there is nothing under them, or something in the way. */
+	/** What the colonist would stand on at a point, as a height over the planks of the decks: the top of a module they are on or can step up to. Null where there is nothing under them, or something in the way. */
 	const standAt = (x: number, z: number): number | null => {
 		const under = kitWorks.size() ? kitWorks.underfoot(x, z, FREEBOARD + me.y, GRID) : { top: null, blocked: false };
 		if (under.blocked) return null;
-		// Down in a room under the water the decks overhead are no floor of theirs.
-		const deck = raft.nearestDeck(x, z).d < 1.02 && me.y <= 0.08 && me.y > -0.05 ? 0 : null;
-		const top = under.top === null ? null : under.top - FREEBOARD;
-		if (top === null) return deck;
-		// Never down through a deck from on it: under a deck's planks is the hull.
-		return deck === null ? (top > -0.02 || me.y < -0.05 || raft.nearestDeck(x, z).d >= 1.02 ? top : null) : Math.max(deck, top);
+		return under.top === null ? null : under.top - FREEBOARD;
 	};
 	// ── What the kit adds up to, for the tiers and the favours (tiers.ts) ─────────────────────────────────────────────────
 	let tallyAt = -1;
@@ -5850,8 +4803,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		const machines = all.filter((one) => isMachine(one.id)).length;
 		const lift = kitWorks.buoyancy();
-		// While the hex raft is still the floor the kit is laid on, it carries whatever stands on it.
-		const afloat = raft.list().length > 0 || (lift.count > 0 && lift.spare >= 0 && lift.steady);
+		const afloat = lift.count > 0 && lift.spare >= 0 && lift.steady;
 		tally = { cells: cellsOf(surfaces), machines, afloat, below, counts, dry };
 		return tally;
 	};
@@ -5885,6 +4837,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if (d <= reach && (!best || d < best.d)) best = { ...spot, d };
 		}
 		return best;
+	};
+	/** For tests: where the part of a kind nearest the starter raft's middle stands, or the middle itself. */
+	const placeOf = (id: string) => {
+		const home = homeSpot();
+		const spot = nearestPart(id, home.x, home.z);
+		return spot ? { x: spot.x, z: spot.z } : { x: home.x, z: home.z };
 	};
 	/** Whether a part has open sky over it: nothing over it in its column but rails and the like. */
 	const openSky = (one: Placed) => {
@@ -5967,7 +4925,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** The pen or the dredge the colonist is over or beside, and what waits in it. */
 	const hopperHere = () => {
-		if (me.aboard >= 0 || me.move || me.cellar || me.level || me.ashore) return null;
+		if (me.aboard >= 0 || me.move || me.ashore) return null;
 		for (const id of HOPPER_IDS) {
 			const spot = nearestPart(id, me.x, me.z, 0.32);
 			if (spot) return { id, spot, n: Math.floor(hoppers.get(hopperKey(spot.one)) ?? 0) };
@@ -6077,19 +5035,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	/** Until when the quay's crane has something to lift: a bag stowed or a sale made sets it going for a round. */
 	let craneUntil = 0;
-	/**
-	 * How hard what is built on a deck is at it: the crane lifts while the yard is building a platform, a household's
-	 * boat is alongside, cargo is going out or something has just been landed; a farm's trolley goes round by day;
-	 * rotors turn as the wind blows; drones fly by day.
-	 */
-	const working = (_owner: number, build: string) => {
-		if (build === "port") return boats.length > 0 || time < craneUntil ? 1 : 0;
-		if (build === "farm") return lit === "night" ? 0 : weather === "Storm" ? 0.4 : 1;
-		if (build === "wind") return weather === "Storm" ? 1.7 : weather === "Windy" ? 1.2 : 0.35;
-		if (build === "drones") return lit === "night" || weather === "Storm" ? 0 : 1;
-		return 1;
-	};
-	/** The hooks on the base's cranes (kit.ts `CRANE`), by where each crane stands: the carriage runs out along the jib and back while there is something to lift, lowering its load at each end. */
 	const craneHooks = new Map<string, { hook: ReturnType<typeof models.craneHook>; clock: number; out: number; drop: number; post: { x: number; z: number } }>();
 	/** A crane's round, in seconds: down and up at the deck, out along the jib, down and up over the water, back. */
 	const CRANE_ROUND = 9;
@@ -6137,211 +5082,18 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			craneHooks.delete(key);
 		}
 	};
-	/** Whether something solid stands at a point on the decks, for whoever is walking the level the colonist is on. */
-	const hardAt = (x: number, z: number) => {
-		if (me.cellar) {
-			// In the rooms under the decks: what each is fitted out with, and the ladder up its middle.
-			const j = seaAt(x, z, me.deep);
-			if (j < 0) return false;
-			const [lx, lz] = [x - roomSpot(j).x, z - roomSpot(j).z];
-			return seaRoomSolid(fitOf(j, me.deep), lx, lz) || Math.hypot(lx - 0.5, lz) < 0.04;
-		}
-		const over = me.level ? levelBase(x, z) : -1;
-		const j = me.level ? (over >= 0 ? over : me.on) : raft.nearestDeck(x, z).i;
-		if (j < 0) return false;
-		const c = spotOf(j);
-		if (me.level) {
-			// On a deck of a stack: what is built on it and stands on its planks, and the stair up to the next if there is one.
-			if (models.solid(up(j, me.level - 1), x - c.x, z - c.z, up(j, me.level))) return true;
-			if (!has(j, me.level + 1)) return false;
-			if (models.stairSolid(up(j, me.level), x - c.x, z - c.z)) return true;
-			const on = onDeck(j, x, z);
-			return on.x > 0.675 && on.x < 0.795 && on.z > -0.45 && on.z < 0.22;
-		}
-		if (models.solid(j, x - c.x, z - c.z)) return true;
-		// The home quay's furniture, and any chest put down on this deck.
-		if (j === quay && ([[BENCH, 0.09], [BUNK, 0.1], [POST, 0.035]] as const).some(([at, r]) => Math.hypot(x - c.x - at[0], z - c.z - at[1]) < r)) return true;
-		if (chests.some((chest) => chest.at.on === "deck" && chest.at.deck === j && chest.at.y === 0 && Math.hypot(x - c.x - chest.at.dx, z - c.z - chest.at.dz) < 0.045)) return true;
-		if (!uppers.has(j)) return false;
-		// The lower flight of the stair: walked up from its foot, not through from the side.
-		const l = onDeck(j, x, z);
-		return l.x > 0.675 && l.x < 0.795 && l.z > -0.45 && l.z < 0.22;
-	};
-	let wedged = 0;
-	/** One frame on the stair: ahead goes on the way they were going, back goes back, and the view turns with the flights. */
-	const climb = (iy: number, dt: number) => {
-		const st = me.stair;
-		if (!st) return;
-		const want = iy > 0.05 ? st.dir : iy < -0.05 ? -st.dir : 0;
-		st.s += want * 0.55 * Math.min(1, Math.abs(iy) / CRUISE) * dt;
-		if (want) me.moving = time;
-		const end = st.s <= 0 ? 0 : st.s >= stairLength ? 1 : -1;
-		const p = stairAt(st.s);
-		Object.assign(me, offDeck(me.on, p.x, p.z), { y: p.y + UPPER_HEIGHT * st.base });
-		if (p.seg !== st.seg) {
-			const was = stairAt(flights.slice(0, st.seg).reduce((sum, d) => sum + d, 0) + 0.001).turn;
-			const turn = p.turn - was;
-			follow.turnBy(Math.atan2(Math.sin(turn), Math.cos(turn)) / 0.006, 0, false, true);
-			st.seg = p.seg;
-		}
-		if (end < 0) return;
-		me.stair = null;
-		me.level = st.base + end;
-		me.y = UPPER_HEIGHT * me.level;
-		if (!me.level) me.on = -1;
-	};
-	/** Lets go of whatever is on the colonist's line: it lies where it is until a tug takes it up. */
-	const unhook = () => {
-		if (me.towing < 0) return;
-		me.towing = -1;
-		mark();
-		aim();
-	};
-	// ── The home quay's furniture, the wreck, fires and lights, the bunk, the workbench, the tug's fittings ──────────────
-	/** Where the workbench, the bunk and the lamp post stand on the home quay, from its middle. */
-	const BENCH = [-0.62, 0.3] as const;
-	const BUNK = [0.18, 0.7] as const;
-	const POST = [-0.2, -0.78] as const;
-	const benchAt = () => ({ x: homeSpot().x + BENCH[0], z: homeSpot().z + BENCH[1] });
-	const bunkAt = () => ({ x: homeSpot().x + BUNK[0], z: homeSpot().z + BUNK[1] });
-	const onFoot = () => !me.wet && !me.ashore && me.aboard < 0 && !me.level && !me.stair && !me.move && !me.cellar;
-	/** The hatch down to a lower deck, if the colonist stands by one on the deck over it: that deck. */
-	const hatchHere = () => {
-		if (!onFoot()) return -1;
-		const j = raft.nearestDeck(me.x, me.z).i;
-		return j >= 0 && lowers.has(j) && Math.hypot(spotOf(j).x + 0.5 - me.x, spotOf(j).z - me.z) < 0.3 ? j : -1;
-	};
-	/**
-	 * Which room a point is in at level `n` (1 the top): the deck whose rooms it is in, or a dome; inside one, or along
-	 * its half of a tunnel to the room beside it at that level. -1 where there is no floor.
-	 */
-	const seaAt = (x: number, z: number, n: number) => {
-		const { q, r } = bare.cellAt(x, z);
-		const id = roomIn(q, r, n);
-		if (id < 0) return -1;
-		const c = bare.slot(q, r);
-		const [lx, lz] = [x - c.x, z - c.z];
-		if (inHex(lx, lz, 0.78)) return id;
-		const joins = joinsAt(q, r, n);
-		for (let e = 0; e < 6; e++) {
-			if (!joins[e]) continue;
-			const [cos, sin] = [Math.cos((e * Math.PI) / 3), Math.sin((e * Math.PI) / 3)];
-			const [along, across] = [lx * cos + lz * sin, -lx * sin + lz * cos];
-			if (along > 0.5 && along < 0.9 && Math.abs(across) < 0.075) return id;
-		}
-		return -1;
-	};
-	/** Whether a point at height `y` in the world is inside the steel and glass of rooms under a deck or of a dome: solid, to a swimmer. */
-	const seaSolid = (x: number, z: number, y: number) => {
-		const { q, r } = bare.cellAt(x, z);
-		const c = bare.slot(q, r);
-		const [lx, lz] = [x - c.x, z - c.z];
-		const j = bare.at(q, r);
-		if (j >= 0) return lowers.has(j) && inHex(lx, lz, 0.9) && y > FREEBOARD + seaFloor(seaLevels(j)) - 0.07 && y < FREEBOARD + SEA_ROOM.top;
-		const d = domes.get(`${q},${r}`);
-		if (!d) return false;
-		const [h, y0] = [Math.hypot(lx, lz), FREEBOARD + seaFloor(d.level)];
-		return h < DOME_RADIUS + 0.05 && y > y0 - 0.07 && y < y0 + 0.06 + Math.sqrt(Math.max(0, (DOME_RADIUS + 0.03) ** 2 - h * h));
-	};
-	/** The dome whose moon pool a swimmer is under, near enough to climb up into it: its number, or -1. */
-	const poolOver = () => {
-		if (!me.wet || me.depth < 0.05) return -1;
-		const { q, r } = bare.cellAt(me.x, me.z);
-		const d = domes.get(`${q},${r}`);
-		if (!d) return -1;
-		const c = bare.slot(q, r);
-		const y0 = FREEBOARD + seaFloor(d.level);
-		return Math.hypot(me.x - c.x - 0.5, me.z - c.z) < 0.18 && -me.depth < y0 && -me.depth > y0 - 0.45 ? domeId(q, r) : -1;
-	};
-	/** Whether the colonist, down in the rooms, stands at the ladder (or a dome's moon pool) of the one they are in. */
-	const atLadder = () => me.cellar && Math.hypot(roomSpot(me.on).x + 0.5 - me.x, roomSpot(me.on).z - me.z) < 0.24;
-	/** Puts the colonist at the foot of the ladder in level `n` of the room filed as `j`. */
-	/** Through a hatch, up or down a ladder, out by a moon pool: the feet are there at once, and the eye takes this long to follow, so it is a way gone and not a cut. */
+	/** Whether they are on foot on a deck: not in the water, ashore, aboard or in the middle of a climb. */
+	const onFoot = () => !me.wet && !me.ashore && me.aboard < 0 && !me.move;
+	/** Onto the land or a deck from the water: the feet are there at once, and the eye takes this long to follow, so it is a way gone and not a cut. */
 	let passing: { from: { x: number; y: number; z: number }; since: number; lasts: number } | null = null;
 	const pass = (lasts = 0.45) => {
 		passing = { from: { ...eyeAt }, since: time, lasts };
 	};
-	const seaDown = (j: number, n: number) => {
-		pass();
-		const c = roomSpot(j);
-		Object.assign(me, { cellar: true, on: j, deep: n, y: seaFloor(n), x: c.x + 0.36, z: c.z, wx: 0, wz: 0, level: 0, stair: null });
-		audio.dock();
-	};
-	/** Out of a dome by its moon pool, into the sea under it. */
-	const swimOut = () => {
-		pass(0.5);
-		const c = roomSpot(me.on);
-		const y0 = FREEBOARD + seaFloor(me.deep);
-		Object.assign(me, { cellar: false, deep: 1, on: -1, level: 0, stair: null, y: 0, x: c.x + 0.5, z: c.z, wet: true, depth: Math.max(0.1, -y0 + 0.14), rising: false, towed: false, vx: 0, vy: 0, vz: 0, wx: 0, wz: 0 });
-		audio.water();
-	};
-	/** Up the ladder a level (out of the hatch onto the deck from the top one), or down it, `down`; in a dome, down through the moon pool into the sea. Whether there was a way. */
-	const useHatch = (down = false) => {
-		if (me.cellar) {
-			if (!atLadder()) return false;
-			if (me.on >= DOME_IDS) {
-				if (!down) return false;
-				swimOut();
-				return true;
-			}
-			if (down) {
-				if (seaLevels(me.on) <= me.deep) return false;
-				seaDown(me.on, me.deep + 1);
-				ui.news(`Level ${me.deep} down`, "good");
-				return true;
-			}
-			if (me.deep > 1) {
-				seaDown(me.on, me.deep - 1);
-				return true;
-			}
-			const c = spotOf(me.on);
-			pass();
-			Object.assign(me, { cellar: false, y: 0, deep: 1, x: c.x + 0.32, z: c.z, on: -1, wx: 0, wz: 0 });
-			audio.dock();
-			return true;
-		}
-		const j = hatchHere();
-		if (j < 0) return false;
-		seaDown(j, 1);
-		ui.news("Lower deck", "good");
-		return true;
-	};
-	/** Fits the room the colonist stands in out as the next thing: a lounge, bunks, a garden, a workshop. */
-	const refit = () => {
-		const j = seaAt(me.x, me.z, me.deep);
-		if (j < 0) return false;
-		const now = FITS[(FITS.indexOf(fitOf(j, me.deep)) + 1) % FITS.length] as SeaFit;
-		const d = domeOf(j);
-		const fits = lowers.get(j);
-		if (d) {
-			d.fit = now;
-			drawDome(`${d.q},${d.r}`);
-		} else if (fits) {
-			fits[me.deep - 1] = now;
-			drawSea(j);
-		} else return false;
-		builtAt = -1;
-		census();
-		dirty = true;
-		audio.plant();
-		ui.news(SEA_FITS.find((f) => f.id === now)?.label ?? "", "good");
-		return true;
-	};
-	/** At a workbench: the one built with the kit, or the quay's while the hex floor is there. */
-	const atBench = () => onFoot() && (partHere("workbench") !== null || (quay >= 0 && Math.hypot(benchAt().x - me.x, benchAt().z - me.z) < 0.5));
-	/** At a bed to sleep in: a bunk or a sick-bay cot built with the kit, or the quay's. */
-	const atBunk = () => onFoot() && (partHere("bunk") !== null || partHere("cot") !== null || (quay >= 0 && Math.hypot(bunkAt().x - me.x, bunkAt().z - me.z) < 0.5));
-	for (const [id, off, turn] of [
-		["workbench", BENCH, 1.05],
-		["bunk", BUNK, 0.52],
-		["torchPost", POST, 0],
-	] as const) {
-		const at = homeSpot();
-		const piece = bodies.piece(id, "deck", off, turn);
-		piece.position.set(at.x, FREEBOARD, at.z);
-		// A base on the kit has its own workbench and bunk, built: the quay's are only an old base's.
-		piece.visible = quay >= 0;
-	}
+	/** At a workbench built with the kit. */
+	const atBench = () => onFoot() && partHere("workbench") !== null;
+	/** At a bed to sleep in: a bunk or a sick-bay cot built with the kit. */
+	const bedHere = () => (onFoot() ? (partHere("bunk") ?? partHere("cot")) : null);
+	const atBunk = () => bedHere() !== null;
 	/** The barge on the seabed, and its cargo round it: six crates only the tug's crane can bring up. */
 	const wreck = bodies.piece("wreck");
 	wreck.rotation.y = 0.7;
@@ -6396,7 +5148,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	};
 	const atLocker = () => me.aboard >= 0 && living.owned("locker");
 	const atCache = () => living.owned("cache") && fireNear() !== null;
-	const towReach = () => (living.owned("boatArm") ? 2 : 1);
 	/** Lays a campfire ashore, or puts a log on the one they stand by. */
 	const layFire = () => {
 		if (!me.ashore) return audio.deny();
@@ -6445,6 +5196,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const BEDTIME = 0.55;
 	const MORNING = 0.03;
 	const sleepy = () => cycle >= BEDTIME;
+	/** The bed slept in, where they lie till morning. */
+	let sleptIn: { x: number; y: number; z: number } | null = null;
 	const sleep = () => {
 		if (!atBunk()) {
 			audio.deny();
@@ -6455,6 +5208,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			return ui.news("Not tired: the bunk is for the evening and the night", "bad");
 		}
 		if (telling || calling) return audio.deny();
+		sleptIn = bedHere();
 		Object.assign(me, { asleep: time, wx: 0, wz: 0 });
 		living.light(false);
 		audio.dusk();
@@ -6844,33 +5598,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			mesh.rotation.y = -own.heading;
 		}
 	};
-	/** A plate across every seam between two moored decks, at walking height. */
-	const seams = bodies.pieces("gangway", 600);
-	const seamAt = new THREE.Matrix4();
-	const seamTurn = new THREE.Quaternion();
-	const UPWARD = new THREE.Vector3(0, 1, 0);
-	const ONE = new THREE.Vector3(1, 1, 1);
-	let seamsAt = -10;
-	const joinUp = () => {
-		seamsStale = false;
-		seamsAt = time;
-		let n = 0;
-		for (const i of hull.list()) {
-			if (stateOf(i) !== "moored") continue;
-			const a = spotOf(i);
-			for (const j of hull.beside(i)) {
-				if (j <= i || stateOf(j) !== "moored" || n >= 600) continue;
-				// A street already carries its road across the seam, and two parks their lawn: no plate over those.
-				const [ua, ub] = [uses.get(i) ?? "bare", uses.get(j) ?? "bare"];
-				if (ua === "street" || ub === "street" || (ua === "grass" && ub === "grass")) continue;
-				const b = spotOf(j);
-				seamAt.compose(new THREE.Vector3((a.x + b.x) / 2, FREEBOARD + 0.004, (a.z + b.z) / 2), seamTurn.setFromAxisAngle(UPWARD, -Math.atan2(b.z - a.z, b.x - a.x)), ONE);
-				seams.setMatrixAt(n++, seamAt);
-			}
-		}
-		seams.count = n;
-		seams.instanceMatrix.needsUpdate = true;
-	};
 	/** The parts of a colonist's day that are not walking or steering: work under the hand, what burns, the cold, a shark coming in, the chart, the tug's gear. */
 	let fogAt = -1;
 	let coldSaid = false;
@@ -7083,46 +5810,32 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (owned.length < 2) return null;
 		return owned[(owned.indexOf(me.vessel) + 1) % owned.length] ?? null;
 	};
-	/** Beside the home quay, stopped and on the surface: where one boat is left and another taken out. */
 	/** How near a fuel tank built with the kit a boat lies to be filled from it, its hose run out: some 8 m. */
 	const HOSE = 0.7;
-	const atQuay = (tug: (typeof tugs)[number]) => Math.abs(tug.speed) < 0.4 && (tug.depth ?? 0) < 0.05 && me.towing < 0 && ((quay >= 0 && Math.hypot(homeSpot().x - tug.x, homeSpot().z - tug.z) < 3.4) || nearestPart("fueltank", tug.x, tug.z, HOSE + HULL_HALF[me.vessel]) !== null);
-	/** Where a boat can be changed for another: at the home quay, or in Creative anywhere on the surface. */
-	const canChange = (tug: (typeof tugs)[number]) => atQuay(tug) || (mode.creative && (tug.depth ?? 0) < 0.05 && !(tug.alt ?? 0) && me.towing < 0);
-	// ── Fuel at the helm and on the quay: burning it, running dry, filling up, a tow home (fuel.ts) ─────────────────────
+	/** Stopped and on the surface beside a fuel tank built with the kit: where one boat is left and another taken out, and filled up. */
+	const atQuay = (tug: (typeof tugs)[number]) => Math.abs(tug.speed) < 0.4 && (tug.depth ?? 0) < 0.05 && nearestPart("fueltank", tug.x, tug.z, HOSE + HULL_HALF[me.vessel]) !== null;
+	/** Where a boat can be changed for another: at a fuel tank, or in Creative anywhere on the surface. */
+	const canChange = (tug: (typeof tugs)[number]) => atQuay(tug) || (mode.creative && (tug.depth ?? 0) < 0.05 && !(tug.alt ?? 0));
+	// ── Fuel at the helm and at the base: burning it, running dry, filling up, a tow home (fuel.ts) ─────────────────────
 	/** The sun on a panel just now, as the base's own panels count it: the hour's share of the day's, and the climate's, less in a storm. */
 	const sunNow = () => daylightOf(cycle) * sunOf(climate, weather === "Storm");
 	const tunedNow = () => living.owned("engine") && me.vessel === "tug";
 	const nearQuay = (x: number, z: number) => Math.hypot(homeSpot().x - x, homeSpot().z - z) < 3.4;
-	/** kW the quay's shore lead gives a battery lying beside it: only while the base makes more power than it uses. */
+	/** kW the base's shore lead gives a battery lying beside it: only while the base makes more power than it uses. */
 	const shoreFor = (id: VesselId, x: number, z: number) => (ENERGY[id].drive === "electric" && nearQuay(x, z) && flow.powerMade > flow.powerUsed ? SHORE : 0);
 	/** What the motor did this frame: dead (dry, or flat), under oars, limping on its panel, kW from the panel, and the throttle it gave. */
 	let motorNow = { dead: false, rowing: false, limp: false, solar: 0, level: 0 };
-	/** The quay's pump is running into the boat alongside, and what has gone in since it began. */
+	/** A fuel tank's pump is running into the boat alongside, and what has gone in since it began. */
 	let pumping = false;
 	const pumped: Record<FuelKind, number> = { bio: 0, oil: 0 };
 	const boatWord = () => VESSELS[me.vessel].name.toLowerCase();
 	const storeWord = () => FUEL_KINDS.filter((kind) => fuelStore[kind] >= 1).map((kind) => `${Math.round(fuelStore[kind])} L of ${FUELS[kind].name}`).join(", ") || "empty";
 	const litresWord = (got: Record<FuelKind, number>) => FUEL_KINDS.filter((kind) => got[kind] >= 0.5).map((kind) => `${Math.round(got[kind])} L of ${FUELS[kind].name}`).join(", ");
-	/** Where the fuel point and the still stand on the home quay, from its middle; the still only once it is learned. */
-	const FUEL_POINT = [0.25, -0.62] as const;
-	const FUEL_STILL = [-0.48, -0.5] as const;
-	const fuelPointAt = () => ({ x: homeSpot().x + FUEL_POINT[0], z: homeSpot().z + FUEL_POINT[1] });
-	const stillAt = () => ({ x: homeSpot().x + FUEL_STILL[0], z: homeSpot().z + FUEL_STILL[1] });
-	const atFuelPoint = () => onFoot() && !mode.creative && (partHere("fueltank") !== null || (quay >= 0 && Math.hypot(fuelPointAt().x - me.x, fuelPointAt().z - me.z) < 0.42));
-	const atStill = () => onFoot() && !mode.creative && living.owned("still") && (quay >= 0 ? Math.hypot(stillAt().x - me.x, stillAt().z - me.z) < 0.42 : partHere("fueltank") !== null);
-	/** Whether K runs the still rather than the workbench: away from the bench, or on the kit nearer the fuel tank than the bench. */
-	const stillFirst = () => atStill() && (!atBench() || (quay < 0 && (partHere("fueltank")?.d ?? Infinity) <= (partHere("workbench")?.d ?? Infinity)));
-	const fuelPieces = (["fuelPoint", "fuelStill"] as const).map((id) => {
-		// Each with its front to the middle of the quay.
-		const off = id === "fuelPoint" ? FUEL_POINT : FUEL_STILL;
-		const turn = Math.atan2(-off[0], -off[1]);
-		const mesh = bodies.piece(id, "deck", off, turn);
-		mesh.position.set(homeSpot().x, FREEBOARD, homeSpot().z);
-		// A base on the kit fills up at its fuel tanks, and runs its still at one.
-		mesh.visible = quay >= 0;
-		return { id, mesh };
-	});
+	/** At a fuel tank built with the kit: to fill a can, and to run the still once it is learned. */
+	const atFuelPoint = () => onFoot() && !mode.creative && partHere("fueltank") !== null;
+	const atStill = () => atFuelPoint() && living.owned("still");
+	/** Whether K runs the still rather than the workbench: away from the bench, or nearer the fuel tank than the bench. */
+	const stillFirst = () => atStill() && (!atBench() || (partHere("fueltank")?.d ?? Infinity) <= (partHere("workbench")?.d ?? Infinity));
 	/** Says once that a tank is low, and once that it is dry, with a sound for each: again only after it has been filled. */
 	let warned = { vessel: me.vessel, low: false, dead: false, at: -100 };
 	const fuelWarn = (tug: (typeof tugs)[number], dead: boolean, working: boolean) => {
@@ -7156,7 +5869,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (!dead && level < LOW && level > 0 && !warned.low) {
 			warned.low = true;
 			audio.lowFuel();
-			ui.news(`${energy.drive === "electric" ? "Battery" : "Fuel"} low: ${rangeText(rangeOf(me.vessel, tank, { sun: sunNow(), laden: me.towing >= 0, tuned: tunedNow() })) || "a little"} left`, "bad");
+			ui.news(`${energy.drive === "electric" ? "Battery" : "Fuel"} low: ${rangeText(rangeOf(me.vessel, tank, { sun: sunNow(), laden: false, tuned: tunedNow() })) || "a little"} left`, "bad");
 		} else if (level > LOW + 0.05) warned.low = false;
 	};
 	/** The helm's fuel readout: a bar, how far it goes at the cruise, and what is going in. Nothing under sail, or in Creative. */
@@ -7165,7 +5878,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (energy.drive === "wind" || mode.creative) return null;
 		const tank = tankOf(me.vessel);
 		const level = tankLevel(me.vessel, tank);
-		const range = rangeOf(me.vessel, tank, { sun: sunNow(), laden: me.towing >= 0, tuned: tunedNow() });
+		const range = rangeOf(me.vessel, tank, { sun: sunNow(), laden: false, tuned: tunedNow() });
 		const solar = solarOf(me.vessel, sunNow());
 		const shore = shoreFor(me.vessel, tug.x, tug.z);
 		const note = pumping ? "Fuelling" : shore > 0 && level < 0.999 ? "Charging at home" : solar >= 0.01 && (level < 0.999 || motorNow.level > 0.02) ? `Solar ${solar.toFixed(2)} kW` : "";
@@ -7342,10 +6055,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const fee = Math.min(Math.max(0, Math.floor(credits)), towFee(far));
 		credits -= fee;
 		if (fee) ui.bump("credits");
-		unhook();
 		pass(1.2);
-		// She is left lying off the quay on the side she was brought in from, bow to it.
-		Object.assign(tug, raft.clearOfDecks(home.x + (dx / far) * 2.6, home.z + (dz / far) * 2.6, TUG_ROOM + 0.05), { heading: Math.atan2(-dz, -dx), speed: 0, turn: 0, kx: 0, kz: 0, called: null, roll: 0 });
+		// She is left lying off the base on the side she was brought in from, bow to it.
+		Object.assign(tug, { x: home.x + (dx / far) * 2.6, z: home.z + (dz / far) * 2.6, heading: Math.atan2(-dz, -dx), speed: 0, turn: 0, kx: 0, kz: 0, called: null, roll: 0 });
 		tug.boat.moveTo(tug.x, tug.z);
 		tug.boat.face(-tug.heading);
 		if (!above) follow.face(tug.heading, helmOf(me.vessel).look);
@@ -7360,14 +6072,12 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const fee = dry && !own.called ? Math.min(Math.max(0, Math.floor(credits)), towFee(Math.hypot(own.x - me.x, own.z - me.z))) : 0;
 		credits -= fee;
 		if (fee) ui.bump("credits");
-		own.called = raft.clearOfDecks(me.x, me.z, TUG_ROOM + 0.05);
-		own.way = null;
+		own.called = { x: me.x, z: me.z };
 		audio.horn();
 		return ui.news(dry ? `The ${boatWord()} is dry: a salvage tug brings her${fee ? `, for ${fee} credits` : ""}` : `${VESSELS[me.vessel].name} coming`, "good");
 	};
 	/** Every frame: the sun on a panel and the shore lead on a battery, for every boat nobody is driving; and the quay's pump while it runs. */
 	const fuelTick = (dt: number) => {
-		for (const piece of fuelPieces) piece.mesh.visible = quay >= 0 && (piece.id === "fuelPoint" || living.owned("still") || mode.creative);
 		if (mode.creative) return;
 		const sun = sunNow();
 		const own = tugs[0];
@@ -7395,7 +6105,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	/** For tests and the chart: what is in the boat out, how far it goes, and what the motor is doing. */
 	const fuelDebug = (tug: (typeof tugs)[number]) => {
 		const tank = tankOf(me.vessel);
-		const range = rangeOf(me.vessel, tank, { sun: sunNow(), laden: me.towing >= 0, tuned: tunedNow() });
+		const range = rangeOf(me.vessel, tank, { sun: sunNow(), laden: false, tuned: tunedNow() });
 		return { drive: ENERGY[me.vessel].drive, level: mode.creative ? 1 : tankLevel(me.vessel, tank), bio: tank.bio, oil: tank.oil, kwh: tank.kwh, range: Number.isFinite(range) ? range * METRE : null, dead: motorNow.dead, rowing: motorNow.rowing, limp: motorNow.limp, solar: motorNow.solar, throttle: motorNow.level, pumping, shore: shoreFor(me.vessel, tug.x, tug.z), sun: sunNow(), store: { ...fuelStore }, cans: { ...cans } };
 	};
 	/** Boats left lying on the water when another was taken out away from the quay, in the world's frame: each can be swum to and boarded again. */
@@ -7441,7 +6151,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// Away from the quay the boat left is left lying, and the new one put out beside it: there can be a tug, a sub and
 		// a seaplane all out at once. At the quay one is put away for the other, as before.
 		const beside = { x: tug.x - Math.sin(tug.heading) * 1.5, z: tug.z + Math.cos(tug.heading) * 1.5 };
-		const room = !atQuay(tug) && !anywhere && (ground(beside.x, beside.z) ?? -9) < -0.3 && raft.nearestDeck(beside.x, beside.z).d > TUG_ROOM;
+		const room = !atQuay(tug) && !anywhere && (ground(beside.x, beside.z) ?? -9) < -0.3 && offBase(beside.x, beside.z) > TUG_ROOM;
 		if (lying) takeSpare(lying);
 		else if (room) {
 			const left = { kind: me.vessel, x: tug.x + adrift.x, z: tug.z + adrift.z, heading: tug.heading, boat: tug.boat };
@@ -7595,19 +6305,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		drawn.crew.group.visible = holdHelm(drawn.crew, boat, seat);
 	};
 	/** The other players on the network, as drawn: see `showPeers`. */
-	const peers = new Map<string, { kind: VesselId | null; boat: ReturnType<typeof createBoat> | null; figure: ReturnType<typeof bodies.body> | null; tool?: string | null; crew?: Body | null; helm?: PeerHelm; decks: THREE.Mesh | null; deckKey: string; baseSeen?: object | null; parked?: { kind: string; boat: ReturnType<typeof createBoat> } | null; town?: { x: number; z: number; bx: number; bz: number }[]; beacon?: THREE.Mesh | null; glide: Glide }>();
-	const dropPeer = (drawn: { boat: ReturnType<typeof createBoat> | null; figure: ReturnType<typeof bodies.body> | null; crew?: Body | null; decks: THREE.Mesh | null; parked?: { boat: ReturnType<typeof createBoat> } | null; beacon?: THREE.Mesh | null; town?: { x: number; z: number; bx: number; bz: number }[] }, id?: string) => {
+	const peers = new Map<string, { kind: VesselId | null; boat: ReturnType<typeof createBoat> | null; figure: ReturnType<typeof bodies.body> | null; tool?: string | null; crew?: Body | null; helm?: PeerHelm; parked?: { kind: string; boat: ReturnType<typeof createBoat> } | null; beacon?: THREE.Mesh | null; glide: Glide }>();
+	const dropPeer = (drawn: { boat: ReturnType<typeof createBoat> | null; figure: ReturnType<typeof bodies.body> | null; crew?: Body | null; parked?: { boat: ReturnType<typeof createBoat> } | null; beacon?: THREE.Mesh | null }, id?: string) => {
 		drawn.boat?.remove();
 		if (id) drawn.parked?.boat.remove();
 		if (id && drawn.beacon) scene.drop(drawn.beacon);
-		if (id) {
-			drawn.town = [];
-			peerDecks.length = 0;
-			for (const other of peers.values()) peerDecks.push(...(other.town ?? []));
-		}
 		if (drawn.figure) bodies.drop(drawn.figure);
 		if (drawn.crew) bodies.drop(drawn.crew);
-		if (drawn.decks) scene.drop(drawn.decks);
 		if (id) dropBuild(id);
 	};
 	let spy: { x: number; y: number; z: number; tx: number; ty: number; tz: number; ride: { x: number; z: number; ax: number; az: number } | null } | null = null;
@@ -7623,7 +6327,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 	const beaconShape = painted(new THREE.OctahedronGeometry(0.06, 0).scale(0.7, 1.3, 0.7), [1, 0.86, 0.5]);
 	const beaconPaint = scene.shader(STILL, FRAGMENT);
 	/** The town as the others were last told of it, and when. */
-	let townSaid: { at: number; dx: number; dz: number; text: string; base: { x: number; z: number; decks: [number, number][]; town: Town; mk?: number; mods?: Mods } } | null = null;
+	let townSaid: { at: number; dx: number; dz: number; text: string; base: { x: number; z: number; town: Town; mk?: number; mods?: Mods } } | null = null;
 	/** What has been built freely, as the others were last sent it, and when. */
 	let modsSaid: { at: number; stamp: number; mods: Mods } | null = null;
 	/** What goes with a town's message of what is built on the grid: which build it is, every time; the build itself when it is another, and every few seconds for whoever has just come. */
@@ -7649,7 +6353,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		return { mk: mods.k, mods };
 	};
 	const planted: PeerSeen[] = [];
-	/** E boards the tug, whistles for it or steps off; Space takes a waiting platform in tow or lets it go by a berth. */
+	/** E boards the boat, whistles for it or steps off. */
 	const act = (what: Act) => {
 		if (what === "bag" || what === "map" || what === "tech") return;
 		// Asked for in the middle of a vault or a climb, it is kept: done as they land, if they land within a moment.
@@ -7714,8 +6418,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		if (what === "fire") return layFire();
 		if (what === "sleep") return sleep();
-		// Down in the rooms under the decks, making is fitting out the room stood in.
-		if (what === "make" && me.cellar) return void refit();
 		// Looking at a machine, K raises it a mark where it stands.
 		if (what === "make" && machineAimed()) return upgradeAimed();
 		// At a drone dock (the cradle in the middle of the home quay, or a Drone dock built at the water's edge), K builds a drone.
@@ -7795,13 +6497,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				return ui.news(`Fed: the ${pod.kind}s stay longer, and come back sooner`, "good");
 			}
 			if (what !== "use") return;
-			// Under a dome's moon pool: up the ladder into it, out of the water.
-			const pool = poolOver();
-			if (pool >= 0) {
-				Object.assign(me, { wet: false, depth: 0, rising: false, towed: false, vx: 0, vy: 0, vz: 0 });
-				seaDown(pool, domeOf(pool)?.level ?? 1);
-				return ui.news("Glass dome", "good");
-			}
 			// A boat left lying, nearer than their own: that is the one they climb into.
 			const spare = spareNear();
 			if (spare) takeSpare(spare);
@@ -7822,13 +6517,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (me.ashore && what === "fish") return gather();
 		if (me.ashore && what !== "use") return;
 		const tug = tugs[me.aboard];
-		if (!tug && what === "use" && (me.cellar || hatchHere() >= 0) && useHatch()) return;
-		if (!tug && me.cellar && what === "dive" && useHatch(true)) return;
-		if (!tug && me.cellar) return audio.deny();
-		if (!tug && (me.level || me.stair) && what !== "hook") {
-			audio.deny();
-			return ui.news("Go down to the deck first", "bad");
-		}
 		if (what === "fish") {
 			const spot = tug ? null : fishingSpot();
 			if (!spot) {
@@ -7847,11 +6535,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		if (what === "use") {
 			if (tug) {
-				const deck = raft.nearestDeck(tug.x, tug.z);
-				const shore = deck.d > STEP_REACH ? shoreSpot(tug) : null;
+				const shore = shoreSpot(tug);
 				if (shore) {
 					// Bow on the sand: over it and ashore.
-					unhook();
 					Object.assign(me, { ...shore, aboard: -1, ashore: true, wet: false, trip: lightOf(cycle) === "day", wx: 0, wz: 0 });
 					if (mythGround(shore.x, shore.z) === null) lurkers.landed(shore.x + adrift.x, shore.z + adrift.z);
 					Object.assign(tug, { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
@@ -7861,25 +6547,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				}
 				// Alongside a mooring cleat she is made fast there, and they step up onto the deck it is on.
 				const berth = cleatBerth(tug);
-				if (berth && (deck.d > STEP_REACH || berth.d < deck.d)) {
-					unhook();
-					Object.assign(me, { x: berth.deck.x, z: berth.deck.z, y: berth.deck.y, aboard: -1, wet: false });
-					Object.assign(tug, { x: berth.boat.x, z: berth.boat.z, heading: berth.heading, speed: 0, turn: 0, kx: 0, kz: 0, called: null });
-					tug.boat.moveTo(tug.x, tug.z);
-					tug.boat.face(-tug.heading);
-					ui.helm(null);
-					audio.dock();
-					return;
-				}
-				if (deck.d > STEP_REACH) {
+				if (!berth) {
 					audio.deny();
 					return ui.news("Too far from a deck: come alongside a mooring cleat", "bad");
 				}
-				// A platform on the line is left lying where it is.
-				unhook();
-				const d = deck.d || 1;
-				Object.assign(me, { x: deck.x + ((tug.x - deck.x) / d) * 0.6, z: deck.z + ((tug.z - deck.z) / d) * 0.6, aboard: -1 });
-				Object.assign(tug, { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
+				Object.assign(me, { x: berth.deck.x, z: berth.deck.z, y: berth.deck.y, aboard: -1, wet: false });
+				Object.assign(tug, { x: berth.boat.x, z: berth.boat.z, heading: berth.heading, speed: 0, turn: 0, kx: 0, kz: 0, called: null });
+				tug.boat.moveTo(tug.x, tug.z);
+				tug.boat.face(-tug.heading);
 				ui.helm(null);
 				audio.dock();
 			} else {
@@ -7896,31 +6571,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				}
 				Object.assign(me, { aboard: 0, ashore: false, trip: false });
 				// It casts off from open water, never from on top of a deck.
-				Object.assign(own, raft.clearOfDecks(own.x, own.z, TUG_ROOM + 0.05), { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
+				Object.assign(own, { speed: 0, turn: 0, kx: 0, kz: 0, called: null });
 				follow.face(own.heading, helmOf(me.vessel).look);
 				audio.horn();
 			}
 			return;
-		}
-		if (!tug) return;
-		if (!VESSELS[me.vessel].tows) return;
-		if (me.towing < 0) {
-			const i = raft.waitingNear(tug.x, tug.z, HOOK_REACH);
-			if (i < 0) return audio.deny();
-			me.towing = i;
-			const at = raft.afloat(i);
-			me.tow = { x: at.x, z: at.z, vx: 0, vz: 0 };
-			for (const other of tugs) if (other.job === i) other.job = -1;
-			mark();
-			audio.tow({ x: at.x, y: 0, z: at.z });
-		} else if (raft.drop(me.towing, towReach())) {
-			me.towing = -1;
-			mark();
-			aim();
-			audio.dock();
-		} else {
-			audio.deny();
-			ui.news("No berth near enough", "bad");
 		}
 	};
 	/** A friend rings: ask them over, and if they like what they find they stay, and their family follows. */
@@ -8104,22 +6759,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				me.vx = me.vz = 0;
 			}
 		}
-		// The rooms under the decks and the glass domes are steel and glass: swum round, or into a dome by its moon pool from under it.
-		if (!seaSolid(me.x, me.z, -me.depth) && seaSolid(nx, nz, -depth)) {
-			if (!seaSolid(nx, nz, -me.depth)) {
-				depth = me.depth;
-				me.vy = 0;
-			} else if (!seaSolid(nx, me.z, -depth)) {
-				nz = me.z;
-				me.vz = 0;
-			} else if (!seaSolid(me.x, nz, -depth)) {
-				nx = me.x;
-				me.vx = 0;
-			} else {
-				[nx, nz, depth] = [me.x, me.z, me.depth];
-				me.vx = me.vz = me.vy = 0;
-			}
-		}
 		living.practise("swim", Math.hypot(nx - me.x, nz - me.z, depth - me.depth));
 		Object.assign(me, { x: nx, z: nz, depth });
 		if (fast > 0.1) me.facing = Math.atan2(vx, vz);
@@ -8282,23 +6921,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const far = Math.hypot(tx - x, tz - z) || 1;
 		const [nx, nz] = [-(tz - z) / far, (tx - x) / far];
 		let best: { x: number; z: number; swim: number } | null = null;
-		for (const i of raft.list()) {
-			const use = uses.get(i);
-			if (stateOf(i) !== "moored" || isUpper(i) || use === "dock" || use === "street") continue;
-			const c = spotOf(i);
-			// Only a hull the line runs through, between the two ends of it.
-			const along = ((c.x - x) * (tx - x) + (c.z - z) * (tz - z)) / far;
-			if (along < 0 || along > far || Math.abs((c.x - x) * nx + (c.z - z) * nz) > 1) continue;
-			for (const side of [1, -1]) {
-				const at = { x: c.x + nx * side * 1.3, z: c.z + nz * side * 1.3 };
-				if (raft.nearestDeck(at.x, at.z).d < 1.1) continue;
-				const swim = Math.hypot(at.x - x, at.z - z) + Math.hypot(tx - at.x, tz - at.z);
-				if (!best || swim < best.swim) best = { ...at, swim };
-			}
-		}
 		// What is built with the kit: round the side of its box the shorter way, just clear of its corners.
 		const box = kitBox();
-		if (!best && box) {
+		if (box) {
 			const c = { x: (box[0] + box[2]) / 2, z: (box[1] + box[3]) / 2 };
 			const reach = Math.hypot(box[2] - box[0], box[3] - box[1]) / 2 + BLOCK / 2 + 0.25;
 			for (const side of [1, -1]) {
@@ -8360,14 +6985,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if (tug && holdHelm(me.mesh, tug.boat, helm)) return;
 			me.mesh.steer?.(null);
 			const speed = me.wet ? Math.hypot(me.vx, me.vy, me.vz) : Math.hypot(me.wx, me.wz);
-			const gait: Gait = me.asleep >= 0 ? "sleep" : me.move ? (me.move.arc < 0 ? "climb" : "vault") : me.wet ? (me.depth > 0.05 ? "dive" : speed > 0.12 ? "swim" : "tread") : me.stair ? "walk" : speed > 0.95 ? "run" : speed > 0.06 ? "walk" : "idle";
+			const gait: Gait = me.asleep >= 0 ? "sleep" : me.move ? (me.move.arc < 0 ? "climb" : "vault") : me.wet ? (me.depth > 0.05 ? "dive" : speed > 0.12 ? "swim" : "tread") : speed > 0.95 ? "run" : speed > 0.06 ? "walk" : "idle";
 			me.mesh.pose(time, gait, speed);
 			if (me.move) {
 				const at = moveEye();
 				me.mesh.group.position.set(at.x, at.y - EYE, at.z);
 			} else if (me.asleep >= 0) {
-				const bed = bunkAt();
-				me.mesh.group.position.set(bed.x, raft.deckLift(bed.x, bed.z) + FREEBOARD + 0.1, bed.z);
+				const bed = sleptIn ?? { x: me.x, y: footLift() + FREEBOARD + me.y, z: me.z };
+				me.mesh.group.position.set(bed.x, bed.y + (sleptIn ? blockLift(bed.x, bed.z, bed.y) : 0) + 0.1, bed.z);
 			} else me.mesh.group.position.set(me.x, me.ashore ? (ground(me.x, me.z) ?? 0) : me.wet ? -0.09 - me.depth : footLift() + FREEBOARD + me.y + eyeLag, me.z);
 			me.mesh.group.rotation.y = me.facing;
 		}
@@ -8406,10 +7031,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			belowAt.z += (-Math.sin(yaw) * iy - Math.cos(yaw) * ix) * 1.5 * dt;
 			const far = Math.hypot(belowAt.x, belowAt.z);
 			if (far > 14) Object.assign(belowAt, { x: (belowAt.x / far) * 14, z: (belowAt.z / far) * 14 });
-		}
-		if (time > reefAt + 0.5) {
-			reefAt = time;
-			gatherReef();
 		}
 		if (time > lookedAt + 1) {
 			lookedAt = time;
@@ -8496,7 +7117,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		const tug = tugs[me.aboard];
 		const [ix, iy] = me.held ? [me.held.ix, me.held.iy] : [me.ix, me.iy];
 		push.x = push.z = 0;
-		if (me.towing >= 0 && raft.state(me.towing) !== "towed") unhook();
 		if (fade || me.asleep >= 0) return ui.prompt(null);
 		if (me.move) {
 			// Over the rail or up the ladder: nothing else until they are there.
@@ -8543,7 +7163,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			motorNow = { dead: Boolean(ran?.dead), rowing: Boolean(ran?.dead) && rowed > 0 && Math.abs(asked) > 0.05 && Math.abs(asked) * given < rowed, limp: Boolean(ran?.dead) && given > 0, solar: ran?.solar ?? 0, level: sail ? 0 : Math.abs(throttle) };
 			fuelWarn(tug, ran?.dead ?? false, demand > 0.02 || (tug.depth ?? 0) > 0.05);
 			// In the air a seaplane answers as an aeroplane does: slower to gather and far slower to lose her speed, and wider in the turn.
-			steer(tug, throttle, (me.crane ? 0 : ix) + kick, me.towing >= 0, dt, power, vessel.turn * (wasAloft ? FLIGHT.turn : 1), wasAloft ? FLIGHT.air : vessel.answers);
+			steer(tug, throttle, (me.crane ? 0 : ix) + kick, false, dt, power, vessel.turn * (wasAloft ? FLIGHT.turn : 1), wasAloft ? FLIGHT.air : vessel.answers);
 			// Flat out (Shift) in a boat on the surface the view lifts above, to see where it is going; eased back, it comes
 			// down to the helm again, if it was lifted for the speed rather than by hand.
 			const flatOut = iy > CRUISE + 0.05 && (tug.depth ?? 0) < 0.05 && !me.crane;
@@ -8619,65 +7239,20 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					Object.assign(tug, { x: wasX, z: wasZ, heading: before, speed: 0, kx: 0, kz: 0 });
 				}
 			}
-			const decks = raft.decks();
-			// Decks, platforms lying on the water and the other tugs are bumped off where the hull really touches them: the
-			// bow, the middle and the stern are each kept a deck's own breadth off, so a boat can lie alongside.
-			const half = HULL_HALF[me.vessel];
-			const touching = (solid: readonly { x: number; z: number }[], room: number) => {
-				let most = 0;
-				for (const d of [half, 0, -half]) {
-					const [px, pz] = [tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d];
-					const point = { ...tug, x: px, z: pz };
-					most = Math.max(most, fend(point, solid, room));
-					Object.assign(tug, { x: tug.x + point.x - px, z: tug.z + point.z - pz, speed: point.speed, kx: point.kx, kz: point.kz });
-				}
-				return most;
-			};
-			// A platform lying loose on the water is pushed along by a boat that runs into it, as far as nothing stops it:
-			// a deck, the land or another platform in its way holds it, and then it holds the boat.
-			let shoved = 0;
 			if (!aloftNow) {
-				const loose = raft.tows().filter((tow) => tow.i !== me.towing && tow.held);
-				for (const tow of loose) {
-					for (const d of [half, 0, -half]) {
-						const [px, pz] = [tug.x + Math.cos(tug.heading) * d, tug.z + Math.sin(tug.heading) * d];
-						const off = Math.hypot(tow.x - px, tow.z - pz);
-						if (off >= DECK_TOUCH || off < 1e-3) continue;
-						const [nx, nz] = [(tow.x - px) / off, (tow.z - pz) / off];
-						let [x, z] = [tow.x + nx * (DECK_TOUCH - off), tow.z + nz * (DECK_TOUCH - off)];
-						// What it is pushed against pushes back.
-						for (const other of [...decks, ...loose.filter((one) => one !== tow)]) {
-							const far = Math.hypot(x - other.x, z - other.z);
-							if (far < 1.76 && far > 1e-3) [x, z] = [other.x + ((x - other.x) / far) * 1.76, other.z + ((z - other.z) / far) * 1.76];
-						}
-						if ((ground(x, z) ?? -9) > -0.3) continue;
-						shoved = Math.max(shoved, Math.hypot(x - tow.x, z - tow.z));
-						Object.assign(tow, { x, z });
-						raft.haul(tow.i, x, z);
-					}
-				}
-				// Pushing is slow work.
-				if (shoved > 0) tug.speed *= Math.max(0, 1 - 2.2 * dt);
 				// In a kraken's hold she makes what way she can against it.
 				const kept = myth.drag();
 				if (kept < 1) tug.speed *= Math.max(0, 1 - 3.4 * (1 - kept) * dt);
 			}
+			// The other boats out are bumped off where the hull really touches them.
 			const hit = aloftNow
 				? 0
-				: Math.max(
-						touching(decks, DECK_TOUCH),
-						touching(
-							raft.tows().filter((tow) => tow.i !== me.towing),
-							DECK_TOUCH,
-						),
-						fend(
-							tug,
-							tugs.filter((other) => other !== tug && other.placed),
-							1.3,
-						),
+				: fend(
+						tug,
+						tugs.filter((other) => other !== tug && other.placed),
+						1.3,
 					);
-			// A bump can leave it pinned between two decks: there it is eased back out onto the water.
-			if (!aloftNow && raft.nearestDeck(tug.x, tug.z).d < 0.9) Object.assign(tug, raft.clearOfDecks(tug.x, tug.z, DECK_TOUCH + 0.1));
+			// A hard bump is felt.
 			if (hit > 0.7 && time - me.bumped > 0.5) {
 				me.bumped = time;
 				audio.dock();
@@ -8686,15 +7261,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			}
 			// The view turns with the boat; a drag still looks about from the wheelhouse.
 			follow.swing(tug.heading - before);
-			if (me.towing >= 0) {
-				// The platform on the line is as solid as the tug: decks, other platforms on the water and the land all stop it.
-				const [towX, towZ] = [me.tow.x, me.tow.z];
-				trail(me.tow, tug, [...decks, ...raft.tows().filter((tow) => tow.i !== me.towing)], dt);
-				if ((ground(me.tow.x, me.tow.z) ?? -9) > -0.3) Object.assign(me.tow, { x: towX, z: towZ, vx: 0, vz: 0 });
-				// Held fast, it holds the tug: the line does not stretch.
-				if (Math.hypot(me.tow.x - tug.x, me.tow.z - tug.z) > 3.4) Object.assign(tug, { x: wasX, z: wasZ, speed: tug.speed * 0.5 });
-				raft.haul(me.towing, me.tow.x, me.tow.z);
-			}
 			tug.boat.moveTo(tug.x, tug.z);
 			tug.boat.face(-tug.heading);
 			// Over the crest of a big wave, fast, the sea falls away quicker than the boat can: she flies, and comes down
@@ -8754,13 +7320,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			// A motor with nothing to run on is silent; oars make no hum; an electric one whines quietly.
 			const running = !vessel.sails && !(motorNow.dead && !motorNow.limp) && !motorNow.rowing;
 			audio.motor(running ? Math.min(1, Math.abs(tug.speed) / (2.4 * vessel.power) + 0.15 * Math.abs(me.up) * (vessel.dives ? 1 : 0) + (ENERGY[me.vessel].drive === "electric" && motorNow.level < 0.02 ? 0 : 0.08)) : 0, vessel.sails ? null : me.vessel === "tug" || me.vessel === "sub" ? me.vessel : me.vessel === "skiff" ? "electric" : "skiff");
-			tug.line.visible = me.towing >= 0;
-			if (me.towing >= 0) stretch(tug.line, tug.boat.stern(), { x: me.tow.x, y: FREEBOARD + 0.05, z: me.tow.z });
-			// Bow against a deck with the engine ahead, it pushes the whole town: as far as nothing holds it.
-			const hard = raft.nearestDeck(tug.x, tug.z);
-			const [tx, tz] = [hard.x - tug.x, hard.z - tug.z];
-			const into = (Math.cos(tug.heading) * tx + Math.sin(tug.heading) * tz) / (Math.hypot(tx, tz) || 1);
-			if (iy > 0.05 && me.towing < 0 && Math.hypot(hard.x - tug.x - Math.cos(tug.heading) * HULL_HALF[me.vessel], hard.z - tug.z - Math.sin(tug.heading) * HULL_HALF[me.vessel]) < DECK_TOUCH + 0.12 && into > 0.5) [push.x, push.z] = [Math.cos(tug.heading) * TUG_PUSH * iy * into, Math.sin(tug.heading) * TUG_PUSH * iy * into];
+			tug.line.visible = false;
 		} else if (me.wet) {
 			const [px, pz, pd] = [me.x, me.z, me.depth];
 			swimStep(dt, ix, iy);
@@ -8791,11 +7351,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			}
 		} else if (me.ashore) {
 			landStep(dt, ix, iy);
-		} else if (me.stair && storeys(me.on) > me.stair.base) {
-			climb(iy, dt);
 		} else {
-			// An upper deck taken down from under them: back on the deck below.
-			if ((me.level || me.stair) && (storeys(me.on) < Math.max(me.level, me.stair ? me.stair.base + 1 : 0) || (me.level > 0 && !me.stair && !has(me.on, me.level)))) Object.assign(me, { level: 0, y: 0, stair: null, on: -1 });
 			// On foot: the legs take a moment to get going and to stop; only where there is deck underfoot, sliding along an edge rather than stopping dead.
 			const n = Math.hypot(ix, iy);
 			const sprint = iy > CRUISE + 0.05;
@@ -8806,62 +7362,24 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				me.moving = time;
 				const speed = legs(ix, iy);
 				[tx, tz] = [dx * speed, dz * speed];
-				// Walking onto the foot of a stair, or its head, takes them onto it.
-				const by = me.level ? me.on : raft.nearestDeck(me.x, me.z).i;
-				if (uppers.has(by) && !me.cellar) {
-					const [at, going] = [onDeck(by, me.x, me.z), onDeck(by, spotOf(by).x + dx, spotOf(by).z + dz)];
-					// The foot of the lower flight, and the open end of the well at the head of the upper one: walked into, not past.
-					// On a deck with one over it and one under, both stairs are there, side by side: the one going up by the rail,
-					// the one going down inside it.
-					const [canUp, canDown] = [has(by, me.level + 1), me.level > 0 && (has(by, me.level - 1) || (me.level === 1 && !air.has(by)))];
-					const upMouth = canUp && at.x > (canDown ? 0.68 : 0.62) && at.x < 0.85 && at.z > 0.2 && at.z < 0.46;
-					const downMouth = canDown && at.x > 0.5 && at.x < (canUp ? 0.68 : 0.75) && at.z > 0.31 && at.z < 0.54;
-					if ((upMouth || downMouth) && going.z < -0.35 && Math.abs(going.x) < 1.2 * -going.z) {
-						me.on = by;
-						me.wx = me.wz = 0;
-						me.stair = upMouth ? { s: 0.001, dir: 1, seg: 0, base: me.level } : { s: stairLength - 0.001, dir: -1, seg: flights.length - 1, base: me.level - 1 };
-						return climb(0, 0);
-					}
-				}
 			}
 			const ease = 1 - Math.exp(-dt / (n > 0.05 ? 0.11 : 0.08));
 			me.wx += (tx - me.wx) * ease;
 			me.wz += (tz - me.wz) * ease;
 			const [sx, sz] = [me.wx * dt, me.wz * dt];
 			if (Math.hypot(sx, sz) > 1e-5) {
-				// What stands on the deck is solid: a build, the rails and posts round the rim, the stair up to a deck above.
-				// Somebody who finds themselves inside something (set down there, or it was built round them) walks out of it.
-				const floor = (x: number, z: number) => (me.cellar ? seaAt(x, z, me.deep) >= 0 : me.level ? levelBase(x, z) >= 0 : standAt(x, z) !== null);
-				// Shut in on every side (set down in a gap between things): let out, rather than left there.
-				// What stands on the decks is not in the way of somebody down in a room under them.
-				const hard = (x: number, z: number) => (!me.level && !me.cellar && me.y < -0.05 ? false : hardAt(x, z));
-				const penned = () => [0, 1, 2, 3, 4, 5, 6, 7].every((k) => !floor(me.x + 0.08 * Math.cos(k * 0.785), me.z + 0.08 * Math.sin(k * 0.785)) || hard(me.x + 0.08 * Math.cos(k * 0.785), me.z + 0.08 * Math.sin(k * 0.785)));
-				const inside = hard(me.x, me.z) || (wedged > 1 && penned());
-				// Up on modules, over the heads of what stands on the deck, none of that is in the way.
-				// One module up is over the rail round a deck's rim (a metre high), though not over what is built in its middle.
-				const atRim = (x: number, z: number) => {
-					const near = raft.nearestDeck(x, z);
-					if (near.i < 0) return true;
-					const l = onDeck(near.i, x, z);
-					return !inHex(l.x, l.z, 0.84);
-				};
-				const clear = (x: number, z: number) => {
-					const up = standAt(x, z) ?? 0;
-					// A floor laid across a deck's rim is a gangway through its rail.
-					const laid = kitWorks.size() > 0 && kitWorks.underfoot(x, z, FREEBOARD + me.y, GRID).top !== null;
-					return up > 0.2 || ((up > 0.1 || laid) && atRim(x, z));
-				};
-				const ok = (x: number, z: number) => floor(x, z) && !(!me.level && !me.cellar && barred(me.x, FREEBOARD + me.y + 0.06, me.z, x, FREEBOARD + me.y + 0.06, z, true)) && (inside || (!me.level && !me.cellar && clear(x, z)) || !hard(x, z));
+				// Only where there is something to stand on, and not through what is built.
+				const ok = (x: number, z: number) => standAt(x, z) !== null && !barred(me.x, FREEBOARD + me.y + 0.06, me.z, x, FREEBOARD + me.y + 0.06, z, true);
 				const [fromX, fromZ] = [me.x, me.z];
 				if (ok(me.x + sx, me.z + sz)) Object.assign(me, { x: me.x + sx, z: me.z + sz });
-				else if (!me.level && !me.cellar && FREEBOARD + me.y < -0.05 && standAt(me.x + sx, me.z + sz) === null && !barred(me.x, FREEBOARD + me.y + 0.06, me.z, me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, true) && !kitWorks.dryAt(me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, GRID)) {
+				else if (FREEBOARD + me.y < -0.05 && standAt(me.x + sx, me.z + sz) === null && !barred(me.x, FREEBOARD + me.y + 0.06, me.z, me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, true) && !kitWorks.dryAt(me.x + sx, FREEBOARD + me.y + 0.06, me.z + sz, GRID)) {
 					// Out of a room under the water by its door: into the sea, at the depth of its floor.
 					Object.assign(me, { x: me.x + sx, z: me.z + sz, wet: true, depth: Math.max(0.1, -(FREEBOARD + me.y) - 0.07), y: 0, rising: false, vx: me.wx * 0.6, vy: 0, vz: me.wz * 0.6, wx: 0, wz: 0 });
 					audio.water();
 					return ui.prompt(null);
 				} else {
 					// At a run, a rail with open water beyond is taken in stride.
-					const rail = sprint && time - vaulted > 0.8 ? (vaultSpot() ?? ledgeSpot()) : null;
+					const rail = sprint && time - vaulted > 0.8 ? ledgeSpot() : null;
 					if (rail && (rail.x - me.x) * me.wx + (rail.z - me.z) * me.wz > 0.5 * Math.hypot(rail.x - me.x, rail.z - me.z) * Math.hypot(me.wx, me.wz)) {
 						vaulted = time;
 						jump();
@@ -8875,24 +7393,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 						me.wx *= 0.5;
 					} else me.wx = me.wz = 0;
 				}
-				// On the decks' own level the height underfoot is the deck's, or the top of whatever module is stood on.
-				if (!me.level && !me.cellar) me.y = standAt(me.x, me.z) ?? me.y;
-				// Along a tunnel into the room under the deck beside: that is the deck they are under now.
-				if (me.cellar) me.on = seaAt(me.x, me.z, me.deep) >= 0 ? seaAt(me.x, me.z, me.deep) : me.on;
-				// Across onto the deck beside, where one carries on at this height: that is the deck they are on now.
-				if (me.level) {
-					const now = levelBase(me.x, me.z);
-					if (now >= 0) me.on = now;
-				}
-				// How long they have pushed at something without moving: after a second it is looked at whether they are shut in.
-				wedged = Math.hypot(me.x - fromX, me.z - fromZ) < 1e-5 && n > 0.05 ? wedged + dt : 0;
+				// The height underfoot is the top of whatever module is stood on.
+				me.y = standAt(me.x, me.z) ?? me.y;
 				me.strode += Math.hypot(me.x - fromX, me.z - fromZ);
 				if (Math.hypot(me.wx, me.wz) > 0.05) me.facing = Math.atan2(me.wx, me.wz);
 			}
-			// A deck that has gone from under them: back onto the nearest.
-			const under = raft.nearestDeck(me.x, me.z);
-			if (me.cellar && !roomHas(me.on, me.deep)) Object.assign(me, { cellar: false, y: 0, deep: 1, on: -1 });
-			if (!me.level && !me.cellar && under.i >= 0 && under.d > 1.05 && standAt(me.x, me.z) === null) Object.assign(me, { x: under.x + ((me.x - under.x) / under.d) * 0.9, z: under.z + ((me.z - under.z) / under.d) * 0.9 });
 			body.breath = Math.min(kit().breath, body.breath + BREATH_BACK * dt);
 		}
 		if (tug) body.breath = Math.min(kit().breath, body.breath + BREATH_BACK * dt);
@@ -8920,16 +7425,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if (hunt === "charge" || hunt === "warn" || hunt === "reel") return ui.prompt([{ key: "Space", label: "Strike when the ring meets the mark", act: "counter" as const }, ...toolKey]);
 			return ui.prompt([
 				...(me.towed ? [{ key: "H", label: "Let go", act: "hold" as const }, { label: "It goes where you look" }] : []),
-				...(poolOver() >= 0
-					? [{ key: "E", label: "Up into the dome", act: "use" as const }]
-					: spareNear()
+				...(spareNear()
 					? [{ key: "E", label: `Climb aboard the ${VESSELS[spareNear()?.kind ?? "tug"].name.toLowerCase()}`, act: "use" as const }]
 					: tugs[0]?.upset !== undefined
 					? out && out.d <= 0.001 && out.kind === "tug"
 						? [{ key: "E", label: "Right the boat", act: "use" as const }]
 						: [{ label: "Swim to the boat to right her" }]
 					: out && out.d <= 0.001 && me.depth <= 0.5
-						? [{ key: "E", label: out.top !== undefined ? "Climb onto the deck" : out.kind === "ladder" ? "Climb the ladder" : out.kind === "dock" ? "Climb onto the dock" : `Climb aboard the ${VESSELS[me.vessel].name.toLowerCase()}`, act: "use" as const }]
+						? [{ key: "E", label: out.kind === "ladder" ? "Climb onto the deck" : `Climb aboard the ${VESSELS[me.vessel].name.toLowerCase()}`, act: "use" as const }]
 						: !me.towed
 							? [{ key: "E", label: tugs[0]?.called ? "Whistle again" : `Call the ${VESSELS[me.vessel].name.toLowerCase()}`, act: "use" as const }]
 							: []),
@@ -8971,12 +7474,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			]);
 		}
 		bodies.point(null);
-		const target = aim();
 		if (time > nextCall) ring();
 		const own = tugs[0];
 		if (!tug) {
 			const near = own ? Math.hypot(own.x - me.x, own.z - me.z) <= BOARD_REACH : false;
-			const casting = !me.level && !me.stair && fishingSpot() !== null;
+			const casting = fishingSpot() !== null;
 			if (below && me.aboard < 0)
 				return ui.prompt([
 					...(building ? [] : [{ key: "F", label: followed === null ? "Follow a drone" : "Follow the next drone", act: "fish" as const }]),
@@ -8987,41 +7489,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					{ key: "Scroll", label: "Depth" },
 					{ label: "Seabed builds: in the parts picker" },
 				]);
-			if (me.stair) return ui.prompt([{ key: "W", label: me.stair.dir > 0 ? "Up the stair" : "Down the stair" }, { key: "S", label: "Back" }]);
-			if (me.cellar) {
-				// Down in the rooms under the decks: which level, what this one is fitted out as, and the ladder.
-				const j = seaAt(me.x, me.z, me.deep);
-				const fit = j >= 0 ? (SEA_FITS.find((f) => f.id === fitOf(j, me.deep))?.label ?? "") : "";
-				const ladder = atLadder();
-				const dome = me.on >= DOME_IDS;
-				const deeper = !dome && seaLevels(me.on) > me.deep;
-				return ui.prompt([
-					{ label: dome ? `Glass dome · ${shown(-seaFloor(me.deep))} m down` : `Lower deck${seaLevels(me.on) > 1 ? ` · level ${me.deep} of ${seaLevels(me.on)}` : ""} · ${shown(-seaFloor(me.deep))} m down` },
-					...(dome
-						? ladder
-							? [{ key: "C", label: "Out through the moon pool", act: "dive" as const }]
-							: [{ label: "Moon pool: the yellow square" }]
-						: ladder
-						? [{ key: "E", label: me.deep > 1 ? "Up the ladder" : "Up the hatch", act: "use" as const }]
-						: [{ label: "Ladder: by the wall, toward the hatch" }]),
-					...(ladder && deeper ? [{ key: "C", label: "Down the ladder", act: "dive" as const }] : []),
-					...(j >= 0 ? [{ key: "K", label: `Fit out: ${fit}`, act: "make" as const }] : []),
-					...(fit === "Bunks" ? [{ label: "Sleeps 4" }] : fit === "Garden" ? [{ label: "Greens under lamps: 1.2 kg a day for 6 kWh" }] : []),
-					...scopeKey,
-					{ key: "W A S D", label: "Walk" },
-					{ key: "Drag", label: "Look" },
-				]);
-			}
-			const rail: { dock?: boolean; ledge?: boolean } | null = vaultSpot() ?? (ledgeSpot() ? { ledge: true } : kitVaultSpot() ? {} : null);
-			if (me.level)
-				return ui.prompt([
-					{ label: me.level > 1 ? `Upper deck ${me.level}` : "Upper deck" },
-					...(rail ? [{ key: "J", label: "Jump from the rail", act: "jump" as const }] : []),
-					...scopeKey,
-					{ key: "W A S D", label: "Walk" },
-					{ label: me.level < storeys(me.on) ? "Stairs: up by the rail, down inside it" : "Stair: walk onto its head" },
-				]);
-			const stairHere = uppers.has(raft.nearestDeck(me.x, me.z).i);
+			const rail: { ledge?: boolean } | null = ledgeSpot() ? { ledge: true } : kitVaultSpot() ? {} : null;
 			const ready = atBench() ? living.ready()[0] : undefined;
 			ui.prompt([
 				...(atBench() ? [ready ? { key: "K", label: `Make: ${ready.name}`, act: "make" as const } : { key: "Tab", label: "Workbench", act: "tech" as const }] : []),
@@ -9029,11 +7497,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				...hopperKeys(),
 				...(partHere("stall") ? [carried() > 0 ? { key: "B", label: "Trade stall: sell from the bag", act: "bag" as const } : { label: "Trade stall: the bag sells here" }] : []),
 				...(atBunk() ? [sleepy() ? { key: "Z", label: "Sleep till morning", act: "sleep" as const } : { label: "Bunk: sleep here from evening" }] : []),
-				...(stairHere ? [{ label: "Stair: walk onto its foot" }] : []),
-				...(hatchHere() >= 0 ? [{ key: "E", label: "Down the hatch", act: "use" as const }] : lowers.has(raft.nearestDeck(me.x, me.z).i) ? [{ label: "Hatch: the yellow square" }] : []),
 				...(casting ? [netOut() > 0 ? { label: `Net is out · ${Math.ceil(netOut())} s` } : { key: "F", label: "Fish", act: "fish" as const }] : []),
 				near ? { key: "E", label: `Board the ${boatWord()}`, act: "use" } : own?.called ? { key: "E", label: "Whistle again", act: "use" } : { key: "E", label: `Call the ${boatWord()}`, act: "use" },
-				...(rail ? [{ key: "J", label: rail.dock ? "Step into the water" : rail.ledge ? "Jump in: or run off the edge" : "Vault the rail: or run at it", act: "jump" as const }] : []),
+				...(rail ? [{ key: "J", label: rail.ledge ? "Jump in: or run off the edge" : "Vault the rail: or run at it", act: "jump" as const }] : []),
 				...((atHarbour() || onKitDeck()) && carried() > 0 ? [{ key: "T", label: "Stow the bag", act: "stow" as const }] : []),
 				...chestKey(),
 				...lightKey,
@@ -9048,12 +7514,11 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		}
 		// Off the boat since this frame began (over the side, or capsized): the instruments go.
 		if (tugs[me.aboard] !== tug) return ui.helm(null);
-		const hauled = me.towing >= 0;
-		const lying = hauled || !VESSELS[me.vessel].tows ? -1 : raft.waitingNear(tug.x, tug.z, HOOK_REACH);
 		const next = nextVessel();
-		const ashore = raft.nearestDeck(tug.x, tug.z).d <= STEP_REACH;
-		const beach = ashore ? null : shoreSpot(tug);
-		const crane = hauled ? null : craneTarget();
+		// Alongside a mooring cleat: made fast there, they step up onto its deck.
+		const ashore = cleatBerth(tug) !== null;
+		const beach = shoreSpot(tug);
+		const crane = craneTarget();
 		ui.prompt([
 			...(myth.cue() ? [{ key: "Space", label: armCue.open ? "Strike" : "Strike when the ring meets the mark", act: "counter" as const }] : []),
 			...(beach ? [{ key: "E", label: "Step ashore", act: "use" as const }] : []),
@@ -9072,14 +7537,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 						: []),
 			...(atLocker() && carried() > 0 ? [{ key: "T", label: "Stow in the locker", act: "stow" as const }] : []),
 			...(Math.abs(tug.speed) < 1.2 && (tug.depth ?? 0) < 0.05 ? [{ key: "J", label: "Jump in", act: "jump" as const }] : []),
-			...(hauled
-				? [target ? { key: "Space", label: target.own ? "Moor in its berth" : "Moor in this berth", act: "hook" as const } : { label: "No berth in reach" }]
-				: lying >= 0
-					? [{ key: "Space", label: "Take in tow", act: "hook" as const }]
-					: []),
-			...(ashore ? [{ key: "E", label: hauled ? "Step off, leave the tow" : "Step off", act: "use" as const }] : []),
+			...(ashore && !beach ? [{ key: "E", label: "Step off", act: "use" as const }] : []),
 			...scopeKey,
-			...(!hauled && lying < 0 && !ashore && !me.crane && !me.lift ? (me.vessel === "dinghy" ? [{ key: "A D", label: "Tiller" }, { key: "S", label: "Spill the wind" }] : [{ key: "W S", label: motorNow.rowing || (motorNow.dead && ENERGY[me.vessel].oars > 0 && !motorNow.limp) ? (me.vessel === "skiff" ? "Oars" : "Paddle") : "Engine" }, { key: "A D", label: "Rudder" }, { key: "Shift", label: "Full ahead" }]) : []),
+			...(!ashore && !me.crane && !me.lift ? (me.vessel === "dinghy" ? [{ key: "A D", label: "Tiller" }, { key: "S", label: "Spill the wind" }] : [{ key: "W S", label: motorNow.rowing || (motorNow.dead && ENERGY[me.vessel].oars > 0 && !motorNow.limp) ? (me.vessel === "skiff" ? "Oars" : "Paddle") : "Engine" }, { key: "A D", label: "Rudder" }, { key: "Shift", label: "Full ahead" }]) : []),
 		]);
 		const compass = bearing(Math.cos(tug.heading), Math.sin(tug.heading));
 		ui.helm({
@@ -9088,9 +7548,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			degrees: compass.degrees,
 			point: compass.point,
 			engine: helmWord(tug, iy, way.state === "Pushed"),
-			tow: hauled ? "Platform" : null,
-			berth: hauled ? (target ? `${shown(target.d)} m` : "Out of reach") : null,
-			// The boats there are to change to, the one in use first marked: at the quay, or anywhere in Creative.
+			// The boats there are to change to, the one in use first marked: at a fuel tank, or anywhere in Creative.
 			fleet: next && canChange(tug) ? VESSEL_ORDER.filter(hasBoat).map((id) => ({ id, name: VESSELS[id].name, on: id === me.vessel })) : null,
 			// The bearing to the mark steered for, beside the boat's own heading.
 			steer: ((to) => (to ? { label: to.label, degrees: to.degrees, point: to.point } : null))(steering()),
@@ -9270,9 +7728,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		if (!tug && me.wet && me.depth > 0.05) return { kind: "under", depth: me.depth };
 		// A sub under the water is a small steel room.
 		if (tug && (tug.depth ?? 0) > 0.3) return { kind: "room" };
-		if (!tug && me.cellar) return { kind: me.on >= DOME_IDS ? "dome" : "room" };
 		// A room built under the waterline that the sea is shut out of.
-		if (!tug && !me.wet && !me.ashore && !me.level && FREEBOARD + me.y < -0.05 && kitWorks.size() > 0 && kitWorks.dryAt(me.x, FREEBOARD + me.y + 0.06, me.z, GRID)) return { kind: "room" };
+		if (!tug && !me.wet && !me.ashore && FREEBOARD + me.y < -0.05 && kitWorks.size() > 0 && kitWorks.dryAt(me.x, FREEBOARD + me.y + 0.06, me.z, GRID)) return { kind: "room" };
 		if (below) return { kind: "under", depth: Math.max(0, -eye.y) };
 		return { kind: "open" };
 	};
@@ -9311,7 +7768,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		// the rungs of a ladder, both feet after a vault, and the air they let go under the water.
 		if (onFoot && !me.wet && !me.move && me.asleep < 0) {
 			if (Math.floor(me.strode / STRIDE) !== Math.floor(hearing.strode / STRIDE)) {
-				const surface: Surface = me.ashore ? "sand" : me.cellar || space.kind === "room" ? "steel" : weather === "Storm" ? "wet" : "plank";
+				const surface: Surface = me.ashore ? "sand" : space.kind === "room" ? "steel" : weather === "Storm" ? "wet" : "plank";
 				audio.step(surface, Math.hypot(me.wx, me.wz) / 1.2);
 			}
 		}
@@ -9389,9 +7846,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			time = now;
 			timers.drain(now);
 			size = { width, height };
-			raft.tick(now, 0);
-			structures.tick(now);
-			models.tick(now, working);
+			raft.tick(now);
 			workCranes(dt);
 			drive(dt);
 			planLanes();
@@ -9409,7 +7864,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			}
 			if (now > weatherUntil) forecast();
 			finds.tick(clock());
-			if (laddersStale) hangLadders();
+			strewFirst();
 			finds.attend(time, { x: scene.camera.position.x + adrift.x, y: scene.camera.position.y, z: scene.camera.position.z + adrift.z }, scene.camera.quaternion);
 			shore(dt);
 			bodily(dt);
@@ -9527,7 +7982,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			showBody();
 			lay();
 			fitOut();
-			if (seamsStale || now - seamsAt > 4) joinUp();
 			if (research.doing) {
 				research.doing.left -= dt * researchPace();
 				if (research.doing.left <= 0) {
@@ -9536,7 +7990,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					research.doing = null;
 					audio.levelUp();
 					ui.news(`Research done: ${done?.name ?? ""} · ${done?.gives[0] ?? ""}`, "good");
-					areasStale = true;
+					bedStale = true;
 					dirty = true;
 				}
 			}
@@ -9569,13 +8023,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 							helmAt = helmNow(tug);
 							return helmAt ? { x: helmAt.eye.x, y: helmAt.eye.y, z: helmAt.eye.z } : { x: tug.x, y: raft.heightAt(tug.x, tug.z, 1) + 0.3, z: tug.z };
 						})()
-					: { x: me.x, y: footLift() + FREEBOARD + EYE + me.y + (!me.level && !me.stair && uses.get(raft.nearestDeck(me.x, me.z).i) === "dock" ? DOCK_DECK : 0), z: me.z };
-			// On their feet the eye comes after them: up a step without a jolt, down a drop as a short fall. On a stair
-			// it is with them, step for step; put somewhere else altogether (or through a hatch, which is its own way), it is there.
+					: { x: me.x, y: footLift() + FREEBOARD + EYE + me.y, z: me.z };
+			// On their feet the eye comes after them: up a step without a jolt, down a drop as a short fall. Put somewhere
+			// else altogether, it is there.
 			const afoot = !me.move && !tug && !me.wet && !me.ashore && me.asleep < 0;
 			// It is their height on what they stand on that it follows, not the swell's: the deck's own rise and fall is theirs at once.
 			const swell = footLift();
-			if (afoot && !me.stair && !passing && Math.hypot(me.x - footWas.x, me.z - footWas.z) < 0.5) {
+			if (afoot && !passing && Math.hypot(me.x - footWas.x, me.z - footWas.z) < 0.5) {
 				footEye = stepEye(footEye, eye.y - swell, dt, EYE - 0.045);
 				eyeLag = footEye.y + swell - eye.y;
 				eye.y = footEye.y + swell;
@@ -9679,28 +8133,17 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		},
 		tap(x: number, y: number, under = false) {
 			dirty = true;
-			// Building on the seabed: a foundation or an anchor goes under a deck, anything else where the tap lands on the bottom.
+			// Building on the seabed: a foundation or an anchor goes down off what is built, anything else where the tap lands on the bottom.
 			if (isSeabed(tool)) {
 				const kind = tool;
 				if (!allowed(SEABED.find((k) => k.id === kind) ?? {})) return ui.say("Not in this climate", x, y);
 				if (kind === "foundation" || kind === "anchor") {
-					const deck = pickAt(x, y, true);
 					// Off what is built with the kit: where the tap lands on the water by it, or on it.
-					const kit = deck < 0 ? kitTapSpot(x, y) : null;
-					if (kit) {
-						if (kitTieRoom() <= 0) return ui.say("What is built here is held already", x, y);
-						if (!pay(kind, sunkCost(kind), x, y)) return;
-						tie(kind, KIT_TIED, kit);
-						audio.rise();
-						raised(kind);
-						settle();
-						return;
-					}
-					if (deck < 0 || raft.state(deck) !== "moored") return audio.deny();
-					if (sunk.some((b) => b.deck === deck)) return ui.say("This deck is held already", x, y);
-					if (lowers.has(deck)) return ui.say("Rooms hang under this deck", x, y);
+					const kit = kitTapSpot(x, y);
+					if (!kit) return audio.deny();
+					if (kitTieRoom() <= 0) return ui.say("What is built here is held already", x, y);
 					if (!pay(kind, sunkCost(kind), x, y)) return;
-					tie(kind, deck);
+					tie(kind, kit);
 				} else {
 					// Where the tap lands on the bottom, in the world's metres.
 					const point = seabed.pick(scene.camera, (x / size.width) * 2 - 1, 1 - (y / size.height) * 2);
@@ -9711,15 +8154,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					sunk.push(b);
 					stand(b);
 				}
-				areasStale = true;
+				bedStale = true;
 				audio.rise();
 				raised(kind);
 				settle();
 				return;
 			}
-			const i = pickAt(x, y, under);
-			if (i < 0) return tapWater(x, y);
-			if (raft.state(i) === "moored") audio.ui();
+			void under;
+			return tapWater(x, y);
 		},
 		/** For tests: where things are and what is going on. */
 		debug: () => ({
@@ -9728,7 +8170,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			unsaved,
 			due: { shift: lastShift + SHIFT - time, disaster: nextDisaster - time, wave: timers.left("wave", time), waiting: timers.size(), paid: shiftsPaid },
 			/** The colonist off the decks: in the water or ashore, how deep, what they could climb, vault or take, and what the readout points at. */
-			swimmer: { wet: me.wet, depth: me.depth, ashore: me.ashore, towed: me.towed, rising: me.rising, moving: me.move !== null, eye: { ...eyeAt }, ground: ground(me.x, me.z), floor: floorAt(me.x + adrift.x, me.z + adrift.z), exit: wayOut(), rail: vaultSpot(), reach: withinReach(), hint: (me.wet || me.ashore) ? pointer() : "", underHull: hullAt(me.x, me.z), warn: warning() },
+			swimmer: { wet: me.wet, depth: me.depth, ashore: me.ashore, towed: me.towed, rising: me.rising, moving: me.move !== null, eye: { ...eyeAt }, ground: ground(me.x, me.z), floor: floorAt(me.x + adrift.x, me.z + adrift.z), exit: wayOut(), rail: kitVaultSpot(), reach: withinReach(), hint: (me.wet || me.ashore) ? pointer() : "", underHull: hullAt(me.x, me.z), warn: warning() },
 			/** Lives, breath, hunger, the bag and the store, and what the tier gives the body. */
 			body: { lives: body.lives, breath: body.breath, hunger: body.hunger, bag: Object.fromEntries(body.bag), store: Object.fromEntries(body.store), carried: carried(), friends: body.friends, kit: kit(), nights: body.nights, harvested: body.harvested, escaped: body.escaped, name: body.name, fading: fade !== null },
 			harvest: finds.debug(),
@@ -9741,7 +8183,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			myth: { ...myth.debug(), about: myth.about(), relics: [...relics], feats: [...feats], storm: stormNow, cue: armCue.open, who: mythWho()?.afloat ?? null },
 			shark: creatures.hunt(),
 			/** What moves on the builds: the crane's hook, a farm's trolley; each about its deck's middle. */
-			movers: [...models.movers(), ...[...craneHooks.values()].flatMap((one) => (Object.entries(one.hook) as [string, THREE.Mesh][]).map(([kind, mesh]) => ({ build: "crane", go: 0, kind, shown: mesh.visible, out: one.out, drop: one.drop, x: mesh.position.x - one.post.x, y: mesh.position.y, z: mesh.position.z - one.post.z })))],
+			movers: [...[...craneHooks.values()].flatMap((one) => (Object.entries(one.hook) as [string, THREE.Mesh][]).map(([kind, mesh]) => ({ build: "crane", go: 0, kind, shown: mesh.visible, out: one.out, drop: one.drop, x: mesh.position.x - one.post.x, y: mesh.position.y, z: mesh.position.z - one.post.z })))],
 			/** The stilt villages: how many, which are found, what is taken, and the one in reach. */
 			/** The villagers and their boats near the colonist, square by square. */
 			npcs: [...villageViews.values()].map((one) => one.people.debug()),
@@ -9757,7 +8199,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			outposts: outposts.debug(),
 			todo: todo.list(),
 			cargo: [...cargo].map(([key, pair]) => ({ key, route: routes.get(key)?.points ?? [], boats: pair.map((one) => ({ x: one.x + adrift.x, z: one.z + adrift.z, ground: scenery.ground(one.x + adrift.x, one.z + adrift.z) })) })),
-			ladders: [...ladderOf].map(([i, edge]) => ({ i, edge, ...spotOf(i) })),
 			/** The tier the base stands at, what the next takes, and what is counted for it. */
 			tier: { n: tier, name: tierName(tier), next: tierGoals(tier + 1, tierView()), view: tierView(), built: [...builtOnce], upkeep: upkeep() },
 			/** The telescope: in the hand, how far up, how many times larger it makes the view and at what it is set, how far its round has closed in, the camera's look, and what is at the middle of the round. */
@@ -9765,31 +8206,26 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			/** What is felt: the knock the view has taken and what it does to the eye, and the hold a blow leaves. */
 			feel: { trauma: follow.trauma(), hitstop: Math.max(0, hitstop), ...follow.feel(), tool: living.held(), eyeLag, passing: passing !== null },
 			/** What is felt: the knock the view has taken and what it does to the eye, the hold a blow leaves, and the lens. */
-			me: { x: me.x, z: me.z, aboard: me.aboard, towing: me.towing, level: me.level, y: me.y, on: me.on, stair: me.stair && { ...me.stair, of: stairLength }, cellar: me.cellar, deep: me.deep },
-			domes: [...domes.values()].map((d) => ({ ...d, id: domeId(d.q, d.r), ...bare.slot(d.q, d.r), joins: joinsAt(d.q, d.r, d.level).filter(Boolean).length })),
-			sea: [...lowers].map(([j, fits]) => ({ j, x: spotOf(j).x, z: spotOf(j).z, fits: [...fits], joins: fits.map((_, n) => seaJoins(j, n + 1).filter(Boolean).length) })),
+			me: { x: me.x, z: me.z, aboard: me.aboard, y: me.y },
 			/** Drift: how far the town has gone from its founding site, where it is in the world, how it is moving, the current there, and what the water is good for. */
 			drift: { ...driftNow(), x: adrift.x, z: adrift.z, world: whereIs(index), vx: way.vx, vz: way.vz, stream: stream(), push: { ...push }, here, map: { fish: map.fish, mine: map.mine, crops: map.crops, calm: map.calm } },
 			/** Anchoring: what is down, what it holds and what the town needs. */
 			anchoring: { ...holding(), up: anchorsUp, tied: sunk.filter(tied).map((b) => ({ kind: b.kind, deck: b.deck, wx: b.wx, wz: b.wz, down: b.at !== null })) },
 			/** The seabed: every build, where it lies from the town and in the world, and whether it still serves. */
-			seabedBuilds: (areas(), sunk.map((b) => ({ kind: b.kind, x: b.x, z: b.z, wx: b.wx, wz: b.wz, deck: b.deck, serving: serving.includes(b) }))),
+			seabedBuilds: (rateBed(), sunk.map((b) => ({ kind: b.kind, x: b.x, z: b.z, wx: b.wx, wz: b.wz, deck: b.deck, serving: serving.includes(b) }))),
 			/** Bases and lanes: every base, what it makes and needs, what the lanes carry this shift and what the others paid in last shift. */
-			bases: world.bases.map((base, n) => ({ n, name: base.name, active: n === index, site: base.site, ...whereIs(n), residents: n === index ? residents : (base.summary?.residents ?? 0), ...tradeAt(n), ore: n === index ? ore : (base.save?.ore ?? 0), goods: n === index ? goods : (base.save?.goods ?? 0), pay: n === index ? 0 : awayPay(n) })),
+			bases: world.bases.map((base, n) => ({ n, name: base.name, active: n === index, site: base.site, ...whereIs(n), residents: n === index ? residents : (base.summary?.residents ?? 0), ...tradeAt(n), pay: n === index ? 0 : awayPay(n) })),
 			lanes: { pairs: world.lanes.map(([a, b]) => [a, b]), powerIn: lanes.powerIn, foodIn: lanes.foodIn, powerOut: lanes.powerOut, foodOut: lanes.foodOut, relief: [...lanes.relief], boats: [...cargo.values()].flat().length, away: { ...away } },
 			everyone: everyone(),
 			/** How many things are in the scene: it should be the same after going to another base and back. */
-			objects: aimLine.parent?.children.length ?? 0,
-			/** Layers: each upper deck, the deck under it, its stair's edge, and what stands on each level. */
-			layers: [...uppers].map(([j, edge]) => ({ storeys: storeys(j), top: up(j, storeys(j)), under: j, upper: UP + j, edge, below: uses.get(j) ?? "bare", above: uses.get(UP + j) ?? "bare", ...spotOf(j) })),
+			objects: wreck.parent?.children.length ?? 0,
 			/** The camera: whether it is below, how far through the surface, and where it is. */
 			camera: { below, above, sunk: follow.sunk(), plunge: follow.plunge(), x: scene.camera.position.x, y: scene.camera.position.y, z: scene.camera.position.z, yaw: follow.yaw(), floor: floorAt(scene.camera.position.x + adrift.x, scene.camera.position.z + adrift.z), dir: scene.camera.getWorldDirection(new THREE.Vector3()).toArray() },
 			tugs: tugs.map((t) => ({ x: t.x, z: t.z, job: t.job, heading: t.heading, speed: t.speed, sent: t.sent, called: t.called, offDeck: offBase(t.x, t.z) })),
-			/** The colonist's tug at the wheel: how it is moving, what is on the line and how far that is from the nearest deck, and the berth it would take. */
+			/** The colonist's boat at the wheel: how it is moving. */
 			boat: (() => {
 				const tug = tugs[me.aboard];
-				const target = me.towing >= 0 ? raft.dropTarget(me.towing) : null;
-				return tug ? { vessel: me.vessel, depth: tug.depth ?? 0, battery: tankOf(me.vessel).kwh, fuel: fuelDebug(tug), boom: me.boom, wind: windNow(), x: tug.x, z: tug.z, heading: tug.heading, speed: tug.speed, turn: tug.turn, input: me.held ?? { ix: me.ix, iy: me.iy }, tow: me.towing >= 0 ? { ...me.tow, offDeck: offBase(me.tow.x, me.tow.z), line: Math.hypot(me.tow.x - tug.x, me.tow.z - tug.z) } : null, target } : null;
+				return tug ? { vessel: me.vessel, depth: tug.depth ?? 0, battery: tankOf(me.vessel).kwh, fuel: fuelDebug(tug), boom: me.boom, wind: windNow(), x: tug.x, z: tug.z, heading: tug.heading, speed: tug.speed, turn: tug.turn, input: me.held ?? { ix: me.ix, iy: me.iy } } : null;
 			})(),
 			fleet: fleet(),
 			taxes: taxes(),
@@ -9801,14 +8237,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			fight: { cue: fight.cue && { opens: fight.cue.opens - time, closes: fight.cue.closes - time }, hits: fight.hits, locked: Math.max(0, fight.locked - time), early: fight.early !== null, tells: fight.tells, rings: fight.rings, rangLate: fight.rangLate, asked: asked && { what: asked.what, ago: time - asked.at } },
 			fires: fires.map((f) => ({ x: f.wx - adrift.x, z: f.wz - adrift.z, left: f.until - clock() })),
 			lights: lightsNow(),
-			seams: seams.count,
 			research: { done: [...research.done], doing: research.doing && { ...research.doing } },
 			seen: seen.reduce((sum, v) => sum + v, 0),
 			unrest: { churn, rested, flurry: flurry !== null },
-			/** Every platform on the water: where it is, whether it waits for a line, and how near it is to a moored deck. */
-			tows: raft.tows().map((tow) => ({ ...tow, offDeck: offBase(tow.x, tow.z) })), settlers, residents, credits, sunk: sunk.map((b) => b.kind), mood: { mood: moodOf(townMood.mood), level: townMood.mood, sad: townMood.sad }, waiting: Math.max(0, settlers - residents), kit: { ...kitTally(), counts: Object.fromEntries(kitTally().counts), dry: Object.fromEntries(kitTally().dry) }, hoppers: Object.fromEntries(hoppers), berths: raft.openBerths().map((b) => ({ x: b.x, z: b.z })), nextCall, time, flow, ore, goods, shipped, pressures: pressures(),
-			/** The decks of the hex floor, as they were loaded: what each is dressed as, where it is, and its neighbours. */
-			areas: (areas(), nodeList.map((n) => ({ i: n.i, use: n.use, level: n.level, x: n.x, z: n.z, beside: n.around }))),
+			settlers, residents, credits, sunk: sunk.map((b) => b.kind), mood: { mood: moodOf(townMood.mood), level: townMood.mood, sad: townMood.sad }, waiting: Math.max(0, settlers - residents), kit: { ...kitTally(), counts: Object.fromEntries(kitTally().counts), dry: Object.fromEntries(kitTally().dry) }, hoppers: Object.fromEntries(hoppers), nextCall, time, flow, pressures: pressures(),
 			/** Power: what share of what is wanted there is. */
 			power: { powered: flow.powered },
 			oil: sunk.filter((b) => b.kind === "rig").map((b) => ({ x: b.x, z: b.z, held: b.held, pay: oilPay(b) })),
@@ -9828,9 +8260,10 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			tidalWave();
 		},
 		testCast() {
-			// Into the nearest open berth: water beside the town.
-			const water = raft.openBerths()[0] ?? homeSpot();
-			const p = at(quay);
+			// Just off the edge of what is built.
+			const b = raft.bounds();
+			const water = { x: b.x + b.radius + 0.4, z: b.z };
+			const p = at();
 			lastCast = -100;
 			const got = castYield(water.x, water.z);
 			cast(water.x, water.z, p.x, p.y);
@@ -9852,30 +8285,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			else return false;
 			return true;
 		},
-		/** For tests: dress a given moored deck of the hex floor as a build, or strip it with "bare". Only a look: it does nothing for the base. */
-		testBuildAt(i: number, use: Use) {
-			if (raft.state(i) !== "moored" || refused(i, use)) return false;
-			turnStair(i, use);
-			fit(i, use);
-			census();
-			settle();
-			return true;
-		},
-		/** For tests: dress the first bare deck of the hex floor as a build. It is only a look now: it does nothing for the base. */
-		testBuild(use: BuildId) {
-			const deck = [...uses].find(([i, u]) => u === "bare" && raft.state(i) === "moored")?.[0];
-			if (deck === undefined) return false;
-			fit(deck, use);
-			census();
-			return true;
-		},
-		/** For tests: stand an upper deck over a deck (the first that can take one); move the town over the water; drop a seabed build at a point of the world; where a deck is on screen. */
-		testUpper(i?: number) {
-			const deck = i ?? raft.list().find((j) => !isUpper(j) && j !== quay && !upperRefused(j));
-			if (deck === undefined || upperRefused(deck)) return -1;
-			raise(deck);
-			return up(lower(deck), storeys(lower(deck)));
-		},
 		testDrift(dx: number, dz: number) {
 			adrift.x += dx;
 			adrift.z += dz;
@@ -9885,7 +8294,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					stand(b);
 				} else [b.x, b.z] = [b.wx - adrift.x, b.wz - adrift.z];
 			}
-			areasStale = true;
+			bedStale = true;
 			slide();
 			rate(true);
 			return { ...adrift };
@@ -9894,14 +8303,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const b = { kind, x: wx - adrift.x, z: wz - adrift.z, wx, wz, deck: -1, held: 0, at: null };
 			sunk.push(b);
 			stand(b);
-			areasStale = true;
+			bedStale = true;
 			return sunk.length;
 		},
-		testScreen: (i: number) => at(i),
+		/** For tests: where the base's middle is on screen. */
+		testScreen: () => at(),
 		/** For tests: where a point of the world's water is on screen. */
 		testPoint: (wx: number, wz: number) => screenOf(wx - adrift.x, wz - adrift.z),
-		/** For tests: how tall each build stands at each level, and which edges it leaves clear for a stair. */
-		testExtents: () => BUILDS.map((b) => [b.id, [1, 2, 3].map((to) => [Math.round(extentOf(b.id, to).height * 100) / 100, extentOf(b.id, to).clear.map((c) => (c ? 1 : 0)).join("")])]),
 		testCredits(amount: number) {
 			credits += amount;
 			return credits;
@@ -9913,11 +8321,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			tier = Math.max(tier, Math.floor(to));
 			crew();
 			return tierName(tier);
-		},
-		/** For tests: a second tug lying off the raft, as the trailer and the scenes with a busy harbour want. */
-		testYardTug() {
-			if (tugs.length < 2) addTug();
-			return tugs.length;
 		},
 		testRenown(n: number) {
 			renown.gain(n, "Test");
@@ -10296,17 +8699,15 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if (what === "eat") eat(id);
 			else sell(id, what === "sell" ? 1 : have(id));
 		},
-		/** For tests: into the water off the quay (or out of it), at a depth; onto the nearest land; beside the nearest find of a kind. */
+		/** For tests: into the water off the base (or out of it), at a depth; onto the nearest land; beside the nearest find of a kind. */
 		testSwim(on = true, depth = 0) {
 			if (!on) return embark();
 			const home = homeSpot();
-			const b = raft.bounds();
-			const d = Math.hypot(home.x - b.x, home.z - b.z) || 1;
-			const spot = raft.clearOfDecks(home.x + ((home.x - b.x) / d) * 1.6 + (d < 0.01 ? 1.6 : 0), home.z + ((home.z - b.z) / d) * 1.6, 1.4);
-			// Clear of whatever is built with the kit, too: out past its east side, level with its middle.
+			const spot = { x: home.x + 1.6, z: home.z };
+			// Clear of whatever is built with the kit: out past its east side, level with its middle.
 			const box = kitBox();
 			if (box && spot.x > box[0] - 0.5 && spot.x < box[2] + 0.5 && spot.z > box[1] - 0.5 && spot.z < box[3] + 0.5) Object.assign(spot, { x: box[2] + 0.6, z: (box[1] + box[3]) / 2 });
-			Object.assign(me, { ...spot, aboard: -1, level: 0, stair: null, y: 0, wet: true, ashore: false, depth, rising: false, move: null });
+			Object.assign(me, { ...spot, aboard: -1, y: 0, wet: true, ashore: false, depth, rising: false, move: null });
 		},
 		testFind(item: ItemId, lies: Find["lies"]) {
 			const find = finds.find(item, lies, me.x + adrift.x, me.z + adrift.z);
@@ -10343,23 +8744,19 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			return true;
 		},
 		/**
-		 * For tests: what is solid on the home quay, as offsets from its middle; the colonist stood at an offset on it;
+		 * For tests: what is solid on the starter raft's deck, as offsets from its middle; the colonist stood at an offset on it;
 		 * and the colonist walked straight at an offset for `seconds`, with where they end up.
 		 */
 		testSolids() {
 			const c = homeSpot();
 			const out: { x: number; z: number; solid: boolean }[] = [];
-			if (quay < 0) {
-				// Over the starter raft's deck: every point with deck underfoot, and whether something stands there.
-				const feet = FREEBOARD - RISE;
-				for (let x = -0.9; x <= 0.9; x += 0.03)
-					for (let z = -0.9; z <= 0.9; z += 0.03) {
-						const under = kitWorks.underfoot(c.x + x, c.z + z, feet + 0.03, GRID);
-						if (under.top !== null && Math.abs(under.top - feet) < 0.02) out.push({ x, z, solid: under.blocked });
-					}
-				return out;
-			}
-			for (let x = -0.9; x <= 0.9; x += 0.06) for (let z = -0.9; z <= 0.9; z += 0.06) if (raft.nearestDeck(c.x + x, c.z + z).i === quay && Math.hypot(x, z) < 0.95) out.push({ x, z, solid: hardAt(c.x + x, c.z + z) });
+			// Every point with deck underfoot, and whether something stands there.
+			const feet = FREEBOARD - RISE;
+			for (let x = -0.9; x <= 0.9; x += 0.03)
+				for (let z = -0.9; z <= 0.9; z += 0.03) {
+					const under = kitWorks.underfoot(c.x + x, c.z + z, feet + 0.03, GRID);
+					if (under.top !== null && Math.abs(under.top - feet) < 0.02) out.push({ x, z, solid: under.blocked });
+				}
 			return out;
 		},
 		/** For tests: the colonist stood at a point from home's middle, at `y`: by default on what is built with the kit there (a deck of the starter raft's, or one laid a storey up), else at the decks' level. */
@@ -10367,7 +8764,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const c = homeSpot();
 			const top = kitWorks.size() ? kitWorks.underfoot(c.x + x, c.z + z, FREEBOARD + 0.3, GRID).top : null;
 			const y = at ?? (top !== null && top >= 0 ? top - FREEBOARD : 0);
-			Object.assign(me, { x: c.x + x, z: c.z + z, aboard: -1, wet: false, ashore: false, level: 0, y, stair: null, move: null, wx: 0, wz: 0 });
+			Object.assign(me, { x: c.x + x, z: c.z + z, aboard: -1, wet: false, ashore: false, y, move: null, wx: 0, wz: 0 });
 		},
 		testWalk(x: number, z: number, seconds: number) {
 			const c = homeSpot();
@@ -10375,115 +8772,13 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			me.held = { ix: 0, iy: 0.7 };
 			this.testRun(seconds);
 			me.held = null;
-			return { x: me.x - c.x, z: me.z - c.z, wet: me.wet, inside: quay < 0 ? kitWorks.underfoot(me.x, me.z, FREEBOARD + me.y + 0.03, GRID).blocked : hardAt(me.x, me.z) };
-		},
-		/**
-		 * For tests: the colonist stood on storey `n` of the stack over deck `j`, at a point measured from its middle with
-		 * the stair on edge 0, and then walked along the deck's own -z (the way both stairs are entered) for `seconds`.
-		 */
-		testStair(j: number, n: number, x: number, z: number, seconds: number) {
-			const at = offDeck(j, x, z);
-			const to = offDeck(j, x, z - 1);
-			Object.assign(me, { ...at, aboard: -1, wet: false, ashore: false, level: n, y: UPPER_HEIGHT * n, on: n ? j : -1, stair: null, move: null, wx: 0, wz: 0 });
-			follow.face(Math.atan2(to.z - at.z, to.x - at.x));
-			me.held = { ix: 0, iy: 0.7 };
-			this.testRun(seconds);
-			me.held = null;
-			return { level: me.level, y: me.y, stair: me.stair !== null, on: me.on };
-		},
-		/** For tests: the colonist stood in the middle of an upper deck, then walked straight at the middle of another for `seconds`. */
-		testCross(from: number, to: number, seconds: number) {
-			const [a, b] = [spotOf(lower(from)), spotOf(lower(to))];
-			Object.assign(me, { x: a.x - 0.3, z: a.z - 0.3, aboard: -1, wet: false, ashore: false, level: storeyOf(from), y: heightOf(from), on: lower(from), stair: null, move: null, wx: 0, wz: 0 });
-			follow.face(Math.atan2(b.z - me.z, b.x - me.x));
-			me.held = { ix: 0, iy: 0.7 };
-			this.testRun(seconds);
-			me.held = null;
-			const ahead = [0.05, 0.1, 0.2].map((d) => {
-				const [x, z] = [me.x + ((b.x - me.x) / Math.hypot(b.x - me.x, b.z - me.z)) * d, me.z + ((b.z - me.z) / Math.hypot(b.x - me.x, b.z - me.z)) * d];
-				return `${levelBase(x, z)}${hardAt(x, z) ? "H" : "-"}`;
-			});
-			return { on: me.on, level: me.level, far: Math.hypot(b.x - me.x, b.z - me.z), wet: me.wet, ahead, fromA: Math.hypot(a.x - me.x, a.z - me.z), local: onDeck(me.on, me.x, me.z), y: me.y, stair: me.stair };
-		},
-		/** For tests: a deck built out over open water beside deck `i` (an upper deck's own number), across its edge `edge`. Its number, or -1. */
-		testBuildOut(i: number, edge: number) {
-			const cell = air.get(lower(i)) ?? bare.cell(lower(i));
-			const side = EDGE_CELLS[edge];
-			if (!cell || !side || !isUpper(i) || besideOf(lower(i))[edge] !== -1) return -1;
-			return buildOut(cell.q + side[0], cell.r + side[1], storeyOf(i));
-		},
-		/** For tests: another level of rooms hung under deck `i` (the first that can take one), fitted out as `fit`; the deck's number, or -1. */
-		testLower(i?: number, fit?: SeaFit) {
-			// With none named, a deck with no rooms under it, beside one with rooms if there is one.
-			const free = raft.list().filter((j) => !isUpper(j) && !lowers.has(j) && !lowerRefused(j));
-			const deck = i ?? free.find((j) => besideOf(j).some((k) => lowers.has(k))) ?? free[0];
-			if (deck === undefined || lowerRefused(deck)) return -1;
-			return sinkDeck(deck, fit);
-		},
-		/** For tests: what holds deck `i` from the seabed (a pile or an anchor) taken up. How many were. */
-		testUnpile(i: number) {
-			const held = sunk.filter((b) => b.deck === i);
-			for (const b of held) {
-				if (b.at) seabed.remove(b.at.x, b.at.z);
-				sunk.splice(sunk.indexOf(b), 1);
-			}
-			areasStale = true;
-			return held.length;
-		},
-		/** For tests: the bottom level of rooms under deck `i` taken away. */
-		testRaiseLower(i: number) {
-			raiseLower(i);
-			return seaLevels(i);
-		},
-		/** For tests: the colonist put at a point in level `n` of the room filed as `j` (a deck's, or a dome's), `dx`, `dz` from its middle. */
-		testInSea(j: number, n: number, dx = 0.36, dz = 0) {
-			seaDown(j, n);
-			Object.assign(me, { x: roomSpot(j).x + dx, z: roomSpot(j).z + dz });
-			return seaAt(me.x, me.z, n);
-		},
-		/** For tests: a dome stood beside deck `i`, across edge `edge` (the first edge with room for one, without), fitted out as `fit`. Its number, or -1. */
-		testDome(i: number, edge?: number, fit: SeaFit = "lounge") {
-			const c = bare.cell(i);
-			if (!c) return -1;
-			const free = EDGE_CELLS.map(([dq, dr]) => [c.q + dq, c.r + dr] as const).filter(([q, r], e) => (edge === undefined || e === edge) && !domes.has(`${q},${r}`) && !domeRefused(q, r));
-			const [q, r] = free[0] ?? [];
-			return q === undefined || r === undefined ? -1 : placeDome(q, r, 1, fit);
+			return { x: me.x - c.x, z: me.z - c.z, wet: me.wet, inside: kitWorks.underfoot(me.x, me.z, FREEBOARD + me.y + 0.03, GRID).blocked };
 		},
 		/** For tests: how deep the seabed is under a point of the world. */
 		testFloor: (x: number, z: number) => floorAt(x, z),
 		/** For tests: how many of each reef fish, bottom animal and growth are laid round the eye. */
 		testReef: () => ({ ...seabed.reefCounts(), near: seabed.sighted(scene.camera.position.x, scene.camera.position.y, scene.camera.position.z, 2.5) }),
-		/** For tests: everything under the water (domes, rooms) made `days` older, so what grows on it shows. */
-		testAge(days: number) {
-			gatherReef();
-			for (const [key, at] of since) since.set(key, at - days * DAY_SECONDS);
-			gatherReef();
-			return seabed.reefCounts();
-		},
-		/** For tests: the dome numbered `id` sunk a level deeper; "" or why not. And taken away. */
-		testSinkDome(id: number) {
-			const d = domeOf(id);
-			return d ? sinkDome(d.q, d.r) : "No dome";
-		},
-		testRemoveDome(id: number) {
-			const d = domeOf(id);
-			if (d) removeDome(d.q, d.r);
-			return domes.size;
-		},
-		/** For tests: the colonist put in the sea under the moon pool of dome `id`, `below` under its floor. */
-		testUnderPool(id: number, below = 0.15) {
-			const d = domeOf(id);
-			if (!d) return false;
-			const c = bare.slot(d.q, d.r);
-			Object.assign(me, { cellar: false, on: -1, deep: 1, aboard: -1, ashore: false, level: 0, y: 0, stair: null, move: null, x: c.x + 0.5, z: c.z, wet: true, depth: -(FREEBOARD + seaFloor(d.level)) + below, rising: false, towed: false, vx: 0, vy: 0, vz: 0 });
-			return poolOver() === id;
-		},
-		testHatch(i: number) {
-			const c = spotOf(lower(i));
-			Object.assign(me, { x: c.x + 0.36, z: c.z, aboard: -1, wet: false, ashore: false, level: 0, y: 0, stair: null, move: null, cellar: false, wx: 0, wz: 0 });
-			return hatchHere();
-		},
-		/** For tests: gives the quay's crane something to lift for `seconds`. */
+		/** For tests: gives the cranes something to lift for `seconds`. */
 		testCrane(seconds = 16) {
 			craneUntil = time + seconds;
 		},
@@ -10492,10 +8787,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const own = tugs[0];
 			spy = x === undefined || y === undefined || z === undefined ? null : { x, y, z, tx, ty, tz, ride: withBoat && own ? { x: own.x, z: own.z, ax: adrift.x, az: adrift.z } : null };
 		},
-		/** For tests: the platforms on the water, in the town's frame, and the decks. */
-		testAfloat: () => ({ tows: raft.tows(), decks: raft.decks(), kit: kitBox(), adrift: { ...adrift }, towing: me.towing, tow: { ...me.tow } }),
-		/** For tests: each deck's rail where a gangway opens it, edge by edge, as stretches along the rail. */
-		testRails: () => [...railGaps].filter(([, said]) => said).map(([k, said]) => ({ deck: k, edges: said.split("/").map((edge) => (edge ? edge.split(",").map((one) => one.split(":").map(Number)) : [])) })),
+		/** For tests: the box round what is built, in the town's frame, and how far the town has drifted. */
+		testAfloat: () => ({ kit: kitBox(), adrift: { ...adrift } }),
 		/** For tests: the rubbish near, what has been cleared, and the colonist's boat put on the nearest piece. */
 		testTrash() {
 			const tug = tugs[me.aboard];
@@ -10876,63 +9169,36 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			todoAt = -10;
 		},
 		/** For tests: where the bench, the bunk and the wreck are, in the town's metres; and the player put by one of them. */
-		testPlaces: () => ({ fuel: fuelPointAt(), still: stillAt(), bench: benchAt(), bunk: bunkAt(), wreck: { x: wreckAt.x - adrift.x, z: wreckAt.z - adrift.z, floor: floorAt(wreckAt.x, wreckAt.z) }, crates: crates.map((c) => ({ n: c.n, x: c.wx - adrift.x, z: c.wz - adrift.z, up: lifted_.has(c.n) })) }),
-		testGo(where: "bench" | "bunk" | "wreck" | "quay" | "fuel" | "still") {
-			// On a starter raft: beside the part that does it, a step in from it toward the raft's middle, facing it; the boat at the cleat.
-			if (quay < 0 && where !== "wreck") {
-				const own = tugs[0];
-				const tied = cleatBerth({ ...homeSpot(), heading: 0 });
-				if (where === "quay") {
-					if (!own || !tied) return;
-					Object.assign(own, tied.boat, { heading: tied.heading, speed: 0, turn: 0, kx: 0, kz: 0, placed: true, called: null });
-					own.boat.moveTo(own.x, own.z);
-					own.boat.face(-own.heading);
-					Object.assign(me, { aboard: 0, wet: false, ashore: false, move: null });
-					return;
-				}
-				embark();
-				const id = where === "bench" ? "workbench" : where === "bunk" ? "bunk" : "fueltank";
-				const home = homeSpot();
-				const spot = nearestPart(id, home.x, home.z);
-				if (!spot) return;
-				// Straight in from its row (the starter raft's machines stand in a row along its back), so that it, not its neighbour, is the part nearest.
-				const side = Math.sign(spot.z - home.z) || 1;
-				Object.assign(me, { x: spot.x, z: spot.z - side * 0.13, y: spot.y - FREEBOARD });
-				follow.face(Math.atan2(side, 0), 0.25);
-				ui.helm(null);
-				return;
-			}
-			if (where === "quay") {
-				// Aboard their boat, lying stopped off the home quay, within the reach of its pump and its shore lead.
-				const own = tugs[0];
-				if (!own) return;
-				const home = homeSpot();
-				Object.assign(own, raft.clearOfDecks(home.x + 0.2, home.z - 2.3, TUG_ROOM + 0.05), { heading: 0, speed: 0, turn: 0, kx: 0, kz: 0, placed: true, called: null });
-				own.boat.moveTo(own.x, own.z);
-				own.boat.face(-own.heading);
-				Object.assign(me, { aboard: 0, wet: false, ashore: false, move: null });
-				return;
-			}
-			if (where === "fuel" || where === "still") {
-				embark();
-				const at = where === "fuel" ? fuelPointAt() : stillAt();
-				const home = homeSpot();
-				// A step in from it toward the quay's middle, facing it.
-				const far = Math.hypot(at.x - home.x, at.z - home.z) || 1;
-				Object.assign(me, { x: at.x - ((at.x - home.x) / far) * 0.28, z: at.z - ((at.z - home.z) / far) * 0.28 });
-				follow.face(Math.atan2(at.z - home.z, at.x - home.x), 0.25);
-				ui.helm(null);
-				return;
-			}
+		testPlaces: () => ({ fuel: placeOf("fueltank"), still: placeOf("fueltank"), bench: placeOf("workbench"), bunk: placeOf("bunk"), wreck: { x: wreckAt.x - adrift.x, z: wreckAt.z - adrift.z, floor: floorAt(wreckAt.x, wreckAt.z) }, crates: crates.map((c) => ({ n: c.n, x: c.wx - adrift.x, z: c.wz - adrift.z, up: lifted_.has(c.n) })) }),
+		testGo(where: "bench" | "bunk" | "wreck" | "home" | "fuel" | "still") {
+			const own = tugs[0];
 			if (where === "wreck") {
-				const own = tugs[0];
 				if (!own) return;
 				Object.assign(own, { x: wreckAt.x - adrift.x + 1, z: wreckAt.z - adrift.z + 1, speed: 0, turn: 0, placed: true });
 				Object.assign(me, { aboard: 0, wet: false, ashore: false, move: null });
 				return;
 			}
+			// Aboard their boat at the starter raft's cleat, within reach of the fuel tank's hose; or beside the part that
+			// does it, a step in from it toward the raft's middle, facing it.
+			if (where === "home") {
+				const tied = cleatBerth({ ...homeSpot(), heading: 0 });
+				if (!own || !tied) return;
+				Object.assign(own, tied.boat, { heading: tied.heading, speed: 0, turn: 0, kx: 0, kz: 0, placed: true, called: null });
+				own.boat.moveTo(own.x, own.z);
+				own.boat.face(-own.heading);
+				Object.assign(me, { aboard: 0, wet: false, ashore: false, move: null });
+				return;
+			}
 			embark();
-			Object.assign(me, where === "bench" ? benchAt() : bunkAt());
+			const id = where === "bench" ? "workbench" : where === "bunk" ? "bunk" : "fueltank";
+			const home = homeSpot();
+			const spot = nearestPart(id, home.x, home.z);
+			if (!spot) return;
+			// Straight in from its row (the starter raft's machines stand in a row along its back), so that it, not its neighbour, is the part nearest.
+			const side = Math.sign(spot.z - home.z) || 1;
+			Object.assign(me, { x: spot.x, z: spot.z - side * 0.13, y: spot.y - FREEBOARD });
+			follow.face(Math.atan2(side, 0), 0.25);
+			ui.helm(null);
 		},
 		/** The fleet and the yard's order book, for the fleet view. */
 		fleet,
@@ -10951,26 +9217,27 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			if (isSeabed(tool)) {
 				const cost = sunkCost(tool);
 				const name = SEABED.find((kind) => kind.id === tool)?.label ?? "";
-				areas();
+				rateBed();
 				if (tool === "foundation" || tool === "anchor") {
-					const deck = pickAt(x, y, true);
-					const held = deck >= 0 && (sunk.some((b) => b.deck === deck) || lowers.has(deck));
+					// Off what is built with the kit, where the tap lands on it or on the water by it.
+					const kit = kitTapSpot(x, y);
+					const held = kitTieRoom() <= 0;
 					const h = holding();
-					ui.tip(deck < 0 ? name : cost ? `${name} · ${tag(tool, cost)}` : name, x, y, deck < 0 || held || !afford(tool, cost), [deck < 0 ? "Tap a deck: it goes underneath" : held ? (lowers.has(deck) ? "Rooms hang under this deck" : "This deck is held already") : "", `Hold now: ${h.hold} for ${h.need} platforms`].filter(Boolean), deck >= 0 ? boxOf(spotOf(lower(deck))) : null);
-					return deck >= 0;
+					ui.tip(kit && cost ? `${name} · ${tag(tool, cost)}` : name, x, y, !kit || held || !afford(tool, cost), [!kit ? "Tap your base: it goes down off it" : held ? "What is built here is held already" : "", `Holds ${h.hold} of the ${h.need} your base needs`].filter(Boolean), kit ? boxOf(kit) : null);
+					return kit !== null;
 				}
 				const point = seabed.pick(scene.camera, (x / size.width) * 2 - 1, 1 - (y / size.height) * 2);
 				const local = point ? { x: point.x - adrift.x, z: point.z - adrift.z } : null;
-				const b = hull.bounds();
+				const b = raft.bounds();
 				const off = local ? Math.hypot(local.x - b.x, local.z - b.z) - b.radius : 0;
 				ui.tip(cost ? `${name} · ${tag(tool, cost)}` : name, x, y, !point || !afford(tool, cost), [
-					...seabedLines(tool, point ? fishAt(point.x, point.z) : 0.5, point ? oreAt(point.x, point.z) : 0.5, books(), "here", local ? foulAt(local.x, local.z, nodeList, serving) : ""),
+					...seabedLines(tool, point ? fishAt(point.x, point.z) : 0.5, point ? oreAt(point.x, point.z) : 0.5, books(), "here", local ? foulAt(local.x, local.z, serving) : ""),
 					!point ? (below ? "Point at the seabed: drag up to tip the view down" : "Point at the water over it, or look Below") : off > SEABED_REACH ? `Out of reach: ${shown(off)} m from the town's edge, serves it within ${shown(SEABED_REACH)}` : `Serves the town while within ${shown(SEABED_REACH)} m of its edge: a town that drifts leaves it behind`,
 				]);
 				return point !== null;
 			}
-			const i = pickAt(x, y, under);
-			if (i < 0 && !below) {
+			void under;
+			if (!below) {
 				// Open water: a rig's oil to collect, or a place to cast a net.
 				const point = waterAt(x, y);
 				const rig = point ? sunk.find((b) => b.kind === "rig" && Math.hypot(b.x - point.x, b.z - point.z) < RIG_TAP) : undefined;
@@ -10999,27 +9266,26 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 						return true;
 					}
 				}
-				const off = point ? raft.nearestDeck(point.x, point.z).d : Infinity;
-				if (point && tool === null && off >= 0.98 && off <= CAST_REACH) {
+				const off = point ? offBase(point.x, point.z) : Infinity;
+				if (point && tool === null && off > 0 && off <= CAST_REACH) {
 					const got = castYield(point.x, point.z);
 					const wait = netOut();
 					ui.tip(wait > 0 ? `Net is out · ${Math.ceil(wait)} s` : "Cast a net", x, y, wait > 0, [`Here: ${fmt(got.food)} food for the larder${got.pay ? ` and ${got.pay} credits` : ""}`, `Fish in this water: ${Math.round(got.rich * 100)} of 100`, `Larder ${fmt(larder)} / ${LARDER}: eaten when a shift runs short`]);
 					return true;
 				}
 			}
-			if (i < 0 && below) {
+			if (below) {
 				// The seabed: what stands there, and whether it still serves the town.
 				const point = seabed.pick(scene.camera, (x / size.width) * 2 - 1, 1 - (y / size.height) * 2);
 				const b = point ? sunk.find((one) => Math.hypot(one.wx - point.x, one.wz - point.z) < 3) : undefined;
 				if (b && point) {
-					areas();
+					rateBed();
 					const name = SEABED.find((kind) => kind.id === b.kind)?.label ?? "";
 					const out = !serving.includes(b);
-					ui.tip(tool === "clear" ? `Clear ${name}` : out ? `${name} · Out of reach` : name, x, y, out, [out ? `The town has drifted away: it serves within ${shown(SEABED_REACH)} m of the town's edge` : "", b.kind === "anchor" && anchorsUp ? "Hauled up" : "", ...seabedLines(b.kind, fishAt(b.wx, b.wz), oreAt(b.wx, b.wz), books(), "here", foulAt(b.x, b.z, nodeList, serving))].filter(Boolean));
+					ui.tip(tool === "clear" ? `Clear ${name}` : out ? `${name} · Out of reach` : name, x, y, out, [out ? `The town has drifted away: it serves within ${shown(SEABED_REACH)} m of the town's edge` : "", b.kind === "anchor" && anchorsUp ? "Hauled up" : "", ...seabedLines(b.kind, fishAt(b.wx, b.wz), oreAt(b.wx, b.wz), books(), "here", foulAt(b.x, b.z, serving))].filter(Boolean));
 					return true;
 				}
 			}
-			// A deck of the hex floor has nothing to say: it is only a floor now.
 			ui.tip(null);
 			return false;
 		},
@@ -11065,8 +9331,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 						...rest.map(({ base, n }) => `${base.name}: ${base.summary?.residents ?? 0} residents · pays ${fmt(awayPay(n))} / shift${connected(index, n) ? " · lane" : ""}`),
 						lanes.powerIn + lanes.foodIn > 0.05 ? `Lanes bring: ${[lanes.powerIn > 0.05 && `power ${fmt(lanes.powerIn)}`, lanes.foodIn > 0.05 && `food ${fmt(lanes.foodIn)}`].filter(Boolean).join(" · ")}` : "",
 						lanes.powerOut + lanes.foodOut > 0.05 ? `Lanes take: ${[lanes.powerOut > 0.05 && `power ${fmt(lanes.powerOut)}`, lanes.foodOut > 0.05 && `food ${fmt(lanes.foodOut)}`].filter(Boolean).join(" · ")}` : "",
-						away.ore + away.goods > 0.05 ? `Last shift the lanes landed: ${[away.ore > 0.05 && `ore ${fmt(away.ore)}`, away.goods > 0.05 && `goods ${fmt(away.goods)}`].filter(Boolean).join(" · ")}` : "",
-						`A lane carries up to ${LANE_CARRIES.power} power, ${LANE_CARRIES.food} food, ${LANE_CARRIES.ore} ore and ${LANE_CARRIES.goods} goods a shift`,
+						`A lane carries up to ${LANE_CARRIES.power} power and ${LANE_CARRIES.food} food a shift`,
 						"Credits, the tier and Renown are shared. Bases lists them all",
 					].filter(Boolean),
 				};
@@ -11089,14 +9354,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		describe(id: SeabedId): { title: string; lines: string[] } {
 			const cost = sunkCost(id);
 			const label = SEABED.find((kind) => kind.id === id)?.label ?? "";
-			return { title: mode.creative || !cost ? label : `${label} · ${tag(id, cost)}`, lines: [...seabedLines(id, 0.5, 0.5, books(), "in ordinary water"), id === "foundation" || id === "anchor" ? "Pick it, then tap a deck" : `Serves the base within ${shown(SEABED_REACH)} m of its edge`] };
+			return { title: mode.creative || !cost ? label : `${label} · ${tag(id, cost)}`, lines: [...seabedLines(id, 0.5, 0.5, books(), "in ordinary water"), id === "foundation" || id === "anchor" ? "Pick it, then tap your base" : `Serves the base within ${shown(SEABED_REACH)} m of its edge`] };
 		},
 		/** The town's settings, for the town hall. */
 		town: () => ({ climate: climate.id, tax, fishTax, mineTax }),
 		/** A far sea's own store in reach, for tests and for whatever shows it: its name, or null. */
 		hoard: () => hoardHere()?.mark.label ?? null,
-		/** The practice lake: whether this world is practice, the targets reached, and how much has been built and hung under the decks. */
-		gym: () => ({ on: world.gym === true, lake: seaNow.first.id === GYM, reached: [...practised], buoys: [...practised].filter((label) => label.startsWith("Buoy")).length, parts: kitWorks.size(), rooms: [...lowers.values()].reduce((sum, fits) => sum + fits.length, 0) }),
+		/** The practice lake: whether this world is practice, the targets reached, and how much has been built. */
+		gym: () => ({ on: world.gym === true, lake: seaNow.first.id === GYM, reached: [...practised], buoys: [...practised].filter((label) => label.startsWith("Buoy")).length, parts: kitWorks.size() }),
 		/** For tests: the colonist put in the water of a sea, `dx`, `dz` from its middle, with its land built round them. Returns where that is in the world. */
 		testBiome(id: string, dx = 0, dz = 0) {
 			const sea = biomeOf(id);
@@ -11148,10 +9413,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		/** The tier the base stands at (tiers.ts): its number from 0, and its name. */
 		tier: () => ({ n: tier, name: tierName(tier) }),
 		/** Where this player is, for the others on the network: in the world's own frame, and in what. */
-		/** Whether a point in the world's frame is land, a village's decks or a town's: somewhere a boat cannot go. */
+		/** Whether a point in the world's frame is land: somewhere a boat cannot go. */
 		blocked(x: number, z: number) {
-			const [tx, tz] = [x - adrift.x, z - adrift.z];
-			return (ground(tx, tz) ?? -9) > -0.3 || raft.nearestDeck(tx, tz).d < TUG_ROOM;
+			return (ground(x - adrift.x, z - adrift.z) ?? -9) > -0.3;
 		},
 		/** How far the world has drifted under the town: what is placed in the world's frame is drawn this much off. */
 		drift: () => ({ x: adrift.x, z: adrift.z }),
@@ -11162,10 +9426,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			const [x, z] = at ? [at.x, at.z] : [centre.x, centre.z];
 			// In a boat: how deep it has dived, or how high it flies. On foot: above the still sea, on a deck or the land.
 			const flying = tug ? Math.max(0, (tug.y ?? -9) - raft.heightAt(tug.x, tug.z, 1)) : 0;
-			const onDock = !tug && !me.wet && !me.ashore && !me.level && !me.stair && uses.get(raft.nearestDeck(me.x, me.z).i) === "dock";
 			// Standing on a friend's deck is standing on a deck: they draw it at its own height in their game.
 			const visiting = !tug && me.ashore && peerGround(me.x, me.z) !== null;
-			const y = tug ? ((tug.depth ?? 0) > 0.02 ? -(tug.depth ?? 0) : flying) : me.wet ? -me.depth : visiting ? FREEBOARD + 0.03 : me.ashore ? (ground(me.x, me.z) ?? 0) : FREEBOARD + me.y + (onDock ? DOCK_DECK : 0);
+			const y = tug ? ((tug.depth ?? 0) > 0.02 ? -(tug.depth ?? 0) : flying) : me.wet ? -me.depth : visiting ? FREEBOARD + 0.03 : me.ashore ? (ground(me.x, me.z) ?? 0) : FREEBOARD + me.y;
 			// The town is the same object from one frame to the next until a second has gone by: the net sends it only when it is another.
 			if (!townSaid || time - townSaid.at > 1 || townSaid.dx !== adrift.x || townSaid.dz !== adrift.z) {
 				const made = {
@@ -11175,7 +9438,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					base: {
 						x: (world.bases[index]?.at.x ?? 0) + adrift.x,
 						z: (world.bases[index]?.at.z ?? 0) + adrift.z,
-						decks: raft.decks().slice(0, 60).map((deck) => [Math.round((deck.x + adrift.x) * 100) / 100, Math.round((deck.z + adrift.z) * 100) / 100] as [number, number]),
 						// What the base comes to; what is built of it goes in `mods` (net.ts `Town`).
 						town: { cells: kitTally().cells, machines: kitTally().machines + sunk.length, residents },
 						...saidMods(),
@@ -11216,7 +9478,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 				if (!drawn || drawn.kind !== kind) {
 					if (drawn) dropPeer(drawn);
 					const now = performance.now();
-					drawn = { kind, boat: kind ? createBoat(scene, kind) : null, figure: kind ? null : bodies.body(peer.tint, lookOf(peer.look)), decks: null, deckKey: drawn?.deckKey ?? "", baseSeen: drawn?.baseSeen, parked: drawn?.parked, town: drawn?.town, beacon: drawn?.beacon, glide: drawn?.glide ?? { x: peer.x, y: peer.y, z: peer.z, heading: peer.heading, tx: peer.x, ty: peer.y, tz: peer.z, th: peer.heading, vx: 0, vz: 0, heard: now, drawn: now } };
+					drawn = { kind, boat: kind ? createBoat(scene, kind) : null, figure: kind ? null : bodies.body(peer.tint, lookOf(peer.look)), parked: drawn?.parked, beacon: drawn?.beacon, glide: drawn?.glide ?? { x: peer.x, y: peer.y, z: peer.z, heading: peer.heading, tx: peer.x, ty: peer.y, tz: peer.z, th: peer.heading, vx: 0, vz: 0, heard: now, drawn: now } };
 					peers.set(peer.id, drawn);
 				}
 				const at = glideTo(drawn.glide, peer, performance.now());
@@ -11235,7 +9497,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					// Their height is told from the still sea: here it is put on the sea as this game has it. Their town is drawn
 					// riding the swell at its middle, so on its decks they ride with it; in the water, with the water they are in.
 					const wet = peer.on ? peer.on === "water" : at.y < -0.02;
-					const lift = peer.on === "land" ? 0 : wet ? (at.y > -0.3 ? raft.heightAt(x, z, 1) : 0) - 0.09 : raft.nearestDeck(x, z).d < 1.02 ? raft.deckLift(x, z) : peer.base ? raft.heightAt(peer.base.x - adrift.x, peer.base.z - adrift.z, raft.deckChop()) : raft.heightAt(x, z, raft.deckChop());
+					const lift = peer.on === "land" ? 0 : wet ? (at.y > -0.3 ? raft.heightAt(x, z, 1) : 0) - 0.09 : peer.base ? raft.heightAt(peer.base.x - adrift.x, peer.base.z - adrift.z, raft.deckChop()) : raft.heightAt(x, z, raft.deckChop());
 					drawn.figure.group.position.set(x, at.y + lift, z);
 					drawn.figure.group.rotation.y = -at.heading + Math.PI / 2;
 					// What is in their hand, and a telescope drawn out at their eye.
@@ -11256,22 +9518,8 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 					drawn.parked.boat.moveTo(left.x - adrift.x, left.z - adrift.z);
 					drawn.parked.boat.face(-left.heading);
 				}
-				// Their town, as the towns of other bases are drawn: its decks and every build at its own height, redrawn only
-				// when it changes. One founded on this town's own spot is left out (it would stand through this one); they show
-				// as a boat or a figure all the same.
-				const town = peer.base?.town;
+				// What they have built, as they built it.
 				hearBuild(peer.id, peer.base);
-				// Looked at again only when another town has come over the network, not every frame.
-				const key = peer.base === drawn.baseSeen ? drawn.deckKey : JSON.stringify([peer.base?.x, peer.base?.z, town ?? peer.base?.decks ?? []]);
-				drawn.baseSeen = peer.base;
-				if (key !== drawn.deckKey) {
-					drawn.deckKey = key;
-					const own = raft.decks().map((deck) => [deck.x + adrift.x, deck.z + adrift.z] as const);
-					const atop = (peer.base?.decks ?? []).some(([dx, dz]) => own.some(([ox, oz]) => Math.hypot(dx - ox, dz - oz) < 1.2));
-					drawn.town = town && peer.base && !atop ? peer.base.decks.map(([dx, dz]) => ({ x: dx, z: dz, bx: peer.base?.x ?? dx, bz: peer.base?.z ?? dz })) : [];
-					peerDecks.length = 0;
-					for (const other of peers.values()) peerDecks.push(...(other.town ?? []));
-				}
 				// A marker over each of them that turns and can be seen from far off, in any weather: gold, lit at night.
 				const [mx, mz] = [x, z];
 				const head = drawn.boat ? Math.max(0, at.y) + 1.1 + raft.heightAt(x, z, 1) : (drawn.figure?.group.position.y ?? 0) + 0.34;
@@ -11306,17 +9554,14 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		camera: follow,
 		save: persist,
 		/** The drift and the anchors, for the Sea list: how the town is moving, what holds it, and what another anchor costs. */
-		anchors: () => ({ ...driftNow(), cost: tag("anchor", anchorCost()), room: kitTieRoom() > 0 || raft.list().some((i) => !isUpper(i) && raft.state(i) === "moored" && !sunk.some((b) => b.deck === i)) }),
+		anchors: () => ({ ...driftNow(), cost: tag("anchor", anchorCost()), room: kitTieRoom() > 0 }),
 		setAnchors,
-		/** Drops one more anchor, under the first deck nothing holds, or else off what is built with the kit. False if there is no room for one, or the credits are short. */
+		/** Drops one more anchor off what is built with the kit. False if there is no room for one, or the credits are short. */
 		addAnchor() {
-			const deck = raft.list().find((i) => !isUpper(i) && raft.state(i) === "moored" && !sunk.some((b) => b.deck === i));
-			const spot = deck === undefined && kitTieRoom() > 0 ? kitTieSpot() : null;
-			if (deck === undefined && !spot) return false;
-			const p = deck === undefined ? { x: size.width / 2, y: size.height / 2 } : at(deck);
-			if (!pay("anchor", anchorCost(), p.x, p.y)) return false;
-			if (spot) tie("anchor", KIT_TIED, spot);
-			else if (deck !== undefined) tie("anchor", deck);
+			const spot = kitTieRoom() > 0 ? kitTieSpot() : null;
+			if (!spot) return false;
+			if (!pay("anchor", anchorCost(), size.width / 2, size.height / 2)) return false;
+			tie("anchor", spot);
 			audio.dock();
 			return true;
 		},
@@ -11334,7 +9579,7 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 						active: n === index,
 						good: goodFor(n === index ? here : base.at),
 						residents: n === index ? residents : (base.summary?.residents ?? 0),
-						platforms: n === index ? raft.moored() : (base.summary?.platforms ?? 2),
+						cells: n === index ? kitTally().cells : (base.summary?.cells ?? 0),
 						...trade,
 						far: Math.hypot(at.x - mine.x, at.z - mine.z),
 						anchored: n === index ? holding().share >= 1 : (base.summary?.anchored ?? true),
@@ -11406,8 +9651,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			for (const boat of boats) boat.boat.remove();
 			for (const pair of cargo.values()) for (const one of pair) one.boat.remove();
 			cargo.clear();
-			scene.drop(aimLine);
-			aimLine.geometry.dispose();
 			me.mesh = null;
 			guests.length = 0;
 			bodies.dispose();
@@ -11447,8 +9690,6 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 			trash.dispose();
 			ui.fade(null);
 			models.dispose();
-			structures.reset();
-			hull.reset();
 			seabed.clear();
 			seabed.shift(0, 0);
 			scenery.shift(0, 0);

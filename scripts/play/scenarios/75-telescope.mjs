@@ -220,7 +220,7 @@ export default [
 		timeout: 180000,
 		async run(ctx) {
 			const game = await colonist(ctx);
-			await game.call(`[g.testHold("telescope"), g.testGo("quay"), g.testVessel("dinghy"), g.testRun(1)]`);
+			await game.call(`[g.testHold("telescope"), g.testGo("home"), g.testVessel("dinghy"), g.testRun(1)]`);
 			truthy((await game.g(`d.me`)).aboard >= 0, "aboard");
 			await game.call(`g.testWhale(false)`);
 			// The whale comes up a long way off: waited for until its back is out of the water.

@@ -9,7 +9,6 @@ import "@fontsource/anton";
 import { Vector3 } from "three";
 import { onFrame } from "@/lab/lib/motion";
 import type { Mood } from "./game/faces";
-import { clearWater, thinOut } from "./game/raft";
 import { type BiomeSpec, BIOMES, biomeForSave, biomeLines, biomeOf, GYM, HOME } from "./game/biomes";
 import { clearOrigin, createScenery } from "./game/scenery";
 import { createSeabed, floorAt, SEABED } from "./game/seabed";
@@ -78,7 +77,6 @@ const start = async () => {
 	// A phone, held either way: the lightest drawing the scene has.
 	const lite = matchMedia("(any-pointer: coarse)").matches && Math.min(innerWidth, innerHeight) < 600;
 	const scene = createScene(canvas, { compact: compact || lite, lite });
-	thinOut(scene);
 	quality(() => scene.coarsen());
 	// A save that cannot be read is put by, not lost, and the copy made before the last visit's first write is offered in its place.
 	const kept = loadWorld();
@@ -128,7 +126,7 @@ const start = async () => {
 		const key = thePlace();
 		if (key === settled) return;
 		settled = key;
-		clearWater(scene, scenery.show(thePlace()));
+		scenery.show(thePlace());
 	};
 	// The sea a world is begun in: every natural one, the gentlest first. The mythical ones are found, not chosen, and the lake is the practice button's.
 	const seas = chooser(
@@ -440,7 +438,7 @@ const start = async () => {
 		if (!aside.x && !aside.z) return base;
 		const made = movedTowns.get(base);
 		if (made && made.sign === sign && made.x === aside.x && made.z === aside.z) return made.town;
-		const town = { ...base, x: base.x + sign * aside.x, z: base.z + sign * aside.z, decks: base.decks.map(([x, z]) => [x + sign * aside.x, z + sign * aside.z] as [number, number]) };
+		const town = { ...base, x: base.x + sign * aside.x, z: base.z + sign * aside.z };
 		movedTowns.set(base, { sign, x: aside.x, z: aside.z, town });
 		return town;
 	};
@@ -800,8 +798,6 @@ const start = async () => {
 		scenery.frame(from?.origin ?? [sea.x, sea.z]);
 		for (let n = 0; n < 4 && scenery.near(0, 0); n++);
 		const blocked = (x: number, z: number) => scenery.blocked(x, z);
-		// The loose pontoons were only the start screen's: the yard builds every platform from here on.
-		clearWater(scene, blocked, true);
 		// A world keeps the survey it was founded from: its bases know their sites by number. (`?survey=1` founds a new
 		// one on the survey as it was before sites were chosen to differ: the browser suite's older scenarios were written
 		// on its first site.)

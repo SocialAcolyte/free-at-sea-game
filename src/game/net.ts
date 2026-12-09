@@ -19,8 +19,8 @@ export interface Presence {
 	/** What they are aboard, if anything. */
 	vessel: string | null;
 	tint: [number, number, number];
-	/** Where their base is: its middle, the footprint it stands on, what it comes to (`town`), and what is built of it (`mods`, with its key `mk`). */
-	base?: { x: number; z: number; decks: [number, number][]; town?: Town; mk?: number; mods?: Mods } | null;
+	/** Where their base is: its middle, what it comes to (`town`), and what is built of it (`mods`, with its key `mk`). */
+	base?: { x: number; z: number; town?: Town; mk?: number; mods?: Mods } | null;
 	/** Who they look like: a look's id from skins.ts. */
 	look?: string;
 	/** What is in their hand (a tool's id from tech.ts), and whether it is a telescope drawn out at the eye. */
@@ -131,8 +131,8 @@ const finite = (n: unknown): n is number => typeof n === "number" && Number.isFi
 /**
  * A player's base as the others are told of it: what it comes to, counted as the tiers count it (tiers.ts), and who
  * lives there. What is built goes with it in `mods`, part for part. A player on a game from before the free builder
- * sends its hex decks here instead (berths, uses, levels): that is not read, and their base is drawn from their kit
- * alone.
+ * sends its hex decks with it (`decks`, berths, uses, levels): those are not read, and their base is drawn from their
+ * kit alone.
  */
 export interface Town {
 	/** Cells of deck built with the kit, and machines at work. */
@@ -169,7 +169,6 @@ const modsOf = (m: unknown): Mods | null => {
 	const which = frames.f && Array.isArray(s) && s.length === d.length / 4 && s.every(finite) ? { s: s as number[] } : {};
 	return { k, o: [o[0], o[1]], d: d as number[], ...(frames.f && which.s ? { ...frames, ...which } : {}) };
 };
-const pair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
 /** The most a count in a town can be: a base far bigger than one message could carry is still said to be so. */
 const TOWN_MOST = 1e6;
 const count = (n: unknown) => (finite(n) && n >= 0 ? Math.min(TOWN_MOST, Math.round(n)) : null);
@@ -273,8 +272,8 @@ const presence = (m: Record<string, unknown>): Presence | null => {
 	if (base === null) out.base = null;
 	else if (base !== undefined) {
 		const town = base as Record<string, unknown>;
-		if (typeof base !== "object" || !finite(town.x) || !finite(town.z) || !Array.isArray(town.decks) || !town.decks.every(pair)) return null;
-		out.base = { x: town.x, z: town.z, decks: town.decks.map(([dx, dz]) => [dx, dz]) };
+		if (typeof base !== "object" || !finite(town.x) || !finite(town.z)) return null;
+		out.base = { x: town.x, z: town.z };
 		const built = townOf(town.town);
 		if (built) out.base.town = built;
 		if (finite(town.mk)) out.base.mk = town.mk;

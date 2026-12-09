@@ -169,7 +169,7 @@ export default [
 			matches(await helm(game), /ROWING/i, "the helm says she is rowed");
 			matches(await prompt(game), /OARS/i, "W and S are the oars now");
 			// Beside the quay, with the base making power to spare, she charges fast.
-			await game.call(`[g.testDrive(0, 0), g.testGo("quay"), g.testFuel({ level: 0.2 }), g.testRun(1)]`);
+			await game.call(`[g.testDrive(0, 0), g.testGo("home"), g.testFuel({ level: 0.2 }), g.testRun(1)]`);
 			const lead = await game.g(`${FUEL}.shore`);
 			if (lead > 0) {
 				await game.call(`g.testRun(10)`);
@@ -288,7 +288,7 @@ export default [
 		async run(ctx) {
 			const game = await colonist(ctx);
 			// What the tug holds is read off her: a fifth of it in her, half of it in oil at the quay and a sixth in bio-fuel.
-			await game.call(`[g.testGo("wreck"), g.testVessel("tug"), g.testGo("quay")]`);
+			await game.call(`[g.testGo("wreck"), g.testVessel("tug"), g.testGo("home")]`);
 			const holds = Math.round((await game.call(`g.testFuel({ level: 0.2 })`)).oil / 0.2);
 			const [inHer, quayOil, quayBio] = [holds * 0.2, Math.round(holds * 0.5), Math.round(holds / 6)];
 			await game.call(`[g.testFuel({ store: { oil: ${quayOil}, bio: ${quayBio} } }), g.setAbove(false), g.testLook(0), g.testDrive(0, 0), g.testRun(0.5)]`);

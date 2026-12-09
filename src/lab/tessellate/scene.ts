@@ -1,33 +1,23 @@
 import * as THREE from "three";
 import { clamp, lerp, smoothstep } from "@/lab/lib/motion";
-import { buildPlan, joined } from "./layout";
 import { lightAt, type Look } from "./day";
 import { LAMPLIGHT, lightUniforms, MAX_LIGHTS, type PointLight } from "./lights";
 import commonRaw from "./shaders/common.glsl?raw";
-import hexFrag from "./shaders/hex.frag?raw";
-import hexVert from "./shaders/hex.vert?raw";
 import shadow from "./shaders/shadow.glsl?raw";
 import skyFrag from "./shaders/sky.frag?raw";
 import skyVert from "./shaders/sky.vert?raw";
 import waterFrag from "./shaders/water.frag?raw";
 import waterVert from "./shaders/water.vert?raw";
 
-type Rgb = readonly [number, number, number];
-
 // Game: the light's keyframes live in `day.ts`; they are still to be had from here.
 export { lightAt, type Look, type Sky } from "./day";
 
 const SUN_AZIMUTH = 3.55;
+/** How far the lab's loose pontoons spread out before they joined into its city, and that city's radius: the opening shot and the sun's view are still framed by them. */
 const SPREAD = 1.9;
+const CITY = 37 * 1.5;
 const SUN_DISTANCE = 500;
 const FOV = 40;
-/** Game: spare prism instances, enough to build on every pontoon the lab makes. */
-const SPARE = 9000;
-const TIERS = { top: 0, bevel: 1, base: 2 } as const;
-const PARTS = { deck: 0, chamfer: 1, wall: 2 } as const;
-/** Deck inset: the chamfer runs from here out to the full radius. */
-const DECK = 0.93;
-
 /** Game: flames and lamps, and lightning, are read by every shader: their uniforms and the light itself go in front. */
 const common = `${LAMPLIGHT}\n${commonRaw}`;
 
@@ -61,73 +51,6 @@ const seaAt = (x: number, z: number, time: number, calm: number) => {
 		return amp * calm * Math.sin((k * (dx * x + dz * z)) / n - speed * time);
 	};
 	return (train(1, 0.35, 46, 0.5, 0.52) + train(0.8, -0.6, 24, 0.22, 0.78) + train(-0.2, 1, 13, 0.085, 1.1)) * smoothstep(900, 250, Math.hypot(x - seaCentre.x, z - seaCentre.z));
-};
-
-/** A chamfered hexagonal prism of circumradius 1, heights resolved per instance from `aTier`. */
-const hexPrism = () => {
-	const position: number[] = [];
-	const normal: number[] = [];
-	const uv: number[] = [];
-	const tier: number[] = [];
-	const part: number[] = [];
-	const corner = (i: number, r: number) => {
-		const a = (Math.PI / 3) * i + Math.PI / 6;
-		return [Math.cos(a) * r, Math.sin(a) * r] as const;
-	};
-	const push = (x: number, z: number, n: Rgb, u: number, v: number, t: number, p: number) => {
-		position.push(x, 0, z);
-		normal.push(...n);
-		uv.push(u, v);
-		tier.push(t);
-		part.push(p);
-	};
-
-	for (let i = 0; i < 6; i++) {
-		const [ax, az] = corner(i, DECK);
-		const [bx, bz] = corner(i + 1, DECK);
-		const [cx, cz] = corner(i, 1);
-		const [dx, dz] = corner(i + 1, 1);
-		const mid = (Math.PI / 3) * i + Math.PI / 3;
-		const out: Rgb = [Math.cos(mid), 0, Math.sin(mid)];
-		const slant: Rgb = [out[0] * 0.6, 0.8, out[2] * 0.6];
-		const up: Rgb = [0, 1, 0];
-
-		push(0, 0, up, 0, 0, TIERS.top, PARTS.deck);
-		push(bx, bz, up, bx, bz, TIERS.top, PARTS.deck);
-		push(ax, az, up, ax, az, TIERS.top, PARTS.deck);
-
-		const quad = (
-			top: readonly [number, number, number, number],
-			bottom: readonly [number, number, number, number],
-			n: Rgb,
-			tiers: readonly [number, number],
-			p: number,
-		) => {
-			const [tax, taz, tbx, tbz] = top;
-			const [bax, baz, bbx, bbz] = bottom;
-			push(tax, taz, n, i, 1, tiers[0], p);
-			push(tbx, tbz, n, i + 1, 1, tiers[0], p);
-			push(bax, baz, n, i, 0, tiers[1], p);
-			push(tbx, tbz, n, i + 1, 1, tiers[0], p);
-			push(bbx, bbz, n, i + 1, 0, tiers[1], p);
-			push(bax, baz, n, i, 0, tiers[1], p);
-		};
-		quad([ax, az, bx, bz], [cx, cz, dx, dz], slant, [TIERS.top, TIERS.bevel], PARTS.chamfer);
-		quad([cx, cz, dx, dz], [cx, cz, dx, dz], out, [TIERS.bevel, TIERS.base], PARTS.wall);
-		// Game: a bottom to the hull, for the view from under the water.
-		const down: Rgb = [0, -1, 0];
-		push(0, 0, down, i + 0.5, 0, TIERS.base, PARTS.wall);
-		push(cx, cz, down, i, 0, TIERS.base, PARTS.wall);
-		push(dx, dz, down, i + 1, 0, TIERS.base, PARTS.wall);
-	}
-
-	const geometry = new THREE.InstancedBufferGeometry();
-	geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
-	geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
-	geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-	geometry.setAttribute("aTier", new THREE.Float32BufferAttribute(tier, 1));
-	geometry.setAttribute("aPart", new THREE.Float32BufferAttribute(part, 1));
-	return geometry;
 };
 
 /** Rings spaced geometrically: fine under the settlement, coarse out to the horizon. */
@@ -244,25 +167,6 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 	let ratio = pinned || (modest && devicePixelRatio >= 1.5 ? Math.min(cap, 1.25) : cap);
 	renderer.setPixelRatio(ratio);
 
-	const spare = compact ? SPARE / 2 : SPARE;
-	// Game: the same pontoons at every window size, so a town saved on one screen opens on another.
-	const lab = buildPlan(37);
-	// Game: hidden spare prisms after the lab's cells, for whatever the player builds on a deck.
-	const grown = (data: Float32Array, size: number) => {
-		const out = new Float32Array(data.length + spare * size);
-		out.set(data);
-		return out;
-	};
-	const plan = {
-		...lab,
-		home: grown(lab.home, 2),
-		seed: grown(lab.seed, 2),
-		timing: grown(lab.timing, 2).fill(2, lab.count * 2),
-		shape: grown(lab.shape, 3),
-		kind: grown(lab.kind, 1).fill(4, lab.count),
-		rand: grown(lab.rand, 4),
-	};
-	for (let i = lab.count * 4; i < plan.rand.length; i++) plan.rand[i] = Math.random();
 	const shadowSize = lite ? 512 : compact ? 1024 : 2048;
 	let shadowTick = 0;
 	const shadowTarget = new THREE.WebGLRenderTarget(shadowSize, shadowSize, {
@@ -272,8 +176,6 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 	const uniforms = {
 		uTime: { value: 0 },
 		uSeaCentre: { value: new THREE.Vector2(0, 0) },
-		uProgress: { value: 0 },
-		uSpread: { value: SPREAD },
 		uCalm: { value: 1 },
 		uSeaAlpha: { value: 1 },
 		// Game: 1 while the camera is under the sea's surface.
@@ -364,94 +266,13 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	// Game: it is drawn wherever the eye is, so it is never out of view.
 	sea.frustumCulled = false;
 
-	const hexes = hexPrism();
-	hexes.instanceCount = plan.count + spare;
-	const instanced = (name: string, data: Float32Array, size: number) =>
-		hexes.setAttribute(name, new THREE.InstancedBufferAttribute(data, size));
-	instanced("aHome", plan.home, 2);
-	instanced("aSeed", plan.seed, 2);
-	instanced("aTiming", plan.timing, 2);
-	instanced("aShape", plan.shape, 3);
-	instanced("aKind", plan.kind, 1);
-	instanced("aRand", plan.rand, 4);
-	// Game: crop growth per deck; below zero is the lab's plain garden bed.
-	instanced("aGrow", new Float32Array(plan.count + spare).fill(-1), 1);
-	// Game: which of the game's own deck patterns or prism finishes a cell wears; 0 is the lab's.
-	instanced("aStyle", new Float32Array(plan.count + spare), 1);
-	const city = new THREE.Mesh(hexes, material(hexVert, hexFrag, { side: THREE.DoubleSide }));
-	// Game: a town in play uses a few hundred of these twelve thousand cells; the rest are shrunk to nothing but were
-	// still put through the vertex shader twice a frame (once for the sun's view). So the cells in use are copied, when
-	// any of them changes, into a geometry of their own, and that is what is drawn.
-	const PER_CELL = ["aHome", "aSeed", "aTiming", "aShape", "aKind", "aRand", "aGrow", "aStyle"] as const;
-	const live = new THREE.InstancedBufferGeometry();
-	live.index = hexes.index;
-	for (const [name, attribute] of Object.entries(hexes.attributes)) if (!(attribute as THREE.InstancedBufferAttribute).isInstancedBufferAttribute) live.setAttribute(name, attribute);
-	for (const name of PER_CELL) {
-		const from = hexes.getAttribute(name) as THREE.InstancedBufferAttribute;
-		const to = new THREE.InstancedBufferAttribute(new Float32Array(from.array.length), from.itemSize);
-		to.setUsage(THREE.DynamicDrawUsage);
-		live.setAttribute(name, to);
-	}
-	live.instanceCount = 0;
-	// Which cells are in use is worked out again only when a shape has changed; and an attribute is copied (and sent to
-	// the GPU, as far as the cells in use go and no farther) only when it is the one that changed. A town with crops
-	// changes `aGrow` every frame: that used to send all eight attributes of all twelve thousand cells each time.
-	const kept = new Int32Array(plan.count + spare);
-	const copied = new Map<string, number>();
-	let [keeping, shaped, whole] = [0, -1, false];
-	const gatherLive = () => {
-		const total = plan.count + spare;
-		const shapes = hexes.getAttribute("aShape") as THREE.InstancedBufferAttribute;
-		let again = false;
-		if (shapes.version !== shaped) {
-			shaped = shapes.version;
-			const shape = shapes.array;
-			let n = 0;
-			for (let i = 0; i < total; i++) {
-				if (shape[i * 3] === 0) continue;
-				if (kept[n] !== i) again = true;
-				kept[n++] = i;
-			}
-			if (n !== keeping) again = true;
-			keeping = n;
-			// Most of them in use (the start screen, a great city): the whole set as it is.
-			const all = n > total * 0.6;
-			if (all !== whole) again = true;
-			whole = all;
-		}
-		if (whole) return void (city.geometry = hexes);
-		for (const name of PER_CELL) {
-			const from = hexes.getAttribute(name) as THREE.InstancedBufferAttribute;
-			if (!again && copied.get(name) === from.version) continue;
-			copied.set(name, from.version);
-			const to = live.getAttribute(name) as THREE.InstancedBufferAttribute;
-			const [size, source, target] = [from.itemSize, from.array as Float32Array, to.array as Float32Array];
-			for (let n = 0; n < keeping; n++) {
-				const i = (kept[n] as number) * size;
-				for (let k = 0; k < size; k++) target[n * size + k] = source[i + k] as number;
-			}
-			to.clearUpdateRanges();
-			to.addUpdateRange(0, keeping * size);
-			to.needsUpdate = true;
-		}
-		live.instanceCount = keeping;
-		city.geometry = live;
-	};
-	city.frustumCulled = false;
-	const depth = new THREE.ShaderMaterial({
-		uniforms,
-		vertexShader: `${common}\n${hexVert}`,
-		fragmentShader: "void main(){gl_FragColor=vec4(1.);}",
-		side: THREE.DoubleSide,
-	});
-
-	for (const mesh of [sky, deep, sea, city]) {
+	for (const mesh of [sky, deep, sea]) {
 		mesh.frustumCulled = false;
 		scene.add(mesh);
 	}
 
 	let splashes = 0;
-	/** Game: meshes of its own, drawn with the lab's light but kept out of the hexes' shadow pass. */
+	/** Game: meshes of its own, drawn with the lab's light. */
 	const extras: THREE.Object3D[] = [];
 	/** Game: the meshes of what casts as a group (`userData.casts`), as they were before the sun's view was drawn: mesh, material, shown. */
 	const parts: (THREE.Mesh | THREE.Material | boolean)[] = [];
@@ -672,7 +493,6 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		const raining = uniforms.uRain.value;
 		uniforms.uWet.value = clamp(uniforms.uWet.value + (raining > 0.02 ? (passed * (0.3 + 0.7 * raining)) / 20 : -passed / 90));
 		uniforms.uTime.value = time;
-		uniforms.uProgress.value = p;
 		uniforms.uCalm.value = look?.calm ?? lerp(1, 0.55, smoothstep(0.45, 0.85, p));
 
 		const light = look?.light ?? lightAt(p);
@@ -694,7 +514,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		// Low and oblique among the loose pontoons, rising to a plan view of the finished city.
 		const rise = smoothstep(0.05, 0.78, p);
 		const tan = Math.tan((FOV * Math.PI) / 360);
-		const plan_ = (plan.radius * 0.98) / (tan * Math.sqrt(Math.max(camera.aspect, 0.5)));
+		const plan_ = (CITY * 0.98) / (tan * Math.sqrt(Math.max(camera.aspect, 0.5)));
 		const elevation = lerp(0.105, 1.5, rise ** 1.25);
 		const distance = lerp(compact ? 46 : 54, plan_, rise ** (compact ? 1.05 : 1.6));
 		const azimuth = 0.9 + p * 1.1 + Math.sin(time * 0.05) * 0.02;
@@ -726,14 +546,13 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		// asks where a point of the world is on the screen must be told by where the eye is now): nothing is drawn.
 		if (!draw) return;
 		timed();
-		gatherLive();
 		sift();
 		// Game: on a phone the sun's view is drawn every third frame; it moves slowly, and the frame is what it costs.
 		// Its fit is taken only when it is drawn, so the map and the matrix it is read by always agree.
 		shadowTick = (shadowTick + 1) % (lite ? 3 : 1);
 		if (shadowTick === 0) {
-			// Sun's view of the cells, fitted to however far they are still spread.
-			const whole = plan.radius * lerp(SPREAD, 1, smoothstep(0.5, 0.88, p)) * 1.06 + 3;
+			// Sun's view of where the lab's city would stand, fitted to however far it would still be spread.
+			const whole = CITY * lerp(SPREAD, 1, smoothstep(0.5, 0.88, p)) * 1.06 + 3;
 			let reach = whole;
 			focus.set(0, 0, 0);
 			if (view) {
@@ -793,13 +612,10 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 				} else extra.visible = false;
 			}
 			sky.visible = sea.visible = deep.visible = false;
-			const cityLit = city.material;
-			city.material = depth;
 			renderer.setRenderTarget(shadowTarget);
 			renderer.clear();
 			renderer.render(scene, sunCamera);
 			renderer.setRenderTarget(null);
-			city.material = cityLit;
 			sky.visible = sea.visible = true;
 			deep.visible = under;
 			for (let n = 0; n < wearing; n += 2) {
@@ -834,11 +650,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	};
 
 	const api = {
-		// Game: what the raft needs to pick cells and steer them one by one.
 		camera,
-		plan,
-		cells: hexes,
-		spare: { start: plan.count, count: spare },
 		/** Game: a splash at a point: rings spread from it and die away. */
 		ripple(x: number, z: number, strength = 1) {
 			const rings = uniforms.uRipples.value;
@@ -1000,7 +812,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 				const mesh = object as THREE.Mesh;
 				if (!mesh.material) return;
 				worn.push(mesh, mesh.material);
-				mesh.material = (mesh === city ? depth : ((mesh.material as THREE.Material).userData?.depth as THREE.Material | undefined)) as THREE.Material;
+				mesh.material = (mesh.material as THREE.Material).userData?.depth as THREE.Material;
 			});
 			renderer.setRenderTarget(shadowTarget);
 			const shaded = renderer.compileAsync(scene, sunCamera);
@@ -1024,8 +836,6 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		},
 		frame,
 		resize,
-		total: plan.locks.length,
-		joined: (progress: number) => joined(plan, progress),
 		/**
 		 * "Soft": steps the pixel ratio down toward one pixel to the point, and holds it from going back above that;
 		 * returns false once it is there.
@@ -1040,11 +850,10 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		/** Game: what the drawing costs just now, for a readout: the pixel ratio, the GPU's milliseconds a frame (median and nine in ten; 0 where the browser does not say), and what the last frame drew. */
 		cost: () => ({ ratio, gpu: ranked(gpuMs, gpuN, 0.5), gpu90: ranked(gpuMs, gpuN, 0.9), gap95: ranked(gapMs, gapN, 0.95), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length ?? 0, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }),
 		dispose: () => {
-			for (const mesh of [sky, sea, city]) {
+			for (const mesh of [sky, deep, sea]) {
 				mesh.geometry.dispose();
 				mesh.material.dispose();
 			}
-			depth.dispose();
 			shadowTarget.dispose();
 			renderer.dispose();
 		},

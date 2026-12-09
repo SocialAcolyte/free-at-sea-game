@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorldSave } from "@/game/bases";
 import type { Save } from "@/game/game";
-import { BUNK_ITEMS, GIVES_BACK, OLD_DOME, OLD_GOODS, OLD_LOWER, OLD_PRICES, OLD_UPPER, STARTER_RAFT } from "@/game/migrate";
+import { BUNK_ITEMS, GIVES_BACK, OLD_DOME, OLD_GOODS, OLD_LOWER, OLD_PRICES, OLD_UPPER, STARTER_RAFT, dropOld, type OldSave } from "@/game/migrate";
 import { partsOfSave } from "@/game/works";
 import type { Site } from "@/game/world";
 
@@ -20,7 +20,7 @@ afterEach(() => Object.defineProperty(globalThis, "location", { value: { search:
 const LEGACY = { won: false, government: "republic", laws: [] };
 
 /** One town as it was saved before there were bases (save 10): only what the migration reads is filled in. */
-const oldTown = (extra: Partial<Save> = {}): Save => ({
+const oldTown = (extra: Partial<OldSave> = {}): OldSave => ({
 	...LEGACY,
 	map: "high-seas",
 	place: "islands",
@@ -53,13 +53,8 @@ const oldTown = (extra: Partial<Save> = {}): Save => ({
 
 /** A base as the free builder saves it: no hex decks, its kit in structures. */
 const kitTown = (extra: Partial<Save> = {}): Save => ({
-	...oldTown(),
-	berths: [],
-	uses: [],
-	homes: [],
+	...dropOld(oldTown()),
 	settlers: 1,
-	ore: 0,
-	goods: 0,
 	kit: { v: 2, s: [[0, 0, 0, 0, [[160, -1, -240, "floor", 0, 0, 0, 0, 0]]]] },
 	...extra,
 });
@@ -130,14 +125,15 @@ describe("loading a world", () => {
 		expect(got?.shared).not.toHaveProperty("government");
 		expect(got?.bases).toHaveLength(1);
 		expect(got?.bases[0]).toMatchObject({ site: -1, name: "Home", at: SITE, summary: null });
-		expect(got?.bases[0]?.save).toMatchObject({ berths: [], uses: [], levels: [], homes: [], map: "high-seas", story: town.story, rank: 2 });
+		expect(got?.bases[0]?.save).toMatchObject({ map: "high-seas", story: town.story, rank: 2 });
+		for (const gone of ["berths", "uses", "levels", "homes"] as const) expect((got?.bases[0]?.save as OldSave | undefined)?.[gone], gone).toBeUndefined();
 		expect(partsOfSave(got?.bases[0]?.save?.kit)).toHaveLength(STARTER_RAFT.length);
 	});
 
 	it("fills in what an old town never had", async () => {
 		const { loadWorld } = await load();
 		const town = oldTown();
-		for (const key of ["rank", "shipped", "story"] as const) delete (town as Partial<Save>)[key];
+		for (const key of ["rank", "shipped", "story"] as const) delete (town as Partial<OldSave>)[key];
 		localStorage.setItem(KEY.old, JSON.stringify(town));
 		expect(loadWorld()?.shared).toMatchObject({ rank: 0, shipped: 0, story: { seen: [], choices: {} } });
 	});
@@ -245,7 +241,7 @@ const beforeTheFreeBuilder = (mode = "medium"): WorldSave =>
 					domes: [[2, 2, 1, "garden"]],
 					kit: [LAMP],
 					drift: [3, -2],
-				} as Save,
+				} as OldSave,
 				summary: { residents: 5, jobs: 3, platforms: 4, builds: 4, power: { made: 2, used: 1 }, food: { made: 2, eaten: 1 } } as never,
 			},
 			{ site: 4, name: "Second", at: { ...SITE, x: 80 }, save: null, summary: { residents: 0, platforms: 2 } as never },
@@ -275,8 +271,9 @@ describe("a world from before the free builder", () => {
 		);
 		// The base: no decks and nothing that went with them; the settlers, the drift and the lane kept.
 		const home = got?.bases[0]?.save;
-		expect(home).toMatchObject({ berths: [], uses: [], levels: [], crops: [], homes: [], owners: [], tugs: 1, settlers: 5, ore: 0, goods: 0, drift: [3, -2] });
-		for (const gone of ["orders", "stock", "uppers", "lowers", "sea", "domes", "marks"] as const) expect(home?.[gone], gone).toBeUndefined();
+		expect(home).toMatchObject({ settlers: 5, drift: [3, -2] });
+		const gones = ["berths", "uses", "levels", "crops", "homes", "owners", "tugs", "ore", "goods", "orders", "stock", "uppers", "lowers", "sea", "domes", "marks"] as const;
+		for (const gone of gones) expect((home as OldSave | undefined)?.[gone], gone).toBeUndefined();
 		expect(got?.lanes).toEqual([[0, 1]]);
 		// The kit, as structures: the starter raft laid round the cell the quay was over (the base's site, 20, −30), and the lamp kept on a floor, legs and a pontoon.
 		expect(home?.kit).toMatchObject({ v: 2 });
@@ -331,31 +328,12 @@ describe("a world from before the free builder", () => {
 		expect(loadWorld()).toMatchObject({ v: 13, shared: { credits: 1000 + Math.round(REFUND) } });
 		expect(importWorld(JSON.stringify(beforeTheFreeBuilder()))).toBe(true);
 		const kept = JSON.parse(localStorage.getItem(KEY.now)!) as WorldSave;
-		expect([kept.v, kept.shared?.credits, kept.bases[0]?.save?.berths]).toEqual([13, 1000 + Math.round(REFUND), []]);
+		expect([kept.v, kept.shared?.credits, (kept.bases[0]?.save as OldSave | undefined)?.berths]).toEqual([13, 1000 + Math.round(REFUND), undefined]);
 	});
 
-	it("leaves a world of this version as it is, the hex floor the game still stands on and all", async () => {
+	it("leaves a world of this version as it is", async () => {
 		const { loadWorld } = await load();
-		const now = world({
-			bases: [
-				{
-					site: 2,
-					name: "Home",
-					at: SITE,
-					save: kitTown({
-						berths: [
-							[0, 0, 0, 0],
-							[1, 1, 0, 0],
-						],
-						uses: [
-							[0, "port"],
-							[1, "bare"],
-						],
-					}),
-					summary: null,
-				},
-			],
-		});
+		const now = world({ bases: [{ site: 2, name: "Home", at: SITE, save: kitTown({ settlers: 3, drift: [1, 2] }), summary: null }] });
 		localStorage.setItem(KEY.now, JSON.stringify(now));
 		expect(loadWorld()).toEqual(now);
 	});

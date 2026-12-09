@@ -513,9 +513,6 @@ export const ui: Ui & Extras = {
 			put("[data-helm-range]", fuel.range);
 			put("[data-helm-sun]", fuel.note);
 		}
-		$("[data-helm-towing]").hidden = state.tow === null;
-		put("[data-helm-tow]", state.tow ?? "");
-		put("[data-helm-berth]", state.berth ? `Berth ${state.berth}` : "");
 		// The mark steered for, and the bearing to it.
 		$("[data-helm-steer]").hidden = !state.steer;
 		put("[data-helm-mark]", state.steer?.label ?? "");

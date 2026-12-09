@@ -25,7 +25,6 @@ import { createCreatures, createZoo } from "./game/creatures";
 import { createMythZoo } from "./game/mythworld";
 import { createPelagic, createPelagicZoo, type Kind as LifeKind } from "./game/pelagic";
 import { SPECIES } from "./game/species";
-import { clearWater } from "./game/raft";
 import { kitBaked, kitPost, STOREY, U } from "./game/kit";
 import { COLOURS, type PartId, PARTS, stylesOf } from "./game/blocks";
 import { BOAT_ARM_AT, BOAT_LAMP_AT, BOAT_NET_AT, BUNK_SLEEP, createBoatArm, type FitId, FLAME_AT, gear } from "./game/gear";
@@ -54,9 +53,6 @@ scene.adopt = ((object: THREE.Object3D) => {
 	if (geometry?.getAttribute("position")) counts.push(geometry.getAttribute("position").count / 3);
 	return adopt(object);
 }) as typeof scene.adopt;
-// Only the gallery's own decks: the lab's cells are put away.
-scene.cells.instanceCount = 0;
-clearWater(scene, () => true, true);
 const models = createModels(scene);
 // Lit and floated the way the models are, so they sit on these decks as they do on the game's.
 const still = scene.shader(vertex(0, 0.15), FRAGMENT);
@@ -536,7 +532,6 @@ let held = false;
 let schoolAt = -1;
 const draw = (time: number) => {
 	scene.resize();
-	models.tick(time);
 	reefBed?.tick(Math.min(time - before, 0.1));
 	life?.tick(Math.min(time - before, 0.1), { x: 0, z: 0, radius: 2 } as Parameters<NonNullable<typeof life>["tick"]>[1]);
 	before = time;
