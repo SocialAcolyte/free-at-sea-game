@@ -78,9 +78,12 @@ export default [
 			// Dragging looks round.
 			await game.page.drag(700, 400, 500, 400);
 			await game.waitFor(`Math.abs(d.camera.yaw - ${first.camera.yaw}) > 0.05`, { what: "the view to turn" });
-			// Above: the view lifts off the body, which is still the player and still walks.
+			// Above: the view lifts off the body, which is still the player and still walks. Over the starter raft it stands
+			// close, framed to the raft (some 12 m up), not as far off as over a grown base.
 			await game.click(`[data-view="above"]`);
-			await game.waitFor(`g.above && d.camera.y > 2`, { what: "the view to lift above the player" });
+			await game.waitFor(`g.above && d.camera.y > d.swimmer.eye.y + 0.5`, { what: "the view to lift above the player" });
+			const lifted = await game.g(`({ up: d.camera.y - d.swimmer.eye.y, off: Math.hypot(d.camera.x - d.swimmer.eye.x, d.camera.z - d.swimmer.eye.z) })`);
+			less(lifted.up + lifted.off, 4, "framed close over the starter raft");
 			equal(await pressed(), "above", "the view the corner marks from above");
 			truthy(await game.dom(`document.body.hasAttribute("data-above")`), "the page is marked for the view from above");
 			await game.waitVisible("[data-self]", { what: "the body's readouts to show from above" });
