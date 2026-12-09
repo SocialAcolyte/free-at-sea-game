@@ -115,9 +115,18 @@ const SCENARIOS = [
 			await game.page.press("j");
 			matches(await step(game, 5, "the step to take something"), /F takes it/i, "in the water");
 			// One thing to do in each line from here: the ladder, the workbench, the tug, its helm.
-			await game.call(`[g.testFind("wood", "float"), g.camera.face(Math.PI)]`);
-			await until(async () => /TAKE/i.test(await game.text("[data-prompt]")), { what: "Take to be offered" });
-			await game.page.press("f");
+			// Over the side by the tug (the colonist comes aboard looking out over the open side, where it is tied): the hull may
+			// nudge the swimmer off the piece between the look and the key, so it is found and pressed for again until taken.
+			await until(
+				async () => {
+					if ((await game.g(`Object.values(d.body.bag).reduce((a, b) => a + b, 0)`)) > 0) return true;
+					await game.call(`[g.testFind("wood", "float"), g.camera.face(Math.PI, 0.05, true), g.testRun(0.1)]`);
+					if (/TAKE/i.test(await game.text("[data-prompt]"))) await game.page.press("f");
+					await sleep(300);
+					return false;
+				},
+				{ timeout: 15000, what: "a piece of driftwood taken" },
+			);
 			matches(await step(game, 6, "the ladder's step"), /^6 OF 11 \| Swim to the ladder\. E climbs it\. \| SKIP$/i, "the ladder has a line of its own");
 			await game.call(`g.testSwim(false)`);
 			matches(await step(game, 7, "the workbench's step"), /^7 OF 11 \| At the workbench, K makes the first thing you can\. \| SKIP$/i, "the workbench has a line of its own");
