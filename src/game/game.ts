@@ -3122,6 +3122,9 @@ export const createGame = ({ scene, seabed, scenery, host, place, site, compact,
 		Object.assign(me, { x: home.x, z: home.z, aboard: -1, ix: 0, iy: 0, y: -RISE, wet: false, depth: 0, ashore: false, up: 0, rising: false, towed: false, move: null, trip: false });
 		Object.assign(me, { vx: 0, vy: 0, vz: 0, wx: 0, wz: 0, work: null, trawl: false, lift: null, asleep: -1 });
 		me.mesh ??= bodies.body(undefined, lookOf(skin));
+		// Looking out over the raft's open side (−z, the ladder side, where the boat is tied and the first driftwood
+		// floats): the open water and what is to be done, not the back row's bunk and tank a step away.
+		follow.face(-Math.PI / 2, 0.05, true);
 		syncKit();
 	};
 	embark();

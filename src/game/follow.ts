@@ -211,11 +211,12 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 			goal.yaw += angle;
 			now.yaw += angle;
 		},
-		/** Turns the view to look along a heading on the water, the short way round, tipped down by `pitch` (radians). */
-		face(heading: number, pitch = 0.05) {
+		/** Turns the view to look along a heading on the water, the short way round, tipped down by `pitch` (radians); `at` once, with no turn to watch. */
+		face(heading: number, pitch = 0.05, at = false) {
 			const turn = heading + Math.PI - goal.yaw;
 			goal.yaw += Math.atan2(Math.sin(turn), Math.cos(turn));
 			goal.pitch = pitch;
+			if (at) [now.yaw, now.pitch] = [goal.yaw, goal.pitch];
 		},
 		/** Back to the raft, at the starting tilt and distance. */
 		home() {
