@@ -366,6 +366,16 @@
 		text-align: center;
 	}
 
+	/* Its first few words alone, where src/ui/phone.ts has found them. */
+	[data-world-about] > span[data-short]:first-of-type {
+		font-size: 0;
+	}
+
+	[data-world-about] > span[data-short]:first-of-type::before {
+		content: attr(data-short);
+		font-size: 0.8rem;
+	}
+
 	/* Back and Start: two halves of a bar along the foot, Start filled. Next is not needed: there is one screen. */
 	.menu:not([data-step="start"]) .nav {
 		flex: none;
@@ -661,8 +671,8 @@
 		display: flex;
 	}
 
-	/* What is seldom wanted on a phone is not offered: the town's own lists are in Town, and the tour, the pictures and the reset are a desk's. */
-	.pause .group > :is(h3, small, [data-list="hall"], [data-list="bases"], [data-list="fleet"], [data-list="sea"], [data-tour-open], [data-picture-open], [data-reset], [data-reset-sure]) {
+	/* What is seldom wanted on a phone is not offered: the town's own lists are in Town, and the tour and the reset are a desk's. */
+	.pause .group > :is(h3, small, [data-list="hall"], [data-list="bases"], [data-list="fleet"], [data-list="sea"], [data-tour-open], [data-reset], [data-reset-sure]) {
 		display: none;
 	}
 

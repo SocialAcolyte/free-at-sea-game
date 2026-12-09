@@ -42,3 +42,15 @@ $("[data-menu-back]").addEventListener("click", () => settingsShown(false));
 new MutationObserver(() => {
 	if (pause.hidden) settingsShown(false);
 }).observe(pause, { attributes: true, attributeFilter: ["hidden"] });
+
+// What the sea is, in its first few words: a phone shows them alone (phone.css), the rest is for a desk.
+const about = $("[data-world-about]");
+const shorten = () => {
+	const first = about.querySelector("span");
+	if (!first) return;
+	const [head = "", rest = ""] = first.textContent.split(/:\s*/, 2);
+	const short = (/^no land$/i.test(head) && rest ? rest : head).split(/[,;]\s*/)[0] ?? "";
+	first.dataset.short = short.charAt(0).toUpperCase() + short.slice(1);
+};
+new MutationObserver(shorten).observe(about, { childList: true, subtree: true, characterData: true });
+shorten();
