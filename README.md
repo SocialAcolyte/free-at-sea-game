@@ -50,7 +50,8 @@ npm run dev        # http://localhost:5190
 The start screen offers **Lake**, **New World**, and **Continue** once a world is saved.
 
 - **Lake** is practice: calm fresh water with no sea animals in it, everything free and nothing that can kill, prompts
-  of its own, and nothing saved. A new player is offered it first.
+  of its own (laying a deck out over the starter raft's open side among them), goals for the kit (decks out from the
+  raft, a room walled and decked over, a machine, the buoys), and nothing saved. A new player is offered it first.
 - **New World** asks for your look and a name, then the world: the sea to begin in (one of the eight natural seas;
   the six mythical ones are found, not chosen) and how hard, Easy, Medium or Hard, with Creative as a switch beside
   them (everything free, everything learned, nothing kills). Start shows a survey of six sites; Establish founds the
@@ -104,8 +105,9 @@ the boats and the builder drones, and gives the body more lives, carrying and br
 a sea or a village found, a legend sighted, a page read, a field guide entry, a night lived through. The villages out
 on the water (a fishing village, a trading post, a boatyard, a salt works, pearl divers, a lighthouse, a research
 station) are lived in: their people have names, faces and trades, and talk to whoever comes up to them. Each village
-has a chain of missions that ends by sending you on to the next, and a notice board of small jobs; settlers ask to
-come aboard once the base is an Outpost or the first day is out, and have missions of their own.
+has a chain of missions that ends by sending you on to the next, and a notice board of small jobs; castaways ask to
+come aboard while a bunk is free, and once the base is an Outpost or the first day is out those living on it have
+missions of their own.
 
 **The seas.** The world is one atlas of seas, each with its own land, light, weather and life, blended across their
 borders: the Coral Isles, Blue Water, the Fire Islands, the Mangrove Coast, the Kelp Coast, the High Seas, the Stone
