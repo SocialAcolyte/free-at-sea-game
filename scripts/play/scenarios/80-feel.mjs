@@ -627,7 +627,13 @@ export default [
 			// Held still, it lays one and no more.
 			const freeSpot = async () => {
 				// At the open side, looking out over it: at the water past the edge, or past the row just laid.
-				for (const [x, pitch] of [[-0.125, 0.75], [0.125, 0.75], [-0.125, 0.5], [0.125, 0.5], [0, 0.5]]) {
+				for (const [x, pitch] of [
+					[-0.125, 0.75],
+					[0.125, 0.75],
+					[-0.125, 0.5],
+					[0.125, 0.5],
+					[0, 0.5],
+				]) {
 					// The view is given the time to come round and rest there: the cell the hand is on is the one it ends on.
 					await game.call(`[g.testStand(${x}, -0.17), g.camera.face(-Math.PI / 2, ${pitch}), g.testRun(0.6)]`);
 					await sleep(250);

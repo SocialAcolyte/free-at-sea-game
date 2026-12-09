@@ -415,7 +415,8 @@ export default [
 	},
 	{
 		name: "lake",
-		about: "The lake is practice: reached from the start screen, a player in Creative on flat fresh water where no shark comes, no storm, no current and no hunger; its prompts teach by doing, building out from the starter raft among them, and its goals say what to build with the kit; nothing of it is saved; and the channel leads out to the real sea",
+		about:
+			"The lake is practice: reached from the start screen, a player in Creative on flat fresh water where no shark comes, no storm, no current and no hunger; its prompts teach by doing, building out from the starter raft among them, and its goals say what to build with the kit; nothing of it is saved; and the channel leads out to the real sea",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
