@@ -43,7 +43,7 @@ export const KEYS: readonly KeyDef[] = [
 	{ id: "back", code: "KeyS", hold: "s", says: { foot: "Walk back", water: "Swim back", helm: "Astern" } },
 	{ id: "left", code: "KeyA", hold: "a", says: { foot: "Step left", water: "Swim left", helm: "Rudder left" } },
 	{ id: "right", code: "KeyD", hold: "d", says: { foot: "Step right", water: "Swim right", helm: "Rudder right" } },
-	{ id: "up", code: "Space", hold: " ", says: { water: "Up; strike a shark when the ring meets the mark", helm: "Tow and moor; at the crane, drop the hook" } },
+	{ id: "up", code: "Space", hold: " ", says: { water: "Up; strike a shark when the ring meets the mark", helm: "At the crane, drop the hook" } },
 	{ id: "dive", code: "KeyC", hold: "c", says: { water: "Dive, down", helm: "In the sub, go down" } },
 	{ id: "use", code: "KeyE", says: { foot: "Use: board, climb, call your boat", water: "Call your boat, climb out", helm: "Step off" } },
 	{ id: "fish", code: "KeyF", says: { foot: "Take or work what the hand is on; fish", water: "Take what the hand is on", helm: "In the sub, the claw" } },

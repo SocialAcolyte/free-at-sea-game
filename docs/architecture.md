@@ -25,8 +25,8 @@ How the game is put together, written from the code. File names are under `src/`
    called back through the `Ui` interface.
 2. **The game** (`game/game.ts` and the modules beside it) is the simulation of the one base in play, and of the
    player, the boats, the villages and the sea round it. It owns no DOM. It draws by handing meshes to the scene.
-3. **The scene** (`lab/tessellate/scene.ts`) owns the three.js renderer, the camera, the sea, the sky and the hex
-   prisms the last of the old decks are drawn with (on their way out: the base is built with the kit). It was written for something else and adapted: the game uses a handful of additions marked `Game:`.
+3. **The scene** (`lab/tessellate/scene.ts`) owns the three.js renderer, the camera, the sea and the sky. It was
+   written for something else and adapted: the game uses a handful of additions marked `Game:`.
 4. **Saves** (`game/bases.ts`) are the world as JSON in `localStorage`.
 
 ## The page
@@ -93,7 +93,7 @@ an instruction about elements:
 | `goals(next)`                                                                 | The goal line: the mission being followed, else what the next tier takes, each met or not                                                                                                            |
 | `body(state)`                                                                 | The player's own readouts: lives, breath, hunger, the bag, a warning, a hint                                                                                                                         |
 | `prompt(actions)`                                                             | What the player can do just now, each with its key                                                                                                                                                   |
-| `helm(state)`                                                                 | The boat's instruments while aboard: knots, heading, the engine and what it burns, the tow, the boats to change to                                                                                   |
+| `helm(state)`                                                                 | The boat's instruments while aboard: knots, heading, the engine and what it burns, the boats to change to                                                                                            |
 | `hotbar?(state)`                                                              | The bar of parts: what is in each place, how many can be made, the one in hand                                                                                                                       |
 | `incident(card, pick)`                                                        | A card: who speaks, what they say, the choices; `pick(n)` answers it                                                                                                                                 |
 | `talk(person)`, `tip(…)`, `say(…)`                                            | Somebody speaks; a label by the pointer; a short word of refusal                                                                                                                                     |
@@ -111,11 +111,11 @@ A second implementation of `Ui` that records what it is told would let `game.ts`
 `createGame` is one closure of about twelve thousand lines. Its state is local variables; its public face is the
 object it returns (`Game = ReturnType<typeof createGame>`). In the order things happen in it:
 
-- **Set-up.** The raft (`createRaft`: the hex quay, kept as a floor until the starter raft of the kit takes its
-  place), the models, boats, outposts (the other bases, drawn from their kit), the
+- **Set-up.** The swell the base rides (`createSwell` in `swell.ts`), the models (a person, a crane's hook), boats, outposts (the other bases, drawn from their kit), the
   harvest (`createHarvest`), the lurkers, the bodies, the open water's life (`createPelagic`), the reef, the legends
   (`mythworld.ts`), the villages and their life (`createVillageLife`), the free-building store (`createBlocks`) and the
-  builder drones (`createFleet`). A save, if given, is laid out; otherwise the quay and the solar skiff.
+  builder drones (`createFleet`). A save, if given, is laid out; otherwise the starter raft (`STARTER_RAFT` in
+  `migrate.ts`, built with the kit) and the solar skiff.
 - **The base as numbers.** `baseNow()` counts what the kit makes and draws (`kitSupply` over every structure's parts:
   panels, turbines, batteries, desalinators, beds and lines, planters, stalls), the rigs, the kelp and the lanes, and
   `kitFlowOf(base)` in `economy.ts` returns a shift's `KitFlow`. Payday applies one: rent from every resident with a
@@ -134,8 +134,8 @@ object it returns (`Game = ReturnType<typeof createGame>`). In the order things 
   talking card, the notice board, buying and selling, the missions (`missions.ts`) and what they put in the water,
   the chart's marks and the goal line. The villagers themselves (`npcs.ts`) keep their days.
 - **The boats.** The boat out is steered with `helm.ts` and burns what `fuel.ts` says it does: the skiff's battery
-  charges in the sun, the rest take oil or bio-fuel from the quay's tank, a jerrycan or a village's pump, and the
-  quay's still makes bio-fuel from kelp and fish. A boat run dry away from home is towed back for the asking. A
+  charges in the sun, the rest take oil or bio-fuel from the raft's fuel tank, a jerrycan or a village's pump, and the
+  raft's still makes bio-fuel from kelp and fish. A boat run dry away from home is towed back for the asking. A
   seaplane flies; a sub dives; a boat turned hard in a big sea capsizes.
 - **Building.** The base is built only with the kit, the way ARK places pieces. A deck or a pontoon set down where
   nothing is near begins a structure (`works.ts`) with its own place and turn; every other part snaps to the parts
@@ -143,7 +143,7 @@ object it returns (`Game = ReturnType<typeof createGame>`). In the order things 
   land. A structure floats on its pontoons as one body, and the parts it is made of are what the tiers, the favours
   and the flow count.
   Under the water a part is marked as a blueprint with its cost held, and the builder drones (`drones.ts`, drawn by
-  `droneView.ts`) fetch it from the quay and assemble it; a squid now and then takes one, which then lies on the
+  `droneView.ts`) fetch it from the starter raft and assemble it; a squid now and then takes one, which then lies on the
   seabed as salvage.
 - **The sea.** Which sea the player is in (`biomes.ts`, blended across borders) and its land, built as it is neared
   (`scenery.ts`, `karst.ts`); weather, the current, drift and anchors, waves, storms, the seabed's builds, the
@@ -152,7 +152,7 @@ object it returns (`Game = ReturnType<typeof createGame>`). In the order things 
 - **Cards.** A fragment found and read (`lore.ts`) and a favour asked (`people.ts`) are cards; `story.ts` remembers
   what was answered. `saga.ts` holds the things to gather, what builds take of them, and the lines said as the light
   goes on the island.
-- **The player.** Walking the decks, the stairs and the land, the water (breath, depth, the hull overhead), the land
+- **The player.** Walking what is built, its stairs and the land, the water (breath, depth, the hull overhead), the land
   (the ground, the light, the Gaunts after dark), the bag and the store, eating, sleeping, the body's lives (the last
   one lost is a rescue and a fine, not an end); the tools (`living.ts`), the telescope (`telescope.ts`: the camera's
   own view narrowed, the page masking it to a round), and the standing goals (`todo.ts`). Sharks and dolphins are
@@ -166,7 +166,7 @@ object it returns (`Game = ReturnType<typeof createGame>`). In the order things 
   `chooseBoat`); the labels (`explain`, `describe`); `setAbove`, `setBelow`; `save` and `dispose`; and `debug()` and
   the `test…` handles.
 
-**The pure modules** take numbers and give numbers back: among them `economy.ts`, `areas.ts`, `lanes.ts`, `helm.ts`,
+**The pure modules** take numbers and give numbers back: among them `economy.ts`, `lanes.ts`, `helm.ts`,
 `fuel.ts`, `tiers.ts`, `renown.ts`, `biomes.ts`, `missions.ts`, `blocks.ts`, `drones.ts`, `telescope.ts`, `myth.ts`,
 `world.ts` (apart from the light, which reads the lab's sky), `story.ts`, `incidents.ts`, `saga.ts`, `people.ts`,
 `lore.ts`, `tech.ts`, `living.ts`, `survive.ts`, `todo.ts`, `bases.ts`. None of them imports three.js, the DOM or
@@ -174,7 +174,7 @@ object it returns (`Game = ReturnType<typeof createGame>`). In the order things 
 and drawing in one file (`harvest.ts`, `villages.ts`, `villagelife.ts`, `npcs.ts`, `pelagic.ts`, `chests.ts`,
 `trash.ts`, `race.ts`); their tests reach the rules without a scene, or hand them a stand-in for one.
 
-**The modules that draw** take the scene and put what they make into it: `raft.ts`, `models.ts`, `structures.ts`,
+**The modules that draw** take the scene and put what they make into it: `models.ts`,
 `seabed.ts`, `reef.ts`, `scenery.ts`, `karst.ts`, `flora.ts`, `creatures.ts`, `pelagic.ts`, `lurkers.ts`,
 `mythworld.ts`, `droneView.ts`, `boat.ts`, `outposts.ts`, `survey.ts`, `body.ts`, `weather.ts`, `stage.ts`. What a
 game made is taken out again when it is disposed; the scenery, the seabed and the sea's animals are made once by the
@@ -182,7 +182,7 @@ page and outlast every game. `shapes.ts`, `props.ts`, `gear.ts`, `rig.ts`, `kit.
 `mythmodels.ts` make geometry and need no scene; `thumbs.ts` draws each part once, small, for the bar and the picker.
 
 Some modules read the page as they are imported, which matters to anything that wants to load them outside a
-browser: `bases.ts` (`?slot=`), `raft.ts` (`?fast=`), `game.ts` (`?t`, `?weather`, `?events`, `?boat`, `?settlers`),
+browser: `bases.ts` (`?slot=`), `swell.ts` (`?fast=`), `game.ts` (`?t`, `?weather`, `?events`, `?boat`, `?settlers`),
 `ui/fake.ts` (`?fake`) and the scene (`?probe`, `?ratio`).
 
 ## The scene
@@ -190,7 +190,6 @@ browser: `bases.ts` (`?slot=`), `raft.ts` (`?fast=`), `game.ts` (`?t`, `?weather
 `createScene(canvas, { compact, lite })` returns the renderer's face to the game:
 
 - `camera`, `frame(clock, dt, view, look, draw?)`, `resize()`, `coarsen()`, `warm()`, `cost()`, `dispose()`.
-- `cells`, `plan`, `spare`: the hex pontoons as one instanced mesh. The raft takes instances from it for decks.
 - `shader(vertex, fragment)`: a material lit by the scene's sun and sky, with a depth twin so that what wears it
   casts shadows. `extra(geometry, vertex, fragment)`: a mesh with such a material, added to the scene.
 - `adopt(object)` and `drop(object)`: anything else of the game's put into, and taken out of, the scene. `bound`
@@ -204,12 +203,12 @@ is why going to another base can take everything of the last one out again (`dis
 `debug().objects` to check that it did). The renderer itself is exposed only with `?probe` (as `window.__raw`), for
 the performance probe: `docs/perf.md` says what it reads.
 
-Lengths in the code are world units. A deck is a hexagon whose neighbours' middles are √3 units apart (`lanes.ts`:
-`centreOf`) and a person stands 0.14 units tall, so a unit is about twelve metres: every length said to the player
+Lengths in the code are world units. A cell of the kit is 0.125 units across (`BLOCK` in `blocks.ts`) and a person
+stands 0.14 units tall, so a unit is about twelve metres: every length said to the player
 goes through `shown(units)` in `world.ts` (units × `METRE`, 12), and nothing else decides what a "metre" is. A world's
 origin is the middle of the sea it was begun in, at its `origin` on the atlas of seas (`biomes.ts` works in atlas
-metres: add the origin to a point of the world before asking about it). A town that has drifted keeps its decks where
-they were and slides the world under it instead (`adrift`, and `shift(dx, dz)` on everything that lies in the world).
+metres: add the origin to a point of the world before asking about it). A base that has drifted keeps what is built where
+it was and slides the world under it instead (`adrift`, and `shift(dx, dz)` on everything that lies in the world).
 
 ## Saves
 
@@ -230,7 +229,7 @@ they were and slides the world under it instead (`adrift`, and `shift(dx, dz)` o
 
 `Save` (in `game.ts`) is one base: the structures built with the kit (`kit`: each its frame, a place and a turn, and
 its parts, cell by cell), the bar, settlers, the base's mood, the seabed, taxes, drift and anchors, the drones
-(`rovs`), the field guide, and where the player was if they were off the decks. A base's `Summary` counts it the same
+(`rovs`), the field guide, and where the player was if they were off the base. A base's `Summary` counts it the same
 way, by cells, machines and residents; it is also what another player on the network is told of it (`net.ts`), and
 the other bases are drawn from their kit (`outposts.ts`).
 
@@ -241,7 +240,7 @@ moments of its own.
 `loadWorld()` reads save 12, or 11 (the same shape, from before the player had a body), or 10 (one `Save` from
 before there were bases, wrapped as a world of one base with `site: -1`). A save that cannot be read is copied aside
 (`broken:12`), and the copy made before the last visit's first write (`bak:12`) is offered in its place. A world is
-only offered to continue if some base in it has been played and has decks. One tab holds a world at a time
+only offered to continue if some base in it has been played and has something built. One tab holds a world at a time
 (`claimSave`, a Web Lock); another plays without saving. Small fields added since are optional in the types and
 defaulted where they are read. One change has a step of its own: a world saved before the free builder (`v` under
 `WORLD_VERSION`, or with no `v`) is carried over by `migrate.ts` as it is read, once: the quay becomes the starter

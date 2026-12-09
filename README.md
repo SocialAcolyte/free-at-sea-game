@@ -5,7 +5,7 @@
 
 **[Play it in the browser](https://socialacolyte.github.io/free-at-sea/)** · [The site](https://socialacolyte.github.io/free-at-sea-game/), with the trailer and a download
 
-A seasteading game in the browser. One person on a length of quay gathers what the sea and the shore give up, builds
+A seasteading game in the browser. One person on a small raft gathers what the sea and the shore give up, builds
 a floating base part by part from a kit of pontoons, decks, walls, roofs and machines, and grows it from a Raft into a
 town and on into a nation. Out on the
 water are villages with things to be done, fifteen seas to find, and the sea's old legends.
@@ -13,13 +13,12 @@ water are villages with things to be done, fifteen seas to find, and the sea's o
 Built with [Vite](https://vite.dev), TypeScript and [three.js](https://threejs.org). No server: saves are in the
 browser.
 
-> `src/lab/` holds the sea, the sky and their shaders, and the hex prisms the old decks were drawn with (on their way
-> out of the game). It began as an inspiration piece and is now part of this game.
+> `src/lab/` holds the sea, the sky and their shaders. It began as an inspiration piece and is now part of this game.
 
 > **The free builder.** The base is built only with the kit (`src/game/blocks.ts`, `kit.ts`). The hex decks, their 22
 > builds and upgrade levels and the Supplier have left this game for a separate isometric town builder, kept at the git
-> tag `town-builder-seed`. What is still to come (the starter raft of kit parts, the new parts, machine marks to buy) is
-> in [`docs/pivot-plan.md`](docs/pivot-plan.md).
+> tag `town-builder-seed`, and their code is gone from here. What is still to come (the new parts, machine marks to
+> buy) is in [`docs/pivot-plan.md`](docs/pivot-plan.md).
 
 ## Run it
 
@@ -57,9 +56,9 @@ The start screen offers **Lake**, **New World**, and **Continue** once a world i
   them (everything free, everything learned, nothing kills). Start shows a survey of six sites; Establish founds the
   first base on the one picked.
 
-There is one game. You begin on the home quay, with a solar-electric skiff, three lives and a few credits. (The quay is
-the last of the hex decks, kept as a floor for now: a starter raft built of the kit, 5×4 pontoons decked over with a
-bunk, a panel, a tank, a lamp and a workbench on it, is coming in its place.)
+There is one game. You begin on a starter raft built of the kit (5×4 pontoons decked over, railed on three sides, with
+a bunk, a panel, a tank, a lamp, the workbench, a fuel tank, a cleat and a crane on it), with a solar-electric skiff,
+three lives and a few credits.
 
 **On foot and in the water.** `W A S D` walk and swim, a drag (or the mouse, once the view holds it) looks, `Shift`
 runs. `Space` goes up and `C` dives. `E` uses what is nearest (board, climb, call your boat), `F` takes or works what
@@ -70,10 +69,11 @@ makes things: at the workbench what has been learned, at the fuel still a batch 
 with `Space` (or a click) when the ring at the middle of the view meets its mark. `H` holds a dolphin, `G` feeds one.
 
 **At the helm.** `W S` ahead and astern, `A D` the rudder, `Shift` full ahead. Boats burn what they run on: the skiff
-its battery, which the sun charges; the others a tank of oil or bio-fuel. `G` fills the tank at the quay or from a
-jerrycan (on foot at the quay's fuel point, `G` fills a can; a village's pump sells oil), and `H`, low on fuel and
-away from home, whistles for a tow. Beside the quay (anywhere in Creative) `Y`, or a click on a name over the
-instruments, changes boat: the tug (`Space` tows and moors; stopped, `X` takes its crane), a sailboat, a speedboat, a
+its battery, which the sun charges; the others a tank of oil or bio-fuel. `G` fills the tank at the raft's fuel tank or from a
+jerrycan (on foot at the raft's fuel tank, `G` fills a can; a village's pump sells oil), and `H`, low on fuel and
+away from home, whistles for a tow. Beside the raft (anywhere in Creative) `Y`, or a click on a name over the
+instruments, changes boat: the tug (it pushes the base when nothing holds it; stopped, `X` takes its crane and
+`Space` drops its hook), a sailboat, a speedboat, a
 jet ski, a mini-sub (`C` down, `Space` up, `F` the claw) and a seaplane that lifts off at speed and climbs and dives on
 `Space` and `C`. The skiff is yours from the start; the others are learned. Turned hard at speed in a big sea, or
 landed badly, a boat capsizes, and `E` beside it rights it.
@@ -91,7 +91,7 @@ middle button (or `Alt` click) copies the part looked at into the bar. `;` is it
 turns it, `'` makes it walked through, `0` empties the hand, `Cmd Z` undoes. `Backspace` opens the picker: every part
 as pictures, and the seabed builds, to fill the bar from. Outside Creative a part costs what it is made of, and taken
 down gives most of it back. Under the water a click marks the part instead, and the builder drones build it: from Hamlet on (from
-the start in Creative) drones are made with `K` at the cradle in the middle of the home quay or beside a Drone dock,
+the start in Creative) drones are made with `K` at the cradle on the starter raft or beside a Drone dock,
 and now and then a squid wrecks one, which can be brought up as scrap. From Above a tap builds what is in hand. The
 machines (panels, turbines, batteries, desalinators, beds, lines, drone docks) will be upgraded where they stand, in
 marks that never change what they take up: the rules are in `machines.ts`, the upgrading is coming.
@@ -189,9 +189,9 @@ In `src/game/`, the modules whose rules have unit tests (a few of them draw as w
 | `tiers.ts`, `renown.ts`                              | The tiers a base climbs, what each takes and opens and gives the body; Renown, the number every kind of progress adds to          |
 | `biomes.ts`                                          | The seas: each one's land, light, water, weather and life, where it lies on the atlas, and the blend across a border              |
 | `missions.ts`, `villagelife.ts`                      | The missions villagers and settlers give and what they pay; the talking card, the notice board, buying and selling                |
-| `economy.ts`                                         | What one shift makes of a town (`flowOf`): power, food, water, ore, goods, shipping; what each deck pays; every label's numbers   |
-| `areas.ts`, `lanes.ts`                               | What a deck gets from where it stands; routes across the water round the decks, on the hex grid                                   |
-| `helm.ts`, `fuel.ts`                                 | The boats under the player's hand: throttle, rudder, bumps, the tow line, the seaplane's flight; what each runs on and how far    |
+| `economy.ts`                                         | What one shift makes of a base (`kitFlowOf`): power, food, water from what is built, rent and trade; every label's numbers        |
+| `lanes.ts`                                           | A way across open water between two points, round the land                                                                        |
+| `helm.ts`, `fuel.ts`                                 | The boats under the player's hand: throttle, rudder, bumps, the seaplane's flight; what each runs on and how far                  |
 | `blocks.ts`, `chests.ts`                             | Free building: parts on a grid, on decks, over and under the water; sea chests                                                    |
 | `drones.ts`                                          | The builder drones: what is marked, fetched and assembled under the water, the docks, the squid                                   |
 | `telescope.ts`                                       | The telescope's strength, the narrowed view, its drift, and the line that names what is at the middle of it                       |
@@ -203,8 +203,8 @@ In `src/game/`, the modules whose rules have unit tests (a few of them draw as w
 | `fieldguide.ts`, `trash.ts`, `race.ts`, `net.ts`     | The field guide; rubbish adrift; races between friends; other players on the network                                              |
 | `harvest.ts`, `npcs.ts`, `villages.ts`, `pelagic.ts` | Where everything to gather lies; the villagers' days; the villages' plans; the open water's life (each tested apart from drawing) |
 
-And the ones that draw: `raft.ts` (the decks, berths and platforms on the water), `models.ts`, `shapes.ts` and
-`kit.ts` (every build's and every part's geometry), `thumbs.ts` (the parts' pictures), `structures.ts`, `props.ts`,
+And the ones that draw: `swell.ts` (the sea a base rides: its heave and lean, and where the base is), `models.ts` (a
+person, a crane's hook), `shapes.ts` and `kit.ts` (every part's geometry), `thumbs.ts` (the parts' pictures), `props.ts`,
 `gear.ts`, `rig.ts`, `body.ts` and `skins.ts` (things and people), `seabed.ts`, `reef.ts`, `scenery.ts`, `karst.ts`
 and `flora.ts` (the bottom, the land and what grows on it), `creatures.ts`, `species.ts`, `birds.ts` and `lurkers.ts`
 (what lives in the sea and on the land), `mythmodels.ts` and `mythworld.ts` (the legends), `droneView.ts`, `boat.ts`,
@@ -220,7 +220,7 @@ too.
 | Parameter         | What it does                                                                                                      |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `?slot=name`      | A separate save, named. Tests use one each so that they never touch a real game                                   |
-| `?fast=10`        | Tugs move that many times faster, so a platform is moored in seconds                                              |
+| `?fast=10`        | Boats and the sea's warnings go that many times faster                                                            |
 | `?events=1`       | The sea's first disaster is due 25 s in                                                                           |
 | `?survey=1`       | A new world is founded on the survey as it was before sites were chosen to differ                                 |
 | `?t=0.3`          | The time of day a new world opens at, as a share of the day's turn (0.6 dusk, 0.72 night, 0.93 dawn)              |
@@ -249,37 +249,35 @@ g.testTier(3); // and so on
 name, what the next takes and what is counted for it) and `renown`; `biome` (the sea the player is in, and the next);
 `me`, `swimmer` (in the water or ashore, depth, what is in reach), `body` (lives, breath, hunger, bag, store, kit),
 `living`, `motion` and `boat` (the boat out: speed, heading, battery and fuel); `missions`, `villages` and `npcs`;
-`myth`, `shark`, `pod`, `life` and `shore`; `telescope`; `areas` (every moored deck: its index `i`, `use`, `level`,
-neighbours, power line, notes); `flow` (the economy's last shift, as `economy.ts` returns it); `pressures`, `taxes`,
-`orders`, `fleet`, `tugs`, `berths`; `drift` and `anchoring`; `bases` and `lanes`; `layers` (upper decks), `domes`
-and `sea` (rooms under the decks); `seabedBuilds`, `stock`, `oil`, `larder`; `harbour`; `story` (what has been read
-and answered, the card that is up, and whether a villager is talking); `weather`; and `camera`.
+`myth`, `shark`, `pod`, `life` and `shore`; `telescope`; `kit` (what is built with the kit: cells, counts, dry rooms);
+`taxes`, `fleet`, `tugs`; `drift` and `anchoring`; `bases` and `lanes`; `seabedBuilds`, `oil`, `larder`; `story`
+(what has been read and answered, the card that is up, and whether a villager is talking); `weather`; and `camera`.
 
 The handles that jump the game to a state (each is described where it is defined, in the object `createGame` returns
 in `src/game/game.ts`):
 
-| Handle                                                                           | What it does                                                                                                  |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `testTier(n)`, `testRenown(n)`                                                   | Puts the base at a tier (it only goes up), with what that gives the body; adds Renown                         |
-| `testCredits(n)`, `testSettle(n)`                                                | Adds credits; so many settlers come, as far as the houses have room                                           |
-| `testBlock(x, y, z, id, …)`, `testBlocks()`, `testCellAt(cell)`                  | A part put straight into a cell of the base's grid; what is built and the cell you stand in; where a cell is  |
-| `testShift()`, `testCollect(i?)`, `testCast()`                                   | Runs a shift now; collects a producer's stock (or everything); casts a net off the quay                       |
-| `testBeat(id?)`, `testAnswer(n)`                                                 | Brings a fragment of lore on as its card; answers the card that is up                                         |
-| `testSwim(on, depth?)`, `testAshore(x?, z?)`, `testFind(item, lies)`             | Into the water off the quay, onto the land, or beside the nearest find of a kind                              |
-| `testGo(where)`, `testPlaces()`, `testStand(x, z)`                               | Puts the player by the bench, bunk, wreck, quay, fuel point or still; where those are; stands them at a point |
-| `testVessel(id)`, `testFuel({ level, kind, store, cans })`, `testDrive(ix, iy)`  | Puts a boat out, aboard it, tanks full; sets what is in the tanks; holds the wheel and throttle               |
-| `testBiome(id, dx?, dz?)`, `testVillage(n?)`, `testVillager(village, trade)`     | Into the water of a sea; ashore on a village's jetty; beside a villager by trade                              |
-| `testMission(id, what, …)`                                                       | Something done toward a mission                                                                               |
-| `testMyth(id, near?)`, `testShark()`, `testPod()`, `testWhale(breach?)`          | A legend now, whatever the hour; the nearest shark comes; the dolphins come; a whale                          |
-| `testHold(id)`, `testTelescope(up, power?)`, `testTech(id)`                      | A tool in the hand; the telescope up or down, at a strength; a node of the tree owned                         |
-| `testMark(x, y, z, id)`, `testDrones()`, `testDroneAdd(free?)`, `testSquidOff()` | A part set as a click would set it (marked for the drones under water); the drones; another drone; no squid   |
-| `testGive(item, n, stowed?)`, `testBody({ lives, hunger, breath })`              | Things into the bag or the store; the body's numbers set                                                      |
-| `testNight(at)`, `testStorm(fury)`, `setWeather(kind)`                           | The clock put to a point of the day (0.6 dusk, 0.72 night, 0.93 dawn); the heart of a storm; the weather      |
-| `testRun(seconds, step?)`                                                        | Runs the game on, in steps no longer than a frame may be                                                      |
-| `testDrift(dx, dz)`, `testSeabed(kind, x, z)`                                    | Moves the base over the water; drops a seabed build                                                           |
-| `testScreen(i)`, `testPoint(x, z)`, `testEye(…)`                                 | Where a deck, or a point of the world's water, is on screen; the view put at a point                          |
+| Handle                                                                           | What it does                                                                                                 |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `testTier(n)`, `testRenown(n)`                                                   | Puts the base at a tier (it only goes up), with what that gives the body; adds Renown                        |
+| `testCredits(n)`, `testSettle(n)`                                                | Adds credits; so many settlers come, as far as the houses have room                                          |
+| `testBlock(x, y, z, id, …)`, `testBlocks()`, `testCellAt(cell)`                  | A part put straight into a cell of the base's grid; what is built and the cell you stand in; where a cell is |
+| `testShift()`, `testCollect(i?)`, `testCast()`                                   | Runs a shift now; collects a producer's stock (or everything); casts a net off the raft                      |
+| `testBeat(id?)`, `testAnswer(n)`                                                 | Brings a fragment of lore on as its card; answers the card that is up                                        |
+| `testSwim(on, depth?)`, `testAshore(x?, z?)`, `testFind(item, lies)`             | Into the water off the raft, onto the land, or beside the nearest find of a kind                             |
+| `testGo(where)`, `testPlaces()`, `testStand(x, z)`                               | Puts the player by the bench, bunk, wreck, home, fuel tank or still; where those are; stands them at a point |
+| `testVessel(id)`, `testFuel({ level, kind, store, cans })`, `testDrive(ix, iy)`  | Puts a boat out, aboard it, tanks full; sets what is in the tanks; holds the wheel and throttle              |
+| `testBiome(id, dx?, dz?)`, `testVillage(n?)`, `testVillager(village, trade)`     | Into the water of a sea; ashore on a village's jetty; beside a villager by trade                             |
+| `testMission(id, what, …)`                                                       | Something done toward a mission                                                                              |
+| `testMyth(id, near?)`, `testShark()`, `testPod()`, `testWhale(breach?)`          | A legend now, whatever the hour; the nearest shark comes; the dolphins come; a whale                         |
+| `testHold(id)`, `testTelescope(up, power?)`, `testTech(id)`                      | A tool in the hand; the telescope up or down, at a strength; a node of the tree owned                        |
+| `testMark(x, y, z, id)`, `testDrones()`, `testDroneAdd(free?)`, `testSquidOff()` | A part set as a click would set it (marked for the drones under water); the drones; another drone; no squid  |
+| `testGive(item, n, stowed?)`, `testBody({ lives, hunger, breath })`              | Things into the bag or the store; the body's numbers set                                                     |
+| `testNight(at)`, `testStorm(fury)`, `setWeather(kind)`                           | The clock put to a point of the day (0.6 dusk, 0.72 night, 0.93 dawn); the heart of a storm; the weather     |
+| `testRun(seconds, step?)`                                                        | Runs the game on, in steps no longer than a frame may be                                                     |
+| `testDrift(dx, dz)`, `testSeabed(kind, x, z)`                                    | Moves the base over the water; drops a seabed build                                                          |
+| `testScreen()`, `testPoint(x, z)`, `testEye(…)`                                  | Where the base, or a point of the world's water, is on screen; the view put at a point                       |
 
-There are more (the building, the domes and rooms, the reef, the villagers, the clocks), each with a line saying what
+There are more (the building, the dry rooms, the reef, the villagers, the clocks), each with a line saying what
 it is for. `window.__audio`, `__creatures`, `__ui`, `__sheet`, `__shop`, `__scene`, `__net` and `__saves` are the
 page's other parts, for the same purpose.
 

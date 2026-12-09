@@ -266,7 +266,7 @@ const measure = async (game) => {
 
 /** The scenes: each takes a page on the start screen and leaves it showing what is to be measured. */
 const SCENES = [
-	{ name: "start", about: "The start screen: the sea, the loose pontoons, the animals", async set() {} },
+	{ name: "start", about: "The start screen: the sea and the animals", async set() {} },
 	{
 		name: "survey",
 		about: "The survey: six sites in the first sea",
@@ -282,7 +282,7 @@ const SCENES = [
 	},
 	{
 		name: "town",
-		about: "A base of 400 cells of deck laid with the kit, a bunk or a machine on most of them, lived in, from above, at midday",
+		about: "A base of 400 cells of deck laid with the kit beside the starter raft, a bunk or a machine on most of them, lived in, at midday",
 		async set(game) {
 			// The Kelp Coast, whose climate has wind; a Nation, so that every part is open.
 			await game.begin({ mode: "Creative", sea: "Kelp Coast" });
@@ -309,7 +309,7 @@ const SCENES = [
 	},
 	{
 		name: "underwater",
-		about: "The player three metres under, off the quay, by day",
+		about: "The player three metres under, off the starter raft, by day",
 		async set(game) {
 			await game.begin({ mode: "Medium", name: "Probe" });
 			await game.call(`[g.testNight(0.3), g.testSwim(true, 3)]`);
@@ -317,19 +317,19 @@ const SCENES = [
 		},
 	},
 	{
-		name: "quay",
-		about: "The player on the quay by day, looking out over the base, the telescope in hand",
+		name: "raft",
+		about: "The player on the starter raft by day, looking out over the water, the telescope in hand",
 		async set(game) {
 			await game.begin({ mode: "Creative", name: "Probe" });
-			await game.call(`[g.testNight(0.3), g.testStand(0.5, -0.5), g.testHold("telescope"), g.testRun(0.5), g.testTip(2.6, 0.1)]`);
+			await game.call(`[g.testNight(0.3), g.testStand(0, -0.1), g.testHold("telescope"), g.testRun(0.5), g.testTip(2.6, 0.1)]`);
 			await game.waitFor(`d.telescope.held && d.telescope.up === 0`);
 		},
 	},
 	{
-		name: "quay-telescope",
+		name: "raft-telescope",
 		about: "The same, the telescope at the eye at 8×: the eye's own camera narrowed, nothing drawn twice",
 		async set(game) {
-			await SCENES.find((scene) => scene.name === "quay").set(game);
+			await SCENES.find((scene) => scene.name === "raft").set(game);
 			await game.call(`g.testTelescope(true)`);
 			await game.waitFor(`d.telescope.closed >= 1 && d.telescope.times > 7.9`);
 			return `${(await game.g(`d.telescope.fov`)).toFixed(1)}° through it`;
@@ -378,7 +378,7 @@ const SCENES = [
 	},
 	{
 		name: "deck",
-		about: "The player standing on the first deck, by day",
+		about: "The player standing on the starter raft's deck, built with the kit, by day",
 		async set(game) {
 			await game.begin({ mode: "Medium", name: "Probe" });
 			await game.call(`[g.testNight(0.3)]`);

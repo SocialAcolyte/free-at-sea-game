@@ -763,7 +763,7 @@ p.site-about {
 }
 
 /* Short of a thing: said in a word as well as in red, for whoever cannot tell the red. */
-.town [data-short]:not([data-hud-harbour])::after {
+.town [data-short]::after {
 	content: "Short";
 	color: var(--bad);
 }
@@ -1654,52 +1654,6 @@ body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .sc
 .tierup p i {
 	font-style: normal;
 	opacity: 0.7;
-}
-
-.tabs {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0 0.6rem;
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
-}
-
-.tabs button {
-	padding-block: 0.35rem;
-	opacity: 0.6;
-}
-
-.tabs button:hover {
-	opacity: 0.9;
-}
-
-.tabs button[aria-selected="true"] {
-	color: var(--good);
-	opacity: 1;
-}
-
-/* Every tab keeps room for the chevron, so the row does not shuffle as the open one changes. */
-.tabs button::before {
-	content: "› ";
-	visibility: hidden;
-}
-
-.tabs button[aria-selected="true"]::before {
-	visibility: visible;
-}
-
-.tabs button[data-locked] {
-	opacity: 0.4;
-}
-
-.tabs small {
-	margin-left: 0.6em;
-	font-size: 0.75rem;
-}
-
-.tabs small:empty {
-	display: none;
 }
 
 /* ───────────── A Colonist's prompts: the key, then what it does, in a column that grows upward from where it stands. ───────────── */
@@ -3405,7 +3359,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 /* ───────────── A small window, or a short one (a phone on its side). ───────────── */
 @media (max-width: 63.99rem), (max-height: 30rem) {
 	/* The corner keeps the views and the Menu; the rest are in the Menu. */
-	.corner button:not([data-below], [data-play-switch], [data-menu-open], [data-view]) {
+	.corner button:not([data-below], [data-menu-open], [data-view]) {
 		display: none;
 	}
 
@@ -3706,7 +3660,6 @@ body:not([data-screen="play"]) [data-pause-game] {
 	}
 
 	.row button,
-.tabs button,
 .corner button,
 .acts button,
 .set button,
