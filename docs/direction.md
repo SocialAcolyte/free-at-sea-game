@@ -10,20 +10,20 @@ The list is in [`game-dev-vocabulary.md`](game-dev-vocabulary.md). In the table,
 **Thin** means a start or one place only, **Next** means the ones worth doing soon, and **Not for us** means it
 doesn't fit a stylized browser game on WebGL2.
 
-| Section | Have | Thin | Next | Not for us |
-| --- | --- | --- | --- | --- |
-| Game feel | Coyote time, jump buffering, hitstop, screen shake, step-up, slope handling, easing, rumble, camera damping | Weight and heft (boats, planes), momentum, squash and stretch | Foot planting (IK), procedural animation for swimmers and crew, readability and telegraphing beyond the shark ring | Adaptive triggers, motion matching, root motion |
-| Fun and motivation | Ambient life, day–night, collections (field guide, journal), secrets (codes, eggs), sandbox (Creative), onboarding (Lake, tour), weenies (lighthouses, buoys) | Core loop, meta loop, difficulty curve, golden path, meaningful choice | **Core loop and meta loop** (section 4), points-of-interest density, a photo mode | — |
-| Responsiveness | Skeleton loading, loading masking, instant feedback | — | — | — |
-| Interface | Progressive disclosure (the icon HUD), contextual prompts, compass, chart, markers, focus states, safe areas | Accessibility (sounds as words, invert and motion; no colour-blind mode; key remapping partial) | Colour-blind check of the icon HUD, key remapping screen | Localization (not before the game settles) |
-| Multiplayer and correctness | Origin rebasing (`adrift`), seeded determinism, regression gates, snapshot pictures | Interpolation, LAN relay only, no authority | A decision: LAN-only or a real server (section 4) | Rollback netcode, lag compensation |
-| Performance | Instancing, frustum culling, dynamic resolution, shader warm-up, GPU timers, time slicing (scatter) | LOD (scatter only), streaming (scatter only) | Impostors for far islands, LOD for kit structures, a Worker for meshing, p99 frame times in `npm run perf` | Async compute, VRS, mesh shaders |
-| Light, shadows, materials | HDR, ACES tone map, sun and sky, emissive, caustics, GTAO, one sun shadow map | Shadows reach about 60 units | Cascaded or two-level shadows so far islands shade, soft (PCF) shadow edges, specular on wet things | Path tracing, ReSTIR, DDGI, photogrammetry, POM, virtual texturing |
-| Sky, air, water | Aerial perspective, height fog, god rays, depth-marched air, rain, foam, shoreline, underwater absorption | Volumetric clouds (a 2D deck), refraction | Better clouds, FFT-style detail near the eye | Froxel fog (WebGPU) |
-| Camera | Tone mapping, grade, bloom, flare, MSAA | — | Temporal stability check (shimmer on thin rails) | Physical camera, DoF, motion blur |
-| Geometry and nature | Wind sway, grass blades, procedural scatter, biome rules, code-sculpted models | Terrain blending | Leaf litter, objects sunk into the ground | Virtual geometry (WebGPU only), hair, cloth |
-| Audio | Spatial panning, reverb by space, ambience beds, adaptive music, voice limiting | — | Doppler for planes and speedboats | HRTF |
-| Production | Kill switches (`?scatter=0`, `__postOff`), A/B captures, visual checks by screenshot | Crash reporting (a report button) | Playtesting with someone new, blind review of visuals against reference photos | Telemetry (no server) |
+| Section                     | Have                                                                                                                                                          | Thin                                                                                            | Next                                                                                                               | Not for us                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Game feel                   | Coyote time, jump buffering, hitstop, screen shake, step-up, slope handling, easing, rumble, camera damping                                                   | Weight and heft (boats, planes), momentum, squash and stretch                                   | Foot planting (IK), procedural animation for swimmers and crew, readability and telegraphing beyond the shark ring | Adaptive triggers, motion matching, root motion                    |
+| Fun and motivation          | Ambient life, day–night, collections (field guide, journal), secrets (codes, eggs), sandbox (Creative), onboarding (Lake, tour), weenies (lighthouses, buoys) | Core loop, meta loop, difficulty curve, golden path, meaningful choice                          | **Core loop and meta loop** (section 4), points-of-interest density, a photo mode                                  | —                                                                  |
+| Responsiveness              | Skeleton loading, loading masking, instant feedback                                                                                                           | —                                                                                               | —                                                                                                                  | —                                                                  |
+| Interface                   | Progressive disclosure (the icon HUD), contextual prompts, compass, chart, markers, focus states, safe areas                                                  | Accessibility (sounds as words, invert and motion; no colour-blind mode; key remapping partial) | Colour-blind check of the icon HUD, key remapping screen                                                           | Localization (not before the game settles)                         |
+| Multiplayer and correctness | Origin rebasing (`adrift`), seeded determinism, regression gates, snapshot pictures                                                                           | Interpolation, LAN relay only, no authority                                                     | A decision: LAN-only or a real server (section 4)                                                                  | Rollback netcode, lag compensation                                 |
+| Performance                 | Instancing, frustum culling, dynamic resolution, shader warm-up, GPU timers, time slicing (scatter)                                                           | LOD (scatter only), streaming (scatter only)                                                    | Impostors for far islands, LOD for kit structures, a Worker for meshing, p99 frame times in `npm run perf`         | Async compute, VRS, mesh shaders                                   |
+| Light, shadows, materials   | HDR, ACES tone map, sun and sky, emissive, caustics, GTAO, one sun shadow map                                                                                 | Shadows reach about 60 units                                                                    | Cascaded or two-level shadows so far islands shade, soft (PCF) shadow edges, specular on wet things                | Path tracing, ReSTIR, DDGI, photogrammetry, POM, virtual texturing |
+| Sky, air, water             | Aerial perspective, height fog, god rays, depth-marched air, rain, foam, shoreline, underwater absorption                                                     | Volumetric clouds (a 2D deck), refraction                                                       | Better clouds, FFT-style detail near the eye                                                                       | Froxel fog (WebGPU)                                                |
+| Camera                      | Tone mapping, grade, bloom, flare, MSAA                                                                                                                       | —                                                                                               | Temporal stability check (shimmer on thin rails)                                                                   | Physical camera, DoF, motion blur                                  |
+| Geometry and nature         | Wind sway, grass blades, procedural scatter, biome rules, code-sculpted models                                                                                | Terrain blending                                                                                | Leaf litter, objects sunk into the ground                                                                          | Virtual geometry (WebGPU only), hair, cloth                        |
+| Audio                       | Spatial panning, reverb by space, ambience beds, adaptive music, voice limiting                                                                               | —                                                                                               | Doppler for planes and speedboats                                                                                  | HRTF                                                               |
+| Production                  | Kill switches (`?scatter=0`, `__postOff`), A/B captures, visual checks by screenshot                                                                          | Crash reporting (a report button)                                                               | Playtesting with someone new, blind review of visuals against reference photos                                     | Telemetry (no server)                                              |
 
 The pattern: the list's rendering half is mostly done or not for us. The half that is missing is the **Fun and
 motivation** section: the core loop, the meta loop and meaningful choice.
@@ -52,6 +52,7 @@ Most of these come straight from the owner's own playtests in the last two days.
    - digging worked under water only.
 
    This is one bug class, not five bugs.
+
 2. **Broad, not deep.** Fifteen craft, five sea-life systems and a town economy, villages, missions, myths,
    PvP, races, cargo, drones, digging and drilling: each works on its own, but none is the reason to keep playing.
 3. **No clear core loop.** There is survival (lives, breath, hunger), Creative building, a town that grows tiers from
@@ -101,6 +102,7 @@ tag before it goes, as `town-builder-seed` did.
 
   Cut or park the dinghy, MBR-2, Be-200, Lun, SR.N6 and SSSR-V6. Fifteen craft is a lot to tune, balance and test,
   and each costs scenarios.
+
 - **Villages, NPCs and missions** (about 5,000 lines) versus **myths and lore** (about 3,500): keep the one that fits
   the core loop below. If the loop is "build and explore", myths and discoveries fit better than errands.
 - **LAN PvP and races** (`net`, `match`, `race`): keep only if a real online server is planned. Wi-Fi-only play
@@ -116,6 +118,7 @@ tag before it goes, as `town-builder-seed` did.
 
    Swimmers, walkers, boats, dropped parts, scatter, fish and the camera all use it. This fixes the whole bug class
    in item 1 of section 3.
+
 2. **Split `game.ts`** by system: craft and flight, building, the body (walk, swim, dive), digging, the world's
    solidity, and saving. Each gets a small interface, with `game.ts` only wiring them together.
 3. **One sea-life system.** Ecology for the bottom, pelagic for open water, creatures for the big animals, all with
@@ -138,11 +141,11 @@ breath, hunger, weather. Its only job is to give every trip a reason to come hom
 
 ## 6. The plan
 
-| When | What | Done when |
-| --- | --- | --- |
-| Now (this session) | Land the in-flight work (deep digging and bedrock, island collisions). Make the safe cuts. Commit after the full suite passes. | Suite green, one commit per piece |
-| Next 1 | One solid world (realignment 1), then split `game.ts` along the seams it makes | No falling, swimming or spawning inside land; `game.ts` under 4,000 lines |
-| Next 2 | Make the chosen cuts. One progression. Write the core loop into the first hour. | A new player can say what they're doing and why within 10 minutes |
-| Next 3 | Art direction: a reference board, a palette, and a model pass on the 20 most-seen things (raft parts, skiff, tug, trees, rocks, coral), with reference matching | Side-by-side captures against references |
-| Next 4 | Depth: caves under the bedrock layer, sunken ruins, rarer finds deeper. This is the "reach" in the core loop. | A reason to dig and dive deeper each session |
-| Later | WebGPU port (about 4–8 weeks), then virtual geometry and froxel fog. Online multiplayer only with a server decided. | — |
+| When               | What                                                                                                                                                            | Done when                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Now (this session) | Land the in-flight work (deep digging and bedrock, island collisions). Make the safe cuts. Commit after the full suite passes.                                  | Suite green, one commit per piece                                         |
+| Next 1             | One solid world (realignment 1), then split `game.ts` along the seams it makes                                                                                  | No falling, swimming or spawning inside land; `game.ts` under 4,000 lines |
+| Next 2             | Make the chosen cuts. One progression. Write the core loop into the first hour.                                                                                 | A new player can say what they're doing and why within 10 minutes         |
+| Next 3             | Art direction: a reference board, a palette, and a model pass on the 20 most-seen things (raft parts, skiff, tug, trees, rocks, coral), with reference matching | Side-by-side captures against references                                  |
+| Next 4             | Depth: caves under the bedrock layer, sunken ruins, rarer finds deeper. This is the "reach" in the core loop.                                                   | A reason to dig and dive deeper each session                              |
+| Later              | WebGPU port (about 4–8 weeks), then virtual geometry and froxel fog. Online multiplayer only with a server decided.                                             | —                                                                         |

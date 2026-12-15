@@ -88,56 +88,56 @@ Two rules have to change first:
 
 ### Depth bands
 
-| Band | What opens it |
-| --- | --- |
-| Shallows, 0–10 m | Start |
-| Reef shelf, 10–25 m | Shell-glass mask (shell 3, kelp 1), fins |
-| Drop-off, 25–50 m | Air bottle (scrap 4, kelp 2, pearl 1), weight belt |
-| Deep floor, 50–150 m | Mini-sub (scrap 8, ore 3, pearl 1), or a dry room built on the floor |
-| Living below | New Hull plating plan (scrap 4, ore 2) for hull walls and lock doors, then the hand pump, then the sump pump |
+| Band                 | What opens it                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Shallows, 0–10 m     | Start                                                                                                        |
+| Reef shelf, 10–25 m  | Shell-glass mask (shell 3, kelp 1), fins                                                                     |
+| Drop-off, 25–50 m    | Air bottle (scrap 4, kelp 2, pearl 1), weight belt                                                           |
+| Deep floor, 50–150 m | Mini-sub (scrap 8, ore 3, pearl 1), or a dry room built on the floor                                         |
+| Living below         | New Hull plating plan (scrap 4, ore 2) for hull walls and lock doors, then the hand pump, then the sump pump |
 
 A pumped room already counts as air for breath (`game.ts`). That makes a home that dives into a base camp for the
 deep.
 
 ### Dig layers
 
-| Layer | Tool | Node |
-| --- | --- | --- |
-| Sand and clay (relics), 0–8 m | Shovel | Start: the one free tool |
-| Sand, fast | Suction dredge | Battery bank, then Dredge hose (scrap 4, kelp 2) |
-| Stone, 8–24 m | Pick | Pick (wood 2, scrap 2, stone 1), paid in beach stone |
-| Ore rock and gems, 24 m to bedrock | Rock drill | Rock drill (scrap 6, ore 3, pearl 1), needs the pick and the battery bank |
-| Caves | Drill and a lamp | Natural caves lie in the stone and ore. Torches drown, so the lamp is needed. |
-| Oil | Drill on a rig, Ice Field | Rig plan (already gated) |
+| Layer                              | Tool                      | Node                                                                          |
+| ---------------------------------- | ------------------------- | ----------------------------------------------------------------------------- |
+| Sand and clay (relics), 0–8 m      | Shovel                    | Start: the one free tool                                                      |
+| Sand, fast                         | Suction dredge            | Battery bank, then Dredge hose (scrap 4, kelp 2)                              |
+| Stone, 8–24 m                      | Pick                      | Pick (wood 2, scrap 2, stone 1), paid in beach stone                          |
+| Ore rock and gems, 24 m to bedrock | Rock drill                | Rock drill (scrap 6, ore 3, pearl 1), needs the pick and the battery bank     |
+| Caves                              | Drill and a lamp          | Natural caves lie in the stone and ore. Torches drown, so the lamp is needed. |
+| Oil                                | Drill on a rig, Ice Field | Rig plan (already gated)                                                      |
 
 ### Seas
 
-| Sea | Build that opens it |
-| --- | --- |
-| Home sea, Lake | Start |
-| A neighbouring natural sea (Mangrove, Kelp Coast, Coral Isles, Stone Forest) | Tug (scrap 5, wood 4): there and back |
-| Fire Islands | Tug; the pick or drill for its ore shelf; the suit against the vents (extend `wetsuit`) |
-| Blue Water | A base the tug can push, or the still and jerrycans |
-| High Seas | Speedboat to outrun the storms, or ballast under the base |
-| Ice Field | Wetsuit (exists), and a new **Ice-strengthened hull** tug fitting (scrap 6, ore 4) |
-| Glowing Sea | Seaplane, or tug plus still; bow lamp |
-| Ship Graveyard | Telescope to steer the fog; crane arm for the holds |
-| Floating Isles | Seaplane |
-| Maelstrom | Speedboat through the storm, or the sub under it |
-| Drowned City | Seaplane there; air bottle or sub for the dive |
-| Ice Cathedral | Ice hull, wetsuit and oil lamp |
+| Sea                                                                          | Build that opens it                                                                     |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Home sea, Lake                                                               | Start                                                                                   |
+| A neighbouring natural sea (Mangrove, Kelp Coast, Coral Isles, Stone Forest) | Tug (scrap 5, wood 4): there and back                                                   |
+| Fire Islands                                                                 | Tug; the pick or drill for its ore shelf; the suit against the vents (extend `wetsuit`) |
+| Blue Water                                                                   | A base the tug can push, or the still and jerrycans                                     |
+| High Seas                                                                    | Speedboat to outrun the storms, or ballast under the base                               |
+| Ice Field                                                                    | Wetsuit (exists), and a new **Ice-strengthened hull** tug fitting (scrap 6, ore 4)      |
+| Glowing Sea                                                                  | Seaplane, or tug plus still; bow lamp                                                   |
+| Ship Graveyard                                                               | Telescope to steer the fog; crane arm for the holds                                     |
+| Floating Isles                                                               | Seaplane                                                                                |
+| Maelstrom                                                                    | Speedboat through the storm, or the sub under it                                        |
+| Drowned City                                                                 | Seaplane there; air bottle or sub for the dive                                          |
+| Ice Cathedral                                                                | Ice hull, wetsuit and oil lamp                                                          |
 
 ### The old tier growth, as workbench nodes
 
 The tiers took a body from 3 to 6 lives, 16 to 64 carried, 24 to 75 s of breath, and 1.0 to 1.4 pace
 (`git show HEAD:src/game/tiers.ts`).
 
-| Stat | Nodes and costs |
-| --- | --- |
+| Stat      | Nodes and costs                                                                                                                                                   |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Carry +48 | Kelp-rope bag +8 (kelp 4, wood 1) · Net sack +12 (kelp 6, shell 2) · Scrap-frame pack +12 (scrap 4, wood 2, kelp 2) · Diver's basket +16 (scrap 3, ore 2, kelp 3) |
-| Breath | Mask +8 s and Air bottle +25 s (both exist) · Twin bottles +20 s (scrap 6, ore 3, pearl 1) · Diving skill up to +10 s (exists) |
-| Lives +3 | Galley +1 (exists: stone 3, scrap 2) · Sick-bay cot +1 (exists: kelp 4, pearl 1) · Medicine chest +1 (fish 4, kelp 4, a relic) |
-| Pace | Fins and sandals (exist) · Long fins +0.15 (scrap 4, ore 1, kelp 2) · Swimming skill up to +30% (exists) |
+| Breath    | Mask +8 s and Air bottle +25 s (both exist) · Twin bottles +20 s (scrap 6, ore 3, pearl 1) · Diving skill up to +10 s (exists)                                    |
+| Lives +3  | Galley +1 (exists: stone 3, scrap 2) · Sick-bay cot +1 (exists: kelp 4, pearl 1) · Medicine chest +1 (fish 4, kelp 4, a relic)                                    |
+| Pace      | Fins and sandals (exist) · Long fins +0.15 (scrap 4, ore 1, kelp 2) · Swimming skill up to +30% (exists)                                                          |
 
 Machine marks cost more the deeper their materials come from:
 
