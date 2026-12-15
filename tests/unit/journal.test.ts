@@ -36,11 +36,11 @@ describe("the journal's list", () => {
 	it("heads each habitat with its own count", () => {
 		const list = journalList(journal(["tang", "sergeant", "whale", "dolphin", "shark", "turtle"], ["manifest"]));
 		const by = Object.fromEntries(list.map((head) => [head.label, head]));
-		expect(by.Reef?.count).toBe("2 of 19");
-		expect(by["Open water"]?.count).toBe("4 of 15");
+		expect(by.Reef?.count).toBe("2 of 22");
+		expect(by["Open water"]?.count).toBe("4 of 17");
 		expect(by.Reef?.entries.map((each) => each.title)).toEqual(["Blue tang", "Sergeant major"]);
-		expect(by.Reef?.more).toBe("17 more · On the seabed in warm water, swum close to");
-		expect(by["Cold reef"]?.count).toBe("0 of 12");
+		expect(by.Reef?.more).toBe("20 more · On the seabed in warm water, swum close to");
+		expect(by["Cold reef"]?.count).toBe("0 of 14");
 		expect(by["Cold reef"]?.entries).toEqual([]);
 	});
 

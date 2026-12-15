@@ -116,6 +116,15 @@ describe("the words under the right thumb", () => {
 		expect(buttonsFor(onDeck).taps.some((tap) => ["Walk", "Run", "Look"].includes(tap.label))).toBe(false);
 	});
 
+	it("give an aircraft's helm Up and Down: the stick right over is full ahead, Up held lifts her off", () => {
+		const helm = (up: Prompt): Prompt[] => [{ key: "W S", label: "Engine" }, { key: "A D", label: "Rudder" }, up, { key: "F", label: "Soak", act: "fish" }];
+		for (const label of ["Take off", "Onto the cushion"]) expect(buttonsFor(helm({ key: "Shift Space", label })).holds).toEqual([...HOLDS]);
+		for (const label of ["Climb, dive", "Lift, settle", "Rise, sink", "Up ship"]) expect(buttonsFor(helm({ key: "Space C", label })).holds).toEqual([...HOLDS]);
+		expect(buttonsFor(helm({ key: "Space C", label: "Climb, dive" })).taps.map((tap) => tap.act)).toEqual(["fish"]);
+		// A crane's hook on Space is not a way up.
+		expect(buttonsFor(crane).holds).toEqual([]);
+	});
+
 	it("leave out notes and keys that ask for nothing", () => {
 		expect(buttonsFor([{ label: "Net is out" }, { key: "Tab", label: "Workbench", act: "tech" }, { label: "Crane lifting" }]).taps).toEqual([{ key: "Tab", label: "Workbench", act: "tech" }]);
 		expect(buttonsFor([{ key: "Q", label: "Bare hands" }]).taps).toEqual([]);

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorldSave } from "@/game/bases";
 import type { Save } from "@/game/game";
-import { BUNK_ITEMS, GIVES_BACK, OLD_DOME, OLD_GOODS, OLD_LOWER, OLD_PRICES, OLD_UPPER, STARTER_RAFT, dropOld, type OldSave } from "@/game/migrate";
+import { BUNK_ITEMS, STARTER_RAFT, dropOld, markBefore, type OldSave } from "@/game/migrate";
 import { partsOfSave } from "@/game/works";
 import type { Site } from "@/game/world";
 
@@ -65,7 +65,7 @@ const world = (extra: Partial<WorldSave> = {}): WorldSave => ({
 	place: "ocean",
 	mode: "easy",
 	compact: false,
-	shared: { credits: 100, day: 3, cycle: 0.2, tier: 1, renown: 40, shipped: 0, story: { seen: [], choices: {} } },
+	shared: { day: 3, cycle: 0.2, tier: 1, renown: 40, shipped: 0, story: { seen: [], choices: {} } },
 	active: 0,
 	bases: [{ site: 2, name: "Home", at: SITE, save: kitTown(), summary: null }],
 	lanes: [],
@@ -90,7 +90,8 @@ describe("loading a world", () => {
 		const { loadWorld } = await load();
 		const before = world();
 		localStorage.setItem(KEY.last, JSON.stringify({ ...before, v: 11 }));
-		expect(loadWorld()).toEqual(before);
+		// What was built then is marked as paid for partly in credits (migrate.ts `markBefore`).
+		expect(loadWorld()).toEqual(markBefore(before, true));
 	});
 
 	it("prefers the newest save there is", async () => {
@@ -117,16 +118,15 @@ describe("loading a world", () => {
 		localStorage.setItem(KEY.old, JSON.stringify(town));
 		const got = loadWorld();
 		expect(got).toMatchObject({ v: 13, map: "high-seas", place: "islands", mode: "medium", compact: false, active: 0, lanes: [] });
-		// The purse, the calendar and the story come over, with the old rank and way to play for the game to read once; who governed and whether it was won do not.
-		// The purse has what the house deck gives back in it, and the port's four goods paid out.
-		const refund = Math.round(((OLD_PRICES.flotation as number) + (OLD_PRICES.house as number)) * GIVES_BACK + 4 * OLD_GOODS);
-		expect(got?.shared).toEqual({ credits: 512 + refund, day: 9, cycle: 0.4, rank: 2, shipped: 77, story: { seen: ["founding"], choices: { pledge: "clean" } }, play: "mayor" });
+		// The calendar and the story come over, with the old rank and way to play for the game to read once; the purse, who governed and whether it was won do not.
+		expect(got?.shared).toEqual({ day: 9, cycle: 0.4, rank: 2, shipped: 77, story: { seen: ["founding"], choices: { pledge: "clean" } }, play: "mayor" });
 		expect(got?.shared).not.toHaveProperty("won");
 		expect(got?.shared).not.toHaveProperty("government");
 		expect(got?.bases).toHaveLength(1);
 		expect(got?.bases[0]).toMatchObject({ site: -1, name: "Home", at: SITE, summary: null });
-		expect(got?.bases[0]?.save).toMatchObject({ map: "high-seas", story: town.story, rank: 2 });
-		for (const gone of ["berths", "uses", "levels", "homes"] as const) expect((got?.bases[0]?.save as OldSave | undefined)?.[gone], gone).toBeUndefined();
+		expect(got?.bases[0]?.save).toMatchObject({ map: "high-seas", story: town.story });
+		// The old rank was the town economy's, which this game no longer has: it is dropped with the decks.
+		for (const gone of ["berths", "uses", "levels", "homes", "rank"] as const) expect((got?.bases[0]?.save as OldSave | undefined)?.[gone], gone).toBeUndefined();
 		expect(partsOfSave(got?.bases[0]?.save?.kit)).toHaveLength(STARTER_RAFT.length);
 	});
 
@@ -249,9 +249,6 @@ const beforeTheFreeBuilder = (mode = "medium"): WorldSave =>
 		lanes: [[0, 1]],
 		body: { lives: 3, store: [["wood", 1]], bag: [] } as never,
 	}) as WorldSave;
-/** What that home base gives back at a price of 1: each deck and its build with its levels, the upper deck and its build, the three rooms, the dome, the platform on order, the goods and the catch. */
-const P = OLD_PRICES as Record<string, number>;
-const REFUND = (P.port! * 1.5 + (P.flotation! + P.house! * (1 + 1.5 + 3)) + (P.flotation! + P.solar!) + (P.flotation! + P.fish!) + (OLD_UPPER + P.grass!) + 3 * OLD_LOWER + OLD_DOME) * GIVES_BACK + 30 + 3 * OLD_GOODS + 12;
 
 describe("a world from before the free builder", () => {
 	it("is carried over as it is read: the decks become the starter raft and the kit, and what stood on them is given back", async () => {
@@ -260,7 +257,7 @@ describe("a world from before the free builder", () => {
 		const got = loadWorld();
 		expect(got?.v).toBe(13);
 		// The purse, the store, the calendar and what has been found.
-		expect(got?.shared).toMatchObject({ credits: 1000 + Math.round(REFUND), day: 30, tier: 2, renown: 120, story: { seen: ["founding"] } });
+		expect(got?.shared).toMatchObject({ credits: 1000, day: 30, tier: 2, renown: 120, story: { seen: ["founding"] } });
 		const bunks = Math.ceil(5 / 2);
 		expect(new Map(got?.body?.store)).toEqual(
 			new Map([
@@ -278,7 +275,7 @@ describe("a world from before the free builder", () => {
 		// The kit, as structures: the starter raft laid round the cell the quay was over (the base's site, 20, −30), and the lamp kept on a floor, legs and a pontoon.
 		expect(home?.kit).toMatchObject({ v: 2 });
 		const parts = partsOfSave(home?.kit);
-		expect(parts).toContainEqual(LAMP);
+		expect(parts).toContainEqual([...LAMP, 1, 1]);
 		const [x0, z0] = [Math.floor(20 / 0.125), Math.floor(-30 / 0.125)];
 		for (const [x, y, z, id] of STARTER_RAFT)
 			expect(
@@ -309,26 +306,25 @@ describe("a world from before the free builder", () => {
 		expect(storeWorld(once!)).toBe(true);
 		const again = (await load()).loadWorld();
 		expect(again).toEqual(JSON.parse(JSON.stringify(once)));
-		expect(again?.shared?.credits).toBe(1000 + Math.round(REFUND));
+		// The purse is left as it was found, and read by nothing: what the old town gave back in credits is let go.
+		expect((again?.shared as unknown as Record<string, unknown>).credits).toBe(1000);
 	});
 
-	it("gives back at the world's prices: more on Hard, nothing in Creative", async () => {
+	it("gives back no credits on any world, as nothing is bought now", async () => {
 		const { loadWorld } = await load();
-		localStorage.setItem(KEY.now, JSON.stringify(beforeTheFreeBuilder("hard")));
-		const hard = (loadWorld()?.shared?.credits ?? 0) - 1000;
-		// Only what the decks cost is at the mode's prices: what was paid for the order, the goods and the catch are as they were.
-		expect(Math.abs(hard - Math.round((REFUND - 30 - 12 - 3 * OLD_GOODS) * 1.25 + 30 + 12 + 3 * OLD_GOODS * 1.25))).toBeLessThanOrEqual(1);
-		localStorage.setItem(KEY.now, JSON.stringify(beforeTheFreeBuilder("creative")));
-		expect((await load()).loadWorld()?.shared?.credits).toBe(1000 + 30 + 12);
+		for (const mode of ["hard", "creative"]) {
+			localStorage.setItem(KEY.now, JSON.stringify(beforeTheFreeBuilder(mode)));
+			expect((loadWorld()?.shared as unknown as Record<string, unknown>).credits, mode).toBe(1000);
+		}
 	});
 
 	it("is the save before swimming, or a file taken in, carried over the same way", async () => {
 		const { loadWorld, importWorld } = await load();
 		localStorage.setItem(KEY.last, JSON.stringify({ ...beforeTheFreeBuilder(), v: 11 }));
-		expect(loadWorld()).toMatchObject({ v: 13, shared: { credits: 1000 + Math.round(REFUND) } });
+		expect(loadWorld()).toMatchObject({ v: 13, shared: { day: 30 } });
 		expect(importWorld(JSON.stringify(beforeTheFreeBuilder()))).toBe(true);
 		const kept = JSON.parse(localStorage.getItem(KEY.now)!) as WorldSave;
-		expect([kept.v, kept.shared?.credits, (kept.bases[0]?.save as OldSave | undefined)?.berths]).toEqual([13, 1000 + Math.round(REFUND), undefined]);
+		expect([kept.v, (kept.bases[0]?.save as OldSave | undefined)?.berths]).toEqual([13, undefined]);
 	});
 
 	it("leaves a world of this version as it is", async () => {
@@ -551,5 +547,34 @@ describe("keeping a save safe", () => {
 		localStorage.setItem(KEPT.broken, "x");
 		const keys = Array.from({ length: localStorage.length }, (_, n) => localStorage.key(n)!);
 		expect(keys.filter((key) => key.startsWith("free-at-sea:save:12"))).toEqual([KEY.now]);
+	});
+});
+
+describe("a world saved with the town's economy", () => {
+	it("still loads: its tier, rank, research, lanes and second base are carried but read by nothing", async () => {
+		const { loadWorld, isSave } = await load();
+		const town = kitTown({ settlers: 4, tier: 3, rank: 2, research: { done: ["market"], doing: ["clerks", 20] } } as Partial<Save>);
+		const old = world({
+			shared: { credits: 900, day: 12, cycle: 0.3, tier: 3, renown: 240, shipped: 17, story: { seen: [], choices: {} } } as WorldSave["shared"],
+			bases: [
+				{ site: 2, name: "Home", at: SITE, save: town, summary: null },
+				{ site: 4, name: "Base 2", at: SITE, save: null, summary: { residents: 6, cells: 40, machines: 3 } as never },
+			],
+			lanes: [[0, 1]],
+		});
+		expect(isSave(JSON.stringify(old))).toBe(true);
+		localStorage.setItem(KEY.now, JSON.stringify(old));
+		const read = loadWorld();
+		expect(read?.active).toBe(0);
+		// Its kit kept, each part marked as paid for partly in credits, at the mark it had (migrate.ts `markBefore`).
+		expect(read?.bases[0]?.save?.kit).toEqual({ v: 2, s: [[0, 0, 0, 0, [[160, -1, -240, "floor", 0, 0, 0, 0, 0, 1, 1]]]] });
+		expect(read?.shared?.renown).toBe(240);
+		expect(read?.shared?.day).toBe(12);
+	});
+
+	it("drops an old town's tier and rank as it is carried over", () => {
+		const carried = dropOld(oldTown({ tier: 2, rank: 1 })) as unknown as Record<string, unknown>;
+		expect(carried).not.toHaveProperty("tier");
+		expect(carried).not.toHaveProperty("rank");
 	});
 });

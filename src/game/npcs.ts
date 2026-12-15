@@ -576,17 +576,37 @@ export const boundFor = (who: Villager, k: number) => {
 	return here === who.home ? (who.seat >= 0 ? who.seat : here) : who.home;
 };
 /**
- * Where a villager is bound in their `k`th turn, given the part of the day it falls in: at work they are mostly at
- * their own work (two turns in three, going between its spots) and otherwise on an errand; gathered, they are at
+ * A working day's round, turn by turn, which each villager goes through from a point of their own so that the decks
+ * are never all at one thing: mostly at their own work, and between whiles down to the water (a line out for supper, or
+ * a sit at the jetty's end), over to the fire (to feed it, to cook), and on some errand about the decks.
+ */
+const ROUND = ["work", "work", "shore", "work", "fire", "work", "errand"] as const;
+/**
+ * Where a villager is bound in their `k`th turn, given the part of the day it falls in: at work they go through their
+ * day's round (`ROUND`), at their own work in turn between its spots more than half the time; gathered, they are at
  * their place by the hearth; at home, at their own door (and, once there, indoors).
  */
 export const boundIn = (who: Villager, k: number, routine: Routine) => {
-	reachable(who);
+	const reach = reachable(who);
 	if (routine === "home") return who.home;
 	if (routine === "gather") return who.hearth >= 0 ? who.hearth : who.home;
-	if (!who.work.length) return boundFor(who, k);
-	const roll = randOf(hashOf(`${who.seed}:work:${k}`))();
-	return roll < 0.68 ? who.work[Math.floor((roll / 0.68) * who.work.length) % who.work.length]! : boundFor(who, k);
+	const n = Number(who.id.split(":").pop()) || 0;
+	const step = (((k + n * 3 + (who.seed % ROUND.length)) % ROUND.length) + ROUND.length) % ROUND.length;
+	const day = Math.floor((k + n * 3 + (who.seed % ROUND.length)) / ROUND.length);
+	const doing = ROUND[step]!;
+	const working = () => (who.work.length ? who.work[(((k + day) % who.work.length) + who.work.length) % who.work.length]! : boundFor(who, k));
+	if (doing === "work") return working();
+	if (doing === "fire") return who.hearth >= 0 ? who.hearth : working();
+	if (doing === "shore") {
+		const { places } = who.ground;
+		const lines = reach.filter((m) => places[m]!.kind === "work" && places[m]!.what === "rod");
+		// A line out one day, a sit at the jetty's end the next; whichever there is, if not both.
+		if (lines.length && ((day + n) % 2 === 0 || who.seat < 0)) return lines[(day + n) % lines.length]!;
+		if (who.seat >= 0) return who.seat;
+		const out = reach.filter((m) => places[m]!.kind === "deck");
+		return out.length ? out[(day + n) % out.length]! : working();
+	}
+	return boundFor(who, k);
 };
 /** The way between two places by index, worked out once; null if there is none. */
 const routeOf = (g: Ground, a: number, b: number) => {

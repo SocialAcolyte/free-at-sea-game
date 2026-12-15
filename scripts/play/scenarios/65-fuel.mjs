@@ -268,15 +268,13 @@ export default [
 			// Dry again, and no can: H whistles for a salvage tug.
 			await game.call(`[g.testFuel({ level: 0 }), g.testDrive(0, 0), g.testRun(6)]`);
 			await promptSays(game, /WHISTLE FOR A TOW HOME/i, "the tow offered again");
-			const before = await game.g(`({ credits: d.credits, x: d.boat.x, z: d.boat.z, home: g.testPlaces().bench })`);
+			const before = await game.g(`({ x: d.boat.x, z: d.boat.z, home: g.testPlaces().bench })`);
 			const far = Math.hypot(before.x - before.home.x, before.z - before.home.z);
 			more(far, 5, "well away from home");
 			await game.call(`[g.act("hold"), g.testRun(1.5)]`);
-			const towed = await game.g(`({ credits: d.credits, x: d.boat.x, z: d.boat.z, aboard: d.me.aboard })`);
+			const towed = await game.g(`({ x: d.boat.x, z: d.boat.z, aboard: d.me.aboard })`);
 			less(Math.hypot(towed.x - before.home.x, towed.z - before.home.z), 4.2, "brought in to the raft");
 			equal(towed.aboard, 0, "still aboard her");
-			less(towed.credits, before.credits + 0.001, "for a fee, or all there was");
-			truthy(before.credits === 0 || towed.credits < before.credits, "something was paid");
 			await game.call(`g.testDrive(null)`);
 		},
 	},
@@ -430,7 +428,11 @@ export default [
 			await game.call(`[g.testDrive(0, 1), g.testFuel({ level: 0.0005 }), g.testRun(2, 1 / 60)]`);
 			truthy(await game.g(`${FUEL}.dead`), "dry in the air");
 			matches(await helm(game), /OUT OF FUEL/i, "the helm says so");
-			await game.call(`g.testRun(40, 1 / 60)`);
+			// She glides now (aero.ts GLIDE), sinking about a unit a second from wherever she was: from the cruise's height that is most of a minute.
+			const high = await game.call(`g.testAir().alt`);
+			let down = 0;
+			for (; down < 90 && (await game.call(`[g.testRun(2, 1 / 60), g.testAir().alt][1]`)) > 0; down += 2);
+			ctx.note(`glided down from ${high.toFixed(1)} in ${down + 2} s`);
 			equal(await game.call(`g.testAir().alt`), 0, "down on the water");
 			// A paddle moves her; a can starts her.
 			await game.call(`g.testRun(6, 1 / 60)`);

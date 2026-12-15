@@ -1,20 +1,19 @@
 /**
- * What the player can learn to make, and what the town can research. The player's tree is learned at the workbench
+ * What the player can learn to make. The tree is learned at the workbench
  * on the home quay and paid for in what has been gathered: tools for the hand, gear to wear, fittings for a boat, the
  * boats themselves (the skiff is theirs from the start; the tug and the rest are learned), and the plans for the
- * machines and the parts past the raft's own, for the seabed's builds, a second base and the lanes. The town's is paid
- * in credits and takes time.
+ * machines and the parts past the raft's own, and for the seabed's builds.
  * Nothing here draws or keeps time: the game reads these tables.
  */
 import { DRONES, KNACKS, SQUID } from "./drones";
 import { ENERGY, FUELS, RANGE_M, rangeText, STILL } from "./fuel";
+import { VESSELS } from "./helm";
 import { TELESCOPE } from "./telescope";
-import { opensAt } from "./tiers";
 import type { Bill, ItemId } from "./survive";
 import { METRE, shown } from "./world";
 
-export type Branch = "Water" | "Land" | "Boat" | "Building" | "People";
-export const BRANCHES: readonly Branch[] = ["Water", "Land", "Boat", "Building", "People"];
+export type Branch = "Water" | "Land" | "Boat" | "Air" | "Building" | "People";
+export const BRANCHES: readonly Branch[] = ["Water", "Land", "Boat", "Air", "Building", "People"];
 
 /** What a node is once it is learned: something held, something worn, something on the tug, a plan to build from, or a knack. */
 export type NodeKind = "tool" | "gear" | "fitting" | "build" | "knack";
@@ -70,7 +69,7 @@ export const ARMOUR: Record<string, number> = { vest: 2, helmet: 1, greaves: 1 }
 /** How much more a meal feeds once there is a smoking rack. */
 export const SMOKED = 1.5;
 
-const plans = (id: string, name: string, branch: Branch, tier: number, needs: string[], bill: [ItemId, number][], gives: string, more: Partial<TechNode> = {}) => node(id, name, branch, tier, needs, opensAt(id), bill, "build", [gives, "Built from here on"], more);
+const plans = (id: string, name: string, branch: Branch, tier: number, needs: string[], bill: [ItemId, number][], gives: string, more: Partial<TechNode> = {}) => node(id, name, branch, tier, needs, 0, bill, "build", [gives, "Built from here on"], more);
 
 /** The colonist's tree. A plan carries the id of what it lets be built (a kit part, a seabed build, a base or a lane), so the kit and the tree agree. */
 export const TREE: readonly TechNode[] = [
@@ -107,7 +106,16 @@ export const TREE: readonly TechNode[] = [
 	node("dinghy", "Sailboat", "Boat", 2, ["locker"], 0, [["wood", 4], ["kelp", 3]], "fitting", ["A small boat that sails on the wind: no engine, no noise, no fuel", "Y beside your raft changes boat", "Fastest on a reach; head to wind she stops"]),
 	node("jetski", "Jet ski", "Boat", 3, ["tug"], 1, [["scrap", 5], ["kelp", 2]], "fitting", ["Small, quick and the quickest to turn", `${ENERGY.jetski.about}: ${rangeText(RANGE_M.jetski / METRE)} at the cruise`, "Too light to tow"]),
 	node("speedboat", "Speedboat", "Boat", 4, ["jetski"], 1, [["scrap", 6], ["wood", 2]], "fitting", ["Over twice the tug's speed: fast enough to fly off a storm's seas", `${ENERGY.speedboat.about}: ${rangeText(RANGE_M.speedboat / METRE)} at the cruise`, "Too light to tow"]),
-	node("plane", "Seaplane", "Boat", 5, ["speedboat"], 2, [["scrap", 9], ["ore", 3], ["wood", 3]], "fitting", ["Gather speed, hold Space and she lifts off", "Space climbs, C dives; she comes down on the water, never on land", `${ENERGY.plane.about}: ${rangeText(RANGE_M.plane / METRE)} at the cruise`]),
+	node("hover", "Hovercraft", "Boat", 4, ["jetski"], 1, [["scrap", 6], ["kelp", 4], ["wood", 1]], "fitting", ["Rides a cushion of air over water, sand and ice alike: up the beach and on", "It slides: its way follows the bow only slowly", `${ENERGY.hover.about}: ${rangeText(RANGE_M.hover / METRE)} at the cruise`]),
+	node("srn6", "SR.N6 hover ferry", "Boat", 5, ["hover", "engine"], 2, [["scrap", 10], ["ore", 4], ["kelp", 4]], "fitting", ["The hover ferry: over water and onto the land, steadier than the little one", `Carries ${VESSELS.srn6.holds ?? 0} crates on her roof`, `${ENERGY.srn6.about}: ${rangeText(RANGE_M.srn6 / METRE)} at the cruise`]),
+	// ── Air ──
+	node("plane", "Seaplane", "Air", 5, ["speedboat"], 2, [["scrap", 9], ["ore", 3], ["wood", 3]], "fitting", ["Gather speed, hold Space and she lifts off", "Space climbs, C dives; she comes down on the water, never on land", `${ENERGY.plane.about}: ${rangeText(RANGE_M.plane / METRE)} at the cruise`]),
+	node("mbr2", "Beriev MBR-2", "Air", 6, ["plane"], 2, [["scrap", 8], ["wood", 6], ["ore", 2]], "fitting", ["The first Soviet flying boat: wooden, slow and steady, one engine pushing", `Carries ${VESSELS.mbr2.holds ?? 0} crates`, `${ENERGY.mbr2.about}: ${rangeText(RANGE_M.mbr2 / METRE)} at the cruise`]),
+	node("blimp", "Blimp", "Air", 6, ["plane"], 2, [["kelp", 8], ["scrap", 5], ["ore", 1]], "fitting", ["Space rises and C sinks, at any speed or none: it hangs where it is", "The wind carries it; it settles on the water", `Slings ${VESSELS.blimp.holds ?? 0} crates`, `${ENERGY.blimp.about}`]),
+	node("be12", "Be-12 Chayka", "Air", 7, ["mbr2"], 2, [["scrap", 12], ["ore", 5], ["pearl", 1]], "fitting", ["The gull-winged rescue amphibian: twin turboprops, quick on the climb", `Carries ${VESSELS.be12.holds ?? 0} crates`, `${ENERGY.be12.about}: ${rangeText(RANGE_M.be12 / METRE)} at the cruise`]),
+	node("v6", "SSSR-V6 airship", "Air", 7, ["blimp"], 2, [["kelp", 14], ["scrap", 10], ["ore", 4]], "fitting", ["The largest Soviet airship: ponderous on the helm, and she carries", `Slings ${VESSELS.v6.holds ?? 0} crates`, `${ENERGY.v6.about}`]),
+	node("be200", "Be-200 water bomber", "Air", 8, ["be12"], 2, [["scrap", 16], ["ore", 8], ["pearl", 2]], "fitting", ["Jet amphibian: skim the sea fast to fill her tanks, F lets the water go", `Carries ${VESSELS.be200.holds ?? 0} crates`, `${ENERGY.be200.about}: ${rangeText(RANGE_M.be200 / METRE)} at the cruise`]),
+	node("lun", "Lun ekranoplan", "Air", 9, ["be200"], 2, [["scrap", 24], ["ore", 12], ["pearl", 3]], "fitting", ["The Caspian Sea Monster: skims a few metres over the sea on its own cushion of air", "Cannot climb out of ground effect; turns as wide as a ship", `Carries ${VESSELS.lun.holds ?? 0} crates`, `${ENERGY.lun.about}: ${rangeText(RANGE_M.lun / METRE)} at the cruise`]),
 	node("sub", "Mini-sub", "Boat", 5, ["engine"], 2, [["scrap", 8], ["ore", 3], ["pearl", 1]], "fitting", ["Down to the seabed: C dives, Space comes up", "F works the claw: what lies in front of it goes in the locker", `${ENERGY.sub.about}: charged at the quay`]),
 	// ── Building ──
 	plans("wind", "Marine turbine", "Building", 1, [], [["scrap", 3], ["wood", 1]], "A turbine for the kit: power from the wind, more in a storm"),
@@ -128,15 +136,12 @@ export const TREE: readonly TechNode[] = [
 	plans("rig", "Oil rig", "Building", 5, ["foundation"], [["ore", 8], ["scrap", 6]], "Oil from under the seabed", { only: "north-swell" }),
 	plans("dredge", "Dredge", "Building", 5, ["foundation"], [["scrap", 5], ["ore", 3]], "Ore up from the seabed into a hopper"),
 	// ── People ──
-	node("bunks", "Spare bunks", "People", 1, [], 0, [["wood", 3], ["kelp", 2]], "knack", ["Castaways call twice as soon when there is room"]),
-	plans("mast", "Radio mast", "People", 2, ["bunks"], [["scrap", 3], ["shell", 1]], "Raises all income; warns of waves; settlers call"),
-	node("galley", "Galley", "People", 2, ["bunks"], 1, [["stone", 3], ["scrap", 2]], "knack", ["Hunger comes on a quarter slower"]),
+	plans("mast", "Radio mast", "People", 2, [], [["scrap", 3], ["shell", 1]], "Warns of waves; settlers call"),
+	node("galley", "Galley", "People", 2, [], 1, [["stone", 3], ["scrap", 2]], "knack", ["Hunger comes on a quarter slower"]),
 	plans("desk", "Schoolroom desk", "People", 3, ["mast"], [["wood", 4], ["shell", 2]], "A service the base needs to grow"),
 	plans("cot", "Sick-bay cot", "People", 4, ["desk"], [["kelp", 4], ["pearl", 1]], "A service; and a lost life mends at dawn"),
-	plans("beacon", "Beacon", "People", 4, ["mast"], [["stone", 4], ["shell", 3]], "High on a tower: waves take less, trade more"),
-	plans("labbench", "Lab bench", "People", 5, ["cot"], [["scrap", 4], ["pearl", 2]], "Research is faster; counts as scientists"),
-	plans("base", "A second base", "People", 5, ["cot"], [["scrap", 6], ["wood", 6]], "Found another base on a surveyed site"),
-	plans("lane", "Shipping lanes", "People", 6, ["base"], [["wood", 6], ["kelp", 6]], "Lanes carry food and power between bases"),
+	plans("beacon", "Beacon", "People", 4, ["mast"], [["stone", 4], ["shell", 3]], "High on a tower: waves take less"),
+	plans("labbench", "Lab bench", "People", 5, ["cot"], [["scrap", 4], ["pearl", 2]], "Counts as scientists"),
 ];
 
 const BY_ID = new Map(TREE.map((n) => [n.id, n]));
@@ -153,33 +158,3 @@ export const GEAR_IDS = ["mask", "fins", "boots", "tank", "wetsuit", "vest", "he
 export const FITTING_IDS = ["locker", "boatNet", "boatLamp", "boatArm", "engine"] as const;
 /** Things that are used up and made again at their node's price. */
 export const SPENDS = new Set(["torch", "vest", "helmet", "greaves"]);
-
-// ── The town's research ────────────────────────────────────────────────────────────────────────────────────────────
-
-export type Field = "Harbour" | "Civic";
-export const FIELDS: readonly Field[] = ["Harbour", "Civic"];
-export interface Research {
-	id: string;
-	name: string;
-	branch: Field;
-	tier: number;
-	needs: readonly string[];
-	/** The tier the base must have reached, credits, and seconds it takes. */
-	at: number;
-	cost: number;
-	seconds: number;
-	gives: readonly string[];
-}
-const study = (id: string, name: string, branch: Field, tier: number, needs: string[], at: number, cost: number, seconds: number, gives: string[]): Research => ({ id, name, branch, tier, needs, at, cost, seconds, gives });
-
-/** What each piece of research changes, as numbers the game reads. */
-export const RESEARCH_GIVES = { tugs: 1.25, market: 0.03, clerks: 40, festival: 0.04, relief: 0.5 } as const;
-
-export const RESEARCH: readonly Research[] = [
-	study("tugs", "Tug overhaul", "Harbour", 1, [], 2, 110, 60, ["The fleet's tugs are a quarter faster"]),
-	study("market", "Night market", "Civic", 1, [], 1, 60, 45, ["Every household a little happier"]),
-	study("clerks", "Tax clerks", "Civic", 2, ["market"], 2, 130, 60, ["A tax change sinks in after 40 seconds, not 60"]),
-	study("festival", "Founding day", "Civic", 2, ["market"], 2, 160, 75, ["Every household happier again"]),
-	study("relief", "Relief fund", "Civic", 3, ["clerks", "festival"], 3, 280, 100, ["A broke town is lent twice as much, once a day"]),
-];
-export const researchOf = (id: string) => RESEARCH.find((r) => r.id === id);

@@ -9,7 +9,6 @@ import { $, again, app, audio, calm, esc, touch } from "./app";
 import { type TechNode, techOf } from "./fake";
 import { signOf } from "./glyphs";
 import { selfNow } from "./hud";
-import { tierName } from "../game/tiers";
 import { onSheet, sheetOpen, toggleSheet } from "./sheets";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -342,8 +341,7 @@ const write = (node: TechNode | undefined, all: TechNode[]) => {
 	if (!node) return void detail.replaceChildren();
 	const under = doing(node);
 	const why = node.state === "owned" ? "" : stops(node);
-	const reached = app.game?.tier().n ?? 0;
-	const key = JSON.stringify([node, why, reached]);
+	const key = JSON.stringify([node, why]);
 	if (key === written) return;
 	const fresh = node.id !== writtenId;
 	written = key;
@@ -365,7 +363,6 @@ const write = (node: TechNode | undefined, all: TechNode[]) => {
 		})
 		.join("");
 	const needs = node.needs.map((id) => all.find((other) => other.id === id)).filter((need): need is TechNode => need !== undefined);
-	const below = reached < node.at;
 	const row = (label: string, inner: string) => (inner ? `<div><dt>${label}</dt><dd>${inner}</dd></div>` : "");
 	const head = `<p class="where">${esc(node.branch)}<i>${esc(wordOf(node))}</i></p>
 		<h3><svg viewBox="-13 -13 26 26" aria-hidden="true"><path d="${signOf(node.id, node.branch)}"/></svg><span>${esc(node.name)}</span></h3>
@@ -373,10 +370,10 @@ const write = (node: TechNode | undefined, all: TechNode[]) => {
 	const terms =
 		node.state === "owned"
 			? ""
-			: `<dl>${row("Tier", node.at ? `<span ${below ? "data-short" : ""}>${esc(tierName(node.at))}${below ? `<i>Now ${esc(tierName(reached))}</i>` : ""}</span>` : "")}${row("Cost", bill)}${row("Takes", takes ? `<span>${esc(takes)}</span>` : "")}${row("Needs", needs.map((need) => `<span ${need.state === "owned" ? "" : "data-short"}>${esc(need.name)}</span>`).join(""))}</dl>`;
+			: `<dl>${row("Cost", bill)}${row("Takes", takes ? `<span>${esc(takes)}</span>` : "")}${row("Needs", needs.map((need) => `<span ${need.state === "owned" ? "" : "data-short"}>${esc(need.name)}</span>`).join(""))}</dl>`;
 	const word = node.town ? "Begin" : node.why.startsWith("Spent") ? "Make" : "Learn";
 	// The reason is said once: where the list above already marks what is short, the line under the word need not repeat it.
-	const said = why.startsWith("Short ") || why.startsWith("Needs ") || (below && why.startsWith("At ")) ? "" : why;
+	const said = why.startsWith("Short ") || why.startsWith("Needs ") ? "" : why;
 	const act =
 		node.state === "owned"
 			? ""

@@ -23,6 +23,9 @@ export const GUIDE = [
 	{ id: "whaleshark", title: "Whale shark", latin: "Rhincodon typus", text: "The largest fish: commonly 10 m, and found to 18. It cruises slowly at the surface, mouth wide, straining plankton and fish eggs from the water. The pattern of spots behind its gills is each one's own, and is used to tell them apart." },
 	{ id: "hammerhead", title: "Scalloped hammerhead", latin: "Sphyrna lewini", text: "About 3 m. Its wide head spreads its senses: its eyes, and the pores that feel the electric field of prey. By day they gather in schools of hundreds over seamounts and islands; at night each goes off alone to hunt. Critically endangered." },
 	{ id: "squid", title: "Purpleback flying squid", latin: "Sthenoteuthis oualaniensis", text: "A squid of the open tropical ocean, half a metre long. By day it is in the deep; at night it comes up to hunt near the top and is drawn to lights. The oval on its back is a light organ. Chased, it can jet clear of the water and glide." },
+	{ id: "spermwhale", title: "Sperm whale", latin: "Physeter macrocephalus", text: "Males to 16 m, females to 11. The deepest diver of the whales: down past 1,000 m for an hour and more, hunting squid by sound. It blows forward and to the left from a single nostril, and lifts its broad flukes high as it sounds." },
+	{ id: "booby", title: "Brown booby", latin: "Sula leucogaster", text: "A seabird of warm seas, about 75 cm long with a wingspan near 1.5 m. Flocks gather over a shoal that tuna or dolphins have driven to the top and plunge in after it from the air, wings folded back, going in like darts." },
+	{ id: "gannet", title: "Northern gannet", latin: "Morus bassanus", text: "The largest seabird of the North Atlantic, its wings near 1.8 m across. It dives from 30 m up and hits the water at some 85 km an hour; air sacs under the skin of its face and chest cushion the blow." },
 	{ id: "beluga", title: "Beluga", latin: "Delphinapterus leucas", text: "4 to 5 m, born grey and white once grown. It has no dorsal fin, which lets it swim close under sea ice, and unlike most whales it can turn its head. Called the sea canary for its chirps and whistles, it changes the shape of its forehead as it calls." },
 	{ id: "narwhal", title: "Narwhal", latin: "Monodon monoceros", text: "4 to 5.5 m. The male's tusk is a tooth grown out through his upper lip, spiralled, up to 3 m long. It dives to 1,500 m and more for halibut and squid under the winter ice of the high Arctic, and is shy of boats." },
 	{ id: "harpseal", title: "Harp seal", latin: "Pagophilus groenlandicus", text: "About 1.7 m: silver-grey, its face black, and a black band in the shape of a harp across its back. The pups are born white on the spring ice and fend for themselves at two weeks old. It can stay down 15 minutes and dive to 300 m." },
@@ -50,6 +53,12 @@ export const GUIDE = [
 	{ id: "gardeneel", title: "Spotted garden eel", latin: "Heteroconger hassi", text: "About 40 cm. A colony of hundreds stands up out of their burrows in the sand, leaning into the current to pick plankton out of it, and every one of them sinks out of sight when something comes near." },
 	{ id: "seahorse", title: "Longsnout seahorse", latin: "Hippocampus reidi", text: "About 17 cm. It holds onto seagrass with its tail and sucks tiny shrimp in through its snout. The female lays her eggs in a pouch on the male's belly, and he carries them until they hatch." },
 	{ id: "cucumber", title: "Leopard sea cucumber", latin: "Bohadschia argus", text: "About 40 cm. It eats sand, digests the film of life on the grains and leaves a trail of it behind, cleaned. When it is attacked it throws out sticky white threads from its rear end." },
+	// The living bottom's own (ecology.ts): what lives with the coral, the seagrass, the kelp and the rock anywhere.
+	{ id: "anthias", title: "Sea goldie", latin: "Pseudanthias squamipinnis", text: "About 15 cm, orange-gold, the males with a long first spine to the back fin. Swarms of them hang in the current off the reef front picking plankton, and dive into the coral together when a hunter comes. Each group has one male to many females; when he dies, the largest female becomes him." },
+	{ id: "silverside", title: "Hardyhead silverside", latin: "Atherinomorus lacunosus", text: "About 10 cm, see-through green above and a bright silver stripe along the side. Schools of thousands keep over seagrass and sand in the shallows, and are food for nearly everything bigger." },
+	{ id: "rockcrab", title: "Atlantic rock crab", latin: "Cancer irroratus", text: "A shell of about 13 cm, brick red and freckled. It hides among rocks by day and comes out on the sand at night for clams, worms and anything dead." },
+	{ id: "seastar", title: "Common sea star", latin: "Asterias rubens", text: "Usually 10 to 30 cm across. It walks on hundreds of tube feet, pulls a mussel's shell apart a crack and pushes its own stomach in to digest it there. A lost arm grows back." },
+	{ id: "urchin", title: "Purple sea urchin", latin: "Strongylocentrotus purpuratus", text: "About 10 cm across its spines. It grazes kelp from the holdfast up; where the otters and lobsters that eat it are gone, urchins can strip a whole kelp forest to bare rock, an urchin barren." },
 	// The reef of cold water.
 	{ id: "cod", title: "Atlantic cod", latin: "Gadus morhua", text: "Up to 1.5 m, olive and mottled, with a pale line along its side and a barbel under its chin for feeling for food on the bottom. A big female spawns millions of eggs a year. Overfishing closed the Grand Banks in 1992; they have still not come back." },
 	{ id: "pollock", title: "Saithe", latin: "Pollachius virens", text: "Up to a metre, green-black above and silver below. Big schools gather round anything that stands up in the sea, from wrecks and piers to oil rigs, and hunt small fish through the kelp." },
@@ -70,6 +79,24 @@ export const GUIDE = [
 	{ id: "selkie", title: "Selkie", latin: "Orkney and Shetland: the seal folk", text: "Grey seals that stand in the water at dusk and watch a boat longer than a seal would. The islands say they are people in the sea and seals on it, and put the skin off on certain nights to dance on the skerries. Come at them and they are gone without a ring on the water. Lie still and one may come close and look you in the eye. It is counted good luck, and bad manners to speak of." },
 	{ id: "dutchman", title: "Flying Dutchman", latin: "Cape sailors, from the 1700s", text: "A ship of the old Dutch India run under full sail in weather that would have her under bare poles, her lanterns burning green, and she is going to windward with every sail drawing. Her captain swore he would round the Cape if it took until Judgement Day, and it has. She cannot be come up with: lay a course for her and she goes down as she went down then, all standing. A king of England logged her as a midshipman." },
 	{ id: "stelmo", title: "St Elmo's fire", latin: "Mediterranean: the corposant", text: "In the worst of a storm a pale blue flame stands on the masthead, hissing, and burns nothing. Sailors took it for the hand of Saint Erasmus on the ship and counted it a good sign: the storm is at its height, they said, and will ease. It is the air itself, charged by the storm and bleeding off the highest point there is." },
+	// What grows on the bottom (ecology.ts `PLANTS`): entered when swum close to, as its animals are. Branching coral is the staghorn above.
+	{ id: "braincoral", title: "Grooved brain coral", latin: "Diploria labyrinthiformis", text: "Up to 2 m across: a dome folded into ridges and valleys, with a groove along the top of every ridge. The polyps live in the valleys, drawn in by day; at night they put out their tentacles for plankton. It grows a few millimetres a year, so a big head has been there for centuries, and the yearly bands in its skeleton are read like a tree's rings for how warm the sea was." },
+	{ id: "tablecoral", title: "Table coral", latin: "Acropora hyacinthus", text: "A flat plate held up on one stout stalk, its edge widening by as much as a hand's breadth a year: one of the fastest-growing corals. Fish crowd into the shade under it. On a few nights after a spring full moon it lets go its eggs with the rest of the reef, all at once; and it is among the first corals to bleach when the sea runs hot." },
+	{ id: "seafan", title: "Common sea fan", latin: "Gorgonia ventalina", text: "Up to 1.5 m high. A soft coral, not a stony one: its skeleton is mostly a horny protein that bends with the swell. It grows flat, broadside across the current, every polyp on its lattice putting out eight feathered tentacles to sieve what goes through. A small spotted snail, the flamingo tongue, lives on it and grazes its polyps." },
+	{ id: "giantkelp", title: "Giant kelp", latin: "Macrocystis pyrifera", text: "Up to 45 m from its holdfast on the rock to a canopy spread on the top of the water, each blade held up by a bubble of gas at its foot. In good water it grows more than half a metre in a day. Not a plant but a brown seaweed: the holdfast only holds, and every blade feeds itself from the sea round it." },
+	{ id: "seagrass", title: "Seagrass", latin: "Zostera, Thalassia and their kin", text: "Not a seaweed but a flowering plant that went back to the sea: eelgrass in cool water, turtle grass in warm. It roots in the sand, flowers under the water and lets its pollen go on the current. Its meadows cover a thousandth of the seafloor yet hold up to 18% of the carbon stored in the ocean, and are the nursery of more than a fifth of the world's biggest fisheries." },
+	// What grows on the land (flora.ts, terrain/place.ts): entered when stood ashore where it grows.
+	{ id: "palm", title: "Coconut palm", latin: "Cocos nucifera", text: "Up to 30 m, its ringed trunk leaning out over the sand toward the water. The coconut is a seed that floats: some have sprouted after more than three months adrift, and the current has carried palms to beaches nobody planted. It flowers all year round, a new bunch of nuts coming on every month or so." },
+	{ id: "kapok", title: "Kapok", latin: "Ceiba pentandra", text: "Up to 60 m, standing over the rest of the forest on great plank buttresses. Its pods burst into a fluff that sheds water and floats, holding up as much as thirty times its own weight: it filled life jackets until foam took over. The Maya took it for the tree at the middle of the world, its roots in the underworld and its crown in the sky." },
+	{ id: "mangrove", title: "Red mangrove", latin: "Rhizophora mangle", text: "It stands in salt water on arching stilt roots, keeping the salt out at the root. Its seeds sprout while still on the tree and drop as long green seedlings, which can float for as long as a year before they lodge in mud and take root. The tangle of roots breaks storm waves before they reach the shore, and young fish grow up in it, out of reach of the big ones." },
+	{ id: "oak", title: "Pedunculate oak", latin: "Quercus robur", text: "Up to 40 m, and it can live a thousand years. More kinds of insect live on it than on any other tree native to Britain. Its timber built the old sailing navies: Nelson's Victory took some 6,000 trees, nine in ten of them oak." },
+	{ id: "pine", title: "Scots pine", latin: "Pinus sylvestris", text: "Up to 35 m, the bark of its upper trunk flaking orange. It grows across more of the world than any other pine, from Scotland and Spain to the far east of Siberia. Its resinous wood, burned slowly in a covered pit, gave the tar that kept wooden hulls and hemp rope from rotting: Stockholm tar." },
+	{ id: "reeds", title: "Common reed", latin: "Phragmites australis", text: "Up to 4 m, on hollow stems under a purple-brown plume. It grows on every continent but Antarctica, spreading by runners under the mud until one plant is a whole bed. Cut and dried it is the longest-lasting thatch there is, half a century on a good roof, and the marsh people of southern Iraq build great arched halls of nothing else." },
+	{ id: "marram", title: "Marram grass", latin: "Ammophila arenaria", text: "Up to 1.2 m, stiff and grey-green. It thrives on being buried: as the sand comes over it, it grows up through, and its runners bind the dune it builds. In dry weather its leaves roll into tubes to keep their water. After a storm of sand buried the Culbin estate in 1694, Scotland's parliament made pulling it up an offence." },
+	{ id: "thrift", title: "Thrift", latin: "Armeria maritima", text: "The sea pink: a cushion of thin leaves under round pink heads of flowers on bare stalks, on cliff ledges watered by the spray. Salt, and metals in the soil that kill most plants, do not trouble it. From 1937 it was on the back of Britain's twelve-sided threepenny bit, chosen for its name." },
+	{ id: "campion", title: "Moss campion", latin: "Silene acaulis", text: "A cushion of tiny leaves pressed close to the ground, studded with pink flowers in the short summer, and warmer inside than the air round it. It grows slowly: the biggest cushions are counted in centuries. The flowers open first on its sunny side, toward the south, so it is called the compass plant." },
+	// Over the water (harvest.ts): the gulls that wheel over whatever is adrift, entered when one is near and in the view.
+	{ id: "gull", title: "Herring gull", latin: "Larus argentatus", text: "About 60 cm long, grey above and white below, its black-tipped wings 1.4 m across. It follows boats and fishing fleets for what goes over the side, and breaks shells by dropping them on rock. The chick pecks the red spot on its parent's bill to make it bring up food: one of the first animal signals ever studied." },
 ] as const;
 export type GuideId = (typeof GUIDE)[number]["id"];
 
@@ -78,16 +105,97 @@ export type GuideId = (typeof GUIDE)[number]["id"];
  * and says of the rest only where to look.
  */
 export const HABITATS: readonly { id: string; label: string; look: string; ids: readonly GuideId[] }[] = [
-	{ id: "open", label: "Open water", look: "Out from the town, at the top of the water (a telescope brings it near) and under it", ids: ["whale", "dolphin", "shark", "turtle", "ray", "moonjelly", "stinger", "sardine", "tuna", "sailfish", "flyingfish", "barracuda", "whaleshark", "hammerhead", "squid"] },
-	{ id: "cold", label: "Cold water", look: "Out from a town in cold water", ids: ["orca", "lionsmane", "herring", "beluga", "narwhal", "harpseal"] },
-	{ id: "reef", label: "Reef", look: "On the seabed in warm water, swum close to", ids: ["tang", "parrotfish", "wrasse", "chromis", "sergeant", "clownfish", "butterflyfish", "grouper", "snapper", "anemone", "clam", "reefcrab", "spinylobster", "octopus", "stingray", "moray", "gardeneel", "seahorse", "cucumber"] },
-	{ id: "coldreef", label: "Cold reef", look: "On the seabed in cold water, swum close to", ids: ["cod", "pollock", "cuckoo", "ballan", "lumpsucker", "kingcrab", "lobster", "curledoctopus", "thornback", "wolffish", "orangecucumber", "plumose"] },
+	{ id: "open", label: "Open water", look: "Out from the town, at the top of the water (a telescope brings it near) and under it", ids: ["whale", "dolphin", "shark", "turtle", "ray", "moonjelly", "stinger", "sardine", "tuna", "sailfish", "flyingfish", "barracuda", "whaleshark", "hammerhead", "squid", "spermwhale", "booby"] },
+	{ id: "cold", label: "Cold water", look: "Out from a town in cold water", ids: ["orca", "lionsmane", "herring", "beluga", "narwhal", "harpseal", "gannet"] },
+	{ id: "reef", label: "Reef", look: "On the seabed in warm water, swum close to", ids: ["tang", "parrotfish", "wrasse", "chromis", "anthias", "silverside", "seastar", "sergeant", "clownfish", "butterflyfish", "grouper", "snapper", "anemone", "clam", "reefcrab", "spinylobster", "octopus", "stingray", "moray", "gardeneel", "seahorse", "cucumber"] },
+	{ id: "coldreef", label: "Cold reef", look: "On the seabed in cold water, swum close to", ids: ["cod", "pollock", "rockcrab", "urchin", "cuckoo", "ballan", "lumpsucker", "kingcrab", "lobster", "curledoctopus", "thornback", "wolffish", "orangecucumber", "plumose"] },
 	{ id: "myth", label: "Myth", look: "Where the old stories put them: far out, in the dark, in the worst of the weather", ids: ["kraken", "serpent", "aspidochelone", "selkie", "dutchman", "stelmo"] },
 	{ id: "hull", label: "Under the town", look: "On what the town has had under the water for some days", ids: ["barnacle", "mussel", "kelp", "coral"] },
+	{ id: "growth", label: "Seabed growth", look: "On the bottom, swum close to: coral on warm reefs, forests on cold rock, meadows on sandy shallows", ids: ["braincoral", "tablecoral", "seafan", "giantkelp", "seagrass"] },
+	{ id: "shore", label: "Ashore", look: "On the land of each sea, stood among it: what grows where it is warm is not what grows where it is cold", ids: ["palm", "kapok", "mangrove", "oak", "pine", "reeds", "marram", "thrift", "campion"] },
+	{ id: "air", label: "Overhead", look: "Over the water, wheeling over whatever is adrift", ids: ["gull"] },
 ];
 
 /** The guide's part of the journal's groups: each habitat, which of its entries are in, and of how many. */
 export const guideGroups = (seen: ReadonlySet<string>) => HABITATS.map(({ id, label, look, ids }) => ({ id, label, look, found: ids.filter((one) => seen.has(one)).map((one) => `guide:${one}`), of: ids.length }));
+
+/**
+ * Where in the game an entry is found, where its habitat's own line does not say it all, and what it is good for: as
+ * food, as stuff to build or make with, or as shelter, for people or for the sea's own. Plain clauses, without the
+ * full stop: `guidePage` puts them under the entry.
+ */
+export const NOTES: Partial<Record<GuideId, { where?: string; use: string }>> = {
+	// The open water's.
+	whale: { where: "Out in open water, its blow seen from far off; a telescope brings it near", use: "Nothing to take: a sight, and a song that carries through the water for kilometres" },
+	dolphin: { where: "Out from the town, in a pod that comes to keep a swimmer company", use: "Company in the water: a pod near a swimmer keeps the sharks off, stays longer for a fish, and will tow whoever holds a fin" },
+	flyingfish: { where: "In warm open water, put up from under the bow of a running boat", use: "Food: they come down on deck at night, and in Barbados they are the national dish" },
+	gull: { where: "Over the water, wheeling round whatever is adrift, and standing on floating wood", use: "Finding things: where gulls wheel, something floats, wood, scrap or fruit" },
+	// The living bottom's animals.
+	chromis: { where: "In clouds over branching coral on a warm reef, and over table and brain coral; plant coral and they come to it", use: "Food for the reef's hunters: plankton made into fish, and more of them the more coral there is" },
+	anthias: { where: "In the current off a warm reef, thickest over table coral and sea fans", use: "Food for groupers and snappers, and the colour of a reef in good health" },
+	silverside: { where: "In schools over seagrass in the shallows, and among kelp", use: "Bait: the small fish that nearly every bigger one lives on" },
+	pollock: { where: "In cold water only: schooling through kelp, round rock, and round anything else standing up from the bottom", use: "Food: caught by the tonne in the North Atlantic and sold as coley" },
+	rockcrab: { where: "On the bottom in any water: among rock, out on the sand, and at the foot of kelp", use: "Food: the crabmeat sold in New England as peekytoe" },
+	seastar: { where: "On rock, on brain coral and among seagrass, in any water", use: "Keeping a mussel bed in check: a few can clear one" },
+	urchin: { where: "On rock and among kelp, in cold water and warm", use: "Food: its roe is eaten raw as uni; and kept down, a kelp forest grows back" },
+	// What grows on the bottom.
+	coral: { where: "On what has stood under the town for some days in warm water, and wild on warm reefs in thickets in the shallow light", use: "Shelter: blue chromis crowd its branches more than any other growth, and a coral nursery under the town lifts everyone's mood" },
+	kelp: { where: "On what has stood under the town for some days in cool water, and on a kelp line, which grows it for food", use: "Food, cut as kelp: and kelp is rope, thatch, bundled floats, and spirit for the still" },
+	braincoral: { where: "On warm reefs where the water is sheltered: low domes among the branching coral, from the shallows to some 20 m down", use: "Shelter: blue chromis keep round it, and sea stars sit on it" },
+	tablecoral: { where: "On warm reefs in clear, bright water, its plates standing off the coral heads", use: "Shelter: more sea goldies crowd under and over it than round any other growth" },
+	seafan: { where: "On warm reefs where the current runs: on steep rock, and deeper than the other corals", use: "Shelter: sea goldies hang in the current beside it" },
+	giantkelp: { where: "In cold water on rock, in forests standing from the bottom to the top of the water; in every channel of the Kelp Coast", use: "Food and stuff, gathered off the bottom as kelp; shelter for silversides, saithe, crabs and urchins" },
+	seagrass: { where: "In meadows on sandy shallows, in all but the coldest water; a lagoon's cut weed lies among them", use: "Food: grown out, a meadow gives weed (kelp) to gather, and a bit of weed plants another sprig; shelter for silversides and sea stars" },
+	// What grows on the land.
+	palm: { where: "On warm shores, at the back of the beach and leaning out over the sand: the Coral Isles, the Fire Islands, the Stone Forest's coves, the Floating Isles", use: "Food: its fruit is picked ashore and found afloat, and a fruit gives a palm nut to plant; a young one in a pot dresses a deck" },
+	kapok: { where: "In the warm seas' woods, inland of the beach: the Coral Isles, the Fire Islands, the tops of the Stone Forest, behind the Mangrove Coast", use: "Shade, and a crown to steer by from the water; its floss stuffed pillows and life jackets" },
+	mangrove: { where: "In the shallows of the Mangrove Coast, standing on its roots where a palm would stand on sand", use: "Shelter: the nursery of the whole sea is in its roots; and timber" },
+	oak: { where: "Inland on the cool seas' land, out of the wind: the Lake's wooded hills, the Kelp Coast behind its pines; and wherever a sapling is planted", use: "Timber: driftwood gives a sapling, and a grown tree gives wood again and again" },
+	pine: { where: "On the cool seas' headlands and shores, bent as the wind has had them: the Kelp Coast and round the Lake", use: "A windbreak; and its tar sealed hulls and rope for centuries" },
+	reeds: { where: "Standing in the shallows round the Lake, wherever the shore is not sand", use: "Thatch, mats and walls; cover for whatever hides in it" },
+	marram: { where: "On the dunes at the back of a beach in the cool seas, and wherever dune grass is planted", use: "Holding the sand: planted from a grass tuft, a grown clump gives tufts to plant more" },
+	thrift: { where: "On cliffs and rocky ledges over cool water: the Kelp Coast's headlands", use: "Little but its colour: it holds the thin soil of a ledge, and gardeners edge their beds with it" },
+	campion: { where: "On the open ground of the cold seas' land, among the lichen and the heather", use: "Shelter for the small: inside its cushion it is warmer than the open ground round it" },
+};
+
+/** The paragraphs of an entry's page in the journal: what it is, then where it is found, and what it is good for. */
+export const guidePage = (id: string) => {
+	const entry = GUIDE.find((one) => one.id === id);
+	if (!entry) return "";
+	const note = NOTES[entry.id];
+	const where = note?.where ?? HABITATS.find((one) => (one.ids as readonly string[]).includes(id))?.look;
+	return [entry.text, where && `Where: ${where}.`, note && `Good for: ${note.use}.`].filter(Boolean).join("\n\n");
+};
+
+/** The seabed's growths, by the ecology's kinds (ecology.ts `PlantKind`), as the guide enters them; rock is not one. */
+export const GROWTH_GUIDE: Readonly<Record<string, GuideId>> = { branch: "coral", brain: "braincoral", table: "tablecoral", fan: "seafan", kelp: "giantkelp", seagrass: "seagrass" };
+
+/**
+ * What grows on each sea's land, in the order it is entered when someone stands ashore there: by the sea's own id
+ * (biomes.ts), else by its family. It follows the palettes the land is drawn from (scenery.ts): palms and forest where
+ * it is warm, mangroves where they stand in for the palms, pine, oak and dune grass where it is cool, the cushions of
+ * the tundra where it is cold. Seas with no land, or none that grows anything, have none.
+ */
+const ASHORE_SEA: Readonly<Record<string, readonly GuideId[]>> = {
+	isles: ["palm", "kapok"],
+	volcano: ["palm", "kapok"],
+	karst: ["palm", "kapok"],
+	drift: ["palm"],
+	mangrove: ["mangrove", "kapok"],
+	lake: ["pine", "oak", "reeds", "marram"],
+	kelp: ["pine", "oak", "marram", "thrift"],
+	ice: ["campion"],
+	cathedral: [],
+	graveyard: [],
+	maelstrom: [],
+	drowned: [],
+	glow: [],
+};
+const ASHORE_FAMILY: Readonly<Record<string, readonly GuideId[]>> = { lagoon: ["palm", "kapok"], "high-seas": ["pine", "oak", "marram", "thrift"], "north-swell": ["campion"] };
+/** What grows on the land of a sea (`biomeAt(...)`), for the guide. */
+export const ashoreGuide = (sea: { id: string; family: string }): readonly GuideId[] => ASHORE_SEA[sea.id] ?? ASHORE_FAMILY[sea.family] ?? [];
+/** For tests: every sea's and family's list. */
+export const ASHORE = { sea: ASHORE_SEA, family: ASHORE_FAMILY } as const;
 
 /**
  * What has settled on a module that has been under the water for `days` of the game's days, as a stage: 0 bare,

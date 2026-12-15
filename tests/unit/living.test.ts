@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createLiving, type KitSave, migrateKit, rankOf, SKILL } from "@/game/living";
 import type { ItemId } from "@/game/saga";
 import { ARMOUR, GEAR, LAMP, nodeOf, SMOKED, TORCH, TREE } from "@/game/tech";
-import { NATION, tierName } from "@/game/tiers";
+/** A base past every old tier: the tree no longer waits on one, and this only stands for "much gathered". */
+const NATION = 5;
 
 /** A colonist with a store of things, and what the game would be told. */
 const colonist = (extra: { tier?: number; creative?: boolean; store?: Partial<Record<ItemId, number>>; saved?: KitSave | null; grandfather?: boolean; climate?: string } = {}) => {
@@ -12,7 +13,6 @@ const colonist = (extra: { tier?: number; creative?: boolean; store?: Partial<Re
 	const living = createLiving({
 		creative: extra.creative ?? false,
 		climate: extra.climate ?? "lagoon",
-		tier: () => extra.tier ?? 0,
 		have: (id) => store.get(id) ?? 0,
 		draw: (id, n) => {
 			const taken = Math.min(n, store.get(id) ?? 0);
@@ -74,42 +74,6 @@ describe("learning", () => {
 		expect(living.tech().nodes.find((n) => n.id === "knife")).toMatchObject({ state: "open", can: false });
 	});
 
-	it("refuses a node before what it needs, and before the base has reached its tier", () => {
-		const { living, news } = colonist({ store: plenty, tier: 0 });
-		expect(living.learn("mask")).toBe(false);
-		expect(news.at(-1)).toMatch(/Needs Shell knife/);
-		living.learn("knife");
-		expect(living.learn("mask")).toBe(true);
-		// The suit needs the mask, and opens at Outpost.
-		expect(node("wetsuit").at).toBe(1);
-		expect(living.learn("wetsuit")).toBe(false);
-		expect(news.at(-1)).toMatch(/At Outpost/);
-		expect(living.tech().nodes.find((n) => n.id === "wetsuit")).toMatchObject({ state: "locked", can: false, why: "At Outpost", at: 1 });
-	});
-
-	it("opens a node once the base has reached its tier", () => {
-		const { living } = colonist({ store: plenty, tier: 1 });
-		for (const id of ["knife", "mask"]) living.learn(id);
-		expect(living.tech().nodes.find((n) => n.id === "wetsuit")).toMatchObject({ state: "open", can: true, why: "" });
-		expect(living.learn("wetsuit")).toBe(true);
-	});
-
-	it("says a node's tier after what it needs, and before what it is short of", () => {
-		// Nothing gathered, on a raft: a plan that needs nothing waits for its tier, and only then for its price.
-		const plan = TREE.find((n) => n.kind === "build" && n.needs.length === 0 && n.at > 0);
-		if (!plan) throw new Error("no plan that waits for a tier");
-		expect(
-			colonist({ tier: 0 })
-				.living.tech()
-				.nodes.find((n) => n.id === plan.id)?.why,
-		).toBe(`At ${tierName(plan.at)}`);
-		expect(
-			colonist({ tier: plan.at })
-				.living.tech()
-				.nodes.find((n) => n.id === plan.id)?.why,
-		).toMatch(/^Short /);
-	});
-
 	it("does not learn the same thing twice, nor something that is not in the tree", () => {
 		const { living, store } = colonist({ store: plenty });
 		expect(living.learn("knife")).toBe(true);
@@ -137,29 +101,6 @@ describe("learning", () => {
 		expect(living.tech().nodes.find((n) => n.id === "wind")).toMatchObject({ state: "open", can: true, cost: "" });
 	});
 
-	it("lists what a tier has just opened, whatever it costs, less what is already owned", () => {
-		const { living } = colonist({ store: plenty, tier: 2 });
-		expect(living.opened(0, 0)).toEqual([]);
-		const outpost = living.opened(0, 1);
-		expect(outpost.length).toBeGreaterThan(0);
-		expect(outpost.every((n) => n.at === 1)).toBe(true);
-		expect(
-			living
-				.opened(0, 2)
-				.map((n) => n.id)
-				.sort(),
-		).toEqual(
-			living.tree
-				.filter((n) => n.at === 1 || n.at === 2)
-				.map((n) => n.id)
-				.sort(),
-		);
-		expect(living.opened(1, 2).every((n) => n.at === 2)).toBe(true);
-		expect(living.learn("wind")).toBe(true);
-		expect(living.opened(0, 1).map((n) => n.id)).not.toContain("wind");
-		expect(living.opened(0, 1)).toHaveLength(outpost.length - 1);
-	});
-
 	it("leaves out, in each climate, what belongs to another", () => {
 		for (const climate of ["lagoon", "high-seas", "north-swell"]) {
 			const { living } = colonist({ climate });
@@ -183,24 +124,6 @@ describe("what can be built", () => {
 		expect(living.learn(plan.id)).toBe(true);
 		expect(living.sells(plan.id)).toBe(true);
 		expect(living.lock(plan.id)).toBe("");
-	});
-
-	it("says by name the tier a plan waits for, and the workbench once the base is there", () => {
-		const late = [...TREE].filter((n) => n.kind === "build").sort((a, b) => b.at - a.at)[0];
-		if (!late) throw new Error("no plans in the tree");
-		expect(late.at).toBeGreaterThan(0);
-		expect(colonist({ tier: 0 }).living.lock(late.id)).toBe(tierName(late.at));
-		expect(colonist({ tier: late.at - 1 }).living.lock(late.id)).toBe(tierName(late.at));
-		expect(colonist({ tier: late.at }).living.lock(late.id)).toBe("Workbench");
-		expect(colonist({ tier: 0 }).living.lock("wind")).toBe("Outpost");
-	});
-
-	it("is, for a save from before the tree, every plan up to the tier reached", () => {
-		const { living } = colonist({ tier: 2, grandfather: true });
-		const plans = living.tree.filter((n) => n.kind === "build");
-		for (const n of plans) expect(living.sells(n.id), n.id).toBe(n.at <= 2);
-		expect(plans.some((n) => n.at <= 2) && plans.some((n) => n.at > 2)).toBe(true);
-		expect(living.owned("knife")).toBe(false);
 	});
 
 	it("takes nothing as learned for a save that already has a kit", () => {

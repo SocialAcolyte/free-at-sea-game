@@ -25,7 +25,7 @@ describe("what each boat runs on", () => {
 		expect(Object.keys(ENERGY).sort()).toEqual([...IDS].sort());
 		expect(IDS.filter((id) => ENERGY[id].drive === "electric").sort()).toEqual(["skiff", "sub"]);
 		expect(IDS.filter((id) => ENERGY[id].drive === "wind")).toEqual(["dinghy"]);
-		expect(IDS.filter((id) => ENERGY[id].drive === "liquid").sort()).toEqual(["jetski", "plane", "speedboat", "tug"]);
+		expect(IDS.filter((id) => ENERGY[id].drive === "liquid").sort()).toEqual(["be12", "be200", "blimp", "hover", "jetski", "lun", "mbr2", "plane", "speedboat", "srn6", "tug", "v6"]);
 		for (const id of IDS) expect(ENERGY[id].about.length, id).toBeGreaterThan(0);
 	});
 
@@ -49,7 +49,7 @@ describe("what each boat runs on", () => {
 describe("burning it", () => {
 	it("draws by the cube of the throttle: W alone takes about a third of what Shift does", () => {
 		for (const id of ["skiff", "sub"] as const) expect(drawOf(id, CRUISE) / drawOf(id, 1), id).toBeCloseTo(CRUISE ** 3, 6);
-		for (const id of ["tug", "speedboat", "jetski", "plane"] as const) {
+		for (const id of ["tug", "speedboat", "jetski", "plane", "mbr2", "be12", "be200", "lun", "blimp", "v6", "hover", "srn6"] as const) {
 			expect(drawOf(id, 1), id).toBeCloseTo(ENERGY[id].full, 6);
 			expect(drawOf(id, CRUISE) / drawOf(id, 1), id).toBeGreaterThan(0.34);
 			expect(drawOf(id, CRUISE) / drawOf(id, 1), id).toBeLessThan(0.4);
@@ -77,13 +77,14 @@ describe("burning it", () => {
 	});
 
 	it("runs each boat dry in the time her tank and her burn say, and no sooner", () => {
-		for (const id of ["tug", "speedboat", "jetski", "plane"] as const) {
+		for (const id of ["tug", "speedboat", "jetski", "plane", "mbr2", "be12", "be200", "lun", "blimp", "v6", "hover", "srn6"] as const) {
 			const hours = ENERGY[id].holds / ENERGY[id].full;
 			expect(lasts(id, 1), id).toBeGreaterThan(hours * RUN_HOUR - 0.5);
 			expect(lasts(id, 1), id).toBeLessThan(hours * RUN_HOUR + 0.5);
 		}
-		// The seaplane is the thirstiest of them by the hour.
-		expect(Math.max(...IDS.map((id) => (ENERGY[id].drive === "liquid" ? ENERGY[id].full : 0)))).toBe(ENERGY.plane.full);
+		// The Lun, on eight turbofans, is the thirstiest of them by the hour; of the boats, the seaplane.
+		expect(Math.max(...IDS.map((id) => (ENERGY[id].drive === "liquid" ? ENERGY[id].full : 0)))).toBe(ENERGY.lun.full);
+		expect(Math.max(...(["tug", "speedboat", "jetski", "plane", "hover"] as const).map((id) => ENERGY[id].full))).toBe(ENERGY.plane.full);
 	});
 
 	it("stops a dry engine dead, and leaves it dead", () => {
@@ -119,7 +120,7 @@ describe("how long a tank lasts, as the player feels it", () => {
 	});
 
 	it("is the tank over the burn, in RUN_HOUR seconds an hour", () => {
-		for (const id of ["tug", "speedboat", "jetski", "plane"] as const) expect(lasts(id, CRUISE), id).toBeCloseTo((ENERGY[id].holds / drawOf(id, CRUISE)) * RUN_HOUR, 0);
+		for (const id of ["tug", "speedboat", "jetski", "plane", "mbr2", "be12", "be200", "lun", "blimp", "v6", "hover", "srn6"] as const) expect(lasts(id, CRUISE), id).toBeCloseTo((ENERGY[id].holds / drawOf(id, CRUISE)) * RUN_HOUR, 0);
 		expect(lasts("skiff", CRUISE)).toBeCloseTo((ENERGY.skiff.holds / drawOf("skiff", CRUISE)) * RUN_HOUR, 0);
 	});
 
@@ -302,14 +303,16 @@ describe("how far it goes", () => {
 		expect(rangeOf("skiff", fullTank("skiff"), { sun: SUN_PEAK })).toBeGreaterThan(1.5 * rangeOf("skiff", fullTank("skiff")));
 	});
 
-	it("is given for the chart in metres: kilometres for the small boats, the plane's the longest", () => {
+	it("is given for the chart in metres: kilometres for the small boats, the plane's the longest of the boats and the Be-12's of all", () => {
 		expect(RANGE_M.dinghy).toBe(Infinity);
-		for (const id of ["skiff", "tug", "speedboat", "jetski", "sub", "plane"] as const) {
+		for (const id of IDS.filter((one) => one !== "dinghy")) {
 			expect(RANGE_M[id], id).toBeCloseTo(rangeOf(id, fullTank(id)) * METRE, 6);
 			expect(RANGE_M[id], id).toBeGreaterThan(3000);
-			expect(RANGE_M[id], id).toBeLessThan(150000);
+			expect(RANGE_M[id], id).toBeLessThan(400000);
 		}
-		expect(RANGE_M.plane).toBe(Math.max(...IDS.filter((id) => id !== "dinghy").map((id) => RANGE_M[id])));
+		expect(RANGE_M.plane).toBe(Math.max(...(["skiff", "tug", "speedboat", "jetski", "sub", "plane", "hover", "srn6"] as const).map((id) => RANGE_M[id])));
+		// The real Be-12 set 42 records for amphibians; she goes the furthest on a tank.
+		expect(RANGE_M.be12).toBe(Math.max(...IDS.filter((id) => id !== "dinghy").map((id) => RANGE_M[id])));
 		// The starter crosses the old chart (3.4 km) and comes back on a charge, in the dark.
 		expect(RANGE_M.skiff).toBeGreaterThan(2 * 3400);
 	});

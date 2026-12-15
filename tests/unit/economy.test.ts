@@ -1,37 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createBlocks, NEEDS, PARTS } from "@/game/blocks";
-import {
-	type Base,
-	BEACON_TRADE,
-	climateLines,
-	daylightOf,
-	fmt,
-	KG_PER_FOOD,
-	kitExplain,
-	kitFlowOf,
-	kitShortages,
-	kitSunOf,
-	kitSupply,
-	kitTradeOf,
-	KWH_PER_POWER,
-	M3_PER_WATER,
-	modeLines,
-	NIGHT_STORE,
-	RENT_EACH,
-	seabedLines,
-	siteLines,
-	STALL,
-	stallTrade,
-	taxLines,
-	THIRST,
-	WATER_EACH,
-} from "@/game/economy";
+import { type Base, climateLines, daylightOf, fmt, KG_PER_FOOD, kitExplain, kitFlowOf, kitShortages, kitSunOf, kitSupply, KWH_PER_POWER, M3_PER_WATER, modeLines, NIGHT_STORE, seabedLines, siteLines, THIRST, WATER_EACH } from "@/game/economy";
 import { SEABED } from "@/game/seabed";
-import { START, type TierView, tierGoals } from "@/game/tiers";
+import { START } from "@/game/size";
 import { BLACKOUT, FOOD_EACH, MAPS, MODES, siteAt, STORM_SUN, WIND } from "@/game/world";
 
-const books = { fishTax: 10, mineTax: 10, lift: 1 };
-const base = (over: Partial<Base> = {}): Base => ({ residents: 0, sun: 1, wind: 1, kelp: 0, rigs: 0, rigOre: 0, ...over });
+const base = (over: Partial<Base> = {}): Base => ({ residents: 0, sun: 1, wind: 1, kelp: 0, rigs: 0, ...over });
 /** The power the parts built with the kit make, as a base's flow counts it. */
 const partsPower = (over: Partial<Base>) => kitFlowOf(base(over)).powerBy.parts;
 
@@ -42,18 +16,6 @@ describe("the labels", () => {
 			expect(line.length).toBeGreaterThan(0);
 		}
 	};
-
-	it("put each tax into words", () => {
-		for (const which of ["tax", "fishTax", "mineTax"] as const) {
-			clean(taxLines(which));
-			expect(taxLines(which).join(), which).not.toMatch(/pen|mine|port|harbour|deck/i);
-			// What a point of tax costs in mood is the same for every town: nobody governs it otherwise.
-			expect(taxLines(which)[1]).toBe("Each point above 10%: mood −1.5");
-			expect(taxLines(which)[2]).toBe("Each point below 10%: mood +1");
-			expect(taxLines(which)).toHaveLength(3);
-		}
-		expect(taxLines("fishTax")[0]).not.toBe(taxLines("mineTax")[0]);
-	});
 
 	it("put each climate, mode, seabed build and site into words", () => {
 		for (const map of MAPS) {
@@ -67,7 +29,7 @@ describe("the labels", () => {
 			const only = SEABED.filter((b) => b.only === map.id).map((b) => b.label);
 			if (only.length) expect(climateLines(map, SEABED).at(-1)).toBe(`Only here: ${only.join(", ")}`);
 		}
-		// A difficulty is told as the one game meets it: lives, how long a meal lasts, when the shark comes, what a lost life costs, then how the town is priced, paid and kept.
+		// A difficulty is told as the one game meets it: lives, how long a meal lasts, when the shark comes, what a lost life costs, then how the town is kept.
 		for (const mode of MODES) clean(modeLines(mode));
 		const told = (id: string) => modeLines(MODES.find((mode) => mode.id === id) as (typeof MODES)[number]);
 		expect(told("easy")).toEqual([
@@ -75,24 +37,16 @@ describe("the labels", () => {
 			"A fish lasts 88 s · Fed lasts 350 s",
 			"A shark comes after 139 s in open water · the first only circles",
 			"A lost life takes 50% of the bag · the last takes all of it",
-			"Prices ×0.8 · Income ×1.2",
 			"Mood +10 · A sad household leaves after 120 s",
 		]);
-		expect(told("medium")).toEqual([
-			"3 lives",
-			"A fish lasts 53 s · Fed lasts 210 s",
-			"A shark comes after 83 s in open water · the first only circles",
-			"A lost life takes 50% of the bag · the last takes all of it",
-			"Prices ×1 · Income ×1",
-			"A sad household leaves after 80 s",
-		]);
+		expect(told("medium")).toEqual(["3 lives", "A fish lasts 53 s · Fed lasts 210 s", "A shark comes after 83 s in open water · the first only circles", "A lost life takes 50% of the bag · the last takes all of it", "A sad household leaves after 80 s"]);
 		expect(told("hard")[1]).toBe("A fish lasts 40 s · Fed lasts 162 s");
-		expect(told("hard").slice(4)).toEqual(["Prices ×1.25 · Income ×0.9", "Mood −5 · A sad household leaves after 55 s"]);
+		expect(told("hard").slice(4)).toEqual(["Mood −5 · A sad household leaves after 55 s"]);
 		expect(told("creative")).toEqual(["Everything is learned and free", "Nothing can kill", "Never hungry", "Nobody leaves"]);
 		for (const mode of MODES.filter((m) => !m.creative)) {
-			expect(modeLines(mode)).toHaveLength(6);
+			expect(modeLines(mode)).toHaveLength(5);
 			expect(modeLines(mode)[0]?.startsWith(`${START.life} lives`), mode.id).toBe(true);
-			expect(modeLines(mode).join()).not.toMatch(/Start with|Crops/);
+			expect(modeLines(mode).join()).not.toMatch(/Start with|Crops|Prices/);
 		}
 		expect(MODES.map((mode) => [mode.hunger, mode.shark])).toEqual([
 			[0.6, 0.6],
@@ -101,7 +55,7 @@ describe("the labels", () => {
 			[1, 1],
 		]);
 		for (const s of SEABED) {
-			const lines = seabedLines(s.id, 0.5, 0.5, books, "here");
+			const lines = seabedLines(s.id, 0.5, 0.5, "here");
 			expect(lines.length, s.id).toBeGreaterThan(0);
 			clean(lines);
 			// Nothing the seabed says is about the hex decks there used to be.
@@ -220,30 +174,14 @@ describe("panels and turbines built by hand", () => {
 	});
 });
 
-/** A base as the tiers count it, with what it makes and uses of each supply. */
-const tierView = (flow: ReturnType<typeof kitFlowOf>): TierView => ({
-	residents: 0,
-	cells: 0,
-	machines: 0,
-	renown: 0,
-	food: { made: flow.foodMade, needed: flow.foodEaten },
-	power: { made: flow.powerMade, needed: flow.powerUsed },
-	water: { made: flow.waterMade, needed: flow.waterDrunk },
-	afloat: true,
-	below: 0,
-});
-const supplyGoal = (flow: ReturnType<typeof kitFlowOf>, supply: "Food" | "Power" | "Water") => tierGoals(3, tierView(flow)).items.find((item) => item.label.startsWith(supply));
-
 describe("water", () => {
-	it("short, every household's mood falls, and a tier's goal says so", () => {
+	it("short, every household's mood falls", () => {
 		const dry = kitFlowOf(base({ residents: 10 }));
 		expect(dry.waterMade).toBe(0);
 		expect(kitShortages(dry).Thirsty).toBeCloseTo(-THIRST);
 		const half = kitFlowOf(base({ residents: 10, kit: { power: 0, draw: 0, food: 0, grown: 0, water: 1 } }));
 		expect(half.watered).toBeCloseTo(0.5, 9);
 		expect(kitShortages(half).Thirsty).toBeCloseTo(-THIRST / 2);
-		expect(supplyGoal(half, "Water")).toEqual({ label: `Water ${fmt(half.waterMade)} / ${fmt(half.waterDrunk)}`, done: false });
-		expect(supplyGoal(kitFlowOf(base({ residents: 5, kit: { power: 0, draw: 0, food: 0, grown: 0, water: 1 } })), "Water")?.done).toBe(true);
 		expect(kitExplain.water(half).some((line) => line.startsWith("Short: mood −15"))).toBe(true);
 	});
 
@@ -325,33 +263,13 @@ describe("the kit-only flow", () => {
 		expect(kitShortages(kitFlowOf(base())).Hungry).toBeCloseTo(0);
 	});
 
-	it("pays rent for every resident with a berth", () => {
-		const flow = kitFlowOf(base({ residents: 6 }));
-		expect(kitTradeOf(base({ residents: 6 }), flow).rent).toBe(6 * RENT_EACH);
-	});
-
-	it("pays the trade stalls more for more residents, and nothing for a stall with nobody to serve", () => {
-		expect(stallTrade(1, 0)).toBe(0);
-		expect(stallTrade(0, 30)).toBe(0);
-		expect(stallTrade(1, 5)).toBeCloseTo(STALL.base + STALL.each * 5, 9);
-		expect(stallTrade(1, 20)).toBeGreaterThan(stallTrade(1, 5));
-		// One stall serves ten: a second with only ten to serve takes nothing more.
-		expect(stallTrade(2, 10)).toBe(stallTrade(1, 10));
-		expect(stallTrade(2, 11)).toBeGreaterThan(stallTrade(1, 11));
-		expect(stallTrade(1, 10, true)).toBeCloseTo(stallTrade(1, 10) * (1 + BEACON_TRADE), 9);
-	});
-
 	it("explains every readout in lines", () => {
-		const b = base({ residents: 4, kit, stalls: 1 });
-		const flow = kitFlowOf(b);
-		const credits = kitExplain.credits(b, flow, { tax: 10, fishTax: 10, mineTax: 10 }, 1, 2);
-		expect(credits[0]).toMatch(/credits \/ shift/);
-		expect(credits.some((line) => line.startsWith("Rent"))).toBe(true);
-		expect(credits.some((line) => line.startsWith("Trade stalls"))).toBe(true);
-		expect(credits.some((line) => line.startsWith("Upkeep −2"))).toBe(true);
+		const flow = kitFlowOf(base({ residents: 4, kit }));
+		// Nothing is paid: there is no account of money to explain.
+		expect(Object.keys(kitExplain)).toEqual(["power", "food", "water"]);
 		expect(kitExplain.power(flow)[0]).toMatch(/^Made /);
 		expect(kitExplain.food(flow, 3).some((line) => line.startsWith("Larder 3"))).toBe(true);
 		expect(kitExplain.water(flow)[0]).toMatch(/^Made /);
-		for (const lines of [credits, kitExplain.power(flow), kitExplain.food(flow), kitExplain.water(flow)]) for (const line of lines) expect(line).not.toMatch(/house|deck|port|street/i);
+		for (const lines of [kitExplain.power(flow), kitExplain.food(flow), kitExplain.water(flow)]) for (const line of lines) expect(line).not.toMatch(/house|deck|port|street/i);
 	});
 });

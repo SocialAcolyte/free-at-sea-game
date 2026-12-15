@@ -1392,7 +1392,8 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	const fleshed = (g: Part) => tinted(g, (x) => (x < -0.006 ? mix(FLESH, CREASE, 0.45) : FLESH));
 	const digit = (wide: number, long: number) => {
 		// A finger's bone: round, narrowing a little to its end; the sides that lie against its neighbours, and the pad, a shade deeper.
-		const g = new THREE.CylinderGeometry(wide * 0.45, wide * 0.52, long, 6).rotateX(-Math.PI / 2).rotateZ(Math.PI / 6).scale(1.04, 0.98, 1).translate(0, 0, -long / 2).toNonIndexed();
+		// Eight sides, not six: seen this close a hexagonal finger reads as a pencil.
+		const g = new THREE.CylinderGeometry(wide * 0.45, wide * 0.52, long, 8).rotateX(-Math.PI / 2).rotateZ(Math.PI / 8).scale(1.04, 0.94, 1).translate(0, 0, -long / 2).toNonIndexed();
 		g.computeVertexNormals();
 		const normal = g.getAttribute("normal");
 		const tint = new Float32Array(normal.count * 3);
@@ -1433,11 +1434,11 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 		0,
 		-FOREARM,
 		mesh([
-			// The palm and the back of the hand: a rounded slab.
+			// The palm and the back of the hand: a rounded slab, with no square edge to it anywhere.
 			fleshed(blob(0.05, 0, 0, -0.05, [0.3, 0.88, 0.98], 8, 5)),
-			fleshed(box(0.022, 0.078, 0.05, 0, 0, -0.07)),
+			fleshed(blob(0.042, 0, 0, -0.072, [0.27, 0.95, 0.62], 8, 5)),
 			// The knuckles, standing a little proud of the back of the hand.
-			...[0.0315, 0.0105, -0.0105, -0.0305].map((y) => p(blob(0.0125, 0.006, y, -0.094, [1, 0.85, 1], 5, 3), FLESH)),
+			...[0.0315, 0.0105, -0.0105, -0.0305].map((y) => p(blob(0.0125, 0.006, y, -0.094, [1, 0.85, 1], 6, 4), FLESH)),
 			// The ball of the thumb, and the heel of the hand.
 			p(blob(0.025, -0.012, 0.022, -0.036, [0.8, 1, 1.45], 6, 4), mix(FLESH, CREASE, 0.3)),
 			p(blob(0.02, -0.008, -0.024, -0.024, [0.8, 1, 1.3], 6, 4), mix(FLESH, CREASE, 0.3)),
@@ -1446,13 +1447,13 @@ export function createHand(tint: [number, number, number] = [0.95, 0.72, 0.1], m
 	const finger = (y: number, long: number, wide: number) => {
 		const [near, far] = [long * 0.54, long * 0.5];
 		const base = jointAt(wrist, 0, y, -0.097, mesh([digit(wide, near)]));
-		const end = jointAt(base, 0, 0, -near, mesh([digit(wide * 0.9, far), p(blob(wide * 0.5, 0, 0, 0, [1, 0.95, 1], 5, 3), FLESH), p(box(0.003, wide * 0.66, far * 0.4, wide * 0.45, 0, -far * 0.74), NAIL)]));
+		const end = jointAt(base, 0, 0, -near, mesh([digit(wide * 0.9, far), p(blob(wide * 0.5, 0, 0, 0, [1, 0.95, 1], 6, 4), FLESH), p(blob(wide * 0.42, 0, 0, -far, [1, 0.9, 0.9], 6, 4), FLESH), p(box(0.003, wide * 0.66, far * 0.4, wide * 0.45, 0, -far * 0.74), NAIL)]));
 		return { base, end };
 	};
 	const fingers = [finger(0.0315, 0.074, 0.0205), finger(0.0105, 0.082, 0.021), finger(-0.0105, 0.076, 0.0205), finger(-0.0305, 0.06, 0.0185)];
 	const thumb = jointAt(wrist, -0.008, 0.04, -0.034, mesh([digit(0.023, 0.044)]));
 	thumb.rotation.order = "YXZ";
-	const thumbEnd = jointAt(thumb, 0, 0, -0.044, mesh([digit(0.021, 0.034), p(blob(0.0115, 0, 0, 0, [1, 1, 1], 5, 3), FLESH), p(box(0.014, 0.003, 0.015, 0, 0.011, -0.024), NAIL)]));
+	const thumbEnd = jointAt(thumb, 0, 0, -0.044, mesh([digit(0.021, 0.034), p(blob(0.0115, 0, 0, 0, [1, 1, 1], 6, 4), FLESH), p(blob(0.0095, 0, 0, -0.034, [1, 0.9, 0.9], 6, 4), FLESH), p(box(0.014, 0.003, 0.015, 0, 0.011, -0.024), NAIL)]));
 
 	// Drawn in one call where its material is its own to make, each part placed by its own matrix (see `asOne`).
 	const one = own?.whole ? asOne(group, own.whole, true) : null;

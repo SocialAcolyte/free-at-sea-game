@@ -37,11 +37,47 @@ const EYES = { fov: 68, near: 0.025, far: 1500 };
 /** A knock to the view: how fast it dies away (a second), and the most it turns, tips and rolls the eye (radians). */
 const SHAKE = { decay: 1.5, yaw: 0.03, pitch: 0.025, roll: 0.04 };
 
-/** A boat ridden: the way its bow points (radians, +x toward +z) and its way through the water, astern below 0. */
+/** A boat ridden: the way its bow points (radians, +x toward +z) and its way through the water, astern below 0; how fast it is turning (radians a second), and whether it is in the air. */
 export interface Ride {
 	heading: number;
 	speed: number;
+	turn?: number;
+	flying?: boolean;
 }
+/**
+ * The chase: the faster a craft goes, the further the view drops back from it (`PULL`, a share of the distance, at
+ * `PULL_AT` units a second: a seaplane's top speed), and in a turn at speed the picture leans into it, as a camera
+ * aircraft's does flying alongside (`BANK` radians at the most, twice that for whatever is in the air).
+ */
+const PULL = 0.45;
+const PULL_AT = 18;
+const BANK = 0.06;
+/** How much further back the view sits for a craft going at `speed`. */
+export const pullOf = (speed: number) => 1 + PULL * clamp(Math.abs(speed) / PULL_AT);
+/** How far the picture leans (radians, positive rolling to starboard) for a craft turning at `turn` with `speed` on. */
+export const bankOf = (turn: number, speed: number, flying = false) => -BANK * (flying ? 2 : 1) * clamp(turn / 1.2, -1, 1) * clamp(Math.abs(speed) / WIDE_AT);
+
+/**
+ * Fast, the lens opens on past `widenOf`'s ten degrees: `RUSH` more by `RUSH_AT` units a second, from `RUSH_FROM`
+ * (faster than any boat): a seaplane's run and anything in the air, so the sea is seen to rush by.
+ */
+const RUSH = 9;
+const RUSH_FROM = 12;
+const RUSH_AT = 40;
+/** Degrees the lens opens by past `widenOf` at a speed. */
+export const rushOf = (speed: number) => RUSH * clamp((Math.abs(speed) - RUSH_FROM) / (RUSH_AT - RUSH_FROM));
+/**
+ * Under way the view above is not on rails: it drifts as if held by hand from another boat, a slow wander of a few
+ * hundredths of a radian, more the faster it goes and in the air. Turn and tip (radians) at a moment.
+ */
+export const driftOf = (t: number, speed: number, flying = false) => {
+	const k = (0.35 + 0.65 * clamp(Math.abs(speed) / 12)) * (flying ? 1.6 : 1) * 0.006;
+	return {
+		yaw: k * (Math.sin(t * 0.37) * 0.6 + Math.sin(t * 0.91 + 1.3) * 0.4),
+		pitch: k * (Math.sin(t * 0.53 + 2.1) * 0.6 + Math.sin(t * 1.17 + 0.4) * 0.4),
+		roll: k * 0.8 * Math.sin(t * 0.29 + 0.7),
+	};
+};
 
 /** How far ahead of a boat the view above it looks, along its heading: behind it when it goes astern. */
 export const leadOf = (speed: number) => Math.sign(speed) * Math.min(LEAD.most, LEAD.seconds * Math.abs(speed));
@@ -77,6 +113,12 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 	let shake = { yaw: 0, pitch: 0, roll: 0 };
 	/** Degrees the lens is open by for speed. */
 	let widen = 0;
+	/** How far the view has dropped back for the speed, and how far it leans into a turn (see `pullOf`, `bankOf`). */
+	let pulled = 1;
+	let leaned = 0;
+	/** Degrees the lens is open by past `widen` for the rush of a fast craft (`rushOf`), and how much the view drifts. */
+	let rushed = 0;
+	let held = 0;
 	/** How many times larger the view is through a telescope at the eye: a drag turns it that many times less, so what is looked at can be held. */
 	let steady = 1;
 	/** Going between the eyes and the view above: where the camera last was, where it was when the view changed, and how far through the change it is. */
@@ -270,6 +312,12 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 			centre.x = damp(centre.x, bounds.x + (ride ? Math.cos(ride.heading) * lead : 0), rate, dt);
 			centre.z = damp(centre.z, bounds.z + (ride ? Math.sin(ride.heading) * lead : 0), rate, dt);
 			const open = ride && !still() ? widenOf(ride.speed) : 0;
+			pulled = damp(pulled, ride && !still() ? pullOf(ride.speed) : 1, 1.5, dt);
+			leaned = damp(leaned, ride && !still() ? bankOf(ride.turn ?? 0, ride.speed, ride.flying) : 0, 2.5, dt);
+			rushed = damp(rushed, ride && !still() ? rushOf(ride.speed) : 0, 2, dt);
+			if (rushed < 0.01) rushed = 0;
+			held = damp(held, ride && !still() ? 1 : 0, 1, dt);
+			if (held < 0.001) held = 0;
 			widen = Math.abs(open - widen) < 0.01 ? open : damp(widen, open, 3, dt);
 			now.yaw = damp(now.yaw, goal.yaw, 12, dt);
 			now.pitch = damp(now.pitch, goal.pitch, 12, dt);
@@ -277,7 +325,7 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 			sunk = damp(sunk, diving ? 1 : 0, 3.2, dt);
 			if (Math.abs(sunk - (diving ? 1 : 0)) < 0.002) sunk = diving ? 1 : 0;
 			return (cam: THREE.PerspectiveCamera) => {
-				const distance = DISTANCE * scale * now.zoom;
+				const distance = DISTANCE * scale * now.zoom * pulled;
 				target.copy(centre).add(slide);
 				// Mirrored in the surface: what was this high above the water is as far below it.
 				const side = 1 - 2 * sunk * sunk * (3 - 2 * sunk);
@@ -295,7 +343,16 @@ export const createFollow = (camera: THREE.PerspectiveCamera, start: Bounds, sti
 				if (floor && cam.position.y < 0) cam.position.y = Math.min(-0.25, Math.max(cam.position.y, floor(cam.position.x, cam.position.z) + 0.8));
 				cam.up.set(0, 1, 0);
 				cam.lookAt(target);
-				settle(cam, lens.fov + widen, lens.near, lens.far);
+				if (leaned) cam.rotateZ(leaned);
+				// Held by hand under way, and knocked by what hits the craft (`kick`) as the eyes are.
+				const hand = held ? driftOf(shakeT, ride?.speed ?? 0, ride?.flying) : null;
+				const turn = shake.yaw + (hand ? hand.yaw * held : 0);
+				const tip = shake.pitch + (hand ? hand.pitch * held : 0);
+				const roll = shake.roll + (hand ? hand.roll * held : 0);
+				if (turn) cam.rotateY(turn);
+				if (tip) cam.rotateX(tip);
+				if (roll) cam.rotateZ(roll);
+				settle(cam, lens.fov + widen + rushed, lens.near, lens.far);
 			};
 		},
 	};

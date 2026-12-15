@@ -8,12 +8,13 @@ import { sleep } from "../lib/game.mjs";
 const B = 0.125;
 const RISE = 0.25;
 const DECK_Y = 0.36;
+/** Where the pictures go: the repo's test-results/shots, unless PLAY_SHOTS says elsewhere. */
+const SHOTS = process.env.PLAY_SHOTS ?? "test-results/shots";
 /** A new Colonist with the opening told, a clear day, stood on the starter raft, with the squid kept away unless asked for. */
 const start = async (ctx, mode = "Medium", options = {}) => {
 	const game = await ctx.open(options);
 	await game.begin({ mode, name: "Mara Voe" });
-	// The drones are a Hamlet's: outside Creative the base is put there.
-	await game.call(`[g.testTier(2), g.testKnown(), g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3), g.testSquidOff()]`);
+	await game.call(`[g.testKnown(), g.setWeather("Clear"), g.testNight(0.3), g.testStand(0, 0), g.testRun(0.3), g.testSquidOff()]`);
 	for (let n = 0; n < 4 && (await game.card()); n++) await game.answer(0, { timeout: 2000 });
 	atStart.set(game, (await game.call(`g.testBlocks()`)).count);
 	return game;
@@ -33,12 +34,22 @@ const runUntil = async (game, done, { most = 600, step = 2, what = "the drones" 
 	}
 	throw new Error(`${what} took longer than ${most} s of the game's clock: ${JSON.stringify(await drones(game)).slice(0, 900)}`);
 };
+/** Any card that has come up (somebody at the raft, a beat of the story) put away, so that it is not in a picture: "not now" where there is that. */
+const hush = async (game) => {
+	for (let n = 0; n < 4; n++) {
+		const id = await game.card();
+		if (!id) return;
+		await game.call(`g.testAnswer(1)`);
+		if ((await game.card()) === id) await game.call(`g.testAnswer(0)`);
+	}
+};
 /** A view from a point of the town's frame toward another, for a picture. */
 const look = async (game, from, to, file) => {
+	await hush(game);
 	const drift = await game.g(`({ x: d.drift.x, z: d.drift.z })`);
 	await game.call(`[g.testEye(${from[0] + drift.x}, ${from[1]}, ${from[2] + drift.z}, ${to[0] + drift.x}, ${to[1]}, ${to[2] + drift.z}), g.testRun(0.05)]`);
 	await sleep(350);
-	await game.page.screenshot(`test-results/shots/${file}.png`);
+	await game.page.screenshot(`${SHOTS}/${file}.png`);
 	await game.call(`g.testEye()`);
 };
 /** A cell `dx`, `dz` cells from the colonist's own, standing on the seabed there. */
@@ -55,7 +66,7 @@ export default [
 			const game = await start(ctx);
 			const box = await middle(game);
 			const at = (await game.call(`g.testBlocks()`)).at;
-			await game.call(`[g.testGive("wood", 40, true), g.testGive("scrap", 60, true), g.testCredits(300)]`);
+			await game.call(`[g.testGive("wood", 40, true), g.testGive("scrap", 60, true), g.testGive("ore", 30, true), g.testGive("shell", 30, true), g.testGive("stone", 30, true)]`);
 			// On the starter raft a deck is still laid by hand, at the level of its deck (a storey under where a quay's was).
 			await game.page.press("1");
 			await game.call(`g.testTip(0.6, 0.5)`);
@@ -81,7 +92,7 @@ export default [
 			less(foot - floor, 1.2 * RISE + 0.001, "and no more than a storey and a bit over it");
 			const ghost = await game.call(`g.testGhost()`);
 			equal([ghost.shown, ghost.red], [true, false], "the mark shows, and not in red");
-			await game.page.screenshot("test-results/shots/drones-ghost.png");
+			await game.page.screenshot(`${SHOTS}/drones-ghost.png`);
 			// A click marks it: nothing is built, its cost is held, and it is queued.
 			await game.page.click(box.x, box.y);
 			await game.call(`g.testRun(0.1)`);
@@ -108,7 +119,7 @@ export default [
 			truthy(await game.call(`g.testMark(${room[0]}, ${room[1] + 1}, ${room[2]}, "floor")`), "and the floor over it");
 			fleet = await drones(game);
 			equal([fleet.queued, fleet.plans, await count(game)], [6, 6, 0], "six parts queued, none built yet");
-			equal(await held(game, "scrap"), scrap - 28, "four plain hull walls' scrap held");
+			equal(await held(game, "scrap"), scrap - 20, "four plain hull walls' scrap held (and their ore)");
 			const mid = midOf(room);
 			await game.call(`g.pickBlock(0)`);
 			await look(game, [mid[0] + 0.3, mid[1] + 0.22, mid[2] + 0.36], mid, "drones-blueprint");
@@ -121,7 +132,7 @@ export default [
 			equal((await drones(game)).plans, 0, "no marks left");
 			equal(await game.call(`g.testDry(${room[0]}, ${room[1]}, ${room[2]})`), true, "the room is dry: the sea is shut out of it");
 			close(await game.call(`g.testFloorUnder(${room[0]}, ${room[1]}, ${room[2]})`), DECK_Y + room[1] * RISE, 0.03, "and has a floor to stand on");
-			equal(await held(game, "scrap"), scrap - 28, "nothing more paid for the building of it");
+			equal(await held(game, "scrap"), scrap - 20, "nothing more paid for the building of it");
 			await look(game, [mid[0] + 0.3, mid[1] + 0.2, mid[2] + 0.36], mid, "drones-room");
 			// A part under the water is not pulled out by hand either: it is marked, and a drone takes it out.
 			truthy(await game.call(`g.testDig(${room[0]}, ${room[1] + 1}, ${room[2]}, "f")`), "the roof marked to come away");
@@ -158,7 +169,7 @@ export default [
 			equal(aim.put[1], await game.call(`g.testBed(${aim.put[0]}, ${aim.put[2]}, ${JSON.stringify(aim.on)})`), "the one on the seabed");
 			const ghost = await game.call(`g.testGhost()`);
 			equal([ghost.shown, ghost.red], [true, false], "and its mark shows");
-			await game.page.screenshot("test-results/shots/drones-aim-swim.png");
+			await game.page.screenshot(`${SHOTS}/drones-aim-swim.png`);
 			await game.call(`g.act("place")`);
 			equal([(await drones(game)).queued, await count(game)], [1, 1], "a click marks it for the drones: only the dock is built");
 			await game.call(`g.testRun(0.2)`);
@@ -217,23 +228,23 @@ export default [
 			const to = [mid[0] - cam.x, mid[1] - cam.y, mid[2] - cam.z];
 			await game.call(`g.testTip(${Math.atan2(to[2], to[0])}, ${-Math.asin(to[1] / Math.hypot(...to))})`);
 			await sleep(400);
-			await game.page.screenshot("test-results/shots/drones-swell-aim.png");
+			await game.page.screenshot(`${SHOTS}/drones-swell-aim.png`);
 			ctx.note(`a pontoon ${Math.round(-mid[1] * 12)} m down rose and fell ${Math.round(range * 1200) / 100} m in the swell, and was aimed at every moment for eight seconds`);
 		},
 	},
 	{
 		name: "fleet",
 		about:
-			"At a drone dock (the cradle under the middle of the starter raft, or a Drone dock built) K builds another drone for scrap and credits, and no other key does; the raft's cradle houses four and a fifth wants a Drone dock; four drones build a floor on the seabed in under half the time one takes",
+			"At a drone dock (the cradle under the middle of the starter raft, or a Drone dock built) K builds another drone for scrap and ore, and no other key does; the raft's cradle houses four and a fifth wants a Drone dock; four drones build a floor on the seabed in under half the time one takes",
 		timeout: 300000,
 		async run(ctx) {
 			const game = await start(ctx);
 			const at = (await game.call(`g.testBlocks()`)).at;
-			await game.call(`[g.testGive("wood", 120, true), g.testGive("scrap", 60, true), g.testCredits(400)]`);
+			await game.call(`[g.testGive("wood", 120, true), g.testGive("scrap", 60, true), g.testGive("ore", 30, true)]`);
 			// Stood over the raft's cradle, with or without a part in hand.
-			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE · 6 SCRAP · 30 CREDITS/i, "what another drone costs, at the raft's cradle");
+			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE · 6 SCRAP · 2 ORE/i, "what another drone costs, at the raft's cradle");
 			await game.page.press("1");
-			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE · 6 SCRAP · 30 CREDITS/i, "and with a part in hand");
+			matches(await game.text("[data-prompt]"), /K \| BUILD A DRONE · 6 SCRAP · 2 ORE/i, "and with a part in hand");
 			// Away from it, no key builds one.
 			await game.call(`[g.testStand(0.6, -0.1), g.testRun(0.2)]`);
 			falsy(/BUILD A DRONE/i.test(await game.text("[data-prompt]")), "away from the dock, nothing offers a drone");
@@ -245,9 +256,9 @@ export default [
 			const one = await runUntil(game, (d) => d.queued === 0, { what: "one drone's floor" });
 			equal(await count(game), 12, "twelve boards laid by one drone");
 			// Three more: one bought with K, two given.
-			const [scrap, credits] = [await held(game, "scrap"), await game.g(`d.credits`)];
+			const [scrap, ore] = [await held(game, "scrap"), await held(game, "ore")];
 			await game.page.press("k");
-			equal([await held(game, "scrap"), await game.g(`d.credits`)], [scrap - 6, credits - 30], "a drone paid for");
+			equal([await held(game, "scrap"), await held(game, "ore")], [scrap - 6, ore - 2], "a drone paid for");
 			matches(await game.text("[data-news]"), /DRONE 2 LAUNCHED/i, "and launched");
 			await game.call(`[g.testDroneAdd(), g.testDroneAdd(), g.testRun(0.2)]`);
 			let fleet = await drones(game);
@@ -357,7 +368,7 @@ export default [
 	{
 		name: "watch",
 		about:
-			"Watching them: at home they lie square in the bays of the raft's cradle, which is drawn; from the view below F goes along with a drone; from the deck at night their lamps show as a glow on the water; the drone and the squid are each one mesh however many there are",
+			"Watching them: at home they lie square in the bays of the raft's cradle, which is drawn; from the view below F goes along with a drone; out of the dock their screws turn, and at night under the water their floodlights throw beams; from the deck at night their lamps show as a glow on the water; the drone and the squid are each one mesh however many there are",
 		timeout: 300000,
 		async run(ctx) {
 			const game = await start(ctx, "Creative");
@@ -379,7 +390,7 @@ export default [
 			await game.call(`[g.testEye(${cradle.x + drift.x + 0.34}, ${cradle.y + 0.1}, ${cradle.z + drift.z + 0.3}, ${cradle.x + drift.x}, ${cradle.y - 0.05}, ${cradle.z + drift.z}), g.testRun(0.05)]`);
 			await sleep(350);
 			equal((await drones(game)).drawn.cradles, 1, "the raft's cradle drawn, seen from under the water");
-			await game.page.screenshot("test-results/shots/drone-cradle.png");
+			await game.page.screenshot(`${SHOTS}/drone-cradle.png`);
 			await game.call(`g.testEye()`);
 			await look(game, [cradle.x - 0.62, cradle.y - 0.06, cradle.z + 0.5], [cradle.x, cradle.y + 0.08, cradle.z], "drone-cradle-far");
 			for (let x = 0; x < 6; x++) for (let z = 0; z < 5; z++) truthy(await game.call(`g.testMark(${at[0] + 8 + x}, ${(await onBed(game, at, 8 + x, z - 11))[1]}, ${at[2] + z - 11}, "floor")`), "marked");
@@ -412,14 +423,24 @@ export default [
 			less(Math.hypot(cam.x - followed.x, cam.z - followed.z), 1.2, "the view is beside it");
 			less(Math.abs(cam.y - followed.y), 0.6, "at its depth");
 			await sleep(300);
-			await game.page.screenshot("test-results/shots/drones-follow.png");
+			await hush(game);
+			await game.page.screenshot(`${SHOTS}/drones-follow.png`);
+			// Out of their dock their screws turn; at night, under the water, their floodlights throw beams ahead of them.
+			fleet = await drones(game);
+			equal(fleet.drawn.turning, fleet.drones.filter((one) => one.state !== "docked").length, "the screws of every drone out are turning");
+			await game.call(`[g.testNight(0.85), g.testRun(1)]`);
+			await sleep(300);
+			more((await drones(game)).drawn.beams, 0, "their floodlights' beams in the water at night");
+			await hush(game);
+			await game.page.screenshot(`${SHOTS}/drones-night-below.png`);
 			// From the deck at night: their lamps on the water.
 			await game.click(`[data-view="eyes"]`);
 			await game.call(`[g.testNight(0.8), g.testStand(0.25, 0), g.testRun(2)]`);
 			await game.call(`g.testTip(0.5, 0.5)`);
 			await sleep(300);
 			more((await drones(game)).drawn.glows, 0, "a glow on the water over the drones, from above");
-			await game.page.screenshot("test-results/shots/drones-from-deck.png");
+			await hush(game);
+			await game.page.screenshot(`${SHOTS}/drones-from-deck.png`);
 			await look(game, [spot[0] + ox * 2.2, 1.1, spot[2] + oz * 2.2], [spot[0], 0, spot[2]], "drones-glow-night");
 			await game.call(`g.testNight(0.3)`);
 		},

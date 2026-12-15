@@ -25,8 +25,8 @@ export type Objective =
 	| { kind: "deliver"; item: ItemId; n: number; label: string }
 	/** Have `n` (1 if left out) of a build, module or plan at the base: `what` is its id there. */
 	| { kind: "build"; what: string; n?: number; label: string }
-	/** The base has reached tier `n`, counted from 1 for a Raft (tiers.ts counts it 0): 2 is Outpost, 3 Hamlet. */
-	| { kind: "tier"; n: number; label: string }
+	/** What is built has grown to size `n` (size.ts: cells of deck and machines together). */
+	| { kind: "size"; n: number; label: string }
 	/** Come within reach of a place; `within` is seconds from taking the mission (a race against the clock). */
 	| { kind: "reach"; place: string; within?: number; label: string }
 	/** Enter `n` new things in the Field Guide after taking the mission, from `habitats` if given (fieldguide.ts ids), else from anywhere. */
@@ -49,7 +49,6 @@ export type Objective =
 export interface Reward {
 	renown: number;
 	items?: readonly (readonly [ItemId, number])[];
-	credits?: number;
 	/** A plan learned: an id of tech.ts. */
 	plan?: string;
 	/** Somebody of the giver's village moves to your base: their trade there. */
@@ -77,8 +76,6 @@ export interface Mission {
 	reward: Reward;
 	/** The mission that must be done first. */
 	after?: string;
-	/** Offered only once the base is at this tier. */
-	tier?: number;
 	/** Done as soon as its objectives are, wherever you are; otherwise it is handed in to whoever gave it. */
 	auto?: boolean;
 	/** Can be taken again once done. */
@@ -170,10 +167,10 @@ export const MISSIONS: readonly Mission[] = [
 		chain: "home",
 		title: "Room for more",
 		giver: { at: "base" },
-		ask: "People ask whether there is room, and I say there is, and then I count the beds. Bring the base up a tier and I can stop counting.",
+		ask: "People ask whether there is room, and I say there is, and then I count the beds. Make the base bigger and I can stop counting.",
 		waiting: "Somebody slept on the nets last night. They said it was fine. It was not fine.",
-		thanks: "A second tier. I have counted the beds again and for once I ran out of people first.",
-		objectives: [{ kind: "tier", n: 2, label: "Bring your base to Outpost" }],
+		thanks: "Bigger. I have counted the beds again and for once I ran out of people first.",
+		objectives: [{ kind: "size", n: 60, label: "Grow your base to size 60" }],
 		reward: { renown: 30, items: [["wood", 6]] },
 		after: "home-night",
 		auto: true,
@@ -252,7 +249,7 @@ export const MISSIONS: readonly Mission[] = [
 		thanks: "He counted it twice and paid once. That is as well as it ever goes.",
 		reply: "The fishers' tally. Let me see it. Forty smoked, less two for the gulls. I will pay on thirty-eight and they will say forty. Tell them it is paid.",
 		objectives: [{ kind: "speak", at: "post", trade: "Trader", label: "Take the tally to the trader at the post" }],
-		reward: { renown: 30, credits: 40 },
+		reward: { renown: 30, items: [["scrap", 4]] },
 		after: "fish-knife",
 		tells: ["village:post"],
 		auto: true,
@@ -268,7 +265,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "Eight of scrap. I will weigh it on the old pans, so bring nine.",
 		thanks: "True to the grain. I have told everyone. Two of them have asked for the old scales back.",
 		objectives: [deliver("scrap", 8, "Bring 8 scrap to the trader")],
-		reward: { renown: 20, credits: 60 },
+		reward: { renown: 20, items: [["scrap", 6]] },
 	},
 	{
 		id: "post-passage",
@@ -292,7 +289,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "They are downwind of us and getting more so.",
 		thanks: "All there, and the bungs held. The first fill is yours, when you have something that burns it.",
 		objectives: [{ kind: "tow", prop: "fuel-drums", to: "village:post", label: "Tow the string of drums to the post" }],
-		reward: { renown: 30, credits: 80 },
+		reward: { renown: 30, items: [["scrap", 8]] },
 		after: "post-scales",
 	},
 	{
@@ -304,7 +301,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "Four minutes from when you took it. The yard is on your chart.",
 		thanks: "On the tide. The shipwright signed for it, which he has never once done for me.",
 		objectives: [{ kind: "reach", place: "village:boatyard", within: 240, label: "Reach the boatyard with the mail inside 4 minutes" }],
-		reward: { renown: 35, credits: 50 },
+		reward: { renown: 35, items: [["scrap", 5]] },
 		after: "post-passage",
 		tells: ["village:boatyard"],
 		auto: true,
@@ -383,7 +380,7 @@ export const MISSIONS: readonly Mission[] = [
 		ask: "I have swept this yard for three years and I can scarf a plank better than the sawyer, and he knows it. If your place had room for a bench I would come and build you things. Tier two would do. I would not sweep.",
 		waiting: "Tier two. I will bring my own tools. I have been keeping them where he cannot see them.",
 		thanks: "I told the shipwright. He said good, and then he said who will sweep. I am coming on the next tide.",
-		objectives: [{ kind: "tier", n: 2, label: "Bring your base to Outpost" }],
+		objectives: [{ kind: "size", n: 60, label: "Grow your base to size 60" }],
 		reward: { renown: 40, settler: "Apprentice" },
 		after: "yard-trial",
 	},
@@ -398,7 +395,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "Eight of stone. Flat ones stack. Round ones roll, and then I say things.",
 		thanks: "It holds. You can hear a pan that holds. It makes no sound at all.",
 		objectives: [deliver("stone", 8, "Bring 8 stone to the salt-master")],
-		reward: { renown: 20, credits: 50 },
+		reward: { renown: 20, items: [["scrap", 5]] },
 	},
 	{
 		id: "salt-watch",
@@ -409,7 +406,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "The far pan. Do not light anything. Whatever it is, it rakes in the dark.",
 		thanks: "You saw nothing, and it is raked. Then it is the wind, or it is somebody who does not want thanking. I will leave it at that.",
 		objectives: [{ kind: "night", place: "village:salt", label: "See a night through at the salt works" }],
-		reward: { renown: 25, credits: 40 },
+		reward: { renown: 25, items: [["scrap", 4]] },
 		after: "salt-wall",
 	},
 	{
@@ -433,7 +430,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "Ten pieces. You will not have to look hard.",
 		thanks: "Clear through. I pulled a shoe out of the sluice last year, and I am still hoping not to find the other.",
 		objectives: [{ kind: "count", what: "trash", n: 10, label: "Clear 10 pieces of rubbish from the water" }],
-		reward: { renown: 30, credits: 40 },
+		reward: { renown: 30, items: [["scrap", 4]] },
 		after: "salt-watch",
 	},
 	{
@@ -446,7 +443,7 @@ export const MISSIONS: readonly Mission[] = [
 		thanks: "She said it was the fine. It is always the fine when it gets there. Thank you for carrying it.",
 		reply: "The salt. He will have told you it is the coarse. It is the fine. It is always the fine. Put it by the kettle, and thank him.",
 		objectives: [{ kind: "speak", at: "pearl", trade: "Dive-master", label: "Take the sack to the dive-master" }],
-		reward: { renown: 30, credits: 60 },
+		reward: { renown: 30, items: [["scrap", 6]] },
 		after: "salt-intake",
 		tells: ["village:pearl"],
 		auto: true,
@@ -462,7 +459,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "Three pearls. Do not rub them on your sleeve. I can tell.",
 		thanks: "Two belong. The third I will pay you for and put in a drawer. That is how drawers get full.",
 		objectives: [deliver("pearl", 3, "Bring 3 pearls to the grader")],
-		reward: { renown: 30, credits: 120 },
+		reward: { renown: 30, items: [["pearl", 3]] },
 	},
 	{
 		id: "pearl-belt",
@@ -497,7 +494,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "From the boat, with the telescope, when its fin is up. You do not need to be near it to see its fins.",
 		thanks: "Round at the tips. Then it is the kind that follows, and it will go on following. I would rather know.",
 		objectives: [{ kind: "observe", target: "guide:shark", label: "Put the telescope on the shark" }],
-		reward: { renown: 30, credits: 60 },
+		reward: { renown: 30, items: [["scrap", 6]] },
 		after: "pearl-belt",
 	},
 	{
@@ -526,7 +523,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "Six scrap, four ore. The lantern is still up there, apologising.",
 		thanks: "She is burning clean. Twenty miles. Go out tonight and look back at it. I never can.",
 		objectives: [deliver("scrap", 6, "Bring 6 scrap to the keeper"), deliver("ore", 4, "Bring 4 ore to the keeper")],
-		reward: { renown: 30, credits: 80 },
+		reward: { renown: 30, items: [["scrap", 8]] },
 	},
 	{
 		id: "light-watch",
@@ -549,7 +546,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "Three boats through the telescope. A boat at a jetty counts. It passed once.",
 		thanks: "Three, in a hand that is not mine. Somebody will wonder about that in a hundred years. Good.",
 		objectives: [{ kind: "observe", target: "boat", n: 3, label: "Put the telescope on 3 boats" }],
-		reward: { renown: 30, credits: 60 },
+		reward: { renown: 30, items: [["scrap", 6]] },
 		after: "light-burner",
 	},
 	{
@@ -574,7 +571,7 @@ export const MISSIONS: readonly Mission[] = [
 		thanks: "They count fish. All that way out, to count fish. I count ships. I suppose somebody must do each.",
 		reply: "From the lighthouse. We see it every night and took it for automatic. Tell the keeper we count fish, and that the green lamp is so the supply boat can find us. It has never once helped.",
 		objectives: [{ kind: "speak", at: "station", trade: "Station chief", label: "Speak to the chief at the research station" }],
-		reward: { renown: 40, credits: 80 },
+		reward: { renown: 40, items: [["scrap", 8]] },
 		after: "light-bell",
 		tells: ["village:station"],
 		auto: true,
@@ -590,7 +587,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "Four kelp, four shell. Whole, please. A half is a different sample.",
 		thanks: "Labelled and shelved. You are in the notebook as the collector. It is the only fame I can offer.",
 		objectives: [deliver("kelp", 4, "Bring 4 kelp to the biologist"), deliver("shell", 4, "Bring 4 shell to the biologist")],
-		reward: { renown: 30, credits: 70 },
+		reward: { renown: 30, items: [["scrap", 7]] },
 	},
 	{
 		id: "station-count",
@@ -601,7 +598,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "Ten new entries. Anything at all, so long as it is alive and you have seen it yourself.",
 		thanks: "Ten. That is more than the station managed last year, and I will be writing it up so that this does not show.",
 		objectives: [{ kind: "species", n: 10, label: "Enter 10 more animals in the Field Guide" }],
-		reward: { renown: 50, credits: 120 },
+		reward: { renown: 50, items: [["pearl", 3]] },
 		after: "station-samples",
 	},
 	{
@@ -625,7 +622,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "A manta ray, through the telescope. They come up where the plankton is, and the plankton comes up at dusk.",
 		thanks: "Then there is one. One is a population, in the first paper. In the second paper you find the other.",
 		objectives: [{ kind: "observe", target: "guide:ray", label: "Put the telescope on a manta ray" }],
-		reward: { renown: 40, credits: 80 },
+		reward: { renown: 40, items: [["scrap", 8]] },
 		after: "station-count",
 	},
 	{
@@ -636,7 +633,7 @@ export const MISSIONS: readonly Mission[] = [
 		ask: "The grant ends with the season and they will take the station away in pieces. My biologist would rather stay out here than go home and teach. If your place were a Hamlet it would have room for a bench and a bucket. She needs very little else.",
 		waiting: "Tier three. She has started packing the notebooks, which is how I know she means it.",
 		thanks: "She has gone ahead with nine boxes. Eight are notebooks. Look after her. She will not notice if you do not.",
-		objectives: [{ kind: "tier", n: 3, label: "Bring your base to Hamlet" }],
+		objectives: [{ kind: "size", n: 90, label: "Grow your base to size 90" }],
 		reward: { renown: 60, settler: "Biologist" },
 		after: "station-wings",
 	},
@@ -651,7 +648,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "",
 		thanks: "Taken down and paid.",
 		objectives: [deliver("fish", 5, "Bring 5 fish")],
-		reward: { renown: 4, credits: 30 },
+		reward: { renown: 4, items: [["scrap", 3]] },
 		repeat: true,
 	},
 	{
@@ -663,7 +660,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "",
 		thanks: "Taken down and paid.",
 		objectives: [deliver("wood", 6, "Bring 6 wood")],
-		reward: { renown: 4, credits: 25 },
+		reward: { renown: 4, items: [["scrap", 2]] },
 		repeat: true,
 	},
 	{
@@ -675,7 +672,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "",
 		thanks: "Taken down and paid.",
 		objectives: [deliver("kelp", 5, "Bring 5 kelp")],
-		reward: { renown: 3, credits: 20 },
+		reward: { renown: 3, items: [["scrap", 2]] },
 		repeat: true,
 	},
 	{
@@ -687,7 +684,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "",
 		thanks: "Taken down and paid.",
 		objectives: [deliver("scrap", 5, "Bring 5 scrap")],
-		reward: { renown: 4, credits: 30 },
+		reward: { renown: 4, items: [["scrap", 3]] },
 		repeat: true,
 	},
 	{
@@ -699,7 +696,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "",
 		thanks: "Taken down and paid.",
 		objectives: [deliver("shell", 4, "Bring 4 shell")],
-		reward: { renown: 3, credits: 20 },
+		reward: { renown: 3, items: [["scrap", 2]] },
 		repeat: true,
 	},
 	{
@@ -711,7 +708,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "",
 		thanks: "Taken down and paid.",
 		objectives: [deliver("stone", 5, "Bring 5 stone")],
-		reward: { renown: 3, credits: 20 },
+		reward: { renown: 3, items: [["scrap", 2]] },
 		repeat: true,
 	},
 	{
@@ -723,7 +720,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "",
 		thanks: "Taken down and paid.",
 		objectives: [{ kind: "count", what: "trash", n: 5, label: "Clear 5 pieces of rubbish" }],
-		reward: { renown: 5, credits: 25 },
+		reward: { renown: 5, items: [["scrap", 2]] },
 		repeat: true,
 		auto: true,
 	},
@@ -736,7 +733,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "",
 		thanks: "Drawn on the wall. It has too many fins. Nobody minds.",
 		objectives: [{ kind: "species", n: 1, label: "Enter 1 new animal in the Field Guide" }],
-		reward: { renown: 6, credits: 15 },
+		reward: { renown: 6, items: [["scrap", 2]] },
 		repeat: true,
 	},
 	{
@@ -748,7 +745,7 @@ export const MISSIONS: readonly Mission[] = [
 		waiting: "",
 		thanks: "Taken down and paid.",
 		objectives: [deliver("pearl", 1, "Bring 1 pearl")],
-		reward: { renown: 6, credits: 50 },
+		reward: { renown: 6, items: [["scrap", 5]] },
 		repeat: true,
 	},
 ];
@@ -783,7 +780,8 @@ export interface MissionView {
 	has(item: ItemId): number;
 	/** How many of a build, module or plan the base has. */
 	built(what: string): number;
-	tier(): number;
+	/** The size of what is built (size.ts). */
+	size(): number;
 	/** The game's clock, seconds. */
 	now: number;
 }
@@ -793,7 +791,6 @@ export interface MissionHost {
 	give(item: ItemId, n: number): void;
 	/** Takes `n` of something from the bag and the store. */
 	take(item: ItemId, n: number): void;
-	credits(amount: number): void;
 	plan(id: string): void;
 	/** Somebody moves to the base: the village kind they come from, and their trade there. */
 	settler(from: string, trade: string, mission: Mission): void;
@@ -850,7 +847,7 @@ export interface GoalLine {
 export type NoteKind = "reach" | "species" | "observe" | "count" | "fetch" | "tow" | "night" | "speak";
 
 /** Whether an objective is one the game counts or latches as things happen, not one read as it stands. */
-const counted = (o: Objective) => o.kind !== "deliver" && o.kind !== "build" && o.kind !== "tier";
+const counted = (o: Objective) => o.kind !== "deliver" && o.kind !== "build" && o.kind !== "size";
 const wanted = (o: Objective) => ("n" in o && o.n !== undefined ? o.n : 1);
 /** Where an objective sends you. */
 const placeOf = (o: Objective, mission: Mission): string | undefined => {
@@ -866,7 +863,7 @@ const samePlace = (want: string, got: string) => want === got || (want === "vill
 
 /** What a reward is, in a few words: "Renown 20 · 4 fish · a settler". `name` says what an item is called here. */
 export const rewardText = (reward: Reward, name: (item: ItemId, n: number) => string = (item) => item): string =>
-	[`Renown ${reward.renown}`, ...(reward.items ?? []).map(([item, n]) => `${n} ${name(item, n)}`), ...(reward.credits ? [`${reward.credits} credits`] : []), ...(reward.plan ? ["a plan"] : []), ...(reward.settler ? ["a settler"] : []), ...(reward.mark ? ["a place on the chart"] : [])].join(
+	[`Renown ${reward.renown}`, ...(reward.items ?? []).map(([item, n]) => `${n} ${name(item, n)}`), ...(reward.plan ? ["a plan"] : []), ...(reward.settler ? ["a settler"] : []), ...(reward.mark ? ["a place on the chart"] : [])].join(
 		" · ",
 	);
 
@@ -878,13 +875,13 @@ export const createMissions = (saved: MissionSave | undefined, host: MissionHost
 
 	const statusOf = (id: string): Status => (active.has(id) ? "active" : done.has(id) && !BY_ID.get(id)?.repeat ? "done" : "open");
 	/** Whether a mission can be offered: not held, not finished for good, what comes before it done, the base big enough. */
-	const offered = (m: Mission, view?: Pick<MissionView, "tier">) => statusOf(m.id) === "open" && (!m.after || done.has(m.after)) && (!m.tier || !view || view.tier() >= m.tier);
+	const offered = (m: Mission) => statusOf(m.id) === "open" && (!m.after || done.has(m.after));
 
 	const progressOf = (m: Mission, held: Held, view: MissionView): Progress[] => {
 		let open = true;
 		return m.objectives.map((o, i) => {
 			const of = wanted(o);
-			const got = o.kind === "deliver" ? view.has(o.item) : o.kind === "build" ? view.built(o.what) : o.kind === "tier" ? view.tier() : (held.p[i] ?? 0);
+			const got = o.kind === "deliver" ? view.has(o.item) : o.kind === "build" ? view.built(o.what) : o.kind === "size" ? view.size() : (held.p[i] ?? 0);
 			// In an ordered mission nothing counts until what comes before it is done.
 			const met = open && got >= of;
 			if (m.ordered && !met) open = false;
@@ -909,7 +906,6 @@ export const createMissions = (saved: MissionSave | undefined, host: MissionHost
 		done.set(m.id, (done.get(m.id) ?? 0) + 1);
 		if (tracked === m.id) tracked = [...active.keys()][0] ?? null;
 		for (const [item, n] of m.reward.items ?? []) host.give(item, n);
-		if (m.reward.credits) host.credits(m.reward.credits);
 		if (m.reward.plan) host.plan(m.reward.plan);
 		if (m.reward.settler) host.settler(m.chain, m.reward.settler, m);
 		if (m.reward.mark) tell(m.reward.mark);
@@ -922,16 +918,16 @@ export const createMissions = (saved: MissionSave | undefined, host: MissionHost
 		/** How many times a mission has been done. */
 		times: (id: string) => done.get(id) ?? 0,
 		/** The mission somebody would give now: the first of theirs that is open. Null if they have none. */
-		offerFrom(at: string, trade: string, view?: Pick<MissionView, "tier">): Mission | null {
-			return MISSIONS.find((m) => "trade" in m.giver && m.giver.at === at && m.giver.trade === trade && offered(m, view)) ?? null;
+		offerFrom(at: string, trade: string): Mission | null {
+			return MISSIONS.find((m) => "trade" in m.giver && m.giver.at === at && m.giver.trade === trade && offered(m)) ?? null;
 		},
 		/** The mission of theirs that is in hand, if any. */
 		heldFrom(at: string, trade: string): Mission | null {
 			return MISSIONS.find((m) => "trade" in m.giver && m.giver.at === at && m.giver.trade === trade && active.has(m.id)) ?? null;
 		},
 		/** What a settler at the base would ask next. */
-		offerAtBase(view?: Pick<MissionView, "tier">): Mission | null {
-			return MISSIONS.find((m) => m.giver.at === "base" && offered(m, view)) ?? null;
+		offerAtBase(): Mission | null {
+			return MISSIONS.find((m) => m.giver.at === "base" && offered(m)) ?? null;
 		},
 		/** A village's board on a day: each job on it, and whether it is in hand. */
 		board(village: string, day: number) {
@@ -1125,8 +1121,8 @@ export const CHAIN_LABEL: Record<string, string> = { home: "Home", fishing: "The
 export interface TalkView {
 	light: "day" | "dusk" | "night";
 	weather: "Clear" | "Windy" | "Storm";
-	/** The base's tier, and Renown so far. */
-	tier: number;
+	/** The size of what is built, and Renown so far. */
+	size: number;
 	renown: number;
 	/** Missions of this village's chain done, and of how many. */
 	done: number;
@@ -1164,7 +1160,7 @@ const AT_DUSK: readonly string[] = ["We sit out when the light goes. Nobody deci
 const AT_NIGHT: readonly string[] = ["You are up late, or I am. Mind the edge. The dark takes a step off every walk.", "The lamps are lit. If you are going on, go before the moon is down."];
 const IN_WIND: readonly string[] = ["Wind is getting up. The boats came in early, and that is all the forecast we have.", "It will blow before it rains. Tie your boat as if you did not trust her."];
 const IN_STORM: readonly string[] = ["Get under a roof. We talk when it has finished.", "Not now. Everything that can be lashed is lashed, and I am counting the things that cannot."];
-const GROWN: readonly string[] = ["They say your place has a second tier now. Somebody here saw it from the water and has not stopped describing it.", "Your lamps show from here at night now. We used to be the only ones."];
+const GROWN: readonly string[] = ["They say your place has grown. Somebody here saw it from the water and has not stopped describing it.", "Your lamps show from here at night now. We used to be the only ones."];
 const KNOWN: readonly string[] = ["People know your boat when it comes round the point now. They put the kettle on. I am only telling you what I have seen.", "You have been useful up and down this water. It gets about."];
 const SETTLED: Record<string, readonly string[]> = {
 	fishing: ["The nets are whole, the skiff is home and the tally is paid. I cannot think of a thing to ask you for, and I have tried."],
@@ -1183,7 +1179,7 @@ export const smallTalk = (kind: string, view: TalkView): string => {
 	if (!view.met) return pick(HELLO[kind] ?? HELLO.fishing!);
 	if (view.light === "night") return pick(AT_NIGHT);
 	// One line in three is about you, once there is something to say about you; else it is about here.
-	const about = [...(view.of > 0 && view.done >= view.of ? (SETTLED[kind] ?? []) : []), ...(view.tier >= 2 ? GROWN : []), ...(view.renown >= 150 ? KNOWN : [])];
+	const about = [...(view.of > 0 && view.done >= view.of ? (SETTLED[kind] ?? []) : []), ...(view.size >= 60 ? GROWN : []), ...(view.renown >= 150 ? KNOWN : [])];
 	if (about.length && view.turn % 3 === 2) return pick(about);
 	if (view.weather === "Windy" && view.turn % 2 === 1) return pick(IN_WIND);
 	if (view.light === "dusk") return pick(AT_DUSK);

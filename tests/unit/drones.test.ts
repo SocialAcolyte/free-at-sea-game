@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BLOCK, type Cell, DECK_Y, FREE, RISE } from "@/game/blocks";
-import { bedStorey, createFleet, type Dock, DRONES, drowned, type Env, type Happened, type Job, KNACKS, middleOf, pickLoad, SQUID, squidRisk } from "@/game/drones";
+import { bedStorey, createFleet, type Dock, DRONES, drowned, type Env, HANDLING, type Happened, type Job, KNACKS, middleOf, pickLoad, SQUID, squidRisk } from "@/game/drones";
 
 /** A seabed 4 units down, a cradle under a quay at the origin, full power, broad day, no squid unless asked for. */
 const env = (more: Partial<Env> = {}): Env => ({ docks: [{ key: "quay", x: 0, y: -0.8, z: 0 }], supply: { x: 0, y: -0.8, z: 0 }, floor: () => -4, power: 1, night: 0, knacks: {}, rand: () => 0.99, calm: true, ...more });
@@ -51,7 +51,7 @@ describe("the queue", () => {
 	});
 	it("marks, finds and cancels a job, and gives back what was held for it", () => {
 		const fleet = createFleet();
-		const cost = { items: [["wood", 3]] as [never, number][], credits: 2 };
+		const cost = { items: [["wood", 3]] as [never, number][] };
 		const made = fleet.mark("put", [3, -17, 4], "f", part, cost);
 		expect(fleet.jobAt([3, -17, 4], "f")?.id).toBe(made.id);
 		expect(fleet.jobAt([3, -17, 4], "c")).toBeNull();
@@ -203,6 +203,64 @@ describe("a drone at work", () => {
 	});
 });
 
+describe("how a drone flies", () => {
+	/**
+	 * One drone sent to parts scattered about (so it must turn, climb and dive), watched frame by frame at sixty a
+	 * second: the most its way and its turn change in a second, how far it banks, and which way.
+	 */
+	const fly = (e: Env) => {
+		const fleet = createFleet();
+		const bed = bedStorey(-4);
+		for (const at of [
+			[16, bed, 0],
+			[17, bed, 2],
+			[15, bed, -3],
+			[-10, bed, 8],
+			[4, bed, -20],
+		] as Cell[])
+			fleet.mark("put", at, "f", part, FREE);
+		const dt = 1 / 60;
+		const seen = { accel: 0, turnAccel: 0, turn: 0, bank: 0, intoTurn: 0, against: 0, built: 0 };
+		type Frame = { x: number; y: number; z: number; vx: number; vy: number; vz: number; turn: number };
+		const last: { was: Frame | null } = { was: null };
+		for (let t = 0; t < 400 && seen.built < 5; t += dt) {
+			seen.built += built(fleet.step(dt, e));
+			const d = fleet.drones()[0];
+			if (!d) continue;
+			const prev = last.was;
+			const [vx, vy, vz]: [number, number, number] = prev ? [(d.x - prev.x) / dt, (d.y - prev.y) / dt, (d.z - prev.z) / dt] : [0, 0, 0];
+			if (prev) {
+				seen.accel = Math.max(seen.accel, Math.hypot(vx - prev.vx, vy - prev.vy, vz - prev.vz) / dt);
+				seen.turnAccel = Math.max(seen.turnAccel, Math.abs(d.turn - prev.turn) / dt);
+			}
+			seen.turn = Math.max(seen.turn, Math.abs(d.turn));
+			seen.bank = Math.max(seen.bank, Math.abs(d.roll));
+			// Banked into the turn (the starboard side down turning to starboard), not out of it.
+			if (Math.abs(d.turn) > 0.5 && Math.abs(d.roll) > 0.03) seen[Math.sign(d.turn) === Math.sign(d.roll) ? "intoTurn" : "against"]++;
+			last.was = { x: d.x, y: d.y, z: d.z, vx, vy, vz, turn: d.turn };
+		}
+		return seen;
+	};
+	it("gathers way and eases off, and turns, without a jolt, in open water and round a room in its way", () => {
+		const wall = (x: number, y: number, z: number) => !(x > 0.5 && x < 1.5 && Math.abs(z) < 3 && y > -2.5);
+		for (const e of [env(), env({ clear: wall })]) {
+			const seen = fly(e);
+			expect(seen.built).toBe(5);
+			// Never more than its thrusters give (a jolt, stopped dead or turned about in a frame, would be tens of units a second, a second).
+			expect(seen.accel).toBeLessThan(HANDLING.accel * 1.25);
+			expect(seen.turnAccel).toBeLessThanOrEqual(HANDLING.spin + 1e-6);
+			expect(seen.turn).toBeLessThanOrEqual(DRONES.turn + 1e-6);
+		}
+	});
+	it("banks into its turns, and no further than it may", () => {
+		const seen = fly(env());
+		expect(seen.bank).toBeGreaterThan(0.1);
+		expect(seen.bank).toBeLessThanOrEqual(HANDLING.bank + 1e-6);
+		expect(seen.intoTurn).toBeGreaterThan(30);
+		expect(seen.against).toBeLessThan(seen.intoTurn * 0.1);
+	});
+});
+
 describe("the squid", () => {
 	it("is likelier deep, at night and far out; less likely in company and under floodlights", () => {
 		const base = { depth: 4, night: 0, far: 2, near: 0, lamps: false };
@@ -288,7 +346,7 @@ describe("the fleet kept", () => {
 		const fleet = createFleet();
 		fleet.add();
 		const e = env();
-		for (const at of row(5)) fleet.mark("put", at, "f", part, { items: [["wood", 3]] as [never, number][], credits: 0 });
+		for (const at of row(5)) fleet.mark("put", at, "f", part, { items: [["wood", 3]] as [never, number][] });
 		fleet.mark("take", [40, -17, 2], "e1", { ...part, id: "wall", turn: 1 }, FREE);
 		run(fleet, e, (so) => built(so) === 2);
 		const saved = JSON.parse(JSON.stringify(fleet.save()));

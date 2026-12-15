@@ -35,8 +35,10 @@ import { createBody, createHand, type Gait, type GearId, type HandAction, type T
 import { biomeOf, climateAt } from "./game/biomes";
 import { createScenery } from "./game/scenery";
 import { createSeabed, fishParts, floorAt, SEABED } from "./game/seabed";
-import { FRAGMENT, painted, type Rgb, STILL, vertex } from "./game/shapes";
+import { FRAGMENT, painted, type Rgb, shade, STILL, vertex } from "./game/shapes";
 import { createSurvey } from "./game/survey";
+import { Batch, flora, type FloraId } from "./game/flora";
+import { sculptIsland, sculptReady } from "./game/sculpt";
 import { createWeather, type WeatherKind } from "./game/weather";
 
 const query = new URLSearchParams(location.search);
@@ -77,7 +79,7 @@ Object.assign(window, { __school: school });
 // `out` is how far its coils or arms stand out of it, `head` how high a serpent's head is held, `turn` the way it faces.
 const mythZoo = query.has("myth") ? createMythZoo(scene, query.get("myth") ?? "") : null;
 // `water` puts boats and splashes on open sea. With nothing else asked for, the kit is shown.
-const special = zoo || school || mythZoo || ["water", "life", "props", "place", "rig", "hand", "gear", "sheet", "reef"].some((key) => query.has(key));
+const special = zoo || school || mythZoo || ["water", "life", "props", "place", "rig", "hand", "gear", "sheet", "reef", "craft", "flora"].some((key) => query.has(key));
 const kitShown = query.has("kit") || !special;
 const GAP = 2.5;
 const tally: string[] = [];
@@ -120,6 +122,19 @@ let before = 0;
 if (query.has("boats")) {
 	createBoat(scene, "tug").moveTo(-1.6, 2 * GAP);
 	createBoat(scene, "mover").moveTo(1.6, 2 * GAP);
+	createBoat(scene, "skiff").moveTo(0, 2 * GAP + 1.4);
+}
+// `craft` lines up the seaplanes, the airships and the hovercraft (or those named: `craft=be12,lun`), side by side on the water, bows to +x.
+if (query.has("craft")) {
+	const ALL = ["hover", "srn6", "mbr2", "be12", "be200", "lun", "blimp", "v6"] as const;
+	const named = query.get("craft")?.split(",").filter((one): one is (typeof ALL)[number] => (ALL as readonly string[]).includes(one)) ?? [];
+	let z = 0;
+	for (const kind of named.length ? named : ALL) {
+		const boat = createBoat(scene, kind);
+		boat.moveTo(0, z);
+		boat.face(0);
+		z += kind === "lun" || kind === "v6" ? 2.6 : kind === "hover" ? 0.6 : 1.8;
+	}
 }
 /** `reef` puts the eye down among the life of the bottom. */
 let reefBed: ReturnType<typeof createSeabed> | null = null;
@@ -197,7 +212,7 @@ if (query.has("props")) {
 	const BEACH = 0.3;
 	// A beach to lay things on: a slab of sand standing out of the water.
 	scene.adopt(new THREE.Mesh(painted(new THREE.BoxGeometry(5.4, 1, 1.6).translate(0, BEACH - 0.5, 0), [0.8, 0.71, 0.55]), land));
-	const items: PropId[] = ["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"];
+	const items: PropId[] = ["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone", "gem"];
 	items.forEach((id, n) => {
 		const x = (n - (items.length - 1) / 2) * 0.3;
 		scene.adopt(new THREE.Mesh(prop(id), land)).position.set(x, BEACH + (id === "scrap" || id === "wood" ? 0.004 : 0), 0.3);
@@ -440,7 +455,7 @@ if (query.has("sheet")) {
 		mesh.position.set(x, GROUND, 15 + z);
 		mesh.rotation.y = turn;
 	};
-	(["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"] as PropId[]).forEach((id, n) => lay(prop(id), -6.5 + n * 0.28, 1));
+	(["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone", "gem"] as PropId[]).forEach((id, n) => lay(prop(id), -6.5 + n * 0.28, 1));
 	standBody(-6.8, 16, "idle");
 	(["knife", "spear", "torch", "net", "lamp", "hammer", "telescope"] as ToolId[]).forEach((id, n) => lay(gear(id), -3.6 + n * 0.22, 1));
 	(["mask", "fins", "tank", "wetsuit", "vest", "helmet", "greaves", "boots"] as GearId[]).forEach((id, n) => lay(gear(id), -2 + n * 0.2, 1));
@@ -484,6 +499,59 @@ if (query.has("sheet")) {
 	lay(gear("wreck"), 0, 10.5);
 	lay(gear("crate"), 1.2, 12.2);
 	standBody(0, 27.4, "idle");
+}
+// `flora` stands the land's most-seen models in a row on a pad of sand, each in a tropical island's paint: two palms,
+// two broadleaf trees and an oak (flora.ts), the bush and boulder stamped among them, and the sculpted shrub, boulder and
+// driftwood the ground is strewn with (sculpt.ts, finest level), each at about the size it is met at.
+if (query.has("flora")) {
+	const land = scene.shader(STILL, FRAGMENT);
+	const pad = new Batch();
+	const SAND: Rgb = [0.86, 0.78, 0.6];
+	const TOP = 0.25;
+	pad.parts([painted(new THREE.BoxGeometry(8, 0.4, 2.6).translate(0, TOP - 0.2, 0), SAND)]);
+	const row: [FloraId, number, Rgb | number, number][] = [
+		["palm", 0, 1, 1],
+		["palm", 1, 1, 1],
+		["jungle", 0, 1, 1],
+		["jungle", 1, 1, 1],
+		["oak", 0, 1, 1],
+		["bush", 0, [0.16, 0.4, 0.18], 1],
+		["boulder", 0, [0.5, 0.45, 0.4], 1],
+	];
+	row.forEach(([id, pick, tone, s], n) => pad.put(flora(id, pick), -3.3 + n * 0.85, TOP, -0.4, 0.6, s, s, tone));
+	// Behind them, on a pad of their own, what the placement rules draw (terrain/place.ts): each of the three kinds
+	// of each, a row a kind, all blown up to about 0.7 across so the small ones can be looked at. `rule=marram` shows
+	// only that one, its three kinds side by side across the middle of the pad.
+	pad.parts([painted(new THREE.BoxGeometry(8, 0.4, 3).translate(0, TOP - 0.2, -2.85), shade(SAND, 0.6))]);
+	const only = query.get("rule");
+	const rules: [FloraId, number, Rgb | number][] = [
+		["shells", 0.7, 1],
+		["marram", 2.4, 1],
+		["tundra", 1.8, 1],
+		["thrift", 4.5, 1],
+		["outcrop", 0.75, [0.5, 0.45, 0.4]],
+		["rubble", 0.7, 1],
+		["sponge", 0.7, 1],
+		["tableCoral", 0.7, 1],
+	];
+	for (const [n, [id, s, tone]] of rules.filter(([id]) => !only || id === only).entries()) for (const pick of [0, 1, 2]) pad.put(flora(id, pick), only ? (pick - 1) * 1.1 : -3.3 + n * 0.94, TOP, only ? -2.8 : -1.9 - pick * 0.9, 0.4, s * (only ? 1.4 : 1), s * (only ? 1.4 : 1), tone);
+	scene.adopt(new THREE.Mesh(pad.geometry(), land));
+	void sculptReady().then(() => {
+		const made = sculptIsland();
+		const stand = (geometry: THREE.BufferGeometry, tone: Rgb, x: number, z: number, s: number) => {
+			const g = geometry.clone();
+			const tint = g.getAttribute("aTint");
+			for (let i = 0; i < tint.count; i++) tint.setXYZ(i, tint.getX(i) * tone[0], tint.getY(i) * tone[1], tint.getZ(i) * tone[2]);
+			const mesh = scene.adopt(new THREE.Mesh(g, land));
+			mesh.position.set(x, TOP - 0.01, z);
+			mesh.scale.setScalar(s);
+		};
+		[0, 1, 2].forEach((n) => {
+			stand(made.shrub[n]?.levels[0] as THREE.BufferGeometry, [0.3, 0.5, 0.25], -2.6 + n * 0.75, 0.55, 0.34);
+			stand(made.boulder[n]?.levels[0] as THREE.BufferGeometry, [0.5, 0.45, 0.4], 0.0 + n * 0.75, 0.55, 0.4);
+		});
+		stand(made.driftwood[0]?.levels[0] as THREE.BufferGeometry, [1, 1, 1], 2.6, 0.55, 0.5);
+	});
 }
 // `place` shows a place's land on its own, dressed for `climate` (a map's id). `eye=x,z` stands the camera on the land there
 // at a settler's eye height, looking along `yaw` (radians) and tipped by `pitch`; `night` is how dark, as the game's lurkers see it.

@@ -1,18 +1,12 @@
 /**
- * The corner's lists: Town Hall, Sea, Fleet, Bases, Bag, and for a Colonist the Town's own readouts. One is open at a
+ * The corner's lists: Sea, Fleet, and for a Colonist the Town's own readouts. One is open at a
  * time, each under its title with a Close beside it; Escape shuts whichever is open and gives the keyboard back.
  */
-import { fmt, taxLines } from "../game/economy";
-import type { ItemId } from "../game/survive";
-import { shown as metresOf, TAX_STEP } from "../game/world";
-import { $, app, audio, body, esc, signed as sign } from "./app";
-import { kitOf } from "./fake";
+import { $, app, audio, body } from "./app";
 import { ui } from "./hud";
-import { tour } from "./tour";
 
-const PANELS = ["hall", "sea", "fleet", "bases", "bag", "town"] as const;
+const PANELS = ["sea", "fleet", "town"] as const;
 export type PanelName = (typeof PANELS)[number];
-const signed = (v: number) => sign(v, fmt);
 const inner = (el: HTMLElement) => el.querySelector<HTMLElement>("[data-body]") as HTMLElement;
 let opener: HTMLElement | null = null;
 
@@ -59,66 +53,6 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 		closePanel();
 		audio.ui();
 	});
-
-/** Town Hall: the three taxes, and what the decks cost to keep. */
-(() => {
-	const el = $("[data-hall]");
-	const into = inner(el);
-	const LABELS = { tax: "Tax", fishTax: "Fish tax", mineTax: "Mining tax" } as const;
-	/** The numbers under each rate: what it brings now, and what a step down or up would bring and do. They change as the town does, so only they are rewritten while the list is open. */
-	const figures = () => {
-		const game = app.game;
-		if (!game || el.hidden) return;
-		const taxes = game.taxes();
-		const put = (selector: string, text: string) => {
-			const node = into.querySelector<HTMLElement>(selector);
-			if (node && node.textContent !== text) node.textContent = text;
-		};
-		put("[data-takings]", `Taxes ${fmt(taxes.income)} / shift${taxes.upkeep ? ` · Upkeep −${fmt(taxes.upkeep)}` : ""}`);
-		put("[data-unrest]", [taxes.unrest < -0.05 ? `Tax changes: mood ${signed(taxes.unrest)}` : "", taxes.wait ? `A change in the next ${taxes.wait} s: mood −${fmt(taxes.penalty)}` : ""].filter(Boolean).join(" · "));
-		for (const row of taxes.rows) {
-			const told = (step: typeof row.up, word: string) =>
-				step ? [`${word} ${step.rate}%`, `${fmt(step.income)} / shift`, Math.abs(step.mood) >= 0.05 ? `Mood ${signed(step.mood)}` : "", step.unrest ? `Too soon ${signed(step.unrest)}` : "", step.sad !== taxes.sad ? `${step.sad} sad` : ""].filter(Boolean).join(" · ") : "";
-			put(`[data-yield="${row.key}"] [data-now]`, `Now ${fmt(row.income)} / shift`);
-			put(`[data-yield="${row.key}"] [data-down]`, told(row.down, "At"));
-			put(`[data-yield="${row.key}"] [data-up]`, told(row.up, "At"));
-			const about = [...taxLines(row.key), row.key === "tax" ? `One hand harvest pays ${fmt(taxes.harvest)} on top` : "", `A change within ${taxes.rest} s of the last decision: mood −${fmt(taxes.penalty)} for a while`, "Steps a few seconds apart are one decision"].filter(Boolean).join("|");
-			const line = into.querySelector<HTMLElement>(`[data-rate="${row.key}"]`);
-			if (line && line.dataset.about !== about) line.dataset.about = about;
-		}
-	};
-	const paint = () => {
-		const game = app.game;
-		if (!game) return;
-		const town = game.town();
-		const rate = (key: "tax" | "fishTax" | "mineTax", value: number) =>
-			`<div class="stepper" data-rate="${key}" data-about-title="${LABELS[key]} ${value}%"><span>${LABELS[key]}</span><button type="button" data-tax="${key}" data-by="-1" aria-label="Lower ${LABELS[key]}">−</button><b>${value}%</b><button type="button" data-tax="${key}" data-by="1" aria-label="Raise ${LABELS[key]}">+</button></div>
-			<p class="note" data-yield="${key}"><span data-now></span><span data-down></span><span data-up></span></p>`;
-		const kept = document.activeElement instanceof HTMLElement && into.contains(document.activeElement) ? document.activeElement.dataset : null;
-		into.innerHTML = `
-			<h3>Taxes</h3>
-			<p class="note"><span data-takings></span><span class="warn" data-unrest></span></p>
-			${rate("tax", town.tax)}${rate("fishTax", town.fishTax)}${rate("mineTax", town.mineTax)}`;
-		// The button that was pressed keeps the keyboard through the redraw.
-		if (kept?.tax) into.querySelector<HTMLElement>(`[data-tax="${kept.tax}"][data-by="${kept.by}"]`)?.focus();
-		figures();
-	};
-	into.addEventListener("click", (event) => {
-		const button = (event.target as Element).closest<HTMLButtonElement>("button");
-		const game = app.game;
-		if (!button || !game) return;
-		const { tax, by } = button.dataset;
-		const town = game.town();
-		if (tax === "tax" || tax === "fishTax" || tax === "mineTax") game.setTax(tax, town[tax] + Number(by) * TAX_STEP);
-		audio.ui();
-		paint();
-	});
-	opens("hall", (shown) => {
-		paint();
-		if (shown) tour.did("hall");
-	});
-	setInterval(figures, 500);
-})();
 
 /** The fleet: every boat the base keeps and what it is doing. */
 (() => {
@@ -208,135 +142,6 @@ for (const close of document.querySelectorAll("[data-panel-close]"))
 			paint();
 		}
 	}, 500);
-})();
-
-/** Bases: every base with what it makes and needs, the lanes between them, and the sites still open. */
-(() => {
-	const el = $("[data-bases]");
-	const into = inner(el);
-	let built = "";
-	const paint = () => {
-		const game = app.game;
-		if (!game || el.hidden) return;
-		const view = game.bases();
-		const open = view.sites.filter((site) => !site.taken);
-		const html = `
-			<h3>Bases</h3>
-			<div class="rows">${view.bases
-				.map(
-					(base) => `<p class="line" data-about-title="${esc(base.name)}" data-about="${esc([`Good for: ${base.good}`, base.active ? "You are here" : `${metresOf(base.far)} m away`, base.anchored ? "Anchored" : "Not held: it drifts while you are there", base.lanes.length ? `Lanes to: ${base.lanes.map((k) => view.bases[k]?.name).join(", ")}` : "No lanes"].join("|"))}"><span>${esc(base.name)} · ${esc(base.good)}${base.active ? " · Here" : ""}</span><b>${base.residents} residents · ${base.cells} cells of deck</b><span class="acts">${[
-						base.active ? "" : `<button type="button" data-go="${base.n}" data-about-title="Go to ${esc(base.name)}" data-about="Saves this base and takes the view to that one|This one carries on from what it last made">Go to</button>`,
-						...base.connect.map((lane) => `<button type="button" data-lane="${base.n}" data-to="${lane.to}" ${lane.why ? "data-dear" : ""} data-about-title="Lane to ${esc(lane.name)}" data-about="${esc([lane.why, "A shipping lane between the two", "Each shift it carries spare power and food to the end that is short", "Ore goes to the end with a Factory; goods to the end whose ports have room"].filter(Boolean).join("|"))}">Lane to ${esc(lane.name)}${lane.cost ? ` · ${lane.cost}` : ""}</button>`),
-					].join("")}</span></p>
-					<p class="note"><span>${base.makes.length ? `Makes ${base.makes.join(" · ")}` : "Makes nothing yet"}</span><span class="${base.needs.length ? "warn" : ""}">${base.needs.length ? `Needs ${base.needs.join(" · ")}` : ""}</span><span>${base.brought.length ? `Lanes bring ${base.brought.join(" · ")}` : ""}</span></p>`,
-				)
-				.join("")}</div>
-			${
-				open.length
-					? `<h3>Open sites</h3><div class="rows">${open
-							.map(
-								(site) =>
-									`<p class="line" data-about-title="Site ${site.n + 1}" data-about="${esc([site.why, ...site.lines, "A new base is a starter raft and one anchor"].filter(Boolean).join("|"))}"><span>Site ${site.n + 1} · ${esc(site.good)}</span><b>${metresOf(site.far)} m</b><span class="acts"><button type="button" data-found="${site.n}" ${site.why ? "data-dear" : ""}>Found${site.cost ? ` · ${site.cost}` : ""}</button></span></p>`,
-							)
-							.join("")}</div>`
-					: ""
-			}`;
-		if (html === built || into.querySelector(":hover")) return;
-		built = html;
-		into.innerHTML = html;
-	};
-	into.addEventListener("click", (event) => {
-		const button = (event.target as Element).closest<HTMLButtonElement>("button");
-		const game = app.game;
-		if (!button || !game) return;
-		const { go, lane, to, found } = button.dataset;
-		ui.tip(null);
-		if (go) app.goTo?.(Number(go));
-		if (lane && to) game.connect(Number(lane), Number(to));
-		if (found) {
-			const made = game.found(Number(found));
-			if (made >= 0) app.goTo?.(made);
-		}
-		built = "";
-		into.innerHTML = "";
-		paint();
-	});
-	opens("bases", () => {
-		built = "";
-		paint();
-	});
-	setInterval(paint, 600);
-})();
-
-/** The bag: what is carried and what is stowed, each with what can be done with it here; and the kit, what is worn, held and fitted. */
-(() => {
-	const el = $("[data-bag]");
-	const into = inner(el);
-	let built = "";
-	const bar = (left: number) => `<span class="bar" role="img" aria-label="${Math.round(left * 100)}% left"><i style="width:${Math.round(Math.min(1, Math.max(0, left)) * 100)}%"></i></span>`;
-	const paint = () => {
-		const game = app.game;
-		if (!game || el.hidden) return;
-		const bag = game.bag();
-		const kit = kitOf(game);
-		const html = `<h3>${esc(bag.name)}</h3>
-			<p class="note"><span>Bag ${bag.count} / ${bag.limit} · Store ${bag.stored}</span><span>${bag.harbour ? "At the stall: stow, sell, eat from the store" : "Stow it on your raft; sell at a trade stall or a village"}</span></p>
-			<div class="rows">${
-				bag.rows.length
-					? bag.rows
-							.map(
-								(row) =>
-									`<p class="line"><span>${esc(row.label)}${row.stored ? ` · ${row.stored} stowed` : ""}</span><b>${row.carried}</b><span class="acts">${row.food ? `<button type="button" data-item="${row.id}" data-do="eat" ${row.carried || (bag.harbour && row.stored) ? "" : "data-dear"}>Eat · ${row.food}</button>` : ""}${bag.credits ? `<button type="button" data-item="${row.id}" data-do="sell" ${bag.harbour ? "" : "data-dear"}>Sell 1 · ${row.price}</button><button type="button" data-item="${row.id}" data-do="sellAll" ${bag.harbour ? "" : "data-dear"}>All · ${row.price * (row.carried + row.stored)}</button>` : ""}</span></p>`,
-							)
-							.join("")
-					: '<p class="line"><span>Nothing yet: swim, dive and gather</span></p>'
-			}${bag.cans.map((can) => `<p class="line" data-can><span>${esc(can.label)}</span><b>${can.n}</b><span class="acts"></span></p>`).join("")}</div>${bag.quayFuel ? `<p class="note" data-quay-fuel><span>Fuel on your raft: ${esc(bag.quayFuel)}</span></p>` : ""}${bag.harbour && bag.count ? '<p class="acts"><button type="button" data-stow>Stow the bag</button></p>' : ""}${
-				kit
-					? `<h3>Worn</h3><div class="rows">${kit.worn
-							.map(
-								(slot) =>
-									`<p class="line"><span>${esc(slot.slot)}</span>${slot.id ? `<b>${esc(slot.name)}</b>` : "<span>Nothing</span>"}<span class="acts">${slot.id ? `<button type="button" data-wear="${esc(slot.id)}" data-on="0">Remove</button>` : ""}</span></p>${slot.id && slot.does ? `<p class="note"><span>${esc(slot.does)}</span></p>` : ""}`,
-							)
-							.join("")}</div>
-						${kit.spare?.length ? `<h3>Spare</h3><div class="rows">${kit.spare.map((gear) => `<p class="line"><span>${esc(gear.slot)}</span><b>${esc(gear.name)}</b><span class="acts"><button type="button" data-wear="${esc(gear.id)}" data-on="1">Wear</button></span></p>${gear.does ? `<p class="note"><span>${esc(gear.does)}</span></p>` : ""}`).join("")}</div>` : ""}
-						<h3>Tools</h3><div class="rows">${
-							kit.tools.length
-								? kit.tools
-										.map(
-											(tool) =>
-												`<p class="line"><span>${esc(tool.name)}${tool.held ? " · In hand" : ""}</span>${tool.left <= 1 ? bar(tool.left) : `<b>${Math.round(tool.left)}</b>`}<span class="acts"><button type="button" data-hold="${tool.held ? "" : esc(tool.id)}">${tool.held ? "Put away" : "Hold"}</button></span></p><p class="note"><span>${esc(tool.does)}</span></p>`,
-										)
-										.join("")
-								: '<p class="line"><span>No tools yet</span></p>'
-						}</div>
-						${kit.fittings.length ? `<h3>Boat</h3><div class="rows">${kit.fittings.map((fitting) => `<p class="line"><span>${esc(fitting.name)}</span><b>${fitting.fitted ? "Fitted" : "Not fitted"}</b></p><p class="note"><span>${esc(fitting.does)}</span></p>`).join("")}</div>` : ""}`
-					: ""
-			}`;
-		if (html === built) return;
-		built = html;
-		const kept = document.activeElement instanceof HTMLElement && into.contains(document.activeElement) ? document.activeElement.dataset : null;
-		into.innerHTML = html;
-		if (kept?.item) into.querySelector<HTMLElement>(`[data-item="${kept.item}"][data-do="${kept.do}"]`)?.focus();
-	};
-	into.addEventListener("click", (event) => {
-		const button = (event.target as Element).closest<HTMLButtonElement>("button");
-		const game = app.game;
-		if (!button || !game) return;
-		const { item, do: what, wear, on, hold } = button.dataset;
-		if (button.hasAttribute("data-stow")) game.act("stow");
-		else if (item && (what === "eat" || what === "sell" || what === "sellAll")) game.useItem(item as ItemId, what);
-		else if (wear) kitOf(game)?.wearItem(wear, on === "1");
-		else if (hold !== undefined) kitOf(game)?.holdTool(hold || null);
-		audio.ui();
-		paint();
-	});
-	const toggle = opens("bag", (shown) => {
-		built = "";
-		paint();
-		if (shown) tour.did("bag");
-	});
-	app.bagToggle = toggle;
-	setInterval(paint, 300);
 })();
 
 /** A Colonist's Town: the town's readouts and its lists, which stay out of the way until asked for. */

@@ -2,8 +2,12 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
+import { AIRSHIPS } from "./airships";
+import { BERIEVS } from "./beriev";
+import type { CraftModel, Grip, Helm, Spinner } from "./craft";
+import { HOVERCRAFT } from "./hovercraft";
 import { prop, STERN_LADDER_AT } from "./props";
-import { beam, blob, box, cut, FRAGMENT, glassFragment, LAMP, painted, post, raised, type Rgb, ring, shade, tinted, tube, turned, vertex, wheel, type Xyz } from "./shapes";
+import { beam, blob, box, cut, FRAGMENT, glassFragment, LAMP, mix, painted, post, raised, type Rgb, ring, shade, tinted, tube, turned, vertex, wheel, WINDOW, type Xyz } from "./shapes";
 
 const VERTEX = vertex(1, 1);
 /** How far over a sub's middle its dome stands, and the water kept over that however deep the trough it is under. */
@@ -19,6 +23,11 @@ const SUB_VERTEX = VERTEX.replace(
 	`vec3 s = swell(mid.xz, 1.0) * max(clamp(1. + mid.y * 2.5, 0., 1.), clamp(1. - (-mid.y - ${SUB_TOP.toFixed(2)}) / max(uCalm * .82, .01), 0., 1.));`,
 );
 if (SUB_VERTEX === VERTEX) throw new Error("boat.ts: the swell line of the boats' shader has changed");
+/**
+ * The hull's shader for what flies: it rides `uRide` of the swell under it, all of it on the water and none a few
+ * metres up, so an aircraft aloft is not rocked by the waves far below her (see `ride`).
+ */
+const FLYING_VERTEX = `uniform float uRide;\n${VERTEX.replace("vec3 s = swell(mid.xz, 1.0);", "vec3 s = swell(mid.xz, 1.0) * uRide;")}`;
 
 /** A hull seen from above: square stern, full sides, a pointed bow at +x. */
 const plan = (length: number, beam: number) => {
@@ -53,6 +62,26 @@ const sheered = (g: THREE.BufferGeometry) => {
 	g.computeVertexNormals();
 	return g;
 };
+/**
+ * A band of hull given a hull's shape, in a frame from its keel at `keel` to its sheer at `sheer`: narrowed toward the
+ * keel along a round bilge, so the bottom keeps `deadrise` of the beam and the sides come up full to the sheer, and its
+ * forefoot cut back by `rake` so the stem leans forward as it rises. The bands of a hull stacked in one frame make one
+ * hull, and its top is left as it was, so what stands on it still meets it.
+ */
+const shaped = (g: THREE.BufferGeometry, keel: number, sheer: number, length: number, deadrise = 0.55, rake = 0.06) => {
+	const at = g.getAttribute("position");
+	for (let i = 0; i < at.count; i++) {
+		const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+		const t = Math.min(1, Math.max(0, (y - keel) / (sheer - keel)));
+		const bilge = deadrise + (1 - deadrise) * (1 - (1 - t) * (1 - t));
+		const fore = Math.min(1, Math.max(0, x / (length / 2)));
+		at.setXYZ(i, x - rake * (1 - t) * fore * fore, y, z * bilge);
+	}
+	g.computeVertexNormals();
+	return g;
+};
+/** Topsides painted a shade deeper low down than up at the sheer, where the sun and salt have faded them. */
+const faded = (g: THREE.BufferGeometry, tint: Rgb, low: number, high: number) => tinted(g, (_x, y) => mix(shade(tint, 0.86), tint, Math.min(1, Math.max(0, (y - low) / (high - low)))));
 /** Against a pontoon two metres across. */
 const SCALE = 0.7;
 /**
@@ -76,6 +105,11 @@ const p = painted;
  * a hull that moves and rolls that made every pane flicker.
  */
 const GLASS: Rgb = [0.1, 0.16, 0.22];
+/**
+ * Clear glass's own paint, for a pane that is looked through (a screen, a sub's sphere): drawn by itself after the rest,
+ * pale, so what it mirrors and what is seen through it give it its colour (see `createBoat`).
+ */
+const CLEAR: Rgb = [0.82, 0.9, 0.95];
 
 const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 	const hull = HULLS[kind];
@@ -93,9 +127,9 @@ const geometryFor = (kind: "tug" | "mover" | "cargo") => {
 			return p(box(0.03, long, 0.006, x + 0.05 * Math.sin(n), -0.12 - long / 2, side * 0.25 * (x > 0.4 ? 0.6 : 1)), n % 3 ? [0.17, 0.4, 0.24] : [0.3, 0.5, 0.22]);
 		}),
 		// The hull: dark below the waterline, a white boot stripe at it, the paint, and a rubbing strake under the deck's edge.
-		p(slab(plan(1.7, 0.68), -0.12, 0.13), DARK),
-		p(slab(plan(1.75, 0.725), 0.0, 0.03), WHITE),
-		p(slab(plan(1.74, 0.72), 0.025, 0.1), hull),
+		p(shaped(slab(plan(1.7, 0.68), -0.12, 0.13), -0.12, 0.135, 1.75, 0.5, 0.12), DARK),
+		p(shaped(slab(plan(1.75, 0.725), 0.0, 0.03), -0.12, 0.135, 1.75, 0.5, 0.12), WHITE),
+		faded(shaped(slab(plan(1.74, 0.72), 0.025, 0.1), -0.12, 0.135, 1.75, 0.5, 0.12), hull, 0.03, 0.12),
 		p(slab(plan(1.8, 0.76), 0.1, 0.035), DARK),
 		// Tyre fenders hung along the sides, and one on the stem.
 		...[-0.5, 0.0].flatMap((x) => [-0.38, 0.38].map((z) => tyre(x, z))),
@@ -384,8 +418,11 @@ const skiffOar = (side: number) => [
 const skiff = () =>
 	mergeGeometries(
 		[
-			p(slab(plan(1.25, 0.5), -0.07, 0.09), DARK),
-			p(slab(plan(1.28, 0.52), 0.02, 0.11), SKIFF_BLUE),
+			// The hull: a V bottom coming up round the bilge to full sides, the forefoot cut away under a raked stem; dark
+			// below the water, the topsides faded paler toward the sheer, a spray rail along the chine, and the stripe.
+			p(shaped(slab(plan(1.25, 0.5), -0.07, 0.09), -0.07, 0.125, 1.29, 0.42, 0.1), DARK),
+			faded(shaped(slab(plan(1.28, 0.52), 0.02, 0.11), -0.07, 0.125, 1.29, 0.42, 0.1), SKIFF_BLUE, 0.03, 0.12),
+			p(shaped(slab(plan(1.29, 0.535), 0.032, 0.008), -0.07, 0.125, 1.29, 0.42, 0.1), shade(SKIFF_BLUE, 0.7)),
 			p(slab(plan(1.29, 0.53), 0.1, 0.025), SKIFF_ORANGE),
 			p(sheered(slab(ring_(plan(1.3, 0.54), plan(1.2, 0.45)), 0.125, 0.03)), WHITE),
 			p(slab(plan(1.18, 0.44), 0.0, 0.02), SKIFF_GREY),
@@ -416,13 +453,27 @@ const skiffConsole = () => {
 	return [
 		p(box(deep, dash - 0.02 - 0.02, half * 2, x, (dash + 0.02 - 0.02) / 2), WHITE),
 		p(box(deep + 0.01, 0.02, half * 2 + 0.01, x, 0.03), [0.25, 0.3, 0.38]),
-		// The dash, raked back toward the skipper, with two dials; the screen over it; the rail round the top.
+		// The dash, raked back toward the skipper, on a white cowl that closes the wedge under it down to the console's top,
+		// with two dials set flush in it; the screen over it; the rail round the top.
+		p(new THREE.BoxGeometry(0.1, 0.06, half * 2).translate(0, -0.036, 0).rotateZ(0.5).translate(back + 0.035, dash + 0.005, 0), shade(WHITE, 0.97)),
 		p(new THREE.BoxGeometry(0.1, 0.012, half * 2 - 0.01).rotateZ(0.5).translate(back + 0.035, dash + 0.005, 0), [0.25, 0.3, 0.38]),
-		...[-0.05, 0.05].map((z) => p(blob(0.008, back + 0.045, dash + 0.03, z, [0.5, 1, 1], 6, 3), shade(WHITE, 0.95))),
-		p(new THREE.BoxGeometry(0.012, 0.045, half * 2 - 0.02).rotateZ(0.25).translate(x + 0.07, dash + 0.03, 0), GLASS),
+		...[-0.05, 0.05].flatMap((z) => [
+			p(ring(0.009, 0.002, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0.01, 0.0065, z).rotateZ(0.5).translate(back + 0.035, dash + 0.005, 0), CHROME),
+			p(blob(0.0085, 0.01, 0.0062, z, [1, 0.12, 1], 10, 3).rotateZ(0.5).translate(back + 0.035, dash + 0.005, 0), CREAM),
+		]),
+		// The screen's frame: a post at each end and the rail along its top. The pane in it is clear (see `skiffScreen`).
 		p(new THREE.BoxGeometry(0.02, 0.01, half * 2).rotateZ(0.25).translate(x + 0.064, dash + 0.054, 0), CHROME),
+		...[-1, 1].map((side) => p(new THREE.BoxGeometry(0.008, 0.05, 0.008).rotateZ(0.25).translate(x + 0.071, dash + 0.027, side * (half - 0.004)), CHROME)),
 		...[-1, 1].map((side) => p(beam([back + 0.01, dash - 0.05, side * (half + 0.015)], [x + 0.08, dash - 0.05, side * (half + 0.015)], 0.008), CHROME)),
 	];
+};
+/**
+ * The pane in the skiff's screen: clear, drawn thinly after the rest as the sub's sphere is, so the sea is seen through
+ * it from the helm and the sky glances off it, and casting no shadow. Opaque in the hull it would be a dark slab.
+ */
+const skiffScreen = () => {
+	const { x, dash, half } = SKIFF_CONSOLE;
+	return painted(new THREE.BoxGeometry(0.003, 0.044, half * 2 - 0.016).rotateZ(0.25).translate(x + 0.07, dash + 0.029, 0), CLEAR);
 };
 /**
  * A two-seat mini-sub of six metres, in the way of a U-Boat Worx or a Triton: a round yellow hull with a
@@ -497,7 +548,7 @@ const sub = () => {
 	]);
 };
 /** The sub's sphere: clear acrylic, a hair thicker than a pane, so the pilot is seen in it and sees out of it. */
-const subDome = () => painted(new THREE.SphereGeometry(SUB_DOME.r, 22, 14).translate(SUB_DOME.x, SUB_DOME.y, 0), [0.82, 0.9, 0.95]);
+const subDome = () => painted(new THREE.SphereGeometry(SUB_DOME.r, 22, 14).translate(SUB_DOME.x, SUB_DOME.y, 0), CLEAR);
 
 const RED: Rgb = [0.84, 0.17, 0.15];
 const SEA_BLUE: Rgb = [0.14, 0.6, 0.76];
@@ -527,10 +578,9 @@ const speedboat = () =>
 		]),
 		p(beam([0.66, 0.25, -0.12], [0.66, 0.25, 0.12], 0.012), CHROME),
 		p(blob(0.016, 0.74, 0.2, 0, [1, 1, 1], 5, 4), LAMP),
-		// The dash; the screen on it, raked back toward the driver and low enough to look over, in its frame; a dial
-		// before the wheel (which turns on its own: see `CONTROLS`).
+		// The dash; the screen's frame on it, raked back toward the driver and low enough to look over (the pane in it is
+		// clear: see `speedboatScreen`); a dial before the wheel (which turns on its own: see `CONTROLS`).
 		p(box(0.07, 0.05, 0.44, 0.1, 0.155, 0), NAVY),
-		p(new THREE.BoxGeometry(0.01, 0.05, 0.46).rotateZ(0.5).translate(0.123, 0.202, 0), GLASS),
 		p(new THREE.BoxGeometry(0.016, 0.01, 0.48).rotateZ(0.5).translate(0.111, 0.224, 0), CHROME),
 		...[-1, 1].map((side) => p(new THREE.BoxGeometry(0.014, 0.056, 0.012).rotateZ(0.5).translate(0.123, 0.202, side * 0.235), CHROME)),
 		p(box(0.04, 0.05, 0.06, 0.07, 0.195, 0.11), NAVY),
@@ -608,7 +658,6 @@ const plane = () =>
 		p(ring(0.07, 0.011, 0, 0, 0, 12).rotateX(Math.PI / 2).translate(0.12, 0.537, 0), DARK),
 		p(box(0.03, 0.022, 0.1, 0.195, 0.545, 0), DARK),
 		...[-0.025, 0.025].map((z) => p(blob(0.008, 0.18, 0.548, z, [0.5, 1, 1], 6, 3), CREAM)),
-		p(new THREE.BoxGeometry(0.008, 0.04, 0.13).rotateZ(0.6).translate(0.215, 0.548, 0), GLASS),
 		p(new THREE.BoxGeometry(0.012, 0.008, 0.135).rotateZ(0.6).translate(0.204, 0.565, 0), CHROME),
 		// The wing, up on its struts: coral with cream tips, a light at each, flaps marked; cabane struts down to the
 		// fuselage either side of the cockpit, and two struts a side out to the wing.
@@ -638,6 +687,10 @@ const plane = () =>
 		]),
 		...[0.3, -0.14].map((x) => p(beam([x, 0.1, -0.36], [x, 0.1, 0.36], 0.014), DARK)),
 	]);
+/** The runabout's screen, the pane in its chrome frame: clear, so the bow is seen through it from the wheel. */
+const speedboatScreen = () => painted(new THREE.BoxGeometry(0.003, 0.046, 0.456).rotateZ(0.5).translate(0.123, 0.202, 0), CLEAR);
+/** The seaplane's little windscreen before the cockpit: clear, so the pilot sees the cowling and the sea through it. */
+const planeScreen = () => painted(new THREE.BoxGeometry(0.003, 0.038, 0.128).rotateZ(0.6).translate(0.215, 0.548, 0), CLEAR);
 /** The seaplane's propeller, about its hub: two dark blades and a brass spinner, turning about +x. */
 const propeller = () => mergeGeometries([p(box(0.02, 0.46, 0.05, 0, 0, 0), DARK), p(blob(0.04, 0.01, 0, 0, [1.3, 1, 1], 6, 4), BRASS)]);
 
@@ -670,45 +723,14 @@ const dashWheel = (r: number, rim: Rgb) =>
  * shoulders.
  */
 const SCALES: Record<string, number> = { jetski: 0.36, speedboat: 0.42, dinghy: 0.38, skiff: 0.32, sub: 0.35 };
-export const scaleOf = (kind: string) => SCALES[kind] ?? SCALE;
+export const scaleOf = (kind: string) => SCALES[kind] ?? (kind in CRAFTS ? CRAFTS[kind as CraftId].scale : SCALE);
 
-/** Where a hand closes on a control: the middle of the fist, and the way the bar or rim runs through it (thumb side). */
-interface Grip {
-	at: Xyz;
-	along: Xyz;
-}
-/**
- * The control a boat is steered by, a piece of its own so it can turn: built about its pivot, set at `at` in the
- * boat's frame and turned by `base` (Euler, YXZ), and turned again about its own `axis` by `swing` radians with the
- * helm hard over to starboard. Where the right and left hands hold it is in its own frame, so they go round with it.
- */
-interface Control {
-	make: () => THREE.BufferGeometry;
-	at: Xyz;
-	base: Xyz;
-	axis: "x" | "y" | "z";
-	swing: number;
-	/** How far it slides back along its column (−x, in the boat's frame) with the nose pulled hard up: a yoke. */
-	push?: number;
-	right?: Grip;
-	left?: Grip;
-}
-/**
- * The helm of each boat the colonist can take, in the boat's frame (bow +x, up +y, starboard +z): where the eye is,
- * how far the view is tipped down on taking the helm (radians) so the control and the bow are in it, where the body
- * is (standing: the feet; sitting: the seat, with the feet on the sole at `feet`), and the control. A dinghy's helm `crosses`: whoever steers sits out on the side away from the sail,
- * changing sides as she goes about, and holds the tiller's extension with the hand nearer it. The extension
- * (`reach`) is jointed at the tiller's end (`tip`, in the control's frame) and runs up to the hand, which stays by
- * the helm (`hand`, in the boat's frame, on the helm's side) and follows the tiller's end half the way across.
- */
-interface Helm {
-	eye: Xyz;
-	look: number;
-	body: { at: Xyz; seated: boolean; feet: number } | null;
-	crosses?: boolean;
-	reach?: { tip: Xyz; hand: Xyz };
-	control: Control;
-}
+/** The airships, the hovercraft and the Berievs: each drawn in its own file (see craft.ts). */
+const CRAFTS = { ...BERIEVS, ...AIRSHIPS, ...HOVERCRAFT } satisfies Record<string, CraftModel>;
+export type CraftId = keyof typeof CRAFTS;
+/** Where a craft's slung or carried load is, in its model's frame: a crate under an airship, on a ferry's deck. */
+export const slingOf = (kind: string) => (kind in CRAFTS ? CRAFTS[kind as CraftId].sling : null);
+
 const CONTROLS = {
 	// The ship's wheel on the flying bridge's pedestal, held at ten to two.
 	tug: {
@@ -829,23 +851,72 @@ const CONTROLS = {
 	},
 } as const satisfies Record<Vessel | "speedboat" | "jetski" | "plane", Helm>;
 /** The helm's look and how it sits, for the game's first-person view. */
-export const helmOf = (kind: keyof typeof CONTROLS) => CONTROLS[kind] as Helm;
+export const helmOf = (kind: keyof typeof CONTROLS | CraftId) => (kind in CRAFTS ? CRAFTS[kind as CraftId].helm : CONTROLS[kind as keyof typeof CONTROLS]) as Helm;
+
+/**
+ * Where a craft drawn in its own file is glazed round its helm, in its model's frame, as a box: what it paints as glass
+ * (`GLASS`, or the town's `WINDOW`, which is opaque, mirrored glass) with its middle inside is drawn clear instead, so
+ * the helm sees out through it. The SR.N6's control cabin is glazed in a band all round (3.8 to 4.55 up); the box
+ * starts a little over the band's foot so the two screens in the console, which are displays, stay as they are.
+ */
+const SEEN_THROUGH: Partial<Record<CraftId, readonly [Xyz, Xyz]>> = {
+	srn6: [
+		[2.6, 3.97, -1.7],
+		[6, 4.6, 1.7],
+	],
+};
+const isTint = (tint: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, i: number, [r, g, b]: Rgb) => Math.abs(tint.getX(i) - r) + Math.abs(tint.getY(i) - g) + Math.abs(tint.getZ(i) - b) < 1e-3;
+/** A hull's triangles in two: those painted as glass with their middle in the box `[lo, hi]`, drawn clear, and the rest. */
+const glazed = (hull: THREE.BufferGeometry, [lo, hi]: readonly [Xyz, Xyz]) => {
+	const flat = hull.index ? hull.toNonIndexed() : hull;
+	const [at, tint] = [flat.getAttribute("position"), flat.getAttribute("aTint")];
+	const kept: number[] = [];
+	const clear: number[] = [];
+	for (let t = 0; t < at.count; t += 3) {
+		const mid = [0, 1, 2].map((k) => (at.getComponent(t, k) + at.getComponent(t + 1, k) + at.getComponent(t + 2, k)) / 3);
+		const inside = mid.every((v, k) => v >= (lo[k] as number) && v <= (hi[k] as number));
+		(inside && (isTint(tint, t, GLASS) || isTint(tint, t, WINDOW)) ? clear : kept).push(t);
+	}
+	const pick = (list: number[]) => {
+		const g = new THREE.BufferGeometry();
+		for (const [name, from] of Object.entries(flat.attributes)) {
+			const size = from.itemSize;
+			const out = new Float32Array(list.length * 3 * size);
+			list.forEach((t, n) => {
+				for (let v = 0; v < 3; v++) for (let k = 0; k < size; k++) out[(n * 3 + v) * size + k] = from.getComponent(t + v, k);
+			});
+			g.setAttribute(name, new THREE.BufferAttribute(out, size));
+		}
+		return g;
+	};
+	return { hull: pick(kept), clear: clear.length ? painted(pick(clear), CLEAR) : null };
+};
 
 const SMALL = { dinghy, skiff, sub, speedboat, jetski, plane } as const;
 const X_AXIS = new THREE.Vector3(1, 0, 0);
-export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "cargo" | keyof typeof SMALL) => {
+export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "cargo" | keyof typeof SMALL | CraftId) => {
 	// A sub rides the swell on the surface and less and less of it as it goes down: under a few metres the water is still.
-	const shader = kind === "sub" ? SUB_VERTEX : VERTEX;
-	const mesh = scene.extra(kind === "tug" || kind === "mover" || kind === "cargo" ? geometryFor(kind) : SMALL[kind](), shader, FRAGMENT);
+	const craft = kind in CRAFTS ? CRAFTS[kind as CraftId] : null;
+	// What can leave the water rides as much of the swell as it is low enough to feel: one share for the hull and
+	// everything that turns on it.
+	const ride = { value: 1 };
+	const own = kind === "plane" || craft ? { uRide: ride } : undefined;
+	const shader = kind === "sub" ? SUB_VERTEX : own ? FLYING_VERTEX : VERTEX;
+	// A craft's glass round its helm is taken out of its hull, to be drawn clear with the rest that is (see `SEEN_THROUGH`).
+	const through = craft ? SEEN_THROUGH[kind as CraftId] : undefined;
+	const split = craft && through ? glazed(craft.hull(), through) : null;
+	const mesh = scene.extra(split ? split.hull : craft ? craft.hull() : kind === "tug" || kind === "mover" || kind === "cargo" ? geometryFor(kind) : SMALL[kind as keyof typeof SMALL](), shader, FRAGMENT, own);
 	mesh.name = `boat:${kind}`;
 	const scale = scaleOf(kind);
-	// A seaplane's propeller turns on its own about the nose.
-	const prop = kind === "plane" ? scene.extra(propeller(), VERTEX, FRAGMENT) : null;
-	if (prop) {
-		mesh.remove(prop);
-		mesh.add(prop);
-		prop.position.set(0.77, 0.4, 0);
-	}
+	// Propellers and fans turn on their own: the seaplane's about her nose, the others' where each is drawn.
+	const turning: readonly Spinner[] = craft ? craft.spinners : kind === "plane" ? [{ make: propeller, at: [0.77, 0.4, 0] }] : [];
+	const props = turning.map((one) => {
+		const piece = scene.extra(one.make(), own ? FLYING_VERTEX : VERTEX, FRAGMENT, own);
+		mesh.remove(piece);
+		mesh.add(piece);
+		piece.position.set(...one.at);
+		return piece;
+	});
 	mesh.scale.setScalar(scale);
 	// A dinghy's sail swings about the mast as it is trimmed to the wind, and the hull heels to it.
 	const sail = kind === "dinghy" ? scene.extra(sailOf(), VERTEX, FRAGMENT) : null;
@@ -856,10 +927,12 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 		sail.position.set(...MAST_FOOT);
 	}
 	// The wheel, tiller, bars, stick or yoke, on the hull where it belongs and turned as the helm is put over.
-	const helm = kind in CONTROLS ? (CONTROLS[kind as keyof typeof CONTROLS] as Helm) : null;
+	const helm: Helm | null = craft ? craft.helm : kind in CONTROLS ? CONTROLS[kind as keyof typeof CONTROLS] : null;
 	const control = helm ? scene.extra(helm.control.make(), shader, FRAGMENT) : null;
-	// A sub's sphere, clear: drawn thinly after the rest, as the sea rooms' acrylic is, and casting no shadow.
-	const dome = kind === "sub" ? scene.extra(subDome(), shader, glassFragment(0.2)) : null;
+	// A sub's sphere, a screen, a cabin's glazing, clear: drawn thinly after the rest, as the sea rooms' acrylic is, and
+	// casting no shadow. Opaque in the hull, a pane looked through from the helm is a dark slab.
+	const panes = kind === "sub" ? subDome() : kind === "skiff" ? skiffScreen() : kind === "speedboat" ? speedboatScreen() : kind === "plane" ? planeScreen() : (split?.clear ?? null);
+	const dome = panes ? scene.extra(panes, shader, glassFragment(0.2), own) : null;
 	if (dome) {
 		const clear = dome.material;
 		clear.transparent = true;
@@ -953,9 +1026,18 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 			mesh.rotation.z = angle;
 			fit();
 		},
-		/** Turns a seaplane's propeller on by `turns` (radians). */
+		/** Turns the propellers and fans on by `turns` (radians). */
 		spin(turns: number) {
-			if (prop) prop.rotation.x += turns;
+			for (const piece of props) piece.rotation.x += turns;
+		},
+		/** How much of the swell she rides: 1 on the water, 0 well up in the air. */
+		ride(share: number) {
+			ride.value = share;
+		},
+		/** Her whole attitude in the air, yaw, pitch and roll at once, for an aircraft looping or rolling. */
+		orient(att: THREE.Quaternion) {
+			mesh.quaternion.copy(att);
+			fit();
 		},
 		/** How far below the surface the hull is, for a sub. */
 		sink(depth: number) {
@@ -999,7 +1081,7 @@ export const createBoat = (scene: TessellateScene, kind: "tug" | "mover" | "carg
 			return out.setFromEuler(mesh.rotation);
 		},
 		remove() {
-			for (const piece of [mesh, sail, prop, control, extension, dome]) {
+			for (const piece of [mesh, sail, ...props, control, extension, dome]) {
 				if (!piece) continue;
 				// Each went into the scene's list of extras on its own: each is taken out of it.
 				scene.drop(piece);

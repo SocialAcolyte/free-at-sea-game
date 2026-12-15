@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { beam, blob, box, cone, dome, LAMP, painted, post, type Rgb, ring, shade, taper, WINDOW, type Xyz } from "./shapes";
 
-export type ItemId = "shell" | "pearl" | "kelp" | "scrap" | "wood" | "fish" | "ore" | "fruit" | "stone";
+export type ItemId = "shell" | "pearl" | "kelp" | "scrap" | "wood" | "fish" | "ore" | "fruit" | "stone" | "gem";
 export type PropId = ItemId | "ladder" | "sternLadder" | "ship" | "seaplane" | "newsBoat";
 
 type Part = THREE.BufferGeometry;
@@ -341,6 +341,35 @@ const ore = (): Part[] => {
 		fleck(-0.03, 0.04, 0.006, 0.008, 1.2),
 		fleck(0.034, 0.03, -0.012, 0.008, 2),
 		fleck(0.006, 0.026, 0.036, 0.007, 0.9),
+	];
+};
+
+/**
+ * An aquamarine out of the deep rock: two six-sided crystals of sea-blue beryl, pointed at their tips, still grown into
+ * a knob of the dark ore-bearing rock they were broken out of.
+ */
+const gem = (): Part[] => {
+	const [ROCK, ROCK2, BERYL, PALE]: [Rgb, Rgb, Rgb, Rgb] = [
+		[0.2, 0.14, 0.12],
+		[0.32, 0.2, 0.15],
+		[0.42, 0.78, 0.84],
+		[0.74, 0.93, 0.95],
+	];
+	/** A crystal `long` from its foot to its point, `r` across its flats, leaning by `lean` toward `turn`. */
+	const crystal = (r: number, long: number, lean: number, turn: number, x: number, z: number): Part[] => {
+		const body = long * 0.78;
+		const tip = long - body;
+		const place = (g: Part) => g.rotateZ(lean).rotateY(turn).translate(x, 0.012, z);
+		return [
+			p(place(new THREE.CylinderGeometry(r, r * 1.04, body, 6).translate(0, body / 2, 0)), BERYL),
+			p(place(new THREE.ConeGeometry(r, tip, 6).translate(0, body + tip / 2, 0)), PALE),
+		];
+	};
+	return [
+		p(blob(0.03, 0, 0.014, 0, [1.3, 0.6, 1.1], 6, 4), ROCK),
+		p(blob(0.018, 0.026, 0.012, -0.014, [1, 0.7, 1], 5, 3), ROCK2),
+		...crystal(0.011, 0.07, -0.32, 0.3, -0.004, 0.002),
+		...crystal(0.007, 0.042, 0.55, 2.4, 0.012, 0.01),
 	];
 };
 
@@ -699,7 +728,7 @@ const newsBoat = (): Part[] => {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-const MAKERS: Record<PropId, () => Part[]> = { shell, pearl, kelp, scrap, wood, fish, ore, fruit, stone, ladder, sternLadder, ship, seaplane, newsBoat };
+const MAKERS: Record<PropId, () => Part[]> = { shell, pearl, kelp, scrap, wood, fish, ore, fruit, stone, gem, ladder, sternLadder, ship, seaplane, newsBoat };
 const made = new Map<PropId, THREE.BufferGeometry>();
 
 /** A prop's geometry: painted, merged into one, and made once for everyone who asks. */
@@ -725,6 +754,7 @@ export const PROP_SIZE: Record<PropId, { radius: number; height: number }> = {
 	ore: { radius: 0.055, height: 0.06 },
 	fruit: { radius: 0.06, height: 0.1 },
 	stone: { radius: 0.07, height: 0.045 },
+	gem: { radius: 0.045, height: 0.075 },
 	ladder: { radius: 0.11, height: 0.13 },
 	sternLadder: { radius: 0.1, height: 0.075 },
 	ship: { radius: 1.85, height: 1.48 },

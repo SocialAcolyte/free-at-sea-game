@@ -27,7 +27,7 @@ const SHOALS = [
 const ocean = () => null;
 const island = (x: number, z: number) => (Math.hypot(x - 60, z) < 20 ? Math.max(0.1, 2 - Math.hypot(x - 60, z) / 10) : null);
 const make = (climate: string, ground: (x: number, z: number) => number | null = ocean, taken?: [number, number][]) => createHarvest(scene().scene, { climate, ground, solid: () => false, shoals: SHOALS, taken });
-const SOLD = SEABED.map((b) => b.id as string).concat("base", "lane");
+const SOLD = SEABED.map((b) => b.id as string);
 
 describe("what lies about", () => {
 	it("is the same every time the world is made", () => {

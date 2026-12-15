@@ -38,6 +38,10 @@
 	--panel-w: 27rem;
 	/* How far up from the bottom the left column starts. */
 	--floor: calc(var(--low) + 0.75rem);
+	/* The curves things move on (as game/feel.ts's): out quick and settling, in slow and going, and both. */
+	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+	--ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 * {
@@ -137,7 +141,7 @@ input:focus-visible {
 	display: block;
 	height: 100%;
 	background: var(--paper);
-	transition: width 0.3s;
+	transition: width 0.3s var(--ease-in-out);
 }
 
 /*
@@ -452,6 +456,40 @@ p.about {
 	opacity: 0.4;
 }
 
+/* The seed: a line to type on, "Random" on it while it is empty; One sea beside it, a word marked when it is on. */
+.seeding .row {
+	align-items: baseline;
+}
+
+.seeding input {
+	width: 10rem;
+	padding: 0.1rem 0;
+	border: 0;
+	border-bottom: 1px solid currentColor;
+	border-radius: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	letter-spacing: 0.03em;
+	text-shadow: inherit;
+	opacity: 0.85;
+}
+
+.seeding input::placeholder {
+	color: inherit;
+	opacity: 0.5;
+}
+
+.seeding input:focus-visible {
+	outline: none;
+	border-bottom-width: 2px;
+	opacity: 1;
+}
+
+.seeding .toggle {
+	margin-left: 0;
+}
+
 .naming {
 	display: flex;
 	justify-content: center;
@@ -741,10 +779,6 @@ p.site-about {
 }
 
 /* Numbers hold their width, so the line does not shuffle as they change. */
-.lead [data-credits] {
-	min-width: 2.2ch;
-}
-
 .lead [data-residents],
 .lead [data-day] {
 	min-width: 1ch;
@@ -1066,7 +1100,7 @@ body[data-panel="town"] .town b {
 }
 
 /* On foot the town's own lists are reached through Town. */
-body .corner :is([data-hall-open], [data-bases-open], [data-fleet-open], [data-sea-open]) {
+body .corner :is([data-bases-open], [data-fleet-open], [data-sea-open]) {
 	display: none;
 }
 
@@ -1594,66 +1628,6 @@ body[data-sheet] .talk:not(.incident) {
 
 .banner[data-on] {
 	animation: show 5s both;
-}
-
-/* A tier reached: its name across the view in the title's face, and under it what it opens. It comes, stands, and goes. */
-.tierup {
-	position: fixed;
-	inset-inline: 0;
-	top: 22svh;
-	z-index: 4;
-	display: grid;
-	gap: 0.9rem;
-	justify-items: center;
-	text-align: center;
-	pointer-events: none;
-	opacity: 0;
-}
-
-.tierup[data-on] {
-	animation: show 7s both;
-}
-
-/* Behind the name, the view is dimmed toward its middle, so the words stand on their own and not on the scene. */
-.tierup::before {
-	content: "";
-	position: fixed;
-	inset: 0;
-	z-index: -1;
-	background: radial-gradient(ellipse 70% 45% at 50% 32%, oklch(0.16 0.03 250 / 0.5), transparent 75%);
-}
-
-/* While it stands, nothing else comes and goes round it: the news line, tips, a banner, the name of a part in hand, the line under the telescope. */
-body[data-tierup-on] :is(.news, .tip, .banner, .hotbar .named, .hotbar .why, .scope-line) {
-	visibility: hidden;
-}
-
-.tierup h2 {
-	font-family: var(--hero);
-	font-weight: 400;
-	font-size: min(17vw, 9.5rem);
-	line-height: 1.05;
-	margin-block-end: 0.5rem;
-	text-transform: uppercase;
-	text-shadow: 0 0 1.5em oklch(0.12 0.03 250);
-}
-
-.tierup p {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	gap: 0.3rem 1.4rem;
-	max-width: min(52rem, calc(100vw - 2rem));
-	font-size: 0.8rem;
-	font-weight: 600;
-	letter-spacing: 0.16em;
-	text-transform: uppercase;
-	text-shadow: var(--glow);
-}
-
-.tierup p i {
-	font-style: normal;
-	opacity: 0.7;
 }
 
 /* ───────────── A Colonist's prompts: the key, then what it does, in a column that grows upward from where it stands. ───────────── */
@@ -2252,6 +2226,46 @@ body[data-sheet] :is(.status, .corner, .panel, .incident, .stick, .prompt, .dot,
 }
 
 .sure [data-reset-yes] {
+	color: var(--bad);
+}
+
+/* The code line (game/cheats.ts): a word typed on a rule, as a name is on the start screen, and under it what it did. */
+.pause .code {
+	display: flex;
+	align-items: baseline;
+	gap: 0.8em;
+	margin-top: 0.8rem;
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.14em;
+}
+
+.pause .code input {
+	width: 11rem;
+	padding: 0.2rem 0;
+	border: 0;
+	border-bottom: 1px solid oklch(0.965 0.008 85 / 0.5);
+	border-radius: 0;
+	background: none;
+	color: inherit;
+	font-family: var(--hero);
+	font-size: 1.1rem;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	text-shadow: inherit;
+	outline: none;
+	transition: border-color 0.2s var(--ease-out);
+}
+
+.pause .code input:focus-visible {
+	border-bottom-color: var(--good);
+}
+
+.pause .code input::placeholder {
+	color: oklch(0.965 0.008 85 / 0.4);
+}
+
+[data-code-said][data-bad] {
 	color: var(--bad);
 }
 
@@ -3724,10 +3738,12 @@ body:not([data-screen="play"]) [data-pause-game] {
 }
 
 /* ───────────── Movement. Quick, and nothing bounces. ───────────── */
+/* What comes in comes out quick and settles (--ease-out), whatever the animation's own timing says. */
 @keyframes rise {
 	from {
 		opacity: 0;
 		translate: 0 0.4rem;
+		animation-timing-function: var(--ease-out);
 	}
 }
 
@@ -3735,6 +3751,7 @@ body:not([data-screen="play"]) [data-pause-game] {
 	from {
 		opacity: 0;
 		translate: 0.6rem 0;
+		animation-timing-function: var(--ease-out);
 	}
 }
 
@@ -3745,9 +3762,13 @@ body:not([data-screen="play"]) [data-pause-game] {
 }
 
 @keyframes bump {
+	0% {
+		animation-timing-function: var(--ease-out);
+	}
 	30% {
 		color: var(--good);
 		translate: 0 -2px;
+		animation-timing-function: var(--ease-in-out);
 	}
 }
 
@@ -3769,11 +3790,16 @@ body:not([data-screen="play"]) [data-pause-game] {
 	0% {
 		opacity: 0;
 		translate: 0 0.3rem;
+		animation-timing-function: var(--ease-out);
 	}
-	8%,
+	8% {
+		opacity: 0.97;
+		translate: 0 0;
+	}
 	78% {
 		opacity: 0.97;
 		translate: 0 0;
+		animation-timing-function: var(--ease-in);
 	}
 	100% {
 		opacity: 0;
@@ -4220,6 +4246,57 @@ body:is([data-screen="loading"], [data-making]) .loading {
 	transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
+/*
+ * The skeleton: the shapes of the words the start screen will offer (three to choose from and the line under them),
+ * faint and shimmering, where they will stand, so the screen is already laid out while the sea is made. A world
+ * being made shows the same. With motion kept still they do not shimmer.
+ */
+.loading .skeleton {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.7rem 1.1rem;
+	width: min(22rem, 80vw);
+	margin-top: 1.6rem;
+}
+
+.loading .skeleton i {
+	display: block;
+	width: 5.5rem;
+	height: 1.5rem;
+	border-radius: 0.2rem;
+	background: linear-gradient(100deg, oklch(0.965 0.008 85 / 0.1) 30%, oklch(0.965 0.008 85 / 0.24) 50%, oklch(0.965 0.008 85 / 0.1) 70%) 0 0 / 300% 100%;
+	animation: shimmer 1.6s var(--ease-in-out) infinite;
+}
+
+.loading .skeleton i:nth-child(2) {
+	animation-delay: 0.12s;
+}
+
+.loading .skeleton i:nth-child(3) {
+	animation-delay: 0.24s;
+}
+
+.loading .skeleton .wide {
+	flex-basis: 100%;
+	max-width: 14rem;
+	height: 0.55rem;
+	animation-delay: 0.36s;
+}
+
+@keyframes shimmer {
+	from {
+		background-position: 100% 0;
+	}
+	to {
+		background-position: 0 0;
+	}
+}
+
+[data-calm] .loading .skeleton i {
+	animation: none;
+}
+
 body:is([data-screen="loading"], [data-making]) .choices {
 	opacity: 0;
 	pointer-events: none;
@@ -4554,6 +4631,141 @@ body:not([data-screen="play"]) :is(.hotbar, .why, .picker) {
 
 .picker .group[hidden] {
 	display: none;
+}
+
+/* One tab is out at a time: no rule between it and the hidden ones. */
+.picker .groups .group + .group {
+	padding-top: 0;
+	background: none;
+}
+
+/* The tabs, as signs, and the magnifier that opens the search beside them: nothing written but what is typed. */
+.picker .head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	gap: 0.9rem;
+	max-width: 100%;
+}
+
+.picker .tabs {
+	display: flex;
+	gap: 0.15rem;
+}
+
+.picker :is([data-tab], [data-find]) {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 2.7rem;
+	height: 2.7rem;
+	padding: 0;
+	opacity: 0.55;
+	transition: opacity 0.1s;
+}
+
+.picker [data-tab][hidden] {
+	display: none;
+}
+
+.picker :is([data-tab], [data-find]) svg {
+	width: 1.45rem;
+	height: 1.45rem;
+}
+
+.picker :is([data-tab], [data-find]):is(:hover, :focus-visible),
+.picker [data-tab][aria-selected="true"],
+.picker .find[data-open] [data-find] {
+	opacity: 1;
+	outline: none;
+}
+
+.picker [data-tab][aria-selected="true"]::after,
+.picker [data-tab]:focus-visible::after {
+	content: "";
+	position: absolute;
+	left: 22%;
+	right: 22%;
+	bottom: 0.1rem;
+	height: 2px;
+	background: var(--gold);
+}
+
+.picker [data-tab]:focus-visible:not([aria-selected="true"])::after {
+	background: var(--paper);
+}
+
+.picker .find {
+	display: flex;
+	align-items: center;
+}
+
+.picker [data-find-text] {
+	width: 0;
+	padding: 0.2rem 0;
+	border: 0;
+	border-bottom: 1px solid transparent;
+	background: transparent;
+	color: var(--paper);
+	font: inherit;
+	font-size: 1rem;
+	text-shadow: var(--glow);
+	opacity: 0;
+	transition:
+		width 0.14s,
+		opacity 0.14s;
+}
+
+.picker .find[data-open] [data-find-text] {
+	width: 9rem;
+	padding: 0.2rem 0.3rem;
+	border-bottom-color: oklch(1 0 0 / 0.45);
+	opacity: 1;
+	outline: none;
+}
+
+.picker [data-find-text]::-webkit-search-cancel-button {
+	display: none;
+}
+
+/* Searching, the tabs' grids are one grid of what answers, best first. */
+.picker .groups[data-searching] {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-content: flex-start;
+	gap: 0.1rem 0.25rem;
+}
+
+.picker .groups[data-searching] .group:not([hidden]) {
+	display: contents;
+}
+
+/* Nothing answers: the magnifier, faint, where the pictures would be. */
+.picker .groups[data-none]::after {
+	content: "";
+	width: var(--tile);
+	height: var(--tile);
+	opacity: 0.25;
+	background: currentColor;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22'%3E%3Cpath d='M-8 -2a6 6 0 1 0 12 0a6 6 0 1 0 -12 0ZM2.5 2.5L9 9M-6 6L6 -6' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") center / 60% no-repeat;
+}
+
+/* A tool or a vehicle has no picture of its own: its sign, larger. */
+.picker .tile[data-signed] {
+	display: grid;
+	place-items: center;
+}
+
+.picker .tile[data-signed] svg {
+	width: 52%;
+	height: 52%;
+	transition: scale 0.1s;
+}
+
+.picker .tile[data-signed]:is(:hover, :focus-visible) svg {
+	scale: 1.15;
 }
 
 /* A thin rule between one group and the next. */

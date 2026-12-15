@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASTERN, bearing, CRUISE, fend, FULL, type Hull, LADEN, pointOfSail, RESPONSE, steer, TUG_ROOM, type VesselId, VESSELS } from "@/game/helm";
+import { airborne, ASTERN, bearing, CRUISE, fend, FLIGHT, flightOf, FULL, type Hull, LADEN, pointOfSail, RESPONSE, steer, TUG_ROOM, type VesselId, VESSELS } from "@/game/helm";
 
 const hull = (extra: Partial<Hull> = {}): Hull => ({ x: 0, z: 0, heading: 0, speed: 0, turn: 0, kx: 0, kz: 0, ...extra });
 const DT = 1 / 60;
@@ -303,5 +303,58 @@ describe("each boat's own answer", () => {
 		}
 		expect(named).toEqual(plain);
 		expect(RESPONSE).toEqual({ gather: 1.1, coast: 2, brake: 0.7, helm: 0.28 });
+	});
+});
+
+describe("the craft that leave the water, and the ones that slide", () => {
+	it("knows which fly, which float in the air and which hover", () => {
+		const of = (test: (id: VesselId) => boolean) => (Object.keys(VESSELS) as VesselId[]).filter(test).sort();
+		expect(of((id) => VESSELS[id].flies)).toEqual(["be12", "be200", "lun", "mbr2", "plane"]);
+		expect(of((id) => VESSELS[id].floats)).toEqual(["blimp", "v6"]);
+		expect(of((id) => VESSELS[id].hovers)).toEqual(["hover", "srn6"]);
+		expect(of(airborne)).toEqual(["be12", "be200", "blimp", "lun", "mbr2", "plane", "v6"]);
+		for (const id of Object.keys(VESSELS) as VesselId[]) expect([VESSELS[id].flies, VESSELS[id].floats, VESSELS[id].hovers, VESSELS[id].dives, VESSELS[id].sails].filter(Boolean).length, id).toBeLessThanOrEqual(1);
+	});
+
+	it("gives the seaplane the flight she always had, and the others their own", () => {
+		expect(flightOf("plane")).toBe(FLIGHT);
+		expect(flightOf("be200").climb).toBeGreaterThan(flightOf("mbr2").climb);
+		// An airship lifts at any speed, and the Lun never leaves its cushion.
+		expect(flightOf("blimp").lift).toBe(0);
+		expect(flightOf("v6").lift).toBe(0);
+		expect(flightOf("lun").ground).toBe(true);
+		expect(flightOf("lun").ceiling).toBeLessThan(1);
+	});
+
+	it("orders the Berievs by speed as the real ones went, the MBR-2 slowest and the Be-200 fastest", () => {
+		expect(VESSELS.mbr2.power).toBeLessThan(VESSELS.plane.power);
+		expect(VESSELS.be12.power).toBeGreaterThan(VESSELS.plane.power);
+		expect(VESSELS.be200.power).toBeGreaterThan(VESSELS.be12.power);
+		expect(VESSELS.be200.power).toBeLessThan(1.5 * VESSELS.plane.power);
+	});
+
+	it("lets a hovercraft slide on through a turn, where a boat goes the way her bow points", () => {
+		const [boat, hover] = [hull({ speed: 6 }), hull({ speed: 6 })];
+		for (let t = 0; t < 0.6; t += DT) {
+			steer(boat, 1, 1, false, DT, 2, 1.7, VESSELS.hover.answers);
+			steer(hover, 1, 1, false, DT, 2, 1.7, VESSELS.hover.answers, VESSELS.hover.slip);
+		}
+		// Both bows have come round; the hovercraft has kept going along its old line, out wide.
+		expect(hover.heading).toBeGreaterThan(0.3);
+		expect(hover.course ?? 0).toBeLessThan(hover.heading);
+		expect(hover.x).toBeGreaterThan(boat.x);
+		expect(hover.z).toBeLessThan(boat.z);
+		// Straightened up, its way comes round to its bow.
+		for (let t = 0; t < 6; t += DT) steer(hover, 1, 0, false, DT, 2, 1.7, VESSELS.hover.answers, VESSELS.hover.slip);
+		expect(hover.course ?? 0).toBeCloseTo(hover.heading, 2);
+	});
+
+	it("turns a hovercraft standing still, its vanes in the fan's own wash", () => {
+		const [boat, hover] = [hull(), hull()];
+		for (let t = 0; t < 1; t += DT) {
+			steer(boat, 0, 1, false, DT, 1, 1);
+			steer(hover, 0, 1, false, DT, 1, 1, RESPONSE, 0.85);
+		}
+		expect(hover.heading).toBeGreaterThan(3 * boat.heading);
 	});
 });

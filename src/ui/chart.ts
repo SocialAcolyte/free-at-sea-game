@@ -1,11 +1,13 @@
 /**
  * The map: a sea chart drawn from the world itself. The land and the seabed are sampled once into a picture (depth in
  * bands, a coastline, the land's relief by hue), what has not been seen lies under fog, and over it go the town, the
- * bases, the survey sites, the marks and the player. It pans, zooms, and says what a tapped mark is and how far. A
+ * base, the marks and the player. It pans, zooms, and says what a tapped mark is and how far. A
  * Colonist can steer for the mark tapped: the game keeps it when the chart is shut, the hint line under the readouts
  * then says its name, how far and which way, and the helm gains the bearing. One mark at a time, let go on arrival.
  */
+import { atlasInUse } from "../game/biomes";
 import { shown as metresOf } from "../game/world";
+import { EDGE_LINE, EDGE_PRESSES } from "../game/eggs";
 import { $, app, audio } from "./app";
 import { type Chart, chartOf } from "./fake";
 import { onSheet, sheetOpen, toggleSheet } from "./sheets";
@@ -13,6 +15,8 @@ import { onSheet, sheetOpen, toggleSheet } from "./sheets";
 const el = $("[data-chart]");
 const cv = $<HTMLCanvasElement>("[data-chart-canvas]");
 const note = $("[data-chart-note]");
+/** How many times running Further has been pressed with the chart already out as far as it goes. */
+let pastEdge = 0;
 const steer = $<HTMLButtonElement>("[data-chart-steer]");
 const ctx = cv.getContext("2d");
 
@@ -23,7 +27,7 @@ const REACH = 1.6;
 const PAPER = "#f4efe3";
 const INK = "rgba(18, 30, 52, 0.9)";
 const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-const KIND: Record<string, string> = { sea: "Sea", wreck: "Wreck", camp: "Camp", find: "Find", shoal: "Shoal", pod: "Pod", shark: "Shark", fire: "Fire", tug: "Tug", lane: "Lane", note: "Note", base: "Base", site: "Site", me: "You" };
+const KIND: Record<string, string> = { sea: "Sea", wreck: "Wreck", camp: "Camp", find: "Find", shoal: "Shoal", pod: "Pod", shark: "Shark", fire: "Fire", tug: "Tug", note: "Note", base: "Base", me: "You" };
 const WHERE: Record<string, string> = { deck: "On deck", water: "In the water", under: "Under water", land: "Ashore", boat: "Aboard your boat" };
 
 let base: HTMLCanvasElement | null = null;
@@ -39,6 +43,19 @@ const LAND_CELLS = 96;
 const lands = new Map<string, HTMLCanvasElement>();
 /** How far the atlas reaches from the world's middle: every sea, and room round the furthest. */
 const atlasHalf = (chart: Chart) => (chart.seas?.length ? Math.max(chart.half, ...chart.seas.map((sea) => Math.max(Math.abs(sea.x), Math.abs(sea.z)) + SEA_REACH)) : chart.half);
+/**
+ * The seas found, as the chart shows them. A sea that lies in several places (a world of one sea) is shown where it
+ * was first found, and anywhere else only once that water has been seen or while it is the sea here.
+ */
+const foundSeas = (chart: Chart) => {
+	const had = new Set<string>();
+	return (chart.seas ?? []).filter((sea) => {
+		if (!sea.known) return false;
+		const first = !had.has(sea.id);
+		had.add(sea.id);
+		return first || sea.here || chart.seen(sea.x, sea.z);
+	});
+};
 /** A found sea's land, as the atlas prints it: its coast in the chart's ink, the land inside it in its green. */
 const landOf = (chart: Chart, sea: NonNullable<Chart["seas"]>[number]) => {
 	const had = lands.get(sea.id);
@@ -259,12 +276,6 @@ const glyph = (pen: CanvasRenderingContext2D, kind: string, x: number, y: number
 			pen.moveTo(x + 1.5, y);
 			pen.arc(x, y, 1.5, 0, Math.PI * 2);
 			break;
-		case "site":
-			pen.moveTo(x - s, y);
-			pen.lineTo(x + s, y);
-			pen.moveTo(x, y - s);
-			pen.lineTo(x, y + s);
-			break;
 		default:
 			pen.moveTo(x, y + s);
 			pen.lineTo(x, y - s);
@@ -303,10 +314,9 @@ const words = (pen: CanvasRenderingContext2D, text: string, x: number, y: number
 
 /** Everything that can be tapped, with where it is on the chart. */
 const things = (chart: Chart) => [
-	...(chart.seas ?? []).filter((sea) => sea.known).map((sea) => ({ kind: "sea", label: sea.label, x: sea.x, z: sea.z, show: true })),
+	...foundSeas(chart).map((sea) => ({ kind: "sea", label: sea.label, x: sea.x, z: sea.z, show: true })),
 	...chart.bases.map((b) => ({ kind: "base", label: b.name, x: b.x, z: b.z, show: true })),
-	...chart.sites.filter((s) => !s.taken).map((s) => ({ kind: "site", label: `Site ${s.n + 1} · ${s.good}`, x: s.x, z: s.z, show: true })),
-	...chart.marks.filter((m) => m.kind !== "lane").map((m) => ({ kind: m.kind, label: m.label, x: m.x, z: m.z, show: !!m.told || chart.seen(m.x, m.z) })),
+	...chart.marks.map((m) => ({ kind: m.kind, label: m.label, x: m.x, z: m.z, show: !!m.told || chart.seen(m.x, m.z) })),
 ];
 
 const far = (chart: Chart, x: number, z: number) => {
@@ -344,7 +354,7 @@ const draw = () => {
 	ctx.clearRect(0, 0, w, h);
 	// The atlas: beyond the home waters' own picture the world lies under fog, and each sea that has been found shows
 	// through it as far as it was seen, with its land.
-	const known = (chart.seas ?? []).filter((sea) => sea.known);
+	const known = foundSeas(chart);
 	if (chart.seas?.length && view.scale < view.fit * 3) {
 		const veil = clamp((view.fit * 3 - view.scale) / (view.fit * 1.6));
 		ctx.globalAlpha = veil;
@@ -375,20 +385,7 @@ const draw = () => {
 	ctx.drawImage(fog, left, top, side, side);
 	ctx.filter = "none";
 
-	// The lanes between bases, and the town's own reach.
-	ctx.setLineDash([5, 5]);
-	for (const lane of chart.marks.filter((m) => m.kind === "lane" && m.to)) {
-		ctx.beginPath();
-		ctx.moveTo(sx(lane.x), sy(lane.z));
-		ctx.lineTo(sx(lane.to?.x ?? lane.x), sy(lane.to?.z ?? lane.z));
-		ctx.strokeStyle = INK;
-		ctx.lineWidth = 3.5;
-		ctx.stroke();
-		ctx.strokeStyle = PAPER;
-		ctx.lineWidth = 1.2;
-		ctx.stroke();
-	}
-	ctx.setLineDash([]);
+	// The town's own reach.
 	ctx.beginPath();
 	ctx.arc(sx(chart.town.x), sy(chart.town.z), Math.max(6, chart.town.radius * view.scale), 0, Math.PI * 2);
 	ctx.strokeStyle = "rgba(244, 239, 227, 0.75)";
@@ -476,10 +473,15 @@ const draw = () => {
 	const to = app.game?.steeredFor() ?? null;
 	const steering = picked !== null && to !== null && same(to, picked);
 	const sea = chart.seas?.find((one) => one.here);
-	const seas = chart.seas?.length ? `Seas found ${known.length} of ${chart.seas.length}` : "";
+	// Counted by sea, not by place: a world of one sea has found all of it.
+	const seas = chart.seas?.length ? `Seas found ${new Set(known.map((one) => one.id)).size} of ${new Set(chart.seas.map((one) => one.id)).size}` : "";
+	// The seed the world's seas were laid out on, to make the same world again or to sail it with someone else.
+	const seed = atlasInUse().seed;
 	const about = picked?.kind === "sea" ? (chart.seas?.find((one) => one.label === picked?.label)?.landmark ?? "") : "";
-	const line = picked ? [`${steering ? "Steered for · " : ""}${KIND[picked.kind] ?? ""}`, picked.label, far(chart, picked.x, picked.z), about && about !== "None" ? `Steer by: ${about}` : ""].filter(Boolean).join(" · ") : [WHERE[chart.me.where] ?? "", sea?.label ?? "", seas].filter(Boolean).join(" · ");
-	if (note.textContent !== line) note.textContent = line;
+	const line = picked ? [`${steering ? "Steered for · " : ""}${KIND[picked.kind] ?? ""}`, picked.label, far(chart, picked.x, picked.z), about && about !== "None" ? `Steer by: ${about}` : ""].filter(Boolean).join(" · ") : [WHERE[chart.me.where] ?? "", sea?.label ?? "", seas, seed ? `Seed ${seed}` : ""].filter(Boolean).join(" · ");
+	// A hidden thing (game/eggs.ts): Further pressed again and again at the widest, the chart says what is past its edge.
+	const said = pastEdge >= EDGE_PRESSES ? EDGE_LINE : line;
+	if (note.textContent !== said) note.textContent = said;
 	steer.hidden = picked === null;
 	if (steer.getAttribute("aria-pressed") !== String(steering)) {
 		steer.setAttribute("aria-pressed", String(steering));
@@ -604,8 +606,15 @@ const find = () => {
 	view.z = chart.me.z;
 	picked = null;
 };
-$("[data-chart-in]").addEventListener("click", () => zoom(1.5));
-$("[data-chart-out]").addEventListener("click", () => zoom(1 / 1.5));
+$("[data-chart-in]").addEventListener("click", () => {
+	pastEdge = 0;
+	zoom(1.5);
+});
+$("[data-chart-out]").addEventListener("click", () => {
+	const was = view.scale;
+	zoom(1 / 1.5);
+	pastEdge = view.scale === was ? pastEdge + 1 : 0;
+});
 $("[data-chart-me]").addEventListener("click", find);
 
 /** The chart's own keys, while it is up: the arrows slide it, + and − zoom, 0 finds the player. Says whether it took the key. */

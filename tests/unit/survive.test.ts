@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ITEMS } from "@/game/saga";
-import { AFTER_STARVING, billFor, billText, type BodySave, BREATH_LOW, DIVE, FED, FINE, foodOf, HUNGRY_BREATH, HUNGRY_PACE, ITEM_IDS, labelOf, LOSS, priceOf, SWIM, tierOfExperience, TOW } from "@/game/survive";
-import { bodyAt, START } from "@/game/tiers";
+import { AFTER_STARVING, billFor, billText, type BodySave, BREATH_LOW, DIVE, FED, foodOf, HUNGRY_BREATH, HUNGRY_PACE, ITEM_IDS, labelOf, LOSS, priceOf, SWIM, tierOfExperience, TOW } from "@/game/survive";
+import { START } from "@/game/size";
 import { MAPS } from "@/game/world";
 
 describe("the bag", () => {
@@ -28,8 +28,8 @@ describe("the bag", () => {
 });
 
 describe("the body", () => {
-	it("warns of low breath with breath still to spare at every tier", () => {
-		for (let tier = 0; tier <= 8; tier++) expect(BREATH_LOW).toBeLessThan(bodyAt(tier).breath);
+	it("warns of low breath with breath still to spare", () => {
+		expect(BREATH_LOW).toBeLessThan(START.breath);
 	});
 
 	it("keeps its limits in a sane order", () => {
@@ -42,8 +42,6 @@ describe("the body", () => {
 		expect(BREATH_LOW).toBeLessThan(START.breath);
 		expect(LOSS).toBeGreaterThan(0);
 		expect(LOSS).toBeLessThanOrEqual(1);
-		expect(FINE).toBeGreaterThan(0);
-		expect(FINE).toBeLessThan(1);
 	});
 });
 

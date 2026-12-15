@@ -5,8 +5,11 @@
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { beam, blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, rooted, STILL, swaying, taper, WINDOW } from "./shapes";
+import { beam, blob, box, cone, FRAGMENT, GROUND_FRAGMENT, LAMP, LIVING, painted, post, type Rgb, rooted, STILL, swaying, taper, WINDOW } from "./shapes";
+import { createEcology, ECO_NEAR } from "./ecology";
 import { createReef, type Home, type Structure } from "./reef";
+import { BAND, bedrockAt, DIG, type DigField, layerTint, sliceFace } from "./dig";
+import { cutCaveMouths } from "./caveview";
 import { fishAt, oreAt, shown } from "./world";
 
 const SAND: Rgb = [0.5, 0.56, 0.5];
@@ -45,8 +48,48 @@ const hashed = (n: number) => {
 	return v - Math.floor(v);
 };
 /** The floor is never higher than this. */
-const FLOOR_TOP = DEPTH + 2.2 + 1.2 + 2.4;
-const floor = (x: number, z: number): number => DEPTH + 2.2 * Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05) + 1.2 * Math.sin((x + z) * 0.11) + 2.4 * oreAt(x, z);
+const FLOOR_TOP = DEPTH + 2.2 + 1.2 + 2.4 + 1.5;
+/** The bottom where a sea's terrain is generated (`?terrain=gen`; scenery.ts tells it), given the bottom as it would lie of itself; none without the flag. */
+let ruled: ((x: number, z: number, base: number) => number) | null = null;
+/** Tells the seabed to lie as the generated terrain lies (scenery.ts, under `?terrain=gen`), or as it always has (null). */
+export const ruleFloor = (at: typeof ruled) => {
+	ruled = at;
+	cragList = null;
+	cragCells = null;
+};
+/**
+ * Broken ground: in stretches a few hundred metres across the bottom is cut into steps, each a flat ledge some ten
+ * metres wide ending in a wall of bare rock down to the next, three of them from the top of a stretch to its foot; so
+ * there are cliffs to swim along, ledges to rest on and a deep floor under them. `lift` is how far the bottom stands
+ * from where it would lie (a little up at the top step, well down at the lowest, nothing outside such a stretch), and
+ * `face` how much of a wall the point is on (0 on a ledge, 1 halfway down a wall).
+ */
+const CRAG = { rise: 2.1, steps: 3, up: 0.22 } as const;
+const cragAt = (x: number, z: number): { lift: number; face: number } => {
+	const where = ramp(0.54, 0.66, noise(x * 0.02, z * 0.02, 91));
+	if (where <= 0) return { lift: 0, face: 0 };
+	const t = noise(x * 0.055, z * 0.055, 53) * CRAG.steps;
+	const step = Math.floor(t);
+	const along = t - step;
+	// A ledge tips a little toward its edge, then the wall drops (or climbs) to the next within a sixth of its width.
+	const wall = ramp(0.9, 0.985, along);
+	const lift = (step + wall + 0.05 * along - CRAG.steps * (1 - CRAG.up)) * CRAG.rise;
+	return { lift: lift * where, face: 4 * wall * (1 - wall) * where };
+};
+/** The bottom as it lies of itself, before anything is dug out of it. */
+const natural = (x: number, z: number): number => {
+	const base = DEPTH + 2.2 * Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05) + 1.2 * Math.sin((x + z) * 0.11) + 2.4 * oreAt(x, z) + cragAt(x, z).lift;
+	return ruled ? ruled(x, z, base) : base;
+};
+/** What has been dug out of the bottom (dig.ts): how far under its own height it lies at a point, and the deepest in a box. */
+let dug: Pick<DigField, "at" | "deepest" | "chunk"> | null = null;
+/** Tells the seabed what has been dug out of it: every question of the ground's height is asked of it from then on. */
+export const digInto = (field: Pick<DigField, "at" | "deepest" | "chunk"> | null) => {
+	dug = field;
+};
+const floor = (x: number, z: number): number => natural(x, z) + (dug ? dug.at(x, z) : 0);
+/** The deepest the ground is dug within `pad` of a point: what a coarser drawing of the ground must lie under. */
+const sunkBy = (x: number, z: number, pad: number) => (dug ? dug.deepest(x - pad, z - pad, x + pad, z + pad) : 0);
 
 /** How deep the seabed lies under a point of the world: its height, below 0. */
 export const floorAt = (x: number, z: number) => floor(x, z);
@@ -428,7 +471,8 @@ export const rockAround = (at: (x: number, z: number) => number) => {
 };
 const groundAt = (x: number, z: number) => {
 	const ore = oreAt(x, z);
-	const rock = Math.max(ramp(0.55, 0.7, ore), ramp(0.66, 0.8, noise(x * 0.09, z * 0.09, 3)), footing(x, z));
+	// (A wall of broken ground is bare rock; so, mostly, is the lip of the ledge over it.)
+	const rock = Math.max(ramp(0.55, 0.7, ore), ramp(0.66, 0.8, noise(x * 0.09, z * 0.09, 3)), footing(x, z), ramp(0.05, 0.5, cragAt(x, z).face));
 	const silt = ramp(0.35, 0.7, noise(x * 0.06, z * 0.06, 1));
 	const grit = ramp(0.68, 0.85, noise(x * 0.5, z * 0.5, 5)) * (1 - rock);
 	const mat = ramp(0.62, 0.8, noise(x * 0.3, z * 0.3, 7) * 0.7 + 0.3 * fishAt(x, z)) * (1 - rock);
@@ -437,6 +481,22 @@ const groundAt = (x: number, z: number) => {
 	const ripple = Math.sin((x * 0.8 + z * 0.6) * 7 + bend) * (1 - rock) * (1 - mat) * (0.4 + 0.6 * (1 - silt));
 	return { ore, rock, silt, grit, mat, ripple };
 };
+/**
+ * The top of the solid ground at a point of the world (solid.ts `heightAt`): the seabed, or an island's land down its
+ * flank, as dug; null where it is not told. Told by the game: nothing that lives on the bottom is laid inside an
+ * island, nor swims into one.
+ */
+let landTop: ((x: number, z: number) => number | null) | null = null;
+export const landInto = (top: typeof landTop) => {
+	landTop = top;
+};
+/** The bottom a living thing is on: the seabed (and its growth's lift), or the solid ground over it. */
+const lifeFloor = (x: number, z: number, seabed: number) => {
+	const land = landTop?.(x, z) ?? null;
+	return land === null ? seabed : Math.max(seabed, land);
+};
+/** How much of the ground at a point of the world is bare rock, 0 (sand) to 1: what a spade bites into (dig.ts). */
+export const rockAt = (x: number, z: number) => groundAt(x, z).rock;
 /** How far the ground's surface stands above the true floor at a point: `surfaceAt`'s `lift`, without its paint, for what is asked every frame. */
 const liftAt = (x: number, z: number) => {
 	const rock = Math.max(ramp(0.55, 0.7, oreAt(x, z)), ramp(0.66, 0.8, noise(x * 0.09, z * 0.09, 3)));
@@ -595,6 +655,7 @@ const DECOR = {
 		return [sheet, back, ...veins, painted(box(0.06, 0.12, 0.05, 0, 0.04, 0), VEIN)];
 	},
 	// Kelp: a brown stipe a unit tall, stretched to its height, with long blades streaming up off it, each from its float.
+	// (Close to only: the far beds draw `farKelp`.)
 	kelp: () => [
 		painted(box(0.03, 1, 0.03, 0, 0.5, 0), [0.32, 0.26, 0.1]),
 		...[0.12, 0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.82, 0.9].flatMap((y, n) => {
@@ -649,10 +710,173 @@ const DECOR = {
 };
 type Decor = keyof typeof DECOR;
 /** How many of each can be near at once. */
+/**
+ * A strand of kelp in a far stand of the coarse beds, a unit tall like DECOR's, stretched to its height. Off tens of
+ * metres what is seen of kelp is its column of blades, not a stipe and each blade apart: DECOR's stipe, a few
+ * centimetres thick, and its blades, a few millimetres, were less than a pixel there, and came and went between pixels
+ * as a band of thin vertical lines across the far bottom. So a far strand is drawn stout: a stipe and seven broad blades
+ * turned every way, some pixels across as far as the water lets it be seen, so that a stand reads as one mass of
+ * foliage. Olive-brown low down, amber toward the light.
+ */
+const farKelp = (seed: number) => {
+	const shade = 0.9 + 0.2 * hashed(seed * 0.37);
+	return [
+		painted(box(0.07, 1, 0.07, 0, 0.5, 0), [0.3 * shade, 0.17 * shade, 0.06]),
+		...[0.14, 0.26, 0.38, 0.5, 0.62, 0.74, 0.86].map((y, n) => {
+			const up = n / 6;
+			const tint: Rgb = [(0.36 + 0.3 * up) * shade, (0.18 + 0.12 * up) * shade, 0.05 + 0.02 * up];
+			return painted(beam([0, y, 0], [(n % 2 ? 1 : -1) * 0.16, y + 0.16, 0], 0.22, 0.07).rotateY(n * 2.3 + seed), tint);
+		}),
+	];
+};
+
+/** Rock standing on broken ground: a stack, or two with a slab across them (an arch); or a slab jutting from the lip of a wall (`slab`). */
+interface Crag {
+	n: number;
+	x: number;
+	z: number;
+	/** The floor it stands on, undug. */
+	y: number;
+	wide: number;
+	high: number;
+	arch: boolean;
+	span: number;
+	turn: number;
+	slab: boolean;
+}
+let cragList: Crag[] | null = null;
+/** Every stack, arch and slab of the sea, the same for everyone: worked out once, the first time it is asked for. */
+const cragsOf = (): Crag[] => {
+	if (cragList) return cragList;
+	cragList = [];
+	if (ruled) return cragList;
+	for (let n = 0; n < 2600; n++) {
+		const [x, z] = [(hashed(n + 0.11) - 0.5) * 2 * REACH, (hashed(n + 0.61) - 0.5) * 2 * REACH];
+		const crag = cragAt(x, z);
+		const y = natural(x, z);
+		if (crag.lift === 0 || y > -4.5) continue;
+		const turn = hashed(n + 0.05) * Math.PI * 2;
+		if (crag.face > 0.45) {
+			// On a wall: a slab jutting out over the drop, pointing down the slope.
+			const [gx, gz] = [natural(x + 0.3, z) - natural(x - 0.3, z), natural(x, z + 0.3) - natural(x, z - 0.3)];
+			if (hashed(n + 0.33) < 0.5) cragList.push({ n, x, z, y, wide: 0.9 + 0.9 * hashed(n + 0.9), high: 0.22 + 0.2 * hashed(n + 0.77), arch: false, span: 1.1 + 0.9 * hashed(n + 0.45), turn: Math.atan2(-gz, -gx), slab: true });
+			continue;
+		}
+		// On a ledge: a stack, as tall as the water over it allows; three in ten are arches.
+		if (crag.face > 0.2 || hashed(n + 0.33) > 0.4) continue;
+		const high = Math.min(1.6 + 3.2 * hashed(n + 0.77), -1.6 - y);
+		if (high < 1) continue;
+		cragList.push({ n, x, z, y, wide: 0.45 + 0.55 * hashed(n + 0.9), high, arch: hashed(n + 0.21) < 0.3, span: 1.3 + 1 * hashed(n + 0.45), turn, slab: false });
+	}
+	return cragList;
+};
+/** Where an arch's other leg stands. */
+const legOf = (crag: Crag) => ({ x: crag.x + crag.span * Math.cos(crag.turn), z: crag.z + crag.span * Math.sin(crag.turn) });
+/** The legs of every stack and arch by the square of the bottom they stand in, eight units a side: to ask what rock is at a point without going through them all. */
+let cragCells: Map<number, { x: number; z: number; r: number; top: number }[]> | null = null;
+const cellOf = (x: number, z: number) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);
+/**
+ * The top of the rock standing on the bottom at a point of the world (a stack, or a leg of an arch), or null where
+ * none stands: what a swimmer or a walker cannot pass through. The slab across an arch is not in it: the way under
+ * an arch is open.
+ */
+export const stackTopAt = (x: number, z: number): number | null => {
+	if (!cragCells) {
+		cragCells = new Map();
+		for (const crag of cragsOf()) {
+			if (crag.slab) continue;
+			const legs = [{ x: crag.x, z: crag.z, r: crag.wide }, ...(crag.arch ? [{ ...legOf(crag), r: crag.wide * 0.9 }] : [])];
+			for (const leg of legs) {
+				const top = natural(leg.x, leg.z) + crag.high * 0.92;
+				for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) {
+					const key = cellOf(leg.x + dx * leg.r, leg.z + dz * leg.r);
+					const list = cragCells.get(key) ?? [];
+					if (!list.some((one) => one.x === leg.x && one.z === leg.z)) list.push({ ...leg, top });
+					cragCells.set(key, list);
+				}
+			}
+		}
+	}
+	let best: number | null = null;
+	for (const leg of cragCells.get(cellOf(x, z)) ?? []) if (Math.hypot(x - leg.x, z - leg.z) < leg.r * 0.8 && (best === null || leg.top > best)) best = leg.top;
+	return best;
+};
+/** Rock in its beds: a colour for each height, banded as strata are, darker in the seams. */
+const STRATA: Rgb[] = [
+	[0.2, 0.23, 0.27],
+	[0.33, 0.31, 0.29],
+	[0.26, 0.28, 0.3],
+	[0.4, 0.36, 0.31],
+];
+/** The pink-violet crust of coralline algae that paints rock in the light. */
+const CRUST: Rgb = [0.5, 0.3, 0.42];
+const strataPaint = (base: number, seed: number) => (x: number, y: number, z: number): Rgb => {
+	const bed = (y - base) * 2.6 + 0.5 * noise(x * 2.1 + seed, z * 2.1, 29);
+	const k = Math.floor(bed);
+	const seam = Math.abs(bed - k - 0.5) > 0.42 ? 0.6 : 1;
+	const rock = STRATA[(((k + Math.floor(seed)) % STRATA.length) + STRATA.length) % STRATA.length] as Rgb;
+	return [rock[0] * seam, rock[1] * seam, rock[2] * seam];
+};
+/**
+ * A stack of rock on the bottom at (x, z), `wide` at its foot and `high`: beds of broken stone one on another, each a
+ * rough six- or seven-sided block turned a little from the one under it, cut in at the waist where the sea has worn
+ * it and spreading again to a cap, its beds banded and its cap crusted pink.
+ */
+const stackOf = (x: number, z: number, base: number, wide: number, high: number, seed: number) => {
+	const beds = Math.max(4, Math.min(8, Math.round(high / 0.5)));
+	const parts: THREE.BufferGeometry[] = [];
+	const paint = strataPaint(base, seed);
+	let y = base - 0.15;
+	for (let k = 0; k < beds; k++) {
+		const u = (k + 0.5) / beds;
+		// Wide at the foot, narrowest two fifths of the way up, wider again under the cap.
+		const girth = wide * (0.62 + 0.75 * (u - 0.42) * (u - 0.42) * 2.4 + 0.22 * (hashed(seed + k * 0.37) - 0.5));
+		const tall = ((high + 0.15) / beds) * (0.8 + 0.4 * hashed(seed + k * 0.71));
+		const [ox, oz] = [0.16 * wide * (hashed(seed + k * 1.3) - 0.5), 0.16 * wide * (hashed(seed + k * 2.9) - 0.5)];
+		const block = rough(new THREE.CylinderGeometry(girth * (0.86 + 0.2 * hashed(seed + k)), girth, tall * 1.12, 6 + (k % 2), 1).rotateY(seed + k * 1.9).translate(x + ox, y + tall / 2, z + oz), 0.16, seed + k);
+		parts.push(k === beds - 1 ? shaded(block, (px, py, pz) => (py > y + tall * 0.75 ? CRUST : paint(px, py, pz))) : shaded(block, paint));
+		y += tall;
+	}
+	return parts;
+};
+/** A slab of rock `long` by `wide` and `thick`, its middle at (x, y, z), its length along `turn`: bedded and broken at the edges. */
+const slabOf = (x: number, y: number, z: number, long: number, wide: number, thick: number, turn: number, seed: number) =>
+	shaded(rough(new THREE.BoxGeometry(long, thick, wide, 4, 1, 3), 0.14, seed).rotateY(-turn).translate(x, y, z), (px, py, pz) => (py > y + thick * 0.3 ? CRUST : strataPaint(y - thick, seed)(px, py, pz)));
+/** What grows on rock in the light, each a few dozen triangles: a sponge of tubes, a table of coral on a stem, a soft coral's fingers. */
+const SPONGES: Rgb[] = [
+	[1, 0.52, 0.12],
+	[0.98, 0.84, 0.2],
+	[0.72, 0.36, 0.95],
+	[0.95, 0.3, 0.45],
+	[0.25, 0.85, 0.75],
+];
+const growthOn = (x: number, y: number, z: number, s: number, seed: number): THREE.BufferGeometry[] => {
+	const tint = SPONGES[Math.floor(hashed(seed) * SPONGES.length) % SPONGES.length] as Rgb;
+	const pale: Rgb = [Math.min(1, tint[0] + 0.25), Math.min(1, tint[1] + 0.25), Math.min(1, tint[2] + 0.25)];
+	const kind = Math.floor(hashed(seed + 0.4) * 3);
+	if (kind === 0)
+		// Tube sponges: three or four chimneys from one foot, paler at their mouths.
+		return [0, 1, 2, 3].slice(0, 3 + (Math.floor(seed) % 2)).map((k) => {
+			const [a, long] = [k * 1.7 + seed, s * (0.5 + 0.5 * hashed(seed + k))];
+			return shaded(new THREE.CylinderGeometry(0.11 * s, 0.07 * s, long, 5, 1).translate(0, long / 2, 0).rotateZ(0.25 * Math.cos(a)).rotateX(0.25 * Math.sin(a)).translate(x + 0.12 * s * Math.cos(a), y, z + 0.12 * s * Math.sin(a)), (_x, py) => blend(tint, pale, ramp(y + long * 0.5, y + long, py)));
+		});
+	if (kind === 1)
+		// A table coral: a plate on a short stem, its rim pale where it grows.
+		return [painted(new THREE.CylinderGeometry(0.06 * s, 0.1 * s, 0.3 * s, 5, 1).translate(x, y + 0.15 * s, z), [tint[0] * 0.6, tint[1] * 0.6, tint[2] * 0.6]), shaded(new THREE.CylinderGeometry(0.5 * s, 0.38 * s, 0.07 * s, 9, 1).translate(x, y + 0.33 * s, z), (px, _py, pz) => (Math.hypot(px - x, pz - z) > 0.38 * s ? pale : tint))];
+	// A soft coral: a hand of fingers.
+	return [0, 1, 2, 3, 4].map((k) => {
+		const [a, long] = [k * 1.26 + seed, s * (0.35 + 0.4 * hashed(seed + k * 0.6))];
+		return shaded(new THREE.ConeGeometry(0.07 * s, long, 4, 1).translate(0, long / 2, 0).rotateZ(0.5 * Math.cos(a)).rotateX(0.5 * Math.sin(a)).translate(x, y, z), (_x, py) => blend(tint, pale, ramp(y, y + long, py)));
+	});
+};
+
 const ROOM: Record<Decor, number> = { rock: 220, ledge: 40, nodule: 160, weed: 420, redweed: 160, shell: 260, star: 50, urchin: 50, stag: 240, brain: 200, fan: 170, kelp: 520, mote: 520, anemone: 70, bommie: 70, bommie2: 60, boulder: 90, plumose: 120, plumoseOrange: 80, clam: 50, seagrass: 700, tubes: 80, crumb: 80, cushion: 30 };
 const SWAYS: Partial<Record<Decor, number>> = { weed: 0.22, redweed: 0.18, kelp: 0.16, fan: 0.05, mote: 0, anemone: 0.35, plumose: 0.06, plumoseOrange: 0.06, seagrass: 0.3 };
 export const createSeabed = (scene: TessellateScene) => {
 	const material = scene.shader(STILL, FRAGMENT);
+	// The ground itself is drawn with its sand finer near the eye (`GROUND_FRAGMENT`); what is built on it is not.
+	// Caves (caveview.ts) hook: the seabed's faces are cut away where a tunnel opens, so it can be seen into.
+	const floorLook = cutCaveMouths(scene.shader(STILL, GROUND_FRAGMENT));
 	/** How far the world has slid under the view: everything here is drawn that much back. */
 	const slid = { x: 0, z: 0 };
 	// The whole bed, coarsely: its paint is the same as the fine ground's that is laid over it near the eye, and it lies
@@ -668,7 +892,7 @@ export const createSeabed = (scene: TessellateScene) => {
 	patch.setAttribute("position", new THREE.BufferAttribute(patchAt, 3));
 	patch.setAttribute("aTint", new THREE.BufferAttribute(patchTint, 3));
 	patch.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(patchAt.length), 3));
-	const fine = scene.adopt(new THREE.Mesh(patch, material));
+	const fine = scene.adopt(new THREE.Mesh(patch, floorLook));
 	fine.name = "seabed:fine";
 	fine.visible = false;
 	/** How high each kind of growth stands, a unit tall; and how high the highest of each stands as it is laid now. */
@@ -676,7 +900,7 @@ export const createSeabed = (scene: TessellateScene) => {
 
 	const decor = Object.fromEntries(
 		(Object.keys(DECOR) as Decor[]).map((kind) => {
-			const mesh = scene.adopt(new THREE.InstancedMesh(mergeGeometries(DECOR[kind]().map((g) => (g.index ? g.toNonIndexed() : g))), scene.shader(rooted(kind === "mote", kind === "mote" || kind === "kelp"), FRAGMENT, swaying(SWAYS[kind] ?? 0)), ROOM[kind]));
+			const mesh = scene.adopt(new THREE.InstancedMesh(mergeGeometries(DECOR[kind]().map((g) => (g.index ? g.toNonIndexed() : g))), scene.shader(rooted(kind === "mote", kind === "mote" || kind === "kelp"), LIVING, swaying(SWAYS[kind] ?? 0)), ROOM[kind]));
 			mesh.name = `seabed:${kind}`;
 			mesh.geometry.computeBoundingBox();
 			tall[kind] = mesh.geometry.boundingBox?.max.y ?? 1;
@@ -699,9 +923,17 @@ export const createSeabed = (scene: TessellateScene) => {
 	const SQUARE = 30;
 	const across = Math.ceil((2 * REACH) / SQUARE);
 	const squareOf = (x: number, z: number) => Math.min(across - 1, Math.max(0, Math.floor((x + REACH) / SQUARE))) * across + Math.min(across - 1, Math.max(0, Math.floor((z + REACH) / SQUARE)));
-	const squares = Array.from({ length: across * across }, () => ({ position: [] as number[], tint: [] as number[], growth: [] as THREE.BufferGeometry[] }));
+	const squares = Array.from({ length: across * across }, () => ({ position: [] as number[], tint: [] as number[], growth: [] as THREE.BufferGeometry[], life: [] as THREE.BufferGeometry[] }));
 	const corner = new THREE.Vector3();
+	/** What the water is: null leaves each stretch of bottom to be coral garden or kelp as it falls. */
+	let waters: "warm" | "cold" | null = null;
+	/** How much of a coral garden a stretch of bottom is (warm water, 1), or kelp ground (cold, 0). */
+	const gardenAt = (x: number, z: number) => (waters === "warm" ? 1 : waters === "cold" ? 0 : ramp(0.45, 0.6, noise(x * 0.035, z * 0.035, 17)));
 	const beds: THREE.Mesh[] = [];
+	/** How many of each bed's points are its ground (the rest are what grows on it), to lower it where it is dug. */
+	const bedGround: number[] = [];
+	/** Each mound of rock and coral, or stand of kelp, in the coarse beds: which bed, and which of its points, to take it away when the bottom there is cleared. */
+	const heaps: { square: number; x: number; z: number; s: number; from: number; to: number; start: number; count: number; bed?: number }[] = [];
 	/** Each mound: where, how big, and how high it can stand (known before it is built, to tell whether the sea hides it). */
 	const mounds: { n: number; x: number; z: number; y: number; s: number }[] = [];
 	let bedTop = FLOOR_TOP;
@@ -710,10 +942,17 @@ export const createSeabed = (scene: TessellateScene) => {
 		const rich = fishAt(x, z);
 		if (hashed(n + 0.25) > rich * rich) continue;
 		const [y, s] = [floor(x, z), 0.6 + hashed(n + 0.7) * 1.2];
+		// On a generated floor (`?terrain=gen`) the shelf comes up near the land: no mound stands out of the water there.
+		if (ruled && y > -5) continue;
 		mounds.push({ n, x, z, y, s });
 		// Kelp six strands to a stand, each as tall as it is made below; coral and rock no higher than their mound and a head on it.
 		bedTop = Math.max(bedTop, n % 3 === 0 ? y + tall.kelp * 4 * s : y + 0.3 * s + 0.55 * s * Math.max(tall.stag, tall.brain, tall.fan, 1));
 	}
+	/** The rock standing on broken ground (see `cragsOf`), and what grows on it, which is drawn with the living's own light. */
+	const crags = cragsOf();
+	const lifeLook = scene.shader(STILL, LIVING);
+	const lifeBeds: THREE.Mesh[] = [];
+	for (const crag of crags) if (!crag.slab) bedTop = Math.max(bedTop, crag.y + crag.high * 1.25);
 	const raising = (function* (): Generator<undefined, void, undefined> {
 		for (let x = -REACH; x < REACH; x += step) {
 			for (let z = -REACH; z < REACH; z += step) {
@@ -728,7 +967,7 @@ export const createSeabed = (scene: TessellateScene) => {
 					[1, 1],
 				] as const) {
 					corner.set(x + dx * step, 0, z + dz * step);
-					position.push(corner.x, floor(corner.x, corner.z) - 0.3, corner.z);
+					position.push(corner.x, natural(corner.x, corner.z) - 0.3 + sunkBy(corner.x, corner.z, step), corner.z);
 					// The fine ground's own paint, so rich ground reads from above as dark rock stained with ore.
 					tint.push(...surfaceAt(corner.x + 0.37, corner.z + 0.21).paint);
 				}
@@ -741,10 +980,12 @@ export const createSeabed = (scene: TessellateScene) => {
 		const at = (parts: THREE.BufferGeometry[], x: number, y: number, z: number, size: number, tall = size, turn = 0) => parts.map((g) => g.scale(size, tall, size).rotateY(turn).translate(x, y, z));
 		for (const { n, x, z, y, s } of mounds) {
 			const { growth } = squares[squareOf(x, z)] as (typeof squares)[number];
-			if (n % 3 === 0) {
+			const from = growth.length;
+			// Kelp is of cold water: in warm water the mound is a reef too.
+			if (n % 3 === 0 && gardenAt(x, z) < 0.5) {
 				for (let k = 0; k < 6; k++) {
 					const [a, r] = [k * 1.05 + n, 0.25 + 0.5 * hashed(n + k * 0.13)];
-					growth.push(...at(DECOR.kelp(), x + r * Math.cos(a), y, z + r * Math.sin(a), 0.9 + 0.4 * hashed(k + n), (1.8 + 2.2 * hashed(n * 3 + k)) * s, a));
+					growth.push(...at(farKelp(n + k), x + r * Math.cos(a), y, z + r * Math.sin(a), 0.9 + 0.4 * hashed(k + n), (1.8 + 2.2 * hashed(n * 3 + k)) * s, a));
 				}
 			} else {
 				growth.push(painted(blob(0.9 * s, x, y + 0.05, z, [1, 0.42, 0.85], 7, 4), ROCK), painted(blob(0.5 * s, x + 0.6 * s, y + 0.02, z + 0.3 * s, [1, 0.5, 1], 6, 3), [0.3, 0.33, 0.35]));
@@ -754,10 +995,54 @@ export const createSeabed = (scene: TessellateScene) => {
 					growth.push(...at(kind === "brain" ? DECOR.brain(false) : DECOR[kind](), x + r * Math.cos(a), y + 0.3 * s * (1 - r / s), z + r * Math.sin(a), (0.25 + 0.3 * hashed(k * 7 + n)) * s, undefined, a * 3));
 				}
 			}
+			heaps.push({ square: squareOf(x, z), x, z, s, from, to: growth.length, start: 0, count: 0 });
 			yield;
 		}
-		for (const square of squares) {
+		// Broken ground has rock standing on it: stacks left when the wall behind them fell away, here and there two of
+		// them with a slab still lying across (an arch to swim through), and slabs jutting from the lips of the walls.
+		// Sponges and corals grow on all of it, most where the light is.
+		for (const crag of crags) {
+			const { growth, life } = squares[squareOf(crag.x, crag.z)] as (typeof squares)[number];
+			const grow = (x: number, y: number, z: number, seed: number) => life.push(...growthOn(x, y, z, 0.35 + 0.45 * hashed(seed + 0.2), seed));
+			if (crag.slab) {
+				// Half its length over the drop; a second, smaller, under it as often as not.
+				const [dx, dz] = [Math.cos(crag.turn), Math.sin(crag.turn)];
+				const top = crag.y + 0.35;
+				growth.push(slabOf(crag.x + dx * crag.span * 0.2, top, crag.z + dz * crag.span * 0.2, crag.span, crag.wide, crag.high, crag.turn, crag.n));
+				if (hashed(crag.n + 0.6) < 0.5) growth.push(slabOf(crag.x + dx * crag.span * 0.05, top - crag.high * 1.6, crag.z + dz * crag.span * 0.05, crag.span * 0.75, crag.wide * 0.8, crag.high * 0.9, crag.turn + 0.3, crag.n + 3));
+				for (let k = 0; k < 3; k++) grow(crag.x + dx * crag.span * (0.1 + 0.2 * k) + (hashed(crag.n + k) - 0.5) * crag.wide * 0.6, top + crag.high * 0.45, crag.z + dz * crag.span * (0.1 + 0.2 * k) + (hashed(crag.n + k + 0.5) - 0.5) * crag.wide * 0.6, crag.n + k * 1.7);
+				yield;
+				continue;
+			}
+			const legs = [{ x: crag.x, z: crag.z, r: crag.wide }, ...(crag.arch ? [{ ...legOf(crag), r: crag.wide * 0.9 }] : [])];
+			for (const [which, leg] of legs.entries()) {
+				const base = natural(leg.x, leg.z);
+				growth.push(...stackOf(leg.x, leg.z, base, leg.r, crag.high, crag.n + which * 9));
+				// Growth round its foot, on its shoulders and on its cap.
+				for (let k = 0; k < 6; k++) {
+					const [a, up] = [k * 1.1 + crag.n, [0, 0, 0.5, 0.75, 1, 1][k] ?? 0];
+					const out = up === 1 ? leg.r * 0.35 : up === 0 ? leg.r * 1.15 : leg.r * 0.7;
+					grow(leg.x + out * Math.cos(a), base + crag.high * up * 0.97, leg.z + out * Math.sin(a), crag.n + which * 5 + k * 0.9);
+				}
+			}
+			if (crag.arch) {
+				const other = legOf(crag);
+				const [mx, mz] = [(crag.x + other.x) / 2, (crag.z + other.z) / 2];
+				const top = Math.min(natural(crag.x, crag.z), natural(other.x, other.z)) + crag.high * 0.9;
+				growth.push(slabOf(mx, top, mz, crag.span + crag.wide * 1.9, crag.wide * 1.5, crag.high * 0.2, crag.turn, crag.n + 5));
+				for (let k = 0; k < 4; k++) grow(mx + (k - 1.5) * 0.3 * crag.span * Math.cos(crag.turn), top + crag.high * 0.1, mz + (k - 1.5) * 0.3 * crag.span * Math.sin(crag.turn), crag.n + 20 + k);
+			}
+			yield;
+		}
+		for (const [which, square] of squares.entries()) {
 			if (!square.position.length) continue;
+			// Where each mound's pieces lie in the merged drawing: after the ground, in the order they were made.
+			const counts = square.growth.map((g) => g.getAttribute("position").count);
+			for (const heap of heaps) {
+				if (heap.square !== which) continue;
+				heap.start = square.position.length / 3 + counts.slice(0, heap.from).reduce((sum, n) => sum + n, 0);
+				heap.count = counts.slice(heap.from, heap.to).reduce((sum, n) => sum + n, 0);
+			}
 			const ground = new THREE.BufferGeometry();
 			ground.setAttribute("position", new THREE.Float32BufferAttribute(square.position, 3));
 			ground.setAttribute("aTint", new THREE.Float32BufferAttribute(square.tint, 3));
@@ -765,12 +1050,23 @@ export const createSeabed = (scene: TessellateScene) => {
 			const merged = mergeGeometries([ground, ...square.growth]);
 			ground.dispose();
 			for (const g of square.growth) g.dispose();
-			const mesh = scene.bound(scene.adopt(new THREE.Mesh(merged, material)), { sunk: true });
+			const mesh = scene.bound(scene.adopt(new THREE.Mesh(merged, floorLook)), { sunk: true });
 			mesh.name = `seabed:bed:${beds.length}`;
 			mesh.position.set(-slid.x, 0, -slid.z);
+			for (const heap of heaps) if (heap.square === which) heap.bed = beds.length;
+			bedGround.push(square.position.length / 3);
 			beds.push(mesh);
+			if (square.life.length) {
+				const grown = scene.bound(scene.adopt(new THREE.Mesh(mergeGeometries(square.life), lifeLook)), { sunk: true });
+				for (const g of square.life) g.dispose();
+				grown.name = `seabed:life:${lifeBeds.length}`;
+				grown.position.set(-slid.x, 0, -slid.z);
+				lifeBeds.push(grown);
+			}
 			yield;
 		}
+		// Ground cleared before the beds were made (a save put back) has its mounds taken away now.
+		clearHeaps(0, 0, 0);
 	})();
 	let raised = false;
 	/** Goes on with making the bed for `budget` milliseconds. */
@@ -782,14 +1078,31 @@ export const createSeabed = (scene: TessellateScene) => {
 		}
 	};
 
-	/** What the water is: null leaves each stretch of bottom to be coral garden or kelp as it falls. */
-	let waters: "warm" | "cold" | null = null;
-	/** How much of a coral garden a stretch of bottom is (warm water, 1), or kelp ground (cold, 0). */
-	const gardenAt = (x: number, z: number) => (waters === "warm" ? 1 : waters === "cold" ? 0 : ramp(0.45, 0.6, noise(x * 0.035, z * 0.035, 17)));
 	/** Where the warm sand is grown over with seagrass: 0 bare to 1 a meadow. */
 	const meadowAt = (x: number, z: number) => ramp(0.58, 0.72, noise(x * 0.11, z * 0.11, 23));
 	// The reef's animals stand on the ground as it is drawn near the eye: over the true floor by its ripples and rock.
 	const reef = createReef(scene, (x, z) => floor(x, z) + 0.012 + liftAt(x, z), FLOOR_TOP);
+	// The living bottom (ecology.ts): rocks, coral and plants laid by patch round the eye, growing and spreading, and
+	// the fish and animals that live in each, schooled by boids.
+	// Ground cleared of growth (dug, drained, mined) loses the old pieces too: laid again without them.
+	const ecology = createEcology(scene, {
+		floor: (x, z) => lifeFloor(x, z, floor(x, z) + liftAt(x, z)),
+		warmAt: gardenAt,
+		rockyAt: (x, z) => groundAt(x, z).rock,
+		onClear: (x, z, r) => {
+			relay();
+			clearHeaps(x, z, r);
+		},
+	});
+	// Its schools are the reef's fish now: the reef keeps only its fish round what is built, and its animals.
+	reef.wildFish(false);
+	/**
+	 * What the living bottom grows in place of the old pieces, near the eye: its rocks, coral, fans, kelp and seagrass
+	 * stand there instead, and the reef's animals keep to them. Out past it, the old pieces still fill the distance.
+	 */
+	const REPLACED = new Set<string>(["rock", "boulder", "tubes", "fan", "kelp", "stag", "brain", "bommie", "bommie2", "seagrass"]);
+	/** The old pieces that read worst (the faceted kelp, the pastel sponges, the paper fans): not laid at any distance. */
+	const RETIRED = new Set<string>(["tubes", "fan", "kelp"]);
 	/** What is built under the water round the town, as the game last said; and where the eye was when it was last filled. */
 	let structures: Structure[] = [];
 	let structuresKey = "";
@@ -829,7 +1142,8 @@ export const createSeabed = (scene: TessellateScene) => {
 				const edge = Math.min(1, Math.min(i, j, SPAN - i, SPAN - j) / 8);
 				const n = (i * (SPAN + 1) + j) * 3;
 				backAt[n] = x;
-				backAt[n + 1] = floor(x, z) + 0.012 + lift * edge;
+				// Where the bottom has been dug near by, the fine ground is let down under the hole's own drawing (`redig`).
+				backAt[n + 1] = natural(x, z) + sunkBy(x, z, FINE) + 0.012 + lift * edge;
 				backAt[n + 2] = z;
 				backTint.set(paint, n);
 				highest = Math.max(highest, backAt[n + 1] as number);
@@ -866,6 +1180,8 @@ export const createSeabed = (scene: TessellateScene) => {
 		const homes: Home[] = [];
 		const HOMES: Partial<Record<Decor, Home["kind"]>> = { stag: "stag", brain: "coral", fan: "coral", bommie: "coral", bommie2: "coral", boulder: "rock", rock: "rock", ledge: "ledge", kelp: "kelp", seagrass: "grass", anemone: "anemone", plumose: "plumose", plumoseOrange: "plumose", clam: "clam", tubes: "sponge" };
 		const put = (kind: Decor, x: number, y: number, z: number, w: number, h: number, turn: number) => {
+			if (RETIRED.has(kind) || (REPLACED.has(kind) && Math.hypot(x - cx, z - cz) < ECO_NEAR)) return;
+			if (kind !== "mote" && ecology.isCleared(x, z)) return;
 			const back = backs[kind];
 			if (back.count >= ROOM[kind]) return;
 			placing.compose(spot.set(x, y, z), turned.setFromAxisAngle(UP, turn), size.set(w, h, w)).toArray(back.matrix, back.count++ * 16);
@@ -966,7 +1282,7 @@ export const createSeabed = (scene: TessellateScene) => {
 		}
 		// What has been built on the bottom near by draws the most.
 		for (const there of built.values()) if (Math.hypot(there.x - cx, there.z - cz) < NEAR) homes.push({ kind: "build", build: there.kind, x: there.x, y: floor(there.x, there.z), z: there.z, size: 1.5, warm: gardenAt(there.x, there.z) > 0.5 });
-		if (!paraded) reef.lay(homes, cx, cz);
+		if (!paraded) reef.lay([...homes, ...ecology.homes(cx, cz, ECO_NEAR)], cx, cz);
 	};
 	/** The working out under way, and round where. */
 	let work: { steps: Generator<undefined, void, undefined>; x: number; z: number } | null = null;
@@ -1053,7 +1369,7 @@ export const createSeabed = (scene: TessellateScene) => {
 			}).flat(),
 		);
 	const kinds = FISHES.map((_, n) => fish(n));
-	const schooling = scene.shader(SCHOOLING, FRAGMENT);
+	const schooling = scene.shader(SCHOOLING, LIVING);
 	const turning = { value: 0 };
 	schooling.uniforms = { ...schooling.uniforms, uSpin: turning };
 	const shoals: { mesh: THREE.Mesh; spin: number; x: number; z: number }[] = [];
@@ -1074,6 +1390,129 @@ export const createSeabed = (scene: TessellateScene) => {
 	const built = new Map<string, { mesh: THREE.Mesh; x: number; z: number; kind: SeabedId }>();
 	const key = (x: number, z: number) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
 	const ray = new THREE.Raycaster();
+
+	// ── Where the bottom has been dug (dig.ts) ──
+	// Each chunk of the dug field with anything dug in it is drawn by itself, finely (a point every 0.6 m, as the field
+	// has them), a hand's breadth over where the fine ground would lie undug: the fine and the coarse ground are let
+	// down under it there, so the hole is seen as it is. Only the chunks a stroke touched are drawn again.
+	const holes = new Map<string, THREE.Mesh>();
+	const WET_SAND: Rgb = [0.36, 0.38, 0.33];
+	const redig = (cx: number, cz: number) => {
+		const k = `${cx},${cz}`;
+		const old = holes.get(k);
+		if (old) {
+			scene.drop(old);
+			old.geometry.dispose();
+			holes.delete(k);
+		}
+		// The fine ground is let down a fine step round what is dug (`settleGround`), so a chunk next to a dug one may be
+		// drawn for its edge alone.
+		const [x0, z0] = [cx * DIG.chunk * DIG.cell, cz * DIG.chunk * DIG.cell];
+		const span = DIG.chunk * DIG.cell;
+		if (!dug || dug.deepest(x0 - FINE - DIG.cell, z0 - FINE - DIG.cell, x0 + span + FINE + DIG.cell, z0 + span + FINE + DIG.cell) >= -0.002) return;
+		const n = DIG.chunk + 1;
+		const at = new Float32Array(n * n * 3);
+		let top = -Infinity;
+		for (let i = 0; i < n; i++)
+			for (let j = 0; j < n; j++) {
+				const [x, z] = [(cx * DIG.chunk + i) * DIG.cell, (cz * DIG.chunk + j) * DIG.cell];
+				const { lift } = surfaceAt(x, z);
+				const deep = dug?.at(x, z) ?? 0;
+				const o = (i * n + j) * 3;
+				at[o] = x;
+				at[o + 1] = floor(x, z) + 0.016 + lift * (1 - ramp(0, 0.03, -deep));
+				at[o + 2] = z;
+				top = Math.max(top, at[o + 1] as number);
+			}
+		// The hole's surface and sides, cut into bands where they are steep (dig.ts `sliceFace`), each corner painted for
+		// how far it lies under the bottom as it was: the bottom's own sand at the lip, then the clay, the stone, the
+		// ore-bearing rock, and bedrock dark at the foot (dig.ts `layerTint`).
+		const position: number[] = [];
+		const tint: number[] = [];
+		const field = dug;
+		const paint = (x: number, y: number, z: number) => {
+			const deep = field.at(x, z);
+			const { paint: own } = surfaceAt(x, z);
+			const lip = blend(blend(own, WET_SAND, ramp(0, 0.04, -deep) * 0.6), ORE_STAIN, 0.25 * ramp(0.5, 0.8, oreAt(x, z)) * ramp(0.01, 0.05, -deep));
+			return layerTint(floor(x, z) - deep + 0.016 - y, bedrockAt(x, z), lip);
+		};
+		const pad = FINE + DIG.cell;
+		const corner = (i: number, j: number): [number, number, number] => {
+			const o = (i * n + j) * 3;
+			return [at[o]!, at[o + 1]!, at[o + 2]!];
+		};
+		const emit = (p: [number, number, number], q: [number, number, number], r: [number, number, number]) => {
+			for (const v of [p, q, r]) {
+				position.push(v[0], v[1], v[2]);
+				tint.push(...paint(v[0], v[1], v[2]));
+			}
+		};
+		// Only the squares where the fine ground has been let down (within a fine step of anything dug): there the hole's
+		// own surface is the ground, and the rest of the chunk is the ground as it lies.
+		for (let i = 0; i < DIG.chunk; i++)
+			for (let j = 0; j < DIG.chunk; j++) {
+				const [x, z] = [(cx * DIG.chunk + i) * DIG.cell, (cz * DIG.chunk + j) * DIG.cell];
+				if (dug.deepest(x - pad, z - pad, x + DIG.cell + pad, z + DIG.cell + pad) >= -0.002) continue;
+				const [a, b, c, d] = [corner(i, j), corner(i, j + 1), corner(i + 1, j), corner(i + 1, j + 1)];
+				sliceFace(a, b, c, BAND, emit);
+				sliceFace(b, d, c, BAND, emit);
+			}
+		if (!position.length) return;
+		const g = new THREE.BufferGeometry();
+		g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+		g.setAttribute("aTint", new THREE.Float32BufferAttribute(tint, 3));
+		g.computeVertexNormals();
+		const mesh = scene.bound(scene.adopt(new THREE.Mesh(g, floorLook)), { sunk: true });
+		mesh.name = `seabed:dug:${k}`;
+		mesh.position.set(-slid.x, 0, -slid.z);
+		scene.sink(mesh, top + 0.01);
+		holes.set(k, mesh);
+	};
+	/** Lets the fine ground (as it is laid now) and the coarse beds down where the bottom has been dug in a box. */
+	const settleGround = (x0: number, z0: number, x1: number, z1: number) => {
+		const fineAt = patch.getAttribute("position") as THREE.BufferAttribute;
+		const a = fineAt.array as Float32Array;
+		let moved = false;
+		for (let i = 0; i <= SPAN; i++)
+			for (let j = 0; j <= SPAN; j++) {
+				const o = (i * (SPAN + 1) + j) * 3;
+				const [x, z] = [a[o] as number, a[o + 2] as number];
+				if (x < x0 - FINE || x > x1 + FINE || z < z0 - FINE || z > z1 + FINE) continue;
+				const edge = Math.min(1, Math.min(i, j, SPAN - i, SPAN - j) / 8);
+				a[o + 1] = natural(x, z) + sunkBy(x, z, FINE) + 0.012 + liftAt(x, z) * edge;
+				moved = true;
+			}
+		if (moved) fineAt.needsUpdate = true;
+		beds.forEach((bed, b) => {
+			const pos = bed.geometry.getAttribute("position") as THREE.BufferAttribute;
+			const p = pos.array as Float32Array;
+			const count = bedGround[b] ?? 0;
+			let changed = false;
+			for (let v = 0; v < count; v++) {
+				const [x, z] = [p[v * 3] as number, p[v * 3 + 2] as number];
+				if (x < x0 - step || x > x1 + step || z < z0 - step || z > z1 + step) continue;
+				p[v * 3 + 1] = natural(x, z) - 0.3 + sunkBy(x, z, step);
+				changed = true;
+			}
+			if (changed) pos.needsUpdate = true;
+		});
+	};
+	/** Takes away the coarse beds' mounds of rock and coral (and stands of kelp) that stand in cleared ground: all of them that do, with no circle given. */
+	function clearHeaps(x: number, z: number, r: number) {
+		for (const heap of heaps) {
+			if (heap.bed === undefined || !heap.count) continue;
+			const near = r > 0 ? Math.hypot(heap.x - x, heap.z - z) <= r + heap.s * 0.5 : ecology.isCleared(heap.x, heap.z);
+			if (!near) continue;
+			const bed = beds[heap.bed];
+			if (!bed) continue;
+			const pos = bed.geometry.getAttribute("position") as THREE.BufferAttribute;
+			const p = pos.array as Float32Array;
+			// Its points all drawn to one point under the ground: nothing of it is seen.
+			for (let v = heap.start; v < heap.start + heap.count; v++) p.set([heap.x, natural(heap.x, heap.z) - 1, heap.z], v * 3);
+			pos.needsUpdate = true;
+			heap.count = 0;
+		}
+	}
 
 	return {
 		/** Stands a seabed build at a point of the world. */
@@ -1106,16 +1545,45 @@ export const createSeabed = (scene: TessellateScene) => {
 			}
 			built.clear();
 		},
+		/**
+		 * The bottom has been dug in these chunks of the dug field (dig.ts, as "cx,cz"): each is drawn again, and the
+		 * ground under it let down. With none given, every chunk there is (a save put back, or another town's ground).
+		 */
+		dug(touched?: Iterable<string>) {
+			// Each chunk touched, and those round it: the ground let down round a hole may reach into them. With none named,
+			// every chunk drawn and every one dug.
+			const near = new Set<string>(touched ? [] : holes.keys());
+			for (const k of touched ?? (dug && "keys" in dug ? (dug as DigField).keys().map((at) => at.join(",")) : [])) {
+				const [cx, cz] = k.split(",").map(Number) as [number, number];
+				for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) near.add(`${cx + i},${cz + j}`);
+			}
+			const list = [...near];
+			if (!list.length) return;
+			let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+			for (const k of list) {
+				const [cx, cz] = k.split(",").map(Number) as [number, number];
+				redig(cx, cz);
+				const span = DIG.chunk * DIG.cell;
+				[x0, z0, x1, z1] = [Math.min(x0, cx * span), Math.min(z0, cz * span), Math.max(x1, (cx + 1) * span), Math.max(z1, (cz + 1) * span)];
+			}
+			settleGround(x0, z0, x1, z1);
+			gathered.key = "";
+		},
+		/** For tests: the chunks of dug ground drawn. */
+		holes: () => [...holes.keys()],
 		/** Slides the whole seabed under the view: the town above has drifted `dx`, `dz` from where the world's middle was drawn. */
 		shift(dx: number, dz: number) {
 			slid.x = dx;
 			slid.z = dz;
+			for (const hole of holes.values()) hole.position.set(-dx, 0, -dz);
 			for (const bed of beds) bed.position.set(-dx, 0, -dz);
+			for (const grown of lifeBeds) grown.position.set(-dx, 0, -dz);
 			fine.position.set(-dx, 0, -dz);
 			for (const mesh of Object.values(decor)) mesh.position.set(-dx, 0, -dz);
 			for (const shoal of shoals) shoal.mesh.position.set(shoal.x - dx, shoal.mesh.position.y, shoal.z - dz);
 			for (const there of built.values()) there.mesh.position.set(there.x - dx, 0, there.z - dz);
 			reef.shift(dx, dz);
+			ecology.shift(dx, dz);
 		},
 		/**
 		 * The point on the seabed under a place on screen (-1 to 1 each way), in the world's own metres, snapped to a
@@ -1153,6 +1621,7 @@ export const createSeabed = (scene: TessellateScene) => {
 			// The bottom's animals are walked only where they can be seen: not from above an open sea.
 			if (close && !scene.hides(FLOOR_TOP + 1)) reef.tick(clock, walker.set(eyeAt.x + slid.x, eyeAt.y, eyeAt.z + slid.z));
 			reef.show(close, close);
+			ecology.tick(dt, { x: eyeAt.x + slid.x, y: eyeAt.y, z: eyeAt.z + slid.z }, close && !scene.hides(-0.2));
 		},
 		/**
 		 * Says what is built under the water round the town, in the town's frame (as the view is drawn): domes, stacks of
@@ -1164,14 +1633,16 @@ export const createSeabed = (scene: TessellateScene) => {
 		},
 		/** The guide ids of the reef's animals within `reach` of a point in the town's frame (the view's). */
 		sighted(x: number, y: number, z: number, reach: number) {
-			return reef.sighted({ x: x + slid.x, y, z: z + slid.z }, { x, y, z }, reach);
+			return [...new Set([...reef.sighted({ x: x + slid.x, y, z: z + slid.z }, { x, y, z }, reach), ...ecology.seen(x + slid.x, y, z + slid.z, reach).map((one) => one.id)])];
 		},
 		/** The same, with where each is in the scene. */
 		seen(x: number, y: number, z: number, reach: number) {
-			return reef.seen({ x: x + slid.x, y, z: z + slid.z }, { x, y, z }, reach, slid);
+			return [...reef.seen({ x: x + slid.x, y, z: z + slid.z }, { x, y, z }, reach, slid), ...ecology.seen(x + slid.x, y, z + slid.z, reach).map((one) => ({ ...one, x: one.x - slid.x, z: one.z - slid.z }))];
 		},
 		/** For tests: how many of each fish and animal are laid round the eye. */
 		reefCounts: () => reef.counts(),
+		/** For tests: the rock stacks and arches on broken ground, nearest a point of the view first. */
+		crags: (x = 0, z = 0) => crags.map((one) => ({ x: one.x - slid.x, z: one.z - slid.z, y: one.y, high: one.high, arch: one.arch, slab: one.slab })).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)),
 		/** For the gallery: one of every kind of reef animal in a row, held there (the eye's own laying is stopped). */
 		parade(x: number, z: number) {
 			paraded = true;
@@ -1186,8 +1657,15 @@ export const createSeabed = (scene: TessellateScene) => {
 		/** Says what the water is, so the right things grow in it: coral in warm water, kelp in cold. Without it each stretch of bottom is one or the other as it falls. */
 		waters(kind: "warm" | "cold" | null) {
 			waters = kind;
+			ecology.reseed(ecology.model.seed);
 			relay();
 			gathered.key = "";
+		},
+		/** The living bottom: what grows and what lives on it, to plant in and let go into (ecology.ts). */
+		ecology,
+		/** Lays the living bottom from a world's seed: different seas, different life. */
+		lifeSeed(n: number) {
+			ecology.reseed(n);
 		},
 		/** Every shoal: where its middle is in the world, and how deep it swims. */
 		shoals: () => shoals.map((shoal) => ({ x: shoal.x, y: shoal.mesh.position.y, z: shoal.z })),

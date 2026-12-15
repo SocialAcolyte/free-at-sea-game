@@ -80,8 +80,37 @@ remembered, not fetched: each is **unverified** against its page until somebody 
 - Two-seat submersibles (U-Boat Worx, Triton): about 20 kWh of battery, missions of 8–12 hours.
 - Cessna 185 Skywagon on floats: 300 hp, about 140 kn flat out and 125 kn at the cruise, lift-off near 55 kn, 26 US gal/h at full power and 14–15 at 75%, 61–84 US gal of usable fuel, about 1,000 ft a minute of climb.
 - A 20 L jerrycan weighs about 17 kg full of diesel.
+- Beriev MBR-2 (1934): a 680 hp M-17 pusher (a licence-built BMW VI) at about 190 L/h flat out, some 560 L aboard, about 650 km at the cruise; 13.5 m long, 19 m span.
+- Beriev Be-12 Chayka (1960): two 5,180 shp AI-20D turboprops at about 1,500 L/h together, 11,000 L in the wings; 30 m long, 29.8 m span.
+- Beriev Be-200 (1998): two D-436TP turbofans at about 5,000 L/h on the climb, 15,300 L (12,260 kg) of fuel; scoops 12 t of water in 14 s on a skim at 90–95 % of her lifting speed; 32 m long.
+- Lun ekranoplan (1987): eight NK-87 turbofans, about 297 kn in ground effect a few metres over the sea; her fuel was never published; 73.8 m long, 44 m span.
+- A modern non-rigid blimp (after the A-60+): two 80 hp Limbach L2000 engines at about 25 L/h each, 300 L aboard; about 39 m long.
+- SSSR-V6 Osoaviakhim (1934): a semi-rigid of 104.5 m, three 265 hp Maybach engines at about 75 L/h each; held the endurance record of 130 h 27 min aloft in 1937.
+- A small sport or rescue hovercraft: one 100 hp engine for lift and thrust at about 26 L/h, a 45 L tank; about 4.5 m long.
+- Saunders-Roe SR.N6 (1965): a 1,050 shp Rolls-Royce Gnome gas turbine at about 330 L/h, 1,000 L aboard, 58 passengers; 14.8 m long.
+- A fire monitor on a boat throws about 40–60 m.
+
+The big aircraft are given a tenth of their real tanks and burn a tenth, so that the raft's 1,200 L store can fill them and a tank still goes as far as it really does.
 
 ## Not found
 
 No design load or freeboard for Oceanix or the SeaPod; no standard freeboard for floating homes; no official 2026
 Oceanix schedule; no measured yields from offshore floating solar; nothing on SeaPod occupancy after 2023.
+
+## The field guide's growths and shore plants
+
+Checked in December 2026 for the entries in `src/game/fieldguide.ts`. Figures that sources disagree on are given at
+the cautious end.
+
+- Grooved brain coral (Diploria labyrinthiformis): colonies of about 1–2 m; the polyps feed at night; growth of a few millimetres a year (about 3.5 mm in several sources), so large heads are centuries old. https://animaldiversity.org/accounts/Diploria_labyrinthiformis/ and https://oceana.org/marine-life/grooved-brain-coral/
+- Table coral (Acropora hyacinthus): tables widen by 3–10 cm a year, about 7 cm in one measured study. https://en.wikipedia.org/wiki/Acropora_hyacinthus
+- Common sea fan (Gorgonia ventalina): up to about 1.5–1.8 m high; a skeleton of calcite and gorgonin; grazed by the flamingo tongue snail (Cyphoma gibbosum). https://animaldiversity.org/accounts/Gorgonia_ventalina and https://en.wikipedia.org/wiki/Gorgonia_ventalina
+- Coconuts: 10 of 15 could still sprout after floating up to 110 days in the sea (Edmondson 1941, a small sample). https://palms.org/wp-content/uploads/2016/05/v52n1p19-21.pdf
+- Kapok (Ceiba pentandra): up to 60 m with plank buttresses; its floss filled life jackets and holds up to 30 times its own weight in water. https://en.wikipedia.org/wiki/Ceiba_pentandra and https://www.britannica.com/topic/kapok
+- Red mangrove (Rhizophora mangle): seedlings may float and stay viable for up to a year (extension and older nursery sources; no controlled one-year trial was found). https://en.wikipedia.org/wiki/Rhizophora_mangle
+- HMS Victory: about 6,000 trees, 90% of them oak. https://nationalhistoricships.org.uk/register/499/hms-victory
+- Marram: villagers cutting marram for thatch and mats was blamed for the 1694 sand storm that buried the Culbin estate; the Scottish parliament banned pulling up bent (marram) on sand hills in 1695. The act's text was not found. https://www.scottish-places.info/features/featurefirst743.html
+- Thrift (Armeria maritima): the reverse of the twelve-sided 1937 threepenny bit, chosen for its name. https://www.royalmint.com/shop/coin-sets/new-1-and-threepenny-set/
+- Moss campion (Silene acaulis): called the compass plant because it flowers first on the south side; cushions estimated at 75–100 years in Colorado and up to 300 in Alaska. https://en.wikipedia.org/wiki/Silene_acaulis
+- Giant kelp: up to 45 m; growth rates are from the Food section above. Seagrass figures are from the Food section above.
+- From memory, **unverified** against a page: herring gull size and the chick pecking at the red bill spot (Tinbergen); Scots pine's range and Stockholm tar; common reed's height, its thatch lifespan and the Iraqi marsh halls (mudhif); oak's height, lifespan and insect count; marram's height and leaf rolling.

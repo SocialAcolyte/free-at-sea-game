@@ -41,6 +41,8 @@ export const dryRoom = async (game, X = 26, Y = -4) => {
 	for (const z of [0, 1]) parts.push(put(X + 2, Y, z, "hull", 1));
 	parts.push(put(X, Y, 0, "hull", 3), put(X, Y, 1, "lock", 3));
 	await game.call(`[${parts.join(", ")}]`);
+	// A room sealed under the sea starts full of it: pumped dry before anyone goes in.
+	await game.call(`g.testDrain(${hx + X + 1}, ${Y}, ${hz})`);
 	// Swum in through the lock door, as the colonist would.
 	const door = await game.call(`g.testCellAt(${js([hx + X - 1, Y, hz + 1])})`);
 	// Turned to face the door at once: the colonist comes aboard looking another way, and a turn eased into would carry
@@ -169,9 +171,10 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 		 * Start → a site on the survey → Establish. `mode` is "Easy", "Medium", "Hard" or "Creative" (Creative is the
 		 * switch beside the three). The sea is `sea` if one is named; else, as the scenarios were first written, the one
 		 * for a `place` ("Islands", the default, or "Open Ocean") and a climate `map` ("Tropics", "High Seas", "Arctic"):
-		 * the Coral Isles unless one is asked for. `look` is a look's number, from 1.
+		 * the Coral Isles unless one is asked for. `look` is a look's number, from 1. `seed` is typed as the seed the seas
+		 * are laid out on, and `one` makes the world all of the sea chosen (on a phone both are behind More).
 		 */
-		async begin({ mode = "Medium", map, place = "Islands", sea, site = 0, name, look } = {}) {
+		async begin({ mode = "Medium", map, place = "Islands", sea, site = 0, name, look, seed, one = false } = {}) {
 			const wanted = sea ?? seaFor(place, map);
 			await game.click("[data-new]");
 			await game.waitDom(`document.querySelector("[data-menu]").dataset.step === "look"`, { what: "the step that asks for a look" });
@@ -186,6 +189,9 @@ export const openGame = async (browser, base, { slot = "play", query = {}, quiet
 			const creative = mode === "Creative";
 			if ((await dom(`document.querySelector("[data-creative]").getAttribute("aria-pressed") === "true"`)) !== creative) await game.click("[data-creative]");
 			if (!creative) await game.choose("modes", mode);
+			if ((seed !== undefined || one) && !(await game.visible("[data-seed]"))) await game.click("[data-world-more]");
+			if (seed !== undefined) await dom(`(() => { const input = document.querySelector("[data-seed]"); input.value = ${js(seed)}; input.dispatchEvent(new Event("input")); })()`);
+			if ((await dom(`document.querySelector("[data-one]").getAttribute("aria-pressed") === "true"`)) !== one) await game.click("[data-one]");
 			await game.click("[data-start]");
 			await game.waitDom(`document.body.dataset.screen === "survey"`, { timeout: 20000, what: "the survey" });
 			await game.click(`[data-site="${site}"]`, { dom: true });

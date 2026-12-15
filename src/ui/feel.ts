@@ -17,10 +17,40 @@ interface Rumbler {
 const given: FeelKind[] = [];
 export const feltSoFar = () => [...given];
 
-/** A knock, felt: buzzed on a phone, rumbled on any pad that can. */
+/**
+ * What is done, seen done (interaction frames): the mark the hand reaches for swells and settles as a thing is taken,
+ * set down, boarded or struck, a part set down pops its place in the bar too, and a refusal shakes the mark. Each is
+ * started over, so two in a row are each seen. With motion kept still it only brightens.
+ */
+export type Pop = FeelKind | "take";
+const POPS: Record<Pop, "pop" | "hit" | "no" | null> = { take: "pop", plant: "pop", dock: "pop", plunge: null, strike: "hit", bite: "hit", deny: "no" };
+/** For tests: every pop shown, in order. */
+const popped: Pop[] = [];
+export const poppedSoFar = () => [...popped];
+const restart = (el: Element | null, how: string) => {
+	if (!(el instanceof HTMLElement)) return;
+	el.removeAttribute("data-pop");
+	void el.offsetWidth;
+	el.setAttribute("data-pop", how);
+};
+export const pop = (kind: Pop) => {
+	const how = POPS[kind];
+	if (!how) return;
+	popped.push(kind);
+	if (popped.length > 200) popped.shift();
+	restart(document.querySelector(".dot"), how);
+	if (kind === "plant") restart(document.querySelector(".hotbar [data-slot][aria-pressed='true']"), how);
+};
+for (const kind of ["animationend", "animationcancel"])
+	addEventListener(kind, (event) => {
+		if (event.target instanceof HTMLElement && event.target.hasAttribute("data-pop")) event.target.removeAttribute("data-pop");
+	});
+
+/** A knock, felt: buzzed on a phone, rumbled on any pad that can, and seen at the mark (`pop`). */
 export const feel = (kind: FeelKind) => {
 	given.push(kind);
 	if (given.length > 200) given.shift();
+	pop(kind);
 	const how = hapticFor(kind, prefs.haptics !== false);
 	if (!how) return;
 	try {

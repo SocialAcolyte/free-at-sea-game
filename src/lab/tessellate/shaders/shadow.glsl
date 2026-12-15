@@ -9,7 +9,13 @@ float sunlit(vec3 world, vec3 n) {
 	// Game: lifted off its own face by about a texel of the map, however much of the world that is just now.
 	vec4 sc = uShadowMatrix * vec4(world + n * min(.09, uShadowWorld * 1.5 + .002), 1.);
 	vec3 c = sc.xyz / sc.w * .5 + .5;
-	if (c.x < 0. || c.x > 1. || c.y < 0. || c.y > 1. || c.z > 1.) return 1.;
+#ifdef POST
+	// Game, off a phone: and the fair-weather cloud over it (see `cloudShade`), whose shadows cross the sea and the land.
+	float above = cloudShade(world);
+#else
+	float above = 1.;
+#endif
+	if (c.x < 0. || c.x > 1. || c.y < 0. || c.y > 1. || c.z > 1.) return above;
 	// A texel of the map spans more depth the more the surface leans away from the sun.
 	float ndl = clamp(dot(n, uSunDir), .06, 1.);
 	float bias = uShadowBias * (1. + 2.5 * sqrt(1. - ndl * ndl) / ndl);
@@ -29,5 +35,5 @@ float sunlit(vec3 world, vec3 n) {
 	// Game: the map ends where the view does; shadow thins to nothing at its edge and does not stop at a line.
 	vec2 rim = abs(c.xy - .5) * 2.;
 	// And under a storm's lid the light comes from the whole of the cloud: cast shadows go faint.
-	return mix(lit / 4., 1., max(smoothstep(.9, 1., max(rim.x, rim.y)), .7 * smoothstep(.45, 1., uOvercast)));
+	return mix(lit / 4., 1., max(smoothstep(.9, 1., max(rim.x, rim.y)), .7 * smoothstep(.45, 1., uOvercast))) * above;
 }

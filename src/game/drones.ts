@@ -18,8 +18,8 @@ import { BLOCK, type Cell, DECK_Y, type PartCost, RISE, type Slot } from "./bloc
  * has, the most there can be, how far apart the parts of one trip may be, and how far off its cell it hovers to work.
  */
 export const DRONES = { speed: 0.55, turn: 2.6, work: 5, strip: 3, lift: 3, carry: 3, load: 1.2, charge: 300, recharge: 25, reach: 14, berths: 4, start: 1, most: 16, cluster: 4, stand: 0.15 } as const;
-/** What another drone costs, at Medium's prices: steel off the wreck for its frame, and its thrusters and lamps bought. */
-export const DRONE_COST: PartCost = { items: [["scrap", 6]], credits: 30 };
+/** What another drone costs: steel off the wreck for its frame, and ore cast for its thrusters and lamps. */
+export const DRONE_COST: PartCost = { items: [["scrap", 6], ["ore", 2]] };
 /** What learning does for them: how much faster with tuned thrusters, parts a trip with a rack, and the squid's odds with floodlights. */
 export const KNACKS = { thrust: 1.4, rack: 5, lamps: 0.5 } as const;
 /**
@@ -68,6 +68,14 @@ export interface Drone {
 	z: number;
 	heading: number;
 	pitch: number;
+	/** How far it is banked into the turn it is making (radians, starboard side down positive). */
+	roll: number;
+	/** How fast it is turning (radians a second): a turn is gathered and eased out of, never begun or ended at once. */
+	turn: number;
+	/** Its way through the water (units a second), and how fast that is. */
+	vx: number;
+	vy: number;
+	vz: number;
 	speed: number;
 	state: DroneState;
 	/** 0 flat to 1 full. */
@@ -140,6 +148,7 @@ export type Happened =
 	| { type: "squid"; stage: "near" | "ink" | "grab" | "shock" | "wreck" | "off"; drone: number; x: number; y: number; z: number };
 
 export type JobSave = [kind: string, x: number, y: number, z: number, slot: string, part: [string, number, number, number, number] | null, items: [string, number][], credits: number, s?: number];
+/* A job's `credits` is written as nought and not read: it is kept so saves from when parts cost credits load as they were. */
 export interface FleetSave {
 	owned: number;
 	charge: number[];
@@ -202,6 +211,17 @@ const turnTo = (from: number, to: number, most: number) => {
 	return from + Math.max(-most, Math.min(most, d));
 };
 const round = (v: number) => Math.round(v * 1000) / 1000;
+/** An angle brought into -π to π. */
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/**
+ * How a drone handles: how hard it turns onto a heading (a second's turn for each radian off it) and how quickly a
+ * turn is gathered or let go of (radians a second, a second); how fast it goes across, at most, while it still faces
+ * away from where it goes (its share of full speed); how hard its thrusters push at full speed (units a second, a
+ * second), how readily its way comes round to what it wants (a second), and how gently it starts from a stop (its
+ * share of that push, until it is going this fast); and how far it banks into a turn, at most, and for how much turn
+ * and way.
+ */
+export const HANDLING = { yaw: 2.5, spin: 7, crab: 0.35, accel: 1.6, grip: 3.5, soft: 0.3, under: 0.15, bank: 0.35, lean: 0.45 } as const;
 
 export const createFleet = (saved?: FleetSave | null) => {
 	let owned = Math.max(0, Math.min(DRONES.most, Math.floor(saved?.owned ?? DRONES.start)));
@@ -223,10 +243,10 @@ export const createFleet = (saved?: FleetSave | null) => {
 		jobs.set(job.id, job);
 		return job;
 	};
-	for (const [kind, x, y, z, slot, part, items, credits, s] of saved?.jobs ?? []) {
+	for (const [kind, x, y, z, slot, part, items, , s] of saved?.jobs ?? []) {
 		if (kind !== "put" && kind !== "take") continue;
 		// A job in a structure other than the first is put where it is by whoever knows the structures (`place`).
-		addJob(kind, [x, y, z], slot as Slot, part ? { id: part[0], turn: part[1], colour: part[2], style: part[3], pass: !!part[4] } : null, { items: items as PartCost["items"], credits }, undefined, Number.isInteger(s) ? (s as number) : 0);
+		addJob(kind, [x, y, z], slot as Slot, part ? { id: part[0], turn: part[1], colour: part[2], style: part[3], pass: !!part[4] } : null, { items: items as PartCost["items"] }, undefined, Number.isInteger(s) ? (s as number) : 0);
 	}
 	for (const [x, y, z, scrap] of saved?.wrecks ?? []) wrecks.push({ x, y, z, scrap, heading: x * 7 + z * 3, down: false, job: -1 });
 
@@ -266,7 +286,8 @@ export const createFleet = (saved?: FleetSave | null) => {
 			if (!dock) break;
 			room.set(dock.key, (room.get(dock.key) ?? 1) - 1);
 			const k = drones.filter((d) => d.dock === dock.key).length;
-			drones.push({ id: nextId++, dock: dock.key, ...berthAt(dock, k), heading: k * 1.6, pitch: 0, speed: 0, state: "docked", charge: Math.max(0, Math.min(1, spare.shift() ?? 1)), load: [], t: 0, arm: 0, fear: 0, spent: false, cargo: false });
+			// Launched square in its bay, as it lies there.
+			drones.push({ id: nextId++, dock: dock.key, ...berthAt(dock, k), heading: 0, pitch: 0, roll: 0, turn: 0, vx: 0, vy: 0, vz: 0, speed: 0, state: "docked", charge: Math.max(0, Math.min(1, spare.shift() ?? 1)), load: [], t: 0, arm: 0, fear: 0, spent: false, cargo: false });
 		}
 	};
 	/** Where the drone in a dock's `k`th berth hangs: under it (or its cradle), one at each corner. */
@@ -296,45 +317,99 @@ export const createFleet = (saved?: FleetSave | null) => {
 	};
 	/** Which way, up (1) or down (-1), each drone that has met something in its way is going round it. */
 	const detours = new Map<number, number>();
-	/** Swims a drone toward a point: it gathers way and eases off as it comes up, and turns to face the way it goes. How far it still has to go. */
-	const swim = (drone: Drone, tx: number, ty: number, tz: number, most: number, dt: number, env: Env) => {
+	/**
+	 * Turns a drone toward a heading (or, `to` null, out of whatever turn it is in): the turn is gathered and let go of
+	 * gradually, never begun or stopped at once, and comes round onto the heading without swinging past it.
+	 */
+	const steer = (drone: Drone, to: number | null, dt: number) => {
+		const want = to === null ? 0 : Math.max(-DRONES.turn, Math.min(DRONES.turn, wrap(to - drone.heading) * HANDLING.yaw));
+		drone.turn += Math.max(-HANDLING.spin * dt, Math.min(HANDLING.spin * dt, want - drone.turn));
+		drone.heading += drone.turn * dt;
+	};
+	/** Lays a drone level again: out of its bank, its nose up or down to level, and (`still`) its way taken off it. */
+	const settleDrone = (drone: Drone, dt: number, still: boolean) => {
+		const k = Math.min(1, 4 * dt);
+		drone.roll -= drone.roll * k;
+		drone.pitch -= drone.pitch * k;
+		if (still) [drone.vx, drone.vy, drone.vz, drone.speed] = [0, 0, 0, 0];
+	};
+	/**
+	 * Swims a drone toward a point, as a small ROV is flown: its way gathered gently from a stop and eased off as it
+	 * comes up; turned to face where it goes (and going on slowly until it nearly does); banked into its turns; nose
+	 * up or down as it climbs or dives; and round what stands in its way before it gets there, not by stops and starts
+	 * against it. `face`, a heading to hold instead (at its work, it faces the work). How far it still has to go.
+	 */
+	const swim = (drone: Drone, tx: number, ty: number, tz: number, most: number, dt: number, env: Env, face: number | null = null) => {
 		const [dx, dy, dz] = [tx - drone.x, ty - drone.y, tz - drone.z];
 		const dist = Math.hypot(dx, dy, dz);
-		const want = Math.min(most, dist * 2.2 + 0.03);
-		drone.speed += Math.max(-1.6 * dt, Math.min(0.9 * dt, want - drone.speed));
-		const step = Math.min(dist, Math.max(0, drone.speed) * dt);
-		if (dist > 1e-5) {
-			const [nx, ny, nz] = [drone.x + (dx / dist) * step, drone.y + (dy / dist) * step, drone.z + (dz / dist) * step];
-			// Something stands in the way: it goes along level past it, or over or under it until it can. Over or under is
-			// kept to once chosen (under, if where it is going is lower or the top of the sea is near), and turned about only
-			// when that way is shut: a room hung under a deck is gone under, a dome on the seabed gone over. (Close in, it is
-			// the work itself, and it goes to it. Unless where it is going is itself shut in, by something built round the
-			// work since: then it goes straight there.)
-			const open = env.clear?.(tx, ty, tz) ? env.clear : undefined;
-			const flat = Math.hypot(dx, dz);
-			const level = flat > 1e-4 ? ([drone.x + (dx / flat) * Math.min(step, flat), drone.z + (dz / flat) * Math.min(step, flat)] as const) : null;
-			if (dist <= 0.3 || !open || open(nx, ny, nz)) {
-				[drone.x, drone.y, drone.z] = [nx, ny, nz];
-				detours.delete(drone.id);
-			} else if (level && open(level[0], drone.y, level[1])) [drone.x, drone.z] = level;
+		const flat = Math.hypot(dx, dz);
+		// It faces the way it goes; once nearly there (where a hand's breadth off swings the way to it about) it holds its heading.
+		const along = flat > 0.05 ? Math.atan2(dz, dx) : null;
+		steer(drone, face ?? along, dt);
+		// The way it would go: straight there, or round what stands in its way. It looks a little ahead for that, and the
+		// faster it goes the further: along level past it, or over or under it until it can. Over or under is kept to once
+		// chosen (under, if where it is going is lower or the top of the sea is near), and turned about only when that way
+		// is shut: a room hung under a deck is gone under, a dome on the seabed gone over. (Close in, it is the work itself,
+		// and it goes to it. Unless where it is going is itself shut in, by something built round the work since: then it
+		// goes straight there.)
+		const open = env.clear?.(tx, ty, tz) ? env.clear : undefined;
+		let [ux, uy, uz] = dist > 1e-6 ? [dx / dist, dy / dist, dz / dist] : [0, 0, 0];
+		const ahead = 0.04 + drone.speed * 0.6;
+		/** Whether the water is open a way (a unit vector) from where it is: close by, half the look ahead, and all of it. */
+		const clearWay = (wx: number, wy: number, wz: number) => [0.025, ahead * 0.5, ahead].every((d) => !!open?.(drone.x + wx * d, drone.y + wy * d, drone.z + wz * d));
+		const room = (way: number) => {
+			const y = drone.y + way * ahead;
+			return y < -0.05 && y > env.floor(drone.x, drone.z) + 0.06 && clearWay(0, way, 0);
+		};
+		if (open && dist > 0.3) {
+			if (clearWay(ux, uy, uz)) detours.delete(drone.id);
+			else if (flat > 1e-4 && clearWay(dx / flat, 0, dz / flat)) [ux, uy, uz] = [dx / flat, 0, dz / flat];
 			else {
-				const room = (way: number) => {
-					const y = drone.y + way * step;
-					return y < -0.05 && y > env.floor(drone.x, drone.z) + 0.06 && open(drone.x, y, drone.z);
-				};
 				let way = detours.get(drone.id) ?? (dy < 0 || drone.y > -0.15 ? -1 : 1);
 				if (!room(way)) way = -way;
 				if (room(way)) {
 					detours.set(drone.id, way);
-					drone.y += way * step;
-				} else [drone.x, drone.y, drone.z] = [nx, ny, nz];
+					[ux, uy, uz] = [0, way, 0];
+				}
 			}
-			if (Math.hypot(dx, dz) > 0.02) drone.heading = turnTo(drone.heading, Math.atan2(dz, dx), DRONES.turn * dt);
-			const tip = Math.max(-0.6, Math.min(0.6, Math.asin(dy / dist))) * Math.min(1, dist * 3);
-			drone.pitch += (tip - drone.pitch) * Math.min(1, 4 * dt);
 		}
-		drone.y = Math.min(-0.03, Math.max(drone.y, env.floor(drone.x, drone.z) + 0.05));
-		return dist - step;
+		// How fast it would go: easing off as it comes up, and slowly across while it is still turning to face the way.
+		const want = dist > 1e-5 ? Math.min(most, dist * 2.2 + 0.03) : 0;
+		const square = along === null || face !== null ? 1 : HANDLING.crab + (1 - HANDLING.crab) * Math.max(0, Math.cos(wrap(along - drone.heading)));
+		const [wx, wy, wz] = [ux * want * square, uy * want, uz * want * square];
+		// Its way comes round to that smoothly: gently from a stop, harder once under way, never past what its thrusters give.
+		const strong = (HANDLING.accel * most) / DRONES.speed;
+		let [ax, ay, az] = [(wx - drone.vx) * HANDLING.grip, (wy - drone.vy) * HANDLING.grip, (wz - drone.vz) * HANDLING.grip];
+		const pull = Math.hypot(ax, ay, az);
+		const cap = strong * (HANDLING.soft + (1 - HANDLING.soft) * Math.min(1, drone.speed / HANDLING.under));
+		if (pull > cap) [ax, ay, az] = [(ax * cap) / pull, (ay * cap) / pull, (az * cap) / pull];
+		drone.vx += ax * dt;
+		drone.vy += ay * dt;
+		drone.vz += az * dt;
+		// Never into what is built: what would take it in is taken off its way, and it slides along the face instead.
+		const [nx, ny, nz] = [drone.x + drone.vx * dt, drone.y + drone.vy * dt, drone.z + drone.vz * dt];
+		if (dist <= 0.3 || !open || open(nx, ny, nz)) [drone.x, drone.y, drone.z] = [nx, ny, nz];
+		else if (open(nx, drone.y, nz)) {
+			[drone.x, drone.z] = [nx, nz];
+			drone.vy = 0;
+		} else if (open(drone.x, ny, drone.z)) {
+			drone.y = ny;
+			[drone.vx, drone.vz] = [0, 0];
+		} else [drone.x, drone.y, drone.z] = [nx, ny, nz];
+		// Nor out of the water, nor into the seabed.
+		const [top, bed] = [-0.03, env.floor(drone.x, drone.z) + 0.05];
+		if (drone.y > top || drone.y < bed) {
+			drone.y = Math.min(top, Math.max(drone.y, bed));
+			drone.vy = 0;
+		}
+		drone.speed = Math.hypot(drone.vx, drone.vy, drone.vz);
+		// Banked into its turn, more the faster it goes; nose up as it climbs and down as it dives.
+		const bank = Math.max(-HANDLING.bank, Math.min(HANDLING.bank, drone.turn * Math.hypot(drone.vx, drone.vz) * HANDLING.lean));
+		const tip = drone.speed > 1e-3 ? Math.max(-0.6, Math.min(0.6, Math.asin(Math.max(-1, Math.min(1, drone.vy / drone.speed))))) * Math.min(1, drone.speed / 0.2) : 0;
+		const k = Math.min(1, 4 * dt);
+		drone.roll += (bank - drone.roll) * k;
+		drone.pitch += (tip - drone.pitch) * k;
+		return Math.hypot(tx - drone.x, ty - drone.y, tz - drone.z);
 	};
 	/** Has a drone take on what it will do next, if anything in reach of its dock is waiting. */
 	const takeOn = (drone: Drone, env: Env) => {
@@ -367,10 +442,9 @@ export const createFleet = (saved?: FleetSave | null) => {
 				drone.y += (at.y - drone.y) * Math.min(1, 3 * dt);
 				drone.z += (at.z - drone.z) * Math.min(1, 3 * dt);
 			}
-			drone.speed = 0;
-			drone.pitch *= Math.max(0, 1 - 3 * dt);
+			settleDrone(drone, dt, true);
 			// Berthed, it lies square in its bay of the cradle, bow to +x.
-			drone.heading += Math.atan2(Math.sin(-drone.heading), Math.cos(-drone.heading)) * Math.min(1, 3 * dt);
+			steer(drone, 0, dt);
 			drone.charge = Math.min(1, drone.charge + (dt * Math.max(0.15, Math.min(1, env.power)) * pace) / DRONES.recharge);
 			if (drone.charge >= 0.999) drone.spent = false;
 			if (drone.spent || drone.charge < 0.35 || takeOn(drone, env)) return;
@@ -383,14 +457,19 @@ export const createFleet = (saved?: FleetSave | null) => {
 			if (other) [drone.dock, drone.state] = [other.key, "home"];
 			return;
 		}
-		if (drone.state === "held") return;
+		if (drone.state === "held") {
+			// In the squid's arms it goes where it is taken; let go, it starts from a stop.
+			[drone.vx, drone.vy, drone.vz, drone.speed, drone.turn] = [0, 0, 0, 0, 0];
+			return;
+		}
 		if (drone.state === "fetch") {
 			if (!drone.load.length) drone.state = "home";
 			else if (swim(drone, env.supply.x, env.supply.y, env.supply.z, most, dt, env) < 0.06) [drone.state, drone.t] = ["load", DRONES.load];
 			return;
 		}
 		if (drone.state === "load") {
-			drone.speed = 0;
+			// It holds station at the supply point while the parts are slung under it, coming to rest there.
+			swim(drone, env.supply.x, env.supply.y, env.supply.z, most * 0.3, dt, env, drone.heading);
 			drone.t -= dt * pace;
 			if (drone.t <= 0) drone.state = "carry";
 			return;
@@ -413,9 +492,8 @@ export const createFleet = (saved?: FleetSave | null) => {
 			}
 			const at = standAt(job, env);
 			// It holds its place, breathing a little on its thrusters, and faces the work with its arm out.
-			swim(drone, at.x, at.y + 0.006 * Math.sin(time * 2.1 + drone.id), at.z, most * 0.3, dt, env);
-			if (job.kind !== "salvage") drone.heading = turnTo(drone.heading, at.face, DRONES.turn * dt);
-			drone.pitch *= Math.max(0, 1 - 4 * dt);
+			swim(drone, at.x, at.y + 0.006 * Math.sin(time * 2.1 + drone.id), at.z, most * 0.3, dt, env, job.kind === "salvage" ? drone.heading : at.face);
+			settleDrone(drone, dt, false);
 			drone.arm = Math.min(1, drone.arm + dt * 2);
 			if (drone.arm < 1) return;
 			job.left -= dt * pace * (flat ? 0.5 : 1);
@@ -556,7 +634,7 @@ export const createFleet = (saved?: FleetSave | null) => {
 			if (wreck.y > bed) continue;
 			wreck.down = true;
 			// Once it lies still it is something to bring up: a drone fetches it when there is nothing to build.
-			wreck.job = addJob("salvage", [Math.floor(wreck.x / BLOCK), Math.floor((wreck.y - DECK_Y) / RISE), Math.floor(wreck.z / BLOCK)], "c", null, { items: [], credits: 0 }, wreck).id;
+			wreck.job = addJob("salvage", [Math.floor(wreck.x / BLOCK), Math.floor((wreck.y - DECK_Y) / RISE), Math.floor(wreck.z / BLOCK)], "c", null, { items: [] }, wreck).id;
 		}
 	};
 
@@ -642,7 +720,7 @@ export const createFleet = (saved?: FleetSave | null) => {
 		save: (): FleetSave => ({
 			owned,
 			charge: [...drones.map((drone) => round(drone.charge)), ...spare.map(round)],
-			jobs: [...jobs.values()].filter((job) => job.kind !== "salvage").map((job) => [job.kind, job.at[0], job.at[1], job.at[2], job.slot, job.part ? [job.part.id, job.part.turn, job.part.colour, job.part.style, job.part.pass ? 1 : 0] : null, job.cost.items.map(([id, n]) => [id, n] as [string, number]), job.cost.credits, ...(job.s ? [job.s] : [])] as JobSave),
+			jobs: [...jobs.values()].filter((job) => job.kind !== "salvage").map((job) => [job.kind, job.at[0], job.at[1], job.at[2], job.slot, job.part ? [job.part.id, job.part.turn, job.part.colour, job.part.style, job.part.pass ? 1 : 0] : null, job.cost.items.map(([id, n]) => [id, n] as [string, number]), 0, ...(job.s ? [job.s] : [])] as JobSave),
 			wrecks: wrecks.map((wreck) => [round(wreck.x), round(wreck.y), round(wreck.z), wreck.scrap]),
 			quiet: Math.round(Math.min(SQUID.rest, time - lastSquid)),
 		}),

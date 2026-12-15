@@ -16,7 +16,7 @@ export interface Chart {
 	bases: { x: number; z: number; name: string; active: boolean }[];
 	sites: { n: number; x: number; z: number; taken: boolean; good: string }[];
 	/** `told` marks a place heard of: it shows whether or not the water there has been seen. */
-	marks: { kind: "wreck" | "camp" | "find" | "shoal" | "pod" | "shark" | "fire" | "tug" | "lane" | "note" | "village" | "mission"; x: number; z: number; label: string; to?: { x: number; z: number }; told?: boolean }[];
+	marks: { kind: "wreck" | "camp" | "find" | "shoal" | "pod" | "shark" | "fire" | "tug" | "note" | "village" | "mission"; x: number; z: number; label: string; told?: boolean }[];
 	seen(x: number, z: number): boolean;
 	/** Every sea of the world (biomes.ts): where its middle is, whether it has been found, and how far off it is. Only those found are drawn; the rest lie under the fog. */
 	seas?: { id: string; label: string; kind: string; x: number; z: number; known: boolean; here: boolean; far: number; landmark: string; found: string }[];
@@ -37,7 +37,9 @@ export interface TechNode {
 	why: string;
 	state: "locked" | "open" | "owned";
 	gives: string[];
-	/** The town's research, begun from anywhere and paid in credits; left out or false for what the workbench teaches. */
+	/** What it costs thing by thing, and how much of each is to hand (carried and stowed): left out by an older game. */
+	bill?: { id: string; label: string; need: number; have: number }[];
+	/** Left over from the town's research: always false or left out, as everything is taught at the workbench. */
 	town?: boolean;
 }
 export interface Tech {
@@ -107,7 +109,6 @@ const fakeChart = (game: Game): Chart => {
 			{ kind: "pod", x: 60, z: 120, label: "Dolphins" },
 			{ kind: "shark", x: 130, z: -20, label: "Shark" },
 			{ kind: "tug", x: focus.x + 14, z: focus.z - 6, label: "Tug 1" },
-			{ kind: "lane", x: focus.x, z: focus.z, label: "Lane", to: { x: -150, z: 120 } },
 			{ kind: "note", x: 110, z: 80, label: "Fresh water" },
 		],
 		seen: (x, z) => Math.hypot(x - focus.x, z - focus.z) < 190 + noise(x * 2, z * 2) * 30 || Math.hypot(x + 150, z - 120) < 70,

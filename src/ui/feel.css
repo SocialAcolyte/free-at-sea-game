@@ -28,3 +28,78 @@
 [data-calm] .hurt[data-on] {
 	animation: hurt 0.45s steps(2, jump-none);
 }
+
+/*
+ * Interaction frames: the mark the hand reaches for swells and settles as something is taken, set down or boarded,
+ * flashes with a blow, and shakes at a refusal; a part's place in the bar pops as the part is set down. Out quick,
+ * back slow.
+ */
+.dot[data-pop="pop"] {
+	animation: pop 0.22s var(--ease-out, ease-out);
+}
+
+.dot[data-pop="hit"] {
+	animation: hit 0.18s var(--ease-out, ease-out);
+}
+
+.dot[data-pop="no"] {
+	animation: no 0.24s var(--ease-in-out, ease-in-out);
+}
+
+.hotbar [data-pop="pop"] {
+	animation: pop-slot 0.24s var(--ease-out, ease-out);
+}
+
+@keyframes pop {
+	35% {
+		scale: 2.6;
+		opacity: 1;
+	}
+	100% {
+		scale: 1;
+		animation-timing-function: var(--ease-in-out, ease-in-out);
+	}
+}
+
+@keyframes hit {
+	30% {
+		scale: 3.2;
+		opacity: 1;
+		background: var(--gold);
+	}
+}
+
+@keyframes no {
+	0%,
+	100% {
+		translate: 0 0;
+	}
+	25% {
+		translate: -4px 0;
+		background: var(--bad);
+		opacity: 1;
+	}
+	60% {
+		translate: 3px 0;
+		background: var(--bad);
+	}
+}
+
+@keyframes pop-slot {
+	40% {
+		scale: 1.14;
+	}
+}
+
+/* Keeping still: nothing swells or shakes; the mark only brightens for a moment. */
+[data-calm] :is(.dot, .hotbar *)[data-pop] {
+	animation: pop-still 0.2s steps(2, jump-none);
+}
+
+@keyframes pop-still {
+	50% {
+		opacity: 1;
+		scale: 1;
+		translate: 0 0;
+	}
+}

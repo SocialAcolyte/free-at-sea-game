@@ -21,7 +21,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { FREEBOARD } from "@/lab/tessellate/layout";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import type { ItemId } from "./survive";
-import { blob, box, cone, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, riding, shade, STILL, STILL_MANY, taper, turned, vertexRiding, wheel, WINDOW, type Xyz } from "./shapes";
+import { blob, box, cone, dome, FRAGMENT, gable, hip, LAMP, painted, post, type Rgb, riding, shade, STILL, STILL_MANY, taper, turned, vertexRiding, wheel, WINDOW, type Xyz } from "./shapes";
 
 // ---------------------------------------------------------------------------------------------------------------
 // What a village is
@@ -52,7 +52,8 @@ export interface Walk {
 	from: number;
 	to: number;
 }
-export type HutForm = "thatch" | "gable" | "shed" | "cabin" | "tent";
+/** A thatched house, a round hut under a cone of thatch, a clapboard house under a pitched roof, a work shed, a cabin, a tent. */
+export type HutForm = "thatch" | "round" | "gable" | "shed" | "cabin" | "tent";
 export type HutUse = "home" | "store" | "smokehouse" | "boathouse" | "boiling" | "loft" | "keeper" | "lab";
 /** A building standing on a platform (`on`), its door facing the platform's middle. `w` across the door's wall, `d` front to back, `tall` to its eaves. */
 export interface Hut {
@@ -69,6 +70,8 @@ export interface Hut {
 	/** A stove inside: a stack on the roof, and smoke from it. */
 	chimney: boolean;
 	on: number;
+	/** A stilt house: its floor this far over the deck on posts of its own, with steps up to the door. */
+	raised?: number;
 }
 export type FeatureKind =
 	| "lamp"
@@ -106,7 +109,11 @@ export type FeatureKind =
 	| "solar"
 	| "aframe"
 	| "tank"
-	| "buoy";
+	| "buoy"
+	| "garden"
+	| "hauled"
+	| "rod"
+	| "oven";
 /** Something a village has besides its buildings. `on` is the platform it stands on (for the lamp at the jetty's end, the platform the jetty leaves from), or null for something in the water. */
 export interface Feature {
 	kind: FeatureKind;
@@ -312,9 +319,13 @@ export const FEATURE_ROOM: Partial<Record<FeatureKind, number>> = {
 	solar: 0.12,
 	aframe: 0.12,
 	tank: 0.1,
+	garden: 0.12,
+	hauled: 0.1,
+	rod: 0.035,
+	oven: 0.07,
 };
 /** The things somebody works at: a villager whose trade it is stands beside one by day. */
-export const WORKED: ReadonlySet<FeatureKind> = new Set<FeatureKind>(["rack", "nets", "pots", "slip", "frame", "timber", "sawhorse", "pan", "saltheap", "windpump", "ladder", "shells", "table", "pump", "drums", "crane", "tower", "bell", "mast", "solar", "aframe", "tank", "crates", "planter"]);
+export const WORKED: ReadonlySet<FeatureKind> = new Set<FeatureKind>(["rack", "nets", "pots", "slip", "frame", "timber", "sawhorse", "pan", "saltheap", "windpump", "ladder", "shells", "table", "pump", "drums", "crane", "tower", "bell", "mast", "solar", "aframe", "tank", "crates", "planter", "garden", "rod", "oven", "hauled"]);
 /** Whether something in a village is solid at a point in the world's frame: a building's walls, or what stands on its decks. */
 export const villageSolid = (villages: readonly Village[], x: number, z: number): boolean => {
 	for (const v of villages) {
@@ -345,11 +356,11 @@ export const ROSTER: Record<VillageKind, { roles: readonly Role[]; people: reado
 			{ trade: "Skipper", at: ["jetty", "pots"] },
 			{ trade: "Net-mender", at: ["nets"] },
 			{ trade: "Smoker", at: ["hut:smokehouse", "rack"] },
-			{ trade: "Trap-setter", at: ["pots", "jetty"] },
-			{ trade: "Deckhand", at: ["rack", "jetty"] },
-			{ trade: "Elder", at: ["hearth", "planter"] },
-			{ trade: "Fisher", at: ["jetty", "nets"] },
-			{ trade: "Fish-wife", at: ["rack", "planter"] },
+			{ trade: "Trap-setter", at: ["pots", "jetty", "rod"] },
+			{ trade: "Deckhand", at: ["rack", "jetty", "hauled"] },
+			{ trade: "Elder", at: ["hearth", "garden", "planter"] },
+			{ trade: "Fisher", at: ["rod", "jetty", "nets"] },
+			{ trade: "Fish-wife", at: ["rack", "oven", "garden", "planter"] },
 		],
 	},
 	post: {
@@ -358,9 +369,9 @@ export const ROSTER: Record<VillageKind, { roles: readonly Role[]; people: reado
 			{ trade: "Trader", at: ["hut:store"] },
 			{ trade: "Pump-hand", at: ["pump", "drums"] },
 			{ trade: "Postmaster", at: ["hut:store", "crates"] },
-			{ trade: "Cook", at: ["hearth"] },
+			{ trade: "Cook", at: ["hearth", "oven", "garden"] },
 			{ trade: "Porter", at: ["crates", "crane"] },
-			{ trade: "Ferryman", at: ["jetty"] },
+			{ trade: "Ferryman", at: ["jetty", "rod"] },
 			{ trade: "Clerk", at: ["hut:store", "crates"] },
 		],
 	},
@@ -368,7 +379,7 @@ export const ROSTER: Record<VillageKind, { roles: readonly Role[]; people: reado
 		people: [5, 6],
 		roles: [
 			{ trade: "Shipwright", at: ["frame", "slip"] },
-			{ trade: "Caulker", at: ["slip", "frame"] },
+			{ trade: "Caulker", at: ["slip", "frame", "hauled"] },
 			{ trade: "Sawyer", at: ["timber", "sawhorse"] },
 			{ trade: "Apprentice", at: ["sawhorse", "timber"] },
 			{ trade: "Sailmaker", at: ["hut:loft", "line"] },
@@ -391,9 +402,9 @@ export const ROSTER: Record<VillageKind, { roles: readonly Role[]; people: reado
 			{ trade: "Dive-master", at: ["ladder"] },
 			{ trade: "Grader", at: ["table"] },
 			{ trade: "Diver", at: ["ladder", "shells"] },
-			{ trade: "Tender", at: ["jetty"] },
+			{ trade: "Tender", at: ["jetty", "rod"] },
 			{ trade: "Shell-opener", at: ["shells", "table"] },
-			{ trade: "Cook", at: ["hearth"] },
+			{ trade: "Cook", at: ["hearth", "oven", "garden"] },
 		],
 	},
 	light: {
@@ -401,8 +412,8 @@ export const ROSTER: Record<VillageKind, { roles: readonly Role[]; people: reado
 		roles: [
 			{ trade: "Keeper", at: ["tower"] },
 			{ trade: "Under-keeper", at: ["bell", "tower"] },
-			{ trade: "Pilot", at: ["jetty"] },
-			{ trade: "Cook", at: ["hearth", "planter"] },
+			{ trade: "Pilot", at: ["jetty", "rod"] },
+			{ trade: "Cook", at: ["hearth", "garden", "planter"] },
 		],
 	},
 	station: {
@@ -412,7 +423,7 @@ export const ROSTER: Record<VillageKind, { roles: readonly Role[]; people: reado
 			{ trade: "Biologist", at: ["table", "tank"] },
 			{ trade: "Dive tech", at: ["aframe"] },
 			{ trade: "Radio operator", at: ["mast", "solar"] },
-			{ trade: "Cook", at: ["hearth"] },
+			{ trade: "Cook", at: ["hearth", "garden"] },
 		],
 	},
 };
@@ -727,18 +738,18 @@ const lay = (r: Rand, id: string, kind: VillageKind, style: VillageStyle, name: 
 		if (p.role !== "common" && p.role !== "crib") held[n]!.push({ x: p.x, z: p.z, r: 0.05 });
 	});
 	const free = (n: number, x: number, z: number, room: number) => held[n]!.every((o) => Math.hypot(o.x - x, o.z - z) >= o.r + room);
-	/** A free spot on platform `n` with `room` round it, or null. */
-	const spotOn = (n: number, room: number) => {
+	/** A free spot on platform `n` with `room` round it, or null. (`rr` is the chance it is chosen by: the village's own unless said.) */
+	const spotOn = (n: number, room: number, rr: Rand = r) => {
 		const p = platforms[n]!;
 		const inner = p.r - room - 0.03;
 		if (inner <= 0) return null;
 		for (let k = 0; k < 200; k++) {
 			let x: number, z: number;
 			if (p.square) {
-				const [lx, lz, c, s] = [between(r, -inner, inner), between(r, -inner, inner), Math.cos(p.turn), Math.sin(p.turn)];
+				const [lx, lz, c, s] = [between(rr, -inner, inner), between(rr, -inner, inner), Math.cos(p.turn), Math.sin(p.turn)];
 				[x, z] = [p.x + lx * c + lz * s, p.z - lx * s + lz * c];
 			} else {
-				const [a, d] = [r() * TAU, Math.sqrt(r()) * inner];
+				const [a, d] = [rr() * TAU, Math.sqrt(rr()) * inner];
 				[x, z] = [p.x + Math.cos(a) * d, p.z + Math.sin(a) * d];
 			}
 			if (!free(n, x, z, room)) continue;
@@ -748,10 +759,10 @@ const lay = (r: Rand, id: string, kind: VillageKind, style: VillageStyle, name: 
 		return null;
 	};
 	/** A free spot near platform `n`'s edge, and the angle out from its middle to it. */
-	const rimOn = (n: number, room: number, inset: number) => {
+	const rimOn = (n: number, room: number, inset: number, rr: Rand = r) => {
 		const p = platforms[n]!;
 		for (let k = 0; k < 40; k++) {
-			const a = p.square ? -p.turn + (Math.floor(r() * 4) * Math.PI) / 2 + between(r, -0.5, 0.5) : r() * TAU;
+			const a = p.square ? -p.turn + (Math.floor(rr() * 4) * Math.PI) / 2 + between(rr, -0.5, 0.5) : rr() * TAU;
 			const d = edgeOf(p, a) - inset;
 			const [x, z] = [p.x + Math.cos(a) * d, p.z + Math.sin(a) * d];
 			if (!free(n, x, z, room)) continue;
@@ -771,7 +782,13 @@ const lay = (r: Rand, id: string, kind: VillageKind, style: VillageStyle, name: 
 
 	// Buildings: pushed back to a platform's edge, away from the walks, door facing the open deck.
 	const huts: Hut[] = [];
-	const homeForm = (): HutForm => (style === "stilt" ? (r() < 0.65 ? "thatch" : "gable") : style === "boardwalk" ? (r() < 0.3 ? "thatch" : "gable") : style === "harbour" ? "gable" : r() < 0.6 ? "cabin" : "tent");
+	/** A house as this water builds them: over a reef thatch, square or round, and now and then boards; among the mangroves mostly boards. */
+	const homeForm = (): HutForm => {
+		const u = r();
+		if (style === "stilt") return u < 0.4 ? "thatch" : u < 0.68 ? "round" : "gable";
+		if (style === "boardwalk") return u < 0.18 ? "thatch" : u < 0.3 ? "round" : "gable";
+		return style === "harbour" ? "gable" : u < 0.6 ? "cabin" : "tent";
+	};
 	const raise = (n: number, a: number, w0: number, d0: number, use: HutUse, form: HutForm = homeForm()) => {
 		const p = platforms[n]!;
 		const room = p.r - 0.035;
@@ -794,8 +811,8 @@ const lay = (r: Rand, id: string, kind: VillageKind, style: VillageStyle, name: 
 		// Clear of what is there already, walls and doorstep both. (The lanes kept open across the deck are thin: a wall may stand beside one, not on it.)
 		const step = { x: x - ux * (d / 2 + 0.07), z: z - uz * (d / 2 + 0.07) };
 		if (!held[n]!.every((o) => Math.hypot(o.x - x, o.z - z) >= o.r + (o.r <= 0.05 ? Math.min(w, d) / 2 : round * 0.9)) || !held[n]!.every((o) => o.r <= 0.05 || Math.hypot(o.x - step.x, o.z - step.z) >= o.r + 0.05)) return null;
-		const wall = form === "thatch" ? pick(r, paint.walls.slice(0, 3)) : form === "tent" ? ([0.86, 0.5, 0.16] as Rgb) : use === "keeper" || use === "lab" ? paint.trim : pick(r, paint.walls);
-		const roof = form === "thatch" ? pick(r, paint.roofs.slice(0, 2)) : pick(r, paint.roofs);
+		const wall = form === "thatch" || form === "round" ? pick(r, paint.walls.slice(0, 3)) : form === "tent" ? ([0.86, 0.5, 0.16] as Rgb) : use === "keeper" || use === "lab" ? paint.trim : pick(r, paint.walls);
+		const roof = form === "thatch" || form === "round" ? pick(r, paint.roofs.slice(0, 2)) : pick(r, paint.roofs);
 		const chimney = use === "smokehouse" || use === "boiling" || ((use === "home" || use === "keeper") && form !== "tent" && r() < (style === "harbour" || style === "ice" ? 0.9 : 0.5));
 		const hut: Hut = { x, z, turn: Math.atan2(-ux, -uz), w, d, tall: use === "smokehouse" ? 0.27 : use === "store" || use === "loft" ? 0.24 : between(r, 0.19, 0.22), form, use, wall, roof, chimney, on: n };
 		held[n]!.push({ x, z, r: round }, { ...step, r: 0.06 });
@@ -992,6 +1009,60 @@ const lay = (r: Rand, id: string, kind: VillageKind, style: VillageStyle, name: 
 		loot.push({ id: `${id}:${loot.length}`, x: at.x, z: at.z, y: platforms[n]!.top, items });
 	}
 
+	// What makes it lived in, chosen by a chance of its own so that the decks, the houses and the caches stand where they
+	// always have: some houses up on stilts of their own, a garden, a canoe hauled out and turned over, a line out for
+	// fish, a clay oven, and racks and washing out to dry.
+	const q = randOf(hashOf(`${id}:lived`));
+	const warm = style === "stilt" || style === "boardwalk";
+	// A village of many decks has the most of everything already: it is spared a few of these, to keep it to its triangles.
+	const big = platforms.length >= 7;
+	for (const h of huts) if (warm && h.use === "home" && !big && q() < 0.45) h.raised = between(q, 0.05, 0.08);
+	const placeOn = (what: FeatureKind, n: number) => {
+		if (n < 0) return false;
+		const at = spotOn(n, FEATURE_ROOM[what] ?? 0.05, q);
+		if (at) add(what, at.x, at.z, Math.atan2(at.z - platforms[n]!.z, platforms[n]!.x - at.x), n);
+		return !!at;
+	};
+	const rimAt = (what: FeatureKind, inset: number, n: number) => {
+		if (n < 0) return false;
+		const at = rimOn(n, FEATURE_ROOM[what] ?? 0.05, inset, q);
+		if (at) add(what, at.x, at.z, Math.atan2(-Math.sin(at.a), Math.cos(at.a)), n);
+		return !!at;
+	};
+	/** A canoe hauled out on deck `n`, lying along its edge on trestles, keel up: its middle and both its ends kept clear. */
+	const haul = (n: number) => {
+		const p = platforms[n];
+		if (!p || p.role === "crib") return false;
+		for (let k = 0; k < 30; k++) {
+			const a = p.square ? -p.turn + (Math.floor(q() * 4) * Math.PI) / 2 + between(q, -0.3, 0.3) : q() * TAU;
+			const d = edgeOf(p, a) - 0.13;
+			const [x, z] = [p.x + Math.cos(a) * d, p.z + Math.sin(a) * d];
+			const ends = [-1, 1].map((s) => ({ x: x - Math.sin(a) * s * 0.15, z: z + Math.cos(a) * s * 0.15 }));
+			if (!free(n, x, z, 0.09) || !ends.every((e) => free(n, e.x, e.z, 0.05) && onPlatform(p, e.x, e.z, -0.05))) continue;
+			held[n]!.push({ x, z, r: 0.09 }, ...ends.map((e) => ({ ...e, r: 0.05 })));
+			add("hauled", x, z, Math.atan2(-Math.sin(a), Math.cos(a)) + Math.PI / 2, n);
+			return true;
+		}
+		return false;
+	};
+	const shuffled = [...homes];
+	for (let k = shuffled.length - 1; k > 0; k--) {
+		const m = Math.floor(q() * (k + 1));
+		[shuffled[k], shuffled[m]] = [shuffled[m]!, shuffled[k]!];
+	}
+	// A garden on a home deck or two: greens in a raised bed, and where it is warm a banana.
+	if (style !== "ice") for (const n of shuffled.slice(0, warm && kind !== "fishing" ? 2 : 1)) placeOn("garden", n);
+	// The village's boats out of the water: one hauled up and turned over, for mending or for the season.
+	if (!big && !haul(landing)) haul(shuffled[0] ?? -1);
+	if (kind === "pearl") haul(shuffled[1] ?? work);
+	// Lines out for the pot: off the landing, and off a home deck where somebody fishes for supper.
+	rimAt("rod", 0.035, landing);
+	if (!big && (kind === "fishing" || q() < 0.5)) rimAt("rod", 0.035, shuffled[0] ?? core);
+	// A clay oven where the weather is kind, and fish and washing out to dry.
+	if (warm && !big) placeOn("oven", shuffled[1] ?? shuffled[0] ?? core);
+	if (kind !== "fishing" && style !== "ice" && q() < 0.7) placeOn("rack", shuffled[0] ?? landing);
+	if (style !== "ice" && q() < 0.6) placeOn("line", shuffled[shuffled.length - 1] ?? core);
+
 	const roster = ROSTER[kind];
 	const people = Math.min(roster.roles.length, whole(r, roster.people[0], roster.people[1]));
 	const lore = `${fill(pick(r, WHY[kind]), { name })} ${pick(r, NOW[kind])}`;
@@ -999,9 +1070,11 @@ const lay = (r: Rand, id: string, kind: VillageKind, style: VillageStyle, name: 
 		.filter((h) => h.chimney)
 		.map((h) => {
 			const [lx, lz] = chimneyAt(h);
-			return { x: h.x + lx * Math.cos(h.turn) + lz * Math.sin(h.turn), y: platforms[h.on]!.top + h.tall + 0.21, z: h.z - lx * Math.sin(h.turn) + lz * Math.cos(h.turn) };
+			return { x: h.x + lx * Math.cos(h.turn) + lz * Math.sin(h.turn), y: platforms[h.on]!.top + (h.raised ?? 0) + h.tall + 0.21, z: h.z - lx * Math.sin(h.turn) + lz * Math.cos(h.turn) };
 		});
 	smokes.push({ x: platforms[core]!.x, y: platforms[core]!.top + 0.08, z: platforms[core]!.z });
+	// And from the mouth of a clay oven.
+	for (const f of features) if (f.kind === "oven" && f.on !== null) smokes.push({ x: f.x, y: platforms[f.on]!.top + 0.13, z: f.z });
 
 	let extent = 0;
 	for (const p of platforms) extent = Math.max(extent, Math.hypot(p.x, p.z) + reachOf(p));
@@ -1093,6 +1166,26 @@ const FRESH: Rgb = [0.78, 0.66, 0.44];
 const WHITE: Rgb = [0.93, 0.92, 0.88];
 const RED: Rgb = [0.74, 0.2, 0.16];
 const EMBER: Rgb = [1.5, 0.62, 0.2];
+/** A flame's tongues: painted past 1.2 in red, so they glow as a lamp does. */
+const FLAME: Rgb = [1.6, 0.86, 0.3];
+const FLAME_DEEP: Rgb = [1.45, 0.5, 0.16];
+const CLAY: Rgb = [0.7, 0.44, 0.3];
+const BANANA: Rgb = [0.44, 0.66, 0.28];
+/** Woven mats before a door: palm in two tones. */
+const MATS: readonly (readonly [Rgb, Rgb])[] = [
+	[
+		[0.78, 0.68, 0.46],
+		[0.56, 0.36, 0.22],
+	],
+	[
+		[0.74, 0.66, 0.5],
+		[0.3, 0.44, 0.5],
+	],
+	[
+		[0.8, 0.7, 0.48],
+		[0.66, 0.26, 0.2],
+	],
+];
 const LEAF: readonly Rgb[] = [
 	[0.3, 0.55, 0.24],
 	[0.38, 0.6, 0.28],
@@ -1198,8 +1291,12 @@ const pile = (x: number, z: number, head: number, r: number, rand: Rand, legs: L
 	return [p(pole(foot, mid, thick * r, 4), WET), p(pole(mid, [x, head, z], thick * 0.92 * r), legs.pile)];
 };
 
-/** A platform's deck, boards, bearers, piles, bracing and rails, in the village's own frame. `exits` are where walks and the jetty leave it, and where something hangs over its edge. */
-const deckParts = (pl: Platform, exits: readonly (readonly [number, number])[], wood: Rgb, rand: Rand, legs: Legs, style: VillageStyle) => {
+/**
+ * A platform's deck, boards, bearers, piles, bracing and rails, in the village's own frame. `exits` are where walks and
+ * the jetty leave it, and where something hangs over its edge; `paths` are where feet come onto it and go from it (the
+ * walks, the jetty and the doors), and a worn way runs from each to the deck's middle.
+ */
+const deckParts = (pl: Platform, exits: readonly (readonly [number, number])[], wood: Rgb, rand: Rand, legs: Legs, style: VillageStyle, paths: readonly (readonly [number, number])[] = []) => {
 	const parts: THREE.BufferGeometry[] = [];
 	const { r, top } = pl;
 	// Built about the platform's middle in its own frame, then turned and put in place.
@@ -1211,6 +1308,27 @@ const deckParts = (pl: Platform, exits: readonly (readonly [number, number])[], 
 		// Snow lies in drifts on an ice camp's decks; elsewhere a board now and then is newer than its neighbours.
 		const tint: Rgb = style === "ice" ? (rand() < 0.3 ? shade(wood, 0.8) : shade(wood, between(rand, 0.98, 1.1))) : rand() < 0.07 ? shade(wood, 1.22) : shade(wood, between(rand, 0.86, 1.08));
 		parts.push(p(board([[-half, z0], [half, z0], [half, z1], [-half, z1]], top), tint));
+	}
+	// The ways feet have worn across the boards, darker for what they bring up from the water and the cook-fires; on the
+	// common they stop at the ring round the hearth. Each bends a little on its way.
+	const worn: Rgb = style === "ice" ? shade(wood, 0.88) : style === "harbour" ? shade(wood, 0.82) : [wood[0] * 0.84, wood[1] * 0.8, wood[2] * 0.72];
+	for (const [wx, wz] of paths) {
+		const [lx, lz] = inFrame(pl, wx, wz);
+		const far = Math.hypot(lx, lz);
+		const stop = pl.role === "common" ? 0.3 : 0.07;
+		if (far - stop < 0.1) continue;
+		const [ux, uz] = [-lx / far, -lz / far];
+		const [nx, nz] = [-uz, ux];
+		const from = [lx + ux * 0.03, lz + uz * 0.03] as const;
+		const to = [lx + ux * (far - stop), lz + uz * (far - stop)] as const;
+		const bend = between(rand, -0.02, 0.02);
+		const mid = [(from[0] + to[0]) / 2 + nx * bend, (from[1] + to[1]) / 2 + nz * bend] as const;
+		const halves = [0.042, 0.036, 0.026];
+		const along = [from, mid, to];
+		for (let k = 0; k < 2; k++) {
+			const [a, b, ha, hb] = [along[k]!, along[k + 1]!, halves[k]!, halves[k + 1]!];
+			parts.push(p(board([[a[0] + nx * ha, a[1] + nz * ha], [b[0] + nx * hb, b[1] + nz * hb], [b[0] - nx * hb, b[1] - nz * hb], [a[0] - nx * ha, a[1] - nz * ha]], top + 0.0015 + k * 0.0002), shade(worn, between(rand, 0.96, 1.04))));
+		}
 	}
 	const span = pl.square ? r * 0.95 : Math.sqrt(r * r - 0.25 * r * r) * 0.95;
 	for (const s of [-0.5, 0.5]) parts.push(p(box(0.03, 0.03, 2 * span, s * r, top - 0.07, 0), shade(legs.pile, 0.85)));
@@ -1273,7 +1391,7 @@ const deckParts = (pl: Platform, exits: readonly (readonly [number, number])[], 
 };
 
 /** A plank walk from one platform's edge to the other's: three long boards on paired piles, a rope rail on one side. */
-const walkParts = (a: Platform, b: Platform, wood: Rgb, rand: Rand, legs: Legs) => {
+const walkParts = (a: Platform, b: Platform, wood: Rgb, rand: Rand, legs: Legs, glows: Glow[] = [], lanterns = 0.45) => {
 	const parts: THREE.BufferGeometry[] = [];
 	const ang = Math.atan2(b.z - a.z, b.x - a.x);
 	const [ux, uz] = [Math.cos(ang), Math.sin(ang)];
@@ -1295,6 +1413,8 @@ const walkParts = (a: Platform, b: Platform, wood: Rgb, rand: Rand, legs: Legs) 
 	}
 	const side = rand() < 0.5 ? -0.056 : 0.056;
 	const posts = Math.max(2, Math.round(long / 0.3) + 1);
+	// A lantern hung out over the boards from the middle post of most walks: the way across is lit at night.
+	const lantern = posts >= 3 && rand() < lanterns ? Math.floor(posts / 2) : -1;
 	let last: Xyz | null = null;
 	for (let n = 0; n < posts; n++) {
 		const q = at(s0 + 0.03 + ((long - 0.06) * n) / (posts - 1), side);
@@ -1302,6 +1422,13 @@ const walkParts = (a: Platform, b: Platform, wood: Rgb, rand: Rand, legs: Legs) 
 		const head: Xyz = [q[0], q[1] + 0.095, q[2]];
 		if (last) parts.push(...rope(last, head, 0.01, 0.006));
 		last = head;
+		if (n === lantern) {
+			const toward = -Math.sign(side) * 0.034;
+			const hook: Xyz = [q[0] + nx * toward, q[1] + 0.11, q[2] + nz * toward];
+			parts.push(p(slat([q[0], q[1] + 0.1, q[2]], hook, 0.006, 0.006), DARK));
+			parts.push(p(box(0.018, 0.024, 0.018, hook[0], hook[1] - 0.026, hook[2]), LAMP), p(box(0.024, 0.006, 0.024, hook[0], hook[1] - 0.012, hook[2]), DARK));
+			glows.push({ x: hook[0], y: hook[1] - 0.026, z: hook[2], fire: false });
+		}
 	}
 	return parts;
 };
@@ -1372,7 +1499,7 @@ const doorway = (x: number, d: number, sill: number, door: Rgb, trim: Rgb, step:
 const stack = (x: number, z: number, from: number, to: number, tint: Rgb) => [p(box(0.036, to - from, 0.036, x, (from + to) / 2, z), tint), p(box(0.046, 0.01, 0.046, x, to, z), shade(tint, 0.7))];
 
 /** A building, its floor at 0, door on its +z face; turned and put in place by the caller. */
-const hutParts = (h: Hut, rand: Rand, paint: Palette) => {
+const hutParts = (h: Hut, rand: Rand, paint: Palette, style: VillageStyle = "stilt", doorsteps = 0.55) => {
 	const { w, d, wall, roof, tall } = h;
 	const sill = 0.014;
 	const eave = sill + tall;
@@ -1402,6 +1529,22 @@ const hutParts = (h: Hut, rand: Rand, paint: Palette) => {
 		for (const s of [-1, 1]) parts.push(p(box(0.012, tall * 0.86, 0.012, s * (w / 2 - 0.01), tall * 0.43, d / 2 + 0.1), timber));
 		parts.push(p(box(w + 0.1, 0.014, 0.14, 0, 0, 0).rotateX(0.32).translate(0, eave - 0.035, d / 2 + 0.06), shade(roof, 0.92)));
 		if (h.chimney) parts.push(...stack(cx, cz, eave, top, STONE));
+	} else if (h.form === "round") {
+		// A round house: a woven wall on a ring of posts under a deep cone of thatch, with a knot of thatch at its peak.
+		// The wall has nine faces and one of them looks straight out of the door.
+		const R = Math.min(w, d) / 2;
+		const face = R * Math.cos(Math.PI / 9);
+		parts.push(p(new THREE.CylinderGeometry(R, R, tall, 9, 1, true, Math.PI / 9).translate(0, sill + tall / 2, 0), wall));
+		for (const y of [0.33, 0.66]) parts.push(p(new THREE.CylinderGeometry(R + 0.004, R + 0.004, 0.006, 9, 1, true, Math.PI / 9).translate(0, sill + tall * y, 0), shade(wall, 0.82)));
+		for (let n = 0; n < 9; n += 2) {
+			const a = Math.PI / 9 + (n * TAU) / 9;
+			parts.push(p(box(0.016, tall + 0.01, 0.016, Math.sin(a) * R, sill + tall / 2, Math.cos(a) * R), timber));
+		}
+		parts.push(...doorway(0, 2 * face, sill, doorTint, timber, shade(paint.pile, 0.9)));
+		for (const s of [-1, 1]) parts.push(...frontWindow(0, 2 * face, sill + tall * 0.6, trim).map((g) => g.rotateY((s * 4 * Math.PI) / 9)));
+		const rise = 0.17;
+		parts.push(p(cone(R + 0.1, rise, 0, eave - 0.03 + rise / 2, 0, 9), roof), p(cone(R + 0.035, rise * 0.72, 0, eave + rise * 0.42, 0, 9), shade(roof, 0.86)), p(post(0.014, 0.045, 0, eave + rise - 0.01, 0, 5), shade(roof, 0.7)));
+		if (h.chimney) parts.push(...stack(cx * 0.5, cz * 0.5, eave, top, STONE));
 	} else if (h.form === "gable") {
 		// Boarded walls under a pitched roof with eaves, bargeboards and a ridge; the smokehouse is tall and narrow with vents.
 		parts.push(p(box(w, tall, d, 0, sill + tall / 2, 0), wall));
@@ -1466,6 +1609,33 @@ const hutParts = (h: Hut, rand: Rand, paint: Palette) => {
 		for (const s of [-1, 1]) for (const z of [-d / 2, d / 2]) parts.push(...rope([s * w * 0.3, sill + rise * 0.4, z], [s * (w / 2 + 0.07), 0.005, z + Math.sign(z) * 0.04], 0.002, 0.004, DARK), p(box(0.008, 0.02, 0.008, s * (w / 2 + 0.07), 0.01, z + Math.sign(z) * 0.04), DARK));
 		parts.push(p(box(0.03, 0.03, 0.01, -0.07, sill + rise * 0.3, d / 2 + 0.003), WINDOW));
 	}
+	// A stilt house stands on legs of its own over the deck, with steps up to the door along its front.
+	const lift = h.raised ?? 0;
+	const side = doorX > 0 ? -1 : 1;
+	const front = h.form === "round" ? (Math.min(w, d) / 2) * Math.cos(Math.PI / 9) : d / 2;
+	const steps = Math.max(2, Math.round(lift / 0.026));
+	if (lift > 0) {
+		for (const g of parts) g.translate(0, lift, 0);
+		const [hx, hz] = h.form === "round" ? [Math.min(w, d) * 0.34, Math.min(w, d) * 0.34] : [w / 2 - 0.012, d / 2 - 0.012];
+		for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(p(box(0.022, lift, 0.022, sx * hx, lift / 2, sz * hz), timber));
+		parts.push(p(slat([-hx, 0.006, -hz], [hx, lift - 0.006, -hz + 0.0001], 0.012, 0.008), shade(timber, 0.85)), p(slat([-hx, 0.006, hz], [-hx, lift - 0.006, -hz], 0.012, 0.008), shade(timber, 0.85)));
+		// The steps run down from the doorstep toward the open side of the front.
+		for (let n = 1; n <= steps; n++) parts.push(p(box(0.03, 0.008, 0.05, doorX + side * (0.055 + n * 0.03), lift * (1 - n / (steps + 1)), front + 0.03), shade(paint.pile, between(rand, 0.95, 1.15))));
+		parts.push(p(slat([doorX + side * 0.06, lift, front + 0.058], [doorX + side * (0.07 + steps * 0.03), 0, front + 0.058], 0.012, 0.006), timber));
+	}
+	// Somebody lives here: a mat before the door (or at the foot of its steps), a pot of something growing, a water jar.
+	if (h.use === "home" && style !== "ice" && rand() < doorsteps) {
+		if (style === "stilt" || style === "boardwalk") {
+			const [a, b] = pick(rand, MATS);
+			const [mx, mz] = lift > 0 ? [doorX + side * (0.1 + steps * 0.03), front + 0.06] : [doorX, front + 0.09];
+			parts.push(p(box(0.1, 0.003, 0.055, mx, 0.0015, mz), a), p(box(0.1, 0.004, 0.012, mx, 0.002, mz), b));
+			parts.push(p(taper(0.017, 0.022, 0.05, doorX - side * 0.075, 0.025, front + 0.035, 5), CLAY), p(post(0.014, 0.005, doorX - side * 0.075, 0.05, front + 0.035, 5), shade(CLAY, 0.65)));
+		}
+		const bloom = style === "harbour" ? pick(rand, [RED, YELLOW, [0.86, 0.5, 0.7]] as const) : pick(rand, LEAF);
+		const [px, pz] = [lift > 0 ? doorX - side * 0.13 : doorX + side * 0.085, front + 0.04];
+		parts.push(p(taper(0.02, 0.015, 0.028, px, 0.014, pz, 5), style === "harbour" ? shade(CLAY, 0.9) : CLAY), p(blob(0.026, px, 0.045, pz, [1, 0.8, 1], 5, 3), bloom));
+		if (style === "harbour") parts.push(p(blob(0.018, px + 0.01, 0.034, pz, [1, 0.8, 1], 5, 3), pick(rand, LEAF)));
+	}
 	return parts;
 };
 
@@ -1498,7 +1668,7 @@ const drum = (x: number, y: number, z: number, lying: boolean, tint: Rgb) =>
 	);
 
 /** Each feature's parts, made about its own spot (its foot at 0, its front toward +x), for the caller to turn and place. */
-const featureParts = (kind: FeatureKind, rand: Rand, flag: readonly [Rgb, Rgb], paint: Palette): THREE.BufferGeometry[] => {
+const featureParts = (kind: FeatureKind, rand: Rand, flag: readonly [Rgb, Rgb], paint: Palette, style: VillageStyle = "stilt"): THREE.BufferGeometry[] => {
 	const wood = shade(paint.pile, 1.1);
 	switch (kind) {
 		case "lamp":
@@ -1522,6 +1692,20 @@ const featureParts = (kind: FeatureKind, rand: Rand, flag: readonly [Rgb, Rgb], 
 			for (let n = 0; n < 3; n++) parts.push(p(pole([Math.cos((n / 3) * TAU) * 0.07, 0.014, Math.sin((n / 3) * TAU) * 0.07], [0, 0.17, 0], 0.005, 4), DARK));
 			parts.push(p(slat([0, 0.165, 0.001], [0, 0.1, 0], 0.003, 0.003), DARK), p(taper(0.022, 0.016, 0.03, 0, 0.085, 0, 7), DARK));
 			for (let n = 0; n < 3; n++) parts.push(p(pole([-0.04 + n * 0.03, 0.05, -0.03], [0.02 + n * 0.01, 0.06, 0.03], 0.008, 4), shade(paint.pile, 0.7)));
+			// The fire itself: tongues of flame up round the pot, which glow at night and light the faces round it.
+			for (let n = 0; n < 4; n++) {
+				const a = (n / 4) * TAU + 0.4;
+				parts.push(p(cone(0.016, between(rand, 0.045, 0.07), Math.cos(a) * 0.024, 0.075, Math.sin(a) * 0.024, 5).rotateY(a), n % 2 ? FLAME : FLAME_DEEP));
+			}
+			// A ring of stones round the slab, and the firewood stacked by it.
+			for (let n = 0; n < 7; n++) {
+				const a = (n / 7) * TAU + between(rand, -0.1, 0.1);
+				parts.push(p(blob(between(rand, 0.02, 0.026), Math.cos(a) * 0.09, 0.016, Math.sin(a) * 0.09, [1.2, 0.7, 1], 4, 2), shade(STONE, between(rand, 0.8, 1.1))));
+			}
+			for (let n = 0; n < 3; n++) {
+				const [y, z] = [0.012 + (n % 2) * 0.018, -0.05 + n * 0.02 - (n % 2) * 0.01];
+				parts.push(p(pole([0.13, y, z], [0.13 + between(rand, -0.01, 0.01), y, z + 0.11], 0.01, 5), shade(paint.pile, between(rand, 0.7, 1.05))));
+			}
 			return parts;
 		}
 		case "bench":
@@ -1790,6 +1974,63 @@ const featureParts = (kind: FeatureKind, rand: Rand, flag: readonly [Rgb, Rgb], 
 				p(box(0.01, 0.02, 0.01, 0.1, 0.1, 0), STEEL),
 			];
 		}
+		case "garden": {
+			// A raised bed of greens in rows; where it is warm a banana at its back, on a cold coast beans up a tepee of
+			// canes; and a clay jar of water at its corner.
+			const parts = [p(box(0.15, 0.034, 0.23, 0, 0.017, 0), shade(wood, 1.12)), p(box(0.13, 0.006, 0.21, 0, 0.035, 0), SOIL)];
+			for (const x of [0.035, -0.005]) for (let n = 0; n < 3; n++) parts.push(p(blob(between(rand, 0.018, 0.024), x + between(rand, -0.006, 0.006), 0.046, -0.07 + n * 0.07, [1, 0.75, 1], 4, 2), pick(rand, LEAF)));
+			if (style === "stilt" || style === "boardwalk") {
+				const [bx, bz, tall] = [-0.045, 0.07, between(rand, 0.16, 0.2)];
+				parts.push(p(taper(0.011, 0.017, tall, bx, 0.035 + tall / 2, bz, 5), [0.42, 0.46, 0.26]));
+				for (let n = 0; n < 4; n++) {
+					const a = (n / 4) * TAU + between(rand, -0.3, 0.3);
+					const [ux, uz] = [Math.cos(a), Math.sin(a)];
+					const head: Xyz = [bx, 0.035 + tall, bz];
+					const mid: Xyz = [bx + ux * 0.07, head[1] + 0.03, bz + uz * 0.07];
+					const tip: Xyz = [bx + ux * 0.12, head[1] - 0.02, bz + uz * 0.12];
+					parts.push(p(slat(head, mid, 0.04, 0.004), shade(BANANA, between(rand, 0.85, 1.05))), p(slat(mid, tip, 0.034, 0.004), shade(BANANA, between(rand, 0.95, 1.15))));
+				}
+			} else {
+				for (let n = 0; n < 3; n++) {
+					const a = (n / 3) * TAU;
+					parts.push(p(pole([-0.04 + Math.cos(a) * 0.035, 0.035, 0.06 + Math.sin(a) * 0.035], [-0.04, 0.2, 0.06], 0.004, 4), FRESH));
+					parts.push(p(blob(0.02, -0.04 + Math.cos(a) * 0.02, 0.1 + n * 0.03, 0.06 + Math.sin(a) * 0.02, [1, 1.2, 1], 5, 3), pick(rand, LEAF)));
+				}
+			}
+			parts.push(p(taper(0.016, 0.022, 0.05, 0.085, 0.025, -0.1, 6), CLAY));
+			return parts;
+		}
+		case "hauled": {
+			// A canoe hauled out of the water and turned keel up on two trestles: for the season, or to be mended.
+			const hull = pick(rand, HULLS);
+			const parts: THREE.BufferGeometry[] = [];
+			for (const x of [-0.09, 0.09]) {
+				for (const s of [-1, 1]) parts.push(p(slat([x, 0, s * 0.035], [x, 0.06, 0.0001], 0.01, 0.01), wood));
+				parts.push(p(box(0.018, 0.012, 0.07, x, 0.062, 0), wood));
+			}
+			parts.push(p(turned([[-0.16, 0.001], [-0.13, 0.016], [-0.06, 0.028], [0.06, 0.028], [0.13, 0.016], [0.17, 0.001]], 0.7, 1, 6).translate(0, 0.088, 0), hull));
+			parts.push(p(box(0.3, 0.008, 0.06, 0, 0.088, 0), pick(rand, HULLS.filter((c) => c !== hull))), p(box(0.26, 0.006, 0.008, 0, 0.108, 0), shade(hull, 1.3)));
+			// Its paddle leant against a trestle.
+			parts.push(p(slat([0.1, 0, 0.06], [0.12, 0.1, 0.03], 0.008, 0.004), wood), p(box(0.012, 0.004, 0.026, 0.1, 0.008, 0.062).rotateZ(0.3), wood));
+			return parts;
+		}
+		case "rod":
+			// A line out for supper: a rod in a holder at the deck's edge, bent out over the water, and a bucket beside it.
+			return [
+				p(box(0.012, 0.06, 0.012, 0, 0.03, 0), wood),
+				p(slat([-0.03, 0.02, 0], [0.12, 0.14, 0.01], 0.006, 0.006), shade(wood, 1.3)),
+				p(slat([0.12, 0.14, 0.01], [0.22, 0.17, 0.02], 0.004, 0.004), DARK),
+				p(slat([0.22, 0.17, 0.02], [0.25, -0.36, 0.03], 0.002, 0.002), WHITE),
+				p(taper(0.022, 0.018, 0.036, -0.05, 0.018, 0.05, 7), pick(rand, [[0.3, 0.46, 0.62], RED, CLAY] as const)),
+				p(box(0.03, 0.006, 0.012, -0.05, 0.034, 0.05).rotateY(0.6), FISH),
+			];
+		case "oven": {
+			// A clay oven on a stone slab: its mouth toward the deck with the fire in it, a little flue on top, wood by it.
+			const parts = [p(post(0.07, 0.02, 0, 0.01, 0, 9), STONE), p(dome(0.06, 0, 0.02, 0, 8).scale(1, 1.15, 1), CLAY), p(post(0.012, 0.03, -0.01, 0.1, 0, 6), shade(CLAY, 0.8))];
+			parts.push(p(box(0.02, 0.034, 0.04, 0.052, 0.04, 0), shade(CLAY, 0.5)), p(box(0.006, 0.022, 0.028, 0.058, 0.036, 0), EMBER));
+			for (let n = 0; n < 3; n++) parts.push(p(pole([-0.02 + n * 0.012, 0.01 + (n % 2) * 0.015, 0.08], [0.06 + n * 0.012, 0.01 + (n % 2) * 0.015, 0.09], 0.009, 5), shade(paint.pile, 0.9)));
+			return parts;
+		}
 		case "buoy": {
 			const tint = pick(rand, BUOYS);
 			return [p(taper(0.024, 0.04, 0.07, 0, 0.012, 0, 7), tint), p(new THREE.CylinderGeometry(0.035, 0.035, 0.012, 7, 1, true).translate(0, 0.03, 0), WHITE), p(post(0.004, 0.1, 0, 0.09, 0, 4), DARK), p(box(0.03, 0.022, 0.004, 0, 0.13, 0), shade(tint, 0.9))];
@@ -1799,9 +2040,18 @@ const featureParts = (kind: FeatureKind, rand: Rand, flag: readonly [Rgb, Rgb], 
 /** Things that float rather than stand on the bottom. */
 const AFLOAT = new Set<FeatureKind>(["canoe", "buoy", "longline"]);
 /** Things that hang over a deck's edge: the rail is left open for them. */
-const OVERSIDE = new Set<FeatureKind>(["slip", "ladder", "crane", "aframe"]);
+const OVERSIDE = new Set<FeatureKind>(["slip", "ladder", "crane", "aframe", "rod"]);
 
-/** The whole village in its own frame (its middle at 0, 0): what stands, and what floats beside it. */
+/** A flame or a lamp of a village, in its own frame: what the renderer lights the decks round it by at night. */
+interface Glow {
+	x: number;
+	y: number;
+	z: number;
+	/** A fire (the hearth, an oven) burns day and night; a lamp is lit when the light goes. */
+	fire: boolean;
+}
+
+/** The whole village in its own frame (its middle at 0, 0): what stands, what floats beside it, and its flames and lamps. */
 const drawVillage = (v: Village) => {
 	const rand = randOf(hashOf(`${v.id}:${v.name}`));
 	const paint = PALETTE[v.style];
@@ -1814,8 +2064,11 @@ const drawVillage = (v: Village) => {
 	const afloat: THREE.BufferGeometry[] = [];
 	const [jx, jz] = local(v.jetty.x, v.jetty.z);
 	const jetty: Jetty = { ...v.jetty, x: jx, z: jz, tie: { x: v.jetty.tie.x - v.x, z: v.jetty.tie.z - v.z } };
+	const glows: Glow[] = [];
 	platforms.forEach((pl, n) => {
 		const exits: [number, number][] = [];
+		// Where feet come onto this deck: its walks, the jetty, and the doorsteps of its houses.
+		const doors = v.huts.filter((h) => h.on === n).map((h) => [h.x - v.x + Math.sin(h.turn) * (h.d / 2 + 0.07), h.z - v.z + Math.cos(h.turn) * (h.d / 2 + 0.07)] as [number, number]);
 		for (const w of v.walks) {
 			if (w.from !== n && w.to !== n) continue;
 			const other = platforms[w.from === n ? w.to : w.from]!;
@@ -1826,21 +2079,25 @@ const drawVillage = (v: Village) => {
 			const a = Math.atan2(jetty.z - pl.z, jetty.x - pl.x);
 			exits.push([pl.x + Math.cos(a) * edgeOf(pl, a), pl.z + Math.sin(a) * edgeOf(pl, a)]);
 		}
+		const paths = [...exits, ...doors];
 		for (const f of v.features) if (f.on === n && OVERSIDE.has(f.kind)) exits.push([...local(f.x, f.z)]);
-		still.push(...deckParts(pl, exits, wood, rand, legs, v.style));
+		still.push(...deckParts(pl, exits, wood, rand, legs, v.style, paths));
 	});
-	for (const w of v.walks) still.push(...walkParts(platforms[w.from]!, platforms[w.to]!, wood, rand, legs));
+	for (const w of v.walks) still.push(...walkParts(platforms[w.from]!, platforms[w.to]!, wood, rand, legs, glows, v.platforms.length >= 7 ? 0.2 : 0.45));
 	still.push(...jettyParts(platforms[jetty.from]!, jetty, wood, rand, legs));
 	for (const h of v.huts) {
 		const [x, z] = local(h.x, h.z);
-		still.push(...moved(hutParts(h, rand, paint), x, platforms[h.on]!.top, z, h.turn));
+		still.push(...moved(hutParts(h, rand, paint, v.style, v.platforms.length >= 7 ? 0.3 : 0.55), x, platforms[h.on]!.top, z, h.turn));
 	}
 	for (const f of v.features) {
 		const [x, z] = local(f.x, f.z);
 		const y = f.on === null ? 0 : platforms[f.on]!.top;
 		// What floats rides the swell where it lies, not at the village's middle.
-		if (AFLOAT.has(f.kind)) afloat.push(...moved(featureParts(f.kind, rand, flag, paint), x, y, z, f.turn).map((g) => riding(g, [x, 0, z])));
-		else still.push(...moved(featureParts(f.kind, rand, flag, paint), x, y, z, f.turn));
+		if (AFLOAT.has(f.kind)) afloat.push(...moved(featureParts(f.kind, rand, flag, paint, v.style), x, y, z, f.turn).map((g) => riding(g, [x, 0, z])));
+		else still.push(...moved(featureParts(f.kind, rand, flag, paint, v.style), x, y, z, f.turn));
+		if (f.kind === "hearth") glows.push({ x, y: y + 0.1, z, fire: true });
+		else if (f.kind === "oven") glows.push({ x: x + Math.cos(f.turn) * 0.06, y: y + 0.04, z: z - Math.sin(f.turn) * 0.06, fire: true });
+		else if (f.kind === "lamp") glows.push({ x: x + Math.cos(f.turn) * 0.04, y: y + 0.21, z: z - Math.sin(f.turn) * 0.04, fire: false });
 	}
 	// The village's own canoe at the jetty is tied to it.
 	const canoe = v.features.find((f) => f.kind === "canoe" && Math.hypot(f.x - v.jetty.x, f.z - v.jetty.z) < 0.5);
@@ -1852,7 +2109,7 @@ const drawVillage = (v: Village) => {
 		const [from, to]: [Xyz, Xyz] = [[jetty.x - Math.cos(a) * 0.08, pl.top + 0.03, jetty.z - Math.sin(a) * 0.08], [cx + Math.cos(a) * 0.2, 0.03, cz + Math.sin(a) * 0.2]];
 		afloat.push(...rope(from, to, 0.05).map((g) => riding(g, [cx, 0, cz], 0, { from, to, end: 1 })));
 	}
-	return { still: mergeGeometries(still), afloat: afloat.length ? mergeGeometries(afloat) : null };
+	return { still: mergeGeometries(still), afloat: afloat.length ? mergeGeometries(afloat) : null, glows };
 };
 
 /** A cache as a crate with its lid ajar, or a barrel, with a sack beside it now and then; its foot at 0. */
@@ -1877,6 +2134,9 @@ const triangles = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.getA
 const PUFFS = 5;
 const PUFF_LIFE = 6;
 const SMOKE_REACH = 60;
+/** How near the eye must be to a village (from its edge) for its flames and lamps to light anything, and how many of its lamps do at once. */
+const LAMP_REACH = 12;
+const LAMPS_LIT = 4;
 
 /** Draws the villages and keeps track of which caches have been taken. Every point it is asked about is in the world's own frame, before drift. */
 export const createVillages = (scene: TessellateScene, villages: Village[]) => {
@@ -1884,7 +2144,7 @@ export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 	const manyMaterial = scene.shader(STILL_MANY, FRAGMENT);
 	const afloatPaint = scene.shader(vertexRiding(1, 1), FRAGMENT);
 	const drawn = villages.map((v) => {
-		const { still, afloat } = drawVillage(v);
+		const { still, afloat, glows } = drawVillage(v);
 		const mesh = scene.adopt(new THREE.Mesh(still, material));
 		const floats = afloat ? scene.adopt(new THREE.Mesh(afloat, afloatPaint)) : null;
 		mesh.name = "village";
@@ -1898,11 +2158,11 @@ export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 			crate.frustumCulled = true;
 			return { cache, mesh: crate, taken: false };
 		});
-		return { v, mesh, floats, caches };
+		return { v, mesh, floats, caches, glows };
 	});
 	const byId = new Map(drawn.flatMap((d) => d.caches.map((c) => [c.cache.id, c] as const)));
 	// Smoke: a handful of grey puffs over the chimneys of whichever village is nearest, all drawn at once.
-	const puffShape = p(blob(0.022, 0, 0, 0, [1, 0.85, 1], 6, 4), [0.62, 0.63, 0.64]);
+	const puffShape = p(blob(0.036, 0, 0, 0, [1, 0.85, 1], 6, 4), [0.7, 0.7, 0.7]);
 	let puffs: THREE.InstancedMesh | null = null;
 	const puffAt = new THREE.Matrix4();
 	let [sx, sz] = [0, 0];
@@ -1970,12 +2230,41 @@ export const createVillages = (scene: TessellateScene, villages: Village[]) => {
 				const age = (time / PUFF_LIFE + (n % PUFFS) / PUFFS + Math.floor(n / PUFFS) * 0.37) % 1;
 				const lean = 0.25 + wind * 1.4;
 				// A puff swells a little as it rises and is gone by the top: there is no fading here, so it is shrunk away at the end.
-				const size = (0.45 + age * 0.9) * Math.min(1, (1 - age) * 2.5) * Math.min(1, age * 8);
-				puffAt.makeScale(size, size, size).setPosition(at.x - sx + age * age * lean + Math.sin(time * 0.7 + n) * 0.01, at.y + age * 0.5, at.z - sz + age * age * lean * 0.5);
+				// Big enough, and close enough one behind the next, that a chimney's puffs run together into one plume.
+				const size = (0.4 + age * 1.5) * Math.min(1, (1 - age) * 2.5) * Math.min(1, age * 6);
+				puffAt.makeScale(size, size * 0.9, size).setPosition(at.x - sx + age * age * lean + Math.sin(time * 0.7 + n) * 0.012, at.y + age * 0.45, at.z - sz + age * age * lean * 0.5);
 				puffs.setMatrixAt(n, puffAt);
 			}
 			if (want) puffs.instanceMatrix.needsUpdate = true;
 			return want;
+		},
+		/**
+		 * The flames and lamps of the village nearest `eye` (a point in the scene's frame, as the camera is), for the renderer
+		 * to light the decks, walls and faces round them by: the fires always (there is little to see of it by day), the
+		 * lamps nearest the eye once the light goes. Each is in the scene's frame. None if no village is near enough to see by.
+		 */
+		lamps(time: number, night: number, eye: { x: number; z: number }) {
+			let from: (typeof drawn)[number] | null = null;
+			let far = LAMP_REACH;
+			for (const d of drawn) {
+				const off = Math.hypot(d.v.x - sx - eye.x, d.v.z - sz - eye.z) - d.v.extent;
+				if (off < far) [from, far] = [d, off];
+			}
+			if (!from) return [];
+			const { v, glows } = from;
+			const flick = (seed: number) => 0.84 + 0.1 * Math.sin(time * 9 + seed) + 0.06 * Math.sin(time * 21.3 + seed * 1.7);
+			const at = (g: Glow) => ({ x: v.x - sx + g.x, y: g.y, z: v.z - sz + g.z });
+			const out = glows.filter((g) => g.fire).map((g, n) => ({ ...at(g), r: 1.6 * flick(n), g: 0.74 * flick(n), b: 0.26 * flick(n), reach: 1.1 }));
+			if (night > 0.15) {
+				const dim = Math.min(1, (night - 0.15) / 0.3);
+				const lit = glows
+					.filter((g) => !g.fire)
+					.map(at)
+					.sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z))
+					.slice(0, LAMPS_LIT);
+				for (const [n, one] of lit.entries()) out.push({ ...one, r: 1.35 * dim * flick(n + 5), g: 0.98 * dim * flick(n + 5), b: 0.52 * dim, reach: 0.75 });
+			}
+			return out;
 		},
 		/** For tests: each village drawn, how much there is of it and which caches are left. */
 		debug: () =>

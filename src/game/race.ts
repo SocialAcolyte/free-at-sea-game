@@ -14,6 +14,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { type Course, type Mark, MOST_BUOYS, type Presence, type RaceBody, type RaceMessage, type RaceType } from "./net";
 import { ball, box, FRAGMENT, LAMP, painted, post, ring, type Rgb, shade, taper, vertex } from "./shapes";
+import { easeInOut } from "./feel";
 
 export type { Course, Mark, RaceMessage } from "./net";
 
@@ -164,6 +165,35 @@ export const fair = (course: Course, near?: Point) => {
 	});
 };
 
+/**
+ * Rubber banding, in races only (a race between two here, a race or an air race among many in match.ts): whoever is
+ * behind the leader is given a little more of their way, up to `boost` once `span` legs or more behind; the leader a
+ * little less, up to `drag` once that far ahead of the next. Within `dead` legs of each other nothing changes, and it
+ * eases in between. Each game works out its own player's share and gives it to its own craft only.
+ */
+export const BAND = { boost: 0.08, drag: 0.03, span: 1.5, dead: 0.1 } as const;
+/**
+ * How far along a course a racer is, in legs: the marks passed (`next`), and the share of the leg to the next mark
+ * run, by how near it they are. The first leg is reckoned as long as the second; once over the line, every leg.
+ */
+export const progressOf = (course: Course, next: number, at: Point) => {
+	const marks = [...course.buoys, course.finish];
+	if (next >= marks.length) return marks.length;
+	const to = marks[Math.max(0, next)]!;
+	const from = marks[next - 1];
+	const second = marks[1];
+	const leg = from ? Math.hypot(to.x - from.x, to.z - from.z) : second ? Math.hypot(second.x - to.x, second.z - to.z) : LEG_LONG;
+	const left = Math.hypot(to.x - at.x, to.z - at.z);
+	return Math.max(0, next) + Math.min(1, Math.max(0, 1 - left / Math.max(1, leg)));
+};
+/** The share of its way a racer's craft is given, from how far along they are and how far along the others are: 1 + `boost` at most, 1 − `drag` at the least. */
+export const bandOf = (mine: number, rivals: readonly number[]) => {
+	if (!rivals.length || !Number.isFinite(mine)) return 1;
+	const ease = (gap: number) => easeInOut((gap - BAND.dead) / (BAND.span - BAND.dead));
+	const best = Math.max(...rivals);
+	return best > mine ? 1 + BAND.boost * ease(best - mine) : 1 - BAND.drag * ease(mine - best);
+};
+
 export type Phase = "idle" | "challenged" | "accepted" | "countdown" | "racing" | "finished";
 /** How a race or a challenge ended: both crossed the line, it was turned down, nobody answered in time, it was called off before the start, somebody gave up, or somebody left the network. */
 export type Ending = "finish" | "declined" | "lapsed" | "withdrawn" | "quit" | "left";
@@ -207,12 +237,12 @@ export interface RaceState {
 }
 
 /** Each buoy's paint: ahead of the player, the next to pass (lit, with a ring on the water), and passed (dim). */
-type Look = "ahead" | "next" | "passed";
+export type Look = "ahead" | "next" | "passed";
 const WHITE: Rgb = [0.95, 0.95, 0.92];
 const DARK: Rgb = [0.08, 0.08, 0.1];
 
 /** A spar buoy, its foot in the water at 0: a float, a tall pole in the buoy's colour with a white band for each place in the order, and a ball on top. */
-const drawBuoy = (n: number, look: Look) => {
+export const drawBuoy = (n: number, look: Look) => {
 	const colour = BUOY_COLOURS[n % BUOY_COLOURS.length]!;
 	const [paint, band] = look === "passed" ? [shade(colour, 0.38), shade(WHITE, 0.45)] : [colour, WHITE];
 	const parts = [painted(taper(0.15, 0.27, 0.55, 0, 0.08, 0, 8), paint), painted(taper(0.2, 0.23, 0.08, 0, 0.24, 0, 8), band), painted(post(0.055, 1.75, 0, 1.2, 0, 6), paint)];
@@ -223,7 +253,7 @@ const drawBuoy = (n: number, look: Look) => {
 };
 
 /** The finish: a post at each end of its gate (along z), and a chequered banner between their tops. */
-const drawFinish = (look: Look) => {
+export const drawFinish = (look: Look) => {
 	const half = GATE / 2;
 	const parts: THREE.BufferGeometry[] = [];
 	for (const z of [-half, half]) {
@@ -520,6 +550,14 @@ export const createRace = (scene: TessellateScene, net: RaceNet, me: () => Racer
 		shift(dx: number, dz: number) {
 			drift = { x: dx, z: dz };
 			for (const d of drawn) place(d);
+		},
+		/** The share of its way the player's craft is given just now (`bandOf`): 1 but while racing, and once over the line. */
+		band() {
+			if (phase !== "racing" || !course || !other || mine !== null) return 1;
+			const them = net.peers().find((p) => p.id === other?.id);
+			if (!them) return 1;
+			const at = me();
+			return bandOf(progressOf(course, next, at), [progressOf(course, theirNext, them)]);
 		},
 		state(): RaceState {
 			const t = now();

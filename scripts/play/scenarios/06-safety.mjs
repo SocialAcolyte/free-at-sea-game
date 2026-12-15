@@ -28,7 +28,7 @@ export default [
 			truthy(report.userAgent.includes("Chrome"), "the browser");
 			matches(report.mode, /^creative \S+/i, "the world it is played in");
 			equal(report.errors.length, 1, "the errors");
-			equal([typeof report.game.clock, Array.isArray(report.game.bases), report.game.tier?.name], ["number", true, "Raft"], "and the game's account of itself");
+			equal([typeof report.game.clock, typeof report.game.size?.size], ["number", "number"], "and the game's account of itself");
 			more(60000, JSON.stringify(report).length, "short enough to paste");
 			ctx.note(`the report is ${JSON.stringify(report).length} characters`);
 			// A promise nobody caught is kept too.
@@ -48,12 +48,12 @@ export default [
 			const game = await ctx.open();
 			const slot = new URL(game.url).searchParams.get("slot");
 			await game.begin({ mode: "Creative" });
-			await game.call(`[g.testCredits(1111), g.save()]`);
+			await game.call(`[g.testRenown(1111 - g.debug().renown.total), g.save()]`);
 			// A second visit: its first save puts the first visit's by.
 			await game.reload();
 			await game.resume();
-			await game.call(`[g.testCredits(2222), g.save()]`);
-			equal(await game.dom(`JSON.parse(localStorage.getItem("free-at-sea:bak:12${slot}")).shared.credits`), 1111, "the save from before this visit is put by");
+			await game.call(`[g.testRenown(2222 - g.debug().renown.total), g.save()]`);
+			equal(await game.dom(`JSON.parse(localStorage.getItem("free-at-sea:bak:12${slot}")).shared.renown`), 1111, "the save from before this visit is put by");
 			// The save is cut short, as by a write that did not finish.
 			const cut = await game.dom(`(() => { const cut = localStorage.getItem(${JSON.stringify(SAVE(slot))}).slice(0, 200); window.__game().dispose(); localStorage.setItem(${JSON.stringify(SAVE(slot))}, cut); return cut; })()`);
 			await game.page.preload(`addEventListener("pagehide", (event) => event.stopImmediatePropagation(), true);`);
@@ -61,9 +61,9 @@ export default [
 			equal(await game.dom(`localStorage.getItem("free-at-sea:broken:12${slot}")`), cut, "the broken save is kept as it was found");
 			includes(await game.text("[data-saved]"), "could not be read", "the start screen says so");
 			await game.resume();
-			equal(await game.g(`d.credits`), 1111, "Continue opens the copy from before");
+			equal(await game.g(`d.renown.total`), 1111, "Continue opens the copy from before");
 			await game.call(`g.save()`);
-			equal(await game.dom(`JSON.parse(localStorage.getItem(${JSON.stringify(SAVE(slot))})).shared.credits`), 1111, "and it is saved as the world again");
+			equal(await game.dom(`JSON.parse(localStorage.getItem(${JSON.stringify(SAVE(slot))})).shared.renown`), 1111, "and it is saved as the world again");
 			equal(await game.dom(`localStorage.getItem("free-at-sea:broken:12${slot}")`), cut, "with the broken one still put by");
 		},
 	},
@@ -91,19 +91,19 @@ export default [
 			const game = await ctx.open();
 			const slot = new URL(game.url).searchParams.get("slot");
 			await game.begin({ mode: "Creative" });
-			await game.call(`g.testCredits(3333)`);
+			await game.call(`g.testRenown(3333 - g.debug().renown.total)`);
 			await game.dom(`(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.hidden; document.dispatchEvent(new Event("visibilitychange")); })()`);
-			equal(await game.dom(`JSON.parse(localStorage.getItem(${JSON.stringify(SAVE(slot))})).shared.credits`), 3333, "hiding the tab saves");
+			equal(await game.dom(`JSON.parse(localStorage.getItem(${JSON.stringify(SAVE(slot))})).shared.renown`), 3333, "hiding the tab saves");
 			const file = JSON.parse(await game.dom(`window.__saves.export()`));
-			equal(file.shared.credits, 3333, "the export is the save");
+			equal(file.shared.renown, 3333, "the export is the save");
 			falsy(await game.dom(`window.__saves.import("{ not a save")`), "a file that is not a save is refused");
 			truthy(await game.g(`d.time >= 0`), "and the game in play carries on");
-			file.shared.credits = 4444;
+			file.shared.renown = 4444;
 			await game.dom(`void setTimeout(() => window.__saves.import(${JSON.stringify(JSON.stringify(file))}), 0)`);
 			await sleep(300);
 			await game.waitDom(`document.body.dataset.screen === "menu"`, { timeout: 30000, what: "the start screen after the import" });
 			await game.resume();
-			equal(await game.g(`d.credits`), 4444, "Continue opens what was imported");
+			equal(await game.g(`d.renown.total`), 4444, "Continue opens what was imported");
 		},
 	},
 ];

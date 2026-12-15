@@ -31,8 +31,6 @@ import {
 	dominates,
 	siteRatings,
 	SITE_COLUMNS,
-	TAX_MAX,
-	TAX_STEP,
 	weatherAt,
 	WIND,
 } from "@/game/world";
@@ -61,28 +59,20 @@ describe("modes and maps", () => {
 		for (const mode of MODES) {
 			expect(mode.prices === 0).toBe(mode.creative);
 			if (!mode.creative) {
-				expect(mode.credits).toBeGreaterThan(0);
-				expect(mode.wages).toBeGreaterThan(0);
 				expect(mode.patience).toBeGreaterThan(0);
 			}
 			expect(mode.grow).toBeGreaterThan(0);
 		}
 	});
 
-	it("get harder in order: fewer credits, dearer builds, less patience", () => {
+	it("get harder in order: dearer builds, less patience", () => {
 		const [easy, medium, hard] = ["easy", "medium", "hard"].map((id) => MODES.find((m) => m.id === id));
 		expect(easy && medium && hard).toBeTruthy();
 		if (!easy || !medium || !hard) return;
-		expect(easy.credits).toBeGreaterThan(medium.credits);
-		expect(medium.credits).toBeGreaterThanOrEqual(hard.credits);
 		expect(easy.prices).toBeLessThan(medium.prices);
 		expect(medium.prices).toBeLessThan(hard.prices);
 		expect(easy.patience).toBeGreaterThan(medium.patience);
 		expect(medium.patience).toBeGreaterThan(hard.patience);
-	});
-
-	it("step taxes evenly up to the most", () => {
-		expect(TAX_MAX % TAX_STEP).toBe(0);
 	});
 });
 

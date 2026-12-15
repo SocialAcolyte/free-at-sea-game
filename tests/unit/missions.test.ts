@@ -8,11 +8,11 @@ import { ROSTER, VILLAGE_KINDS } from "@/game/villages";
 const world = () => {
 	const bag = new Map<ItemId, number>();
 	const built = new Map<string, number>();
-	const state = { tier: 1, now: 0, renown: 0, credits: 0, plans: [] as string[], settlers: [] as string[], told: [] as string[], said: [] as string[] };
+	const state = { size: 0, now: 0, renown: 0, credits: 0, plans: [] as string[], settlers: [] as string[], told: [] as string[], said: [] as string[] };
 	const view: MissionView = {
 		has: (item) => bag.get(item) ?? 0,
 		built: (what) => built.get(what) ?? 0,
-		tier: () => state.tier,
+		size: () => state.size,
 		get now() {
 			return state.now;
 		},
@@ -24,7 +24,6 @@ const world = () => {
 		},
 		give: (item, n) => void bag.set(item, (bag.get(item) ?? 0) + n),
 		take: (item, n) => void bag.set(item, Math.max(0, (bag.get(item) ?? 0) - n)),
-		credits: (amount) => void (state.credits += amount),
 		plan: (id) => void state.plans.push(id),
 		settler: (from, trade) => void state.settlers.push(`${from}:${trade}`),
 		told: (place) => void state.told.push(place),
@@ -46,7 +45,7 @@ const finish = (missions: ReturnType<typeof createMissions>, w: ReturnType<typeo
 	for (const o of m.objectives) {
 		if (o.kind === "deliver") w.bag.set(o.item, (w.bag.get(o.item) ?? 0) + o.n);
 		else if (o.kind === "build") w.built.set(o.what, o.n ?? 1);
-		else if (o.kind === "tier") w.state.tier = Math.max(w.state.tier, o.n);
+		else if (o.kind === "size") w.state.size = Math.max(w.state.size, o.n);
 		else if (o.kind === "reach") missions.note("reach", o.place);
 		else if (o.kind === "ferry") missions.note("reach", o.to);
 		else if (o.kind === "night") missions.note("night", o.place === "village:any" ? "village:salt" : o.place);
@@ -252,14 +251,14 @@ describe("a mission in hand", () => {
 		expect(missions.take("post-mail", 300)).toBe(true);
 		w.state.now = 420;
 		missions.note("reach", "village:boatyard");
-		const credits = w.state.credits;
+		const scrap = w.bag.get("scrap") ?? 0;
 		expect(missions.settle(w.view).paid.map((m) => m.id)).toEqual(["post-mail"]);
-		expect(w.state.credits).toBe(credits + 50);
+		expect(w.bag.get("scrap")).toBe(scrap + 5);
 		// Reached in time, it is not lost for the clock running on before it is looked at.
 		expect(missions.status("post-mail")).toBe("done");
 	});
 
-	it("pays in every kind: Renown, materials, credits, a plan, a settler, a place on the chart", () => {
+	it("pays in every kind: Renown, materials, a plan, a settler, a place on the chart", () => {
 		const w = world();
 		const missions = createMissions(undefined, w.host);
 		reach(missions, w, "post-berth");
@@ -270,8 +269,8 @@ describe("a mission in hand", () => {
 		finish(missions, w, "light-bell");
 		expect(w.state.plans).toContain("locker");
 		expect(w.state.renown).toBeGreaterThan(100);
-		expect(w.state.credits).toBeGreaterThan(100);
-		expect(rewardText({ renown: 20, items: [["fish", 4]], credits: 30, plan: "locker", settler: "Porter" })).toBe("Renown 20 · 4 fish · 30 credits · a plan · a settler");
+		expect(w.bag.get("scrap")).toBeGreaterThan(5);
+		expect(rewardText({ renown: 20, items: [["fish", 4]], plan: "locker", settler: "Porter" })).toBe("Renown 20 · 4 fish · a plan · a settler");
 	});
 
 	it("lends what it needs when it is taken, and can be given up and taken again", () => {
@@ -344,7 +343,7 @@ describe("the notice board", () => {
 			expect(missions.times("board-fish")).toBe(n);
 			expect(missions.status("board-fish")).toBe("open");
 		}
-		expect(w.state.credits).toBe(90);
+		expect(w.bag.get("scrap")).toBe(9);
 		expect(w.state.said).toEqual(["A job done", "A job done", "A job done"]);
 		// A job that is done wherever you are needs no going back.
 		missions.take("board-channel", 9);
@@ -415,7 +414,7 @@ describe("the log, the goal line and the save", () => {
 });
 
 describe("what villagers say", () => {
-	const view: TalkView = { light: "day", weather: "Clear", tier: 1, renown: 0, done: 0, of: 5, met: true, turn: 0 };
+	const view: TalkView = { light: "day", weather: "Clear", size: 0, renown: 0, done: 0, of: 5, met: true, turn: 0 };
 	const all = (v: Partial<TalkView>, kind = "fishing") => new Set(Array.from({ length: 24 }, (_, turn) => smallTalk(kind, { ...view, ...v, turn })));
 
 	it("changes with who you are to them, the hour, the weather, what you have done and how far your base has come", () => {
@@ -437,9 +436,9 @@ describe("what villagers say", () => {
 		expect(all({ weather: "Storm", met: false })).toEqual(storm);
 		const wind = all({ weather: "Windy" });
 		expect([...wind].some((line) => !day.has(line))).toBe(true);
-		const grown = all({ tier: 2 });
-		expect([...grown].some((line) => /tier|lamps/.test(line))).toBe(true);
-		expect([...day].some((line) => /tier|lamps show/.test(line))).toBe(false);
+		const grown = all({ size: 60 });
+		expect([...grown].some((line) => /grown|lamps/.test(line))).toBe(true);
+		expect([...day].some((line) => /grown|lamps show/.test(line))).toBe(false);
 		const known = all({ renown: 200 });
 		expect([...known].some((line) => !day.has(line))).toBe(true);
 		const settled = all({ done: 5 });
@@ -456,7 +455,7 @@ describe("what villagers say", () => {
 						`${kind} and ${other}`,
 					).toBe(false);
 		for (const kind of VILLAGE_KINDS) {
-			for (const v of [{}, { met: false }, { light: "dusk" as const }, { light: "night" as const }, { weather: "Storm" as const }, { weather: "Windy" as const }, { tier: 3, renown: 500, done: 5 }]) {
+			for (const v of [{}, { met: false }, { light: "dusk" as const }, { light: "night" as const }, { weather: "Storm" as const }, { weather: "Windy" as const }, { size: 90, renown: 500, done: 5 }]) {
 				for (const line of all(v, kind)) {
 					expect(line).not.toContain("!");
 					expect(line.length).toBeGreaterThan(15);

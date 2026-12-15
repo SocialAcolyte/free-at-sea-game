@@ -2,7 +2,7 @@
  * The first ten minutes, for somebody who has never played: fair weather on the first day, the premise read, a goal
  * that is the next step, hunger and a shark that teach before they cost, finds that can be seen, a field guide that
  * is filled by looking, a start screen that asks one thing at a time, a survey that is a choice, and a sea that
- * leaves a new base alone until it is an Outpost.
+ * leaves a new base alone until it has grown past a raft.
  */
 import { atLeast, atMost, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
 import { seaFor, sleep, until } from "../lib/game.mjs";
@@ -143,28 +143,23 @@ const SCENARIOS = [
 	},
 	{
 		name: "first-goals",
-		about: "The goal line says one thing: in the first hour, its next step, counted as it is done, with no list of goals under it; each step done brings the next on, and once the base is an Outpost the line is the next tier's needs",
+		about: "The goal line says one thing: the first chapter's goal and its next step, counted as it is done, with no list of goals under it; each step done brings the next on, and the base's size has its own account",
 		async run(ctx) {
 			const game = await fresh(ctx);
-			matches(await game.waitText("[data-goals]", /FIRST STEPS/i), /^FIRST STEPS \| TAKE 3 THINGS · 0 \/ 3$/i, "the line at the founding: the first step, and only that");
+			matches(await game.waitText("[data-goals]", /AFLOAT/i), /^I · AFLOAT \| GET THROUGH THE FIRST NIGHT AFLOAT \| TAKE 3 THINGS · 0 \/ 3$/i, "the line at the founding: the first chapter's goal and its first step, and only that");
 			equal(await game.text("[data-todo]"), "", "no list of goals under it");
-			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Cells 20 / 50 | To do: Machines 3 / 7", "what Outpost takes is in the tier's own account: thirty cells and four machines more than a new base starts with");
-			const needs = Object.fromEntries((await game.g(`d.tier.next.items`)).map((item) => [item.label.split(" ")[0], item.done]));
-			equal([needs.Cells, needs.Machines, needs.Renown], [false, false, false], "a new starter raft has neither the cells of deck, the machines nor the Renown Outpost takes");
+			includes((await game.call(`g.explain("size")`)).lines.join(" | "), "20 cells of deck", "the size's own account: the starter raft's cells of deck");
 			// Three things taken: the step is done, paid in Renown, and the next is the first tool.
 			await game.call(`g.testCount("gathered", 3)`);
-			matches(await game.waitText("[data-goals]", /FIRST TOOL/i), /^FIRST STEPS \| MAKE THE FIRST TOOL · 0 \/ 1$/i, "the next step");
+			matches(await game.waitText("[data-goals]", /FIRST TOOL/i), /^I · AFLOAT \| GET THROUGH THE FIRST NIGHT AFLOAT \| MAKE THE FIRST TOOL$/i, "the next step");
 			// The knife made is the first tool, and a meal is next.
 			await game.call(`[g.testGive("shell", 2), g.testGive("wood", 1), g.testGo("bench")]`);
 			await until(async () => /MAKE/i.test(await game.text("[data-prompt]")), { what: "Make to be offered at the workbench" });
 			await game.page.press("k");
 			await game.waitFor(`d.living.owned.includes("knife")`, { what: "the knife to be made" });
-			matches(await game.waitText("[data-goals]", /EAT A FISH/i), /^FIRST STEPS \| EAT A FISH · 0 \/ 1$/i, "the step after the tool");
+			matches(await game.waitText("[data-goals]", /EAT A FISH/i), /^I · AFLOAT \| GET THROUGH THE FIRST NIGHT AFLOAT \| EAT A FISH$/i, "the step after the tool");
 			atLeast(await game.g(`d.renown.total`), 3, "the steps done gave their Renown");
 			equal(await game.text("[data-todo]"), "", "and still no list under the line");
-			// An Outpost is past the first steps: the line is what Hamlet takes.
-			equal(await game.call(`g.testTier(1)`), "Outpost", "the base is put at Outpost");
-			matches(await game.waitText("[data-goals]", /TO HAMLET/i), /RESIDENTS \d+ \/ 5/i, "the next tier's needs");
 		},
 	},
 	{
@@ -181,7 +176,7 @@ const SCENARIOS = [
 			const lines = await game.text("[data-world-about]");
 			matches(
 				lines,
-				/DIFFICULTY · EASY \| 3 LIVES · ONE BACK EACH DAWN \| A FISH LASTS 88 S · FED LASTS 350 S \| A SHARK COMES AFTER 139 S IN OPEN WATER · THE FIRST ONLY CIRCLES \| A LOST LIFE TAKES 50% OF THE BAG · THE LAST TAKES ALL OF IT \| PRICES ×[\d.]+ · INCOME ×[\d.]+/i,
+				/DIFFICULTY · EASY \| 3 LIVES · ONE BACK EACH DAWN \| A FISH LASTS 88 S · FED LASTS 350 S \| A SHARK COMES AFTER 139 S IN OPEN WATER · THE FIRST ONLY CIRCLES \| A LOST LIFE TAKES 50% OF THE BAG · THE LAST TAKES ALL OF IT \| MOOD \+\d+ · A SAD HOUSEHOLD LEAVES AFTER \d+ S/i,
 				"Easy, as it is told",
 			);
 			falsy(/START WITH \d+ CREDITS/i.test(lines), `a purse to start with is promised (${lines})`);
@@ -438,7 +433,7 @@ const SCENARIOS = [
 			await game.reload();
 			const again = await first();
 			equal(again.slice(0, 3), ["New World", "Continue", "Lake"], "the first screen with a save");
-			matches(again[3], /^Mara Voe · Day 1 · Raft/, "the saved line");
+			matches(again[3], /^Mara Voe · Day 1 · Home/, "the saved line");
 			equal(again.slice(4, 5), ["Other worlds"], "the worlds, once there is one");
 			equal(again.filter((text) => /^new world$/i.test(text)).length, 1, "things called New World");
 			equal(again.filter((text) => /character|deckhand/i.test(text)).length, 0, "the look on the first screen");
@@ -497,7 +492,7 @@ const SCENARIOS = [
 	},
 	{
 		name: "first-wave",
-		about: "A new world is the Islands unless another place is picked; the sea leaves a Raft alone, the first wave is a day after Outpost at the soonest, and it is seen coming before it breaks; the radio tells of a wave only with a mast up",
+		about: "A new world is the Islands unless another place is picked; the sea leaves a raft alone, the first wave is a day after the base grows past one at the soonest, and it is seen coming before it breaks; the radio tells of a wave only with a mast up",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
@@ -512,17 +507,17 @@ const SCENARIOS = [
 			await game.started();
 			close(await game.g(`d.onboard.zoom`), 1, 0.02, "the view is not held close on the raft");
 
-			// A Raft is left alone however long it stays one: a day and a half on, nothing has come.
+			// A raft is left alone however long it stays one: a day and a half on, nothing has come.
 			await game.call(`[g.testBody({ hunger: 100 }), g.testRun(320, 0.1)]`);
-			equal(await game.g(`[d.tier.n, d.onboard.wave, d.onboard.surge]`), [0, null, 0], "no wave over a Raft after 320 s");
+			equal(await game.g(`[d.onboard.wave, d.onboard.surge]`), [null, 0], "no wave over a raft after 320 s");
 			falsy(/TIDAL WAVE/i.test(await game.text("[data-news]")), "and no news of one");
 
-			// At Outpost the sea leaves the town alone for a day; then a wave is seen coming before it breaks.
+			// Grown past a raft, the sea leaves the town alone for a day; then a wave is seen coming before it breaks.
 			const t0 = await game.g(`d.time`);
-			equal(await game.call(`g.testTier(1)`), "Outpost", "the base is put at Outpost");
-			atLeast((await game.g(`d.onboard.nextDisaster`)) - t0, 209, "seconds from Outpost to the first wave, at the soonest");
+			atLeast(await game.call(`g.testSize(57)`), 57, "the base is grown past a raft");
+			atLeast((await game.g(`d.onboard.nextDisaster`)) - t0, 209, "seconds from growing to the first wave, at the soonest");
 			await game.call(`[g.testBody({ hunger: 100 }), g.testRun(150), 0]`);
-			equal(await game.g(`[d.onboard.wave, d.onboard.surge]`), [null, 0], "no wave 150 s after Outpost");
+			equal(await game.g(`[d.onboard.wave, d.onboard.surge]`), [null, 0], "no wave 150 s after growing");
 			// Brought on: the front is out on the water, coming in, for twenty-four seconds before anything breaks.
 			for (let k = 0; k < 6 && !(await game.g(`d.onboard.wave`)); k++) await game.call(`[g.testDisaster(), g.testRun(0.2)]`);
 			const sighted = await game.g(`({ wave: d.onboard.wave, surge: d.onboard.surge })`);

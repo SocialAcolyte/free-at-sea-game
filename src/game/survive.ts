@@ -5,15 +5,16 @@
  */
 import type { KitSave } from "./living";
 import type { TodoSave } from "./todo";
+import type { PurposeSave } from "./purpose";
 import { ITEMS, type ItemId, itemIn, materialsFor } from "./saga";
 import type { FuelSave } from "./fuel";
 
 export type { ItemId };
 /** Every item, in the order the bag lists them. */
-export const ITEM_IDS: readonly ItemId[] = ["wood", "scrap", "stone", "shell", "kelp", "ore", "pearl", "fish", "fruit"];
+export const ITEM_IDS: readonly ItemId[] = ["wood", "scrap", "stone", "shell", "kelp", "ore", "pearl", "gem", "fish", "fruit"];
 /** What an item is called in a climate, one or many. */
 export const labelOf = (id: ItemId, map: string, n = 1) => (n === 1 ? itemIn(id, map).name : itemIn(id, map).plural);
-/** Credits one sells for at a Port or Dock, before the mode's wages; and hunger one takes off when eaten (0: not food). */
+/** What one is worth in a trade; and hunger one takes off when eaten (0: not food). */
 export const priceOf = (id: ItemId) => ITEMS[id].value;
 export const foodOf = (id: ItemId) => ITEMS[id].eat ?? 0;
 
@@ -41,12 +42,8 @@ export const REACH = 0.8;
 export const SHOAL_REACH = 3.8;
 /** Seconds between throws of the net into a shoal. */
 export const NET_EVERY = 2;
-/** The share of each stack in the bag lost with a life, and of credits a rescue costs (up to the most). */
+/** The share of each stack in the bag lost with a life. */
 export const LOSS = 0.5;
-export const FINE = 0.2;
-export const FINE_MOST = 150;
-/** Credits Survival begins with. */
-export const SURVIVAL_CREDITS = 10;
 /** The rise over the run a walker on land can climb, and the drop they will step down. */
 export const SLOPE = 1.4;
 export const DROP = 1.2;
@@ -65,8 +62,8 @@ export const wreckNear = (home: { x: number; z: number }, ground: (x: number, z:
 };
 
 export type Bill = [ItemId, number][];
-/** What a build of `credits` price takes in materials. */
-export const billFor = (id: string, credits: number): Bill => (Object.entries(materialsFor(id, credits)) as [ItemId, number][]).filter(([, n]) => n > 0);
+/** What a build `worth` so much takes in materials. */
+export const billFor = (id: string, worth: number): Bill => (Object.entries(materialsFor(id, worth)) as [ItemId, number][]).filter(([, n]) => n > 0);
 export const billText = (bill: Bill, map: string) => bill.map(([item, n]) => `${n} ${labelOf(item, map, n)}`).join(" · ");
 
 /**
@@ -107,6 +104,8 @@ export interface BodySave {
 	chart?: string;
 	/** The standing goals: what has been counted, which three stand, which are done. */
 	todo?: TodoSave;
+	/** The arc: the chapter open and how far along, the chapters closed and their recaps, and the ending if one was picked (purpose.ts). */
+	purpose?: PurposeSave;
 	/** The boat out, what is in each boat's tank or battery, the raft's fuel and the cans carried (fuel.ts). */
 	fuel?: FuelSave;
 }

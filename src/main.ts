@@ -9,16 +9,19 @@ import "@fontsource/anton";
 import { Vector3 } from "three";
 import { onFrame } from "@/lab/lib/motion";
 import type { Mood } from "./game/faces";
-import { type BiomeSpec, BIOMES, biomeForSave, biomeLines, biomeOf, GYM, HOME } from "./game/biomes";
+import { randomSeed, seedNumber } from "./game/atlas";
+import { type AtlasChoice, atlasInUse, atlasKey, type BiomeSpec, BIOMES, biomeForSave, biomeLines, biomeOf, GYM, HOME, useAtlas } from "./game/biomes";
 import { clearOrigin, createScenery } from "./game/scenery";
 import { createSeabed, floorAt, SEABED } from "./game/seabed";
 import { createCreatures } from "./game/creatures";
 import { createFollow } from "./game/follow";
 import { createStage } from "./game/stage";
 import { CRUISE, SLOW } from "./game/helm";
-import { type Act, createGame, type Game } from "./game/game";
-import { createNet, type Presence } from "./game/net";
+import type { Act, Game } from "./game/game";
+import { atlasAside, createNet, type Presence } from "./game/net";
+import { createMatch } from "./game/match";
 import { createRace } from "./game/race";
+import { gamesLine, type GamesView } from "./ui/games";
 import { createRaceLine, racersNear } from "./ui/racing";
 import { createLobby } from "./ui/lobby";
 import { claimSave, clearWorld, exportWorld, loadBackup, loadWorld, newWorld, saveBroken, storeWorld, type WorldHost } from "./game/bases";
@@ -29,23 +32,26 @@ import { wreckNear } from "./game/survive";
 import { $, $$, app, audio, body, calm, canvas, keys, prefs, remember } from "./ui/app";
 import { chartKey, chartPoint, toggleChart } from "./ui/chart";
 import "./ui/controls";
+import "./ui/bugs";
 import { FAKE } from "./ui/fake";
-import { answerCard, cueUp, currentPrompts, tipUnder, ui } from "./ui/hud";
+import { answerCard, cueUp, currentPrompts, tipUnder, toggleHints, ui } from "./ui/hud";
 import { touchMode } from "./ui/input";
 import { buttonsFor, createTouch, lookRate } from "./ui/touch";
 import { BUTTON, FACES, justPressed, PAD_DEAD, PAD_OUTER, readPad } from "./ui/pad";
 import { toggleJournal } from "./ui/journal";
 import { watchLayout } from "./ui/layout";
 import { panel, panelOpen } from "./ui/panels";
-import { picker, pickerKeyDown, pickerOpen, togglePicker } from "./ui/hotbar";
+import { picker, pickerBack, pickerKeyDown, pickerOpen, pickerTyping, togglePicker } from "./ui/hotbar";
 import { importSave, quality, sheet, sheetOpen, shut, toggleSheet } from "./ui/sheets";
 import { bestAfoot, chooser, savedLine, siteAbout, siteAboutAfoot, siteTable, siteTableAfoot } from "./ui/start";
 import { techKey, toggleTech } from "./ui/tech";
+import { packOpen, togglePack } from "./ui/pack";
 import { tour } from "./ui/tour";
 import { loading } from "./ui/loading";
+import { openCodes } from "./ui/codes";
+import { listenFor } from "./game/eggs";
 import { reportOf, watchErrors } from "./ui/report";
 
-const SLOW_FRAME = 1 / 38;
 /** Frames in a row that must throw before the player is told the game is stuck: about half a second. */
 const CRASH_RUN = 30;
 /** A mouse held by the view turns it by this much of what a drag of the same length does: a hand moves a mouse much further than it drags one. */
@@ -70,10 +76,32 @@ const act = (what: string) => {
 	tour.did("act");
 };
 
+/**
+ * The game itself (`game/game` and what only it uses) is a chunk of its own, the larger part of the script: the start
+ * screen is made without it, it is fetched once the start screen is up, and opening a world waits for it if it is not
+ * in yet. A fetch that failed is tried again the next time.
+ */
+let gameModule: typeof import("./game/game") | null = null;
+let gameFetch: Promise<void> | null = null;
+const gameReady = () =>
+	(gameFetch ??= import("./game/game").then(
+		(made) => void (gameModule = made),
+		(error: unknown) => {
+			gameFetch = null;
+			throw error;
+		},
+	));
+const createGame = (...args: Parameters<typeof import("./game/game").createGame>) => {
+	if (!gameModule) throw new Error("The game's script is not loaded yet");
+	return gameModule.createGame(...args);
+};
+
 const start = async () => {
+	// The scene's script is asked for at once, and comes while the line is first drawn.
+	const sceneScript = import("@/lab/tessellate/scene");
 	// What is made before the start screen is made a part at a time, the screen drawn between: the line says which.
 	await loading.stage("The sea");
-	const { createScene } = await import("@/lab/tessellate/scene");
+	const { createScene } = await sceneScript;
 	const compact = matchMedia("(max-width: 47.99rem)").matches;
 	// A phone, held either way: the lightest drawing the scene has.
 	const lite = matchMedia("(any-pointer: coarse)").matches && Math.min(innerWidth, innerHeight) < 600;
@@ -88,7 +116,7 @@ const start = async () => {
 	const worldAbout = { into: $("[data-world-about]") };
 	await loading.stage("The seabed");
 	// The land's own ground is set up first (the rock round a tower's foot is the seabed's too); a sea's land is raised below.
-	const scenery = createScenery(scene);
+	const scenery = createScenery(scene, { lite });
 	const seabed = createSeabed(scene);
 	await loading.stage("Life in the water");
 	// Whales, dolphins, sharks and the rest: on the start screen they keep to the middle of the water, in a game to the town.
@@ -226,11 +254,54 @@ const start = async () => {
 	seas.tell();
 	/** The difficulty a new world is made with. */
 	const theMode = () => (prefs.creative && CREATIVE ? CREATIVE : modes.get());
+	// The seed the seas are laid out on, and a world all of one sea. Left empty, the seed is one at random, made with the
+	// world. Neither is kept for the next world: that is a new seed unless one is typed. On a phone both are behind More.
+	const seedBox = $<HTMLInputElement>("[data-seed]");
+	const oneSea = $<HTMLButtonElement>("[data-one]");
+	let oneOn = false;
+	const tellSeeding = (what: "seed" | "one") => {
+		const head = document.createElement("b");
+		head.textContent = what === "seed" ? `Seed · ${seedBox.value.trim() || "Random"}` : `One sea · ${oneOn ? theSea().label : "Off"}`;
+		const lines = what === "seed" ? ["The same seed lays the seas out the same way", "Left empty, a seed at random: the chart shows it"] : oneOn ? [`The whole world is ${theSea().label}, again and again`, "No other sea, and none to find"] : ["Every sea, laid out by the seed"];
+		worldAbout.into.replaceChildren(
+			head,
+			...lines.map((line) => {
+				const span = document.createElement("span");
+				span.textContent = line;
+				return span;
+			}),
+		);
+	};
+	for (const kind of ["keydown", "keyup"] as const) seedBox.addEventListener(kind, (event) => event.stopPropagation());
+	for (const kind of ["input", "focus"] as const) seedBox.addEventListener(kind, () => tellSeeding("seed"));
+	oneSea.addEventListener("click", () => {
+		oneOn = !oneOn;
+		oneSea.setAttribute("aria-pressed", String(oneOn));
+		tellSeeding("one");
+		audio.start().then(() => audio.choose());
+	});
+	for (const kind of ["pointerenter", "focus"] as const) oneSea.addEventListener(kind, () => tellSeeding("one"));
+	const moreWorld = $<HTMLButtonElement>("[data-world-more]");
+	moreWorld.addEventListener("click", () => {
+		const open = !menu.hasAttribute("data-seeding-open");
+		menu.toggleAttribute("data-seeding-open", open);
+		moreWorld.setAttribute("aria-expanded", String(open));
+		if (open) tellSeeding("seed");
+		else seas.tell();
+	});
+	/**
+	 * How a new world's seas are laid out: on the seed typed or one at random, all of the sea chosen if One sea is on.
+	 * `?atlas=classic` (the browser suite's older scenarios, written on it) keeps the fixed atlas when nothing is typed.
+	 */
+	const theAtlas = (sea: BiomeSpec): AtlasChoice => {
+		const typed = seedBox.value.trim();
+		if (!typed && !oneOn && new URLSearchParams(location.search).get("atlas") === "classic") return {};
+		return { seed: typed || randomSeed(), ...(oneOn ? { one: sea.id } : {}) };
+	};
 
 	let look = lookFor(theMap(), theMap().opens);
 	/** False once another tab is found to have this world. */
 	let saveHere = true;
-	let slow = 0;
 	let clock = 0;
 	/** Seconds the clock has stood still under a sheet: the game's time leaves them out. */
 	let skew = 0;
@@ -408,6 +479,16 @@ const start = async () => {
 	 */
 	const aside = { x: 0, z: 0 };
 	let asideDone = false;
+	/**
+	 * The seas this world is laid out on, and where the frame everybody shares has its middle on them: told to the
+	 * others, so that two worlds on one seed can be put together seas and all. None for a world from before seeds.
+	 */
+	const sharedAtlas = (): Presence["atlas"] => {
+		const world = host?.world;
+		const key = world ? atlasKey({ seed: world.seed, one: world.one }) : "";
+		return world?.origin && key ? { key, x: world.origin[0] - aside.x, z: world.origin[1] - aside.z } : undefined;
+	};
+	net.frame(() => ({ atlas: sharedAtlas(), aside })); // net: where this world lies on the seas, for the ground dug and planted to be shared
 	const setAside = (playing: Game) => {
 		const id = net.self();
 		if (asideDone || !id) return;
@@ -416,6 +497,14 @@ const start = async () => {
 		const host = towns.filter((t) => t.id < id).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
 		if (!host) return;
 		asideDone = true;
+		// Two worlds on the same seed have the same seas in the same places: set aside by where each world's middle lies
+		// on them, everyone is where they are in the seas everybody sees, however far apart their towns. Only towns that
+		// would then stand on each other are moved apart, as below, a few boat lengths.
+		const aligned = atlasAside(sharedAtlas(), net.peers().find((p) => p.id === host.id)?.atlas);
+		if (aligned) {
+			Object.assign(aside, aligned);
+			if (towns.every((t) => Math.hypot(t.x - mine.x - aside.x, t.z - mine.z - aside.z) >= 12)) return;
+		}
 		const far = Math.hypot(host.x - mine.x, host.z - mine.z);
 		// Near enough to see and not on top of each other: as they are.
 		if (far >= 12 && far <= 30) return;
@@ -456,8 +545,9 @@ const start = async () => {
 		const p = game.presence();
 		return racersNear({ x: p.x + aside.x, z: p.z + aside.z }, net.peers().filter((peer) => peer.id !== net.self()));
 	};
-	const raceAct = (what: string) => {
+	const raceAct = (what: string): boolean | void => {
 		const s = race.state();
+		if ((what === "o" || what === "i") && s.phase === "idle" && gamesWantKeys()) return gamesAct(what);
 		if (what.startsWith("race:")) return race.challenge(what.slice(5));
 		if (what === "yes") return race.answer(true);
 		if (what === "no") return race.answer(false);
@@ -473,12 +563,58 @@ const start = async () => {
 		return false;
 	};
 	const raceLine = createRaceLine($("[data-race]"), raceAct, (key) => keys.text(key));
+	// Games with friends (match.ts): races for many and in the air, tag, king of the hill, capture the buoy, sea fights.
+	// Run in the frame everybody shares, as a race is.
+	const contestant = () => {
+		const p = game ? game.presence() : null;
+		return p ? { id: net.self(), name: prefs.player || p.name, x: p.x + aside.x, y: Math.max(0, p.y), z: p.z + aside.z, heading: p.heading } : { id: null, name: "", x: 0, y: 0, z: 0, heading: 0 };
+	};
+	/** A flare's dazzle: the whole view white, fading. */
+	const dazzle = () => {
+		const flash = document.createElement("div");
+		flash.style.cssText = "position:fixed;inset:0;background:#fff8e8;pointer-events:none;z-index:50";
+		document.body.append(flash);
+		flash.animate([{ opacity: 0.92 }, { opacity: 0 }], { duration: 1600, easing: "ease-in" }).finished.then(() => flash.remove(), () => flash.remove());
+	};
+	const match = createMatch(scene, net, contestant, {
+		hit: (kind, from, push) => {
+			game?.soaked(kind, from, push);
+			if (kind === "flare" && !matchMedia("(prefers-reduced-motion: reduce)").matches) dazzle();
+		},
+	});
+	const choosing = { open: false, length: 1 };
+	const gamesAct = (what: string) => {
+		const s = match.state();
+		if (what === "choose") return void (choosing.open = true);
+		if (what === "close") return void (choosing.open = false);
+		if (what === "length") return void (choosing.length = (choosing.length + 1) % 3);
+		if (what.startsWith("host:")) {
+			choosing.open = false;
+			return void match.open(what.slice(5) as Parameters<typeof match.open>[0], choosing.length);
+		}
+		if (what.startsWith("join:")) return void match.join(what.slice(5));
+		if (what.startsWith("decline:")) return void match.decline(what.slice(8));
+		if (what === "start") return void match.start();
+		if (what === "leave" || what === "done") return void match.leave();
+		// O joins the newest game opened near by, or puts away a finished one; I turns the newest down.
+		const invite = s.invites[0];
+		if (what === "o" && s.phase === "over") return void match.leave();
+		if (what === "o" && invite && (s.phase === "idle" || s.phase === "over")) return void match.join(invite.id);
+		if (what === "i" && invite && s.phase === "idle") return void match.decline(invite.id);
+	};
+	const gamesView = createRaceLine<GamesView>($("[data-games]"), gamesAct, (key) => keys.text(key), gamesLine);
+	/** Whether a game has the O and I keys just now: an invitation to it, or one that has finished. */
+	const gamesWantKeys = () => {
+		const s = match.state();
+		return s.phase === "over" || (s.phase === "idle" && s.invites.length > 0);
+	};
 	/** On the start screen, still: the others see this one as choosing. */
 	const waiting = () => net.send({ name: prefs.player || "A player", x: 0, y: 0, z: 0, heading: 0, vessel: null, tint: [0.95, 0.72, 0.1], playing: false });
 	const together = (playing: Game, box: DOMRect, away = false) => {
 		setAside(playing);
 		const me = playing.presence();
-		net.send({ ...me, ...(away ? { away } : {}), x: me.x + aside.x, z: me.z + aside.z, craft: me.craft && { ...me.craft, x: me.craft.x + aside.x, z: me.craft.z + aside.z }, base: movedTown(me.base, 1), name: prefs.player || me.name, look: prefs.skin });
+		const atlas = sharedAtlas();
+		net.send({ ...me, ...(away ? { away } : {}), ...(atlas ? { atlas } : {}), x: me.x + aside.x, z: me.z + aside.z, craft: me.craft && { ...me.craft, x: me.craft.x + aside.x, z: me.craft.z + aside.z }, base: movedTown(me.base, 1), name: prefs.player || me.name, look: prefs.skin });
 		const about = peersHere().filter((peer) => peer.playing !== false);
 		awayNow.clear();
 		for (const peer of about) if (peer.away) awayNow.add(peer.id);
@@ -564,6 +700,27 @@ const start = async () => {
 		snapping = true;
 		loop.redraw();
 	};
+	/** Who waits for the next frame's picture (bugs.ts), and the asking; and a burst under way. */
+	const grabs: ((blob: Blob | null) => void)[] = [];
+	let bursting: { n: number; shots: Promise<Blob | null>[]; done: (shots: (Blob | null)[]) => void } | null = null;
+	app.burst = (n) =>
+		new Promise((done) => {
+			if (bursting) return done([]);
+			bursting = { n: Math.max(1, Math.min(30, n)), shots: [], done };
+			loop.redraw();
+		});
+	app.grab = () =>
+		new Promise<Blob | null>((done) => {
+			grabs.push(done);
+			loop.redraw();
+			// A page that draws nothing (hidden, or no WebGL) still answers.
+			window.setTimeout(() => {
+				const at = grabs.indexOf(done);
+				if (at < 0) return;
+				grabs.splice(at, 1);
+				done(null);
+			}, 1500);
+		});
 	$("[data-picture-open]").addEventListener("click", () => setPicture(true));
 	let shownView = "";
 	// What goes wrong is kept, for a report; and a game that goes on throwing says so, once, and saves what it has.
@@ -627,6 +784,7 @@ const start = async () => {
 			// is not forfeited by looking at the settings.
 			together(game, canvas.getBoundingClientRect(), true);
 			race.tick(clock, 0);
+			match.tick(clock, 0);
 			return;
 		}
 		// The clock runs whatever the system says about motion: what keeps still for that is the view (the game is asked
@@ -669,6 +827,19 @@ const start = async () => {
 			snapping = false;
 			canvas.toBlob((blob) => blob && keep(blob), "image/png");
 		}
+		// A bug captured (bugs.ts): the same picture, handed to whoever asked; and a burst, one picture a frame.
+		if (grabs.length) {
+			const waiting = grabs.splice(0);
+			canvas.toBlob((blob) => waiting.forEach((done) => done(blob)), "image/png");
+		}
+		if (bursting) {
+			const run = bursting;
+			run.shots.push(new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85)));
+			if (run.shots.length >= run.n) {
+				bursting = null;
+				void Promise.all(run.shots).then(run.done);
+			} else loop.redraw();
+		}
 		// The canvas is marked as drawn to once, and again if the context was lost: not in every frame, and not while
 		// nothing is drawn because the programs are still being made ready.
 		if (!live && !warming) {
@@ -680,7 +851,25 @@ const start = async () => {
 		else waiting();
 		if (game) race.shift(game.drift().x + aside.x, game.drift().z + aside.z);
 		race.tick(t, dt);
-		raceLine.show(game ? { state: race.state(), near: raceNear() } : null);
+		// In a game with friends, the line offers no races: it is busy enough.
+		raceLine.show(game ? { state: race.state(), near: match.state().phase === "idle" ? raceNear() : [] } : null);
+		if (game) match.shift(game.drift().x + aside.x, game.drift().z + aside.z);
+		match.tick(t, dt);
+		// Rubber banding, in races only (game/race.ts `bandOf`): a little more way behind the leader, a little less in the lead.
+		game?.band(race.state().phase === "racing" ? race.band() : match.band());
+		if (game) {
+			// In a game that allows soaking, the game is told who may be soaked, where it sees them.
+			const targets = match.targets();
+			game.arena(targets.length ? { targets: () => peersHere().filter((p) => targets.includes(p.id)), soak: (id, kind, push) => void match.soaked(id, kind, push) } : null);
+		}
+		gamesView.show(game ? { state: match.state(), me: net.self(), near: raceNear().length, choosing: choosing.open, length: choosing.length } : null);
+		if (game) {
+			// The count to the off, the horn, each mark passed and the end, won or lost, heard (audio.ts `contestCue`).
+			const [rs, ms] = [race.state(), match.state()];
+			audio.contest("race", { count: rs.countdown, running: rs.phase === "racing", marks: rs.nextBuoy, result: rs.winner === "me" ? "win" : rs.winner === "them" ? "lose" : null });
+			const mine = ms.phase === "over" && ms.ended === "done" ? ms.table.find((row) => row.id === net.self()) : undefined;
+			audio.contest("match", { count: ms.countdown, running: ms.phase === "playing", marks: ms.next, result: mine ? (mine.place === 1 ? "win" : "lose") : null });
+		}
 		touch.show(Boolean(game) && !sheetOpen());
 		touch.update();
 		// Anything over the scene, or a view that is not from the eyes, has the mouse back.
@@ -698,11 +887,6 @@ const start = async () => {
 			style();
 		}
 
-		slow = dt > SLOW_FRAME ? slow + 1 : Math.max(slow - 1, 0);
-		if (slow > 45) {
-			slow = 0;
-			scene.coarsen();
-		}
 	}, { onError });
 	app.redraw = () => loop.redraw();
 
@@ -733,6 +917,23 @@ const start = async () => {
 			style();
 			held.clear();
 		});
+	// The bug hunt (bugs.ts) takes its pictures from each view in turn, as the buttons would set it.
+	app.view = {
+		now: () => (below ? "below" : game?.above ? "above" : "eyes"),
+		set: (to) => {
+			if (!game || body.hasAttribute("data-picture")) return false;
+			if (to === "below") {
+				// A swimmer's view goes under with them, and there is no below from the land.
+				if (game.swimming() || game.ashore()) return false;
+				if (!below) lookBelow(true);
+			} else {
+				if (below) lookBelow(false);
+				game.setAbove(to === "above");
+			}
+			style();
+			return true;
+		},
+	};
 	/** Marks the page for the view in use: from the eyes, from above (the planning view, where a tap builds), or below. */
 	const style = () => {
 		body.toggleAttribute("data-above", game?.above ?? false);
@@ -765,6 +966,8 @@ const start = async () => {
 		scene.frame(clock, 0, undefined, look);
 		// The seabed grows coral in warm water and kelp in cold; between the two it has both by region.
 		seabed.waters(map.id === "lagoon" ? "warm" : map.id === "north-swell" ? "cold" : null);
+		// And the life on it is laid from the world's seed: another world, other reefs and meadows.
+		seabed.lifeSeed(seedNumber(String(world.seed ?? world.place ?? "sea")));
 		play_(createGame({ calm, scene, seabed, scenery, host, place: world.place, site: base.at, compact, map, mode, audio, ui, save: base.save, creatures, name: prefs.name || undefined, skin: prefs.skin }));
 		// Everything the game has put in the scene is drawn with programs the GPU has not seen: thirty of them, which
 		// used to be compiled inside the first two frames (a third of a second each, the page frozen). They are made
@@ -798,9 +1001,13 @@ const start = async () => {
 		if (game || scouting || making) return;
 		making = true;
 		stage.strike();
-		await audio.start();
+		await Promise.all([audio.start(), gameReady()]);
 		const from = resume ? saved : null;
-		const sea = from ? biomeForSave(from.place, from.map) : theSea();
+		// The seas laid out as the world was made: on its seed, or the fixed atlas for a world from before there were
+		// seeds and for the practice lake. A new world's sea is where the seed has put it, the nearest the middle if twice.
+		useAtlas(from ? { seed: from.seed, one: from.one } : practising ? {} : theAtlas(theSea()));
+		const laidOut = atlasInUse();
+		const sea = from ? biomeForSave(from.place, from.map) : biomeOf(theSea().id);
 		const place = sea.id;
 		// A world is made a part at a time, the line under the title saying which.
 		loading.begin("world");
@@ -885,7 +1092,7 @@ const start = async () => {
 			survey.remove();
 			if (below) lookBelow(false);
 			// The first base, on the chosen site: the other five stay surveyed, to found later.
-			host = { world: { ...newWorld(sea.family, place, theMode().id, compact, site, chosen, surveyed), origin: [sea.x, sea.z], seas: [sea.id] }, sites, blocked };
+			host = { world: { ...newWorld(sea.family, place, theMode().id, compact, site, chosen, surveyed), origin: [sea.x, sea.z], seas: [sea.id], ...laidOut }, sites, blocked };
 			loading.begin("world");
 			await loading.stage("The town");
 			try {
@@ -955,7 +1162,7 @@ const start = async () => {
 	});
 	resume.addEventListener("click", () => void play(true).catch(failed));
 
-	// Anything with numbers behind it says so when pointed at: the readouts, the Town Hall, the lists.
+	// Anything with numbers behind it says so when pointed at: the readouts and the lists.
 	const hint = (target: Element): { title: string; lines: string[] } | null => {
 		const readout = target.closest<HTMLElement>("[data-explain]");
 		if (readout) return game?.explain(readout.dataset.explain ?? "") ?? null;
@@ -1061,6 +1268,8 @@ const start = async () => {
 			game.builderCopy();
 		}
 		if (mouseHeld() && game?.building() && event.button === 0 && !countered && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) game.builderHold(true);
+		// With a tool for digging in hand the button held works it, where the eyes are on, for as long as it is held.
+		if (event.button === 0 && !countered && !game?.building()) game?.workHold(true);
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		spread = gap();
 		try {
@@ -1113,6 +1322,7 @@ const start = async () => {
 			spread = 0;
 			if (event.button === 2 || end === "pointercancel") scopeButton = false;
 			if (event.button === 0) laid = (game?.builderHold(false) ?? 0) > 0;
+			if (event.button === 0 || end === "pointercancel") game?.workHold(false);
 		});
 	}
 	let fingered = false;
@@ -1211,6 +1421,7 @@ const start = async () => {
 		// The horn in the water, the trawl at the helm.
 		horn: () => act(game?.swimming() ? "horn" : "trawl"),
 		bag: () => app.bagToggle?.(),
+		pack: () => togglePack(),
 		race: () => void raceAct("o"),
 		raceNo: () => void raceAct("i"),
 		// The key that is up in the water is the strike, the tow and the hook when pressed.
@@ -1225,6 +1436,7 @@ const start = async () => {
 		style: (shift) => game?.builderStep("styles", shift ? -1 : 1),
 		pass: () => game?.builderPick("pass"),
 	};
+	const pilot = listenFor();
 	addEventListener("keydown", (event) => {
 		const key = event.key.toLowerCase();
 		keys.learn(event.code, event.key);
@@ -1240,7 +1452,7 @@ const start = async () => {
 		if (event.key === "Escape") {
 			// Escape leaves Picture; else it shuts the topmost thing; with nothing open it puts the build away.
 			if (picture) setPicture(false);
-			else if (pickerOpen()) picker(false);
+			else if (pickerOpen()) pickerBack();
 			else if (!shut()) {
 				game?.setTool(null);
 				game?.pickBlock(0);
@@ -1255,9 +1467,25 @@ const start = async () => {
 			return;
 		}
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
-		if (event.key === "?" || event.key === "F1") {
+		// F1 puts the key hints on the screen, or away (hud.ts); ? is the whole list of keys.
+		if (event.key === "F1") {
+			event.preventDefault();
+			return toggleHints();
+		}
+		if (event.key === "?") {
 			event.preventDefault();
 			return toggleSheet("help");
+		}
+		// ~ opens the Menu at its code line (game/cheats.ts).
+		if (event.key === "~" && !event.repeat) {
+			event.preventDefault();
+			return openCodes();
+		}
+		// A hidden thing (game/eggs.ts): the pilot's sequence, heard whatever else the keys do.
+		// (The sequence's own B opens the bag: it goes on being heard through it, and the bag is put away when it is done.)
+		if (!event.repeat && (!sheetOpen() || packOpen()) && pilot(event.code)) {
+			if (packOpen()) togglePack();
+			game?.sequence();
 		}
 		// In Picture the keys are the picture's: its own key saves it, the part keys step the hour, and the walking keys still walk.
 		if (picture) {
@@ -1267,10 +1495,10 @@ const start = async () => {
 			if (name) held.add(name);
 			return;
 		}
-		// The picker of parts has the keys while it is out: its own key shuts it, the arrows walk it, a number chooses the place to fill.
+		// The picker of parts has the keys while it is out: its own key shuts it (unless a search is being typed), the arrows walk it, the tabs and the search are its own.
 		if (pickerOpen()) {
-			if (bound === "parts" && !event.repeat) picker(false);
-			else if (pickerKeyDown(event)) event.preventDefault();
+			if (pickerKeyDown(event)) event.preventDefault();
+			else if (bound === "parts" && !event.repeat && !pickerTyping()) picker(false);
 			return;
 		}
 		if (bound === "parts" && !event.repeat && !sheetOpen() && !panelOpen() && !(on instanceof HTMLInputElement || on instanceof HTMLTextAreaElement) && game?.bar().shown) {
@@ -1324,6 +1552,10 @@ const start = async () => {
 		};
 		addEventListener("pointerup", sideways, { once: true });
 	}
+	// Safari on an iPhone has no full screen, and says so by `standalone` being false (it is true opened from the home
+	// screen, and missing in every other browser): there the start screen says how to have the game as an app.
+	const install = document.querySelector<HTMLElement>("[data-install]");
+	if (install && (navigator as Navigator & { standalone?: boolean }).standalone === false) install.hidden = false;
 
 	new ResizeObserver(() => {
 		boxed = null;
@@ -1351,8 +1583,12 @@ const start = async () => {
 	await Promise.race([drawn, new Promise((done) => window.setTimeout(done, START_PATIENCE))]);
 	loading.done();
 	body.dataset.screen = "menu";
+	// The start screen is up: the game's own script is fetched now, while the player reads it, when the page is idle.
+	const fetchGame = () => void gameReady().catch(() => {});
+	if (typeof requestIdleCallback === "function") requestIdleCallback(fetchGame, { timeout: 1500 });
+	else window.setTimeout(fetchGame, 300);
 	// For checking from the console that sound is running.
-	Object.assign(window, { __scene: scene, __racing: { race, near: () => raceNear(), act: raceAct, aside }, __audio: audio, __stage: stage, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __report: () => app.report?.() ?? "", __loading: loading, __net: net, __saves: { export: exportWorld, import: importSave } });
+	Object.assign(window, { __scene: scene, __racing: { race, match, near: () => raceNear(), act: raceAct, games: gamesAct, aside }, __audio: audio, __stage: stage, __game: () => game, __pictureSnap: () => snap(), __chartPoint: chartPoint, __creatures: creatures, __ui: ui, __sheet: sheet, __report: () => app.report?.() ?? "", __loading: loading, __net: net, __saves: { export: exportWorld, import: importSave } });
 };
 
 start().catch((error) => console.warn("Tessellate: no WebGL scene", error));

@@ -88,14 +88,28 @@ export const PARTS = [
 	{ id: "workbench", label: "Workbench", slot: "fill", kg: 120, m3: 0.1, seals: false, walk: "stop", group: "fit", about: "A timber bench with a vice and the tools hung over it: where things are made" },
 	{ id: "fueltank", label: "Fuel tank", slot: "fill", kg: 420, m3: 0.6, seals: false, walk: "stop", group: "fit", about: "A bunded steel tank and a pump with its hose: the base's fuel, and a boat moored near is filled from it" },
 	{ id: "cleat", label: "Mooring cleat", slot: "edge", kg: 15, m3: 0.01, seals: false, walk: "none", group: "fit", about: "A cast cleat on a fender board at a deck's edge: boats berth against it" },
-	{ id: "stall", label: "Trade stall", slot: "fill", kg: 140, m3: 0.1, seals: false, walk: "stop", group: "fit", about: "A counter under a striped awning: the bag sold here, and the residents' trade each shift" },
+	{ id: "stall", label: "Trade stall", slot: "fill", kg: 140, m3: 0.1, seals: false, walk: "stop", group: "fit", about: "A counter under a striped awning: the bag and the store are to hand here" },
 	{ id: "mast", label: "Radio mast", slot: "fill", kg: 90, m3: 0.05, seals: false, walk: "stop", group: "live", about: "A guyed aerial and a set in a box: hears a wave coming, and lets settlers call; 0.5 kWh a day, under open sky", power: -0.5, needs: "sky" },
-	{ id: "beacon", label: "Beacon", slot: "fill", kg: 220, m3: 0.1, seals: false, walk: "stop", group: "live", about: "A lantern room on a stone base: two storeys up or more, it halves what a wave takes and draws trade", needs: "sky" },
+	{ id: "beacon", label: "Beacon", slot: "fill", kg: 220, m3: 0.1, seals: false, walk: "stop", group: "live", about: "A lantern room on a stone base: two storeys up or more, it halves what a wave takes", needs: "sky" },
 	{ id: "cot", label: "Sick-bay cot", slot: "fill", kg: 60, m3: 0.05, seals: false, walk: "stop", group: "fit", about: "A cot and a cabinet of dressings: sleeps one, and a life lost mends here at dawn", sleeps: 1 },
 	{ id: "desk", label: "Desk", slot: "fill", kg: 45, m3: 0.05, seals: false, walk: "stop", group: "fit", about: "A schoolroom desk and its bench, a slate and a lamp: a service the base can count on" },
-	{ id: "labbench", label: "Lab bench", slot: "fill", kg: 200, m3: 0.15, seals: false, walk: "stop", group: "live", about: "A bench of glassware, a microscope and a fume hood: research goes faster, for 1.5 kWh a day", power: -1.5 },
+	{ id: "labbench", label: "Lab bench", slot: "fill", kg: 200, m3: 0.15, seals: false, walk: "stop", group: "live", about: "A bench of glassware, a microscope and a fume hood, for 1.5 kWh a day: it counts as scientists at work", power: -1.5 },
 	{ id: "dredge", label: "Dredge", slot: "fill", kg: 2200, m3: 1.2, seals: false, walk: "stop", group: "live", about: "A suction head on a boom, and a hopper: ore up off the seabed, for 3 kWh a day, under the water", power: -3, needs: "under" },
 	{ id: "crane", label: "Crane", slot: "fill", kg: 320, m3: 0.15, seals: false, walk: "stop", group: "fit", about: "A slewing jib on a post, out over the deck's edge: it swings what is stowed or sold between the deck and a boat alongside" },
+	// ── Glass, and what was missing from the frame of a house: kept after the rest, as above. ──
+	{ id: "pane", label: "Glass pane", slot: "edge", kg: 60, m3: 0.05, seals: true, walk: "stop", group: "build", about: "A storey of float glass in a slim frame, or butt-jointed with no frame at all: a wall to see through, above the water", styles: ["Framed", "Frameless"] },
+	{ id: "glassblock", label: "Glass block", slot: "fill", kg: 1100, m3: 2.4, seals: true, walk: "stop", group: "build", about: "Hollow blocks of pressed glass laid in mortar: a cell of solid wall that lets the light through" },
+	{ id: "glassfloor", label: "Glass floor", slot: "floor", kg: 240, m3: 0.3, seals: true, walk: "stand", group: "build", about: "Laminated glass on a steel frame: a floor to stand on and see the sea under", styles: ["Framed", "One sheet"] },
+	{ id: "ladder", label: "Ladder", slot: "fill", kg: 30, m3: 0.03, seals: false, walk: "stair", group: "build", about: "A steep ladder up a storey, where a stair will not fit", styles: ["Timber", "Steel"] },
+	{ id: "gate", label: "Gate", slot: "edge", kg: 35, m3: 0.02, seals: false, walk: "door", group: "build", about: "A rail with a gate in it, standing open: walked through in its middle", styles: ["Timber", "Steel"] },
+	{ id: "bench", label: "Bench", slot: "fill", kg: 35, m3: 0.04, seals: false, walk: "stop", group: "fit", about: "A slatted bench to sit and look at the sea from" },
+	// ── Plants for the decks: what makes a raft look lived on. ──
+	{ id: "palm", label: "Potted palm", slot: "fill", kg: 80, m3: 0.05, seals: false, walk: "post", group: "fit", about: "A young coconut palm in a glazed pot: walked round" },
+	{ id: "flowers", label: "Flower box", slot: "edge", kg: 45, m3: 0.03, seals: false, walk: "stop", group: "fit", about: "A timber box of flowers along a deck's edge", styles: ["Geraniums", "Marigolds", "Lavender"] },
+	{ id: "herbs", label: "Herb pots", slot: "fill", kg: 30, m3: 0.02, seals: false, walk: "stop", group: "fit", about: "Basil, mint and thyme in clay pots: a handful a day for the pot, under open sky", food: 0.01, needs: "sky" },
+	{ id: "vines", label: "Hanging vines", slot: "edge", kg: 12, m3: 0, seals: false, walk: "none", group: "fit", about: "Ivy and bougainvillea trailing from a beam along a cell's edge", styles: ["Ivy", "Bougainvillea"] },
+	// ── Draining a room under the water (dig.ts): kept after the rest, as above. ──
+	{ id: "pump", label: "Sump pump", slot: "fill", kg: 140, m3: 0.15, seals: false, walk: "stop", group: "live", about: "An electric pump on a room's floor, its hose out through the wall: the sea out of a room shut in under the water, 2 m³ a second, for 1 kWh a day", power: -1 },
 ] as const;
 /**
  * What one person needs in a day, to live out there: water, power, and food. Water is 100 litres: twice the basic
@@ -111,112 +125,121 @@ export const stylesOf = (id: string): readonly string[] => partOf(id)?.styles ??
 export const partOf = (id: string): PartSpec | undefined => PARTS.find((m) => m.id === id);
 
 /**
- * What a part costs outside Creative, from what it is made of: what is gathered (a driftwood baulk, a sheet of scrap
- * off the wreck, a stone off the beach, a bundle of kelp for rope and mulch) and credits for what the yard has to sell
- * because it cannot be gathered: glazing, cast acrylic, moulded foam, cement, canvas, lamps, and every machine.
+ * What a part costs outside Creative, from what it is made of, all of it gathered: a driftwood baulk, a sheet of scrap
+ * off the wreck, a stone off the beach, a bundle of kelp for rope and mulch, shells for glass, ore dug for what is cast.
  * A cell is 1.5 m square, so one item stands for roughly 60 to 100 kg of what goes into it; the heaviest parts (ballast,
- * a wave float) are charged less than their tonnes would say, so they can be built at all. Credits are at Medium's
- * prices (the mode scales them). A list is one cost a style, in the order of the part's styles; one cost is for them all.
+ * a wave float) are charged less than their tonnes would say, so they can be built at all. A list is one cost a style,
+ * in the order of the part's styles; one cost is for them all.
  */
-type Price = Partial<Record<ItemId | "credits", number>>;
+type Price = Partial<Record<ItemId, number>>;
 export const COSTS: Record<PartId, readonly Price[]> = {
 	// Larch boards on joists; open steel grating; a poured slab on scrap rebar; tiles bedded on boards.
 	floor: [{ wood: 3 }, { scrap: 2 }, { stone: 3, scrap: 1 }, { wood: 2, stone: 1 }],
 	// Boarded and shingled frames are all timber; render is lime and stone on the frame; corrugated is sheet over it.
 	wall: [{ wood: 3 }, { wood: 3 }, { wood: 2, stone: 2 }, { wood: 2, scrap: 1 }],
-	// A boarded frame with a glazed sash bought in.
-	window: [{ wood: 2, credits: 6 }],
+	// A boarded frame with a sash glazed in glass of shell and stone (docs/loop.md: glass is shell and stone).
+	window: [{ wood: 2, shell: 2, stone: 1 }],
 	// A panelled door: timber, and its hinges and latch from scrap.
 	door: [{ wood: 3, scrap: 1 }],
 	rail: [{ wood: 1 }, { scrap: 1 }, { wood: 1, kelp: 1 }, { wood: 2 }],
-	// Battens on rafters, under clay or slate (stone), sheet, thatch (kelp stands in for palm), or bought solar tiles.
-	roof: [{ wood: 2, stone: 2 }, { wood: 2, stone: 2 }, { wood: 2, scrap: 2 }, { wood: 2, kelp: 3 }, { wood: 2, scrap: 1, credits: 40 }],
+	// Battens on rafters, under clay or slate (stone), sheet, thatch (kelp stands in for palm), or solar tiles: glass on cells cast from ore.
+	roof: [{ wood: 2, stone: 2 }, { wood: 2, stone: 2 }, { wood: 2, scrap: 2 }, { wood: 2, kelp: 3 }, { wood: 2, shell: 2, stone: 1, ore: 1 }],
 	stair: [{ wood: 2 }, { scrap: 2 }],
-	// Moulded foam is bought; oil drums are welded from the wreck; a caisson is cast from stone.
-	float: [{ credits: 24 }, { scrap: 4 }, { stone: 5, scrap: 1 }],
-	// Fourteen tonnes of concrete: stone for the aggregate, the cement bought.
-	ballast: [{ stone: 10, credits: 10 }],
+	// Bundled kelp and timber; oil drums are welded from the wreck; a caisson is cast from stone.
+	float: [{ kelp: 4, wood: 1 }, { scrap: 4 }, { stone: 5, scrap: 1 }],
+	// Fourteen tonnes of concrete: stone for the aggregate, and shells burnt for the lime.
+	ballast: [{ stone: 10, shell: 2 }],
 	leg: [{ scrap: 2 }],
-	// Steel plate between frames; the port's thick glass bought in.
-	hull: [{ scrap: 6, credits: 8 }, { scrap: 7 }],
-	// Cast acrylic is bought: framed in steel, or one sheet.
-	glass: [{ scrap: 2, credits: 40 }, { scrap: 1, credits: 50 }],
-	// A round steel door with its seals and dogs machined.
-	lock: [{ scrap: 6, credits: 20 }],
+	// Plate rolled from ore between frames of scrap (docs/loop.md: hull walls and lock doors are ore).
+	hull: [{ scrap: 4, ore: 2 }, { scrap: 5, ore: 2 }],
+	// Thick glass of shell and stone: framed in steel, or one sheet.
+	glass: [{ scrap: 2, shell: 4, stone: 2 }, { scrap: 1, shell: 5, stone: 3 }],
+	// A round door cast from ore, with its seals and dogs machined.
+	lock: [{ scrap: 4, ore: 3 }],
 	post: [{ wood: 1 }, { scrap: 1 }],
-	lamp: [{ scrap: 1, credits: 4 }, { scrap: 2, credits: 6 }],
-	// A frame, and canvas bought.
-	awning: [{ wood: 1, credits: 4 }],
+	lamp: [{ scrap: 1, shell: 1 }, { scrap: 2, shell: 1 }],
+	// A frame, and a cover of woven kelp.
+	awning: [{ wood: 1, kelp: 2 }],
 	// Two timber berths on mattresses stuffed with dried kelp, as eelgrass mattresses were.
 	bunk: [{ wood: 2, kelp: 2 }],
 	table: [{ wood: 1 }],
 	// A timber bed of kelp mulch.
 	planter: [{ wood: 2, kelp: 3 }],
-	solar: [{ scrap: 1, credits: 30 }],
-	wind: [{ scrap: 2, credits: 40 }],
-	wave: [{ scrap: 10, credits: 100 }],
-	battery: [{ scrap: 1, credits: 120 }],
-	desal: [{ scrap: 2, credits: 80 }],
+	// Machines are cast from ore on frames of scrap (docs/loop.md); the best of them take a pearl as well.
+	solar: [{ scrap: 2, ore: 1, shell: 2, stone: 1 }],
+	wind: [{ scrap: 3, ore: 2, wood: 1 }],
+	wave: [{ scrap: 8, ore: 5, pearl: 1 }],
+	battery: [{ scrap: 2, ore: 4, pearl: 1 }],
+	desal: [{ scrap: 3, ore: 2, shell: 1 }],
 	// Welded from drums and plate off the wreck.
 	tank: [{ scrap: 3 }],
-	// A timber trough on a scrap stand; the pumps and lights bought.
-	bed: [{ wood: 1, scrap: 1, credits: 15 }],
+	// A timber trough on a scrap stand, with its pump and lights.
+	bed: [{ wood: 1, scrap: 2, kelp: 2 }],
 	// Rope laid from kelp, held down by a stone.
 	mussel: [{ kelp: 3, stone: 1 }],
 	kelp: [{ kelp: 2, stone: 1 }],
-	// A welded gantry, with its winch and chargers bought in.
-	dock: [{ scrap: 8, credits: 40 }],
+	// A welded gantry, with its winch and chargers.
+	dock: [{ scrap: 8, ore: 3 }],
 	// Netting laid from kelp on a timber ring, a float of scrap.
 	pen: [{ kelp: 3, wood: 2, scrap: 1 }],
 	workbench: [{ wood: 3, scrap: 1 }],
-	// A tank welded from plate; its pump and hose bought.
-	fueltank: [{ scrap: 4, credits: 20 }],
+	// A tank welded from plate, with its pump and hose.
+	fueltank: [{ scrap: 4, ore: 1 }],
 	cleat: [{ wood: 2, scrap: 1 }],
-	// A counter of boards; the canvas and the scales bought.
-	stall: [{ wood: 3, credits: 10 }],
-	mast: [{ scrap: 3, credits: 35 }],
-	beacon: [{ stone: 3, scrap: 2, credits: 20 }],
-	cot: [{ wood: 2, kelp: 2, credits: 15 }],
+	// A counter of boards under a kelp awning.
+	stall: [{ wood: 4, kelp: 1 }],
+	mast: [{ scrap: 3, ore: 2 }],
+	beacon: [{ stone: 3, scrap: 2, ore: 1 }],
+	cot: [{ wood: 2, kelp: 4 }],
 	desk: [{ wood: 2 }],
-	labbench: [{ scrap: 3, credits: 40 }],
-	dredge: [{ scrap: 6, credits: 60 }],
+	labbench: [{ scrap: 3, ore: 2 }],
+	dredge: [{ scrap: 6, ore: 3 }],
 	// A post and jib of scrap, a winch off the wreck.
 	crane: [{ scrap: 4, wood: 1 }],
+	// Glass is made of shell and stone; a pane's frame is scrap. Glass blocks are laid in lime and stone.
+	pane: [{ scrap: 1, shell: 2, stone: 1 }, { shell: 2, stone: 1 }],
+	glassblock: [{ stone: 2, shell: 3 }],
+	glassfloor: [{ scrap: 2, shell: 3, stone: 1 }, { scrap: 1, shell: 4, stone: 2 }],
+	ladder: [{ wood: 1 }, { scrap: 1 }],
+	gate: [{ wood: 2, scrap: 1 }, { scrap: 2 }],
+	bench: [{ wood: 2 }],
+	// A pot of stone and kelp mulch, and a palm grown from a nut found on the tide.
+	palm: [{ stone: 1, kelp: 2, wood: 1 }],
+	flowers: [{ wood: 1, kelp: 2 }],
+	herbs: [{ stone: 1, kelp: 1 }],
+	vines: [{ kelp: 2 }],
+	// A pump and its motor, on a frame of scrap.
+	pump: [{ scrap: 2, ore: 1 }],
 };
-/** A part's cost: the items it takes, in the order they are listed, and credits. */
+/** A part's cost: the items it takes, in the order they are listed. */
 export interface PartCost {
 	items: [ItemId, number][];
-	credits: number;
 }
-export const FREE: PartCost = { items: [], credits: 0 };
+export const FREE: PartCost = { items: [] };
 /** What taking a part away gives back of what it cost. */
 export const GIVES_BACK = 0.75;
-const costFrom = (price: Price): PartCost => ({ items: (Object.entries(price) as [ItemId | "credits", number][]).filter((pair): pair is [ItemId, number] => pair[0] !== "credits" && pair[1] > 0), credits: price.credits ?? 0 });
+const costFrom = (price: Price): PartCost => ({ items: (Object.entries(price) as [ItemId, number][]).filter(([, n]) => n > 0) });
 /** What a part costs in a style, at Medium's prices. */
 export const partCost = (id: string, style = 0): PartCost => {
 	const prices: readonly Price[] = id in COSTS ? COSTS[id as PartId] : [];
 	const price = prices[style] ?? prices[0];
 	return price ? costFrom(price) : FREE;
 };
-/** A cost with its credits at a mode's prices. */
-export const pricedAt = (cost: PartCost, prices: number): PartCost => ({ items: cost.items, credits: Math.round(cost.credits * prices) });
 /** Several costs added together, each `times` over. */
 export const sumCosts = (costs: readonly PartCost[], times = 1): PartCost => {
 	const items = new Map<ItemId, number>();
 	for (const cost of costs) for (const [id, n] of cost.items) items.set(id, (items.get(id) ?? 0) + n * times);
-	return { items: [...items], credits: costs.reduce((sum, cost) => sum + cost.credits * times, 0) };
+	return { items: [...items] };
 };
 /** What comes back when a part is taken away: most of each thing it cost, rounded. */
-export const backOf = (cost: PartCost): PartCost => ({ items: cost.items.map(([id, n]) => [id, Math.round(n * GIVES_BACK)] as [ItemId, number]).filter(([, n]) => n > 0), credits: Math.round(cost.credits * GIVES_BACK) });
-export const isFree = (cost: PartCost) => cost.credits <= 0 && cost.items.every(([, n]) => n <= 0);
-/** What is lacking to pay a cost, with `have` of each item and `credits` in hand: FREE when it can be paid. */
-export const shortOf = (cost: PartCost, have: (id: ItemId) => number, credits: number): PartCost => ({
+export const backOf = (cost: PartCost): PartCost => ({ items: cost.items.map(([id, n]) => [id, Math.round(n * GIVES_BACK)] as [ItemId, number]).filter(([, n]) => n > 0) });
+export const isFree = (cost: PartCost) => cost.items.every(([, n]) => n <= 0);
+/** What is lacking to pay a cost, with `have` of each item: FREE when it can be paid. */
+export const shortOf = (cost: PartCost, have: (id: ItemId) => number): PartCost => ({
 	items: cost.items.filter(([id, n]) => have(id) < n).map(([id, n]) => [id, n - have(id)]),
-	credits: Math.max(0, cost.credits - credits),
 });
 /** How many times over a cost can be paid. */
-export const howMany = (cost: PartCost, have: (id: ItemId) => number, credits: number) =>
-	Math.min(Infinity, ...cost.items.filter(([, n]) => n > 0).map(([id, n]) => Math.floor(have(id) / n)), ...(cost.credits > 0 ? [Math.floor(credits / cost.credits)] : []));
+export const howMany = (cost: PartCost, have: (id: ItemId) => number) => Math.min(Infinity, ...cost.items.filter(([, n]) => n > 0).map(([id, n]) => Math.floor(have(id) / n)));
 
 /** Paints. The first is the part's own. */
 export const COLOURS = [
@@ -281,7 +304,7 @@ export const barPlaceFor = (bar: Bar, at: number, want: BarSlot) => {
 };
 /**
  * What a part is mostly made of, for the sound it makes set down and the picture of what it lacks: the first thing on
- * its bill, or "bought" for what is all credits.
+ * its bill, or "bought" for what has nothing on it.
  */
 export const madeOf = (id: string, style = 0): ItemId | "bought" => partCost(id, style).items[0]?.[0] ?? "bought";
 /**
@@ -326,6 +349,11 @@ export interface Placed {
 	s: number;
 	/** Its mark, for a machine that upgrades where it stands (machines.ts): 1 is Mk I, and every part that does not upgrade. */
 	tier: number;
+	/**
+	 * For a part built before the town's money was cut, the mark it had then: it was paid for partly in credits, and
+	 * gives back only what it was paid in things (migrate.ts `paidBefore`). Not there for anything built since.
+	 */
+	before?: number;
 }
 /** What a part placed so is to somebody on foot, and whether it keeps the sea out. */
 const walkOf = (one: Placed | undefined) => (!one ? undefined : one.pass ? "none" : partOf(one.id)?.walk);
@@ -349,8 +377,12 @@ export const cellAt = (x: number, y: number, z: number, origin: { x: number; z: 
 /** The low corner of a cell. */
 export const cornerOf = ([x, y, z]: Cell, origin: { x: number; z: number }) => ({ x: origin.x + x * BLOCK, y: DECK_Y + y * RISE, z: origin.z + z * BLOCK });
 
-/** A part as saved: its cell, what it is, its turn, its paint, when it was set down, its style, whether it is walked through, and its mark (a save from before marks has none: Mk I). */
-export type BlockSave = [number, number, number, string, number?, number?, number?, number?, number?, number?][];
+/**
+ * A part as saved: its cell, what it is, its turn, its paint, when it was set down, its style, whether it is walked
+ * through, its mark (a save from before marks has none: Mk I), and for a part built before the town's money was cut,
+ * the mark it had then (`Placed.before`).
+ */
+export type BlockSave = [number, number, number, string, number?, number?, number?, number?, number?, number?, number?][];
 /** Where a part's mark starts in `packPart`: above its kind, which has ten bits of its own. */
 const MARK_BIT = 2 ** 20;
 /** A part's kind, style, turn, paint, whether it is walked through, and its mark, as one number, for sending; and back. A number from before marks unpacks at Mk I. */
@@ -429,15 +461,39 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 	/** Empty cells the sea cannot reach, shut in by parts that seal: found again whenever anything changes. */
 	let airAt = -1;
 	let air = new Set<string>();
+	/** The cells taken up by parts that seal as the shut-in cells were last found: one emptied since held no sea. */
+	let filledWas = new Set<string>();
 	const findAir = () => {
 		if (airAt === stamp) return air;
 		airAt = stamp;
-		air = new Set<string>();
+		// Too big a build to look through: the rooms are left as they were last found, and the sea in them with them.
+		const found = shutIn();
+		if (!found) return air;
+		air = found;
+		// A cell opened to the sea holds none of its own any more; one shut in just now that was open to the sea, under
+		// the water, is shut in full of it (as deep as the sea outside stands in it), to be pumped out. One that was taken
+		// up by a part that sealed (a fill taken out of a dry room) held no sea, and is as dry as it was.
+		for (const k of sea.keys()) if (!air.has(k)) sea.delete(k);
+		if (airWas) {
+			for (const k of air) {
+				if (airWas.has(k) || filledWas.has(k)) continue;
+				const full = under(Number(k.split(",")[1]));
+				if (full > 0) sea.set(k, full);
+			}
+			if (air.size !== airWas.size || [...air].some((k) => !airWas?.has(k))) wetStamp++;
+		}
+		airWas = air;
+		filledWas = new Set([...parts.values()].filter((one) => one.slot === "c" && sealsOf(one)).map(({ at }) => ckey(at[0], at[1], at[2])));
+		return air;
+	};
+	/** The empty cells the sea cannot reach from outside the build; null for a build too big to look through. */
+	const shutIn = (): Set<string> | null => {
+		const air = new Set<string>();
 		if (!parts.size) return air;
 		let [x0, x1, y0, y1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
 		for (const { at } of parts.values()) [x0, x1, y0, y1, z0, z1] = [Math.min(x0, at[0]), Math.max(x1, at[0]), Math.min(y0, at[1]), Math.max(y1, at[1]), Math.min(z0, at[2]), Math.max(z1, at[2])];
 		[x0, x1, y0, y1, z0, z1] = [x0 - 1, x1 + 1, y0 - 1, y1 + 1, z0 - 1, z1 + 1];
-		if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 4_000_000) return air;
+		if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 4_000_000) return null;
 		// Everything the sea reaches from outside the box; what is left empty is shut in.
 		const reached = new Set<string>();
 		const queue: [number, number, number][] = [[x0, y0, z0]];
@@ -455,6 +511,70 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 		}
 		for (let x = x0 + 1; x < x1; x++) for (let y = y0 + 1; y < y1; y++) for (let z = z0 + 1; z < z1; z++) if (!reached.has(ckey(x, y, z)) && !filled(x, y, z)) air.add(ckey(x, y, z));
 		return air;
+	};
+	// ── The sea in a room: shut in with it, pumped out of it, let back in ──
+	/** How full of the sea each shut-in cell is: 0 dry to 1 full to its ceiling. Rooms there before this game began are dry. */
+	const sea = new Map<string, number>();
+	/** The shut-in cells as last found: those not among them are new, and full of whatever sea was round them. */
+	let airWas: Set<string> | null = null;
+	/** Goes up whenever the sea in a room rises or falls, or a room is opened or closed. */
+	let wetStamp = 0;
+	/** Each room: its shut-in cells, joined where the sea in one could run into the next. Found again with what is built. */
+	let roomsAt = -1;
+	let roomOf = new Map<string, number>();
+	let roomCells: string[][] = [];
+	const rooms = () => {
+		const air = findAir();
+		if (roomsAt === stamp) return { roomOf, roomCells };
+		roomsAt = stamp;
+		roomOf = new Map();
+		roomCells = [];
+		for (const start of air) {
+			if (roomOf.has(start)) continue;
+			const n = roomCells.length;
+			const cells = [start];
+			roomOf.set(start, n);
+			for (let i = 0; i < cells.length; i++) {
+				const [x, y, z] = (cells[i] as string).split(",").map(Number) as [number, number, number];
+				for (const d of SIDES6) {
+					const k = ckey(x + d[0], y + d[1], z + d[2]);
+					if (!air.has(k) || roomOf.has(k) || !open(x, y, z, d)) continue;
+					roomOf.set(k, n);
+					cells.push(k);
+				}
+			}
+			roomCells.push(cells);
+		}
+		return { roomOf, roomCells };
+	};
+	/** The room a cell is in: its cells, or null if the cell is not shut in. */
+	const roomWith = (x: number, y: number, z: number) => {
+		const { roomOf: of, roomCells: cells } = rooms();
+		const n = of.get(ckey(x, y, z));
+		return n === undefined ? null : (cells[n] ?? null);
+	};
+	/** How much sea a room holds, in cells' worth. */
+	const held = (cells: readonly string[]) => cells.reduce((sum, k) => sum + (sea.get(k) ?? 0), 0);
+	/**
+	 * Lets `volume` cells' worth of sea stand in a room as water does: the lowest storey filled first, then the next.
+	 * No cell is filled higher than the sea outside stands in it (a room is never pumped full).
+	 */
+	const settle = (cells: readonly string[], volume: number) => {
+		const storeys = new Map<number, string[]>();
+		for (const k of cells) {
+			const y = Number(k.split(",")[1]);
+			storeys.set(y, [...(storeys.get(y) ?? []), k]);
+			sea.delete(k);
+		}
+		let left = Math.max(0, volume);
+		for (const y of [...storeys.keys()].sort((a, b) => a - b)) {
+			const here = storeys.get(y) ?? [];
+			const fill = Math.min(under(y), left / here.length);
+			if (fill <= 1e-6) break;
+			for (const k of here) sea.set(k, fill);
+			left -= fill * here.length;
+		}
+		wetStamp++;
 	};
 	/** Each column's storeys with anything in them, lowest first: walking asks about columns many times a frame. */
 	const columns = new Map<string, number[]>();
@@ -548,8 +668,54 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 		stack: (x: number, z: number): readonly number[] => column(x, z),
 		at: (x: number, y: number, z: number, slot: Slot) => get(x, y, z, slot) ?? null,
 		all: () => [...parts.values()],
-		/** Whether a cell is shut in from the sea: a room, dry however deep it is. */
+		/** Whether a cell is shut in from the sea: a room, dry however deep it is once it has been pumped out. */
 		dry: (x: number, y: number, z: number) => findAir().has(ckey(x, y, z)),
+		/** How full of the sea a shut-in cell is: 0 dry (or not shut in) to 1 full to its ceiling. */
+		water: (x: number, y: number, z: number) => (findAir().has(ckey(x, y, z)) ? (sea.get(ckey(x, y, z)) ?? 0) : 0),
+		/** Goes up whenever the sea in a room rises or falls: what draws it looks at this. */
+		wetStamp: () => (findAir(), wetStamp),
+		/** The room a cell is in, as its cells and the sea in it (cells' worth), or null if the cell is not shut in. */
+		room(x: number, y: number, z: number) {
+			const cells = roomWith(x, y, z);
+			return cells ? { cells: cells.map((k) => k.split(",").map(Number) as unknown as Cell), held: held(cells), most: cells.reduce((sum, k) => sum + under(Number(k.split(",")[1])), 0) } : null;
+		},
+		/** Takes `cells` cells' worth of sea out of the room a cell is in (a cell is 6.75 m³). What was taken. */
+		pump(x: number, y: number, z: number, cells: number) {
+			const room = roomWith(x, y, z);
+			if (!room || !(cells > 0)) return 0;
+			const had = held(room);
+			if (had <= 0) return 0;
+			const took = Math.min(had, cells);
+			settle(room, had - took);
+			return took;
+		},
+		/** Lets the sea into the room a cell is in, as far as it stands outside: a door opened under the water. Whether any came in. */
+		flood(x: number, y: number, z: number) {
+			const room = roomWith(x, y, z);
+			if (!room) return false;
+			const most = room.reduce((sum, k) => sum + under(Number(k.split(",")[1])), 0);
+			if (held(room) >= most - 1e-6) return false;
+			settle(room, most);
+			return true;
+		},
+		/** Every shut-in cell with any sea in it, and how full it is: for drawing the water's top in each room. */
+		pools: () => {
+			const air = findAir();
+			return [...sea].filter(([k, v]) => v > 0.001 && air.has(k)).map(([k, v]) => [...(k.split(",").map(Number) as [number, number, number]), v] as [number, number, number, number]);
+		},
+		/** The sea in its rooms, for the save: each wet cell and how full it is, in hundredths. */
+		saveSea: () => [...sea].filter(([, v]) => v > 0.001).map(([k, v]) => [...(k.split(",").map(Number) as [number, number, number]), Math.round(v * 100)] as [number, number, number, number]),
+		/** Puts back the sea in its rooms from a save; a cell that is not shut in any more is left out. */
+		loadSea(rows: unknown) {
+			if (!Array.isArray(rows)) return;
+			const air = findAir();
+			for (const row of rows) {
+				if (!Array.isArray(row) || row.length < 4 || !row.every(Number.isFinite)) continue;
+				const k = ckey(row[0], row[1], row[2]);
+				if (air.has(k)) sea.set(k, Math.max(0, Math.min(1, row[3] / 100)));
+			}
+			wetStamp++;
+		},
 		/** What is at a point, if anything is (as a ray or a walker would meet it): for telling whether another build is in the way. */
 		hitAt: (x: number, y: number, z: number, origin: { x: number; z: number }) => pointHit(x - origin.x, y, z - origin.z),
 		/** The low and high cells of what is built, across the water (x0, z0, x1, z1), or null with nothing built: kept until it changes. */
@@ -578,11 +744,11 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 			return Math.abs(along) > DOOR_HALF;
 		},
 		/** Puts a part in a cell, turned and painted. False if its place there is taken, or it is not a part or a paint there is. */
-		put(x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0, style = 0, pass = false, tier = 1) {
+		put(x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0, style = 0, pass = false, tier = 1, before = 0) {
 			const slot = slotOf(id, turn);
 			if (!slot || ![x, y, z].every(Number.isInteger) || parts.has(key(x, y, z, slot)) || !COLOURS[colour]) return false;
 			const kinds = stylesOf(id).length;
-			parts.set(key(x, y, z, slot), { at: [x, y, z], slot, id: id as PartId, turn: quarter(turn), colour, born: Number.isFinite(born) ? born : 0, style: Number.isInteger(style) && style >= 0 && style < kinds ? style : 0, pass: !!pass, s, tier: markOf(id, tier) });
+			parts.set(key(x, y, z, slot), { at: [x, y, z], slot, id: id as PartId, turn: quarter(turn), colour, born: Number.isFinite(born) ? born : 0, style: Number.isInteger(style) && style >= 0 && style < kinds ? style : 0, pass: !!pass, s, tier: markOf(id, tier), ...(before >= 1 ? { before: markOf(id, before) } : {}) });
 			reindex(x, z, y, true);
 			stamp++;
 			return true;
@@ -713,7 +879,8 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 			for (const k of findAir()) {
 				const y = Number(k.split(",")[1]);
 				rooms++;
-				const up = (SEA_DENSITY * CELL_M3 * under(y)) / 1000;
+				// What of the room is still full of the sea lifts nothing.
+				const up = (SEA_DENSITY * CELL_M3 * Math.max(0, under(y) - (sea.get(k) ?? 0))) / 1000;
 				lift += up;
 				liftAt += up * (DECK_Y + (y + 0.5) * RISE) * 12;
 			}
@@ -756,12 +923,17 @@ export const createBlocks = (saved: BlockSave = [], s = 0) => {
 			}
 			return out;
 		},
-		save: (): BlockSave => [...parts.values()].map(({ at, id, turn, colour, born, style, pass, tier }) => (tier > 1 ? [at[0], at[1], at[2], id, turn, colour, Math.round(born), style, pass ? 1 : 0, tier] : [at[0], at[1], at[2], id, turn, colour, Math.round(born), style, pass ? 1 : 0])),
+		save: (): BlockSave =>
+			[...parts.values()].map(({ at, id, turn, colour, born, style, pass, tier, before }) =>
+				before ? [at[0], at[1], at[2], id, turn, colour, Math.round(born), style, pass ? 1 : 0, tier, before] : tier > 1 ? [at[0], at[1], at[2], id, turn, colour, Math.round(born), style, pass ? 1 : 0, tier] : [at[0], at[1], at[2], id, turn, colour, Math.round(born), style, pass ? 1 : 0],
+			),
 	};
-	for (const row of saved) if (Array.isArray(row) && typeof row[3] === "string") api.put(Number(row[0]), Number(row[1]), Number(row[2]), row[3], Number(row[4] ?? 0), Number(row[5] ?? 0), Number(row[6] ?? 0), Number(row[7] ?? 0), row[8] === 1, Number(row[9] ?? 1));
+	for (const row of saved) if (Array.isArray(row) && typeof row[3] === "string") api.put(Number(row[0]), Number(row[1]), Number(row[2]), row[3], Number(row[4] ?? 0), Number(row[5] ?? 0), Number(row[6] ?? 0), Number(row[7] ?? 0), row[8] === 1, Number(row[9] ?? 1), Number(row[10] ?? 0));
 	stamp = 0;
 	airAt = -1;
 	boxAt = -1;
+	// What was built before this game began is as it was left: its rooms dry, unless the save says what sea is in them.
+	findAir();
 	return api;
 };
 export type Blocks = ReturnType<typeof createBlocks>;

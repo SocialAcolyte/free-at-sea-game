@@ -66,6 +66,8 @@ interface Options {
 	/** How high the land stands at a point of the world; null where there is none. */
 	ground: (x: number, z: number) => number | null;
 	solid: (x: number, z: number) => boolean;
+	/** The top of the ground at a point of the world under the water: the seabed, or an island's flank where it stands over it (solid.ts). The seabed's own by default. */
+	floor?: (x: number, z: number) => number;
 	shoals: readonly { x: number; y: number; z: number }[];
 	/** What was taken and is not back yet: each find and the clock time it returns. */
 	taken?: [number, number][];
@@ -75,7 +77,7 @@ interface Options {
 	meadows?: readonly { x: number; y: number; z: number }[];
 }
 
-export const createHarvest = (scene: TessellateScene, { climate, ground, solid, shoals, taken, wreck, meadows }: Options) => {
+export const createHarvest = (scene: TessellateScene, { climate, ground, solid, floor = floorAt, shoals, taken, wreck, meadows }: Options) => {
 	const holds = CLIMATE[climate] ?? (CLIMATE["high-seas"] as (typeof CLIMATE)[string]);
 	const finds: Find[] = [];
 	const add = (item: ItemId, lies: Lies, x: number, y: number, z: number, gives: number, back = BACK) => {
@@ -98,7 +100,7 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 				// In a lagoon the weed is seagrass, and seagrass grows in the meadows on the shelf: the find is put in one (it keeps its number).
 				const meadow = item === "kelp" && climate === "lagoon" && meadows?.length ? meadows[Math.floor(hashed(n, k * 7 + 6) * meadows.length)] : undefined;
 				if (meadow) add(item, "bed", meadow.x + (hashed(n, k * 7 + 8) - 0.5) * 0.6, meadow.y, meadow.z + (hashed(n, k * 7 + 9) - 0.5) * 0.6, 1);
-				else add(item, "bed", x, floorAt(x, z), z, item === "kelp" ? 2 : item === "ore" && pick < 0.25 ? 2 : 1);
+				else add(item, "bed", x, floor(x, z), z, item === "kelp" ? 2 : item === "ore" && pick < 0.25 ? 2 : 1);
 			}
 			// Afloat: driftwood and wreckage.
 			if (hashed(n, 31) < holds.afloat) {
@@ -129,7 +131,7 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		for (let k = 0; k < 14; k++) {
 			const [a, r] = [k * 2.4 + hashed(k, 71) * 0.8, 1.6 + hashed(k, 72) * 4.2];
 			const [x, z] = [wreck.x + r * Math.cos(a), wreck.z + r * Math.sin(a)];
-			if (ground(x, z) === null) add(k % 3 === 2 ? "wood" : "scrap", "bed", x, floorAt(x, z), z, k % 4 === 0 ? 2 : 1, BACK * 2);
+			if (ground(x, z) === null) add(k % 3 === 2 ? "wood" : "scrap", "bed", x, floor(x, z), z, k % 4 === 0 ? 2 : 1, BACK * 2);
 		}
 	}
 
@@ -161,6 +163,8 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 	const placing = new THREE.Matrix4();
 	const turn = new THREE.Quaternion();
 	const UP = new THREE.Vector3(0, 1, 0);
+	/** Finds that hang in the water where they were put, not on the bottom. */
+	const hanging = new Set<number>();
 	const [spot, size] = [new THREE.Vector3(), new THREE.Vector3()];
 	const show = (find: Find, on: boolean) => {
 		const where = slot.get(find.id);
@@ -250,8 +254,28 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		 * Lays driftwood afloat at points of the world, for a new save's first minutes: each is a find like any other but
 		 * does not come back once taken. Called once for a world, with the same points each time it is opened.
 		 */
-		strew(points: readonly { x: number; z: number }[]) {
+		strew(points: readonly { x: number; z: number }[], hung: readonly { x: number; y: number; z: number }[] = []) {
 			if (!points.length) return;
+			// And what went down with the wreck: salvage caught a few fathoms under the raft, each piece worth three, so
+			// the first minutes have a reason to go under. Not laid on the bottom, which may be far below a first breath.
+			if (hung.length) {
+				const sunk = scene.adopt(new THREE.InstancedMesh(prop("scrap"), still, hung.length));
+				sunk.name = "harvest:scrap:hung";
+				sunk.frustumCulled = false;
+				sunk.position.copy(birds.glide.position);
+				pools.set("scrap:hung", { mesh: sunk, ids: [], lies: "bed" });
+				hung.forEach((point, n) => {
+					const find: Find = { id: finds.length, item: "scrap", lies: "bed", x: point.x, y: point.y, z: point.z, gives: 3, back: 1e9 };
+					finds.push(find);
+					hanging.add(find.id);
+					const key = gridKey(Math.floor(find.x / GRID), Math.floor(find.z / GRID));
+					const list = grid.get(key);
+					if (list) list.push(find);
+					else grid.set(key, [find]);
+					slot.set(find.id, { mesh: sunk, at: n });
+					show(find, !out.has(find.id));
+				});
+			}
 			const mesh = scene.adopt(new THREE.InstancedMesh(prop("wood"), afloat, points.length));
 			mesh.name = "harvest:wood:float";
 			mesh.frustumCulled = false;
@@ -391,6 +415,19 @@ export const createHarvest = (scene: TessellateScene, { climate, ground, solid, 
 		/** For tests: the nearest find of a kind to a point, taken or not. */
 		find(item: ItemId, lies: Lies, x: number, z: number) {
 			return finds.filter((find) => find.item === item && find.lies === lies && ready(find)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] ?? null;
+		},
+		/**
+		 * Lays again on the ground what lies on it, wherever it has been dug lower than when the finds were laid out (a
+		 * load: they are laid before the dug ground is read). Caves part: finds no longer float over old pits.
+		 */
+		settle() {
+			for (const find of finds) {
+				if (hanging.has(find.id)) continue;
+				const under = find.lies === "bed" ? floor(find.x, find.z) : find.lies === "land" ? ground(find.x, find.z) : null;
+				if (under === null || !(under < find.y - (find.lies === "bed" ? 0.01 : 0.03))) continue;
+				find.y = under;
+				show(find, ready(find));
+			}
 		},
 		dispose() {
 			for (const { mesh } of pools.values()) {

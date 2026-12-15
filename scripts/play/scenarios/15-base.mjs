@@ -1,6 +1,6 @@
 /**
  * The base, from the start screen: founding it, what the kit it is built with makes, who sleeps in it, what a shift
- * pays, and the taxes. The hex raft it is founded on is only a floor: nothing is ordered or built on it.
+ * pays. The hex raft it is founded on is only a floor: nothing is ordered or built on it.
  */
 import { atLeast, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
 import { row } from "../lib/game.mjs";
@@ -10,14 +10,6 @@ const creative = async (ctx, world = {}) => {
 	const game = await ctx.open();
 	await game.begin({ mode: "Creative", ...world });
 	return game;
-};
-
-/** Opens one of the base's lists (hall, bases, fleet, sea) the way a player does: the corner's Town word, then the list's own. */
-const list = async (game, name) => {
-	if (await game.visible(`[data-${name}]`)) return;
-	if (!(await game.dom(`document.querySelector("[data-town-open]").getAttribute("aria-expanded") === "true"`))) await game.click("[data-town-open]");
-	await game.click(`[data-town] [data-list="${name}"]`);
-	await game.waitVisible(`[data-${name}]`);
 };
 
 /** Stands the colonist on the raft in clear weather, for the kit to be laid off it. */
@@ -53,7 +45,7 @@ export default [
 	},
 	{
 		name: "planter-pick",
-		about: "A planter under open sky ripens fruit a shift at a time, to be picked with F beside it; from a Hamlet a drone dock's drones bring in what is ripe into the store",
+		about: "A planter under open sky ripens fruit a shift at a time, to be picked with F beside it; a drone dock's drones bring in what is ripe into the store",
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Medium" });
@@ -74,11 +66,10 @@ export default [
 			await game.waitFor(`(d.body.bag.fruit ?? 0) > ${bag}`, { what: "the fruit to be in the bag" });
 			equal((await game.g(`d.body.bag.fruit ?? 0`)) - bag, n, "fruit picked");
 			less(await ripe(), 1, "what is left on the planter");
-			// A Raft has no drones: what ripens waits to be picked.
+			// With no drone dock, what ripens waits to be picked.
 			for (let k = 0; k < 80 && (await ripe()) < 1; k++) await game.call(`g.testShift()`);
 			atLeast(await ripe(), 1, "ripe again, and nobody has picked it");
-			// At a Hamlet, with a drone dock on the raft, the drones bring it in.
-			equal(await game.call(`g.testTier(2)`), "Hamlet", "the base is put at Hamlet");
+			// With a drone dock on the raft, the drones bring it in.
 			equal(await game.lay([[1, -1, -2, "dock"]]), 1, "a drone dock on the raft");
 			const store = await game.g(`d.body.store.fruit ?? 0`);
 			await game.call(`g.testShift()`);
@@ -88,22 +79,18 @@ export default [
 	},
 	{
 		name: "found",
-		about: "New World, a look, the world and how hard, a site, Establish: the starter raft built with the kit and no hex decks, the player's own tug, a few credits, a Raft with Outpost's needs in its account, and no Supplier to buy from",
+		about: "New World, a look, the world and how hard, a site, Establish: the starter raft built with the kit and no hex decks, the player's own tug, its size in its account, and no Supplier to buy from",
 		async run(ctx) {
 			const game = await ctx.open();
 			equal(await game.visible("[data-continue]"), false, "Continue is offered with nothing saved");
 			await game.begin({ mode: "Medium", map: "High Seas", place: "Open Ocean" });
-			const start = await game.g(
-				`({ credits: d.credits, residents: d.residents, tugs: d.tugs.length, tier: g.tier(), town: g.town(), drift: d.drift.state, bases: d.bases.length, wet: d.swimmer.wet, card: d.story.telling ?? null, cells: d.kit.cells, counts: d.kit.counts, y: d.me.y })`,
-			);
-			equal(start.credits, 10, "credits a Medium base begins with");
+			const start = await game.g(`({ residents: d.residents, tugs: d.tugs.length, size: g.size(), town: g.town(), drift: d.drift.state, wet: d.swimmer.wet, card: d.story.telling ?? null, cells: d.kit.cells, counts: d.kit.counts, y: d.me.y })`);
 			equal(start.residents, 0, "residents at the founding");
 			equal(start.tugs, 1, "tugs at the founding: the player's own");
-			equal(start.tier, { n: 0, name: "Raft" }, "the tier at the founding");
+			more(start.size, 20, "the size at the founding: the starter raft's cells and its machines");
 			equal(start.town.climate, "high-seas", "the climate chosen");
-			equal(Object.keys(start.town).sort(), ["climate", "fishTax", "mineTax", "tax"], "what a base is run by");
+			equal(Object.keys(start.town).sort(), ["climate"], "what a base is run by: no taxes");
 			equal(start.drift, "Anchored", "a new base is anchored");
-			equal(start.bases, 1, "bases");
 			equal(start.cells, 20, "the starter raft's cells of deck");
 			equal(
 				["float", "floor", "rail", "solar", "tank", "bunk", "workbench", "fueltank", "lamp", "cleat", "crane"].map((id) => start.counts[id] ?? 0),
@@ -112,14 +99,14 @@ export default [
 			);
 			equal([start.wet, start.card, start.y], [false, null, -0.25], "the player stands on the starter raft's deck, with no card to read first");
 			// The readouts say what the game says: the body's own at once, the base's behind the Town word.
-			matches(await game.waitText("[data-goals]", /FIRST STEPS/i), /TAKE 3 THINGS/i, "the goal line: the first step");
-			includes((await game.call(`g.explain("tier")`)).lines.join(" | "), "Cells 20 / 50", "and what Outpost takes in the tier's account");
-			matches(await game.text("[data-self]"), /RAFT/i, "the tier among the body's readouts");
+			matches(await game.waitText("[data-goals]", /AFLOAT/i), /TAKE 3 THINGS/i, "the goal line: the first chapter and its first step");
+			includes((await game.call(`g.explain("size")`)).lines.join(" | "), "20 cells of deck", "and the size's account");
+			matches(await game.text("[data-self]"), new RegExp(`SIZE[\\s|]*${start.size}`, "i"), "the size among the body's readouts");
 			falsy(await game.exists("[data-supplier]"), "there is no Supplier to open");
 			falsy(await game.exists("[data-build]"), "nor a list of his");
 			await game.click("[data-town-open]");
-			const hud = await game.waitText("[data-hud]", /CREDITS \| 10/i);
-			matches(hud, /DECK \| 20/i, "the deck readout counts the kit's cells");
+			const hud = await game.waitText("[data-hud]", /DECK \| 20/i);
+			falsy(/CREDITS/i.test(hud), `there is no purse among the readouts (${hud})`);
 			matches(hud, /ANCHORED/i, "the drift readout");
 			falsy(/PLATFORMS|JOBS|STOCK|HARBOUR/i.test(hud), `the platforms, jobs, stock and harbour readouts are gone (${hud})`);
 		},
@@ -176,62 +163,6 @@ export default [
 				(await game.call(`g.explain("water")`)).lines.some((line) => /^Short: mood −/.test(line)),
 				"and it says why",
 			);
-			// Water is asked for from Town on: a Hamlet's next tier counts it, and counts it short.
-			await game.call(`g.testTier(2)`);
-			const next = await game.g(`d.tier.next`);
-			equal(next.label, "Town", "the tier after Hamlet");
-			equal(next.items.find((item) => /^Water /.test(item.label))?.done, false, `the next tier asks for water, and has not got it (${next.items.map((item) => item.label).join(" | ")})`);
-		},
-	},
-	{
-		name: "pay",
-		about: "A shift pays the base its tax on rent from everyone with a bunk; a higher tax pays more and costs mood; the decks' upkeep grows with the cells; the Town Hall has the three rates and nothing of a government",
-		async run(ctx) {
-			const game = await ctx.open();
-			await game.begin({ mode: "Easy", map: "High Seas" });
-			// A Hamlet from the start, which is what this base comes to: no tier is reached part of the way through.
-			await game.call(`[g.testCredits(2000), g.testTier(2)]`);
-			await onQuay(game);
-			await game.lay([...row("floor", 10), ...row("bunk", 5), ...row("bed", 2, 5), ...row("desal", 1, 7), ...row("solar", 2, 8)]);
-			await game.call(`[g.testRun(0.3), g.testSettle(10)]`);
-			equal(await game.g(`d.residents`), 10, "five bunks sleep ten, who pay rent");
-			// What a shift is said to bring in is what it brings in.
-			const said = await game.g(`d.taxes.income - d.taxes.upkeep`);
-			more(said, 0, "income a shift at the opening tax");
-			includes((await game.call(`g.explain("credits")`)).lines.join(" | "), "Rent", "the credits readout names the rent");
-			// Each payer is paid in whole credits and carries its fraction over, so ten shifts are within a few credits of ten quotes.
-			const purse = await game.g(`d.credits`);
-			await game.shifts(10);
-			close((await game.g(`d.credits`)) - purse, said * 10, 4, "what ten shifts paid against ten times the quote");
-			// The Town Hall shows the three rates; raising the general one quotes more income and less mood.
-			await list(game, "hall");
-			const hall = await game.text("[data-hall]");
-			for (const word of ["Taxes", "Fish tax", "Mining tax"]) includes(hall, word, "the Town Hall panel");
-			falsy(/democracy|government|law|day of rest/i.test(hall), `the Town Hall has a government or laws in it (${hall})`);
-			const before = await game.g(`({ rate: d.taxes.rows[0].rate, up: d.taxes.rows[0].up, income: d.taxes.income, taxes: d.pressures.Taxes })`);
-			more(before.up.income, before.income, "income quoted for a step up");
-			less(before.up.mood, 0, "mood quoted for a step up");
-			await game.call(`g.setTax("tax", ${before.up.rate})`);
-			const after = await game.g(`({ rate: g.town().tax, income: d.taxes.income, taxes: d.pressures.Taxes })`);
-			equal(after.rate, before.up.rate, "the rate after the step");
-			close(after.income, before.up.income, 0.01, "income after the step against the quote");
-			less(after.taxes, before.taxes, "mood the tax takes");
-			// The rate cannot go past its limits.
-			await game.call(`g.setTax("tax", 500)`);
-			equal(await game.g(`g.town().tax`), 60, "the highest tax");
-			await game.call(`g.setTax("tax", -5)`);
-			equal(await game.g(`g.town().tax`), 0, "the lowest tax");
-			// Changing it again and again is its own trouble.
-			more((await game.g(`d.unrest.churn`)) + ((await game.g(`d.unrest.flurry`)) ? 1 : 0), 0, "unrest after a flurry of tax changes");
-			// The decks' upkeep is in the same account: a few decks cost nothing, and a lot of them something each shift.
-			await game.call(`g.setTax("tax", 20)`);
-			const keep = await game.g(`({ upkeep: d.taxes.upkeep, tier: d.tier.upkeep })`);
-			equal(keep.upkeep, keep.tier, "the Town Hall's upkeep is the decks'");
-			equal(keep.upkeep, 0, "ten cells of deck cost nothing to keep");
-			await game.lay(row("floor", 60, 10));
-			await game.call(`g.testRun(0.3)`);
-			more(await game.g(`d.taxes.upkeep`), keep.upkeep, "seventy cost something to keep");
-			equal(await game.call(`typeof g.toggleLaw`), "undefined", "there are no laws to pass");
 		},
 	},
 ];

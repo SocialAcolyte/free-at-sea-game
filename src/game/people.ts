@@ -4,7 +4,7 @@
  * number (the deck their house stands on, as faces.ts takes it), and everything about them follows from it, so
  * the same person says the same things in every session.
  *
- * What the game passes in is what it already has: the word `grumble` gives for a household ("Hungry", "Taxes",
+ * What the game passes in is what it already has: the word `grumble` gives for a household ("Hungry", "No power",
  * "Content"…), their mood, their job, and a few counts.
  */
 import { chosen, type Mood, roll } from "./faces";
@@ -57,7 +57,6 @@ export type Mind =
 	| "proud"
 	| "hungry"
 	| "dark"
-	| "taxed"
 	| "crowded"
 	| "neighbours"
 	| "bored"
@@ -76,8 +75,6 @@ const MIND_OF: Record<string, Mind> = {
 	Hungry: "hungry",
 	"No power": "dark",
 	"Off the grid": "dark",
-	Taxes: "taxed",
-	"Tax changes": "taxed",
 	Congestion: "crowded",
 	Neighbours: "neighbours",
 	"No work": "bored",
@@ -123,10 +120,6 @@ export const SAYINGS: Record<Mind, Lines> = {
 	dark: {
 		sad: ["I read by the neighbour's window.", "The line stops two rooms short of us. I have measured.", "No power since Tuesday. The fish do not mind. I do.", "A town with one lamp is a boat."],
 		fine: ["The lights dip when the factory starts. You get used to it. You should not have to."],
-	},
-	taxed: {
-		sad: ["I left the Mainland to keep more of it. I am keeping less.", "The collector knows my door better than the postman.", "Every time I learn the rate, it is a different rate.", "Half for the town. The town had better be twice as good."],
-		fine: ["It is a tax. I pay it. I would like to see a bench for it."],
 	},
 	crowded: {
 		sad: ["The ore boat sat off the quay two days. So did my post.", "I have queued to leave my own street.", "The harbour is one boat wide and there are nine boats."],
@@ -229,7 +222,6 @@ export const sayingOf = (person: { id: number; mood: Mood; label: string; job?: 
  *   dry             and they must stand in a dry room
  *   item / n        that many of an item handed over (Survival): it is taken when the favour is done
  *   residents       people in the town
- *   taxAtMost       the income tax, in percent, at or under this
  *   parkNear        a planter within three cells of the asker's own bunk
  */
 export interface Wants {
@@ -239,13 +231,11 @@ export interface Wants {
 	item?: ItemId;
 	n?: number;
 	residents?: number;
-	taxAtMost?: number;
 	parkNear?: boolean;
 }
 
-/** What doing it brings: credits, things into the store, Renown, and an `effect` that hangs over the town. */
+/** What doing it brings: things into the store, Renown, and an `effect` that hangs over the town. */
 export interface Reward {
-	credits?: number;
 	renown?: number;
 	items?: Partial<Record<ItemId, number>>;
 	effect?: Effect;
@@ -360,7 +350,7 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "I am teaching eleven children in a net shed. They can all tie a bowline and none of them can spell it.",
 		short: "2 desks for a schoolroom",
 		wants: { build: "desk", count: 2 },
-		reward: { credits: 40, effect: glad("The school bell") },
+		reward: { items: { scrap: 4 }, effect: glad("The school bell") },
 		thanks: "A room with a door. I rang the bell myself, twice, for no reason.",
 		sour: "Three of mine have gone back ashore for the term. I gave them a reading list. It was a short list.",
 	},
@@ -371,7 +361,7 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "I set a wrist on a fish crate this morning. I would like a table that does not smell of mackerel.",
 		short: "A sick-bay cot",
 		wants: { build: "cot", count: 1 },
-		reward: { credits: 60, effect: glad("A doctor with a door") },
+		reward: { items: { scrap: 6 }, effect: glad("A doctor with a door") },
 		thanks: "A table, a lamp and a door that shuts. I have hung my certificate. It is from the Mainland. Nobody need look closely.",
 		sour: "I sent the wrist ashore to be done again properly. They charged her for both.",
 	},
@@ -380,19 +370,9 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "I can see four roofs and a crane from my bunk. I am not asking for a view. I am asking for something green in front of the crane.",
 		short: "A planter by their bunk",
 		wants: { parkNear: true },
-		reward: { credits: 25, effect: glad("Something green") },
+		reward: { items: { scrap: 2 }, effect: glad("Something green") },
 		thanks: "There is a bench. I sat on it. A gull sat on the other end. We have an arrangement.",
 		sour: "I have put a pot plant on the sill. It is looking at the crane too.",
-	},
-	{
-		id: "ease-the-tax",
-		from: 8,
-		ask: "I worked out what I keep. It is less than I kept ashore, and ashore I had a bus. Bring it to twenty and I will stop doing the sum.",
-		short: "Tax at 20% or under",
-		wants: { taxAtMost: 20 },
-		reward: { effect: glad("A fair rate", 0.04, 180) },
-		thanks: "Twenty. I can do twenty in my head. Thank you for the arithmetic.",
-		sour: "I have done the sum again. My brother has a spare room in Marram.",
 	},
 	{
 		id: "more-pens",
@@ -400,7 +380,7 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "One more pen and I can stop choosing who gets the big fish. I do not like choosing.",
 		short: "2 fish pens",
 		wants: { build: "pen", count: 2 },
-		reward: { credits: 30, effect: glad("Fish on every table") },
+		reward: { items: { scrap: 3 }, effect: glad("Fish on every table") },
 		thanks: "Big fish all round. I have saved you the cheeks. They are the best part and nobody ashore knows it.",
 		sour: "I have been giving the big fish to whoever complains least. It is a bad system.",
 	},
@@ -411,7 +391,7 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "I am filing copy by holding the set over my head on the roof. A proper mast and the Mainland will hear us whether it wants to or not.",
 		short: "A radio mast",
 		wants: { build: "mast", count: 1 },
-		reward: { credits: 50, effect: glad("Heard ashore") },
+		reward: { items: { scrap: 5 }, effect: glad("Heard ashore") },
 		thanks: "Four bars. I rang my editor. He said it sounded like I was next door. I said that was the idea.",
 		sour: "I have been posting it. By boat. It arrives as history.",
 	},
@@ -422,7 +402,7 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "I came in last night on dead reckoning and a neighbour's kitchen window. Other harbours have a light.",
 		short: "A beacon",
 		wants: { build: "beacon", count: 1 },
-		reward: { credits: 70, effect: glad("A light to come home on") },
+		reward: { items: { scrap: 7 }, effect: glad("A light to come home on") },
 		thanks: "I saw it from eleven miles. I knew which way home was before I knew where I was.",
 		sour: "The neighbour has put up curtains. I am navigating by smell.",
 	},
@@ -433,7 +413,7 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "The town meets in the net shed and votes by who shouts last. Give us three tables in a dry room and I will write the standing orders for nothing.",
 		short: "3 tables in a dry room",
 		wants: { build: "table", count: 3, dry: true },
-		reward: { credits: 80, effect: glad("Order, order", 0.04, 180) },
+		reward: { items: { scrap: 8 }, effect: glad("Order, order", 0.04, 180) },
 		thanks: "We sat for three hours and passed one motion, in order. It was beautiful.",
 		sour: "Last night's meeting was settled by Emil Moreau standing on a crate. I have minuted it under protest.",
 	},
@@ -444,7 +424,7 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "The children know every fish by price. I would like them to see one that is not for supper. Four panes of glass under the water would do it.",
 		short: "4 glass walls",
 		wants: { build: "glass", count: 4 },
-		reward: { credits: 60, effect: glad("Fish with names") },
+		reward: { items: { scrap: 6 }, effect: glad("Fish with names") },
 		thanks: "They have named the grouper Minister Voss. I did not correct them.",
 		sour: "I drew them a fish on the wall. They asked what it tasted like.",
 	},
@@ -455,7 +435,7 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "It blows a steady twelve knots across the east side and we are doing nothing with it. That is a waste I can hear.",
 		short: "2 wind turbines",
 		wants: { build: "wind", count: 2 },
-		reward: { credits: 45, effect: glad("The east wind, put to work") },
+		reward: { items: { scrap: 4 }, effect: glad("The east wind, put to work") },
 		thanks: "It turned over at first light. I stood under it with a cup of tea like a man with a new car.",
 		sour: "Still twelve knots. Still nothing. I have stopped going to the east side.",
 	},
@@ -466,7 +446,7 @@ export const FAVOURS: readonly Favour[] = [
 		ask: "The Reef Watch counts what we kill. I would like them to have to count something we planted.",
 		short: "A coral bed on the seabed",
 		wants: { build: "coral", count: 1 },
-		reward: { credits: 50, effect: glad("A planted reef", 0.04, 150) },
+		reward: { items: { scrap: 5 }, effect: glad("A planted reef", 0.04, 150) },
 		thanks: "Three days down and there is already a wrasse living in it. It looks smug. It should.",
 		sour: "Ada Fenn asked what we had put back. I changed the subject to the weather.",
 	},
@@ -481,8 +461,6 @@ export interface FavourView {
 	/** What the colonist holds of each item (bag and store). */
 	items?: Readonly<Partial<Record<ItemId, number>>>;
 	residents: number;
-	/** Income tax, percent. */
-	tax?: number;
 	/** Whether the asker's own bunk has a planter within three cells of it. */
 	parkNear?: boolean;
 }
@@ -494,7 +472,6 @@ export const favourMet = (favour: Favour, view: FavourView): boolean => {
 		(w.build === undefined || ((w.dry ? view.dry : view.builds)?.[w.build] ?? 0) >= (w.count ?? 1)) &&
 		(w.item === undefined || (view.items?.[w.item] ?? 0) >= (w.n ?? 1)) &&
 		(w.residents === undefined || view.residents >= w.residents) &&
-		(w.taxAtMost === undefined || (view.tax ?? 100) <= w.taxAtMost) &&
 		(!w.parkNear || view.parkNear === true)
 	);
 };
@@ -516,15 +493,15 @@ export const favourKey = (favour: Favour) => `favour:${favour.id}`;
 
 /**
  * A favour as cards the game can already show (`showBeat`). `asks` offers it: taking it remembers
- * `favour:<id> = "taken"`, refusing remembers `"refused"`. `thanks` is for when `favourMet`: its one answer pays
- * the credits and hangs the effect, and `items` (to pass beside it, as Survival beats have them) takes what was
+ * `favour:<id> = "taken"`, refusing remembers `"refused"`. `thanks` is for when `favourMet`: its one answer
+ * hangs the effect, and `items` (to pass beside it, as Survival beats have them) takes what was
  * wanted and gives what is owed. `sours` is for when it has waited `PATIENCE` seconds.
  */
 export const favourCards = (favour: Favour, who: Cast, mood: Mood = "fine") => {
 	const key = favourKey(favour);
 	const items: Partial<Record<ItemId, number>> = { ...favour.reward.items };
 	if (favour.wants.item) items[favour.wants.item] = (items[favour.wants.item] ?? 0) - (favour.wants.n ?? 1);
-	const paid = [favour.reward.credits && `+${favour.reward.credits}`, ...Object.entries(favour.reward.items ?? {}).map(([id, n]) => `+${n} ${id}`), favour.reward.renown && `Renown +${favour.reward.renown}`].filter(Boolean).join(" · ");
+	const paid = [...Object.entries(favour.reward.items ?? {}).map(([id, n]) => `+${n} ${id}`), favour.reward.renown && `Renown +${favour.reward.renown}`].filter(Boolean).join(" · ");
 	const asks: Beat = {
 		id: `${key}:ask`,
 		who,
@@ -540,7 +517,7 @@ export const favourCards = (favour: Favour, who: Cast, mood: Mood = "fine") => {
 		who,
 		mood: "happy",
 		says: favour.thanks,
-		choices: [{ label: "Glad to", note: paid, gain: favour.reward.credits, effect: favour.reward.effect, set: { [key]: "done" } }],
+		choices: [{ label: "Glad to", note: paid, effect: favour.reward.effect, set: { [key]: "done" } }],
 	};
 	const sours: Beat = {
 		id: `${key}:sour`,

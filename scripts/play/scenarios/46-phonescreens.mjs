@@ -114,6 +114,14 @@ export default [
 				truthy(await game.visible("[data-seas]"), "the seas on the same screen as the name");
 				falsy(await game.visible(".title"), "the name of the game out of the way");
 			}
+			// The seed and One sea are behind More: a sign, not a word. Opened, they take a row of their own, in reach.
+			await game.click("[data-world-more]");
+			for (const size of ALL) {
+				await turn(game, size);
+				await screen(ctx, game, "new world more", size, { words: 40, buttons: 32, main: ["[data-start]", "[data-seed]", "[data-one]"] });
+			}
+			await game.click("[data-world-more]");
+			falsy(await game.visible("[data-seed]"), "the seed put away again");
 			await game.choose("seas", "Coral Isles");
 			await game.click("[data-start]");
 			await game.waitDom(`document.body.dataset.screen === "survey"`, { timeout: 60000, what: "the survey" });
@@ -196,7 +204,7 @@ export default [
 				// The town's own lists are reached from Town.
 				await game.click("[data-list=town]");
 				await game.waitDom(`document.body.dataset.panel === "town"`, { what: "Town" });
-				for (const name of ["hall", "bases", "fleet", "sea"]) {
+				for (const name of ["fleet", "sea"]) {
 					const link = `.panel[data-town] [data-list="${name}"]`;
 					if (!(await game.visible(link))) {
 						ctx.note(`Town has no word for ${name} here`);

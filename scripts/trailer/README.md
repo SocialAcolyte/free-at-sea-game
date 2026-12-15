@@ -59,8 +59,8 @@ runner is tiny, and the first-person take says it better).
    A built copy, because the dev server reloads the page whenever a source file is saved.
 2. **`capture.mjs`** opens it in headless Chrome and, for each shot in `shots.mjs`, starts a real game through the
    real menus, stages the moment with the handles the game exposes for its own tests (`window.__game()`:
-   `testSwim`, `testShark`, `testAshore`, `testNight`, `testOrder`, `testBuildAt`, `testTech`, `testGo`, `setWeather`,
-   `testTier` and so on), and records it. Sittings (shots that share a running game) are taken three at
+   `testSwim`, `testShark`, `testAshore`, `testNight`, `testOrder`, `testBuildAt`, `testTech`, `testGo`, `setWeather`
+   and so on), and records it. Sittings (shots that share a running game) are taken three at
    a time, each in its own Chrome (`POOL=n`).
    - **Time is stepped, not watched.** Before the game loads, `lib.mjs` replaces `requestAnimationFrame`,
      `performance.now`, `Date.now` and the timers with a clock it holds. Each recorded frame advances the game by

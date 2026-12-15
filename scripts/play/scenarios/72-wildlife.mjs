@@ -50,11 +50,12 @@ export default [
 			const me = await game.g(`d.me`);
 			const [cx, cz] = [sharks.reduce((s, a) => s + a.x, 0) / sharks.length, sharks.reduce((s, a) => s + a.z, 0) / sharks.length];
 			const start = nearest(sharks, me.x, me.z);
-			// Away from where they are, for twenty seconds.
+			// Away from where they are, for forty seconds. Their water follows at a shark's cruise once it is left six units
+			// behind and the outermost of three circles more than five out, so a shorter swim leaves that one about as near.
 			const away = Math.atan2(me.z - cz, me.x - cx);
 			let [was, fastest, at] = [sharks, 0, me];
 			const trail = [start];
-			for (let n = 0; n < 10; n++) {
+			for (let n = 0; n < 20; n++) {
 				at = await game.call(`g.testSwimDir(${away}, 2)`);
 				const now = await shown(game, "shark");
 				for (const [k, a] of now.entries()) {

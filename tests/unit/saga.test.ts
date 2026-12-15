@@ -5,8 +5,8 @@ import { MAPS } from "@/game/world";
 import { sum } from "./helpers";
 
 const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
-/** Everything bought by its price, by the id its bill is drawn up under: the seabed builds, a new base and a lane. */
-const SOLD = [...SEABED.map((s) => s.id as string), "base", "lane"];
+/** Everything bought by its price, by the id its bill is drawn up under: the seabed builds. */
+const SOLD = SEABED.map((s) => s.id as string);
 
 describe("bills in materials", () => {
 	it("stand four credits to an item, at ten items gathered a minute", () => {

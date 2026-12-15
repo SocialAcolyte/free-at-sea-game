@@ -97,6 +97,20 @@ export interface Energy {
  *  - Seaplane: a Cessna 185 Skywagon on floats: a 300 hp IO-520 burning 95 L/h at full power (26 US gal/h, full
  *    rich) and 55 at the cruise, with 240 L in the wings. A paddle, as every floatplane carries.
  *  - Sailboat: the wind.
+ *
+ * The craft after her are big, and their real tanks would not go in the raft's store (1,200 L), so the biggest are
+ * given a tenth of their fuel and burn a tenth: a tank goes as far as it really does, and the store can fill it.
+ *
+ *  - MBR-2: an M-17 (a licence-built BMW VI) of 680 hp at about 190 L/h flat out, and some 560 L aboard: 650 km at
+ *    the cruise. A paddle.
+ *  - Be-12: two AI-20D turboprops at about 1,500 L/h together flat out, 11,000 L in the wings: given a tenth.
+ *  - Be-200: two D-436TP jets at about 5,000 L/h flat out on the climb, 15,300 L (12,260 kg) aboard: given a tenth.
+ *  - Lun: eight NK-87 turbofans; her fuel was never published. Given a tenth of what would take her the 2,000 km she
+ *    was built to cross, at a burn to match: a long tank, and a thirsty one.
+ *  - Blimp: two 80 hp Limbach L2000s at about 25 L/h each, 300 L aboard.
+ *  - SSSR-V6: three 265 hp Maybach engines at about 75 L/h each; she flew 130 h on hers. Given a tenth.
+ *  - Hovercraft: one 100 hp engine for lift and thrust at about 26 L/h, a 45 L tank. A paddle.
+ *  - SR.N6: a 1,050 shp Rolls-Royce Gnome gas turbine at about 330 L/h, 1,000 L aboard.
  */
 export const ENERGY: Record<VesselId, Energy> = {
 	skiff: { drive: "electric", holds: 10, full: 3, idle: 0, solar: 0.45, hotel: 0, oars: 0.5, unit: "kWh", about: "3 kW electric outboard, 10 kWh, 0.45 kW of panel" },
@@ -106,6 +120,14 @@ export const ENERGY: Record<VesselId, Energy> = {
 	jetski: { drive: "liquid", holds: 60, full: 34, idle: 0.05, solar: 0, hotel: 0, oars: 0.35, unit: "L", about: "130 hp jet, 34 L/h flat out, 60 L tank" },
 	sub: { drive: "electric", holds: 20, full: 6, idle: 0, solar: 0, hotel: 1, oars: 0, unit: "kWh", about: "Four 1.5 kW thrusters, 1 kW of life support under, 20 kWh" },
 	plane: { drive: "liquid", holds: 240, full: 95, idle: 0.05, solar: 0, hotel: 0, oars: 0.3, unit: "L", about: "300 hp, 95 L/h at full power, 240 L in the wings" },
+	mbr2: { drive: "liquid", holds: 560, full: 190, idle: 0.05, solar: 0, hotel: 0, oars: 0.25, unit: "L", about: "680 hp M-17 pusher, 190 L/h flat out, 560 L aboard" },
+	be12: { drive: "liquid", holds: 1100, full: 150, idle: 0.06, solar: 0, hotel: 0, oars: 0, unit: "L", about: "Two AI-20D turboprops, 5,180 shp each" },
+	be200: { drive: "liquid", holds: 1200, full: 500, idle: 0.06, solar: 0, hotel: 0, oars: 0, unit: "L", about: "Two D-436TP jets; scoops 12 t of water in 14 s" },
+	lun: { drive: "liquid", holds: 1200, full: 700, idle: 0.06, solar: 0, hotel: 0, oars: 0, unit: "L", about: "Eight NK-87 turbofans, 297 kn in ground effect" },
+	blimp: { drive: "liquid", holds: 300, full: 50, idle: 0.05, solar: 0, hotel: 0, oars: 0, unit: "L", about: "Two 80 hp engines, 50 L/h flat out, 300 L aboard" },
+	v6: { drive: "liquid", holds: 1200, full: 225, idle: 0.05, solar: 0, hotel: 0, oars: 0, unit: "L", about: "Three 265 hp Maybachs; 130 h aloft in 1937" },
+	hover: { drive: "liquid", holds: 45, full: 26, idle: 0.05, solar: 0, hotel: 0, oars: 0.2, unit: "L", about: "100 hp for lift and thrust, 26 L/h flat out, 45 L tank" },
+	srn6: { drive: "liquid", holds: 1000, full: 330, idle: 0.05, solar: 0, hotel: 0, oars: 0, unit: "L", about: "1,050 shp Gnome gas turbine, 330 L/h flat out" },
 };
 /**
  * kW the raft's shore lead gives a battery lying beside it, while the base has power to spare: a 32 A three-phase charge

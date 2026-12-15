@@ -3,7 +3,7 @@
  * One base is played at a time; the rest are kept as their saves and a summary of what each last made and needed.
  */
 import type { Save } from "./game";
-import { migrateWorld, type OldSave } from "./migrate";
+import { markBefore, migrateWorld, type OldSave } from "./migrate";
 import type { BodySave } from "./survive";
 import { partsOfSave } from "./works";
 import { MODES, pips, type Site } from "./world";
@@ -26,9 +26,8 @@ const BACKUP_KEY = `free-at-sea:bak:12${QUERY.get("slot") ?? ""}`;
 /** A save that could not be read, put by as it was found rather than thrown away. */
 const BROKEN_KEY = `free-at-sea:broken:12${QUERY.get("slot") ?? ""}`;
 
-/** What every base has in common: the purse, the calendar, the tier and the Renown, and what has been found. */
+/** What every base has in common: the calendar and the Renown, and what has been found. An older save's purse (`credits`) is read by nothing. */
 export interface Shared {
-	credits: number;
 	day: number;
 	cycle: number;
 	/** The tier the base has climbed to (tiers.ts) and the Renown earned (renown.ts). A save from before tiers has `rank` in their place. */
@@ -92,12 +91,18 @@ export interface WorldSave {
 	lanes: [number, number][];
 	/** Where the world's own middle lies on the atlas of seas (biomes.ts): left out for a world from before there was one, and worked out when it is opened. */
 	origin?: [number, number];
+	/** The seed its seas were laid out on (atlas.ts): left out for a world from before there were seeds, which keeps the fixed atlas. */
+	seed?: string;
+	/** The one sea the whole world is, for a world made of one; left out for a world of every sea. */
+	one?: string;
 	/** The seas found so far, by id: what the chart shows from under its fog. */
 	seas?: string[];
 	/** What has been taken from the far seas' own stores (the temple, the altar, a ship's hold), each by its sea and name. */
 	hoards?: string[];
 	/** What is left in a store begun on but not emptied (more than a bag holds), by its sea and name. */
 	hoardsLeft?: Record<string, Record<string, number>>;
+	/** Crates aboard for a village, flown there for pay (cargo.ts). */
+	cargo?: import("./cargo").Contract | null;
 	/** The practice lake: everything free, nothing saved. */
 	gym?: boolean;
 	/** Which survey its sites are numbered by (`surveySites`): left out for a world from before sites were chosen to differ. */
@@ -116,6 +121,10 @@ export interface WorldSave {
 	trash?: { taken: string[]; kg: number; pieces: number };
 	/** Chests the colonist has put down, and what is in them (chests.ts). */
 	chests?: import("./chests").ChestSave[];
+	/** A code has been used in this world (cheats.ts): it stays marked so, whatever is done after. */
+	cheated?: boolean;
+	/** The hidden things found in this world, each by its id (eggs.ts): each is found once. */
+	eggs?: string[];
 }
 
 /** What a site is best for, as a word for the list of bases. */
@@ -137,10 +146,11 @@ const sound = (world: WorldSave | null): world is WorldSave => !!world && Array.
  * A world made fit to play: carried over to this version, with a base in play that exists, and its lanes. A world
  * from before the free builder has every base's hex decks turned into the starter raft and the kit, and what stood on
  * them given back at the world's prices (migrate.ts); this is done once, as it is read, and it is saved as this version.
+ * What was built before the town's money was cut is marked as paid for partly in credits (`markBefore`).
  */
 const whole = (read: WorldSave): WorldSave => {
 	const old = !(Number(read.v) >= WORLD_VERSION);
-	const world = old ? migrateWorld(read, MODES.find((mode) => mode.id === read.mode)?.prices ?? 1) : read;
+	const world = old ? markBefore(migrateWorld(read, MODES.find((mode) => mode.id === read.mode)?.prices ?? 1), true) : markBefore(read);
 	world.v = WORLD_VERSION;
 	world.active = Math.min(world.bases.length - 1, Math.max(0, world.active ?? 0));
 	world.lanes ??= [];
@@ -195,7 +205,6 @@ export const loadWorld = (): WorldSave | null => {
 			mode: town.mode,
 			compact: town.compact,
 			shared: {
-				credits: town.credits,
 				day: town.day,
 				cycle: town.cycle,
 				rank: town.rank ?? 0,

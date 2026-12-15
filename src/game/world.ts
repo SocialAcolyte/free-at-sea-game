@@ -84,12 +84,8 @@ export const MAPS: readonly MapSpec[] = [
 export interface ModeSpec {
 	id: string;
 	label: string;
-	/** Credits to begin with. */
-	credits: number;
 	/** Multiplies every price. */
 	prices: number;
-	/** Multiplies every wage. */
-	wages: number;
 	/** Seconds from seed to ripe. */
 	grow: number;
 	/** Residents to settle; 0 for none. */
@@ -105,26 +101,22 @@ export interface ModeSpec {
 }
 
 export const MODES: readonly ModeSpec[] = [
-	{ id: "easy", label: "Easy", credits: 450, prices: 0.8, wages: 1.2, grow: 20, goal: 40, mood: 0.1, patience: 120, creative: false, hunger: 0.6, shark: 0.6, mends: true },
-	{ id: "medium", label: "Medium", credits: 320, prices: 1, wages: 1, grow: 28, goal: 70, mood: 0, patience: 80, creative: false, hunger: 1, shark: 1, mends: false },
-	{ id: "hard", label: "Hard", credits: 300, prices: 1.25, wages: 0.9, grow: 38, goal: 100, mood: -0.05, patience: 55, creative: false, hunger: 1.3, shark: 1.3, mends: false },
-	{ id: "creative", label: "Creative", credits: 0, prices: 0, wages: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true, hunger: 1, shark: 1, mends: true },
+	{ id: "easy", label: "Easy", prices: 0.8, grow: 20, goal: 40, mood: 0.1, patience: 120, creative: false, hunger: 0.6, shark: 0.6, mends: true },
+	{ id: "medium", label: "Medium", prices: 1, grow: 28, goal: 70, mood: 0, patience: 80, creative: false, hunger: 1, shark: 1, mends: false },
+	{ id: "hard", label: "Hard", prices: 1.25, grow: 38, goal: 100, mood: -0.05, patience: 55, creative: false, hunger: 1.3, shark: 1.3, mends: false },
+	{ id: "creative", label: "Creative", prices: 0, grow: 8, goal: 0, mood: 0.2, patience: 1e9, creative: true, hunger: 1, shark: 1, mends: true },
 ];
 
 
 
 
-/** Seconds between paydays: one shift. Everything made, eaten and paid is per shift. */
+/** Seconds between paydays: one shift. Everything made and eaten is per shift. */
 export const SHIFT = 5;
-/** What a harvested farm crop is worth before tax. */
-export const HARVEST = 30;
 /** Food one resident eats each shift. */
 export const FOOD_EACH = 0.2;
-/** Credits each unit of food the town does not eat sells for, before tax. */
-export const FOOD_PRICE = 0.5;
 /** Power a seabed oil rig feeds the town each shift. */
 export const RIG_POWER = 25;
-/** Credits a rig on ordinary ground makes each shift, before the mining tax. */
+/** Barrels of crude a rig on ordinary ground pumps each shift. */
 export const RIG_PAY = 34;
 /** Food a kelp farm lands each shift in ordinary water. */
 export const KELP_FOOD = 3;
@@ -143,7 +135,7 @@ export const CORAL_MOOD = 0.02;
 export const CORAL_MOST = 0.08;
 /** Share of the sun a solar panel still gets in a storm. */
 export const STORM_SUN = 0.5;
-/** The oil a rig holds before it must be collected, in credits before tax. */
+/** The barrels of oil a rig holds before it must be collected. */
 export const RIG_HOLD = 420;
 /** Fishing by hand: seconds between casts, how far from a deck a net can be thrown, and what a cast lands in ordinary water where fish are thinnest and thickest. */
 export const CAST_EVERY = 4;
@@ -282,13 +274,8 @@ export const phaseAt = (cycle: number) => {
 	return "Dawn";
 };
 
-export const TAX_STEP = 5;
-export const TAX_MAX = 60;
-
 export type Weather = "Clear" | "Windy" | "Storm";
 
-/** What each resident's household pays in before tax, each shift. */
-export const RENT = 1;
 
 
 /** A place to found the town: where it is and what the water there is good for (1 is ordinary). */
@@ -433,11 +420,6 @@ export const FOUNDATION_HOLDS = 8;
 export const DRAG = 0.5;
 /** Metres from the base's edge within which a seabed build still serves it. */
 export const SEABED_REACH = 25;
-/** Founding another base: its price for the second (each one after costs as much again). The tier it opens at is tiers.ts's. */
-export const BASE_COST = 300;
-/** A shipping lane: what it costs, and what one carries each way each shift of power, food, ore and goods. */
-export const LANE_COST = 120;
-export const LANE_CARRIES = { power: 20, food: 20, ore: 10, goods: 10 } as const;
 
 /** A rating out of five for a site's multiplier, between the worst and best there can be. */
 export const pips = (value: number, worst: number, best: number) => Math.max(1, Math.min(5, Math.round(1 + (4 * (value - worst)) / (best - worst))));

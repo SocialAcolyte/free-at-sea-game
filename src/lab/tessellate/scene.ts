@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { clamp, lerp, smoothstep } from "@/lab/lib/motion";
 import { lightAt, type Look } from "./day";
 import { LAMPLIGHT, lightUniforms, MAX_LIGHTS, type PointLight } from "./lights";
+import { createPost } from "./post";
 import commonRaw from "./shaders/common.glsl?raw";
 import shadow from "./shaders/shadow.glsl?raw";
 import skyFrag from "./shaders/sky.frag?raw";
@@ -141,37 +142,234 @@ const MURK = 170;
 /** The swell's three trains at their highest, and at their steepest, for a sea of calm 1 (see `swell`). */
 const [SWELL_HIGH, SWELL_STEEP] = [0.5 + 0.22 + 0.085, 0.5 * ((Math.PI * 2) / 46) + 0.22 * ((Math.PI * 2) / 24) + 0.085 * ((Math.PI * 2) / 13)];
 
+/**
+ * Game: one rung of the governor's ladder (see `ladder`): how fine the drawing is, from the pixels to the sun's map.
+ * Everything that costs the GPU in proportion to what is on the screen is here, so a GPU that cannot keep up is
+ * asked for less of it, a step at a time, and given it back when there is room.
+ */
+export interface Rung {
+	/** Pixels to the point. */
+	ratio: number;
+	/** The finish's shading where things meet (`post.ts`): 2 softened widely, 1 narrowly (a quarter of the reads), 0 none. */
+	ao: number;
+	/** Steps of the finish's march through the air; 0, none. */
+	air: number;
+	/** Texels a side of the sun's map. */
+	shadow: number;
+	/** The sun's map is drawn every this many frames (it moves slowly, and the eye cannot tell it a frame behind). */
+	every: number;
+}
+/** Game: the pixel ratios a rung may have, finest last. */
+const RATIOS = [0.6, 0.7, 0.85, 1, 1.25, 1.5, 1.75, 2];
+/**
+ * Game: what the parts of a frame cost the GPU, each as a share of the scene itself drawn at one pixel to the point
+ * (measured off a phone on the starter raft, in the town and under water: the shading came to a fifth of the frame,
+ * the air's twelve steps to about as much, and the sun's view to a sixth or so, most of it its geometry, not its
+ * size). Only for guessing whether a step up would still fit: the governor goes by the GPU's own time.
+ */
+const SHARE = { ao: 0.2, narrow: 0.15, step: 0.017, sun: 0.16 };
+/** Game: what a rung costs the GPU, roughly, against the scene alone at one pixel to the point (see `SHARE`). */
+export const heft = ({ ratio, ao, air, shadow, every }: Rung) =>
+	ratio * ratio * (1 + (ao >= 2 ? SHARE.ao : ao > 0 ? SHARE.narrow : 0) + air * SHARE.step) + (SHARE.sun * (0.6 + 0.4 * (shadow / 2048) ** 2)) / every;
+/**
+ * Game: the governor's ladder, from `top` pixels to the point and the finest of everything (`most`) down to the
+ * coarsest drawing there is. On a dense screen pixels are given up first, down to a pixel and a half to the point,
+ * where they are still fine; then the air's steps halved, a quarter of the pixels, the shading's softening narrowed and
+ * then the shading itself, the sun's map halved and drawn every other frame, one pixel to the point, the air at its
+ * thinnest (never none: the haze would vanish at a stroke), and last the old governor's coarse steps under one pixel.
+ * A cut that changes nothing (a phone has no shading to give up, a screen of one pixel to the point none of its
+ * pixels above one) is no rung.
+ */
+export const ladder = (top: number, most: Omit<Rung, "ratio">): Rung[] => {
+	const rungs: Rung[] = [{ ratio: top, ...most }];
+	const cut = (change: Partial<Rung>) => {
+		const last = rungs[rungs.length - 1] as Rung;
+		const next = { ...last, ...change };
+		next.ratio = Math.min(next.ratio, last.ratio);
+		if (next.ratio !== last.ratio || next.ao !== last.ao || next.air !== last.air || next.shadow !== last.shadow || next.every !== last.every) rungs.push(next);
+	};
+	for (const ratio of RATIOS.filter((each) => each >= 1.5).reverse()) cut({ ratio });
+	cut({ air: Math.min(most.air, 6) });
+	cut({ ratio: 1.25 });
+	cut({ ao: Math.min(most.ao, 1) });
+	cut({ ao: 0 });
+	cut({ shadow: Math.max(512, most.shadow / 2), every: Math.max(most.every, 2) });
+	cut({ ratio: 1 });
+	cut({ air: Math.min(most.air, 4) });
+	for (const ratio of RATIOS.filter((each) => each < 1).reverse()) cut({ ratio });
+	return rungs;
+};
+
+/** Game: the 60 Hz frame: what the governor holds the GPU to even on a faster screen (eighty frames a second is not lag). */
+const FRAME = 1000 / 61;
+/**
+ * Game: the governor. Told once a frame how long the frame's own work took on the main thread and when it came (and,
+ * where the browser says, how long the GPU took over each), it says when to move a rung down the ladder (frames are
+ * being missed for want of GPU, and have been for a second and a half) or back up (there has been time to spare for a
+ * while, and the rung above would still fit with room). Hysteresis: a rung it has had to leave straight after rising
+ * to it is not tried again for five minutes, and it waits twice as long before each next try to rise.
+ */
+export const createGovernor = (start: readonly Rung[], first: number) => {
+	let rungs = start;
+	let at = Math.min(Math.max(first, 0), rungs.length - 1);
+	/** The last few dozen frames: the GPU's milliseconds for each (where known), the milliseconds from each to the next, and the main thread's. */
+	const [gpuMs, gapMs, cpuMs, sorted] = [new Float32Array(90), new Float32Array(90), new Float32Array(90), new Float32Array(90)];
+	let [gpuN, gapN] = [0, 0];
+	/** The value `share` of the way up the last `recent` of `count` readings in a ring. */
+	const ranked = (ring: Float32Array, count: number, share: number, recent = ring.length) => {
+		const n = Math.min(count, ring.length, recent);
+		if (!n) return 0;
+		for (let k = 0; k < n; k++) sorted[k] = ring[(count - 1 - k) % ring.length] as number;
+		const list = sorted.subarray(0, n).sort();
+		return list[Math.min(n - 1, Math.floor(share * n))] as number;
+	};
+	const state = { last: 0, slow: 0, good: 0, wait: 5, raised: -1e9, failed: -1, failedAt: -1e9, from: -1, late: 0, vain: 0, idle: -1e9 };
+	/** Onto rung `next`, with the readings begun again: those of the last rung say nothing of this one. */
+	const go = (next: number) => {
+		at = next;
+		gapN = gpuN = 0;
+		state.slow = state.good = 0;
+		return next;
+	};
+	return {
+		get at() {
+			return at;
+		},
+		get rung() {
+			return rungs[at] as Rung;
+		},
+		get ladder() {
+			return rungs;
+		},
+		/** The GPU's milliseconds over a frame, as the browser gives them back (some frames late). */
+		gpu(ms: number) {
+			gpuMs[gpuN++ % gpuMs.length] = ms;
+		},
+		/** A new ladder ("Soft" lowers the most pixels there may be), and the rung on it to go to. */
+		reset(next: readonly Rung[], index: number) {
+			rungs = next;
+			go(Math.min(Math.max(index, 0), rungs.length - 1));
+		},
+		/** For a readout: the GPU's milliseconds a frame (median and nine in ten; 0 where unknown) and the frames' gaps (nineteen in twenty). */
+		stats: () => ({ gpu: ranked(gpuMs, gpuN, 0.5), gpu90: ranked(gpuMs, gpuN, 0.9), gap95: ranked(gapMs, gapN, 0.95) }),
+		/**
+		 * A frame has come at `now` (milliseconds), its own work `cpu` of them, the fewest there are meant to be between
+		 * frames `least` (0: as many as the screen shows). Returns the rung to move to, or -1 to stay.
+		 */
+		tick(now: number, cpu: number, least = 0): number {
+			const gap = now - state.last;
+			state.last = now;
+			// A stall, a hidden tab, the Menu: not the pace of the drawing.
+			if (gap <= 0 || gap > 250) return ((gapN = 0), -1);
+			gapMs[gapN % gapMs.length] = gap;
+			cpuMs[gapN++ % cpuMs.length] = cpu;
+			if (gapN < 60 || gapN % 30) return -1;
+			// What a frame is meant to take: the screen's own interval (the quickest frames show it), or the limit asked
+			// for; but never less than a 60 Hz frame.
+			const due = Math.max(Math.min(Math.max(ranked(gapMs, gapN, 0.1), FRAME), 1000 / 55), least);
+			const [late, spent] = [ranked(gapMs, gapN, 0.95), ranked(cpuMs, gapN, 0.5)];
+			const window = (30 * ranked(gapMs, gapN, 0.5)) / 1000;
+			// Frames held up by the main thread are not helped by drawing less.
+			const mine = spent > 0.5 * due;
+			// Where the GPU's time is known it is the measure, over the frames since the last look only (a moment's spike
+			// is not held against the next second and a half); where not, how late the frames come.
+			const timed = gpuN >= 20;
+			const gpu = timed ? ranked(gpuMs, gpuN, 0.8, 30) : 0;
+			const over = timed ? gpu > due * 0.95 : late > due * 1.45;
+			if (!mine && now > state.idle && over && at < rungs.length - 1) {
+				state.slow += window;
+				state.good = 0;
+				if (state.slow < 1.5) return -1;
+				if (!timed) {
+					// Frames that come no sooner for two steps less drawing are not being held up by the drawing (a browser
+					// keeping to thirty a second to save a battery looks just like this): it is given back, and left alone.
+					if (state.from < 0 || late < state.late * 0.9) Object.assign(state, { from: at, late, vain: 0 });
+					else if (++state.vain >= 2) {
+						state.idle = now + 300000;
+						const back = state.from;
+						state.from = -1;
+						return go(back);
+					}
+				}
+				// Stepped down straight after being stepped up: that rung is too much for now, and is not tried again for a good while.
+				if (now - state.raised < 8000) {
+					state.failed = at;
+					state.failedAt = now;
+					state.wait = Math.min(state.wait * 2, 60);
+				}
+				// Far behind, a few rungs at once: as many as it takes for the frame to fit, if the guess is right, and no more than three.
+				let next = at + 1;
+				const here = heft(rungs[at] as Rung);
+				while (timed && next < Math.min(at + 3, rungs.length - 1) && (gpu * heft(rungs[next] as Rung)) / here > due * 0.85) next++;
+				if (!timed && late > due * 2.2) next = Math.min(at + 2, rungs.length - 1);
+				return go(next);
+			}
+			if (!mine && !over && late < due * 1.2 + (timed ? due : 0)) {
+				state.good += window;
+				state.slow = 0;
+				state.from = -1;
+				if (at === 0 || state.good < state.wait) return -1;
+				const next = at - 1;
+				if (next <= state.failed && now - state.failedAt < 300000) return -1;
+				// Where the GPU's time is known, only if the same frame a rung up would still fit with room to spare.
+				if (timed && (gpu * heft(rungs[next] as Rung)) / heft(rungs[at] as Rung) > due * 0.7) return -1;
+				state.raised = now;
+				return go(next);
+			}
+			state.slow = state.good = 0;
+			return -1;
+		},
+	};
+};
+
 export interface SceneOptions {
 	/** Phones: fewer cells, coarser sea, lower pixel ratio. */
 	compact: boolean;
-	/** Game: a phone, whichever way it is held: the lightest drawing (no antialiasing, one pixel to a CSS pixel, a small shadow map). */
+	/** Game: a phone, whichever way it is held: the lightest drawing (no antialiasing, a mid-sized shadow map), starting at one and a half pixels to the point and raised to two where the GPU keeps up. */
 	lite?: boolean;
 }
 
 export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }: SceneOptions) => {
+	// Game: off a phone the picture is finished after it is drawn (`post.ts`), from a target of its own that is
+	// multisampled: the canvas needs none. `?post=0` in the address draws as a phone's frame is drawn, to compare.
+	const finished = !lite && !/[?&]post=0\b/.test((globalThis as { location?: Location }).location?.search ?? "");
 	const renderer = new THREE.WebGLRenderer({
 		canvas,
-		antialias: !lite,
+		antialias: !lite && !finished,
 		powerPreference: "high-performance",
 	});
-	const maxRatio = lite ? 1 : compact ? 1.5 : 1.75;
+	// A phone's screen is two or three pixels to the point: at one it was plainly soft. The governor (`pace`) brings it
+	// down again where the GPU cannot keep up.
+	const maxRatio = lite ? 2 : compact ? 1.5 : 1.75;
 	// Game: `?ratio=1.25` in the address holds the pixel ratio there, for measuring.
 	const pinned = Number(new URLSearchParams((globalThis as { location?: Location }).location?.search ?? "").get("ratio")) || 0;
 	/** Game: the most the pixel ratio may be; "Soft" lowers it for good (see `coarsen`). */
 	let cap = pinned || Math.min(devicePixelRatio, maxRatio);
 	const gl = renderer.getContext() as WebGL2RenderingContext;
+	// The finish draws the scene as light, past white, which needs a target of half-floats a browser can draw into.
+	const posted = finished && Boolean(gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float"));
 	// Game: a small GPU behind a dense screen (a laptop's built-in graphics at two pixels to the point) starts a step or
 	// two down from the most, and is stepped up if it turns out to have the time (see `pace`).
 	const chip = String(gl.getExtension("WEBGL_debug_renderer_info") ? gl.getParameter(37446) : "");
 	const modest = /Intel|Iris|UHD|HD Graphics|Radeon\(TM\) (Vega|Graphics)|Mali|Adreno|PowerVR|SwiftShader|llvmpipe/i.test(chip) && !/Arc\b/i.test(chip);
-	let ratio = pinned || (modest && devicePixelRatio >= 1.5 ? Math.min(cap, 1.25) : cap);
+	const begun = pinned || (modest && devicePixelRatio >= 1.5 ? Math.min(cap, 1.25) : lite ? Math.min(cap, 1.5) : cap);
+	// Game: the finest of each part of the drawing this screen has (the finish's shading and air only off a phone, the
+	// shading only off a narrow window), and the governor's ladder down from it (see `ladder`). It starts on the finest
+	// rung with no more pixels than the start above; `?ratio=` holds the finest at that ratio, and `?rung=3` holds the
+	// ladder's fourth rung, for measuring: either leaves the governor out.
+	const most: Omit<Rung, "ratio"> = { ao: posted && !compact ? 2 : 0, air: posted ? (compact ? 8 : 12) : 0, shadow: lite || compact ? 1024 : 2048, every: lite ? 3 : 1 };
+	const held = Number(new URLSearchParams((globalThis as { location?: Location }).location?.search ?? "").get("rung") ?? NaN);
+	const steps = ladder(cap, most);
+	const governor = createGovernor(steps, Number.isInteger(held) ? held : Math.max(0, steps.findIndex((rung) => rung.ratio <= begun + 1e-3)));
+	let governed = !pinned && !Number.isInteger(held);
+	let ratio = pinned || governor.rung.ratio;
 	renderer.setPixelRatio(ratio);
 
-	const shadowSize = lite ? 512 : compact ? 1024 : 2048;
+	let shadowSize = governor.rung.shadow;
 	let shadowTick = 0;
-	const shadowTarget = new THREE.WebGLRenderTarget(shadowSize, shadowSize, {
-		depthTexture: new THREE.DepthTexture(shadowSize, shadowSize),
-	});
+	/** Game: the sun's map at each size the ladder has asked for: the one in use is kept, the other given back. */
+	const shadowOf = (size: number) => new THREE.WebGLRenderTarget(size, size, { depthTexture: new THREE.DepthTexture(size, size) });
+	let shadowTarget = shadowOf(shadowSize);
 	const sunCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2);
 	const uniforms = {
 		uTime: { value: 0 },
@@ -207,27 +405,90 @@ export const createScene = (canvas: HTMLCanvasElement, { compact, lite = false }
 		uShadowBias: { value: 0 },
 		// Game: how much of the world one texel of the map covers.
 		uShadowWorld: { value: 0.11 },
+		// Game: one pixel of the picture, as a share of its width and height (see `grade`).
+		uScreen: { value: new THREE.Vector2(1 / 1280, 1 / 800) },
 	};
+	// Game: off a phone there is the time for a finer picture (`CINE` in the shaders): a glow round the sun in the sky
+	// and in the haze, light through the crests of the swell, a sheen on paint, and a grade at the end, a little more
+	// contrast and colour and the corners let down. Each is a few sums a pixel; a phone draws as it did without them.
+	// Game: and where the picture is finished after (`POST`), every shader leaves its colour as light (see `grade`).
+	const head = lite ? common : `#define CINE\n${posted ? "#define POST\n" : ""}${common}`;
 	// Game: seen from under the surface, distance is not haze toward the horizon but water: everything fades to the
 	// sea's own blue, red first. The lab's `haze` is kept under another name and chosen between by `uUnder`.
 	// The tone curve is the lab's, kept under another name too: a fragment's colour is then nudged by half a step of
 	// the screen's 256, by where it is on the screen, so a sky or a fog that changes slowly does not show in bands.
 	// It is the same nudge every frame, far too small to see, and only here: a vertex shader has no place on the screen.
-	const submerged = `${common.replace("vec3 haze(", "vec3 hazeAir(").replace("vec3 grade(vec3 c)", "vec3 gradeBare(vec3 c)")}
-vec3 grade(vec3 c) { return gradeBare(c) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.; }
+	const submerged = `${head.replace("vec3 haze(", "vec3 hazeAir(").replace("vec3 grade(vec3 c)", "vec3 gradeBare(vec3 c)")}
+uniform vec2 uScreen;
+vec3 grade(vec3 c) {
+#ifdef POST
+	// Game, off a phone: the colour is left as light, in linear and past white, for the finish to make a picture of
+	// (\`post.ts\`: glow, shafts, the curve and the grade, the dither). Lightning still lights it.
+	if (uFlash > 0.) c = flashed(c);
+	return max(c, 0.);
+#endif
+	vec3 g = gradeBare(c);
+#ifdef CINE
+	// The grade: colour brought up a little round its own grey, a gentle S through the middle (deeper shadow, the
+	// same white), and the corners let down by about a fifth, as a lens does.
+	g = clamp(mix(vec3(dot(g, vec3(.2126, .7152, .0722))), g, 1.14), 0., 1.);
+	g = mix(g, g * g * (3. - 2. * g), .24);
+	vec2 v = (gl_FragCoord.xy * uScreen - .5) * vec2(uScreen.y / uScreen.x, 1.);
+	g *= 1. - .2 * smoothstep(.12, .95, dot(v, v));
+#endif
+	return g + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
+}
 uniform float uUnder;
 uniform float uMurk;
-vec3 murk() { return (uDeep * 4.2 + uHorizon * .06) * (1. - .5 * uOvercast); }
+vec3 murk() { return (uDeep * vec3(2.2, 2.9, 3.5) + uHorizon * .03) * (1. - .5 * uOvercast); }
+/* Game: the water seen along \`d\`: green-blue toward the bright surface over the eye, falling to a deep, dark blue
+   looking down and away, and darker all round the deeper the eye goes, as the light from above is spent. */
+vec3 murkAlong(vec3 d) {
+	float up = smoothstep(-.6, .9, d.y);
+	// (Deep and saturated: only close under the top, looking up, is the water pale.)
+	vec3 m = murk() * mix(vec3(.035, .11, .3), vec3(.5, .84, 1.), up * up * up * (1. - .65 * smoothstep(2.5, 6., max(-cameraPosition.y, 0.))));
+	// (Four waters: bright just under the top; blue a few fathoms down; dark below that; and past a hundred metres
+	// all but black, where only what gives its own light is seen.)
+	float sunkEye = max(-cameraPosition.y, 0.);
+	// (In the top two dozen metres the day is still in the water: it is greener and brighter there, most looking up
+	// and toward the sun.)
+	float shallow = (1. - smoothstep(0., 2.2, sunkEye)) * (1. - uNight);
+	m *= mix(vec3(1.), vec3(.8, 1.22, 1.08) * (1. + .5 * up + .35 * pow(max(dot(d, uSunDir), 0.), 4.)), shallow);
+	// (Deep down the water has a top and a bottom to the eye: black looking down into it, and overhead a dim pale
+	// round where the day still stands, smaller and fainter the further under.)
+	float deepEye = smoothstep(2.5, 6., sunkEye);
+	m *= mix(1., smoothstep(-1., .25, d.y), .8 * deepEye);
+	m += murk() * vec3(.5, 1.1, 1.2) * pow(max(d.y, 0.), 10.) * .5 * deepEye * (1. - uNight) * exp(-sunkEye * .1);
+	return m * mix(.035, 1., exp(-sunkEye * .13)) * (1. - .6 * smoothstep(8., 14., sunkEye));
+}
 vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	if (uUnder < .5) return hazeAir(col, eye, world);
 	float d = length(world - eye);
-	vec3 seen = col * vec3(exp(-d * .05 * uMurk), exp(-d * .018 * uMurk), exp(-d * .01 * uMurk));
-	return mix(murk(), seen, exp(-d * .03 * uMurk));
+	// Game: what is under the water is lit only by what of the sun gets down to it, red spent first and then green: so
+	// sand at a few fathoms is blue-green, not white.
+	col *= exp(min(world.y, 0.) * vec3(.21, .1, .055)) * .85 * (1. - .55 * smoothstep(8., 14., -world.y));
+	// Game: and what colour it keeps is brought up round its own grey, so a sponge or a coral stands out of the blue.
+	col = max(mix(vec3(dot(col, vec3(.2126, .7152, .0722))), col, 1.3), 0.);
+	// Game: and the sun comes down on it through the moving surface in a net of bright lines, on the sand, the weed,
+	// a hull, a fish's back alike: sharp near the top, spread and spent further down, and not seen far off.
+	float fathoms = max(-world.y, 0.);
+	float netNear = (1. - smoothstep(1.5, 5., d)) * exp(-fathoms * .28);
+	if (netNear > .01) {
+		vec2 cq = world.xz * 7. + vec2(.6, .4) * fathoms;
+		float web = 1. - abs(2. * vnoise(cq + uTime * vec2(.42, .26)) - 1.);
+		web = pow(web * (1. - abs(2. * vnoise(cq * 1.6 - uTime * vec2(.32, .46) + 4.1) - 1.)), 3.);
+		col += col * web * 3.2 * netNear * max(uSunDir.y, 0.) * (1. - uNight) * (1. - .8 * uOvercast);
+	}
+	// And on its way to the eye the same again, red first.
+	vec3 seen = col * exp(-d * vec3(.09, .03, .016) * uMurk);
+	// Game: and the deeper the eye the nearer the dark closes in: what stands far off is a shape before it is a thing.
+	float thick = 1. + .7 * smoothstep(2.5, 8., max(-eye.y, 0.));
+	return mix(murkAlong((world - eye) / max(d, 1e-4)), seen, exp(-d * .034 * uMurk * thick));
 }`;
 	const material = (vertex: string, fragment: string, extra: THREE.ShaderMaterialParameters = {}) =>
 		new THREE.ShaderMaterial({
 			uniforms,
-			vertexShader: `${common}\n${vertex}`,
+			vertexShader: `${head}\n${vertex}`,
 			fragmentShader: `${submerged}\n${shadow}\n${fragment}`,
 			...extra,
 		});
@@ -237,6 +498,8 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	scene.matrixWorldAutoUpdate = false;
 	const boxed = new THREE.Box3();
 	const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 4000);
+	const post = posted ? createPost(renderer, camera, uniforms, { ao: most.ao > 0, air: most.air }) : null;
+	post?.quality(governor.rung);
 
 	const sky = new THREE.Mesh(
 		new THREE.SphereGeometry(1, 24, 12),
@@ -253,7 +516,7 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	// Game: under the surface there is no sky, only water as far as can be seen.
 	const deep = new THREE.Mesh(
 		new THREE.SphereGeometry(1, 12, 6),
-		material(skyVert, "void main(){gl_FragColor=vec4(grade(murk()),1.);}", { side: THREE.BackSide, depthWrite: false, depthTest: false }),
+		material(skyVert, "varying vec3 vDir;\nvoid main(){gl_FragColor=vec4(grade(murkAlong(normalize(vDir))),1.);}", { side: THREE.BackSide, depthWrite: false, depthTest: false }),
 	);
 	deep.renderOrder = -0.5;
 	deep.visible = false;
@@ -266,7 +529,42 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	// Game: it is drawn wherever the eye is, so it is never out of view.
 	sea.frustumCulled = false;
 
-	for (const mesh of [sky, deep, sea]) {
+	// Game: under the surface the water is never empty: motes of marine snow hang round the eye, drifting slowly down and
+	// with the water, lit from above. One draw of points in a box that goes with the eye (each wraps to its far side as
+	// the eye moves), seen only near: they fade out within a dozen units, and with the light as the eye goes deeper.
+	const SNOW = lite ? 350 : 900;
+	const snowAt = new Float32Array(SNOW * 3);
+	for (let n = 0; n < SNOW * 3; n++) snowAt[n] = (((Math.sin(n * 12.9898 + 4.1) * 43758.5453) % 1) + 1) % 1;
+	const snow = new THREE.Points(
+		new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(snowAt, 3)),
+		material(
+			`uniform vec2 uScreen;
+varying float vSnow;
+void main() {
+	vec3 box = vec3(26., 16., 26.);
+	vec3 drift = vec3(sin(uTime * .17 + position.y * 9.) * .4 + uTime * .05, -uTime * .07, cos(uTime * .13 + position.x * 7.) * .4);
+	vec3 p = mod(position * box + drift - cameraPosition + box * .5, box) - box * .5 + cameraPosition;
+	vec4 mv = viewMatrix * vec4(p, 1.);
+	gl_Position = projectionMatrix * mv;
+	float d = max(-mv.z, .05);
+	gl_PointSize = clamp((.025 + .02 * fract(position.z * 31.)) * projectionMatrix[1][1] * .5 / uScreen.y / d, 1., 7.);
+	vSnow = (1. - smoothstep(5., 12., length(p - cameraPosition))) * step(p.y, -.2) * exp(min(p.y, 0.) * .05);
+}`,
+			`varying float vSnow;
+void main() {
+	vec2 c = gl_PointCoord - .5;
+	float a = vSnow * smoothstep(.25, .05, dot(c, c));
+	if (a < .004) discard;
+	vec3 lit = (uSunCol * .1 + uHorizon * .25) * vec3(.65, .95, 1.) * (1. - .8 * uNight) * .35;
+	gl_FragColor = vec4(grade(lit) * a, a);
+}`,
+			{ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending },
+		),
+	);
+	snow.visible = false;
+	snow.renderOrder = 2;
+
+	for (const mesh of [sky, deep, sea, snow]) {
 		mesh.frustumCulled = false;
 		scene.add(mesh);
 	}
@@ -377,15 +675,12 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	const ASKED = (globalThis as { location?: Location }).location?.search ?? "";
 	const timing = !PROBED || /[?&]gpu\b/.test(ASKED) ? (gl.getExtension?.("EXT_disjoint_timer_query_webgl2") as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null) : null;
 	const asked: WebGLQuery[] = [];
-	/** The last few dozen frames: the GPU's milliseconds for each (where known), and the milliseconds from each to the next. */
-	const [gpuMs, gapMs, cpuMs] = [new Float32Array(90), new Float32Array(90), new Float32Array(90)];
-	let [gpuN, gapN] = [0, 0];
 	let open: WebGLQuery | null = null;
 	const timed = () => {
 		if (!timing) return;
 		while (asked.length && gl.getQueryParameter(asked[0] as WebGLQuery, gl.QUERY_RESULT_AVAILABLE)) {
 			const query = asked.shift() as WebGLQuery;
-			if (!gl.getParameter(timing.GPU_DISJOINT_EXT)) gpuMs[gpuN++ % gpuMs.length] = (gl.getQueryParameter(query, gl.QUERY_RESULT) as number) / 1e6;
+			if (!gl.getParameter(timing.GPU_DISJOINT_EXT)) governor.gpu((gl.getQueryParameter(query, gl.QUERY_RESULT) as number) / 1e6);
 			gl.deleteQuery(query);
 		}
 		if (asked.length > 6) return;
@@ -398,80 +693,24 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		asked.push(open);
 		open = null;
 	};
-	const sorted = new Float32Array(90);
-	/** The value `share` of the way up the last `count` of a ring of readings. */
-	const ranked = (ring: Float32Array, count: number, share: number) => {
-		const n = Math.min(count, ring.length);
-		if (!n) return 0;
-		sorted.set(ring);
-		const list = sorted.subarray(0, n).sort();
-		return list[Math.min(n - 1, Math.floor(share * n))] as number;
-	};
-	// Game: the pixel ratio follows what the GPU can keep up with. It used only ever to be stepped down, by hand, and
-	// never below one pixel to the point or back up.
-	const RATIOS = [0.6, 0.7, 0.85, 1, 1.25, 1.5, 1.75, 2];
-	const governor = { last: 0, slow: 0, good: 0, wait: 5, raised: -1e9, failed: Infinity, failedAt: -1e9, from: 0, late: 0, vain: 0, idle: -1e9 };
-	const setRatio = (next: number) => {
-		ratio = next;
-		gapN = gpuN = 0;
-		governor.slow = governor.good = 0;
-		renderer.setPixelRatio(ratio);
-		resize();
+	/** Game: onto a rung of the ladder: its pixels at once (a canvas cannot be eased between sizes), the finish eased to (`post.ts`), the sun's map at its next drawing. */
+	const apply = (rung: Rung) => {
+		if (rung.ratio !== ratio) {
+			ratio = rung.ratio;
+			renderer.setPixelRatio(ratio);
+			resize();
+		}
+		post?.quality(rung);
 	};
 	/**
 	 * Game: told once a frame, by whoever runs the frames: how long this one's own work took on the main thread, and
-	 * the fewest milliseconds there are meant to be between frames (0: as many as the screen shows). From that and the
-	 * time between frames (and the GPU's own time, where the browser gives it) the pixel ratio is stepped down when
-	 * frames are being missed for want of GPU, and back up when there has been time to spare for a while.
+	 * the fewest milliseconds there are meant to be between frames (0: as many as the screen shows). The governor
+	 * (`createGovernor`) moves down its ladder when frames are being missed for want of GPU, and back up when there has
+	 * been time to spare for a while.
 	 */
 	const pace = (cpu: number, least = 0) => {
-		const now = performance.now();
-		const gap = now - governor.last;
-		governor.last = now;
-		// A stall, a hidden tab, the Menu: not the pace of the drawing.
-		if (pinned || gap <= 0 || gap > 250) return void (gapN = 0);
-		gapMs[gapN % gapMs.length] = gap;
-		cpuMs[gapN++ % cpuMs.length] = cpu;
-		if (gapN < 60 || gapN % 30) return;
-		// What a frame is meant to take: the screen's own interval (the quickest frames show it), or the limit asked for.
-		const due = Math.max(Math.min(Math.max(ranked(gapMs, gapN, 0.1), 1000 / 165), 1000 / 55), least);
-		const [late, spent] = [ranked(gapMs, gapN, 0.95), ranked(cpuMs, gapN, 0.5)];
-		const window = (30 * ranked(gapMs, gapN, 0.5)) / 1000;
-		// Frames held up by the main thread are not helped by drawing fewer pixels.
-		const mine = spent > 0.5 * due;
-		const at = RATIOS.findIndex((each) => each >= ratio - 1e-3);
-		const gpu = timing && gpuN >= 30 ? ranked(gpuMs, gpuN, 0.9) : 0;
-		if (!mine && now > governor.idle && (late > due * 1.45 || gpu > due * 0.95) && ratio > (RATIOS[0] as number)) {
-			governor.slow += window;
-			governor.good = 0;
-			if (governor.slow < 1.5) return;
-			// Frames that come no sooner for two steps fewer pixels are not being held up by the pixels (a browser
-			// keeping to thirty a second to save a battery looks just like this): the pixels are given back, and left alone.
-			if (!governor.from || late < governor.late * 0.9) Object.assign(governor, { from: ratio, late, vain: 0 });
-			else if (++governor.vain >= 2) {
-				governor.idle = now + 300000;
-				const back = governor.from;
-				governor.from = 0;
-				return setRatio(back);
-			}
-			// Stepped down straight after being stepped up: that ratio is too much for now, and is not tried again for a good while.
-			if (now - governor.raised < 8000) {
-				governor.failed = ratio;
-				governor.failedAt = now;
-				governor.wait = Math.min(governor.wait * 2, 60);
-			}
-			setRatio(Math.max(RATIOS[0] as number, RATIOS[Math.max(0, at - 1)] as number));
-		} else if (!mine && late < due * 1.2) {
-			governor.good += window;
-			governor.slow = governor.from = 0;
-			const next = Math.min(cap, RATIOS[at + 1] ?? cap);
-			if (next <= ratio + 1e-3 || governor.good < governor.wait) return;
-			if (next >= governor.failed - 1e-3 && now - governor.failedAt < 300000) return;
-			// Where the GPU's time is known, only if the same frame with that many more pixels would still fit with room to spare.
-			if (gpu && gpu * (next / ratio) ** 2 > due * 0.7) return;
-			governor.raised = now;
-			setRatio(next);
-		} else governor.slow = governor.good = 0;
+		if (!governed) return;
+		if (governor.tick(performance.now(), cpu, least) >= 0) apply(governor.rung);
 	};
 
 	const target = new THREE.Vector3();
@@ -548,9 +787,19 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		timed();
 		sift();
 		// Game: on a phone the sun's view is drawn every third frame; it moves slowly, and the frame is what it costs.
+		// (And off one every other frame, low on the governor's ladder.)
 		// Its fit is taken only when it is drawn, so the map and the matrix it is read by always agree.
-		shadowTick = (shadowTick + 1) % (lite ? 3 : 1);
+		shadowTick = (shadowTick + 1) % governor.rung.every;
 		if (shadowTick === 0) {
+			// Game: a new size of map from the governor is taken up here, as it is drawn, with the texel it is read by.
+			const size = governor.rung.shadow;
+			if (size !== shadowSize) {
+				shadowTarget.dispose();
+				shadowTarget = shadowOf(size);
+				shadowSize = size;
+				uniforms.uShadowMap.value = shadowTarget.depthTexture;
+				uniforms.uShadowTexel.value = 1 / size;
+			}
 			// Sun's view of where the lab's city would stand, fitted to however far it would still be spread.
 			const whole = CITY * lerp(SPREAD, 1, smoothstep(0.5, 0.88, p)) * 1.06 + 3;
 			let reach = whole;
@@ -635,8 +884,14 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		sifted();
 		// Under the surface the water all round (`deep`) covers the whole of the sky: it is not drawn.
 		sky.visible = !under || skyFirst;
-		renderer.render(scene, camera);
+		snow.visible = under;
+		if (post) {
+			renderer.setRenderTarget(post.target);
+			renderer.render(scene, camera);
+			post.render();
+		} else renderer.render(scene, camera);
 		sky.visible = true;
+		snow.visible = false;
 		unsift();
 		untimed();
 	};
@@ -645,6 +900,8 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		const { clientWidth: w, clientHeight: h } = canvas;
 		if (!w || !h) return;
 		renderer.setSize(w, h, false);
+		uniforms.uScreen.value.set(1 / gl.drawingBufferWidth, 1 / gl.drawingBufferHeight);
+		post?.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
 		camera.aspect = w / h;
 		camera.updateProjectionMatrix();
 	};
@@ -725,15 +982,15 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 			// Its twin for the sun's view is given the same uniforms: what sways by one of its own casts a shadow that sways.
 			made.userData.depth = new THREE.ShaderMaterial({
 				uniforms: made.uniforms,
-				vertexShader: `${common}\n${vertex}`,
+				vertexShader: `${head}\n${vertex}`,
 				fragmentShader: "void main(){gl_FragColor=vec4(1.);}",
 				side: THREE.DoubleSide,
 			});
 			return made;
 		},
 		/** A mesh of the game's own, lit by the lab's sun and sky. */
-		extra(geometry: THREE.BufferGeometry, vertex: string, fragment: string) {
-			const mesh = new THREE.Mesh(geometry, this.shader(vertex, fragment));
+		extra(geometry: THREE.BufferGeometry, vertex: string, fragment: string, own?: Record<string, THREE.IUniform>) {
+			const mesh = new THREE.Mesh(geometry, this.shader(vertex, fragment, own));
 			mesh.frustumCulled = false;
 			tagged(mesh);
 			extras.push(mesh);
@@ -841,27 +1098,72 @@ vec3 haze(vec3 col, vec3 eye, vec3 world) {
 		 * returns false once it is there.
 		 */
 		coarsen: () => {
-			if (cap <= 1 || pinned) return false;
+			if (cap <= 1 || !governed) return false;
 			cap = Math.max(1, Math.min(cap, ratio) - 0.25);
-			if (ratio > cap) setRatio(cap);
+			// Game: a ladder from the new most, on the first rung of it that costs no more than the one it is on now.
+			const was = governor.rung;
+			const rungs = ladder(cap, most);
+			const index = rungs.findIndex((rung) => rung.ratio <= Math.min(ratio, cap) + 1e-3 && heft(rung) <= heft(was) + 1e-9);
+			governor.reset(rungs, index < 0 ? rungs.length - 1 : index);
+			apply(governor.rung);
 			return true;
 		},
 		pace,
-		/** Game: what the drawing costs just now, for a readout: the pixel ratio, the GPU's milliseconds a frame (median and nine in ten; 0 where the browser does not say), and what the last frame drew. */
-		cost: () => ({ ratio, gpu: ranked(gpuMs, gpuN, 0.5), gpu90: ranked(gpuMs, gpuN, 0.9), gap95: ranked(gapMs, gapN, 0.95), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length ?? 0, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }),
+		/** Game, for measuring: holds the governor on rung `index` of its ladder (clamped to it), or lets it go again with none. */
+		hold: (index?: number) => {
+			if (index === undefined) return void (governed = !pinned);
+			governed = false;
+			governor.reset(governor.ladder, index);
+			apply(governor.rung);
+		},
+		/**
+		 * Game: what the drawing costs just now, for a readout: the pixel ratio, the GPU's milliseconds a frame (median and
+		 * nine in ten; 0 where the browser does not say), and what the last frame drew; and where the governor has it: its
+		 * rung (of how many) and what that rung draws, and how much of the finish is being drawn just now.
+		 */
+		cost: () => ({
+			ratio,
+			...governor.stats(),
+			calls: renderer.info.render.calls,
+			triangles: renderer.info.render.triangles,
+			programs: renderer.info.programs?.length ?? 0,
+			geometries: renderer.info.memory.geometries,
+			textures: renderer.info.memory.textures,
+			rung: governor.at,
+			rungs: governor.ladder.length,
+			shadow: shadowSize,
+			every: governor.rung.every,
+			finish: post?.drawn() ?? null,
+		}),
 		dispose: () => {
 			for (const mesh of [sky, deep, sea]) {
 				mesh.geometry.dispose();
 				mesh.material.dispose();
 			}
 			shadowTarget.dispose();
+			post?.dispose();
 			renderer.dispose();
 		},
 	};
 	// Game: in development the scene can be reached from the console, to try lights and weather by hand; and with
 	// `?probe` in the address the renderer itself, for the performance probe (`scripts/perf/probe.mjs`).
 	if (import.meta.env.DEV) Object.assign(globalThis, { __scene: api });
-	if (PROBED) Object.assign(globalThis, { __raw: { scene, renderer, extras, camera, sunCamera, uniforms, THREE, shadowTarget } });
+	// (The sun's map is asked for each time: the governor may have given it another size.)
+	if (PROBED)
+		Object.assign(globalThis, {
+			__raw: {
+				scene,
+				renderer,
+				extras,
+				camera,
+				sunCamera,
+				uniforms,
+				THREE,
+				get shadowTarget() {
+					return shadowTarget;
+				},
+			},
+		});
 	return api;
 };
 

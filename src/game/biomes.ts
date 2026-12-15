@@ -12,6 +12,7 @@
  * own, and is what anything new should key off (`biomeAt(x, z).id`).
  */
 import { lerp, smoothstep } from "@/lab/lib/motion";
+import { layAtlas } from "./atlas";
 import { type MapSpec, MAPS, type Weather } from "./world";
 
 type Rgb = readonly [number, number, number];
@@ -71,7 +72,11 @@ export const BORDER = 160;
 
 const RING = (n: number, r = SEA_APART) => [Math.round(r * Math.cos((n * Math.PI) / 3)), Math.round(r * Math.sin((n * Math.PI) / 3))] as const;
 
-export const BIOMES: readonly BiomeSpec[] = [
+/**
+ * Every sea, where the fixed atlas has it: the world as it was before there were seeds, and still for a world from
+ * then. A world with a seed has the same seas laid out again (`useAtlas`).
+ */
+export const CLASSIC: readonly BiomeSpec[] = [
 	{
 		id: "isles",
 		label: "Coral Isles",
@@ -386,7 +391,64 @@ export const BIOMES: readonly BiomeSpec[] = [
 	},
 ];
 
-export const biomeOf = (id: string | undefined): BiomeSpec => BIOMES.find((biome) => biome.id === id) ?? (BIOMES[0] as BiomeSpec);
+/**
+ * The seas of the world open now, each where its middle lies: the fixed atlas, or one laid out from a seed (atlas.ts),
+ * nearest the middle first. In a world of one sea, the same sea many times over, each with its own middle.
+ */
+// Set by `useAtlas`: every module that imports it sees the atlas in use.
+export let BIOMES: readonly BiomeSpec[] = CLASSIC;
+
+/** How a world's seas are laid out: the seed it was made on, and the one sea it is all of, if it is. Neither, the fixed atlas. */
+export interface AtlasChoice {
+	seed?: string;
+	one?: string;
+}
+/** The seas that can be a world of their own: the natural ones. */
+export const canBeOne = (id: string | undefined) => CLASSIC.some((biome) => biome.id === id && biome.kind === "natural");
+/** A choice as it is kept: the seed as a string, a sea of one only if it can be. */
+const tidy = (choice: AtlasChoice): AtlasChoice => {
+	const one = canBeOne(choice.one) ? choice.one : undefined;
+	const seed = typeof choice.seed === "string" ? choice.seed.slice(0, 32) : one ? "" : undefined;
+	return { ...(seed === undefined ? {} : { seed }), ...(one ? { one } : {}) };
+};
+/** What tells one layout from another: empty for the fixed atlas. Two worlds with the same key have the same seas in the same places. */
+export const atlasKey = (choice: AtlasChoice) => {
+	const { seed, one } = tidy(choice);
+	return seed === undefined ? "" : `${seed}${one ? `/${one}` : ""}`;
+};
+const laid = new Map<string, readonly BiomeSpec[]>();
+/** How a far sea is found where the seed has put it: the fixed atlas's lines say which way, and a seed may have turned it. */
+const FOUND_ANYWHERE: Record<string, string> = {
+	graveyard: "Found in the fog bank beyond Blue Water",
+	drift: "Found far out, down-current of the volcano",
+	drowned: "Found far out, beyond the Glowing Sea",
+};
+/** The seas of a world made with `choice`, each where it lies; the same objects each time for the same choice. */
+export const seasFor = (choice: AtlasChoice): readonly BiomeSpec[] => {
+	const key = atlasKey(choice);
+	if (!key) return CLASSIC;
+	const made = laid.get(key);
+	if (made) return made;
+	const { seed, one } = tidy(choice);
+	const seas = layAtlas(seed ?? "", CLASSIC, one).map((at): BiomeSpec => {
+		const biome = CLASSIC.find((one) => one.id === at.id) as BiomeSpec;
+		const line = FOUND_ANYWHERE[biome.id];
+		return { ...biome, x: at.x, z: at.z, ...(biome.found && line ? { found: { ...biome.found, line } } : {}) };
+	});
+	laid.set(key, seas);
+	return seas;
+};
+let using: AtlasChoice = {};
+/** Lays the seas out for the world about to open. Everything that asks where a sea is asks of these from now on. */
+export const useAtlas = (choice: AtlasChoice) => {
+	BIOMES = seasFor(choice);
+	using = tidy(choice);
+};
+/** The layout in use: its seed (none for the fixed atlas) and the one sea it is all of, if it is. */
+export const atlasInUse = (): AtlasChoice => ({ ...using });
+
+/** A sea by its id: where it lies in the world open now (the instance nearest the middle), or as the fixed atlas has it if it is not in this world. */
+export const biomeOf = (id: string | undefined): BiomeSpec => BIOMES.find((biome) => biome.id === id) ?? CLASSIC.find((biome) => biome.id === id) ?? (CLASSIC[0] as BiomeSpec);
 /** The sea a new world opens in unless another is chosen: the gentlest with land in it. */
 export const HOME = "isles";
 /** The practice lake. */
@@ -494,7 +556,7 @@ const LEGACY: Record<string, Record<string, string>> = {
 };
 /** The sea a world saved as a place and a climate is in now; a world saved since names its sea as its place. */
 export const biomeForSave = (place: string | undefined, climate: string | undefined): BiomeSpec => {
-	const named = BIOMES.find((biome) => biome.id === place);
+	const named = BIOMES.find((biome) => biome.id === place) ?? CLASSIC.find((biome) => biome.id === place);
 	if (named) return named;
 	const row = LEGACY[place ?? "ocean"] ?? (LEGACY.ocean as Record<string, string>);
 	return biomeOf(row[climate ?? "lagoon"] ?? row.lagoon);

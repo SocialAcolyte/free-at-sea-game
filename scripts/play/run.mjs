@@ -28,7 +28,7 @@ import { openGame } from "./lib/game.mjs";
 import { REPO, serve } from "./lib/server.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const RESULTS = join(REPO, "test-results");
+const RESULTS = process.env.PLAY_RESULTS ?? join(REPO, "test-results");
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
@@ -66,8 +66,9 @@ const runOne = async (scenario, browser, base) => {
 		async open(options = {}) {
 			// Tugs at ten times their pace, and the survey the older scenarios were written on: a scenario about the survey asks for the new one.
 			// The player is given the tug, with full tanks, as the scenarios written before the solar skiff expect: one about
-			// the boat a new game starts in asks for none (`query: { boat: "" }`).
-			const game = await openGame(browser, base, { slot: slug, ...options, query: { fast: "10", survey: "1", settlers: "quiet", boat: "tug", ...scenario.query, ...options.query } });
+			// the boat a new game starts in asks for none (`query: { boat: "" }`). A new world keeps the fixed atlas of seas the
+			// scenarios were written on, not one laid out from a seed at random: one about seeds asks for `atlas: ""`.
+			const game = await openGame(browser, base, { slot: slug, ...options, query: { fast: "10", survey: "1", settlers: "quiet", boat: "tug", atlas: "classic", ...scenario.query, ...options.query } });
 			games.push(game);
 			await game.load();
 			return game;
@@ -109,6 +110,8 @@ const main = async () => {
 	}
 	rmSync(RESULTS, { recursive: true, force: true });
 	mkdirSync(RESULTS, { recursive: true });
+	// Scenarios save their pictures under the repo's test-results/shots whatever folder the results go to.
+	mkdirSync(join(REPO, "test-results", "shots"), { recursive: true });
 
 	const server = await serve({ url: option("url"), root: option("root"), build: flag("build") });
 	const browser = await launch({ headed: flag("headed"), gpu: option("gpu") });

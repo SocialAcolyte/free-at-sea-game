@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { createFollow, leadOf, shakeOf, traumaAfter, widenOf } from "@/game/follow";
+import { bankOf, createFollow, leadOf, pullOf, shakeOf, traumaAfter, widenOf } from "@/game/follow";
 
 describe("a knock to the view", () => {
 	it("dies away at 1.5 a second: the hardest is gone in two thirds of one", () => {
@@ -196,5 +196,24 @@ describe("the view over a boat under way", () => {
 		expect(chase(7, true).fov).toBeCloseTo(50, 1);
 		expect(chase(3.8, true).widen).toBeCloseTo(5.94, 1);
 		expect(chase(0, true).fov).toBe(40);
+	});
+});
+
+describe("the chase", () => {
+	it("drops back as a craft goes faster, and no further than a seaplane flat out takes it", () => {
+		expect(pullOf(0)).toBe(1);
+		expect(pullOf(6)).toBeGreaterThan(1);
+		expect(pullOf(18)).toBeGreaterThan(pullOf(6));
+		expect(pullOf(40)).toBe(pullOf(18));
+		expect(pullOf(-6)).toBe(pullOf(6));
+	});
+
+	it("leans into a turn at speed, more in the air, and not at all standing still or going straight", () => {
+		expect(bankOf(1, 0)).toBeCloseTo(0);
+		expect(bankOf(0, 10)).toBeCloseTo(0);
+		expect(bankOf(1, 10)).toBeLessThan(0);
+		expect(bankOf(-1, 10)).toBeGreaterThan(0);
+		expect(Math.abs(bankOf(1, 10, true))).toBeCloseTo(2 * Math.abs(bankOf(1, 10)));
+		expect(Math.abs(bankOf(5, 10, true))).toBeLessThan(0.2);
 	});
 });

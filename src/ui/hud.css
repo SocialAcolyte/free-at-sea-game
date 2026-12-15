@@ -16,3 +16,624 @@
 		max-width: 100%;
 	}
 }
+
+/*
+ * The play screen without words: signs and numbers (icons.ts). A word that has a sign beside it is kept in the page,
+ * drawn at no size, for a screen reader and the scenarios; the key hints (F1, the "?" at the foot, Settings) draw the
+ * prompts' words and the goal line again.
+ */
+.sign {
+	flex: none;
+	align-self: center;
+	width: 1.15rem;
+	height: 1.15rem;
+	overflow: visible;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.7;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	filter: drop-shadow(0 0 0.3rem oklch(0.15 0.04 250 / 0.75));
+}
+
+.word,
+.helm :is([data-helm-way], [data-helm-point], [data-helm-engine], [data-helm-fuel-label], [data-helm-range], [data-helm-sun], [data-helm-mark], [data-helm-toward]),
+.hud :is([data-waiting], [data-larder], [data-sad], [data-effects], [data-drift], [data-base], [data-self-fedword], [data-self-store], .when i, .tier b, .rank b),
+body:not([data-hints]) :is(.prompt .say, .goals > *, .todo span:not(.bar), .todo em, .todo b, .self-lines .hint) {
+	font-size: 0 !important;
+	letter-spacing: 0 !important;
+}
+
+/* The readouts: a sign, then its number. The names that were said after a short number are the sign's colour now. */
+:is(.hud, .self) [data-sign] {
+	gap: 0.35em;
+}
+
+:is(.lead, .quiet, .vitals) > span {
+	align-items: center;
+}
+
+:is(.lead, .vitals) > span {
+	margin-right: 1.1rem;
+}
+
+.vitals > [data-short]:has([data-self-lives])::after,
+.vitals > [data-self-breath][data-short]::after {
+	content: none;
+}
+
+.town [data-short]::after,
+.town [data-explain="jobs"][data-short]::after {
+	content: "!";
+}
+
+.hud [data-short] .sign,
+.self [data-short] .sign {
+	color: var(--bad);
+	animation: bump 0.9s infinite alternate;
+}
+
+.hud .when .sky {
+	opacity: 0.85;
+}
+
+/* The tier is its sign alone: it keeps a row's height, to be pointed at. */
+.hud :is(.tier, .rank) {
+	min-height: 2rem;
+}
+
+.hud :is(.tier, .rank) .sign {
+	width: 1rem;
+	height: 1rem;
+}
+
+.meters > span {
+	gap: 0.35em;
+}
+
+/* The goal line, without its words: a flag and how far along. Pointing at it says the rest. */
+body:not([data-hints]) .goals:not(:empty) {
+	align-items: center;
+	gap: 0;
+	pointer-events: auto;
+	cursor: help;
+}
+
+body:not([data-hints]) .goals:not(:empty)::before {
+	content: "";
+	width: 1rem;
+	height: 1rem;
+	margin-right: 0.4rem;
+	background: currentColor;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22'%3E%3Cpath d='M-6 9.5V-9M-6-8.5H7L4-4.5L7-.5H-6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+body:not([data-hints]) .goals:not(:empty)::after {
+	content: attr(data-brief);
+	font-family: var(--hero);
+	font-size: 1.05rem;
+	letter-spacing: 0.04em;
+}
+
+body:not([data-hints]) .todo:not([hidden]) {
+	gap: 0 0.6rem;
+}
+
+/* The corner: a row of signs, each a thumb's press, its word its name and its tip. */
+.corner {
+	gap: 0.2rem;
+	align-items: center;
+}
+
+.corner button.signed {
+	min-width: 2.25rem;
+	min-height: 2.25rem;
+	padding: 0.45rem;
+	line-height: 0;
+}
+
+.corner button.signed .sign {
+	display: block;
+	width: 1.35rem;
+	height: 1.35rem;
+}
+
+/* A phone's Menu draws its own sign (touch.css). */
+:root[data-input="touch"] .corner [data-menu-open] .sign {
+	display: none;
+}
+
+.corner .views {
+	display: inline-flex;
+	gap: 0.2rem;
+	margin-inline: 0.4rem;
+	padding-inline: 0.4rem;
+	border-inline: 1px solid oklch(1 0 0 / 0.25);
+}
+
+/* What is chosen: its colour, a heavier pen, and a short bar under the sign in place of the chevron. */
+.corner button.signed:is([aria-expanded="true"], [aria-pressed="true"])::before {
+	content: "";
+	position: absolute;
+	left: 30%;
+	right: 30%;
+	bottom: 0.1rem;
+	height: 2px;
+	border-radius: 1px;
+	background: currentColor;
+}
+
+.corner button.signed:is([aria-expanded="true"], [aria-pressed="true"]) .sign {
+	stroke-width: 2.2;
+}
+
+/* The prompts: without the hints, each key that acts is its key and its sign; the keys that walk and look are put by. */
+/* With the hints, the prompts are as they were (a key and its words, no sign between them), and their words wrap
+ * short of the bar of parts at the foot of the middle. */
+body[data-hints] .prompt {
+	max-width: max(12rem, calc(50vw - var(--edge-l, 1rem) - 17rem));
+}
+
+body[data-hints] .prompt > * {
+	text-wrap: balance;
+}
+
+/* With the hints, the prompts are as they were: a key and its words, and no sign between them. */
+body[data-hints] .prompt > * > .sign {
+	display: none;
+}
+
+.prompt > * > .sign {
+	width: 1.2rem;
+	height: 1.2rem;
+}
+
+body:not([data-hints]) .prompt > * {
+	grid-template-columns: 2.4rem 1.3rem 0;
+	column-gap: 0.3rem;
+}
+
+body:not([data-hints]) .prompt > :is([data-kind="move"], [data-kind="note"]) {
+	position: absolute;
+	width: 0;
+	height: 0;
+	overflow: hidden;
+	opacity: 0;
+}
+
+/* The one key that brings the hints back: a small "?" at the foot of the view, on with a mouse and keys only. */
+.hints-toggle {
+	position: fixed;
+	z-index: 3;
+	right: var(--edge-r);
+	bottom: var(--floor);
+	display: grid;
+	place-items: center;
+	width: 1.9rem;
+	height: 1.9rem;
+	border: 1.5px solid currentColor;
+	border-radius: 0.35rem;
+	font-family: var(--sans);
+	font-size: 0.85rem;
+	font-weight: 700;
+	opacity: 0.6;
+	text-shadow: var(--glow);
+}
+
+.hints-toggle:hover,
+.hints-toggle[aria-pressed="true"] {
+	opacity: 1;
+}
+
+/* A first game's first half minute: the key glows, to be found. */
+.hints-toggle[data-new] {
+	opacity: 1;
+	color: var(--gold);
+	animation: bump 0.9s 6 alternate;
+}
+
+.hints-toggle[aria-pressed="true"] {
+	color: var(--good);
+}
+
+body:not([data-screen="play"]) .hints-toggle,
+body[data-sheet] .hints-toggle,
+:root[data-input="touch"] .hints-toggle {
+	display: none;
+}
+
+/* The helm's instruments: a dial and the speed, a rose and the heading, the throttle's sign, the tank's sign and bar. */
+.helm {
+	gap: 0 1.1rem;
+	align-items: center;
+}
+
+.helm > span,
+.helm .throttle {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+
+.helm .sign {
+	width: 1.2rem;
+	height: 1.2rem;
+}
+
+.helm [data-helm-range]::after {
+	content: attr(data-num);
+	font-size: 0.75rem;
+	letter-spacing: 0.1em;
+}
+
+/* The news line: a sign and the number it turns on; the words are in the Menu's log, and its tip. */
+.news[data-on] {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.45rem;
+	justify-self: center;
+}
+
+.news .sign {
+	width: 1.6rem;
+	height: 1.6rem;
+	stroke-width: 2;
+}
+
+.news::after {
+	content: attr(data-num);
+}
+
+.news[data-tone="bad"] .sign {
+	animation: bump 0.5s 3 alternate;
+}
+
+/* What was just taken: the bag's sign and how many. */
+.floats .took {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+}
+
+.floats .took::after {
+	content: attr(data-num);
+}
+
+.floats .took .sign {
+	width: 1.1rem;
+	height: 1.1rem;
+}
+
+/* The Menu's log of what the news line said. */
+.news-log {
+	margin-top: 0.8rem;
+	font-size: 0.8rem;
+}
+
+.news-log summary {
+	cursor: pointer;
+	font-weight: 600;
+	letter-spacing: 0.13em;
+	text-transform: uppercase;
+}
+
+.news-log ol {
+	display: grid;
+	gap: 0.3rem;
+	max-height: 14rem;
+	margin: 0.5rem 0 0;
+	padding: 0;
+	overflow: auto;
+	list-style: none;
+}
+
+.news-log li {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.news-log li .sign {
+	width: 1rem;
+	height: 1rem;
+	filter: none;
+}
+
+.news-log li[data-tone="bad"] {
+	color: var(--bad);
+}
+
+.news-log li[data-tone="good"] {
+	color: var(--good);
+}
+
+/* A phone draws the body's readouts with signs of its own (touch.css). */
+:root[data-input="touch"] .vitals > span > .sign {
+	display: none;
+}
+
+/* A sign that has the keyboard: a ring round it, as a word has its heavy underline. */
+.corner button.signed:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: -2px;
+	border-radius: 0.4rem;
+}
+
+/* ───────────── The arc (ui/purpose.ts): the chapter's goal line, its why, and the card that closes a chapter. ───────────── */
+
+/* The goal line, when it is the arc's: the chapter, its one goal, and the next step quieter after it. Tapped, it says why. */
+.goals[data-purpose] {
+	pointer-events: auto;
+	cursor: pointer;
+	border-radius: 0.4rem;
+}
+
+/* Reached by keyboard, it wears the page's heavy underline, on its words or on its short form. */
+.goals[data-purpose]:focus-visible,
+.goals[data-purpose]:focus-visible::after {
+	outline: none;
+	text-decoration: underline;
+	text-decoration-thickness: max(3px, 0.14em);
+	text-decoration-skip-ink: none;
+	text-underline-offset: 0.3em;
+}
+
+.goals[data-purpose] > span + span {
+	opacity: 0.72;
+}
+
+.goals[data-purpose] > span + span::before {
+	content: "→ ";
+}
+
+/* However narrow the screen, the arc's line keeps its next step: it is the one thing to do now. */
+body .goals[data-purpose] span:not([data-done]) ~ span:not([data-done]) {
+	display: inline;
+}
+
+/* On a phone the line is the flag and the chapter's count alone, a thumb's tap for the rest. */
+[data-input="touch"] .status .goals[data-purpose]:not(:empty) {
+	display: flex !important;
+	align-items: center;
+	min-height: 2.75rem;
+	margin-top: 0;
+	padding-right: 0.6rem;
+	gap: 0;
+}
+
+[data-input="touch"] .goals[data-purpose] > * {
+	font-size: 0 !important;
+	letter-spacing: 0 !important;
+}
+
+[data-input="touch"] .goals[data-purpose]:not(:empty)::before {
+	content: "";
+	width: 1rem;
+	height: 1rem;
+	margin-right: 0.4rem;
+	background: currentColor;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-11 -11 22 22'%3E%3Cpath d='M-6 9.5V-9M-6-8.5H7L4-4.5L7-.5H-6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+[data-input="touch"] .goals[data-purpose]:not(:empty)::after {
+	content: attr(data-brief);
+	font-family: var(--hero);
+	font-size: 1.05rem;
+	letter-spacing: 0.04em;
+}
+
+/* While a list or a card is up, the line waits. */
+[data-input="touch"] body:is([data-panel], [data-chapter-card]) .goals[data-purpose],
+body[data-chapter-card] .status .goals[data-purpose] {
+	visibility: hidden;
+}
+
+/* A visitor's card waits under the chapter's, and is there again when it is put away. */
+body[data-chapter-card] .incident {
+	visibility: hidden;
+}
+
+/* The why: under the readouts at the left, a dark leaf to read and put away. */
+.purpose-why {
+	position: fixed;
+	z-index: 7;
+	left: var(--edge-l);
+	top: calc(var(--hud-end) + 0.6rem);
+	width: min(25rem, calc(100vw - var(--edge-l) - var(--edge-r)));
+	max-height: calc(100svh - var(--hud-end) - 1.6rem);
+	overflow-y: auto;
+	scrollbar-width: none;
+	padding: 0.9rem 1.1rem 1rem;
+	border-radius: 0.9rem;
+	background: oklch(0.15 0.035 250 / 0.9);
+	color: oklch(0.97 0.01 85);
+	box-shadow: 0 0.6rem 1.8rem oklch(0.1 0.04 250 / 0.45);
+	backdrop-filter: blur(6px);
+	animation: rise 0.25s both;
+}
+
+[data-screen]:not([data-screen="play"]) :is(.purpose-why, .chapter-card) {
+	display: none;
+}
+
+.purpose-why header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+.purpose-why header button {
+	min-height: 2.25rem;
+	padding: 0 0.2rem;
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.13em;
+	text-transform: uppercase;
+	opacity: 0.8;
+}
+
+:is(.purpose-why, .chapter-card) h2 {
+	margin: 0.15rem 0 0.1rem;
+	font-family: var(--hero);
+	font-size: 1.7rem;
+	font-weight: 400;
+	letter-spacing: 0.03em;
+	line-height: 1.1;
+	text-transform: uppercase;
+}
+
+:is(.purpose-why, .chapter-card) .arc-goal {
+	font-size: 1rem;
+	font-weight: 600;
+}
+
+.purpose-why .arc-why {
+	margin-top: 0.5rem;
+	font-size: 0.92rem;
+	line-height: 1.45;
+	opacity: 0.9;
+}
+
+:is(.purpose-why, .chapter-card) ul {
+	display: grid;
+	gap: 0.2rem;
+	margin: 0.7rem 0 0;
+	padding: 0;
+	list-style: none;
+	font-size: 0.9rem;
+}
+
+.purpose-why li {
+	display: flex;
+	align-items: baseline;
+	gap: 0.55rem;
+}
+
+.purpose-why li i {
+	width: 0.8rem;
+	font-style: normal;
+	text-align: center;
+	opacity: 0.6;
+}
+
+.purpose-why li[data-met] {
+	color: var(--good);
+}
+
+.purpose-why li[data-met] i {
+	opacity: 1;
+}
+
+.purpose-why li em {
+	margin-left: auto;
+	font-style: normal;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.75;
+}
+
+:is(.purpose-why, .chapter-card) :is(.arc-opens, .arc-next, .arc-so-far) {
+	margin-top: 0.7rem;
+	font-size: 0.85rem;
+	line-height: 1.4;
+}
+
+:is(.purpose-why, .chapter-card) :is(.arc-opens, .arc-next) .label {
+	margin-right: 0.35rem;
+	font-size: 0.7rem;
+	opacity: 0.7;
+}
+
+.purpose-why .arc-so-far {
+	opacity: 0.7;
+}
+
+/* The card that closes a chapter: the paper of the game's other cards, in the middle, and the game still under it. */
+.chapter-card {
+	position: fixed;
+	z-index: 9;
+	inset: 0;
+	height: fit-content;
+	margin: auto;
+	width: min(27rem, calc(100vw - var(--edge-l) - var(--edge-r)));
+	max-height: calc(100svh - 1.5rem);
+	overflow-y: auto;
+	scrollbar-width: none;
+	padding: 1.2rem 1.4rem 1rem;
+	border-radius: 0.9rem;
+	background: oklch(0.965 0.012 85);
+	color: oklch(0.22 0.03 250);
+	box-shadow:
+		0 0.8rem 2.4rem oklch(0.1 0.04 250 / 0.55),
+		0 0 0 1px oklch(0.22 0.03 250 / 0.08);
+	rotate: -0.6deg;
+	animation: rise 0.35s both;
+}
+
+.chapter-card > .label {
+	font-size: 0.72rem;
+	color: oklch(0.45 0.03 250);
+}
+
+.chapter-card ul {
+	padding-left: 1rem;
+	list-style: "— ";
+	color: oklch(0.3 0.03 250);
+}
+
+.chapter-card .arc-said {
+	margin-top: 0.6rem;
+	font-size: 1rem;
+	line-height: 1.45;
+}
+
+.chapter-card .arc-stop {
+	margin-top: 0.8rem;
+	font-size: 0.88rem;
+	font-style: italic;
+	color: oklch(0.4 0.03 250);
+}
+
+.chapter-card .answers {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem 1.4rem;
+	margin-top: 0.7rem;
+}
+
+.chapter-card .answers button {
+	min-height: 2.75rem;
+}
+
+/* A phone held on its side: the card keeps to the height there is, its recap beside what opens. */
+@media (max-height: 30rem) {
+	.chapter-card {
+		width: min(34rem, calc(100vw - var(--edge-l) - var(--edge-r)));
+		padding: 0.8rem 1.1rem 0.6rem;
+	}
+
+	:is(.purpose-why, .chapter-card) h2 {
+		font-size: 1.35rem;
+	}
+
+	.chapter-card ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 1.2rem;
+		margin-top: 0.4rem;
+	}
+
+	.chapter-card :is(.arc-opens, .arc-next, .arc-stop) {
+		margin-top: 0.4rem;
+	}
+
+	.purpose-why {
+		top: calc(var(--hud-end) + 0.2rem);
+		max-height: calc(100svh - var(--hud-end) - 0.6rem);
+	}
+
+	.purpose-why .arc-why {
+		font-size: 0.85rem;
+	}
+}

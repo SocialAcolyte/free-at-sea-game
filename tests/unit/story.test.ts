@@ -22,7 +22,7 @@ describe("what hangs over a town", () => {
 		const effect: Effect = COLLAPSE;
 		expect(effect.label.length).toBeGreaterThan(0);
 		expect(effect.seconds).toBeGreaterThan(0);
-		for (const factor of [effect.income, effect.fish, effect.exports]) if (factor !== undefined) expect(factor).toBeGreaterThan(0);
+		for (const factor of [effect.fish]) if (factor !== undefined) expect(factor).toBeGreaterThan(0);
 		if (effect.mood !== undefined) expect(Math.abs(effect.mood)).toBeLessThanOrEqual(0.2);
 	});
 

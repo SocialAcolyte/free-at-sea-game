@@ -11,7 +11,7 @@ import { closePanel, panel, type PanelName } from "./panels";
 import "./phone";
 import { tour } from "./tour";
 
-const SHEETS = ["pause", "help", "chart", "tech", "journal"] as const;
+const SHEETS = ["pause", "help", "chart", "tech", "journal", "pack"] as const;
 export type SheetName = (typeof SHEETS)[number];
 const STOPS: readonly SheetName[] = ["pause", "help"];
 const watchers: Partial<Record<SheetName, (open: boolean) => void>> = {};
@@ -87,6 +87,7 @@ const settings = () => {
 		row("", word("import", "Import save")),
 		row(`Build ${esc(BUILD)}`, word("report", "Copy report")),
 		row("Sounds as words", word("captions", prefs.captions ? "On" : "Off", prefs.captions ?? false)),
+		row("Key hints (F1)", word("hints", document.body.hasAttribute("data-hints") ? "On" : "Off", document.body.hasAttribute("data-hints"))),
 	].join("");
 	$("[data-settings-note]").textContent = said || (prefs.quality !== "soft" && softened ? "Sharp from the next start" : "");
 	if (kept?.set) into.querySelector<HTMLElement>(`[data-set="${kept.set}"]${kept.by ? `[data-by="${kept.by}"]` : ""}`)?.focus();
@@ -222,6 +223,10 @@ $("[data-settings]").addEventListener("click", (event) => {
 		case "captions":
 			prefs.captions = !prefs.captions;
 			break;
+		case "hints":
+			// The "?" at the foot of the view keeps the one switch for them (hud.ts).
+			$("[data-hints-toggle]").click();
+			break;
 	}
 	remember();
 	settings();
@@ -244,6 +249,15 @@ $("[data-settings]").addEventListener("click", (event) => {
 	$("[data-menu-open]").addEventListener("click", () => {
 		toggleSheet("pause");
 		audio.ui();
+	});
+	// The gear in the corner: the Menu, at its settings.
+	$("[data-settings-gear]").addEventListener("click", () => {
+		toggleSheet("pause");
+		audio.ui();
+		if (sheetOpen() !== "pause") return;
+		const phoneOnly = $("[data-menu-settings]");
+		if (getComputedStyle(phoneOnly).display !== "none") phoneOnly.click();
+		$("[data-settings]").querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
 	});
 	$("[data-settings-open]").addEventListener("click", () => {
 		audio.start().then(() => audio.ui());

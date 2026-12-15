@@ -6,9 +6,8 @@
 **[Play it in the browser](https://socialacolyte.github.io/free-at-sea/)** · [The site](https://socialacolyte.github.io/free-at-sea-game/), with the trailer and a download
 
 A seasteading game in the browser. One person on a small raft gathers what the sea and the shore give up, builds
-a floating base part by part from a kit of pontoons, decks, walls, roofs and machines, and grows it from a Raft into a
-town and on into a nation. Out on the
-water are villages with things to be done, fifteen seas to find, and the sea's old legends.
+a floating base part by part from a kit of pontoons, decks, walls, roofs and machines, and uses it to reach further
+and find what is out there. Out on the water are villages with things to be done, fifteen seas to find, and the sea's old legends.
 
 Built with [Vite](https://vite.dev), TypeScript and [three.js](https://threejs.org). No server: saves are in the
 browser.
@@ -55,11 +54,15 @@ The start screen offers **Lake**, **New World**, and **Continue** once a world i
 - **New World** asks for your look and a name, then the world: the sea to begin in (one of the eight natural seas;
   the six mythical ones are found, not chosen) and how hard, Easy, Medium or Hard, with Creative as a switch beside
   them (everything free, everything learned, nothing kills). Start shows a survey of six sites; Establish founds the
-  first base on the one picked.
+  first base on the one picked. Under them is the **Seed** (on a phone, behind the `⋯` card): the seas are laid out
+  across the world from it, the same seed the same world every time, and left empty a seed is made at random (the map
+  shows it). **One sea** makes the whole world the sea chosen, again and again. A world saved before there were seeds
+  keeps the fixed layout it was made on.
 
 There is one game. You begin on a starter raft built of the kit (5×4 pontoons decked over, railed on three sides, with
-a bunk, a panel, a tank, a lamp, the workbench, a fuel tank, a cleat and a crane on it), with a solar-electric skiff,
-three lives and a few credits.
+a bunk, a panel, a tank, a lamp, the workbench, a fuel tank, a cleat and a crane on it), with a solar-electric skiff
+and three lives. There is no money: every part is made of what is gathered (driftwood, scrap, stone, kelp, shells,
+ore and pearls), and a village trades its wares for things.
 
 **On foot and in the water.** `W A S D` walk and swim, a drag (or the mouse, once the view holds it) looks, `Shift`
 runs. `Space` goes up and `C` dives. `E` uses what is nearest (board, climb, call your boat), `F` takes or works what
@@ -71,13 +74,26 @@ with `Space` (or a click) when the ring at the middle of the view meets its mark
 
 **At the helm.** `W S` ahead and astern, `A D` the rudder, `Shift` full ahead. Boats burn what they run on: the skiff
 its battery, which the sun charges; the others a tank of oil or bio-fuel. `G` fills the tank at the raft's fuel tank or from a
-jerrycan (on foot at the raft's fuel tank, `G` fills a can; a village's pump sells oil), and `H`, low on fuel and
+jerrycan (on foot at the raft's fuel tank, `G` fills a can; a village's pump trades oil for things), and `H`, low on fuel and
 away from home, whistles for a tow. Beside the raft (anywhere in Creative) `Y`, or a click on a name over the
 instruments, changes boat: the tug (it pushes the base when nothing holds it; stopped, `X` takes its crane and
 `Space` drops its hook), a sailboat, a speedboat, a
-jet ski, a mini-sub (`C` down, `Space` up, `F` the claw) and a seaplane that lifts off at speed and climbs and dives on
-`Space` and `C`. The skiff is yours from the start; the others are learned. Turned hard at speed in a big sea, or
-landed badly, a boat capsizes, and `E` beside it rights it.
+jet ski, a mini-sub (`C` down, `Space` up, `F` the claw), two hovercraft (a sporty one and the SR.N6 ferry) that
+slide through their turns on the skirt and run up a beach, and the aircraft of the tech tree's Air branch: a
+seaplane and four Berievs (the MBR-2 flying boat, the Be-12 Chayka amphibian, the Be-200 water bomber, which skims to
+fill her tanks and lets the water go with `F`, and the Lun ekranoplan, held to her cushion of air a few metres over
+the sea) that lift off at speed and climb and dive on `Space` and `C`; and two airships (a modern blimp and the Soviet
+SSSR-V6) that rise and sink on `Space` and `C` at any speed, and drift with the wind. In the air the aeroplanes fly
+free: `Space` and `C` pitch them, `A` and `D` bank them, let go they ease back to level, and a quick double tap loops
+(with some 100 m below) or rolls them right round. Each goes up to her real ceiling (the Be-12 and Be-200 to 8,000 m)
+and the haze thins and the sky darkens on the way; aloft no hull rides the swell, and flown low and fast they still
+furrow the sea and tear spray off it. Hovercraft run up beaches and over low land, and a hull put at a shore glances
+along it. The view pulls back with speed and banks into a turn, and the hulls throw spray. The skiff is yours from the start; the others are learned. Turned
+hard at speed in a big sea, or landed badly, a boat capsizes, and `E` beside it rights it.
+
+**Cargo by air.** At the raft, at the helm of anything with a hold (the Berievs, the airships, the SR.N6), `T` takes on
+crates for a village the base has word of (another each day), paid for the distance; flown there and set down low
+beside it, `T` hands them over.
 
 **The telescope.** Learned at the workbench. Held to the eye with `` ` `` (or the right mouse button), it narrows the
 view 4× to 16× (8× to start; `=` and `-`, or the wheel); the line under it names what is at the middle of the round
@@ -97,11 +113,8 @@ and now and then a squid wrecks one, which can be brought up as scrap. From Abov
 machines (panels, turbines, batteries, desalinators, beds, lines, drone docks) will be upgraded where they stand, in
 marks that never change what they take up: the rules are in `machines.ts`, the upgrading is coming.
 
-**Getting on.** The base climbs tiers: Raft, Outpost, Hamlet, Town, City, Nation, then Nation II and on, with no top.
-A tier is earned by what the base can do: cells of deck built with the kit, machines at work on it, residents with a
-bunk, Renown, and from Hamlet food (from Town power and water too) enough for everyone; an Outpost must float steady,
-a Town have a dry room below the waterline and a City one two storeys down. Each opens more of the kit, the tech tree,
-the boats and the builder drones, and gives the body more lives, carrying and breath. Renown is the one number that only goes up: a mission done, a first build, a tier reached,
+**Getting on.** The base's one measure is its size: cells of deck built with the kit and machines at work, as one
+number beside a sign at the top of the view. It only measures: nothing waits for it. Renown is the one number that only goes up: a mission done, a first build, a mark of size passed,
 a sea or a village found, a legend sighted, a page read, a field guide entry, a night lived through. The villages out
 on the water (a fishing village, a trading post, a boatyard, a salt works, pearl divers, a lighthouse, a research
 station) are lived in: their people have names, faces and trades, and talk to whoever comes up to them. Each village
@@ -118,10 +131,11 @@ island fish, selkies, the Flying Dutchman and St Elmo's fire. Rubbish drifts in 
 it is out of the sea for good.
 
 **Lists and views.** `B` the bag, `M` the map, `Tab` the tech tree, `U` the journal, `P` the menu, `\` a picture of
-the scene alone; `1 2 3` answer a card, `Escape` closes. The corner's words open the Town's readouts, Town Hall,
+the scene alone; `1 2 3` answer a card, `Escape` closes. The corner's words open the Town's readouts,
 Bases, the Bag, Fleet and Sea. Eyes, Above and Below pick the view; it lifts above by itself at full speed in a boat.
 On a phone, held sideways, the left stick walks or steers, the right stick looks about, and the words over it are what
-the keys would do. A game pad works too. `?` in the game lists every control, and any key can be changed there.
+the keys would do; at an aircraft's helm the stick pushed right over is full ahead, and Up held lifts her off. Added
+to the home screen (on an iPhone: Share, then Add to Home Screen) the game opens as an app with the whole screen. A game pad works too. `?` in the game lists every control, and any key can be changed there.
 
 ## Play together
 
@@ -135,10 +149,18 @@ It prints the address to open on the other machines (`http://<this machine>:5196
 worlds saved in this browser (each its own sea; another can be named and made), and who else is on the network, with
 the name they will see over you. Each player starts their own game; the others' boats, swimmers and bases appear where
 they are, with their names over them, each base drawn from what was built of the kit and named by its cells, machines
-and residents. Only that is shared: each world, its bag and its base stay its own.
+and residents. Only that is shared: each world, its bag and its base stay its own. Players whose worlds were made on the
+same seed are put together by their seas: each is where they are in the seas the others see, however far apart their
+towns (only towns that would stand on each other are moved apart). Otherwise, and for worlds from before seeds, the
+others' towns are put beside the first player's.
 Near another player, `O` (or the words under the news) challenges them to a race: a course of buoys is laid on open
 water ahead of you, both count down to one start, and the first round the buoys and over the finish line wins. `O`
-says yes to a challenge, `I` no. Served any other way (`npm run dev`, a static host) the game is single-player and
+says yes to a challenge, `I` no. For more than two, **Host a game** on the line under the race line opens one of six
+for everyone near (up to eight): a race round the buoys, an air race through hoops in the sky, tag, king of the hill,
+capture the buoy, or a sea fight, short, medium or long. `O` joins one, and the host starts it. In tag, king of the
+hill, capture the buoy and the sea fight, `F` at the helm soaks: a boat's water cannon, an aircraft's flare (it
+dazzles), a Be-200's load. Nobody is hurt: a soaking shoves a boat off her line and drowns her engine a moment, and a
+small boat soaked twice goes over. Served any other way (`npm run dev`, a static host) the game is single-player and
 does not try to connect.
 
 ## Test it
@@ -185,32 +207,34 @@ docs/                          architecture.md, perf.md, sea-facts.md (the real 
 
 In `src/game/`, the modules whose rules have unit tests (a few of them draw as well):
 
-| Module                                               | What it is                                                                                                                        |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `world.ts`                                           | The tables: climates, difficulties, builds and their costs, every constant; the day's light; the survey's sites                   |
-| `tiers.ts`, `renown.ts`                              | The tiers a base climbs, what each takes and opens and gives the body; Renown, the number every kind of progress adds to          |
-| `biomes.ts`                                          | The seas: each one's land, light, water, weather and life, where it lies on the atlas, and the blend across a border              |
-| `missions.ts`, `villagelife.ts`                      | The missions villagers and settlers give and what they pay; the talking card, the notice board, buying and selling                |
-| `economy.ts`                                         | What one shift makes of a base (`kitFlowOf`): power, food, water from what is built, rent and trade; every label's numbers        |
-| `lanes.ts`                                           | A way across open water between two points, round the land                                                                        |
-| `helm.ts`, `fuel.ts`                                 | The boats under the player's hand: throttle, rudder, bumps, the seaplane's flight; what each runs on and how far                  |
-| `blocks.ts`, `chests.ts`                             | Free building: parts on a grid, on decks, over and under the water; sea chests                                                    |
-| `drones.ts`                                          | The builder drones: what is marked, fetched and assembled under the water, the docks, the squid                                   |
-| `telescope.ts`                                       | The telescope's strength, the narrowed view, its drift, and the line that names what is at the middle of it                       |
-| `myth.ts`                                            | The sea's legends: where and when each is met, and how a meeting runs                                                             |
-| `tech.ts`, `living.ts`, `todo.ts`                    | What can be learned at the workbench; what is learned, held and worn; the standing goals                                          |
-| `saga.ts`, `survive.ts`                              | The things to gather and what builds take of them; the body's limits, the bag and the store                                       |
-| `story.ts`, `incidents.ts`, `people.ts`, `lore.ts`   | Cards and what was answered; what hangs over a town; residents' bios and favours; things to find and read                         |
-| `bases.ts`, `migrate.ts`                             | The saved world: every base, the lanes, loading, backing up; a world from before the free builder carried over to the kit         |
-| `fieldguide.ts`, `trash.ts`, `race.ts`, `net.ts`     | The field guide; rubbish adrift; races between friends; other players on the network                                              |
-| `harvest.ts`, `npcs.ts`, `villages.ts`, `pelagic.ts` | Where everything to gather lies; the villagers' days; the villages' plans; the open water's life (each tested apart from drawing) |
+| Module                                                  | What it is                                                                                                                        |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `world.ts`                                              | The tables: climates, difficulties, builds and their costs, every constant; the day's light; the survey's sites                   |
+| `renown.ts`                                             | Renown, the number every kind of progress adds to                                                                                 |
+| `biomes.ts`                                             | The seas: each one's land, light, water, weather and life, where it lies on the atlas, and the blend across a border              |
+| `atlas.ts`                                              | Where the seas lie on a world's seed: at random, the same for the same seed, neighbours that make sense; a world of one sea       |
+| `missions.ts`, `villagelife.ts`                         | The missions villagers and settlers give and the goods they pay; the talking card, the notice board, trading things for things    |
+| `economy.ts`                                            | What one shift makes of a base (`kitFlowOf`): power, food, water from what is built; every label's numbers                        |
+| `helm.ts`, `fuel.ts`                                    | The boats under the player's hand: throttle, rudder, bumps, the seaplane's flight; what each runs on and how far                  |
+| `blocks.ts`, `chests.ts`                                | Free building: parts on a grid, on decks, over and under the water; sea chests                                                    |
+| `drones.ts`                                             | The builder drones: what is marked, fetched and assembled under the water, the docks, the squid                                   |
+| `telescope.ts`                                          | The telescope's strength, the narrowed view, its drift, and the line that names what is at the middle of it                       |
+| `myth.ts`                                               | The sea's legends: where and when each is met, and how a meeting runs                                                             |
+| `tech.ts`, `living.ts`, `todo.ts`                       | What can be learned at the workbench; what is learned, held and worn; the standing goals                                          |
+| `saga.ts`, `survive.ts`                                 | The things to gather and what builds take of them; the body's limits, the bag and the store                                       |
+| `story.ts`, `incidents.ts`, `people.ts`, `lore.ts`      | Cards and what was answered; what hangs over a town; residents' bios and favours; things to find and read                         |
+| `bases.ts`, `migrate.ts`                                | The saved world: the base, loading, backing up; a world from before the free builder carried over to the kit                      |
+| `fieldguide.ts`, `trash.ts`, `race.ts`, `net.ts`        | The field guide; rubbish adrift; races between friends; other players on the network                                              |
+| `match.ts`, `cargo.ts`, `spray.ts`                      | Games for many (air races, tag, king of the hill, capture the buoy, sea fights); crates flown to villages; spray off the hulls    |
+| `beriev.ts`, `airships.ts`, `hovercraft.ts`, `craft.ts` | The Berievs, the airships and the hovercraft, each drawn to `craft.ts`'s contract                                                 |
+| `harvest.ts`, `npcs.ts`, `villages.ts`, `pelagic.ts`    | Where everything to gather lies; the villagers' days; the villages' plans; the open water's life (each tested apart from drawing) |
 
 And the ones that draw: `swell.ts` (the sea a base rides: its heave and lean, and where the base is), `models.ts` (a
 person, a crane's hook), `shapes.ts` and `kit.ts` (every part's geometry), `thumbs.ts` (the parts' pictures), `props.ts`,
 `gear.ts`, `rig.ts`, `body.ts` and `skins.ts` (things and people), `seabed.ts`, `reef.ts`, `scenery.ts`, `karst.ts`
 and `flora.ts` (the bottom, the land and what grows on it), `creatures.ts`, `species.ts`, `birds.ts` and `lurkers.ts`
 (what lives in the sea and on the land), `mythmodels.ts` and `mythworld.ts` (the legends), `droneView.ts`, `boat.ts`,
-`outposts.ts` (the other bases, drawn from their kit), `survey.ts`, `stage.ts` (you, on the start screen), `weather.ts`, `follow.ts` and `eyes.ts` (the
+`survey.ts`, `stage.ts` (you, on the start screen), `weather.ts`, `follow.ts` and `eyes.ts` (the
 camera), and `audio.ts`, `music.ts` and `ambience.ts` (the sound). Most are exercised only by the browser suite; the
 arithmetic in a few of them (`lurkers.ts`, `skins.ts`, `follow.ts`, `eyes.ts`, `audio.ts`, `music.ts`) has unit tests
 too.
@@ -229,6 +253,7 @@ too.
 | `?weather=storm`  | A new world opens in a storm                                                                                      |
 | `?boat=tug`       | Starts with that boat, tanks full: `tug`, `dinghy` (the sailboat), `skiff`, `speedboat`, `jetski`, `sub`, `plane` |
 | `?settlers=quiet` | Nobody asks to come aboard                                                                                        |
+| `?atlas=classic`  | A new world with no seed typed keeps the fixed layout of seas, as before seeds (the browser suite's default)      |
 | `?mouse=drag`     | The view never holds the mouse: it is turned by dragging                                                          |
 | `?touch`          | The phone's sticks and words, on any screen                                                                       |
 | `?gpu`            | A line in the corner saying what the drawing costs                                                                |
@@ -244,15 +269,15 @@ The running game is `window.__game()` (null on the start screen). From the brows
 ```js
 const g = __game();
 g.debug(); // everything, as a plain object
-g.testTier(3); // and so on
+g.testRenown(30); // and so on
 ```
 
-`debug()` returns, among other things: `credits`, `residents`, `settlers`, `time`, `clock`; `tier` (its number and
-name, what the next takes and what is counted for it) and `renown`; `biome` (the sea the player is in, and the next);
+`debug()` returns, among other things: `residents`, `settlers`, `time`, `clock`; `size` (cells and machines, and what
+is counted for it) and `renown`; `biome` (the sea the player is in, and the next);
 `me`, `swimmer` (in the water or ashore, depth, what is in reach), `body` (lives, breath, hunger, bag, store, kit),
 `living`, `motion` and `boat` (the boat out: speed, heading, battery and fuel); `missions`, `villages` and `npcs`;
 `myth`, `shark`, `pod`, `life` and `shore`; `telescope`; `kit` (what is built with the kit: cells, counts, dry rooms);
-`taxes`, `fleet`, `tugs`; `drift` and `anchoring`; `bases` and `lanes`; `seabedBuilds`, `oil`, `larder`; `story`
+`fleet`, `tugs`; `drift` and `anchoring`; `seabedBuilds`, `oil`, `larder`; `story`
 (what has been read and answered, the card that is up, and whether a villager is talking); `weather`; and `camera`.
 
 The handles that jump the game to a state (each is described where it is defined, in the object `createGame` returns
@@ -260,8 +285,8 @@ in `src/game/game.ts`):
 
 | Handle                                                                           | What it does                                                                                                 |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `testTier(n)`, `testRenown(n)`                                                   | Puts the base at a tier (it only goes up), with what that gives the body; adds Renown                        |
-| `testCredits(n)`, `testSettle(n)`                                                | Adds credits; so many settlers come, as far as the houses have room                                          |
+| `testSize(n)`, `testRenown(n)`                                                   | Grows the base to at least that size; adds Renown                                                            |
+| `testGive(id, n, store?)`, `testSettle(n)`                                       | Puts things in the bag (or the store); so many settlers come, as far as the houses have room                 |
 | `testBlock(x, y, z, id, …)`, `testBlocks()`, `testCellAt(cell)`                  | A part put straight into a cell of the base's grid; what is built and the cell you stand in; where a cell is |
 | `testShift()`, `testCollect(i?)`, `testCast()`                                   | Runs a shift now; collects a producer's stock (or everything); casts a net off the raft                      |
 | `testBeat(id?)`, `testAnswer(n)`                                                 | Brings a fragment of lore on as its card; answers the card that is up                                        |
@@ -287,14 +312,14 @@ page's other parts, for the same purpose.
 
 Everything is in the browser's `localStorage`:
 
-| Key                                            | What it holds                                                                                                                                                                                                                                    |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `free-at-sea:save:12<slot>`                    | The world: the sea it was begun in and the difficulty; what every base shares (credits, day, tier, Renown, what was read and answered); every base's own town; the lanes; the body and bag; the missions; the seas found; what has been gathered |
-| `free-at-sea:bak:12<slot>`                     | The save as it stood before this visit's first write: offered in its place if the save cannot be read                                                                                                                                            |
-| `free-at-sea:broken:12<slot>`                  | A save that could not be read, put by as it was found                                                                                                                                                                                            |
-| `free-at-sea:save:11<slot>`, `…:save:10<slot>` | Older saves, read only when there is nothing newer. 11 is the same world from before swimming. 10 is one town from before there were bases: it is loaded as a world of one                                                                       |
-| `free-at-sea:prefs:1`                          | What was last chosen on the start screen, sound, quality, whether the tour has been seen                                                                                                                                                         |
-| `free-at-sea:keys:1`                           | Keys that have been changed in Controls                                                                                                                                                                                                          |
+| Key                                            | What it holds                                                                                                                                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `free-at-sea:save:12<slot>`                    | The world: the sea it was begun in and the difficulty; what the world shares (day, Renown, what was read and answered); the base's own town; the body and bag; the missions; the seas found; what has been gathered |
+| `free-at-sea:bak:12<slot>`                     | The save as it stood before this visit's first write: offered in its place if the save cannot be read                                                                                                               |
+| `free-at-sea:broken:12<slot>`                  | A save that could not be read, put by as it was found                                                                                                                                                               |
+| `free-at-sea:save:11<slot>`, `…:save:10<slot>` | Older saves, read only when there is nothing newer. 11 is the same world from before swimming. 10 is one town from before there were bases: it is loaded as a world of one                                          |
+| `free-at-sea:prefs:1`                          | What was last chosen on the start screen, sound, quality, whether the tour has been seen                                                                                                                            |
+| `free-at-sea:keys:1`                           | Keys that have been changed in Controls                                                                                                                                                                             |
 
 The game saves when the page is hidden or left, when Quit is pressed, when the view goes from one base to another,
 and at moments of its own. One tab holds a world: a second plays on without saving, and says so. A world saved when

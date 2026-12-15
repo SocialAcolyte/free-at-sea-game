@@ -29,8 +29,8 @@ const STEPS: readonly Step[] = [
 	{ wait: "learn", text: "At the workbench, K makes the first thing you can.", touch: "At the workbench, Menu, Tech: learn the first thing.", phone: "Menu, Tech: learn something" },
 	{ wait: "board", text: "E calls your boat. E again boards it.", touch: "Tap Call, then Board.", phone: "Tap Call, then Board" },
 	{ wait: "drive", text: "W drives. A D steer. Shift is full speed.", touch: "Push the stick to drive.", after: 10, phone: "Push the stick to drive" },
-	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. What you build is what the next tier counts.", touch: "Tap Build, pick a part and tap to place it.", after: 14, phone: "Tap Build, then tap to place" },
-	{ wait: "end", text: "The line under your readouts is what the next tier takes. ? lists every key.", touch: "The line under your readouts is what the next tier takes. Menu, Help lists the rest.", after: 10, phone: "Menu, Help has the rest" },
+	{ wait: "kit", text: "Pick a part with 1 to 9 and click to place it. Build to reach further: deeper, and out to other seas.", touch: "Tap Build, pick a part and tap to place it.", after: 14, phone: "Tap Build, then tap to place" },
+	{ wait: "end", text: "The line under your readouts is the chapter you are in, its goal and the next step: click it for why. ? lists every key.", touch: "The flag under your readouts is the chapter you are in: tap it for its goal and why. Menu, Help lists the rest.", after: 12, phone: "Tap the flag for the goal" },
 ];
 
 /** The practice lake: each thing there is to do, done once, building out from the starter raft among them; the goal line asks for more with the kit. Nothing here can go wrong, and nothing costs anything. */
@@ -59,8 +59,8 @@ let asked = 0;
 /** Seconds the step that is up has been read: its `after` is counted only while it can be seen. */
 let read = 0;
 
-/** A card is up: the tour's line is hidden under it. */
-const covered = () => "card" in document.body.dataset;
+/** A card is up, or a chapter's (purpose.ts): the tour's line is hidden under it. */
+const covered = () => "card" in document.body.dataset || "chapterCard" in document.body.dataset;
 
 const show = () => {
 	// What was done on the way here is not asked for.

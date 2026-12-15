@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Terrain lab</title>
+		<style>
+			:root {
+				--panel: rgba(8, 20, 32, 0.82);
+				--line: rgba(255, 255, 255, 0.12);
+				--accent: #4fb6ff;
+				--side: 300px;
+			}
+			html,
+			body {
+				margin: 0;
+				height: 100%;
+				background: #123;
+				overflow: hidden;
+				font:
+					12px system-ui,
+					sans-serif;
+				color: #eef4f8;
+			}
+			canvas[data-terrain] {
+				display: block;
+				width: 100vw;
+				height: 100vh;
+				touch-action: none;
+			}
+			[hidden] {
+				display: none !important;
+			}
+			.panel {
+				position: fixed;
+				top: 8px;
+				right: 8px;
+				bottom: 8px;
+				width: var(--side);
+				box-sizing: border-box;
+				overflow-y: auto;
+				background: var(--panel);
+				padding: 4px 10px 10px;
+				border-radius: 8px;
+				backdrop-filter: blur(6px);
+			}
+			.panel details {
+				border-bottom: 1px solid var(--line);
+				padding: 4px 0 8px;
+			}
+			.panel summary {
+				cursor: pointer;
+				font-weight: 600;
+				padding: 4px 0;
+				letter-spacing: 0.02em;
+			}
+			.row {
+				display: grid;
+				grid-template-columns: 62px 1fr 52px;
+				gap: 6px;
+				align-items: center;
+				margin: 3px 0;
+			}
+			.row.wide {
+				grid-template-columns: 62px 1fr auto auto auto;
+			}
+			.row select {
+				grid-column: 2 / -1;
+			}
+			.row input[type="range"] {
+				width: 100%;
+				accent-color: var(--accent);
+			}
+			.row input[type="number"] {
+				width: 100%;
+				min-width: 0;
+			}
+			.val {
+				font-variant-numeric: tabular-nums;
+				opacity: 0.85;
+				text-align: right;
+			}
+			.panel button,
+			.panel select,
+			.panel input[type="number"] {
+				background: rgba(255, 255, 255, 0.08);
+				color: inherit;
+				border: 1px solid rgba(255, 255, 255, 0.18);
+				border-radius: 5px;
+				padding: 3px 6px;
+				font: inherit;
+			}
+			.panel select option {
+				background: #0d1c2a;
+			}
+			.panel button:hover {
+				background: rgba(255, 255, 255, 0.16);
+			}
+			.panel button.full {
+				width: 100%;
+				margin-top: 6px;
+			}
+			.seg {
+				display: flex;
+				gap: 4px;
+				margin: 4px 0 6px;
+			}
+			.seg button {
+				flex: 1;
+			}
+			.seg button.on {
+				background: var(--accent);
+				border-color: var(--accent);
+				color: #04121f;
+				font-weight: 600;
+			}
+			.seg.small button {
+				padding: 1px 4px;
+				font-size: 11px;
+			}
+			.checks {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 2px 12px;
+				margin: 2px 0 4px;
+			}
+			.check {
+				display: flex;
+				align-items: center;
+				gap: 4px;
+			}
+			.kinds {
+				display: grid;
+				grid-template-columns: 1fr 1fr;
+				gap: 1px 8px;
+			}
+			.kind-head {
+				grid-column: 1 / -1;
+				margin-top: 6px;
+				opacity: 0.7;
+				font-size: 11px;
+				text-transform: uppercase;
+				letter-spacing: 0.06em;
+			}
+			.kind {
+				display: grid;
+				grid-template-columns: auto auto 1fr auto;
+				gap: 4px;
+				align-items: center;
+				cursor: pointer;
+				white-space: nowrap;
+			}
+			.kind input {
+				margin: 0;
+			}
+			.kind .name {
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+			.kind .dim {
+				opacity: 0.55;
+				font-style: italic;
+			}
+			.count {
+				font-variant-numeric: tabular-nums;
+				opacity: 0.7;
+				font-size: 11px;
+			}
+			.swatch {
+				display: inline-block;
+				width: 10px;
+				height: 10px;
+				border-radius: 2px;
+				box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+			}
+			.hint {
+				opacity: 0.65;
+				font-size: 11px;
+				margin-top: 6px;
+			}
+			.readout {
+				position: fixed;
+				top: 8px;
+				left: 8px;
+				max-width: min(440px, calc(100vw - var(--side) - 40px));
+				background: var(--panel);
+				padding: 7px 10px;
+				border-radius: 8px;
+				line-height: 1.45;
+				pointer-events: none;
+			}
+			.readout .big {
+				font-size: 13px;
+				font-weight: 600;
+				display: flex;
+				gap: 6px;
+				align-items: center;
+			}
+			.readout .dim {
+				opacity: 0.6;
+			}
+			.readout .fits {
+				margin-top: 3px;
+				color: #bfe6ff;
+			}
+			.readout .near {
+				display: flex;
+				gap: 6px;
+				align-items: center;
+				color: #ffe9a8;
+			}
+			.legend {
+				position: fixed;
+				left: 8px;
+				bottom: 26px;
+				max-width: min(520px, calc(100vw - var(--side) - 40px));
+				background: var(--panel);
+				padding: 6px 10px;
+				border-radius: 8px;
+				display: flex;
+				flex-wrap: wrap;
+				gap: 4px 10px;
+				align-items: center;
+			}
+			.legend b {
+				width: 100%;
+			}
+			.legend b.sub {
+				margin-top: 4px;
+			}
+			.legend .chip {
+				display: inline-flex;
+				gap: 4px;
+				align-items: center;
+			}
+			.legend .bar {
+				width: 100%;
+				height: 10px;
+				border-radius: 3px;
+			}
+			.legend .ends {
+				width: 100%;
+				display: flex;
+				justify-content: space-between;
+				opacity: 0.8;
+				font-size: 11px;
+			}
+			body:has(.profile:not([hidden])) .legend {
+				bottom: 252px;
+			}
+			.profile {
+				position: fixed;
+				left: 8px;
+				right: calc(var(--side) + 16px);
+				bottom: 26px;
+				height: 220px;
+				background: rgba(6, 14, 22, 0.88);
+				border-radius: 8px;
+				overflow: hidden;
+			}
+			.profile canvas {
+				width: 100%;
+				height: 100%;
+				display: block;
+				cursor: crosshair;
+			}
+			.note {
+				position: fixed;
+				bottom: 6px;
+				left: 8px;
+				right: calc(var(--side) + 16px);
+				opacity: 0.85;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+			}
+			body.quiet .panel,
+			body.quiet .note,
+			body.quiet .readout {
+				display: none;
+			}
+			body.quiet .profile,
+			body.quiet .note {
+				right: 8px;
+			}
+			@media (max-width: 760px) {
+				:root {
+					--side: 240px;
+				}
+				.legend,
+				.readout {
+					max-width: calc(100vw - var(--side) - 32px);
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<canvas data-terrain></canvas>
+		<div class="panel" data-panel></div>
+		<div class="readout" data-readout hidden></div>
+		<div class="legend" data-legend></div>
+		<div class="profile" data-profile hidden><canvas></canvas></div>
+		<div class="note" data-note></div>
+		<script type="module" src="/src/lab/terrain/main.ts"></script>
+	</body>
+</html>

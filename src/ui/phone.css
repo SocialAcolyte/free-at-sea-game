@@ -28,6 +28,15 @@
 	display: none;
 }
 
+/* Shown only in an iPhone's or iPad's browser (see main.ts): how to have the game as an app with the whole screen. */
+.install {
+	margin: 0.5rem 0 0;
+	font-size: 0.75rem;
+	letter-spacing: 0.04em;
+	opacity: 0.8;
+	text-align: center;
+}
+
 /* Over play, held upright: a phone, turning, and one word. */
 .turn-icon {
 	width: 4.5rem;
@@ -338,6 +347,54 @@
 
 	.pick .row[data-off] > button {
 		opacity: 0.4;
+	}
+
+	/* More: a small card at the end of the difficulties, its sign drawn, not written. It opens the seed and One sea. */
+	.pick > .row:has(> [data-world-more]) {
+		grid-template-columns: repeat(4, minmax(0, 1fr)) var(--press);
+	}
+
+	.pick .row .more {
+		display: block;
+		width: var(--press);
+		padding: 0;
+	}
+
+	.pick .more::before {
+		content: "\22EF";
+		font-size: 1.3rem;
+	}
+
+	.pick .more[aria-expanded="true"] {
+		background: var(--paper);
+		color: var(--ink);
+		text-shadow: none;
+		box-shadow: none;
+	}
+
+	.seeding {
+		display: none;
+	}
+
+	.menu[data-seeding-open] .seeding {
+		display: block;
+	}
+
+	.seeding .row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.seeding input {
+		width: 100%;
+		min-height: var(--press);
+		padding: 0 0.75rem;
+		border: 0;
+		border-radius: 0.7rem;
+		background: var(--card);
+		box-shadow: var(--edge-line);
+		text-align: center;
+		opacity: 1;
 	}
 
 	/* What the sea is: its first line, two lines at most. The rest is for a desk. */
@@ -672,7 +729,7 @@
 	}
 
 	/* What is seldom wanted on a phone is not offered: the town's own lists are in Town, and the tour and the reset are a desk's. */
-	.pause .group > :is(h3, small, [data-list="hall"], [data-list="bases"], [data-list="fleet"], [data-list="sea"], [data-tour-open], [data-reset], [data-reset-sure]) {
+	.pause .group > :is(h3, small, [data-list="bases"], [data-list="fleet"], [data-list="sea"], [data-tour-open], [data-reset], [data-reset-sure]) {
 		display: none;
 	}
 
@@ -958,5 +1015,47 @@
 
 	body[data-panel="town"] .town {
 		top: calc(max(0.4rem, var(--safe-t)) + 6.6rem);
+	}
+}
+
+/*
+ * A press is felt as well as seen: a word or a button pressed sinks a little at once and eases back as it is let go,
+ * rather than nothing happening until what it does happens.
+ */
+@media (any-pointer: coarse) and (max-height: 30rem), (any-pointer: coarse) and (max-width: 47.99rem) {
+	button {
+		transition: scale 0.18s var(--ease-in-out);
+	}
+
+	button:active {
+		scale: 0.94;
+		transition: scale 0.06s var(--ease-out);
+	}
+
+	/* The code line is a keyboard's (typed after ~): a phone's Menu keeps to its ten presses without it. */
+	.pause .code,
+	.pause [data-code-said] {
+		display: none;
+	}
+
+	/* The skeleton of a phone's title: one word to play, and two small ones under it. */
+	.loading .skeleton i:first-child {
+		flex-basis: 100%;
+		max-width: 9rem;
+		height: var(--press);
+	}
+
+	.loading .skeleton i:nth-child(2),
+	.loading .skeleton i:nth-child(3) {
+		width: 4rem;
+		height: 1.1rem;
+	}
+
+	.loading .skeleton .wide {
+		display: none;
+	}
+
+	body[data-calm] button {
+		transition: none;
 	}
 }

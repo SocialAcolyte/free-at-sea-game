@@ -47,6 +47,8 @@ export interface Prefs {
 	motion?: "full" | "reduced";
 	/** Sounds that have nothing to show for themselves are said on the news line. */
 	captions?: boolean;
+	/** The key hints and the goal's words drawn on the play screen (F1): unset shows them for a first game's first half minute. */
+	hints?: boolean;
 	/** 30 draws thirty frames a second and no more: cooler, and easier on a battery. Unset draws as many as the screen shows. */
 	frames?: 30;
 }
@@ -84,6 +86,12 @@ export const app = {
 	paused: false,
 	/** The report a player can copy and send (build, browser, errors, the game's account of itself): set once the page is up. */
 	report: null as (() => string) | null,
+	/** The picture as drawn, taken in the next frame (bugs.ts): set once the scene is up; null before. */
+	grab: null as (() => Promise<Blob | null>) | null,
+	/** `n` pictures of `n` frames running, one a frame, for what goes wrong between frames (bugs.ts). */
+	burst: null as ((n: number) => Promise<(Blob | null)[]>) | null,
+	/** The view in use and the setting of it, as its buttons do: from the eyes, from above, or below (bugs.ts). */
+	view: null as { now: () => "eyes" | "above" | "below"; set: (to: "eyes" | "above" | "below") => boolean } | null,
 	/** Draws a frame now: for when nothing else would. */
 	redraw: (() => {}) as () => void,
 	/** Gives the view the mouse again, where it may have it: set once the scene is up. */

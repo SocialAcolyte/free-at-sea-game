@@ -1,42 +1,43 @@
 import { describe, expect, it } from "vitest";
 import type { WorldSave } from "@/game/bases";
 import { partsOfSave } from "@/game/works";
-import { BUNK_ITEMS, columnsOver, GIVES_BACK, migrateBase, migrateWorld, OLD_GOODS, OLD_LOWER, OLD_PRICES, OLD_UPPER, STARTER_RAFT, type OldSave } from "@/game/migrate";
+import { BUNK_ITEMS, columnsOver, GIVES_BACK, markBefore, migrateBase, migrateWorld, OLD_GOODS, OLD_LOWER, OLD_PRICES, OLD_UPPER, paidBefore, STARTER_RAFT, type OldSave } from "@/game/migrate";
+import { backOf, createBlocks, partCost } from "@/game/blocks";
+import { spentOn, upgradeCost } from "@/game/machines";
 
 /** An old base: a quay (a level-1 Port) at hex 0,0 and the decks given, with what stood on them. */
-const old = (over: Partial<OldSave> = {}): OldSave =>
-	({
-		map: "lagoon",
-		place: "lagoon",
-		mode: "medium",
-		compact: false,
-		credits: 0,
-		day: 1,
-		cycle: 0,
-		tax: 10,
-		fishTax: 10,
-		mineTax: 10,
-		site: { x: 0, z: 0, fish: 1, ore: 1, soil: 1, calm: 1 },
-		berths: [
-			[0, 0, 0, 0],
-			[1, 1, 0, 0],
-		],
-		uses: [
-			[0, "port"],
-			[1, "bare"],
-		],
-		crops: [],
-		homes: [],
-		owners: [],
-		levels: [],
-		tugs: 2,
-		seabed: [],
-		settlers: 1,
-		ore: 0,
-		goods: 0,
-		shipped: 0,
-		...over,
-	}) as OldSave;
+const old = (over: Partial<OldSave> = {}): OldSave => ({
+	map: "lagoon",
+	place: "lagoon",
+	mode: "medium",
+	compact: false,
+	credits: 0,
+	day: 1,
+	cycle: 0,
+	tax: 10,
+	fishTax: 10,
+	mineTax: 10,
+	site: { x: 0, z: 0, fish: 1, ore: 1, soil: 1, calm: 1 },
+	berths: [
+		[0, 0, 0, 0],
+		[1, 1, 0, 0],
+	],
+	uses: [
+		[0, "port"],
+		[1, "bare"],
+	],
+	crops: [],
+	homes: [],
+	owners: [],
+	levels: [],
+	tugs: 2,
+	seabed: [],
+	settlers: 1,
+	ore: 0,
+	goods: 0,
+	shipped: 0,
+	...over,
+});
 const count = (rows: readonly (readonly unknown[])[], id: string) => rows.filter((row) => row[3] === id).length;
 
 describe("the starter raft", () => {
@@ -251,7 +252,8 @@ describe("migrating a world", () => {
 			body: { store: [["wood", 1]] },
 		} as unknown as WorldSave;
 		const after = migrateWorld(world);
-		expect(after.shared?.credits).toBe(100 + Math.round((OLD_PRICES.flotation as number) * GIVES_BACK));
+		// The purse is left as it was, read by nothing: what the base gave back in credits is let go, and only things come back.
+		expect((after.shared as unknown as Record<string, unknown>)?.credits).toBe(100);
 		expect(after.body?.store).toEqual(
 			expect.arrayContaining([
 				["wood", 5],
@@ -261,5 +263,122 @@ describe("migrating a world", () => {
 		expect(after.bases.map((b) => b.summary)).toEqual([null, null]);
 		expect((after.bases[0]?.save as OldSave | null)?.berths).toBeUndefined();
 		expect(after.bases[1]?.save).toBeNull();
+	});
+
+	/** A world of the given bases, as saved before the free builder, with no body unless one is given. */
+	const worldOf = (bases: { save: OldSave | null }[], over: Partial<WorldSave> = {}) => ({
+		v: 12,
+		map: "lagoon",
+		place: "lagoon",
+		mode: "medium",
+		compact: false,
+		shared: null,
+		active: 0,
+		bases: bases.map((b, n) => ({ site: n, name: `Base ${n}`, at: old().site, summary: null, ...b })),
+		lanes: [],
+		...over,
+	});
+
+	it("gives a world from before there was a body one, to hold what is given back in things", () => {
+		const after = migrateWorld(worldOf([{ save: old({ settlers: 3, ore: 4 }) }]));
+		expect(after.body).toMatchObject({ lives: 3, bag: [], name: "" });
+		expect(new Map(after.body?.store)).toEqual(
+			new Map([
+				["wood", 4],
+				["kelp", 4],
+				["ore", 4],
+			]),
+		);
+		// A world with nothing to give back is left without one.
+		expect(migrateWorld(worldOf([{ save: null }])).body).toBeUndefined();
+	});
+
+	it("opens on the base most built when the one in play was founded and never played, and keeps the one in play otherwise", () => {
+		const small = old();
+		const big = old({ kit: [[0, 5, 0, "lamp", 0, 0, 0, 0, 0]] });
+		expect(migrateWorld(worldOf([{ save: small }, { save: big }, { save: null }], { active: 2 })).active).toBe(1);
+		expect(migrateWorld(worldOf([{ save: small }, { save: null }], { active: 1 })).active).toBe(0);
+		expect(migrateWorld(worldOf([{ save: small }, { save: big }], { active: 0 })).active).toBe(0);
+		expect(migrateWorld(worldOf([{ save: null }, { save: small }], { active: 7 })).active).toBe(1);
+	});
+
+	it("lets the town's money, tiers and studies go from each base, and keeps what the player built and found", () => {
+		const { save } = migrateBase(old({ credits: 500, lent: 2, unrest: [0.1, 2], tier: 3, rank: 2, research: { done: ["tugs"], doing: null }, guide: ["gull"], relics: ["lantern"], renown: 40, built: ["house"] }));
+		for (const gone of ["credits", "lent", "tax", "fishTax", "mineTax", "unrest", "tier", "rank", "research"] as const) expect((save as OldSave)[gone], gone).toBeUndefined();
+		expect(save).toMatchObject({ guide: ["gull"], relics: ["lantern"], renown: 40, built: ["house"], day: 1 });
+	});
+});
+
+describe("what was built before the town's money was cut", () => {
+	it("gives back only what it was paid in things: a Mk III wave generator its scrap, not ore and pearls", () => {
+		const now = partCost("wave");
+		// Today it costs ore and a pearl, and its marks ore: given back whole, that was never paid.
+		expect(backOf(spentOn("wave", 3, now)).items.map(([id]) => id)).toEqual(expect.arrayContaining(["ore", "pearl"]));
+		// Then it was 10 scrap and credits, and each mark the same scrap again times its step: 10 + 15 + 30.
+		expect(paidBefore("wave", 0, 3, 3, now)).toEqual({ items: [["scrap", 55]] });
+		// A float of foam was all credits: it gives back nothing.
+		expect(paidBefore("float", 0, 1, 1, partCost("float", 0))).toEqual({ items: [] });
+		// A part that costs the same now as then gives back as it would.
+		expect(paidBefore("floor", 0, 1, 1, partCost("floor", 0))).toEqual(partCost("floor", 0));
+	});
+
+	it("pays a mark raised since at today's price, on top of what was paid before", () => {
+		const now = partCost("wave");
+		// Mk II then: 10 scrap and 15 for the mark. Raised to Mk III since: that mark at today's price.
+		expect(paidBefore("wave", 0, 2, 2, now)).toEqual({ items: [["scrap", 25]] });
+		const since = upgradeCost("wave", 2, now)!.items;
+		expect(since.length).toBeGreaterThan(0);
+		expect(paidBefore("wave", 0, 2, 3, now)).toEqual({ items: [["scrap", 25 + (since.find(([id]) => id === "scrap")?.[1] ?? 0)], ...since.filter(([id]) => id !== "scrap")] });
+	});
+
+	it("is marked as it is read, at the mark it has, and keeps the mark through a save", () => {
+		const world = {
+			v: 13,
+			bases: [
+				{
+					site: 0,
+					name: "Home",
+					at: { x: 0, z: 0 },
+					summary: null,
+					save: {
+						credits: 40,
+						kit: {
+							v: 2,
+							s: [
+								[
+									0,
+									0,
+									0,
+									0,
+									[
+										[0, 0, 0, "floor"],
+										[1, 0, 0, "wave", 0, 0, 0, 0, 0, 3],
+									],
+								],
+							],
+						},
+					},
+				},
+			],
+		} as unknown as WorldSave;
+		const kit = (markBefore(world).bases[0]!.save as unknown as { kit: { s: [number, number, number, number, unknown[][]][] } }).kit.s[0]![4];
+		expect(kit.map((row) => [row[3], row[9], row[10]])).toEqual([
+			["floor", 1, 1],
+			["wave", 3, 3],
+		]);
+		const blocks = createBlocks(kit as never);
+		expect(blocks.all().map((one) => [one.id, one.tier, one.before])).toEqual([
+			["floor", 1, 1],
+			["wave", 3, 3],
+		]);
+		expect(
+			createBlocks(blocks.save())
+				.all()
+				.map((one) => one.before),
+		).toEqual([1, 3]);
+		// A base saved since the cut is left as it is, and anything built since is not marked.
+		expect(markBefore({ ...world, bases: [{ ...world.bases[0]!, save: { kit: [[0, 0, 0, "floor"]] } as never }] }).bases[0]!.save).toEqual({ kit: [[0, 0, 0, "floor"]] });
+		blocks.put(2, 0, 0, "floor");
+		expect(blocks.all().find((one) => one.at[0] === 2)?.before).toBeUndefined();
 	});
 });

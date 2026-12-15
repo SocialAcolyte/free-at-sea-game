@@ -74,10 +74,43 @@ void main() {
 			col = mix(murk() * (.55 + .45 * exp(vWorld.y * .12)), col, exp(-far * .028));
 		}
 	}
+#ifdef ALIVE
+	// What lives in the sea shows by its own cold light after dark, and far down where the day does not reach: the more
+	// coloured its paint the more, most along its edges as it is looked at, each patch of the bottom slowly brightening
+	// and fading in its own time. It carries through the water further than lit paint does, as a light does.
+	if (sunk > 0.) {
+		float dusk = max(uNight, smoothstep(2.5, 6., sunk));
+		float most = max(paint.r, max(paint.g, paint.b));
+		float coloured = smoothstep(.07, .24, most - min(paint.r, min(paint.g, paint.b)));
+		float through = exp(-length(vWorld - cameraPosition) * .012) * mix(.45, 1., uUnder);
+		// By day, a fathom or two down and deeper, it keeps the colour the water would take from it: a sponge is
+		// still orange in the blue, as one is that fluoresces.
+		col += paint / max(most, .05) * coloured * .3 * smoothstep(.5, 2.5, sunk) * (1. - dusk) * through * (1. - lamp) * (1. - pane);
+		if (dusk > .01) {
+			vec3 seenFrom = normalize(cameraPosition - vWorld);
+			float edge = pow(1. - abs(dot(N, seenFrom)), 2.);
+			float beat = .62 + .38 * sin(uTime * 1.1 + hash21(floor(vWorld.xz * 2.5)) * 6.283);
+			vec3 own = mix(paint / max(most, .05), vec3(.08, .95, .85), .4);
+			col += own * coloured * (.5 + 1.6 * edge) * beat * dusk * through * (1. - lamp) * (1. - pane);
+		}
+	}
+#endif
+#ifdef CINE
+	// Game, off a phone: paint has a little sheen. Looked along, a face takes on the sky it glances off, which sets a hull
+	// apart from the sea behind it; and the sun leaves a soft highlight where it is not shaded. Neither under water.
+	vec3 glance = normalize(cameraPosition - vWorld);
+	vec3 facing = dot(N, glance) < 0. ? -N : N;
+	vec3 glanced = reflect(-glance, facing);
+	float along = pow(1. - max(dot(facing, glance), 0.), 4.);
+	float painted = step(sunk, 0.) * (1. - pane) * (1. - lamp);
+	col += (mix(uHorizon, uZenith, max(glanced.y, 0.)) * along * .16 + uSunCol * pow(max(dot(glanced, uSunDir), 0.), 40.) * lit * .1) * painted * (1. - .7 * uNight);
+#endif
 	// A window pane is glass.
 	if (pane > .5) col = mix(col, mirrored(N, sunk), glassy(N, sunk));
 	gl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);
 }`;
+/** The same, for what is alive in the sea: it glows of itself after dark and in deep water (`ALIVE` above). */
+export const LIVING = `#define ALIVE\n${FRAGMENT}`;
 
 /**
  * The shared shader for what is seen through (acrylic, a block of glass, a sub's sphere): drawn at `alpha` looked
@@ -88,6 +121,81 @@ export const glassFragment = (alpha: number) => {
 	if (!FRAGMENT.includes(end)) throw new Error("shapes.ts: glassFragment found no last line to change");
 	return FRAGMENT.replace(end, `float glass = glassy(N, sunk);\n\tgl_FragColor = vec4(grade(haze(mix(col, mirrored(N, sunk), glass), cameraPosition, vWorld)), mix(${alpha.toFixed(2)}, .9, glass));`);
 };
+
+/**
+ * The shared shader for the ground (the land's faces, the seabed), with sand drawn finer than its faces near the eye:
+ * ribbed by wind above the water and by the swell under it, a glitter of grains in the sun, a band of wet sand at the
+ * waterline that the swash runs up and down and that mirrors the sky, and under shallow water a net of the sun's bright
+ * lines. Sand is told by its paint (warm, pale, not red) and by lying near flat; all of it fades out within some 50 units.
+ */
+export const GROUND_FRAGMENT = (() => {
+	const mark = "\tvec3 col = paint * (uSunCol * sun * .66 + ambient * .7);";
+	const pane = "\t// A window pane is glass.";
+	const end = "\tgl_FragColor = vec4(grade(haze(col, cameraPosition, vWorld)), 1.);";
+	if (!FRAGMENT.includes(mark) || !FRAGMENT.includes(pane)) throw new Error("shapes.ts: GROUND_FRAGMENT found no place to go");
+	const before = `
+	vec3 gPaint = min(vTint, 1.);
+	float gFar = length(cameraPosition - vWorld);
+	float sandy = smoothstep(.03, .09, gPaint.r - gPaint.b) * step(gPaint.r * .78, gPaint.g) * smoothstep(.36, .5, gPaint.r) * smoothstep(.5, .8, N.y) * (1. - lamp) * (1. - pane);
+	float gNear = sandy * (1. - smoothstep(20., 50., gFar));
+	float wetBand = 0.;
+	if (gNear > 0.) {
+		vec2 gp = vWorld.xz;
+		// Ripples a hand or two apart, bent by a slow noise and let go as they get finer than the screen can draw.
+		float ph = dot(gp, vec2(.8, .6)) * 4.2 + vnoise(gp * .35) * 4.;
+		float foot = 1. - smoothstep(.5, 1.4, length(fwidth(gp)) * 4.2);
+		float tilt = (cos(ph) + .35 * cos(2. * ph)) * .16 * gNear * foot;
+		N = normalize(N + vec3(.8, 0., .6) * tilt);
+		sun = max(dot(N, uSunDir), 0.) * lit;
+		// Wet sand: from the still water up to where the swash reaches, which comes and goes with the swell.
+		float above = -sunk;
+		float reach = .1 + .1 * uCalm + .07 * sin(uTime * .9 + dot(gp, vec2(.21, .17)));
+		wetBand = gNear * step(0., above) * (1. - smoothstep(reach - .05, reach + .08, above));
+		paint *= 1. - .32 * wetBand;
+	}`;
+	const after = `
+	if (gNear > 0.) {
+		vec3 gEye = normalize(cameraPosition - vWorld);
+		float day = lit * (1. - uNight) * (1. - .8 * uOvercast) * max(uSunDir.y, 0.);
+		// The wet band mirrors the sky, and the sun in it.
+		vec3 gR = reflect(-gEye, N);
+		float gFres = .04 + .5 * pow(1. - max(dot(N, gEye), 0.), 4.);
+		col = mix(col, sky(vec3(gR.x, abs(gR.y), gR.z)), gFres * wetBand);
+		col += uSunCol * pow(max(dot(gR, uSunDir), 0.), 120.) * 1.5 * wetBand * day;
+		// Grains catching the sun: a few in a hundred, each at its own tilt, so they wink as the eye moves.
+		vec2 grain = floor(vWorld.xz * 34.);
+		float g1 = hash21(grain);
+		vec3 gN = normalize(N + (vec3(g1, 0., hash21(grain + 5.3)) - vec3(.5, 0., .5)) * 1.6);
+		float glint = step(.9, g1) * pow(max(dot(reflect(-gEye, gN), uSunDir), 0.), 40.);
+		col += uSunCol * glint * .9 * (1. - smoothstep(4., 14., gFar)) * step(sunk, 0.) * (1. - wetBand) * sandy * day;
+#ifdef CINE
+		// Under shallow water, the net of the sun's lines through the moving surface (on top of the broad bars).
+		if (sunk > 0. && sunk < 4.) {
+			vec2 cq = vWorld.xz * 1.35;
+			float web = 1. - abs(2. * vnoise(cq + uTime * vec2(.21, .13)) - 1.);
+			web = pow(web * (1. - abs(2. * vnoise(cq * 1.6 - uTime * vec2(.16, .23) + 4.1) - 1.)), 3.);
+			col += col * web * 1.6 * exp(-sunk * .5) * max(N.y, 0.) * day;
+		}
+#endif
+	}
+`;
+	// To an eye under the water, the ground within a few strides keeps some of its own colour and its light and dark:
+	// the water takes the red out with depth and veils what is further, and the layers of a dug hole (sand, clay,
+	// stone, ore-bearing rock, bedrock), which differ in just that, were left one blue once the hole had filled. Laid
+	// back over what the water leaves, as bright on the whole, the nearer the more; on the walls only (the open bottom
+	// is as it was).
+	const seen = `
+	vec3 gSeen = haze(col, cameraPosition, vWorld);
+	if (sunk > 0. && uUnder > .5) {
+		float gClose = .45 * (1. - smoothstep(.4, 2.5, gFar)) * (1. - smoothstep(.55, .85, N.y)) * (1. - lamp) * (1. - pane);
+		float gOwn = max(dot(gPaint, vec3(.2126, .7152, .0722)), .02);
+		vec3 gTrue = gPaint / gOwn * dot(gSeen, vec3(.2126, .7152, .0722)) * mix(1., clamp(gOwn / .25, .5, 1.6), .5);
+		gSeen = mix(gSeen, gTrue, gClose);
+	}
+	gl_FragColor = vec4(grade(gSeen), 1.);`;
+	if (!FRAGMENT.includes(end)) throw new Error("shapes.ts: GROUND_FRAGMENT found no last line to change");
+	return FRAGMENT.replace(mark, `${before}\n${mark}`).replace(pane, `${after}${pane}`).replace(end, seen);
+})();
 
 /** A number for a shader, or an expression of its own (such as `DECK_CHOP`). */
 const glsl = (value: number | string, digits: number) => (typeof value === "number" ? value.toFixed(digits) : value);

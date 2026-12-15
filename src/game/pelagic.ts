@@ -4,6 +4,11 @@
  * by day, barracuda that hang and watch a swimmer, flying fish thrown up by a running boat, squid that rise to the
  * lights at night; and in the Arctic, lion's mane jellies, a herring shoal, belugas, narwhals and harp seals.
  *
+ * And what makes a crossing of the open ocean: now and then (minutes apart, never on a schedule you could count on) a
+ * pod of dolphins comes racing in from abeam to ride a running boat's bow, a sperm whale lies blowing far off and then
+ * sounds with its flukes held up against the sky, and a hunt on a bait ball brings the boobies (the gannets, in the cold)
+ * wheeling over it and plunging in, so a flock working the water marks the ball from a long way off.
+ *
  * Each group lives at a place in the world (the town drifts past it, a swimmer can swim up to it) and goes about its
  * own life there. Groups are brought on and taken off only where nobody can see: far off, or deep under an eye that is
  * above the water (from there the sea hides everything under it). Every animal's height is kept as a depth under the
@@ -13,7 +18,15 @@
 import * as THREE from "three";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 import { FRAGMENT, rooted, swaying, tinted } from "./shapes";
+import { GUIDE } from "./fieldguide";
+import { OCEANIC, type OceanicId } from "./oceanic";
 import { SPECIES, type Species, type SpeciesId, SWIMMING, SWIMMING_FRAGMENT } from "./species";
+
+/** Every animal the open water has a model for: its own (species.ts) and its visitors' (oceanic.ts). */
+export type LifeId = SpeciesId | OceanicId;
+const MODELS: Record<LifeId, () => Species> = { ...SPECIES, ...OCEANIC };
+/** What the field guide has an entry for: only those are told of as seen. */
+const KNOWN = new Set<string>(GUIDE.map((one) => one.id));
 
 const TAU = Math.PI * 2;
 const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -42,7 +55,7 @@ export const SEEN = 70;
 const KEEP = 95;
 
 /** What lives in each climate: groups of each kind kept about the town. */
-export type Kind = "jellies" | "stingers" | "manes" | "ball" | "whaleshark" | "hammerheads" | "barracuda" | "squid" | "belugas" | "narwhals" | "seals";
+export type Kind = "jellies" | "stingers" | "manes" | "ball" | "whaleshark" | "hammerheads" | "barracuda" | "squid" | "belugas" | "narwhals" | "seals" | "bowriders" | "spermwhale";
 export const LIFE: Record<string, readonly { kind: Kind; count: number }[]> = {
 	lagoon: [
 		{ kind: "jellies", count: 2 },
@@ -68,7 +81,7 @@ export const LIFE: Record<string, readonly { kind: Kind; count: number }[]> = {
 	],
 };
 /** The species each kind of group is made of, in each climate (a ball's hunters differ). */
-export const MEMBERS = (kind: Kind, climate: string): SpeciesId[] =>
+export const MEMBERS = (kind: Kind, climate: string): LifeId[] =>
 	({
 		jellies: ["moonjelly"],
 		stingers: ["stinger"],
@@ -81,12 +94,110 @@ export const MEMBERS = (kind: Kind, climate: string): SpeciesId[] =>
 		belugas: ["beluga"],
 		narwhals: ["narwhal"],
 		seals: ["harpseal"],
-	})[kind] as SpeciesId[];
-/** Flying fish are not kept in groups: they are put up by a boat running fast, in warm water and the open ocean. */
+		bowriders: ["dolphin"],
+		spermwhale: ["spermwhale"],
+	})[kind] as LifeId[];
+/**
+ * Flying fish are not kept in groups: they are put up by a boat running fast, in warm water and the open ocean. The
+ * same water is where the visitors come: the bow-riding dolphins and the sperm whale (the cold has its orcas and
+ * humpbacks, creatures.ts).
+ */
 export const FLIERS = ["lagoon", "high-seas"];
+/** The plunge diver that works a bait ball in each climate: a booby in warm water and the open ocean, a gannet in the cold. */
+export const BIRDS: Record<string, "booby" | "gannet"> = { lagoon: "booby", "high-seas": "booby", "north-swell": "gannet" };
+/** How many birds a hunt brings, and the chance that a hunt brings any (a herring shoal driven up in the cold nearly always does). */
+export const FLOCK: Record<string, { birds: number; chance: number }> = { lagoon: { birds: 9, chance: 0.6 }, "high-seas": { birds: 12, chance: 0.6 }, "north-swell": { birds: 14, chance: 0.85 } };
 
 /** How many of each species can be drawn at once: room for a group or two more than a climate keeps. */
-const ROOM: Record<SpeciesId, number> = { sardine: 460, herring: 460, tuna: 16, sailfish: 10, flyingfish: 28, barracuda: 10, whaleshark: 3, hammerhead: 30, squid: 60, moonjelly: 160, stinger: 140, lionsmane: 8, beluga: 12, narwhal: 10, harpseal: 8 };
+const ROOM: Record<LifeId, number> = { sardine: 460, herring: 460, tuna: 16, sailfish: 10, flyingfish: 28, barracuda: 10, whaleshark: 3, hammerhead: 30, squid: 60, moonjelly: 160, stinger: 140, lionsmane: 8, beluga: 12, narwhal: 10, harpseal: 8, dolphin: 12, spermwhale: 2, booby: 28, boobydive: 28, gannet: 32, gannetdive: 32 };
+
+// ── The visitors' ways, in numbers ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Bow-riding: the boat a pod will ride (on the water, running at `least` to `most` world units a second, in a sea no
+ * rougher than `calm`); how long it must have been running in open water before one may come, and how long on average
+ * one then takes to find it; the seconds before the first and between one and the next (each the least, and as much
+ * again at most); and how long a pod rides before it peels away.
+ */
+export const RIDE = { least: 0.9, most: 5.2, calm: 2.4, after: 8, wait: 18, first: 35, again: 170, ride: 35 } as const;
+/** The sperm whale: the seconds before the first and between one and the next (the least, and as much again at most), how far off it comes up, and how many times it blows before it sounds. */
+export const SPERM = { first: 70, again: 240, near: 24, far: 42, blows: 3 } as const;
+
+/**
+ * Where a bow-rider keeps against a boat drawn at `size` (its hull about 1.7 of that long and 0.72 across), for a
+ * dolphin `long` world units long: how far ahead of the boat's middle, how far to starboard (port is less than 0), and
+ * how deep. Two on the pressure wave under the stem, one a little behind and below the other; two on the bow wave just
+ * off either bow; two further out and back, on the quarter waves.
+ */
+export const station = (k: number, size: number, long: number): [ahead: number, side: number, depth: number] => {
+	const bow = 0.85 * size;
+	const half = 0.36 * size;
+	const all: [number, number, number][] = [
+		[bow + 0.55 * long + 0.03, 0.04, -0.09],
+		[bow + 0.35 * long, -0.09, -0.16],
+		[bow * 0.55, half + 0.11, -0.1],
+		[bow * 0.5, -(half + 0.12), -0.12],
+		[bow * 0.05, half + 0.38, -0.17],
+		[-bow * 0.25, -(half + 0.42), -0.2],
+	];
+	return all[((k % all.length) + all.length) % all.length] as [number, number, number];
+};
+
+/** Something that swims after a moving point: where it is, how it is going, which way it faces. */
+export interface Mover {
+	x: number;
+	y: number;
+	z: number;
+	vx: number;
+	vy: number;
+	vz: number;
+	heading: number;
+	pitch: number;
+	speed: number;
+}
+/**
+ * Swims a mover after a point that is itself going at `vx`, `vz`: at the point's own pace and enough more to close the
+ * gap (`grip` of it each second), never faster than `most`, its way eased round rather than flung; it faces where it goes.
+ */
+export const pursue = (b: Mover, tx: number, ty: number, tz: number, vx: number, vz: number, most: number, dt: number, grip = 2.2) => {
+	let [wx, wz] = [vx + (tx - b.x) * grip, vz + (tz - b.z) * grip];
+	const wy = clamp((ty - b.y) * grip, -1.2, 1.2);
+	const level = Math.hypot(wx, wz);
+	if (level > most) [wx, wz] = [(wx * most) / level, (wz * most) / level];
+	const k = Math.min(1, dt * 4);
+	b.vx += (wx - b.vx) * k;
+	b.vy += (wy - b.vy) * k;
+	b.vz += (wz - b.vz) * k;
+	b.x += b.vx * dt;
+	b.y += b.vy * dt;
+	b.z += b.vz * dt;
+	b.speed = Math.hypot(b.vx, b.vz);
+	if (b.speed > 0.04) b.heading += wrap(Math.atan2(b.vz, b.vx) - b.heading) * Math.min(1, dt * 6);
+	b.pitch += (clamp(Math.atan2(b.vy, Math.max(b.speed, 0.3)), -0.7, 0.7) - b.pitch) * Math.min(1, dt * 4);
+};
+
+/**
+ * A sperm whale sounding, `u` of the way through, for a whale `long` world units long that has been lying with its
+ * middle at `log`: how far its middle is ahead of where it began, how high it is, and how far nose down. It goes on and
+ * arches over, head down, so that its flukes come up out of the water; they stand there over the place where they rose,
+ * and slide straight down out of sight as it goes under them.
+ */
+export const sounding = (u: number, long: number, log: number): [ahead: number, y: number, pitch: number] => {
+	const half = long / 2;
+	const tip = (y: number, pitch: number) => y + half * Math.sin(-pitch);
+	// Over: on, and head down.
+	const over = smooth(0.05, 0.4, Math.min(u, 0.4));
+	const ahead0 = 0.3 * long * smooth(0, 0.4, Math.min(u, 0.4));
+	const pitch0 = -0.8 * over;
+	const y0 = log - 0.06 * long * smooth(0.1, 0.4, Math.min(u, 0.4));
+	if (u <= 0.4) return [ahead0, y0, pitch0];
+	// Flukes up, held, and down: their tip stays over one place, the rest of it swinging down under them.
+	const pitch = -0.8 - 0.7 * smooth(0.4, 0.75, u);
+	const rise = tip(y0, pitch0);
+	const peak = 0.34 * long;
+	const high = u < 0.58 ? rise + (peak - rise) * smooth(0.4, 0.58, u) : peak - (peak + 0.45 * long) * smooth(0.58, 1, u);
+	return [ahead0 + half * (Math.cos(pitch) - Math.cos(pitch0)), high - half * Math.sin(-pitch), pitch];
+};
 
 // ── Drawing ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -239,11 +350,11 @@ export const createHerd = <Id extends string>(scene: TessellateScene, id: Id, sp
 
 /** Every species drawn at once, each with as many copies as it has room for. `afloat` false holds them where they are put (the gallery). */
 const stock = (scene: TessellateScene, afloat: boolean) => {
-	const herds = new Map<SpeciesId, ReturnType<typeof herdOf>>();
-	const herdOf = (id: SpeciesId, room: number) => createHerd(scene, id, SPECIES[id](), room, afloat);
+	const herds = new Map<LifeId, ReturnType<typeof herdOf>>();
+	const herdOf = (id: LifeId, room: number) => createHerd(scene, id, MODELS[id](), room, afloat);
 	return {
 		herds,
-		herd: (id: SpeciesId) => {
+		herd: (id: LifeId) => {
 			let herd = herds.get(id);
 			if (!herd) {
 				herd = herdOf(id, ROOM[id]);
@@ -258,7 +369,7 @@ const stock = (scene: TessellateScene, afloat: boolean) => {
 
 /** One animal: where it is in the world (its height a depth under the swell), how it is going, and where it is in its beat. */
 interface Body extends Pose {
-	species: SpeciesId;
+	species: LifeId;
 	speed: number;
 	/** Its place in its group: an offset, a ring, a seed of its own. */
 	ox: number;
@@ -268,10 +379,14 @@ interface Body extends Pose {
 	/** What it is doing, and since when (a breath, a leap, a strike). */
 	act: string;
 	since: number;
-	/** A leap: where it left the water, and how fast it was going up and along. */
+	/** A leap: where it left the water, and how fast it was going up and along. (A swimmer after a moving point: how it is going.) */
 	vx: number;
 	vy: number;
 	vz: number;
+	/** When it next does what it does now and then (a breath), and a point it is making for (where a bird is diving). */
+	due: number;
+	gx: number;
+	gz: number;
 }
 interface Group {
 	/** Its own number, for as long as it lives. */
@@ -297,6 +412,15 @@ interface Group {
 	stage: string;
 	since: number;
 	next: number;
+	/** The birds working a bait ball, and whether they came to this hunt (`sure`: they always come, for a test). */
+	birds: Body[];
+	flock: boolean;
+	sure: boolean;
+	/** A visitor's own: the boat a pod rides (its place in the list, where it was and how it was going, in the world, and since when it has been no boat to ride) and until when; a whale's blows left. */
+	boat: number;
+	ride: { x: number; z: number; vx: number; vz: number; lost: number };
+	until: number;
+	left: number;
 }
 
 /** Everything round the town that the animals go by this frame. Places are the scene's (the world less the drift). */
@@ -314,7 +438,8 @@ export interface Around {
 	/** How rough the sea is: 1 an ordinary swell, several times that in a storm. */
 	calm: number;
 	swimmer: { x: number; y: number; z: number } | null;
-	boats: readonly { x: number; z: number; heading: number; speed: number }[];
+	/** Each boat about: `up` is how high it is over the water (an aircraft aloft) or, under 0, how deep (a sub); `size` the scale it is drawn at. */
+	boats: readonly { x: number; z: number; heading: number; speed: number; up?: number; size?: number }[];
 	/** Whether a point of the world is land, or water too shallow to swim in. */
 	land: (x: number, z: number) => boolean;
 }
@@ -327,10 +452,12 @@ interface Hooks {
 	keep?: boolean;
 }
 
-const SPRAY = 90;
+const SPRAY = 160;
 
 export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 	const { herd, herds } = stock(scene, true);
+	// The birds, which keep their own height over the water (a bird high up is not lifted and dropped by the swell under it).
+	const air = stock(scene, false);
 	const climateNow = () => {
 		const asked = typeof hooks.climate === "function" ? hooks.climate() : hooks.climate;
 		return LIFE[asked] || asked === "none" ? asked : "lagoon";
@@ -358,26 +485,32 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 	const dummy = new THREE.Object3D();
 	const UP = new THREE.Vector3(0, 1, 0);
 	const flight = new THREE.Vector3();
-	/** Throws spray up from the surface at a point of the world. */
-	const throwUp = (wx: number, wz: number, count: number, up: number, out: number, size: number, ctx: Around) => {
+	/**
+	 * Throws spray up from the surface at a point of the world (or from `lift` over it: water running off a raised
+	 * fluke), each drop leaning by `lean` for every unit it goes up: a whale's blow slanted forward.
+	 */
+	const throwUp = (wx: number, wz: number, count: number, up: number, out: number, size: number, ctx: Around, lift = 0, lean: readonly [number, number] = [0, 0]) => {
 		const sea = drawnSea();
 		const [x, z] = [wx - ctx.drift.x, wz - ctx.drift.z];
-		const y = seaHeight(x, z, sea.time, sea.calm);
+		const y = seaHeight(x, z, sea.time, sea.calm) + lift;
 		for (let n = 0; n < count; n++) {
 			const d = drops[nextDrop++ % SPRAY];
 			if (!d) continue;
 			const a = Math.random() * TAU;
 			const r = Math.sqrt(Math.random()) * out;
-			Object.assign(d, { x: x + Math.cos(a) * r * 0.1, y, z: z + Math.sin(a) * r * 0.1, vx: Math.cos(a) * r, vz: Math.sin(a) * r, vy: up * (0.45 + Math.random() * 0.75), size: size * (0.3 + 1.2 * Math.random() ** 2), life: 0, on: true });
+			const vy = up * (0.45 + Math.random() * 0.75);
+			Object.assign(d, { x: x + Math.cos(a) * r * 0.1, y, z: z + Math.sin(a) * r * 0.1, vx: Math.cos(a) * r + lean[0] * vy, vz: Math.sin(a) * r + lean[1] * vy, vy, size: size * (0.3 + 1.2 * Math.random() ** 2), life: 0, on: true });
 		}
 	};
 	const ripple = (wx: number, wz: number, strength: number, ctx: Around) => scene.ripple(wx - ctx.drift.x, wz - ctx.drift.z, strength);
 
-	const body = (species: SpeciesId, g: Group, n: number, extra: Partial<Body> = {}): Body => {
+	const body = (species: LifeId, g: Group, n: number, extra: Partial<Body> = {}): Body => {
 		const seed = hash(g.seed + n * 7.31);
-		return { species, x: g.x, y: g.y, z: g.z, heading: g.heading, pitch: 0, roll: 0, size: 1, phase: seed * TAU, effort: 1, out: 0, pose: 0, glow: 0, dark: 0, grown: 1, speed: 0, ox: 0, oy: 0, oz: 0, seed, act: "", since: 0, vx: 0, vy: 0, vz: 0, ...extra };
+		return { species, x: g.x, y: g.y, z: g.z, heading: g.heading, pitch: 0, roll: 0, size: 1, phase: seed * TAU, effort: 1, out: 0, pose: 0, glow: 0, dark: 0, grown: 1, speed: 0, ox: 0, oy: 0, oz: 0, seed, act: "", since: 0, vx: 0, vy: 0, vz: 0, due: 0, gx: 0, gz: 0, ...extra };
 	};
-	const spec = (id: SpeciesId) => herd(id).species;
+	/** A bird's model, spread or folded, is drawn by the birds' own herds. */
+	const flying = (id: LifeId) => id === "booby" || id === "boobydive" || id === "gannet" || id === "gannetdive";
+	const spec = (id: LifeId) => (flying(id) ? air : { herd }).herd(id).species;
 
 	/** The highest an animal may be under the swell, pitched as it is, for none of it to break the surface; deeper in a rough sea. */
 	const ceiling = (b: Body, calm: number) => {
@@ -460,10 +593,37 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 	// ── Each kind of group: how it is made and how it lives ─────────────────────────────────────────────────
 
 	const make = (kind: Kind, x: number, z: number, ctx: Around): Group => {
-		const g: Group = { id: born, kind, x, y: -1, z, heading: Math.random() * TAU, tx: x, tz: z, born: time, seed: born++ * 3.17 + Math.random(), bodies: [], shown: true, owed: 0, shoal: [], hunters: [], stage: "", since: time, next: time + 10 };
+		const g: Group = {
+			id: born,
+			kind,
+			x,
+			y: -1,
+			z,
+			heading: Math.random() * TAU,
+			tx: x,
+			tz: z,
+			born: time,
+			seed: born++ * 3.17 + Math.random(),
+			bodies: [],
+			shown: true,
+			owed: 0,
+			shoal: [],
+			hunters: [],
+			stage: "",
+			since: time,
+			next: time + 10,
+			birds: [],
+			flock: false,
+			sure: false,
+			boat: -1,
+			ride: { x: 0, z: 0, vx: 0, vz: 0, lost: 0 },
+			until: 0,
+			left: 0,
+		};
 		const members = MEMBERS(kind, climate);
 		const first = members[0] ?? "moonjelly";
 		const r = (n: number, k: number) => hash(g.seed + n * 1.3 + k * 7.7);
+		if (kind === "bowriders" || kind === "spermwhale") return visitor(g, ctx);
 		if (kind === "jellies" || kind === "stingers") {
 			// A bloom: thick in the middle and thinning out, many to a few metres.
 			const count = kind === "jellies" ? 48 + Math.floor(r(0, 1) * 14) : 52 + Math.floor(r(0, 2) * 12);
@@ -484,8 +644,11 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 				const count = hunter === "tuna" ? 7 : climate === "lagoon" ? 4 : 2;
 				for (let n = 0; n < count; n++) g.bodies.push(body(hunter, g, 200 + g.bodies.length, { ox: n / count, size: 0.85 + 0.3 * r(n, 9), act: "circle" }));
 			}
-			g.stage = "rest";
-			g.next = time + 8 + r(0, 5) * 10;
+			g.stage = members.length > 1 ? "rest" : "";
+			g.next = time + (members.length > 1 ? 8 + r(0, 5) * 10 : 20 + r(0, 5) * 40);
+			// The birds that come to work it, each with a round of its own to wheel on: how wide, how high, where it starts.
+			const bird = BIRDS[climate];
+			if (bird) for (let n = 0; n < (FLOCK[climate]?.birds ?? 0); n++) g.birds.push(body(bird, g, 400 + n, { act: "away", ox: 1.1 + 1.7 * r(n, 11), oy: 0.8 + 1.5 * r(n, 12), oz: r(n, 13) * TAU, size: 0.88 + 0.24 * r(n, 14) }));
 		} else if (kind === "whaleshark") {
 			g.bodies.push(body(first, g, 0, { act: "feed" }));
 			g.next = time + 40 + r(0, 1) * 40;
@@ -569,9 +732,20 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 			g.stage = g.stage === "rest" ? "herd" : g.stage === "herd" ? "strike" : "rest";
 			g.since = time;
 			g.next = time + (g.stage === "herd" ? 12 : g.stage === "strike" ? 26 : 18) * (0.8 + 0.4 * Math.random());
+			// Some hunts bring the birds; they stay until it is over.
+			if (g.stage === "herd") g.flock = g.sure || Math.random() < (FLOCK[climate]?.chance ?? 0);
+			if (g.stage === "rest") g.flock = false;
 		}
+		// With nobody hunting it under the water (the herring of the cold), the shoal comes up to feed now and then, and the gannets find it.
+		if (!hunters.length && time > g.next) {
+			g.stage = g.stage === "rise" ? "" : "rise";
+			g.since = time;
+			g.next = time + (g.stage === "rise" ? 30 + 15 * Math.random() : 70 + 70 * Math.random());
+			g.flock = g.stage === "rise" && (g.sure || Math.random() < (FLOCK[climate]?.chance ?? 0));
+		}
+		const risen = g.stage === "rise";
 		// The ball wanders slowly; driven, it hardly moves, but rises.
-		if (!hunting) travel(g, ctx, hunters.length ? 0.06 : 0.14, dt, 6, 28);
+		if (!hunting) travel(g, ctx, hunters.length ? 0.06 : risen ? 0.05 : 0.14, dt, 6, 28);
 		const R = (hunting ? 0.2 : 0.3) * (who && Math.hypot(who.x - g.x, who.z - g.z) < 1.4 ? 0.8 : 1);
 		// Shy of a swimmer: the whole ball slides away from them.
 		if (who) {
@@ -582,8 +756,8 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 				g.z += (dz / d) * 0.3 * dt;
 			}
 		}
-		const depth = hunting ? -0.32 - R : hunters.length ? -1.4 : -0.9 - stormDepth(ctx.calm);
-		g.y += (Math.min(depth, -R - 0.12) - stormDepth(ctx.calm) - g.y) * Math.min(1, dt * (hunting ? 0.25 : 0.12));
+		const depth = hunting ? -0.32 - R : hunters.length ? -1.4 : risen ? -0.4 - R : -0.9 - stormDepth(ctx.calm);
+		g.y += (Math.min(depth, -R - 0.12) - stormDepth(ctx.calm) - g.y) * Math.min(1, dt * (hunting || risen ? 0.25 : 0.12));
 		const spin = hunting ? 1.6 : 0.9;
 		for (const b of fish) {
 			const ring = b.ox * R;
@@ -678,6 +852,8 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 			h.roll = h.act === "strike" && sail ? 0.6 * Math.sin(time * 9 + n) : h.roll * (1 - Math.min(1, dt * 3));
 			beat(h, dt);
 		});
+		// The birds may dive once the fish are driven up near the top.
+		if (g.birds.length) flock(g, ctx, dt, (hunting || risen) && g.y > -1);
 	};
 
 	/** The whale shark: slow, mouth open, along the surface where the plankton is, its fin and the top of its tail cutting the water; now and then a long dive. */
@@ -932,11 +1108,376 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 		});
 	};
 
+	// ── The visitors: a pod come to ride a boat's bow, a sperm whale sounding, the birds that work a bait ball ──────
+
+	/** The boat a pod would ride: the fastest on the water (not aloft, not down under it); its place in the list, or -1. */
+	const rideable = (ctx: Around) => {
+		let best = -1;
+		ctx.boats.forEach((b, n) => {
+			if (Math.abs(b.up ?? 0) < 0.08 && b.speed > (ctx.boats[best]?.speed ?? -1)) best = n;
+		});
+		return best;
+	};
+	/** Whether something can be seen from the eye just now: a bird that has flown off is nowhere. */
+	const showing = (b: Body, ctx: Around) => b.act !== "away" && b.act !== "gone" && seen(b.x, b.y, b.z, ctx);
+
+	/** A visitor brought on at its group's place: a pod come in to the boat that is running, or a whale come up from the deep to lie at the surface. */
+	const visitor = (g: Group, ctx: Around): Group => {
+		const r = (n: number, k: number) => hash(g.seed + n * 1.3 + k * 7.7);
+		if (g.kind === "spermwhale") {
+			// Broadside on to whoever might be looking, more or less, and coming up from far below.
+			const [ex, ez] = [ctx.eye.x + ctx.drift.x, ctx.eye.z + ctx.drift.z];
+			g.heading = Math.atan2(g.z - ez, g.x - ex) + (r(0, 2) < 0.5 ? 1 : -1) * (Math.PI / 2 + (r(0, 3) - 0.5) * 1.1);
+			g.y = -2.2;
+			g.stage = "rise";
+			g.left = SPERM.blows + Math.floor(r(0, 1) * 2);
+			g.bodies.push(body("spermwhale", g, 0, { heading: g.heading, size: 0.9 + 0.2 * r(0, 4), act: "rise" }));
+			return g;
+		}
+		g.boat = rideable(ctx);
+		const boat = ctx.boats[g.boat];
+		const heading = boat?.heading ?? g.heading;
+		g.ride = { x: boat ? boat.x + ctx.drift.x : g.x, z: boat ? boat.z + ctx.drift.z : g.z, vx: Math.cos(heading) * (boat?.speed ?? 0), vz: Math.sin(heading) * (boat?.speed ?? 0), lost: 0 };
+		g.stage = "come";
+		g.until = time + RIDE.ride * (1 + r(0, 1));
+		g.next = time + 8 + r(0, 9) * 5;
+		const count = 3 + Math.floor(r(0, 2) * 4);
+		for (let n = 0; n < count; n++) {
+			const calf = n === count - 1 && count > 3 && r(0, 3) < 0.5;
+			g.bodies.push(body("dolphin", g, n, { ox: n, x: g.x + (r(n, 4) - 0.5) * 1.4, z: g.z + (r(n, 5) - 0.5) * 1.4, y: -0.6, heading, size: calf ? 0.62 : 0.9 + 0.2 * r(n, 6), dark: calf ? 0.2 : 0, act: "come", since: time - r(n, 7), due: time + 2 + r(n, 8) * 5 }));
+		}
+		return g;
+	};
+
+	/**
+	 * Bow-riders: a pod come in from out on the beam, porpoising as it closes, takes up places on the boat's pressure
+	 * wave under the stem and on the bow waves either side, and rides there at the boat's own speed hardly working its
+	 * flukes: each comes up to breathe now and then with a puff, one turns on its side to look up at the boat, one on
+	 * the bow wave leaps clear alongside; they trade places. When the boat slows, stops or runs faster than they can go,
+	 * or once they have had enough of it, they peel away astern and go down.
+	 */
+	const bowRiders = (g: Group, ctx: Around, dt: number) => {
+		const boat = ctx.boats[g.boat];
+		const ride = g.ride;
+		if (boat && dt > 0) {
+			// The boat in the world, and how it is going: from where it has just been, smoothed; put somewhere at a stroke, by its heading.
+			const [bx, bz] = [boat.x + ctx.drift.x, boat.z + ctx.drift.z];
+			const [mx, mz] = [(bx - ride.x) / dt, (bz - ride.z) / dt];
+			if (Math.hypot(mx, mz) < 12) {
+				ride.vx += (mx - ride.vx) * Math.min(1, dt * 3);
+				ride.vz += (mz - ride.vz) * Math.min(1, dt * 3);
+			} else [ride.vx, ride.vz] = [Math.cos(boat.heading) * boat.speed, Math.sin(boat.heading) * boat.speed];
+			[ride.x, ride.z] = [bx, bz];
+		}
+		const [fx, fz] = boat ? [Math.cos(boat.heading), Math.sin(boat.heading)] : [1, 0];
+		// To starboard: the boat's own right hand.
+		const [sx, sz] = [-fz, fx];
+		const ahead = ride.vx * fx + ride.vz * fz;
+		const fast = Math.hypot(ride.vx, ride.vz);
+		const size = boat?.size ?? 0.7;
+		const [bow, half] = [0.85 * size, 0.36 * size];
+		const long = spec("dolphin").length;
+		if (g.stage === "come" || g.stage === "ride") {
+			// Still a boat to ride: on the water, going bow first fast enough and not too fast, in a sea they can ride.
+			const good = boat !== undefined && Math.abs(boat.up ?? 0) < 0.08 && ahead > RIDE.least * 0.8 && ahead < RIDE.most + 0.4 && ctx.calm < RIDE.calm + 0.3;
+			if (good) ride.lost = 0;
+			else if (!ride.lost) ride.lost = time;
+			if ((ride.lost && time - ride.lost > 3) || time > g.until || !boat) Object.assign(g, { stage: "leave", since: time });
+			else if (g.stage === "come" && g.bodies.filter((b) => b.act !== "come" && b.act !== "leap").length * 2 >= g.bodies.length) g.stage = "ride";
+			// Now and then two of them trade places.
+			if (time > g.next && g.bodies.length > 1) {
+				g.next = time + 7 + Math.random() * 6;
+				const [a, b] = [g.bodies[Math.floor(Math.random() * g.bodies.length)], g.bodies[Math.floor(Math.random() * g.bodies.length)]];
+				if (a && b && a !== b) [a.ox, b.ox] = [b.ox, a.ox];
+			}
+		}
+		const leaving = g.stage === "leave";
+		let [mx, mz, shown] = [0, 0, false];
+		for (const b of g.bodies) {
+			if (b.act === "gone") continue;
+			const [a, side, deep] = station(b.ox, size, long);
+			const sway = (k: number, w: number) => k * Math.sin(time * w + b.seed * 20);
+			let [tx, tz] = [ride.x + fx * (a + sway(0.04, 0.7)) + sx * (side + sway(0.035, 0.9)), ride.z + fz * (a + sway(0.04, 0.7)) + sz * (side + sway(0.035, 0.9))];
+			let ty = deep - 0.5 * stormDepth(ctx.calm);
+			const gap = Math.hypot(tx - b.x, tz - b.z);
+			if (b.act === "leap") {
+				// Clear of the water: up and over at the pace it was going, and back in.
+				b.x += b.vx * dt;
+				b.z += b.vz * dt;
+				b.vy -= 6.5 * dt;
+				b.y += b.vy * dt;
+				b.pitch = Math.atan2(b.vy, Math.max(Math.hypot(b.vx, b.vz), 0.3));
+				b.out = 1;
+				b.effort = 1.2;
+				b.phase += TAU * 1.7 * dt;
+				if (b.y < -0.04 && b.vy < 0) {
+					ripple(b.x, b.z, 0.22, ctx);
+					throwUp(b.x, b.z, 7, 1, 0.25, 0.5, ctx);
+					hooks.splash?.(0.25, b.x, b.z);
+					Object.assign(b, { act: leaving ? "leave" : gap < 0.6 ? "ride" : "come", since: time, out: 0 });
+				}
+			} else {
+				// Not up through the hull: anywhere under it, it goes deep enough to pass beneath.
+				const [lx, lz] = [b.x - ride.x, b.z - ride.z];
+				const [la, ls] = [lx * fx + lz * fz, lx * sx + lz * sz];
+				const under = Math.abs(ls) < half + 0.07 && la > -bow * 1.15 && la < bow + 0.03;
+				if (leaving) {
+					// Away: off to its own side and astern, and down.
+					const away = ls < 0 ? -1 : 1;
+					[tx, tz] = [b.x + (sx * away * 1.5 - fx * 0.6) * 2, b.z + (sz * away * 1.5 - fz * 0.6) * 2];
+					pursue(b, tx, -1.1, tz, ride.vx * 0.3, ride.vz * 0.3, fast * 0.55 + 0.7, dt, 0.8);
+					b.act = "leave";
+					if (time - g.since > 2.5 && !seen(b.x, b.y, b.z, ctx)) b.act = "gone";
+				} else if (b.act === "come") {
+					// In to its place, aiming where its place will be by the time it is there; at the top, porpoising, while far.
+					const lead = Math.min(2.5, gap / Math.max(1.5, fast + 1.5));
+					const high = gap > 1.8 ? -0.1 : ty;
+					pursue(b, tx + ride.vx * lead, under ? -0.45 : high, tz + ride.vz * lead, ride.vx, ride.vz, Math.min(6.5, Math.max(2.4, fast * 1.35 + 1.4)), dt, 1.2);
+					if (gap > 1.8 && b.speed > 1.6 && ctx.calm < 2 && b.y > -0.22 && time - b.since > 0.7 + b.seed * 0.7) {
+						Object.assign(b, { act: "leap", since: time, vx: b.vx, vz: b.vz, vy: 1 + 0.35 * b.seed, y: Math.max(b.y, -0.05) });
+						ripple(b.x, b.z, 0.15, ctx);
+						throwUp(b.x, b.z, 4, 0.8, 0.2, 0.4, ctx);
+					}
+					if (gap < 0.3) Object.assign(b, { act: "ride", since: time, due: time + 1 + Math.random() * 3 });
+				} else {
+					// Riding: held at its place by the boat's own wave, coming up to breathe now and then.
+					if (b.act === "ride" && time > b.due && !under) Object.assign(b, { act: "breath", since: time });
+					if (b.act === "breath") {
+						ty = -0.028;
+						if (b.y > -0.05 && b.gx < b.since) {
+							b.gx = time;
+							ripple(b.x + Math.cos(b.heading) * 0.06, b.z + Math.sin(b.heading) * 0.06, 0.12, ctx);
+							throwUp(b.x + Math.cos(b.heading) * 0.06, b.z + Math.sin(b.heading) * 0.06, 4, 0.9, 0.05, 0.35, ctx);
+						}
+						if (time - b.since > 0.9) Object.assign(b, { act: "ride", due: time + 3.5 + Math.random() * 5 });
+					}
+					pursue(b, tx, under ? Math.min(ty, -0.4) : ty, tz, ride.vx, ride.vz, fast + 2.5, dt, 2.6);
+					// One out on a bow wave now and then leaps clear alongside, keeping pace.
+					if (b.act === "ride" && b.ox >= 2 && ctx.calm < 1.8 && gap < 0.25 && Math.random() < dt * 0.05) {
+						Object.assign(b, { act: "leap", since: time, vx: ride.vx, vz: ride.vz, vy: 1.35 + 0.2 * b.seed, y: Math.max(b.y, -0.05) });
+						ripple(b.x, b.z, 0.18, ctx);
+						throwUp(b.x, b.z, 6, 1, 0.2, 0.45, ctx);
+					}
+				}
+				b.out = b.act === "breath" ? 1 : 0;
+				if (!b.out) b.y = Math.min(b.y, ceiling(b, ctx.calm));
+				else b.y = Math.min(b.y, -0.02);
+				// One under the stem turns on its side now and then, to look up at the boat.
+				const look = b.ox <= 1 && b.act === "ride" && Math.sin(time * 0.23 + b.seed * 30) > 0.8 ? (b.seed > 0.5 ? 1.25 : -1.25) : 0;
+				b.roll += (look - b.roll) * Math.min(1, dt * 1.8);
+				beat(b, dt);
+				// The boat's wave carries it: the flukes hardly move.
+				if (b.act === "ride" || b.act === "breath") b.effort = 0.35 + 0.15 * Math.sin(time * 0.8 + b.seed * 9);
+			}
+			mx += b.x;
+			mz += b.z;
+			shown ||= b.act !== "gone";
+		}
+		const n = g.bodies.filter((b) => b.act !== "gone").length;
+		if (n) [g.x, g.z] = [mx / n, mz / n];
+		if (!shown || (leaving && time - g.since > 45 && !g.bodies.some((b) => showing(b, ctx)))) g.stage = "gone";
+	};
+
+	/**
+	 * A sperm whale, far off: up from the deep to lie at the surface, the top of its head and its back out, blowing a few
+	 * times (bushy, and slanted forward and to the left, from the blowhole at the front of its head); then it goes on,
+	 * arches over head down, lifts its flukes up out of the water, streaming, and slides down under them.
+	 */
+	const sounder = (g: Group, ctx: Around, dt: number) => {
+		const b = g.bodies[0];
+		if (!b) return void (g.stage = "gone");
+		const long = spec(b.species).length * b.size;
+		const log = -spec(b.species).reachUp * long + 0.05;
+		const [fx, fz] = [Math.cos(g.heading), Math.sin(g.heading)];
+		const t = time - g.since;
+		b.heading = g.heading;
+		b.roll = 0;
+		beat(b, dt);
+		if (g.stage === "rise") {
+			const u = clamp(t / 9);
+			g.x += fx * 0.18 * dt;
+			g.z += fz * 0.18 * dt;
+			[b.x, b.z] = [g.x, g.z];
+			b.y = g.y + (log - g.y) * smooth(0, 1, u);
+			b.pitch = 0.14 * Math.sin(Math.PI * u);
+			b.out = u > 0.85 ? 1 : 0;
+			if (!b.out) b.y = Math.min(b.y, ceiling(b, ctx.calm));
+			b.effort = 0.8;
+			if (u >= 1) Object.assign(g, { stage: "log", since: time, next: time + 2 + Math.random() * 2 });
+		} else if (g.stage === "log") {
+			// Lying at the surface, creeping on, rising and falling a little with each breath.
+			g.x += fx * 0.05 * dt;
+			g.z += fz * 0.05 * dt;
+			[b.x, b.z] = [g.x, g.z];
+			b.y = log + 0.012 * Math.sin(time * 0.7);
+			b.pitch = 0.02 * Math.sin(time * 0.5);
+			b.out = 1;
+			b.effort = 0.2;
+			if (time > g.next) {
+				if (g.left > 0) {
+					g.left--;
+					g.next = time + 7 + Math.random() * 3;
+					// Its left hand, and the blowhole at the front of the head on that side.
+					const [lx, lz] = [fz, -fx];
+					const [hx, hz] = [b.x + fx * 0.47 * long + lx * 0.05 * long, b.z + fz * 0.47 * long + lz * 0.05 * long];
+					throwUp(hx, hz, 30, 1.25, 0.12, 0.85, ctx, 0.02, [(fx * 0.8 + lx * 0.6) * 0.75, (fz * 0.8 + lz * 0.6) * 0.75]);
+					ripple(hx, hz, 0.25, ctx);
+				} else Object.assign(g, { stage: "sound", since: time, tx: g.x, tz: g.z });
+			}
+		} else if (g.stage === "sound") {
+			const u = clamp(t / 12);
+			const [on, y, pitch] = sounding(u, long, log);
+			[b.x, b.z] = [g.tx + fx * on, g.tz + fz * on];
+			[b.y, b.pitch] = [y, pitch];
+			b.out = 1;
+			b.effort = 0.3;
+			// Where the tip of its tail is: water runs off the flukes as they stand, and they leave a slick as they go under.
+			const [tx, tz] = [b.x - fx * Math.cos(pitch) * long * 0.5, b.z - fz * Math.cos(pitch) * long * 0.5];
+			const tip = y + Math.sin(-pitch) * long * 0.5;
+			if (tip > 0.04 && Math.floor(time * 4) !== Math.floor((time - dt) * 4)) throwUp(tx, tz, 3, 0.12, 0.12, 0.5, ctx, Math.max(0, tip - 0.06));
+			if (u > 0.3 && u < 0.36 && g.left === 0) {
+				g.left = -1;
+				ripple(b.x, b.z, 0.45, ctx);
+			}
+			if (u > 0.9 && g.left === -1) {
+				g.left = -2;
+				ripple(tx, tz, 0.6, ctx);
+				hooks.splash?.(0.6, tx, tz);
+			}
+			if (u >= 1) Object.assign(g, { stage: "deep", since: time });
+		} else {
+			// Gone down: on, and steeply, until it is out of anybody's sight.
+			b.out = 0;
+			b.pitch += (-1.2 - b.pitch) * Math.min(1, dt);
+			b.x += fx * 0.15 * dt;
+			b.z += fz * 0.15 * dt;
+			b.y = Math.min(b.y - 0.35 * dt, ceiling(b, ctx.calm));
+			b.effort = 0.9;
+			[g.x, g.z] = [b.x, b.z];
+			if (!seen(b.x, b.y, b.z, ctx) || t > 60) g.stage = "gone";
+		}
+	};
+
+	/** A bird's model with its wings spread, and folded. */
+	const spreadOf = (b: Body): LifeId => (b.species === "gannet" || b.species === "gannetdive" ? "gannet" : "booby");
+	const foldedOf = (b: Body): LifeId => (b.species === "gannet" || b.species === "gannetdive" ? "gannetdive" : "boobydive");
+	/**
+	 * The birds over a bait ball. A hunt that brings them, they come in from far off and wheel over it, flapping and
+	 * gliding, banked; with the shoal driven up near the top, one after another folds its wings and plunges in on a
+	 * slant, a white spout where it goes; it comes up, sits a moment swallowing, patters off the water and climbs back
+	 * up to wheel again. The hunt over, they fly off.
+	 */
+	const flock = (g: Group, ctx: Around, dt: number, feeding: boolean) => {
+		const wanted = g.flock && ctx.night < 0.55 && ctx.calm < 2.6;
+		const [ex, ez] = [ctx.eye.x + ctx.drift.x, ctx.eye.z + ctx.drift.z];
+		for (const b of g.birds) {
+			const t = time - b.since;
+			if (b.act === "away") {
+				if (!wanted) continue;
+				// In from far off, from beyond the ball as the eye sees it: first specks, coming.
+				const a = Math.atan2(g.z - ez, g.x - ex) + (b.seed - 0.5) * 1.6;
+				const far = 34 + b.seed * 16;
+				Object.assign(b, { x: g.x + Math.cos(a) * far, z: g.z + Math.sin(a) * far, y: 2.4 + b.seed, act: "wheel", since: time, vx: -Math.cos(a) * 1.5, vy: 0, vz: -Math.sin(a) * 1.5, heading: a + Math.PI, pitch: 0, roll: 0, species: spreadOf(b) });
+				continue;
+			}
+			let flap: number;
+			if (b.act === "wheel" || b.act === "leave") {
+				b.species = spreadOf(b);
+				b.out = 1;
+				if (b.act === "wheel") {
+					// Its own round over the ball, all but a few going the same way about.
+					const way = b.seed > 0.22 ? 1 : -1;
+					const at = b.oz + (time * 1.5 * way) / b.ox + 0.5 * way;
+					const [cx, cz] = [g.x + Math.cos(at) * b.ox, g.z + Math.sin(at) * b.ox];
+					pursue(b, cx, b.oy + 0.25 * Math.sin(time * 0.4 + b.seed * 9), cz, -Math.sin(at) * 1.5 * way, Math.cos(at) * 1.5 * way, 2.6, dt, 0.9);
+					b.roll += (0.45 * way - b.roll) * Math.min(1, dt * 2);
+					if (!wanted) Object.assign(b, { act: "leave", since: time });
+					else if (feeding && b.y > 0.55 && t > 2 && Math.hypot(b.x - g.x, b.z - g.z) < b.ox + 1.2 && Math.random() < dt * 0.3) {
+						// Onto the fish: a point at the top of the ball between it and the middle.
+						const [jx, jz] = [(Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5];
+						Object.assign(b, { act: "dive", since: time, gx: g.x + (b.x - g.x) * 0.35 + jx, gz: g.z + (b.z - g.z) * 0.35 + jz });
+					}
+				} else {
+					// Off, climbing away on the way it was going; gone once it is out of sight.
+					pursue(b, b.x + Math.cos(b.heading) * 6, 3, b.z + Math.sin(b.heading) * 6, Math.cos(b.heading) * 1.6, Math.sin(b.heading) * 1.6, 1.9, dt, 0.5);
+					b.roll *= 1 - Math.min(1, dt * 2);
+					if (Math.hypot(b.x - ex, b.z - ez) > SEEN + 10) b.act = "away";
+					else if (wanted && t > 3) Object.assign(b, { act: "wheel", since: time });
+				}
+				// Flap and glide by turns, and flap climbing.
+				flap = Math.sin(time * 0.9 + b.seed * 40) > -0.1 || b.vy > 0.25 ? 1 : 0;
+			} else if (b.act === "dive") {
+				// Wings folded back, an arrow, faster and faster down onto the point it chose.
+				const [dx, dy, dz] = [b.gx - b.x, -0.05 - b.y, b.gz - b.z];
+				const d = Math.max(Math.hypot(dx, dy, dz), 1e-3);
+				const pace = Math.min(4.4, Math.hypot(b.vx, b.vy, b.vz) + 9 * dt);
+				const k = Math.min(1, dt * 7);
+				b.vx += ((dx / d) * pace - b.vx) * k;
+				b.vy += ((dy / d) * pace - b.vy) * k;
+				b.vz += ((dz / d) * pace - b.vz) * k;
+				b.x += b.vx * dt;
+				b.y += b.vy * dt;
+				b.z += b.vz * dt;
+				const level = Math.hypot(b.vx, b.vz);
+				if (level > 0.1) b.heading = Math.atan2(b.vz, b.vx);
+				b.pitch = Math.atan2(b.vy, level);
+				b.roll += dt * 1.5 * (b.seed > 0.5 ? 1 : -1);
+				// The wings go back a moment after it tips over.
+				b.species = t < 0.18 ? spreadOf(b) : foldedOf(b);
+				flap = 0;
+				b.pose = 0.2;
+				if (b.y <= 0) {
+					throwUp(b.x, b.z, 10, 1.25, 0.1, 0.4, ctx);
+					ripple(b.x, b.z, 0.15, ctx);
+					if (Math.random() < 0.3) hooks.splash?.(0.12, b.x, b.z);
+					Object.assign(b, { act: "under", since: time, y: 0, vy: Math.max(b.vy, -2), roll: 0, species: foldedOf(b) });
+				}
+			} else if (b.act === "under") {
+				// Under, after the fish, and bobbing back up.
+				b.vy = b.vy * Math.exp(-dt * 7) + 1.1 * dt;
+				b.vx *= Math.exp(-dt * 4);
+				b.vz *= Math.exp(-dt * 4);
+				b.x += b.vx * dt;
+				b.y = Math.min(0, b.y + b.vy * dt);
+				b.z += b.vz * dt;
+				b.pitch = clamp(Math.atan2(b.vy, Math.max(Math.hypot(b.vx, b.vz), 0.2)), -1.2, 0.8);
+				b.out = 0;
+				flap = 0;
+				if ((t > 1.2 + b.seed && b.y > -0.03) || t > 3.5) Object.assign(b, { act: "sit", since: time, y: 0, pitch: 0, vx: 0, vy: 0, vz: 0 });
+			} else if (b.act === "sit") {
+				// On the water a moment, swallowing.
+				b.out = 1;
+				b.y = 0;
+				b.pitch = 0.08;
+				b.heading += dt * 0.2 * Math.sin(b.seed * 31);
+				flap = 0;
+				if (t > 1.5 + b.seed * 3) Object.assign(b, { act: "lift", since: time, species: spreadOf(b), speed: 0 });
+			} else {
+				// Off the water: running along it, wings beating hard, and up.
+				const pace = Math.min(1.7, t * 1.4);
+				[b.vx, b.vy, b.vz] = [Math.cos(b.heading) * pace, t < 0.55 ? 0 : 0.55, Math.sin(b.heading) * pace];
+				b.x += b.vx * dt;
+				b.z += b.vz * dt;
+				b.y = t < 0.55 ? 0.015 : b.y + b.vy * dt;
+				b.pitch = t < 0.55 ? 0.05 : 0.3;
+				b.roll *= 1 - Math.min(1, dt * 3);
+				b.out = 1;
+				flap = 1.5;
+				if (t < dt * 1.5) ripple(b.x, b.z, 0.08, ctx);
+				if (b.y > 0.45) Object.assign(b, { act: wanted ? "wheel" : "leave", since: time });
+			}
+			// Flapping, the wings beat about the shoulder; gliding, they are held still, a little raised.
+			b.effort += (flap - b.effort) * Math.min(1, dt * 5);
+			b.pose += (1 - 0.7 * Math.min(1, b.effort) - b.pose) * Math.min(1, dt * 4);
+			b.phase += TAU * spec(b.species).beat * (0.6 + 0.4 * Math.min(1, b.effort)) * dt;
+		}
+	};
+
 	/** Flying fish put up by a boat running fast: out from under the bow, a glide on spread wings just over the swell, a touch and a scull of the tail, and another glide, then back in. */
 	const flush = (ctx: Around) => {
 		if (!FLIERS.includes(climate) || time < nextFlush) return;
 		nextFlush = time + 0.6;
-		const fast = ctx.boats.filter((b) => b.speed > 0.7);
+		const fast = ctx.boats.filter((b) => b.speed > 0.7 && Math.abs(b.up ?? 0) < 0.08);
 		for (const boat of fast) {
 			if (Math.random() > 0.45) continue;
 			const [fx, fz] = [Math.cos(boat.heading), Math.sin(boat.heading)];
@@ -1005,7 +1546,7 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 			const far = Math.hypot(g.x - fx, g.z - fz) > KEEP;
 			// Squid are only about at night: by day they are let go once they have gone down out of sight.
 			const daylight = g.kind === "squid" && ctx.night < 0.2 && g.bodies.every((b) => b.y < -3);
-			if ((far || daylight) && !g.bodies.some((b) => seen(b.x, b.y, b.z, ctx))) groups.splice(k, 1);
+			if ((far || daylight) && !g.bodies.some((b) => seen(b.x, b.y, b.z, ctx)) && !g.birds.some((b) => showing(b, ctx))) groups.splice(k, 1);
 		}
 		climate = climateNow();
 		for (const { kind, count } of LIFE[climate] ?? []) {
@@ -1026,7 +1567,54 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 		started = true;
 	};
 
-	const LIVES: Record<Kind, (g: Group, ctx: Around, dt: number) => void> = { jellies, stingers: jellies, manes: jellies, ball, whaleshark: whaleShark, hammerheads, barracuda, squid, belugas: whales, narwhals: whales, seals };
+	const LIVES: Record<Kind, (g: Group, ctx: Around, dt: number) => void> = { jellies, stingers: jellies, manes: jellies, ball, whaleshark: whaleShark, hammerheads, barracuda, squid, belugas: whales, narwhals: whales, seals, bowriders: bowRiders, spermwhale: sounder };
+
+	/** When the visitors may next come, and how long a boat has been running in open water. */
+	const visit = { pod: RIDE.first * (1 + Math.random()), whale: SPERM.first * (1 + Math.random()), run: 0 };
+	/** Whether a point of the world is open sea: no land at it or `room` round it, and well off the town. */
+	const open = (x: number, z: number, ctx: Around, room: number) => {
+		const [cx, cz] = [ctx.town.x + ctx.drift.x, ctx.town.z + ctx.drift.z];
+		if (Math.hypot(x - cx, z - cz) < ctx.town.radius + room) return false;
+		for (let k = 0; k < 6; k++) if (ctx.land(x + Math.cos(k * 1.05) * room, z + Math.sin(k * 1.05) * room)) return false;
+		return !ctx.land(x, z);
+	};
+	/**
+	 * Brings the visitors, now and then, where they can be met: a pod to a boat that has been running for a while in
+	 * open water (from out on its beam, where nobody sees them start); a sperm whale up from the deep, out ahead of a boat
+	 * under way (or anywhere about one that is not), by day in a sea that lets it lie at the top.
+	 */
+	const visits = (ctx: Around, dt: number) => {
+		if (!FLIERS.includes(climate)) {
+			visit.run = 0;
+			return;
+		}
+		const boat = ctx.boats[rideable(ctx)];
+		const running = boat !== undefined && boat.speed >= RIDE.least && boat.speed <= RIDE.most && ctx.calm < RIDE.calm && open(boat.x + ctx.drift.x + Math.cos(boat.heading) * 4, boat.z + ctx.drift.z + Math.sin(boat.heading) * 4, ctx, 4);
+		visit.run = running ? visit.run + dt : 0;
+		if (boat && running && visit.run > RIDE.after && time > visit.pod && !groups.some((g) => g.kind === "bowriders") && Math.random() < dt / RIDE.wait) {
+			const side = Math.random() < 0.5 ? 1 : -1;
+			const [fx, fz] = [Math.cos(boat.heading), Math.sin(boat.heading)];
+			const [on, off] = [3 + Math.random() * 4, side * (9 + Math.random() * 3)];
+			const [x, z] = [boat.x + ctx.drift.x + fx * on - fz * off, boat.z + ctx.drift.z + fz * on + fx * off];
+			if (open(x, z, ctx, 2) && !seen(x, -0.6, z, ctx)) {
+				groups.push(make("bowriders", x, z, ctx));
+				visit.pod = time + RIDE.again * (1 + Math.random());
+			}
+		}
+		if (time > visit.whale) {
+			// Tried again soon if there is nowhere for it just now.
+			visit.whale = time + 12;
+			if (ctx.night > 0.6 || ctx.calm > 2.2 || groups.some((g) => g.kind === "spermwhale")) return;
+			const [fx, fz] = [ctx.focus.x + ctx.drift.x, ctx.focus.z + ctx.drift.z];
+			const a = boat && boat.speed > 0.5 ? boat.heading + (Math.random() - 0.5) * 2.2 : Math.random() * TAU;
+			const d = SPERM.near + Math.random() * (SPERM.far - SPERM.near);
+			const [x, z] = [fx + Math.cos(a) * d, fz + Math.sin(a) * d];
+			if (open(x, z, ctx, 4) && !seen(x, -2.2, z, ctx)) {
+				groups.push(make("spermwhale", x, z, ctx));
+				visit.whale = time + SPERM.again * (1 + Math.random());
+			}
+		}
+	};
 	let lastKeep = -Infinity;
 	/** What a frame of all this costs, milliseconds, smoothed. */
 	let cost = 0;
@@ -1037,7 +1625,21 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 	const draw = (ctx: Around) => {
 		drawnTotal = 0;
 		for (const h of herds.values()) h.begin();
+		for (const h of air.herds.values()) h.begin();
 		const under = ctx.eye.y < 0.05;
+		const sea = drawnSea();
+		/** A bird: its height is over the water, which lifts it with the swell when it is on or in the water and less the higher it flies. */
+		const fly = (b: Body) => {
+			if (b.act === "away") return;
+			const x = b.x - ctx.drift.x;
+			const z = b.z - ctx.drift.z;
+			if (Math.hypot(x - ctx.eye.x, z - ctx.eye.z) > SEEN + 6 || (!under && b.y < -0.2)) return;
+			const y = b.y;
+			b.y = y + seaHeight(x, z, sea.time, sea.calm) * (y <= 0 ? 1 : clamp(1 - y / 0.8));
+			air.herd(b.species).put(b, x, z);
+			b.y = y;
+			drawnTotal++;
+		};
 		const put = (b: Body) => {
 			const x = b.x - ctx.drift.x;
 			const z = b.z - ctx.drift.z;
@@ -1052,11 +1654,13 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 		};
 		for (const g of groups) {
 			const before = drawnCount();
-			for (const b of g.bodies) put(b);
+			for (const b of g.bodies) if (b.act !== "gone") put(b);
+			for (const b of g.birds) fly(b);
 			g.shown = drawnCount() > before;
 		}
 		for (const b of fliers) put(b);
 		for (const h of herds.values()) h.end();
+		for (const h of air.herds.values()) h.end();
 	};
 
 	const sprayOn = (dt: number) => {
@@ -1095,6 +1699,7 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 				lastKeep = time;
 				keep(ctx);
 			}
+			if (hooks.keep !== false) visits(ctx, dt);
 			const [cx, cz] = [ctx.town.x + ctx.drift.x, ctx.town.z + ctx.drift.z];
 			for (const g of groups) {
 				// What nobody can see is lived in coarser steps: it costs a fifth as much and nobody can tell.
@@ -1110,6 +1715,8 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 					g.z += ((g.z - cz) / off) * Math.min(room - off, 0.4 * dt);
 				}
 			}
+			// A visitor that has been and gone is let go.
+			for (let k = groups.length - 1; k >= 0; k--) if ((groups[k] as Group).stage === "gone") groups.splice(k, 1);
 			flush(ctx);
 			fly(ctx, dt);
 			draw(ctx);
@@ -1119,9 +1726,9 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 		/** The species in sight within `reach` of a point of the scene: from above the water only what is at its top. */
 		sighted(x: number, y: number, z: number, reach: number, drift: { x: number; z: number }) {
 			const under = y < 0;
-			const found = new Set<SpeciesId>();
+			const found = new Set<LifeId>();
 			for (const b of [...groups.flatMap((g) => g.bodies), ...fliers]) {
-				if (!under && b.y < -0.12 && !b.out) continue;
+				if ((!under && b.y < -0.12 && !b.out) || b.act === "gone" || !KNOWN.has(b.species)) continue;
 				if (Math.hypot(b.x - drift.x - x, b.y - y, b.z - drift.z - z) <= reach) found.add(b.species);
 			}
 			return [...found];
@@ -1129,19 +1736,27 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 		/** Each animal in sight within `reach` of a point of the scene, and where it is in the scene: the nearest of each species. */
 		seen(x: number, y: number, z: number, reach: number, drift: { x: number; z: number }) {
 			const under = y < 0;
-			const found = new Map<SpeciesId, { id: string; x: number; y: number; z: number; d: number }>();
+			const found = new Map<LifeId, { id: string; x: number; y: number; z: number; d: number }>();
 			for (const b of [...groups.flatMap((g) => g.bodies), ...fliers]) {
-				if (!under && b.y < -0.12 && !b.out) continue;
+				// A diving bird is the same bird in the guide as the one flying.
+				const species = b.species.replace(/dive$/, "") as LifeId;
+				if ((!under && b.y < -0.12 && !b.out) || b.act === "gone" || !KNOWN.has(species)) continue;
 				const d = Math.hypot(b.x - drift.x - x, b.y - y, b.z - drift.z - z);
-				if (d <= reach && d < (found.get(b.species)?.d ?? Infinity)) found.set(b.species, { id: b.species, x: b.x - drift.x, y: b.y, z: b.z - drift.z, d });
+				if (d <= reach && d < (found.get(species)?.d ?? Infinity)) found.set(species, { id: species, x: b.x - drift.x, y: b.y, z: b.z - drift.z, d });
 			}
 			return [...found.values()];
 		},
-		/** For tests: a group of a kind brought on now at a point of the world; its number (`id` in `debug()`). */
+		/**
+		 * For tests: a group of a kind brought on now at a point of the world; its number (`id` in `debug()`). A bait ball
+		 * brought on has its birds come to every hunt; a pod rides the fastest boat on the water; a whale comes up from
+		 * just under the surface.
+		 */
 		bring(kind: Kind, x: number, z: number, ctx: Around) {
 			const g = make(kind, x, z, ctx);
 			[g.tx, g.tz] = [x, z];
 			for (const b of g.bodies) b.y = -0.8;
+			if (kind === "spermwhale") g.y = -0.8;
+			g.sure = true;
 			groups.push(g);
 			return g.id;
 		},
@@ -1157,7 +1772,7 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 		 */
 		audit() {
 			const sea = drawnSea();
-			const worst: { kind: SpeciesId; over: number }[] = [];
+			const worst: { kind: LifeId; over: number }[] = [];
 			const at = new THREE.Vector3();
 			const m = new THREE.Matrix4();
 			for (const h of herds.values()) {
@@ -1193,15 +1808,32 @@ export const createPelagic = (scene: TessellateScene, hooks: Hooks) => {
 					[m.x, m.y, m.z, m.n] = [m.x + b.x, m.y + b.y, m.z + b.z, m.n + 1];
 				}
 				for (const m of Object.values(mids)) [m.x, m.y, m.z] = [m.x / m.n, m.y / m.n, m.z / m.n];
-				return { id: g.id, kind: g.kind, x: g.x, z: g.z, y: g.y, heading: g.heading, n: g.bodies.length, stage: g.stage, species: Object.keys(mids), mids, near: g.bodies.map((b) => ({ x: b.x, y: b.y, z: b.z, out: b.out, act: b.act, glow: b.glow })).slice(0, 6) };
+				return {
+					id: g.id,
+					kind: g.kind,
+					x: g.x,
+					z: g.z,
+					y: g.y,
+					heading: g.heading,
+					n: g.bodies.length,
+					stage: g.stage,
+					species: Object.keys(mids),
+					mids,
+					near: g.bodies.map((b) => ({ x: b.x, y: b.y, z: b.z, out: b.out, act: b.act, glow: b.glow, pitch: b.pitch, roll: b.roll, heading: b.heading, size: b.size })).slice(0, 6),
+					birds: g.birds.filter((b) => b.act !== "away").map((b) => ({ x: b.x, y: b.y, z: b.z, act: b.act, species: b.species })),
+					flock: g.flock,
+					boat: g.boat,
+				};
 			}),
 			fliers: fliers.map((b) => ({ x: b.x, y: b.y, z: b.z, act: b.act })),
+			visits: { pod: visit.pod - time, whale: visit.whale - time, run: visit.run },
 			cost,
-			drawn: Object.fromEntries([...herds.values()].map((h) => [h.id, h.mesh.count])),
+			drawn: Object.fromEntries([...herds.values(), ...air.herds.values()].map((h) => [h.id, h.mesh.count])),
 		}),
 		dispose() {
-			for (const h of herds.values()) h.dispose();
+			for (const h of [...herds.values(), ...air.herds.values()]) h.dispose();
 			herds.clear();
+			air.herds.clear();
 			scene.drop(sprayMesh);
 			drop.dispose();
 		},
@@ -1212,7 +1844,7 @@ export type Pelagic = ReturnType<typeof createPelagic>;
 /** For the gallery: one of each species (or those named) in a row above the water, swimming on the spot; the clock may be held. */
 export const createPelagicZoo = (scene: TessellateScene, only?: readonly string[], row = 0) => {
 	const { herd, herds } = stock(scene, false);
-	const ids = (Object.keys(SPECIES) as SpeciesId[]).filter((id) => !only?.length || only.includes(id));
+	const ids = (Object.keys(MODELS) as LifeId[]).filter((id) => !only?.length || only.includes(id));
 	let x = 0;
 	const spots = ids.map((id) => {
 		const long = herd(id).species.length;

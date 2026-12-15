@@ -27,6 +27,34 @@ const LENS: Rgb = [0.05, 0.08, 0.12];
 /** How far back the manipulator folds under the frame (radians): it is modelled reached out, and laid back by this. */
 const FOLD = 2.85;
 const SHOULDER = [0.34, -0.17, 0.13] as const;
+/** A thruster: the middle of its duct, the axis it lies along, and which way its screw turns (the pairs turn against each other). */
+interface Prop {
+	x: number;
+	y: number;
+	z: number;
+	turn: "x" | "y";
+	hand: 1 | -1;
+}
+/** Two astern, driving it along; one each side, through the foam, lifting it. */
+const PROPS: readonly Prop[] = [
+	{ x: -0.43, y: -0.08, z: 0.17, turn: "x", hand: 1 },
+	{ x: -0.43, y: -0.08, z: -0.17, turn: "x", hand: -1 },
+	{ x: 0.02, y: 0.2, z: 0.33, turn: "y", hand: 1 },
+	{ x: 0.02, y: 0.2, z: -0.33, turn: "y", hand: -1 },
+];
+/** A screw's three blades look the same each third of a turn: how far round one is, kept within that. */
+const THIRD = (Math.PI * 2) / 3;
+/**
+ * How the screws turn (radians a second): idling as it holds its place, and as much again as that at full way; how
+ * quickly they spin up or run down (a second). Kept under four turns a second, so that even at thirty frames a second
+ * a screw is not seen to go backwards.
+ */
+const SCREW = { idle: 7, full: 15, spool: 2.5 } as const;
+/** The floodlights' beams: as many as are drawn, how far one reaches and how wide it spreads there (units), and how far ahead of the drone's middle its lamps are. */
+const BEAMS = 16;
+const BEAM_LONG = 0.62;
+const BEAM_WIDE = 0.15;
+const BOW = 0.05;
 
 /**
  * The drone, 1.3 m long, in its own frame: one unit bow (+x) to stern, y up. Its arm is one moving part, turned out
@@ -48,14 +76,12 @@ export const rov = (): Species => {
 	// The foam: a block the length of the frame with its top edges taken off, and the lifting thrusters' ducts through it.
 	const foam = [box(0.9, 0.13, 0.62, 0, 0.175, 0), box(0.8, 0.07, 0.5, 0, 0.27, 0), box(0.1, 0.1, 0.5, 0.46, 0.16, 0)].map((g) => g.toNonIndexed());
 	const stripe = [box(0.905, 0.035, 0.625, 0, 0.135, 0)].map((g) => g.toNonIndexed());
-	const duct = (x: number, y: number, z: number, turn: "x" | "y") => {
-		const shroud = new THREE.CylinderGeometry(0.075, 0.085, 0.09, 10, 1, true);
-		const hub = new THREE.CylinderGeometry(0.028, 0.02, 0.1, 6);
-		const blades = [0, 1, 2].map((n) => box(0.14, 0.008, 0.035, 0, 0, 0).rotateY((n * Math.PI) / 1.5));
-		const all = [shroud, hub, ...blades].map((g) => (turn === "x" ? g.rotateZ(Math.PI / 2) : g).translate(x, y, z).toNonIndexed());
-		return all;
-	};
-	const thrusters = [...[1, -1].flatMap((s) => duct(-0.43, -0.08, 0.17 * s, "x")), ...[1, -1].flatMap((s) => duct(0.02, 0.2, 0.33 * s, "y"))];
+	// The thrusters: a shroud and its hub, and inside each a three-bladed screw, each blade pitched, that turns about
+	// the duct's axis (its own moving part: they turn with the way the drone is making).
+	const placed = (g: THREE.BufferGeometry, at: Prop) => (at.turn === "x" ? g.rotateZ(Math.PI / 2) : g).translate(at.x, at.y, at.z).toNonIndexed();
+	const duct = (at: Prop) => [new THREE.CylinderGeometry(0.075, 0.085, 0.09, 10, 1, true), new THREE.CylinderGeometry(0.028, 0.02, 0.1, 6)].map((g) => placed(g, at));
+	const screw = (at: Prop) => mergeGeometries([0, 1, 2].map((n) => placed(box(0.05, 0.007, 0.034, 0.047, 0, 0).rotateX(0.55).rotateY((n * Math.PI * 2) / 3), at)));
+	const thrusters = PROPS.flatMap(duct);
 	// The electronics bottle and the battery pod, slung low in the frame; a junction box between them.
 	const bottle = [post(0.075, 0.5, 0, 0, 0, 10).rotateZ(Math.PI / 2).translate(-0.02, -0.02, 0.09), post(0.06, 0.46, 0, 0, 0, 10).rotateZ(Math.PI / 2).translate(-0.04, -0.06, -0.11), box(0.16, 0.1, 0.12, 0.12, -0.2, -0.08)].map((g) => g.toNonIndexed());
 	const caps = [-0.27, 0.23].map((x) => post(0.079, 0.02, 0, 0, 0, 10).rotateZ(Math.PI / 2).translate(x, -0.02, 0.09).toNonIndexed());
@@ -67,7 +93,13 @@ export const rov = (): Species => {
 	const [sx, sy, sz] = SHOULDER;
 	const elbow = [sx + 0.2, sy - 0.02, sz] as const;
 	const wrist = [sx + 0.38, sy - 0.1, sz] as const;
-	const laid = (g: THREE.BufferGeometry) => g.translate(-sx, -sy, -sz).rotateZ(-FOLD).translate(sx, sy, sz).toNonIndexed();
+	const laid = (g: THREE.BufferGeometry) => {
+		const folded = g.translate(-sx, -sy, -sz).rotateZ(-FOLD).translate(sx, sy, sz);
+		return folded.index ? folded.toNonIndexed() : folded;
+	};
+	// The torch at the wrist is of the arm, and moves with it: painted and lit where it is, one moving part with it.
+	const flame = new THREE.Vector3(wrist[0] + 0.05, wrist[1], wrist[2]).sub(new THREE.Vector3(...SHOULDER)).applyAxisAngle(new THREE.Vector3(0, 0, 1), -FOLD).add(new THREE.Vector3(...SHOULDER));
+	const atTorch = (x: number, y: number, z: number) => Math.hypot(x - flame.x, y - flame.y, z - flame.z) < 0.022;
 	const arm = [
 		tubeOf([sx, sy, sz], elbow, 0.04),
 		tubeOf(elbow, wrist, 0.032),
@@ -75,12 +107,16 @@ export const rov = (): Species => {
 		orb(0.03, sx, sy, sz, 1, 1, 1, 6, 4).toNonIndexed(),
 		tubeOf(wrist, [wrist[0] + 0.07, wrist[1] + 0.012, wrist[2] + 0.03], 0.016),
 		tubeOf(wrist, [wrist[0] + 0.07, wrist[1] - 0.012, wrist[2] - 0.03], 0.016),
+		orb(0.02, wrist[0] + 0.05, wrist[1], wrist[2], 1, 1, 1, 5, 4).toNonIndexed(),
 	].map(laid);
-	const torch = [orb(0.02, wrist[0] + 0.05, wrist[1], wrist[2], 1, 1, 1, 5, 4)].map(laid);
+	const armPaint = mix(STEEL, DARK, 0.35);
 	// What it carries: a part crated on a frame under the skids.
 	const crate = [box(0.5, 0.14, 0.4, 0, -0.42, 0), box(0.52, 0.02, 0.05, 0, -0.34, 0.15), box(0.52, 0.02, 0.05, 0, -0.34, -0.15)].map((g) => g.toNonIndexed());
 	const strobe = orb(0.022, -0.36, 0.33, 0, 1, 1, 1, 5, 4).toNonIndexed();
-	const armRig = { move: Move.TurnZ, pivot: SHOULDER, swing: [0.07, 0, 1, FOLD] } as const;
+	// The arm is turned out by the copy's effort (its phase held at a quarter beat, so the turn is the fold times the
+	// effort: 0 laid back, 1 reached out); each screw by the copy's pose, the angle the screws have come round to.
+	const armRig = { move: Move.TurnZ, pivot: SHOULDER, swing: [FOLD, -0.25, 1, 0] } as const;
+	const screws = PROPS.map((at) => part(screw(at), DARK, { rig: { move: at.turn === "x" ? Move.TurnX : Move.TurnY, pivot: [at.x, at.y, at.z], swing: [0, 0, at.hand, 1] } }));
 	return build(
 		[
 			// (The foam is lit a little by the drone's own lamps: yellow goes olive a few metres down, and it is its yellow that says what it is.)
@@ -94,9 +130,9 @@ export const rov = (): Species => {
 			part(mergeGeometries([lens(1), lens(-1)]), [1, 0.96, 0.8], { glow: 1 }),
 			part(camera, LENS),
 			part(strobe, [1, 0.5, 0.2], { glow: 0.6 }),
-			part(mergeGeometries(arm), mix(STEEL, DARK, 0.35), { rig: armRig }),
-			part(mergeGeometries(torch), [0.8, 0.9, 1], { rig: armRig, glow: 0.5 }),
+			part(mergeGeometries(arm), (x, y, z) => (atTorch(x, y, z) ? [0.8, 0.9, 1] : armPaint), { rig: armRig, glow: (x, y, z) => (atTorch(x, y, z) ? 0.5 : 0) }),
 			part(mergeGeometries(crate), [0.74, 0.6, 0.4], { rig: { move: Move.Grown, pivot: [0, -0.34, 0], swing: [0, 0, 0, 0] } }),
+			...screws,
 		],
 		{ length: 1.3 * METRE, beat: 0, cruise: 0.55, bend: "none", reach: [0, 0, 0], wave: 0, glow: [1.5, 1.4, 1.05] },
 	);
@@ -270,6 +306,37 @@ void main() {
 	gl_FragColor = vec4(vec3(.75, .95, .8) * soft * vShine, 1.);
 }`;
 
+/* A beam rides the swell as the drone does, and none of it shows above the water. Its length runs along x, 0 at the lamps to 1 at its end. */
+const BEAM_VERTEX = `
+attribute float aShine;
+varying float vAlong;
+varying float vShine;
+varying vec3 vFacing;
+varying vec3 vAt;
+void main() {
+	mat4 m = modelMatrix * instanceMatrix;
+	vec4 w = m * vec4(position, 1.);
+	w.y = min(w.y, -.012) + swell(w.xz, 1.).x;
+	vAlong = position.x;
+	vShine = aShine;
+	vFacing = normalize(mat3(m) * normal);
+	vAt = w.xyz;
+	gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const BEAM_FRAGMENT = `
+varying float vAlong;
+varying float vShine;
+varying vec3 vFacing;
+varying vec3 vAt;
+void main() {
+	vec3 toEye = cameraPosition - vAt;
+	float far = length(toEye);
+	// Seen across, a beam is thin at its edges and full through its middle; it fades out along its length, and with the water between it and the eye.
+	float across = abs(dot(normalize(vFacing), toEye / max(far, 1e-4)));
+	float along = pow(max(0., 1. - vAlong), 1.7) * smoothstep(0., .1, vAlong);
+	gl_FragColor = vec4(vec3(1., .93, .74) * .2 * across * across * along * exp(-far * .07) * vShine, 1.);
+}`;
+
 export const createDroneView = (scene: TessellateScene) => {
 	const rovs = createHerd(scene, "rov", rov(), 48, true);
 	const squids = createHerd(scene, "humboldt", humboldt(), 2, true);
@@ -317,14 +384,41 @@ export const createDroneView = (scene: TessellateScene) => {
 	glowMesh.renderOrder = 6;
 	glowMesh.count = 0;
 	glowMesh.visible = false;
+	// The floodlights' beams under the water: a cone ahead of each drone out in the dark, light in the water itself, so
+	// drawn faint and added to what is behind it, brightest along its middle and near the lamps.
+	const cone = new THREE.ConeGeometry(1, 1, 18, 1, true).translate(0, -0.5, 0).rotateZ(Math.PI / 2);
+	const beamShine = new THREE.InstancedBufferAttribute(new Float32Array(BEAMS), 1);
+	cone.setAttribute("aShine", beamShine);
+	const beamMaterial = scene.shader(BEAM_VERTEX, BEAM_FRAGMENT);
+	delete beamMaterial.userData.depth;
+	Object.assign(beamMaterial, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+	const beamMesh = scene.adopt(new THREE.InstancedMesh(cone, beamMaterial, BEAMS));
+	beamMesh.renderOrder = 5;
+	beamMesh.count = 0;
+	beamMesh.visible = false;
 	const dummy = new THREE.Object3D();
 	const poseOf = (x: number, y: number, z: number, heading: number, pitch: number, more: Partial<Pose>): Pose => ({ x, y, z, heading, pitch, roll: 0, size: 1, phase: 0, effort: 0, out: 0, pose: 0, glow: 0, dark: 0, grown: 0, ...more });
+	/** How dark it is about a drone: 0 near the top by day, 1 at night or in the deep. */
+	const darkOf = (drone: Drone, ctx: DroneScene) => Math.max(ctx.night, Math.min(1, -drone.y / 2.5));
 	/** How bright a drone's lamps are: full at night and in the deep, low near the top by day; stuttering when a squid is on it. */
 	const lampOf = (drone: Drone, ctx: DroneScene) => {
-		const dark = Math.max(ctx.night, Math.min(1, -drone.y / 2.5));
-		const steady = drone.state === "docked" ? 0.25 : 0.45 + 0.55 * dark;
+		const steady = drone.state === "docked" ? 0.25 : 0.45 + 0.55 * darkOf(drone, ctx);
 		const stutter = drone.fear > 0 ? (Math.sin(ctx.time * 37 + drone.id) * Math.sin(ctx.time * 23.3) > 0.1 - 0.5 * drone.fear ? 0.12 : 1) : 1;
 		return steady * stutter;
+	};
+	/** How far round each drone's screws have come, and how fast they are turning (radians a second). */
+	const screws = new Map<number, { at: number; rate: number }>();
+	/**
+	 * Turns a drone's screws on by a frame: faster the more way it makes, idling over as it holds its place out of its
+	 * dock, still in it; they spin up and run down, never start or stop at once. The angle to draw them at.
+	 */
+	const turnScrews = (drone: Drone, dt: number) => {
+		const one = screws.get(drone.id) ?? { at: drone.id * 0.7, rate: 0 };
+		screws.set(drone.id, one);
+		const want = drone.state === "docked" || drone.state === "held" ? 0 : SCREW.idle + SCREW.full * Math.min(1, drone.speed / 0.55);
+		one.rate += (want - one.rate) * Math.min(1, SCREW.spool * dt);
+		one.at = (one.at + one.rate * dt) % THIRD;
+		return one.at;
 	};
 	let sparkOwed = 0;
 	return {
@@ -337,15 +431,32 @@ export const createDroneView = (scene: TessellateScene) => {
 			racks.begin();
 			// The cradle, square to the world as the berths are, riding with what it hangs from; its lamps lit.
 			for (const at of ctx.cradles ?? []) if (seen(at.x, at.y, at.z)) racks.put(poseOf(at.x, drawnY(at.x, at.y, at.z), at.z, 0, 0, { glow: 0.6 + 0.4 * ctx.night }));
-			let glows = 0;
+			let [glows, beams] = [0, 0];
 			sparkOwed += ctx.dt;
 			const spark = sparkOwed > 0.05;
 			if (spark) sparkOwed = 0;
 			for (const drone of fleet.drones()) {
 				const lamp = lampOf(drone, ctx);
+				const screw = turnScrews(drone, ctx.dt);
 				if (seen(drone.x, drone.y, drone.z)) {
-					// It rolls a little into its turns and with the water; at work its arm trembles with the tool.
-					rovs.put(poseOf(drone.x, drawnY(drone.x, drone.y, drone.z), drone.z, drone.heading, drone.pitch, { roll: drone.state === "docked" ? 0 : 0.05 * Math.sin(ctx.time * 1.3 + drone.id * 2.1), phase: ctx.time * 31, effort: drone.state === "work" && drone.arm >= 1 ? 1 : 0, pose: drone.arm, glow: lamp, grown: drone.cargo ? 1 : 0.001 }));
+					// Banked into its turns, and rocked a little by the water out of its dock; at work its arm trembles with the tool.
+					const working = drone.state === "work" && drone.arm >= 1;
+					const rock = drone.state === "docked" ? 0 : 0.025 * Math.sin(ctx.time * 1.3 + drone.id * 2.1);
+					rovs.put(poseOf(drone.x, drawnY(drone.x, drone.y, drone.z), drone.z, drone.heading, drone.pitch, { roll: drone.roll + rock, effort: drone.arm * (working ? 1 + 0.025 * Math.sin(ctx.time * 31 + drone.id) : 1), pose: screw, glow: lamp, grown: drone.cargo ? 1 : 0.001 }));
+				}
+				if (ctx.under && beams < BEAMS && drone.state !== "docked") {
+					// Under the water, in the dark or the deep, its floodlights throw a beam ahead of it, dipped a little toward what it works on.
+					const k = lamp * Math.max(0, darkOf(drone, ctx) - 0.2);
+					if (k > 0.02 && Math.hypot(drone.x - ctx.eye.x, drone.y - ctx.eye.y, drone.z - ctx.eye.z) < 30) {
+						const [ch, sh, cp] = [Math.cos(drone.heading), Math.sin(drone.heading), Math.cos(drone.pitch)];
+						const [bx, by, bz] = [drone.x + ch * cp * BOW, drone.y + Math.sin(drone.pitch) * BOW, drone.z + sh * cp * BOW];
+						dummy.position.set(bx, drawnY(bx, by, bz), bz);
+						dummy.rotation.set(drone.roll, -drone.heading, drone.pitch - 0.22, "YZX");
+						dummy.scale.set(BEAM_LONG, BEAM_WIDE, BEAM_WIDE);
+						dummy.updateMatrix();
+						beamMesh.setMatrixAt(beams, dummy.matrix);
+						beamShine.setX(beams++, Math.min(1, k));
+					}
 				}
 				if (drone.state === "work" && drone.arm >= 1 && spark && Math.hypot(drone.x - ctx.eye.x, drone.y - ctx.eye.y, drone.z - ctx.eye.z) < 30) {
 					// The tool is at the wrist, a reach ahead of the bow.
@@ -372,7 +483,7 @@ export const createDroneView = (scene: TessellateScene) => {
 				if (!seen(wreck.x, wreck.y, wreck.z)) continue;
 				// Dead in the water: lamps out, canted over, darkened; it turns as it falls.
 				const turn = wreck.down ? 0 : ctx.time * 0.8;
-				rovs.put(poseOf(wreck.x, drawnY(wreck.x, wreck.y, wreck.z) + 0.012, wreck.z, wreck.heading + turn, wreck.down ? 0.12 : 0.5, { roll: wreck.down ? 0.5 : 0.9 + turn, dark: 1, grown: 0.001, pose: 0.4 }));
+				rovs.put(poseOf(wreck.x, drawnY(wreck.x, wreck.y, wreck.z) + 0.012, wreck.z, wreck.heading + turn, wreck.down ? 0.12 : 0.5, { roll: wreck.down ? 0.5 : 0.9 + turn, dark: 1, grown: 0.001, effort: 0.4, pose: 0.4 }));
 				if (!wreck.down && spark) emit(1, wreck.x, wreck.y, wreck.z, 0, 1);
 			}
 			const squid = fleet.squid();
@@ -392,6 +503,14 @@ export const createDroneView = (scene: TessellateScene) => {
 				glowMesh.instanceMatrix.needsUpdate = true;
 				shine.needsUpdate = true;
 			}
+			beamMesh.count = beams;
+			beamMesh.visible = beams > 0;
+			if (beams) {
+				beamMesh.instanceMatrix.needsUpdate = true;
+				beamShine.needsUpdate = true;
+			}
+			// The screws of drones that are gone are forgotten.
+			if (screws.size > fleet.drones().length + 8) for (const id of [...screws.keys()]) if (!fleet.drones().some((drone) => drone.id === id)) screws.delete(id);
 			// Sparks fly and die, bubbles go up, ink spreads and thins.
 			let [n, inks] = [0, 0];
 			for (let k = motes.length - 1; k >= 0; k--) {
@@ -452,11 +571,14 @@ export const createDroneView = (scene: TessellateScene) => {
 				.slice(0, most)
 				.map(({ drone }) => {
 					const k = lampOf(drone, ctx);
-					return { x: drone.x + Math.cos(drone.heading) * 0.12, y: drone.y + ctx.lift(drone.x, drone.y, drone.z), z: drone.z + Math.sin(drone.heading) * 0.12, r: 1.2 * k, g: 1.1 * k, b: 0.8 * k, reach: 0.9 };
+					// Where its beam falls, a little ahead and below; and while its torch is at the work, that flickers blue-white over it.
+					const weld = drone.state === "work" && drone.arm >= 1 ? 0.6 * Math.max(0, Math.sin(ctx.time * 47 + drone.id) * Math.sin(ctx.time * 29.3)) : 0;
+					const cp = Math.cos(drone.pitch - 0.22);
+					return { x: drone.x + Math.cos(drone.heading) * cp * 0.12, y: drone.y + Math.sin(drone.pitch - 0.22) * 0.12 + ctx.lift(drone.x, drone.y, drone.z), z: drone.z + Math.sin(drone.heading) * cp * 0.12, r: 1.2 * k + 0.5 * weld, g: 1.1 * k + 0.7 * weld, b: 0.8 * k + 1.1 * weld, reach: 0.9 };
 				});
 		},
-		/** For tests: how many of each thing are drawn. */
-		debug: () => ({ rovs: rovs.mesh.count, squids: squids.mesh.count, cradles: racks.mesh.count, motes: moteMesh.count, glows: glowMesh.count }),
+		/** For tests: how many of each thing are drawn, and how many drones' screws are turning. */
+		debug: () => ({ rovs: rovs.mesh.count, squids: squids.mesh.count, cradles: racks.mesh.count, motes: moteMesh.count, glows: glowMesh.count, beams: beamMesh.count, turning: [...screws.values()].filter((one) => one.rate > SCREW.idle * 0.5).length }),
 		dispose() {
 			rovs.dispose();
 			squids.dispose();
@@ -464,9 +586,11 @@ export const createDroneView = (scene: TessellateScene) => {
 			scene.drop(moteMesh);
 			scene.drop(inkMesh);
 			scene.drop(glowMesh);
+			scene.drop(beamMesh);
 			moteGeometry.dispose();
 			inkGeometry.dispose();
 			disc.dispose();
+			cone.dispose();
 		},
 	};
 };

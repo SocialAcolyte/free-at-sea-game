@@ -25,7 +25,6 @@ import {
 	partCost,
 	partOf,
 	PARTS,
-	pricedAt,
 	REFUSALS,
 	RISE,
 	SEA_DENSITY,
@@ -267,6 +266,8 @@ describe("what floats", () => {
 		expect(shut.dry(0, -4, 0)).toBe(true);
 		expect(shut.dry(3, -4, 0)).toBe(false);
 		expect(shut.buoyancy().rooms).toBe(1);
+		// Shut in under the water it is full of the sea, and lifts nothing until it is pumped out (dig.test.ts).
+		shut.pump(0, -4, 0, 1);
 		const open = room(-4, "rail");
 		expect(open.dry(0, -4, 0)).toBe(false);
 		expect(shut.buoyancy().lift - open.buoyancy().lift).toBeCloseTo((SEA_DENSITY * CELL_M3) / 1000 + (SEA_DENSITY * (0.4 - 0.02)) / 1000, 6);
@@ -277,6 +278,45 @@ describe("what floats", () => {
 		expect(shut.solidAt(0.02, y, BLOCK - 0.01, origin)).toBe(true);
 		expect(shut.solidAt(mid, DECK_Y - 4 * RISE + 0.005, mid, origin)).toBe(true);
 		expect(shut.solidAt(mid, y, mid, origin)).toBe(false);
+	});
+
+	it("a pumped room stays dry when a pontoon in it is taken out, and fills when it is opened to the sea and shut again", () => {
+		// Two cells deep under the water, walled round, the second taken up by a pontoon.
+		const blocks = createBlocks();
+		for (const x of [0, 1]) {
+			blocks.put(x, -4, 0, "floor");
+			blocks.put(x, -3, 0, "floor");
+			blocks.put(x, -4, 0, "hull", 0);
+			blocks.put(x, -4, 0, "hull", 2);
+		}
+		blocks.put(0, -4, 0, "hull", 3);
+		blocks.put(1, -4, 0, "hull", 1);
+		blocks.put(1, -4, 0, "float");
+		expect(blocks.dry(0, -4, 0)).toBe(true);
+		blocks.pump(0, -4, 0, 9);
+		expect(blocks.water(0, -4, 0)).toBe(0);
+		// The pontoon held no sea: the room is as dry with it gone.
+		blocks.take(1, -4, 0, "c");
+		expect(blocks.dry(1, -4, 0)).toBe(true);
+		expect([blocks.water(0, -4, 0), blocks.water(1, -4, 0)]).toEqual([0, 0]);
+		// A wall taken off lets the sea in; put back, the room is shut in full of it.
+		blocks.take(1, -4, 0, "e1");
+		expect(blocks.dry(1, -4, 0)).toBe(false);
+		blocks.put(1, -4, 0, "hull", 1);
+		expect(blocks.water(1, -4, 0)).toBeGreaterThan(0.9);
+	});
+
+	it("leaves the rooms and the sea in them as they were while the build is too big to look through", () => {
+		const blocks = room(-4, "lock");
+		blocks.pump(0, -4, 0, 9);
+		expect(blocks.water(0, -4, 0)).toBe(0);
+		// A post far off makes the box round the build more than four million cells.
+		blocks.put(2000, 0, 2000, "floor");
+		expect(blocks.dry(0, -4, 0)).toBe(true);
+		expect(blocks.water(0, -4, 0)).toBe(0);
+		blocks.take(2000, 0, 2000, "f");
+		expect(blocks.dry(0, -4, 0)).toBe(true);
+		expect(blocks.water(0, -4, 0)).toBe(0);
 	});
 });
 
@@ -418,47 +458,79 @@ describe("what parts cost", () => {
 				const cost = partCost(part.id, style);
 				expect(isFree(cost), `${part.id} ${style}`).toBe(false);
 				for (const [, n] of cost.items) expect(Number.isInteger(n) && n > 0).toBe(true);
-				expect(Number.isInteger(cost.credits) && cost.credits >= 0).toBe(true);
 			}
 		}
 	});
-	it("charges what a part is made of: timber in wood, steel in scrap, and credits for what is bought", () => {
-		expect(partCost("floor", 0)).toEqual({ items: [["wood", 3]], credits: 0 });
-		expect(partCost("hull", 1)).toEqual({ items: [["scrap", 7]], credits: 0 });
-		expect(partCost("float", 0)).toEqual({ items: [], credits: 24 });
-		expect(partCost("float", 1)).toEqual({ items: [["scrap", 4]], credits: 0 });
-		for (const machine of ["solar", "wind", "wave", "battery", "desal"]) expect(partCost(machine).credits, machine).toBeGreaterThan(0);
+	it("charges what a part is made of, all of it gathered: timber in wood, steel in scrap, glass in shell and stone, machines in ore", () => {
+		expect(partCost("floor", 0)).toEqual({ items: [["wood", 3]] });
+		expect(partCost("hull", 1)).toEqual({
+			items: [
+				["scrap", 5],
+				["ore", 2],
+			],
+		});
+		expect(partCost("float", 0)).toEqual({
+			items: [
+				["kelp", 4],
+				["wood", 1],
+			],
+		});
+		expect(partCost("float", 1)).toEqual({ items: [["scrap", 4]] });
+		expect(partCost("pane", 1)).toEqual({
+			items: [
+				["shell", 2],
+				["stone", 1],
+			],
+		});
+		for (const metal of ["hull", "lock"])
+			expect(
+				partCost(metal).items.some(([id]) => id === "ore"),
+				metal,
+			).toBe(true);
+		for (const machine of ["solar", "wind", "wave", "battery", "desal"])
+			expect(
+				partCost(machine).items.some(([id]) => id === "ore"),
+				machine,
+			).toBe(true);
 		expect(partCost("nothing")).toEqual(FREE);
 		// A style a part does not come in is priced as its first.
 		expect(partCost("floor", 9)).toEqual(partCost("floor", 0));
 	});
-	it("scales credits by the mode's prices, adds costs together and gives most of one back", () => {
-		expect(pricedAt(partCost("solar"), 1.25)).toEqual({ items: [["scrap", 1]], credits: 38 });
+	it("adds costs together and gives most of one back", () => {
 		expect(sumCosts([partCost("floor"), partCost("door")], 2)).toEqual({
 			items: [
 				["wood", 12],
 				["scrap", 2],
 			],
-			credits: 0,
 		});
 		expect(GIVES_BACK).toBeGreaterThan(0.5);
 		expect(GIVES_BACK).toBeLessThan(1);
-		expect(backOf(partCost("floor"))).toEqual({ items: [["wood", 2]], credits: 0 });
-		expect(backOf(partCost("hull", 0))).toEqual({ items: [["scrap", 5]], credits: 6 });
+		expect(backOf(partCost("floor"))).toEqual({ items: [["wood", 2]] });
+		expect(backOf(partCost("hull", 0))).toEqual({
+			items: [
+				["scrap", 3],
+				["ore", 2],
+			],
+		});
 		for (const part of PARTS) {
 			const [cost, back] = [partCost(part.id), backOf(partCost(part.id))];
 			for (const [id, n] of cost.items) expect(back.items.find(([one]) => one === id)?.[1] ?? 0, part.id).toBeLessThanOrEqual(n);
-			expect(back.credits).toBeLessThanOrEqual(cost.credits);
 		}
 	});
 	it("says what is short of a cost, and how many times over it can be paid", () => {
 		const deck = partCost("floor");
-		expect(shortOf(deck, shelf({ wood: 5 }), 0)).toEqual({ items: [], credits: 0 });
-		expect(shortOf(deck, shelf({ wood: 1 }), 0)).toEqual({ items: [["wood", 2]], credits: 0 });
-		expect(shortOf(partCost("solar"), shelf({}), 10)).toEqual({ items: [["scrap", 1]], credits: 20 });
-		expect(howMany(deck, shelf({ wood: 10 }), 0)).toBe(3);
-		expect(howMany(partCost("hull", 0), shelf({ scrap: 30 }), 17)).toBe(2);
-		expect(howMany(FREE, shelf({}), 0)).toBe(Infinity);
+		expect(shortOf(deck, shelf({ wood: 5 }))).toEqual({ items: [] });
+		expect(shortOf(deck, shelf({ wood: 1 }))).toEqual({ items: [["wood", 2]] });
+		expect(shortOf(partCost("solar"), shelf({ shell: 1, stone: 1 }))).toEqual({
+			items: [
+				["scrap", 2],
+				["ore", 1],
+				["shell", 1],
+			],
+		});
+		expect(howMany(deck, shelf({ wood: 10 }))).toBe(3);
+		expect(howMany(partCost("hull", 0), shelf({ scrap: 30, ore: 4 }))).toBe(2);
+		expect(howMany(FREE, shelf({}))).toBe(Infinity);
 	});
 });
 
@@ -509,9 +581,11 @@ describe("the bar of parts", () => {
 		expect(madeOf("floor")).toBe("wood");
 		expect(madeOf("floor", 1)).toBe("scrap");
 		expect(madeOf("ballast")).toBe("stone");
-		expect(madeOf("float")).toBe("bought");
+		expect(madeOf("float")).toBe("kelp");
+		expect(madeOf("pane", 1)).toBe("shell");
+		expect(madeOf("nothing")).toBe("bought");
 		expect(madeOf("mussel")).toBe("kelp");
-		for (const part of PARTS) expect(["wood", "scrap", "stone", "kelp", "bought"], part.id).toContain(madeOf(part.id));
+		for (const part of PARTS) expect(["wood", "scrap", "stone", "kelp", "shell", "bought"], part.id).toContain(madeOf(part.id));
 		for (const words of Object.values(REFUSALS)) expect(words).toMatch(/^[A-Z].*[a-z]$/);
 	});
 });

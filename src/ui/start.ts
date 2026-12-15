@@ -4,8 +4,6 @@
  */
 import type { WorldSave } from "../game/bases";
 import { siteLines } from "../game/economy";
-import { tierOfExperience } from "../game/survive";
-import { tierName } from "../game/tiers";
 import { biomeForSave } from "../game/biomes";
 import { type MapSpec, SITE_COLUMNS, type Site } from "../game/world";
 import { audio, esc } from "./app";
@@ -99,16 +97,16 @@ export const chooser = <T extends { id: string; label: string }>(row: HTMLElemen
 	};
 };
 
-/** What Continue would open: who, the day, the tier, and how many bases. A save from before tiers says the tier it will open at. */
+/** What Continue would open: who, the day, the base, and the sea. */
 export const savedLine = (world: WorldSave | null) => {
 	if (!world) return "";
 	const base = world.bases[world.active];
 	const body = world.body;
 	const day = world.shared?.day ?? base?.save?.day ?? 1;
-	const tier = world.shared?.tier ?? base?.save?.tier ?? Math.max(world.shared?.rank ?? base?.save?.rank ?? 0, tierOfExperience(body?.xp ?? 0));
 	// The sea it was begun in: a world from before there were seas is in the one its place and climate are now.
 	const sea = biomeForSave(world.place, world.map).label;
-	return [body?.name ?? "", `Day ${day}`, tierName(tier), world.bases.length > 1 ? `${world.bases.length} bases` : (base?.name ?? ""), sea].filter(Boolean).join(" · ");
+	// A world a code has been used in says so, as games do (game/cheats.ts).
+	return [body?.name ?? "", `Day ${day}`, base?.name ?? "", sea, world.cheated ? "Codes used" : ""].filter(Boolean).join(" · ");
 };
 
 const COLUMNS = SITE_COLUMNS;

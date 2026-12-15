@@ -1,5 +1,35 @@
 import { describe, expect, it, vi } from "vitest";
-import { AWAY_AFTER, BASE_EVERY, createNet, FORGET_AFTER, type Glide, glideTo, HEARTBEAT, modsKey, MOST_BUOYS, type RaceMessage, readMessage, RELAY_SILENT, RETRY_EVERY, SEND_EVERY, type Presence } from "@/game/net";
+import { type CaveGround, createCaves } from "@/game/caves";
+import { createDigField, WORK_TOOLS } from "@/game/dig";
+import {
+	applyEdits,
+	AWAY_AFTER,
+	BASE_EVERY,
+	caveBalls,
+	createNet,
+	digPatch,
+	EDIT_TEXT,
+	editMessages,
+	EDITS_WAITING,
+	FORGET_AFTER,
+	type Glide,
+	glideTo,
+	HEARTBEAT,
+	modsKey,
+	MOST_BUOYS,
+	type RaceMessage,
+	readEdits,
+	readMessage,
+	RELAY_SILENT,
+	RETRY_EVERY,
+	SEND_EVERY,
+	type SharedWorld,
+	sharedWorld,
+	shareWorld,
+	type Presence,
+	type WorldEdit,
+	worldSnapshot,
+} from "@/game/net";
 import { memoryStorage } from "./helpers";
 
 /** A WebSocket that goes nowhere: a test opens it, hands it messages, and reads what was sent. */
@@ -106,6 +136,21 @@ describe("the others", () => {
 		socket().open();
 		socket().hear({ ...other("b"), extra: "x" });
 		expect(net.peers()).toEqual([{ id: "b", name: "b", x: 0, y: 0, z: 0, heading: 0, vessel: "tug", tint: [1, 0, 0], base: null }]);
+	});
+
+	it("says which seas a player's world is laid out on and where its middle lies on them; an older game, or a mangled one, says nothing", () => {
+		const { net, socket } = setup();
+		socket().open();
+		socket().hear({ ...other("b"), atlas: { key: "1234/kelp", x: 600, z: -520 } });
+		socket().hear({ ...other("c"), atlas: { key: "", x: 0, z: 0 } });
+		socket().hear({ ...other("d"), atlas: { key: "9", x: "far", z: 0 } });
+		socket().hear(other("e"));
+		expect(net.peers().map((p) => [p.id, p.atlas ?? null])).toEqual([
+			["b", { key: "1234/kelp", x: 600, z: -520 }],
+			["c", null],
+			["d", null],
+			["e", null],
+		]);
 	});
 
 	it("says what is in a player's hand, and whether a telescope is up at their eye", () => {
@@ -619,5 +664,265 @@ describe("a build's key", () => {
 			[2, 0, 0, 7],
 		].map((d) => modsKey([0, 0], d));
 		expect(justOpened[0]).not.toBe(justOpened[1]);
+	});
+});
+
+describe("the ground shared", () => {
+	const flat: CaveGround = { top: () => 2, bedrock: () => 4 };
+	const made = (today = 10) => {
+		const caves = createCaves(flat);
+		const drawn = { scenery: 0, seabed: 0, caves: 0, changed: 0 };
+		const world: SharedWorld = {
+			dig: createDigField(),
+			caves: () => ({ caves, view: { update: () => void drawn.caves++ } }),
+			plants: [],
+			today: () => today,
+			scenery: { dug: () => void drawn.scenery++ },
+			seabed: { dug: () => void drawn.seabed++ },
+			changed: () => void drawn.changed++,
+		};
+		return { world, caves, drawn };
+	};
+	/** Two worlds on the same seas, their middles at different places on them. */
+	const [AT_A, AT_B] = [
+		{ x: 1000, z: -400 },
+		{ x: 1003, z: -390 },
+	];
+	const moved = (x: number, z: number) => [x + AT_A.x - AT_B.x, z + AT_A.z - AT_B.z] as const;
+
+	it("says a dig as the ground now lies, and the other world is dug the same, once however often it hears it", () => {
+		const a = made();
+		const b = made();
+		a.world.dig.lower(0.3, 0.2, 0.14, 0.2, undefined, 5, true);
+		const patch = digPatch(a.world.dig, 0.3, 0.2, 0.14);
+		const said = { ...patch, x: patch.x + AT_A.x, z: patch.z + AT_A.z };
+		expect(applyEdits(b.world, [said], AT_B)).toBe(1);
+		for (const [x, z] of [
+			[0.3, 0.2],
+			[0.35, 0.25],
+			[0.2, 0.1],
+		] as const)
+			expect(createDigField(b.world.dig.save()).at(...moved(x, z))).toBeCloseTo(createDigField(a.world.dig.save()).at(x, z), 3);
+		expect(b.drawn.seabed).toBe(1);
+		expect(b.drawn.changed).toBe(1);
+		// Heard again: nothing changes.
+		expect(applyEdits(b.world, [said], AT_B)).toBe(0);
+		expect(b.drawn.seabed).toBe(1);
+	});
+
+	it("takes only what is deeper: a shallower word does not fill a hole back in", () => {
+		const b = made();
+		applyEdits(b.world, [{ k: "dig", x: 0, z: 0, n: 1, m: 1, v: [-300] }], { x: 0, z: 0 });
+		expect(applyEdits(b.world, [{ k: "dig", x: 0, z: 0, n: 1, m: 1, v: [-100] }], { x: 0, z: 0 })).toBe(0);
+		expect(createDigField(b.world.dig.save()).at(0, 0)).toBeCloseTo(-0.3, 3);
+	});
+
+	it("carves another world's tunnel where it lies on the seas, and only once", () => {
+		const a = made();
+		const b = made();
+		a.caves.carve(0.5, 1.5, 0.5, 0.15, WORK_TOOLS.pick);
+		const said: WorldEdit = { k: "cave", w: "pick", b: [0.5 + AT_A.x, 1.5, 0.5 + AT_A.z, 0.15] };
+		expect(applyEdits(b.world, [said], AT_B)).toBe(1);
+		expect(b.caves.carvedAt(...(([x, z]) => [x, 1.5, z] as const)(moved(0.5, 0.5)))).toBe(true);
+		expect(b.drawn.caves).toBe(1);
+		expect(applyEdits(b.world, [said], AT_B)).toBe(0);
+	});
+
+	it("puts a plant in once, and a cutting from it over the one there", () => {
+		const b = made(20);
+		const plant: WorldEdit = { k: "plant", kind: "palm", x: 5 + AT_A.x, z: 6 + AT_A.z, age: 2 };
+		applyEdits(b.world, [plant, plant], AT_B);
+		expect(b.world.plants.map((p) => [p.kind, p.x, p.z, p.day])).toEqual([["palm", ...moved(5, 6), 18]]);
+		applyEdits(b.world, [{ ...plant, age: 2.4, cut: true }], AT_B);
+		expect(b.world.plants).toHaveLength(1);
+		expect(b.world.plants[0]!.day).toBeCloseTo(17.6, 6);
+		// Another kind in the same place is another plant.
+		applyEdits(b.world, [{ ...plant, kind: "grass" }], AT_B);
+		expect(b.world.plants).toHaveLength(2);
+	});
+
+	it("says the whole of a world as edits that make the same ground in another", () => {
+		const a = made(30);
+		a.world.dig.lower(1.1, -0.4, 0.2, 0.5, undefined, 5, true);
+		a.world.dig.lower(4.2, 3.3, 0.14, 0.3, undefined, 5, true);
+		for (let x = 0.2; x < 1.2; x += 0.08) a.caves.carve(x, 1.4, 0.3, 0.14, WORK_TOOLS.drill);
+		a.world.plants.push({ kind: "broadleaf", x: 2, z: 3, day: 27 });
+		const b = made(5);
+		const said = worldSnapshot(a.world, AT_A);
+		for (const part of editMessages(said)) expect(applyEdits(b.world, readEdits(JSON.parse(JSON.stringify(part)))!, AT_B)).toBeGreaterThan(0);
+		const [dugA, dugB] = [createDigField(a.world.dig.save()), createDigField(b.world.dig.save())];
+		for (const [x, z] of [
+			[1.1, -0.4],
+			[1.2, -0.35],
+			[4.2, 3.3],
+			[4.25, 3.35],
+		] as const)
+			expect(dugB.at(...moved(x, z))).toBeCloseTo(dugA.at(x, z), 3);
+		// The tunnel: carved and not alike, to within a stored step or two, along it and round it.
+		for (let x = 0; x < 1.5; x += 0.037)
+			for (const [y, z] of [
+				[1.4, 0.3],
+				[1.5, 0.35],
+				[1.28, 0.3],
+				[1.4, 0.45],
+			] as const) {
+				const [bx, bz] = moved(x, z);
+				expect(Math.abs(b.caves.carvedDist(bx, y, bz) - a.caves.carvedDist(x, y, z))).toBeLessThan(0.01);
+			}
+		expect(b.world.plants.map((p) => [p.kind, p.x, p.z, p.day])).toEqual([["broadleaf", ...moved(2, 3), 2]]);
+		// Said again, it changes nothing.
+		expect(applyEdits(b.world, said, AT_B)).toBe(0);
+	});
+
+	it("says a tunnel in fewer balls than it has points inside", () => {
+		const a = made();
+		for (let x = 0.2; x < 2; x += 0.08) a.caves.carve(x, 1.4, 0.3, 0.14, WORK_TOOLS.drill);
+		const inside = a.caves.save().c.reduce((n, [, , , runs]) => n + runs.reduce((m, v, i) => (i % 2 === 0 && v < 0 ? m + runs[i + 1]! : m), 0), 0);
+		const balls = caveBalls(a.caves.save()).length / 4;
+		expect(balls).toBeGreaterThan(0);
+		expect(balls).toBeLessThan(inside);
+	});
+
+	it("keeps only edits that are whole and well formed", () => {
+		const good: WorldEdit[] = [
+			{ k: "dig", x: 1, z: 2, n: 1, m: 2, v: [0, -40] },
+			{ k: "cave", w: "drill", b: [1, 2, 3, 0.1] },
+			{ k: "plant", kind: "seagrass", x: 1, z: 2, age: 0.5, cut: true },
+		];
+		expect(readEdits(good)).toEqual(good);
+		for (const bad of [
+			{ k: "dig", x: 1, z: 2, n: 2, m: 2, v: [0, -40] },
+			{ k: "dig", x: 1, z: 2, n: 1, m: 1, v: [40] },
+			{ k: "dig", x: 1, z: 2, n: 99, m: 1, v: [] },
+			{ k: "cave", w: "spoon", b: [1, 2, 3, 0.1] },
+			{ k: "cave", w: "drill", b: [1, 2, 3] },
+			{ k: "cave", w: "drill", b: [1, 2, 3, 9] },
+			{ k: "plant", kind: "oak", x: 1, z: 2, age: 0 },
+			{ k: "plant", kind: "palm", x: 1, z: 2, age: -1 },
+			{ k: "bomb" },
+		])
+			expect(readEdits([...good, bad])).toBeNull();
+		expect(readEdits("dig")).toBeNull();
+		expect(readEdits([{ k: "plant", kind: "palm", x: 1, z: 2, age: 1, extra: 1 }])).toEqual([{ k: "plant", kind: "palm", x: 1, z: 2, age: 1 }]);
+	});
+
+	it("splits what is said into messages short enough for the relay", () => {
+		const many: WorldEdit[] = Array.from({ length: 300 }, (_, n) => ({ k: "dig", x: n, z: 0, n: 16, m: 16, v: Array.from({ length: 256 }, () => -4321) }));
+		const parts = editMessages(many);
+		expect(parts.length).toBeGreaterThan(1);
+		expect(parts.flat()).toEqual(many);
+		for (const part of parts) expect(JSON.stringify(part).length).toBeLessThanOrEqual(EDIT_TEXT + 10);
+	});
+
+	/** Two pages on one relay, each with its own world: what one sends is handed to the other. */
+	const pair = (seasB = "seed-1") => {
+		FakeSocket.made = [];
+		FakeSocket.throws = false;
+		const clock = { t: 1000 };
+		const page = (id: string, at: { x: number; z: number }, key: string) => {
+			const w = made();
+			const link = shareWorld(w.world);
+			const net = createNet({ url: "ws://relay/net", WebSocketImpl: FakeSocket as unknown as typeof WebSocket, now: () => clock.t, storage: memoryStorage(), random: (n) => id[0]!.repeat(n), world: () => link });
+			net.frame(() => ({ atlas: { key, x: at.x - 7, z: at.z + 2 }, aside: { x: 7, z: -2 } }));
+			const socket = FakeSocket.made[FakeSocket.made.length - 1]!;
+			socket.open(id);
+			return { ...w, link, net, socket };
+		};
+		const a = page("aaaa1", AT_A, "seed-1");
+		const b = page("bbbb1", AT_B, seasB);
+		/** What a page has sent since last asked, handed on to the other as the relay would: marked as from it. */
+		const relay = (from: typeof a, to: typeof a) => {
+			const said = from.socket.sent.splice(0).map((s) => JSON.parse(s) as Record<string, unknown>);
+			for (const m of said) to.socket.hear({ ...m, from: from.net.self() });
+			return said.filter((m) => m.t !== "me");
+		};
+		const frame = () => {
+			clock.t += SEND_EVERY;
+			a.net.send(ME);
+			b.net.send(ME);
+		};
+		return { a, b, relay, frame, clock };
+	};
+
+	it("tells everyone on the same seas the whole of its ground on coming in, and they answer with theirs", () => {
+		const { a, b, relay, frame } = pair();
+		a.world.dig.lower(0.3, 0.2, 0.14, 0.2, undefined, 5, true);
+		b.world.plants.push({ kind: "grass", x: 1, z: 1, day: 9 });
+		frame();
+		const fromA = relay(a, b);
+		expect(fromA.map((m) => [m.t, m.to, m.ask])).toEqual([["world", "all", true]]);
+		expect(b.world.dig.save()).toHaveLength(1);
+		// Ben's own coming in went to everyone, and he answers Ana with his.
+		const fromB = relay(b, a);
+		expect(fromB.map((m) => [m.t, m.to, m.ask ?? false])).toEqual([
+			["world", "all", true],
+			["world", "aaaa1", false],
+		]);
+		expect(a.world.plants).toHaveLength(1);
+		// Ana answers Ben's coming in: nothing new for him, and no answer back.
+		expect(relay(a, b).map((m) => [m.t, m.to])).toEqual([["world", "bbbb1"]]);
+		expect(relay(b, a)).toEqual([]);
+		expect(b.world.plants).toHaveLength(1);
+		a.link.close();
+		b.link.close();
+	});
+
+	it("sends each change as it is made, ten a second at the most, and the other world takes it", () => {
+		const { a, b, relay, frame, clock } = pair();
+		frame();
+		relay(a, b);
+		relay(b, a);
+		relay(a, b);
+		a.world.dig.lower(2, 2, 0.14, 0.3, undefined, 5, true);
+		a.link.dug(2, 2, 0.14);
+		a.caves.carve(1, 1.5, 1, 0.12, WORK_TOOLS.pick);
+		a.link.carved("pick", 1, 1.5, 1, 0.12);
+		const plant = { kind: "palm" as const, x: 3, z: 3, day: 10 };
+		a.world.plants.push(plant);
+		a.link.planted(plant);
+		frame();
+		const said = relay(a, b);
+		expect(said.map((m) => [m.t, (m.e as WorldEdit[]).map((e) => e.k)])).toEqual([["edit", ["dig", "cave", "plant"]]]);
+		expect(createDigField(b.world.dig.save()).at(...moved(2, 2))).toBeCloseTo(createDigField(a.world.dig.save()).at(2, 2), 3);
+		expect(b.caves.carvedAt(...(([x, z]) => [x, 1.5, z] as const)(moved(1, 1)))).toBe(true);
+		expect(b.world.plants).toHaveLength(1);
+		expect(b.net.debug().applied).toBe(3);
+		// Taken from: the other's plant grows back from young too. Said within a tenth of a second of the last, it waits.
+		plant.day = 10 - 2.4;
+		a.link.reaped(plant);
+		clock.t += 10;
+		a.net.send(ME);
+		expect(relay(a, b)).toEqual([]);
+		frame();
+		expect(relay(a, b)).toHaveLength(1);
+		expect(b.world.plants[0]!.day).toBeCloseTo(10 - 2.4, 3);
+		a.link.close();
+		b.link.close();
+	});
+
+	it("shares nothing with a world on other seas, nor without knowing where its own lies", () => {
+		const { a, b, relay, frame } = pair("seed-2");
+		a.world.dig.lower(0.3, 0.2, 0.14, 0.2, undefined, 5, true);
+		frame();
+		relay(a, b);
+		expect(b.world.dig.save()).toHaveLength(0);
+		expect(b.net.debug().ignored).toBeGreaterThan(0);
+		a.link.close();
+		b.link.close();
+		const lone = createNet({ url: "ws://relay/net", WebSocketImpl: FakeSocket as unknown as typeof WebSocket, now: () => 0, storage: memoryStorage(), world: () => shareWorld(made().world) });
+		FakeSocket.made[FakeSocket.made.length - 1]!.open("cccc1");
+		lone.send(ME);
+		expect(FakeSocket.made[FakeSocket.made.length - 1]!.sent.map((s) => (JSON.parse(s) as { t: string }).t)).toEqual(["me"]);
+		sharedWorld()?.close();
+	});
+
+	it("keeps no more than so many changes waiting while there is nobody to send them to", () => {
+		const { world } = made();
+		const link = shareWorld(world);
+		for (let n = 0; n < EDITS_WAITING + 50; n++) link.carved("pick", n, 1, 0, 0.1);
+		expect(link.waiting).toHaveLength(EDITS_WAITING);
+		expect(sharedWorld()).toBe(link);
+		link.close();
+		expect(sharedWorld()).toBeNull();
 	});
 });

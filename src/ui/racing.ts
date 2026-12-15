@@ -62,15 +62,15 @@ export const racersNear = (me: { x: number; z: number } | null, peers: readonly 
 		: [];
 
 /** The line itself: drawn again only when what it says changes, so a press lands. */
-export const createRaceLine = (element: HTMLElement, act: (what: string) => void, named: (key: string) => string = (key) => key) => {
+export const createRaceLine = <V = RaceView>(element: HTMLElement, act: (what: string) => void, named: (key: string) => string = (key) => key, lineOf: (view: V) => ReturnType<typeof raceLine> = raceLine as unknown as (view: V) => ReturnType<typeof raceLine>) => {
 	let said = "";
 	element.addEventListener("click", (event) => {
 		const what = (event.target as HTMLElement).closest<HTMLElement>("[data-race-act]")?.dataset.raceAct;
 		if (what) act(what);
 	});
 	return {
-		show(view: RaceView | null) {
-			const line = view ? raceLine(view) : { text: "", big: false, acts: [] };
+		show(view: V | null) {
+			const line = view ? lineOf(view) : { text: "", big: false, acts: [] };
 			const now = JSON.stringify(line);
 			if (now === said) return;
 			said = now;

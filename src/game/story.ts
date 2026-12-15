@@ -27,9 +27,6 @@ export interface StoryChoice {
 	/** The trade it calls on: the more of them live in the town, the likelier it works. */
 	needs?: string;
 	ifHappy?: boolean;
-	/** Credits it costs, or brings in. */
-	cost?: number;
-	gain?: number;
 	/** The line of news when it is done. */
 	news?: string;
 }

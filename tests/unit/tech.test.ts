@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { ITEMS } from "@/game/saga";
 import { SEABED } from "@/game/seabed";
-import { BOW_LAMP, BRANCHES, FIELDS, FIRE, fireReach, FITTING_IDS, GEAR_IDS, guttering, LAMP, lampReach, nodeOf, planned, RESEARCH, RESEARCH_GIVES, researchOf, SPENDS, TOOL_IDS, TORCH, torchReach, TREE, treeFor } from "@/game/tech";
+import { BOW_LAMP, BRANCHES, FIRE, fireReach, FITTING_IDS, GEAR_IDS, guttering, LAMP, lampReach, nodeOf, planned, SPENDS, TOOL_IDS, TORCH, torchReach, TREE, treeFor } from "@/game/tech";
 import { LURKERS } from "@/game/lurkers";
-import { NATION, OPENS, opensAt } from "@/game/tiers";
+/** The last of the old tiers: a node opens no later than it. */
+const NATION = 5;
 import { DAWN, DUSK, MAPS, NIGHT, secondsBetween, shown } from "@/game/world";
 import { PARTS } from "@/game/blocks";
 
-/** What a plan can be for: the kit's parts, those to come, the seabed builds, a second base and a lane. */
-const SOLD = [...PARTS, ...SEABED].map((b) => b.id as string).concat("base", "lane");
+/** What a plan can be for: the kit's parts, those to come, and the seabed builds. */
+const SOLD = [...PARTS, ...SEABED].map((b) => b.id as string);
 /** Whether following `needs` from each node ever comes back to it. */
 const loops = (nodes: readonly { id: string; needs: readonly string[] }[]) => {
 	const by = new Map(nodes.map((n) => [n.id, n]));
@@ -59,11 +60,6 @@ describe("the colonist's tree", () => {
 		expect(wrong).toEqual([]);
 	});
 
-	it("never opens at a tier of the base before something it needs", () => {
-		const wrong = TREE.flatMap((node) => node.needs.filter((id) => (nodeOf(id)?.at ?? 0) > node.at).map((id) => `${node.id} (at ${node.at}) needs ${id} (at ${nodeOf(id)?.at})`));
-		expect(wrong).toEqual([]);
-	});
-
 	it("never needs, in one climate, a node that is left out of it", () => {
 		for (const map of MAPS) {
 			const here = new Set(treeFor(map.id).map((n) => n.id));
@@ -73,27 +69,11 @@ describe("the colonist's tree", () => {
 
 	it("can be begun: something on every branch but the building needs nothing and is open on a raft", () => {
 		expect(TREE.some((n) => n.needs.length === 0 && n.at === 0)).toBe(true);
-		for (const id of ["knife", "torch", "locker", "bunks"]) expect(nodeOf(id), id).toMatchObject({ needs: [], at: 0 });
+		for (const id of ["knife", "torch", "locker"]) expect(nodeOf(id), id).toMatchObject({ needs: [], at: 0 });
 	});
 
 	it("opens what is not a plan on a raft, at Outpost or at Hamlet", () => {
-		for (const node of TREE.filter((n) => n.kind !== "build" && !(n.id in OPENS))) expect([0, 1, 2], node.id).toContain(node.at);
-	});
-
-	it("carries a plan under the id of what it builds, at the tier that opens it, in the climate it is built in", () => {
-		for (const node of TREE.filter((n) => n.kind === "build")) {
-			expect(SOLD, node.id).toContain(node.id);
-			expect(node.at, node.id).toBe(opensAt(node.id));
-			expect(planned(node.id)).toBe(true);
-			const spec = SEABED.find((b) => b.id === node.id) as { only?: string } | undefined;
-			expect(node.only, `${node.id} is built ${spec?.only ?? "everywhere"}`).toBe(spec?.only);
-		}
-		// The raft's own parts need no plan: they are laid from the start.
-		for (const id of ["floor", "wall", "float", "bunk", "planter", "solar", "tank", "mussel", "kelp", "workbench", "cleat", "fueltank", "stall"]) expect(planned(id), id).toBe(false);
-		// Nothing of the hex town is planned any more.
-		for (const id of ["house", "port", "street", "school", "clinic", "hall", "upper", "lower", "dome"]) expect(nodeOf(id), id).toBeUndefined();
-		expect(planned("knife")).toBe(false);
-		expect(planned("no such thing")).toBe(false);
+		for (const node of TREE.filter((n) => n.kind !== "build")) expect([0, 1, 2], node.id).toContain(node.at);
 	});
 
 	it("has a node for every tool, piece of gear and fitting the game knows, of the right kind", () => {
@@ -108,44 +88,6 @@ describe("the colonist's tree", () => {
 
 	it("wears each slot's gear one piece at a time: no slot is asked for by a tool or a plan", () => {
 		for (const node of TREE) if (node.slot) expect(node.kind, node.id).toBe("gear");
-	});
-});
-
-describe("the town's research", () => {
-	it("has unique ids, and none shared with the colonist's tree", () => {
-		const ids = RESEARCH.map((r) => r.id);
-		expect(new Set(ids).size).toBe(ids.length);
-		for (const r of RESEARCH) expect(researchOf(r.id)).toBe(r);
-		expect(researchOf("no such thing")).toBeUndefined();
-	});
-
-	it("costs credits and time, at a tier from Outpost to Town", () => {
-		for (const r of RESEARCH) {
-			expect(FIELDS).toContain(r.branch);
-			expect(r.cost).toBeGreaterThan(0);
-			expect(r.seconds).toBeGreaterThan(0);
-			expect([1, 2, 3], r.id).toContain(r.at);
-			expect(r.gives.length).toBeGreaterThan(0);
-		}
-	});
-
-	it("needs only research that exists, each a tier below, in the same field, at no higher a tier of the base", () => {
-		for (const r of RESEARCH) {
-			for (const id of r.needs) {
-				const before = researchOf(id);
-				expect(before, `${r.id} needs ${id}`).toBeDefined();
-				if (!before) continue;
-				expect(before.tier).toBeLessThan(r.tier);
-				expect(before.branch).toBe(r.branch);
-				expect(before.at).toBeLessThanOrEqual(r.at);
-			}
-		}
-		expect(loops(RESEARCH)).toEqual([]);
-	});
-
-	it("has a number for what each piece gives, and a piece for each number", () => {
-		expect(Object.keys(RESEARCH_GIVES).sort()).toEqual(RESEARCH.map((r) => r.id).sort());
-		for (const [id, value] of Object.entries(RESEARCH_GIVES)) expect(value, id).toBeGreaterThan(0);
 	});
 });
 

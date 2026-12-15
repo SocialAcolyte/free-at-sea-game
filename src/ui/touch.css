@@ -427,6 +427,19 @@ body:has(.touch[data-on]) .stick {
 	--tile: 2.75rem;
 }
 
+[data-input="touch"] .picker .head {
+	gap: 0.4rem;
+}
+
+[data-input="touch"] .picker :is([data-tab], [data-find]) {
+	width: 2.6rem;
+	height: 2.6rem;
+}
+
+[data-input="touch"] .picker .find[data-open] [data-find-text] {
+	width: 7rem;
+}
+
 [data-input="touch"] .picker .figures {
 	display: none;
 }

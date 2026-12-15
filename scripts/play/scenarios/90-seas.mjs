@@ -509,6 +509,66 @@ export default [
 		},
 	},
 	{
+		name: "seeds",
+		about:
+			"A new world's seas are laid out from its seed: the same seed the same seas wherever the world is begun, another seed others; One sea makes the world all of one sea; the seed is kept with the world, and one is made at random if none is typed and shown on the chart",
+		timeout: 240000,
+		// Not the fixed atlas the other scenarios keep: a new world as a player makes one.
+		query: { atlas: "" },
+		async run(ctx) {
+			/** Every sea of a game and where its middle lies on the atlas, in order. */
+			const atlas = (game) => game.g(`g.seas().all.map((s) => [s.id, s.x + d.biome.origin[0], s.z + d.biome.origin[1]]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1] || a[2] - b[2]))`);
+			const saved = async (game) => {
+				await game.call(`g.save?.()`);
+				// Every page of the suite shares one store: this page's world is under its own slot.
+				return game.dom(
+					`(() => { const key = "free-at-sea:save:12" + new URLSearchParams(location.search).get("slot"); const world = JSON.parse(localStorage.getItem(key)); return { seed: world.seed ?? null, one: world.one ?? null, origin: world.origin }; })()`,
+				);
+			};
+			const kelp = await ctx.open({ slot: "seed-kelp" });
+			await kelp.begin({ mode: "Creative", sea: "Kelp Coast", seed: "harbour" });
+			const laid = await atlas(kelp);
+			equal(laid.length, 15, "every sea in the world once");
+			equal((await kelp.g(`d.biome`)).id, "kelp", "begun in the Kelp Coast");
+			equal(await saved(kelp), { seed: "harbour", one: null, origin: laid.find(([id]) => id === "kelp").slice(1) }, "the seed kept with the world, and its middle the Kelp Coast's");
+
+			const fire = await ctx.open({ slot: "seed-fire" });
+			await fire.begin({ mode: "Creative", sea: "Fire Islands", seed: "harbour" });
+			equal((await fire.g(`d.biome`)).id, "volcano", "the second begun in the Fire Islands");
+			equal(await atlas(fire), laid, "the same seed lays the same seas in the same places, wherever the world was begun");
+			await fire.close();
+
+			const other = await ctx.open({ slot: "seed-other" });
+			await other.begin({ mode: "Creative", sea: "Kelp Coast", seed: "another" });
+			truthy(JSON.stringify(await atlas(other)) !== JSON.stringify(laid), "another seed lays them out another way");
+			await other.close();
+
+			// Kept: opened again, the world is on its own seas.
+			await kelp.reload();
+			await kelp.resume();
+			equal(await atlas(kelp), laid, "the world opened again on the seas of its seed");
+			await kelp.close();
+
+			const ice = await ctx.open({ slot: "seed-one" });
+			await ice.begin({ mode: "Creative", sea: "Ice Field", seed: "x", one: true });
+			const all = await atlas(ice);
+			equal([...new Set(all.map(([id]) => id))], ["ice"], "a world of one sea is that sea and no other");
+			more(all.length, 20, "the one sea again and again");
+			equal((await saved(ice)).one, "ice", "kept as a world of one sea");
+			await ice.close();
+
+			// No seed typed: one at random, kept, and shown on the chart.
+			const random = await ctx.open({ slot: "seed-random" });
+			await random.begin({ mode: "Creative" });
+			const { seed } = await saved(random);
+			matches(seed, /^\d{1,9}$/, "a seed made at random");
+			await random.dom(`(window.dispatchEvent(new KeyboardEvent("keydown", { key: "m", code: "KeyM", bubbles: true })), true)`);
+			await sleep(600);
+			includes(await random.text("[data-chart-note]"), `Seed ${seed}`, "the chart says the seed");
+			ctx.note(`harbour: ${laid.map(([id, x, z]) => `${id} ${x},${z}`).join("; ")}`);
+		},
+	},
+	{
 		name: "pictures",
 		about: "Every sea is drawn, from the water, from the air and from under it, with its own land standing; the pictures are saved for looking at",
 		timeout: 400000,

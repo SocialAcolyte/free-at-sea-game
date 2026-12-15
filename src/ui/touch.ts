@@ -75,7 +75,7 @@ const WALKING = new Set(["w a s d", "w s", "a d", "w", "a", "s", "d", "drag", "s
 const WATERWAY = /\b(surfac\w*|dive|diving)\b/i;
 const UP_OR_DOWN = new Set(["space", "c", "w"]);
 /** Which acts win a place when there are more than fit: the strike first, the hand and the bag last. */
-const RANK: Record<string, number> = { counter: 0, tool: 2, light: 2, eat: 3, stow: 3, sell: 3, bag: 4 };
+const RANK: Record<string, number> = { counter: 0, tool: 2, light: 2, eat: 3, stow: 3, bag: 4 };
 
 /** Whether this page gets the finger's controls: any coarse pointer, or `?touch` in the address to try them with a mouse. */
 export const wantsTouch = (search: string, coarse: boolean) => coarse || new URLSearchParams(search).has("touch");
@@ -104,12 +104,15 @@ export const shortLabel = (label: string) => label.split(/\s*(?:[:·(]|\s[-–�
 export const TAP = { px: 10, ms: 350 } as const;
 
 const keyOf = (prompt: Prompt) => (prompt.key ?? "").trim().toLowerCase();
-const upOrDown = (prompt: Prompt) => UP_OR_DOWN.has(keyOf(prompt)) && WATERWAY.test(prompt.label);
+/** At the helm of an aircraft: taking off, climbing and diving, upping ship, lifting onto the cushion. Space is up there too. */
+const AIRWAY = /\b(take off|climb\w*|rise|sink|up ship|lift|settle|cushion)\b/i;
+const upOrDown = (prompt: Prompt) => (UP_OR_DOWN.has(keyOf(prompt)) && WATERWAY.test(prompt.label)) || (keyOf(prompt).includes("space") && AIRWAY.test(prompt.label));
 
 /**
  * What the right thumb is offered for these prompts: each keyed prompt with an act becomes a word, the most needed
  * first and no more than `MOST`; the walking and looking keys are left to the pad and the drag; and talk of surfacing
- * or diving brings the two held words for up and down in place of their keys.
+ * or diving, or at an aircraft's helm of taking off, climbing or rising, brings the two held words for up and down in
+ * place of their keys: the stick pushed to its edge is full ahead, and Up held then lifts her off.
  */
 export const buttonsFor = (prompts: readonly Prompt[]) => {
 	const holds = prompts.some(upOrDown) ? [...HOLDS] : [];
@@ -135,7 +138,6 @@ export const ICONS: Record<string, string> = {
 	jump: "M0 5V-8.5M-5.5-3L0-8.5L5.5-3M-8 9H8",
 	eat: "M-8.5-1H8.5Q8.5 8 0 8T-8.5-1ZM-2.5-3.5Q-1-8 3.5-9",
 	stow: "M-8.5-1.5V8.5H8.5V-1.5M0-9.5V3.5M-4-.5L0 3.5L4-.5",
-	sell: `${ring(8.5)}M0-5V5M-3-2.5H3`,
 	sleep: "M4.5-8A8.5 8.5 0 1 0 8.5 3.5A6.5 6.5 0 0 1 4.5-8Z",
 	light: "M0 9.5Q-7 9.5-7 3Q-7-2-1-9.5Q0-3 3.5-3Q2.5-6 3.5-7.5Q7-3 7 3Q7 9.5 0 9.5Z",
 	fire: "M0 9.5Q-7 9.5-7 3Q-7-2-1-9.5Q0-3 3.5-3Q2.5-6 3.5-7.5Q7-3 7 3Q7 9.5 0 9.5Z",
@@ -161,6 +163,8 @@ export const ICONS: Record<string, string> = {
 	menu: "M-8-6H8M-8 0H8M-8 6H8",
 	more: "M-6 0h.1M0 0h.1M6 0h.1",
 	dot: ring(3),
+	/** A spade: digging, mining, draining and drilling with the tool in hand. */
+	work: "M-8 8L2-2M2-2L6-8L9-5L4-1Z",
 };
 const NS = "http://www.w3.org/2000/svg";
 /** A sign drawn for a button: hidden from a screen reader, which hears the button's name. */
@@ -189,7 +193,7 @@ export const iconFor = (tap: { act: string; label: string }) => (/^(take|gather|
 export const WORDLESS = new Set(["jump"]);
 
 /** Which acts stand first by the right thumb: a strike, then whatever the hand is on and the boat, then the rest; the bag is its count's, at the top. */
-const FIRST: Record<string, number> = { counter: 0, fish: 1, use: 2, hook: 2, tech: 3, make: 3, sleep: 4, jump: 8, eat: 6, stow: 6, sell: 6, tool: 9, light: 7 };
+const FIRST: Record<string, number> = { counter: 0, work: 1, fish: 1, use: 2, hook: 2, tech: 3, make: 3, sleep: 4, jump: 8, eat: 6, stow: 6, tool: 9, light: 7 };
 
 /**
  * What the right thumb is given on a phone: one main button for the thing most wanted just now, and beside it at most

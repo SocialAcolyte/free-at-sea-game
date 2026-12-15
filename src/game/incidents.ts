@@ -5,14 +5,10 @@
 /** Something that hangs over the town for a while. */
 export interface Effect {
 	label: string;
-	/** Multiplies what the town takes in. */
-	income?: number;
 	/** Added to every mood. */
 	mood?: number;
 	/** Multiplies what fishing makes. */
 	fish?: number;
-	/** Multiplies what ports are paid for ore and goods. */
-	exports?: number;
 	seconds: number;
 }
 

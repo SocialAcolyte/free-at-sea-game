@@ -284,9 +284,8 @@ const SCENES = [
 		name: "town",
 		about: "A base of 400 cells of deck laid with the kit beside the starter raft, a bunk or a machine on most of them, lived in, at midday",
 		async set(game) {
-			// The Kelp Coast, whose climate has wind; a Nation, so that every part is open.
+			// The Kelp Coast, whose climate has wind; Creative, so that every part is open.
 			await game.begin({ mode: "Creative", sea: "Kelp Coast" });
-			await game.call(`g.testTier(5)`);
 			const mix = ["bunk", "bunk", "solar", "planter", "bed", "bunk", "wind", "desal", "tank", "bunk", "battery", "lamp", "table", "stall", "mussel"];
 			const parts = Array.from({ length: 400 }, (_, k) => [14 + (k % 20), 0, Math.floor(k / 20) - 10]);
 			await game.lay([...parts.map((at) => [...at, "floor"]), ...parts.filter((_, k) => k % 5 !== 4).map((at, k) => [...at, mix[k % mix.length]])]);

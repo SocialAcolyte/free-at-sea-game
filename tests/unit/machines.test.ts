@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { PARTS } from "@/game/blocks";
-import { MACHINE_TIERS, machineOf, markOf, MARKS, marksOf, MOST_MARKS, spentOn, UPGRADE, upgradeCost, upgrades } from "@/game/machines";
-import { opensAt } from "@/game/tiers";
+import { MACHINE_TIERS, MARK_PAID, machineOf, markOf, MARKS, marksOf, MOST_MARKS, spentOn, UPGRADE, upgradeCost, upgrades } from "@/game/machines";
 
-const panel = { items: [["scrap", 1]] as ["scrap", number][], credits: 30 };
+const panel = {
+	items: [
+		["scrap", 2],
+		["ore", 2],
+	] as ["scrap" | "ore", number][],
+};
 
 describe("machine marks", () => {
 	it("keeps the machines the plan upgrades, and none of the structure", () => {
@@ -13,13 +17,12 @@ describe("machine marks", () => {
 		for (const id of Object.keys(MACHINE_TIERS)) expect(ids.has(id), id).toBe(true);
 	});
 
-	it("gives each machine at least two marks and never more than five, each opening at a later tier", () => {
+	it("gives each machine at least two marks and never more than five, each named by its mark", () => {
 		for (const [id, list] of Object.entries(MACHINE_TIERS)) {
 			expect(list?.length, id).toBeGreaterThanOrEqual(2);
 			expect(list?.length, id).toBeLessThanOrEqual(MOST_MARKS);
 			list?.forEach((tier, k) => {
 				expect(tier.opens, id).toBe(MARKS[k]);
-				if (k > 0) expect(opensAt(tier.opens), `${id} mk ${k + 1}`).toBeGreaterThan(opensAt(list[k - 1]?.opens ?? ""));
 			});
 		}
 	});
@@ -45,10 +48,31 @@ describe("machine marks", () => {
 });
 
 describe("what an upgrade costs", () => {
-	it("goes by the old levels' multipliers of the part's own cost", () => {
+	it("is paid deeper each mark: scrap, then ore, then ore and pearls, then pearls and the deep rock's aquamarine, by the part's own count of things", () => {
 		expect([...UPGRADE]).toEqual([1.5, 3, 5, 8]);
-		expect(upgradeCost("solar", 1, panel)).toEqual({ items: [["scrap", 2]], credits: 45 });
-		expect(upgradeCost("solar", 2, panel)).toEqual({ items: [["scrap", 3]], credits: 90 });
+		expect(MARK_PAID.map((paid) => paid.map(([id]) => id))).toEqual([["scrap"], ["ore"], ["ore", "pearl"], ["pearl", "gem"]]);
+		// Mk V: a pearl and an aquamarine for every four things in the part (× 8, over 32 of each).
+		expect(MARK_PAID[3]).toEqual([
+			["pearl", 32],
+			["gem", 32],
+		]);
+		expect(upgradeCost("solar", 1, panel)).toEqual({ items: [["scrap", 6]] });
+		expect(upgradeCost("solar", 2, panel)).toEqual({ items: [["ore", 3]] });
+		const five = Object.keys(MACHINE_TIERS).find((id) => marksOf(id) >= 5);
+		if (five) {
+			expect(upgradeCost(five, 3, panel)).toEqual({
+				items: [
+					["ore", 3],
+					["pearl", 2],
+				],
+			});
+			expect(upgradeCost(five, 4, panel)).toEqual({
+				items: [
+					["pearl", 1],
+					["gem", 1],
+				],
+			});
+		}
 	});
 
 	it("is nothing at a machine's last mark, or for a part that does not upgrade", () => {
@@ -58,7 +82,12 @@ describe("what an upgrade costs", () => {
 
 	it("adds up the part and every upgrade to it, to be given back in part when it is taken down", () => {
 		expect(spentOn("solar", 1, panel)).toEqual(panel);
-		expect(spentOn("solar", 3, panel)).toEqual({ items: [["scrap", 6]], credits: 165 });
+		expect(spentOn("solar", 3, panel)).toEqual({
+			items: [
+				["scrap", 8],
+				["ore", 5],
+			],
+		});
 		expect(spentOn("tank", 3, panel)).toEqual(panel);
 	});
 });

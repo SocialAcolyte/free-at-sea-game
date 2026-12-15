@@ -11,12 +11,12 @@
 // Things to gather
 // ---------------------------------------------------------------------------------------------------------------
 
-export type ItemId = "shell" | "pearl" | "kelp" | "scrap" | "wood" | "fish" | "ore" | "fruit" | "stone";
+export type ItemId = "shell" | "pearl" | "kelp" | "scrap" | "wood" | "fish" | "ore" | "fruit" | "stone" | "gem";
 
 export interface ItemSpec {
 	name: string;
 	plural: string;
-	/** Credits one sells for. A house is 20 credits; a cast of the net pays 1 to 3. */
+	/** What one is worth in a trade, and toward a build's bill: a house is worth 20. */
 	value: number;
 	/** Hunger it takes away when eaten (hunger runs 0 to 100). */
 	eat?: number;
@@ -59,6 +59,7 @@ export const ITEMS: Record<ItemId, ItemSpec> = {
 		local: { "north-swell": { name: "Cloudberries", plural: "Cloudberries", note: "Low on the rocks above the beach. Take them by day" } },
 	},
 	stone: { name: "Stone", plural: "Stone", value: 2, where: "shore", note: "Loose on the beach and the island's rocks. Take it by day" },
+	gem: { name: "Aquamarine", plural: "Aquamarines", value: 40, where: "seabed", note: "Sea-blue beryl in the deep ore rock above bedrock: one cubic metre in fifty, drilled or cut from a cave wall. The last marks of a machine" },
 };
 
 /** An item as it is known on a map: its own name, or what stands in for it there. */
@@ -81,12 +82,12 @@ export const worth = (items: Partial<Record<ItemId, number>>) => (Object.entries
  * 30 to 35 items, and a day with building, eating and getting off the beach in time is about 20.
  */
 export const GATHER_PER_MINUTE = 10;
-/** Credits of price that one gathered item stands for. A 20-credit house is 5 items: half a minute's work. */
+/** The worth that one gathered item stands for. A house worth 20 is 5 items: half a minute's work. */
 export const CREDITS_PER_ITEM = 4;
 
 type Recipe = readonly (readonly [ItemId, number])[];
 /**
- * What each thing bought by its price is made of, as shares of its total: the seabed builds, a new base and a lane.
+ * What each thing bought by its price is made of, as shares of its total: the seabed builds.
  * The kit's parts have bills of their own (blocks.ts `COSTS`). Pearls are always a small share and round away on cheap builds.
  */
 const RECIPES: Record<string, Recipe> = {
@@ -97,15 +98,12 @@ const RECIPES: Record<string, Recipe> = {
 	foundation: [["stone", 0.7], ["ore", 0.3]],
 	coral: [["shell", 0.6], ["stone", 0.4]],
 	anchor: [["stone", 0.5], ["scrap", 0.3], ["kelp", 0.2]],
-	// Founding another base, and a lane between two
-	base: [["scrap", 0.4], ["wood", 0.4], ["stone", 0.2]],
-	lane: [["wood", 0.5], ["kelp", 0.5]],
 };
 const PLAIN: Recipe = [["wood", 0.6], ["scrap", 0.4]];
 
 /**
- * What a build costs in Survival, in place of its credits: `credits / 4` items (at least 2), split by the recipe
- * for its kind. `build` is a `SEABED` id, "base" or "lane"; anything else is priced as plain carpentry. Pass the price as the game would charge it (an upgrade's price works the same way).
+ * What a build costs in Survival, from what it is worth: `worth / 4` items (at least 2), split by the recipe
+ * for its kind. `build` is a `SEABED` id; anything else is priced as plain carpentry. Pass the price as the game would charge it (an upgrade's price works the same way).
  * Free things cost nothing.
  */
 export const materialsFor = (build: string, credits: number): Partial<Record<ItemId, number>> => {

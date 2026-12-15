@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { FRAGMENT, type Rgb, STILL } from "./shapes";
+import { FRAGMENT, type Rgb, STILL_MANY } from "./shapes";
 import { SHARK_IDLE } from "./survive";
 
 type Geo = THREE.BufferGeometry;
@@ -1432,10 +1432,10 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	/** The sea's height at a point, as the last frame drew it: the shaders' `swell()`, all three trains. */
 	const { uCalm, uTime } = material.uniforms as Record<string, { value: number } | undefined>;
 	const surface = (x: number, z: number) => (uCalm?.value ?? 1) * seaSwell(x, z, uTime?.value ?? 0);
-	const still = scene.shader(STILL, FRAGMENT);
 
 	// Spray: thrown up by a blow, a leap or a breach. Each drop is a sliver drawn out along the way it is flying, so a
 	// burst reads as streaks of water rather than a handful of balls; the smallest hang as mist and the air slows them.
+	// All the drops are copies of one mesh, drawn in one call: a breach throws up a hundred of them.
 	const drop = new THREE.OctahedronGeometry(0.02, 0).scale(1, 2.2, 1);
 	const pale = new Float32Array(drop.getAttribute("position").count * 3);
 	for (let n = 0; n < pale.length; n += 3) pale.set([0.86, 0.94, 0.98], n);
@@ -1443,11 +1443,14 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 	drop.deleteAttribute("uv");
 	const UP = new THREE.Vector3(0, 1, 0);
 	const flying = new THREE.Vector3();
-	const spray = Array.from({ length: SPRAY }, () => {
-		const mesh = scene.adopt(new THREE.Mesh(drop, still));
-		mesh.visible = false;
-		return { mesh, vx: 0, vy: 0, vz: 0, size: 1, life: 0 };
-	});
+	const drops = scene.adopt(new THREE.InstancedMesh(drop, scene.shader(STILL_MANY, FRAGMENT), SPRAY));
+	drops.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+	drops.count = 0;
+	drops.visible = false;
+	const dropAt = new THREE.Matrix4();
+	const dropTurn = new THREE.Quaternion();
+	const dropSize = new THREE.Vector3();
+	const spray = Array.from({ length: SPRAY }, () => ({ position: new THREE.Vector3(), visible: false, vx: 0, vy: 0, vz: 0, size: 1, life: 0 }));
 	let nextDrop = 0;
 	const throwUp = (x: number, y: number, z: number, count: number, up: number, out: number, size = 1) => {
 		for (let n = 0; n < count; n++) {
@@ -1456,8 +1459,8 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 			const a = Math.random() * Math.PI * 2;
 			const r = Math.sqrt(Math.random()) * out;
 			// From the surface where it is, however the swell has it.
-			d.mesh.position.set(x + Math.cos(a) * r * 0.1, y + surface(x, z), z + Math.sin(a) * r * 0.1);
-			d.mesh.visible = true;
+			d.position.set(x + Math.cos(a) * r * 0.1, y + surface(x, z), z + Math.sin(a) * r * 0.1);
+			d.visible = true;
 			Object.assign(d, { vx: Math.cos(a) * r, vz: Math.sin(a) * r, vy: up * (0.45 + Math.random() * 0.75), size: size * (0.3 + 1.2 * Math.random() ** 2), life: 0 });
 		}
 	};
@@ -1885,8 +1888,9 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 					nextPod = time + ((warm ? 80 : 130) + Math.random() * 80) * Math.max(POD.soonest, 1 / (1 + POD.sooner * (swimmer?.friends ?? friends)));
 				}
 			}
+			let flown = 0;
 			for (const d of spray) {
-				if (!d.mesh.visible) continue;
+				if (!d.visible) continue;
 				d.life += dt;
 				d.vy -= GRAVITY * dt;
 				// Fine drops are held back by the air; heavy ones fly on.
@@ -1894,16 +1898,23 @@ export const createCreatures = (scene: TessellateScene, hooks: Hooks) => {
 				d.vx *= drag;
 				d.vz *= drag;
 				if (d.vy > 0) d.vy *= drag;
-				d.mesh.position.x += d.vx * dt;
-				d.mesh.position.y += d.vy * dt;
-				d.mesh.position.z += d.vz * dt;
+				d.position.x += d.vx * dt;
+				d.position.y += d.vy * dt;
+				d.position.z += d.vz * dt;
+				if (d.position.y < surface(d.position.x, d.position.z) - 0.03) {
+					d.visible = false;
+					continue;
+				}
 				const speed = Math.hypot(d.vx, d.vy, d.vz);
 				const girth = d.size * Math.max(0.2, 1 - d.life * 0.5);
 				// Drawn out along its flight: a streak when fast, a bead as it slows at the top.
-				d.mesh.scale.set(girth, girth * (0.45 + Math.min(speed * 0.5, 1.6)), girth);
-				if (speed > 1e-3) d.mesh.quaternion.setFromUnitVectors(UP, flying.set(d.vx / speed, d.vy / speed, d.vz / speed));
-				if (d.mesh.position.y < surface(d.mesh.position.x, d.mesh.position.z) - 0.03) d.mesh.visible = false;
+				dropSize.set(girth, girth * (0.45 + Math.min(speed * 0.5, 1.6)), girth);
+				if (speed > 1e-3) dropTurn.setFromUnitVectors(UP, flying.set(d.vx / speed, d.vy / speed, d.vz / speed));
+				drops.setMatrixAt(flown++, dropAt.compose(d.position, dropTurn, dropSize));
 			}
+			drops.count = flown;
+			drops.visible = flown > 0;
+			if (flown) drops.instanceMatrix.needsUpdate = true;
 		},
 		/** For tests: bring a whale (one that breaches, or not, if it is said) and a pod on now, and send the turtles up to breathe. */
 		hurry(breach?: boolean) {

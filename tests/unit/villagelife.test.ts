@@ -34,9 +34,8 @@ const world = (save?: LifeSave) => {
 		card: null as Card | null,
 		pick: null as ((n: number) => void) | null,
 		news: [] as string[],
-		credits: 100,
 		renown: 0,
-		tier: 1,
+		size: 0,
 		now: 1000,
 		day: 3,
 		home: false,
@@ -68,13 +67,11 @@ const world = (save?: LifeSave) => {
 		has: (item) => bag.get(item) ?? 0,
 		give: (item, n) => void bag.set(item, (bag.get(item) ?? 0) + n),
 		take: (item, n) => void bag.set(item, Math.max(0, (bag.get(item) ?? 0) - n)),
-		credits: () => state.credits,
-		pay: (amount) => (state.credits >= amount ? ((state.credits -= amount), true) : false),
-		earn: (amount) => void (state.credits += amount),
+		free: () => false,
 		price: () => 10,
 		itemName: (item, n) => (n === 1 ? item : `${item}s`),
 		built: () => 0,
-		tier: () => state.tier,
+		size: () => state.size,
 		renown: { gain: (amount) => (state.renown += amount), total: () => state.renown },
 		plan: (id) => void state.plans.push(id),
 		settler: (name, trade) => void state.settlers.push(`${name} (${trade})`),
@@ -213,76 +210,106 @@ describe("a word carried to another village", () => {
 				if (o.kind === "tow") w.life.missions.note("tow", o.prop);
 				if (o.kind === "fetch") w.life.missions.note("fetch", o.prop);
 			}
-			w.life.missions.handIn(id, { has: (item) => w.bag.get(item) ?? 0, built: () => 0, tier: () => 1, now: 0 });
+			w.life.missions.handIn(id, { has: (item) => w.bag.get(item) ?? 0, built: () => 0, size: () => 0, now: 0 });
 		}
 		expect(w.talk(village("fishing"), "Skipper").says).toMatch(/^We sell our smoked fish/);
 		w.answer(0);
 		expect(w.state.news.some((line) => line === `${village("post").name} is marked on your chart`)).toBe(true);
 		expect(w.life.goal()).toMatchObject({ objective: "Take the tally to the trader at the post", at: { label: village("post").name } });
 		expect(w.life.marks(new Set()).map((mark) => mark.label)).toContain(`${village("post").name} · Trading post`);
-		const credits = w.state.credits;
+		const scrap = w.bag.get("scrap") ?? 0;
 		const reply = w.talk(village("post"), "Trader");
 		expect(reply.says).toMatch(/^The fishers' tally/);
-		expect(reply.choices[0]!.note).toMatch(/^Done: The tally · Renown 30 · 40 credits/);
-		expect(w.state.credits).toBe(credits + 40);
+		expect(reply.choices[0]!.note).toMatch(/^Done: The tally · Renown 30 · 4 scraps/);
+		expect(w.bag.get("scrap")).toBe(scrap + 4);
 		w.answer(0);
 		// And now the trader has something of his own to ask.
 		expect(w.talk(village("post"), "Trader").says).toMatch(/^My scales weigh light/);
 	});
 });
 
-describe("buying and selling", () => {
+describe("trading", () => {
 	const post = village("post");
 
-	it("sells what the village has, a few at a time, for credits; fuel only where there are tanks", () => {
+	it("trades what the village has, a few at a time, for things it takes; fuel only where there are tanks", () => {
 		const w = world();
+		w.bag.set("stone", 5);
 		// Somebody with nothing to ask: the clerk, or whoever the post has past its first four.
 		const clerk = post.roles.find((r) => !["Trader", "Pump-hand", "Postmaster", "Cook"].includes(r.trade))!.trade;
 		const card = w.talk(post, clerk);
-		const buy = card.choices.findIndex((c) => c.label === "What do you sell?");
+		expect(card.choices.some((c) => /sell/i.test(c.label))).toBe(false);
+		const buy = card.choices.findIndex((c) => c.label === "What will you trade?");
 		expect(card.choices[buy]!.note).toBe("Planks · Scrap iron · Provisions · Kelp twine");
 		w.answer(buy);
-		expect(w.state.card!.says).toBe("What will it be? You have 100 credits.");
+		expect(w.state.card!.says).toBe("What will it be? I take things for things.");
+		// The post takes a stone at 12, over the usual 10: as few stones as make up each price.
 		expect(w.state.card!.choices.map((c) => [c.label, c.note, c.dim])).toEqual([
-			["Planks", "4 woods · 20 credits", false],
-			["Scrap iron", "3 scraps · 24 credits", false],
-			["Provisions", "3 fruits · 18 credits", false],
+			["Planks", "4 woods · for 2 stones", false],
+			["Scrap iron", "3 scraps · for 2 stones", false],
+			["Provisions", "3 fruits · for 2 stones", false],
 			["What else?", "", false],
 		]);
 		w.answer(0);
-		expect(w.bag.get("wood")).toBe(4);
-		expect(w.state.credits).toBe(80);
+		expect([w.bag.get("wood"), w.bag.get("stone")]).toEqual([4, 3]);
+		expect(w.state.news).toContain("Traded: Planks for 2 stones");
 		w.answer(3);
 		expect(w.state.card!.choices.map((c) => c.label)).toEqual(["Kelp twine", "That is all"]);
-		w.state.credits = 5;
+		w.bag.clear();
 		w.answer(0);
 		expect(w.bag.get("kelp")).toBeUndefined();
-		expect(w.state.news).toContain("Not enough credits");
+		expect(w.state.news).toContain("Not enough to trade");
 		w.answer(1);
 		expect(w.state.card).toBeNull();
 	});
 
-	it("buys what it is short of at more than the usual price, and has a market the bag can be sold in", () => {
-		const w = world();
-		w.bag.set("pearl", 2);
-		w.bag.set("stone", 5);
+	/** Opens the clerk's trades at the post and gives the note on its kelp twine (the fourth thing, worth 14). */
+	const twine = (w: ReturnType<typeof world>) => {
 		const clerk = post.roles.find((r) => !["Trader", "Pump-hand", "Postmaster", "Cook"].includes(r.trade))!.trade;
 		const card = w.talk(post, clerk);
-		w.answer(card.choices.findIndex((c) => c.label === "I have things to sell"));
-		expect(w.state.card!.choices.map((c) => [c.label, c.note])).toEqual([
-			["Sell 5 stones", "60 credits"],
-			["Sell 2 pearls", "24 credits"],
-			["That is all", ""],
-		]);
+		w.answer(card.choices.findIndex((c) => c.label === "What will you trade?"));
+		w.answer(3);
+		return w.state.card!.choices[0]!;
+	};
+
+	it("asks as little over the price as can be, and keeps an aquamarine back while scrap will do", () => {
+		const w = world();
+		expect(post.sells.find((s) => s.label === "Kelp twine")?.price).toBe(14);
+		w.bag.set("gem", 1);
+		w.bag.set("scrap", 9);
+		w.bag.set("wood", 1);
+		// Scrap and wood are worth 9 here: two scrap make up 14, and there is not wood enough.
+		expect(twine(w).note).toBe("4 kelps · for 2 scraps");
 		w.answer(0);
-		expect(w.bag.get("stone")).toBe(0);
-		expect(w.state.credits).toBe(160);
-		w.answer(1);
-		w.state.me = { ...w.state.me, x: post.x, z: post.z };
-		expect(w.life.market()?.village.id).toBe(post.id);
-		expect(w.life.market()?.pays("pearl")).toBe(12);
-		w.state.me = { ...w.state.me, x: post.x + 500 };
-		expect(w.life.market()).toBeNull();
+		expect([w.bag.get("gem"), w.bag.get("scrap")]).toEqual([1, 7]);
+	});
+
+	it("gives a pearl or an aquamarine only when nothing commoner makes up the price", () => {
+		const w = world();
+		w.bag.set("gem", 1);
+		w.bag.set("scrap", 1);
+		expect(twine(w).note).toBe("4 kelps · for 1 scrap · 1 gem");
+		w.answer(0);
+		expect([w.bag.get("gem"), w.bag.get("scrap")]).toEqual([0, 0]);
+	});
+
+	it("away from home, pays from the bag alone: what is in the store stays at home", () => {
+		const w = world();
+		const store = new Map<ItemId, number>([["scrap", 9]]);
+		w.deps.has = (item) => (w.bag.get(item) ?? 0) + (store.get(item) ?? 0);
+		w.deps.carried = (item) => w.bag.get(item) ?? 0;
+		w.deps.takeCarried = (item, n) => void w.bag.set(item, Math.max(0, (w.bag.get(item) ?? 0) - n));
+		w.bag.set("stone", 1);
+		expect(twine(w)).toMatchObject({ note: "4 kelps · you have not enough to trade", dim: true });
+		w.bag.set("stone", 2);
+		w.life.leave();
+		expect(twine(w).note).toBe("4 kelps · for 2 stones");
+		w.answer(0);
+		expect([w.bag.get("stone"), store.get("scrap")]).toEqual([0, 9]);
+		// At home the store is to hand as well.
+		w.bag.clear();
+		w.state.home = true;
+		w.life.leave();
+		expect(twine(w).note).toBe("4 kelps · for 2 scraps");
 	});
 });
 
@@ -290,7 +317,7 @@ describe("the notice board", () => {
 	const v = village("fishing");
 	const board = v.features.find((f) => f.kind === "board")!;
 
-	it("is read from beside it: three jobs, one taken, done and handed in for credits and Renown", () => {
+	it("is read from beside it: three jobs, one taken, done and handed in for goods and Renown", () => {
 		const w = world();
 		w.state.me = { ...w.state.me, x: board.x + 0.1, z: board.z };
 		expect(w.life.prompt()).toEqual({ label: "Read the notice board" });
@@ -300,7 +327,7 @@ describe("the notice board", () => {
 		expect(card.who.job).toBe(v.name);
 		expect(card.choices.length).toBe(4);
 		expect(card.choices[3]!.label).toBe("Leave it");
-		const n = card.choices.findIndex((c) => /^Pays .* credits$/.test(c.note));
+		const n = card.choices.findIndex((c) => /^Pays Renown \d+ · \d+ \w+$/.test(c.note));
 		w.answer(n);
 		expect(w.state.card!.choices.map((c) => c.label)).toEqual(["Put my name to it", "Back"]);
 		w.answer(0);
@@ -315,7 +342,7 @@ describe("the notice board", () => {
 		}
 		w.answer(3);
 		w.tick();
-		const [credits, renown] = [w.state.credits, w.state.renown];
+		const renown = w.state.renown;
 		if (!job.mission.auto) {
 			w.life.use();
 			expect(w.state.card!.choices[n]!.note).toBe("Hand it in");
@@ -323,7 +350,6 @@ describe("the notice board", () => {
 			expect(w.state.card!.who.mood).toBe("happy");
 			w.answer(0);
 		}
-		expect(w.state.credits).toBe(credits + (job.mission.auto ? 0 : (job.mission.reward.credits ?? 0)));
 		expect(w.state.renown + (job.mission.auto ? job.mission.reward.renown : 0)).toBeGreaterThan(renown);
 		expect(w.life.active()).toEqual([]);
 	});
@@ -408,10 +434,10 @@ describe("what a mission puts in the water", () => {
 		const w = world();
 		w.life.missions.take("fish-twine", 0);
 		w.bag.set("kelp", 6);
-		w.life.missions.handIn("fish-twine", { has: () => 6, built: () => 0, tier: () => 1, now: 0 });
+		w.life.missions.handIn("fish-twine", { has: () => 6, built: () => 0, size: () => 0, now: 0 });
 		w.life.missions.take("fish-skiff", 0);
 		w.life.missions.note("tow", "lost-skiff");
-		w.life.missions.handIn("fish-skiff", { has: () => 0, built: () => 0, tier: () => 1, now: 0 });
+		w.life.missions.handIn("fish-skiff", { has: () => 0, built: () => 0, size: () => 0, now: 0 });
 		w.life.missions.take("fish-knife", 0);
 		w.tick();
 		const prop = w.life.debug().props.find((one) => one.id === "smoker-knife")!;
@@ -437,7 +463,7 @@ describe("what it hears from the game", () => {
 			w.life.missions.take(id, 0);
 			w.bag.set("scrap", 6);
 			w.bag.set("ore", 4);
-			w.life.missions.handIn(id, { has: () => 9, built: () => 0, tier: () => 1, now: 0 });
+			w.life.missions.handIn(id, { has: () => 9, built: () => 0, size: () => 0, now: 0 });
 		}
 		w.life.missions.take("light-log", 0);
 		const done = () => w.life.active()[0]!.objectives[0]!.done;

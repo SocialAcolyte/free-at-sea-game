@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { callingOf, face, type Mood, nameOf, scribble, TRADES } from "@/game/faces";
 import { PARTS } from "@/game/blocks";
-import { isMachine } from "@/game/tiers";
+import { isMachine } from "@/game/size";
 
 const MOODS: Mood[] = ["happy", "fine", "sad"];
 

@@ -5,7 +5,6 @@
  */
 import { ARMOUR, BRANCHES, FITTING_IDS, GEAR, GEAR_IDS, type HeldId, LAMP, lampReach, nodeOf, planned, SMOKED, SPENDS, type TechNode, TOOL_IDS, TORCH, torchReach, treeFor } from "./tech";
 import type { Bill, ItemId } from "./survive";
-import { tierName } from "./tiers";
 
 /** The living state as saved, with the body. */
 export interface KitSave {
@@ -25,8 +24,6 @@ export const rankOf = (done: number, per: number) => Math.min(SKILL.most, Math.f
 interface Ctx {
 	creative: boolean;
 	climate: string;
-	/** The tier the base has reached (tiers.ts). */
-	tier(): number;
 	have(id: ItemId): number;
 	draw(id: ItemId, n: number): number;
 	billText(bill: Bill): string;
@@ -63,7 +60,7 @@ export const createLiving = (ctx: Ctx) => {
 	let held: HeldId | null = (TOOL_IDS as readonly string[]).includes(saved?.held ?? "") ? (saved?.held as HeldId) : null;
 	const skills = { swim: saved?.skills[0] ?? 0, dive: saved?.skills[1] ?? 0, forage: saved?.skills[2] ?? 0 };
 	let lit = false;
-	if (ctx.grandfather && !ctx.saved) for (const n of tree) if (n.kind === "build" && n.at <= ctx.tier()) owned.add(n.id);
+	if (ctx.grandfather && !ctx.saved) for (const n of tree) if (n.kind === "build") owned.add(n.id);
 
 	/** Whether a thing is owned and still good: a spent torch or a broken vest is not. */
 	const has = (id: string) => owned.has(id) && (!SPENDS.has(id) || (left.get(id) ?? 0) > 0);
@@ -74,7 +71,6 @@ export const createLiving = (ctx: Ctx) => {
 		if (owned.has(n.id) && has(n.id)) return "";
 		const lacks = n.needs.filter((id) => !owned.has(id)).map((id) => nodeOf(id)?.name ?? id);
 		if (lacks.length) return `Needs ${lacks.join(", ")}`;
-		if (!ctx.creative && ctx.tier() < n.at) return `At ${tierName(n.at)}`;
 		if (ctx.creative) return "";
 		const short: Bill = n.bill.filter(([id, count]) => ctx.have(id) < count).map(([id, count]) => [id, count - ctx.have(id)]);
 		return short.length ? `Short ${ctx.billText(short)}` : "";
@@ -82,7 +78,6 @@ export const createLiving = (ctx: Ctx) => {
 	const stateOf = (n: TechNode): "locked" | "open" | "owned" => {
 		if (owned.has(n.id) && (!SPENDS.has(n.id) || has(n.id))) return "owned";
 		if (n.needs.some((id) => !owned.has(id))) return "locked";
-		if (!ctx.creative && ctx.tier() < n.at) return "locked";
 		return "open";
 	};
 	const put = (id: string, on: boolean) => {
@@ -104,11 +99,10 @@ export const createLiving = (ctx: Ctx) => {
 		wearing,
 		/** Whether a build can be made: anything with a plan in the tree needs the plan. */
 		sells: (id: string) => ctx.creative || !planned(id) || owned.has(id),
-		/** What stands between the player and a build, as a short word for its price tag: the tier it opens at, or "Workbench" for a plan not yet learned; "" when it is sold. */
+		/** What stands between the player and a build, as a short word for its price tag: "Workbench" for a plan not yet learned; "" when it is sold. */
 		lock(id: string) {
 			if (ctx.creative || !planned(id) || owned.has(id)) return "";
-			const n = nodeOf(id);
-			return n && ctx.tier() < n.at ? tierName(n.at) : "Workbench";
+			return "Workbench";
 		},
 		/** The tree, for its screen. */
 		tech: () => ({
@@ -285,8 +279,6 @@ export const createLiving = (ctx: Ctx) => {
 		skills: () => ({ swim: rankOf(skills.swim, SKILL.swim), dive: rankOf(skills.dive, SKILL.dive), forage: rankOf(skills.forage, SKILL.forage), done: { ...skills } }),
 		/** Nodes that could be learned this moment: for a nudge at the workbench. */
 		ready: () => tree.filter((n) => stateOf(n) === "open" && why(n) === ""),
-		/** Nodes a tier has just opened, whatever they cost. */
-		opened: (from: number, to: number) => tree.filter((n) => n.at > from && n.at <= to && !owned.has(n.id)),
 		state: (): KitSave => ({ tech: [...owned], left: [...left].map(([id, n]) => [id, Math.round(n * 10) / 10]), worn: [...worn], held, skills: [Math.round(skills.swim), Math.round(skills.dive), Math.round(skills.forage)] }),
 	};
 };

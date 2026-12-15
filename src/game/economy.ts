@@ -1,14 +1,14 @@
 /**
- * A base's economy, as plain arithmetic with nothing drawn: what is made, eaten, drunk and sold each shift, and the
- * words that say so when something is hovered. The game hands it the base as numbers and reads back a flow.
+ * A base's economy, as plain arithmetic with nothing drawn: what is made, eaten and drunk each shift, and the words
+ * that say so when something is hovered. The game hands it the base as numbers and reads back a flow.
  *
- * Everything is made by the parts built with the kit (`kitSupply`), the seabed's kelp and rigs, the lanes and the
- * larder. Residents are the settlers the bunks berth: each pays rent, and the trade stalls take more the more of them
- * there are. Short of power, food or water, mood falls; spare food is sold.
+ * Everything is made by the parts built with the kit (`kitSupply`), the seabed's kelp and rigs, and the larder.
+ * Residents are the settlers the bunks berth: they eat, drink and draw power, and pay nothing. Short of power, food or
+ * water, mood falls.
  */
 import { NEEDS } from "./blocks";
 import { ITEMS } from "./saga";
-import { START } from "./tiers";
+import { START } from "./size";
 import { FED, LOSS, SHARK_IDLE } from "./survive";
 import {
 	CORAL_MOOD,
@@ -17,14 +17,12 @@ import {
 	DAWN,
 	DAY_SECONDS,
 	FOOD_EACH,
-	FOOD_PRICE,
 	HUNGER,
 	KELP_FOOD,
 	LARDER,
 	type MapSpec,
 	type ModeSpec,
 	NIGHT,
-	RENT,
 	RIG_HOLD,
 	RIG_PAY,
 	RIG_POWER,
@@ -111,24 +109,15 @@ const times = (v: number) => `×${(Math.round(v * 100) / 100).toString()}`;
 const mood = (v: number) => `${v > 0 ? "+" : "−"}${fmt(Math.abs(v) * 100)}`;
 const lines = (list: (string | false | 0 | null | undefined)[]) => list.filter(Boolean) as string[];
 
-/** The tax rates and what multiplies income, as the seabed's labels need them. */
-export interface Books {
-	fishTax: number;
-	mineTax: number;
-	/** Everything that multiplies income: the mast, wages. */
-	lift: number;
-}
-
 /** What can be built on the seabed, at a spot `fish` and `ore` rich (0 to 1). */
-export const seabedLines = (kind: string, fish: number, ore: number, books: Books, where: string, foul = ""): string[] => seabedBase(kind, fish, ore, books, where).concat(kind === "kelp" || kind === "habitat" || kind === "coral" ? [foul || "Keep it clear of Oil Rigs (8 m)"] : []);
-const seabedBase = (kind: string, fish: number, ore: number, books: Books, where: string): string[] => {
-	const take = (made: number, rate: number) => fmt((made * rate * books.lift) / 100);
-	if (kind === "kelp") return [`Lands ${fmt(KELP_FOOD * (0.5 + fish))} food / shift ${where}`, `Also pays ${take(KELP_FOOD * (0.5 + fish), books.fishTax)} credits / shift at ${books.fishTax}% fish tax`, "No jobs, no power", "Eases ecosystem strain"];
+export const seabedLines = (kind: string, fish: number, ore: number, where: string, foul = ""): string[] => seabedBase(kind, fish, ore, where).concat(kind === "kelp" || kind === "habitat" || kind === "coral" ? [foul || "Keep it clear of Oil Rigs (8 m)"] : []);
+const seabedBase = (kind: string, fish: number, ore: number, where: string): string[] => {
+	if (kind === "kelp") return [`Lands ${fmt(KELP_FOOD * (0.5 + fish))} food / shift ${where}`, "No jobs, no power", "Eases ecosystem strain"];
 	if (kind === "habitat") return ["Shelters fish", "Eases ecosystem strain"];
 	if (kind === "rig")
 		return [
 			`Makes ${RIG_POWER} power for your base within ${shown(6)} m`,
-			`Oil: ${take(RIG_PAY * (0.5 + ore), books.mineTax)} credits / shift ${where} at ${books.mineTax}% mining tax`,
+			`Oil: ${fmt(RIG_PAY * (0.5 + ore))} barrels / shift ${where}, for the fuel tank`,
 			`Oil piles up, to ${RIG_HOLD}: tap the water over it to collect, or a Drone dock does`,
 			`Within ${shown(8)} m: reefs and kelp spoiled`,
 			"Mood −3 each, to −12 · adds ecosystem strain",
@@ -138,13 +127,6 @@ const seabedBase = (kind: string, fish: number, ore: number, books: Books, where
 	if (kind === "anchor") return ["Goes under your base", `Holds ${ANCHOR_HOLDS * 10} cells of what you've built against the current`, "A base with less hold than it needs drags; with none down it drifts", "Sea: haul every anchor up to drift on purpose, drop them to stop"];
 	return [];
 };
-
-/** The three tax rates. */
-export const taxLines = (which: "tax" | "fishTax" | "mineTax"): string[] => [
-	which === "tax" ? "Your base's share of rent, trade and spare food" : which === "fishTax" ? "Your base's share of kelp" : "Your base's share of oil",
-	"Each point above 10%: mood −1.5",
-	"Each point below 10%: mood +1",
-];
 
 /** A climate's numbers, and what can be built only there (`seabed`: the seabed builds, which this file does not know). */
 export const climateLines = (map: MapSpec, seabed: readonly { label: string; only?: string }[] = []): string[] => {
@@ -166,7 +148,6 @@ export const modeLines = (mode: ModeSpec): string[] =>
 				`A fish lasts ${Math.round(((ITEMS.fish.eat ?? 0) / FED) * (DAY_SECONDS / mode.hunger))} s · Fed lasts ${Math.round(DAY_SECONDS / mode.hunger)} s`,
 				`A shark comes after ${Math.round(1 / (SHARK_IDLE * mode.shark))} s in open water · the first only circles`,
 				`A lost life takes ${Math.round(LOSS * 100)}% of the bag · the last takes all of it`,
-				`Prices ${times(mode.prices)} · Income ${times(mode.wages)}`,
 				lines([mode.mood !== 0 && `Mood ${mood(mode.mood)}`, `A sad household leaves after ${mode.patience} s`]).join(" · "),
 			];
 
@@ -190,19 +171,15 @@ export interface Base {
 	daylight?: number;
 	/** What the parts built with the kit give and take this shift (`kitSupply`). */
 	kit?: KitSupply;
-	/** Kelp farms and oil rigs on the seabed, each counted by how rich its spot is; oil a shift. */
+	/** Kelp farms and oil rigs on the seabed, each counted by how rich its spot is. */
 	kelp: number;
 	rigs: number;
-	rigOre: number;
 	/** Food kept from hand fishing: eaten only when a shift runs short. */
 	larder?: number;
 	/** Lanes: power and food brought in from other bases this shift, and spare food sent out. */
 	powerIn?: number;
 	foodIn?: number;
 	foodOut?: number;
-	/** Trade stalls standing, and whether a beacon stands high enough to lift their trade. */
-	stalls?: number;
-	beacon?: boolean;
 }
 
 /** One shift of a base, kit only. */
@@ -228,16 +205,7 @@ export interface KitFlow {
 	larderUsed: number;
 }
 
-/** Rent each resident with a berth pays a shift, before tax. */
-export const RENT_EACH = RENT;
-/**
- * A trade stall's take a shift, before tax: a little of its own, and more for every resident buying. One stall serves
- * `STALL_SERVES` residents: past that, another stall takes nothing more. A beacon standing high lifts it `BEACON_TRADE`.
- */
-export const STALL = { base: 1.5, each: 0.3, serves: 10 } as const;
-export const BEACON_TRADE = 0.1;
-/** What a radio mast adds to all income, and the share of a tidal wave's losses a beacon leaves. */
-export const MAST_LIFT = 0.15;
+/** The share of a tidal wave's losses a beacon leaves. */
 export const BEACON_WAVE = 0.5;
 
 /** One shift of a base built with the kit. Nothing is changed. */
@@ -279,21 +247,6 @@ export const kitFlowOf = (base: Base): KitFlow => {
 	};
 };
 
-/** What the trade stalls take a shift before tax: those with residents to serve, lifted by a beacon. */
-export const stallTrade = (stalls: number, residents: number, beacon = false) => {
-	const working = Math.min(stalls, Math.ceil(residents / STALL.serves));
-	return working > 0 ? (working * STALL.base + STALL.each * residents) * (beacon ? 1 + BEACON_TRADE : 1) : 0;
-};
-
-/** Credits a base brings in over a shift before tax, by which tax they fall under: rent and trade, the kelp, the oil. */
-export const kitTradeOf = (base: Base, flow: KitFlow) => ({
-	rent: base.residents * RENT_EACH,
-	stalls: stallTrade(base.stalls ?? 0, base.residents, base.beacon),
-	general: base.residents * RENT_EACH + stallTrade(base.stalls ?? 0, base.residents, base.beacon) + flow.foodSpare * FOOD_PRICE,
-	fish: base.kelp * KELP_FOOD,
-	mine: base.rigOre * RIG_PAY,
-});
-
 /** What takes mood off the base when it runs short. */
 export const kitShortages = (flow: KitFlow) => ({
 	Hungry: -HUNGER * (1 - flow.fed),
@@ -301,22 +254,8 @@ export const kitShortages = (flow: KitFlow) => ({
 	Thirsty: -THIRST * (1 - flow.watered),
 });
 
-/** The readouts, explained, for a base built with the kit. `lift` turns credits made into credits taken (wages, the mast), as a share. */
+/** The readouts, explained, for a base built with the kit. */
 export const kitExplain = {
-	credits: (base: Base, flow: KitFlow, rates: { tax: number; fishTax: number; mineTax: number }, lift: number, upkeep: number): string[] => {
-		const trade = kitTradeOf(base, flow);
-		const take = (made: number, rate: number) => (made * rate * lift) / 100;
-		const rows: [string, number][] = [
-			["Rent", take(trade.rent, rates.tax)],
-			["Trade stalls", take(trade.stalls, rates.tax)],
-			["Spare food sold", take(flow.foodSpare * FOOD_PRICE, rates.tax)],
-			["Kelp", take(trade.fish, rates.fishTax)],
-			["Oil", take(trade.mine, rates.mineTax)],
-			["Upkeep", -upkeep],
-		];
-		const total = rows.reduce((sum, [, v]) => sum + v, 0);
-		return [`${total < 0 ? "−" : "+"}${fmt(Math.abs(total))} credits / shift at today's taxes`, ...rows.filter(([, v]) => Math.abs(v) >= 0.05).map(([label, v]) => `${label} ${v < 0 ? "−" : "+"}${fmt(Math.abs(v))}`), `Each resident with a bunk pays ${RENT_EACH} a shift before tax`];
-	},
 	power: (flow: KitFlow): string[] =>
 		lines([
 			`Made ${fmt(flow.powerMade)}: ${lines([flow.powerBy.parts > 0 && `parts ${fmt(flow.powerBy.parts)}`, flow.powerBy.rigs > 0 && `rigs ${fmt(flow.powerBy.rigs)}`, flow.powerBy.lanes > 0 && `lanes ${fmt(flow.powerBy.lanes)}`]).join(" · ") || "none"}`,
@@ -330,7 +269,7 @@ export const kitExplain = {
 			`Made ${fmt(flow.foodMade)}: ${lines([flow.foodBy.parts > 0 && `parts ${fmt(flow.foodBy.parts)}`, flow.foodBy.kelp > 0 && `kelp ${fmt(flow.foodBy.kelp)}`, flow.foodBy.larder > 0 && `larder ${fmt(flow.foodBy.larder)}`, flow.foodBy.lanes > 0 && `lanes ${fmt(flow.foodBy.lanes)}`]).join(" · ") || "none"}`,
 			flow.foodOut > 0 && `Sent down the lanes: ${fmt(flow.foodOut)}`,
 			`Needed ${fmt(flow.foodEaten)}: each resident eats ${FOOD_EACH} a shift`,
-			flow.fed < 1 ? `Short: mood −${fmt(HUNGER * 100 * (1 - flow.fed))}. Fish by hand, or build planters, beds and lines` : `Spare ${fmt(flow.foodSpare)}: sold at ${FOOD_PRICE} each before tax`,
+			flow.fed < 1 ? `Short: mood −${fmt(HUNGER * 100 * (1 - flow.fed))}. Fish by hand, or build planters, beds and lines` : `Spare ${fmt(flow.foodSpare)}`,
 			`Larder ${fmt(larder)} / ${LARDER}: filled by fishing by hand, eaten only when a shift runs short`,
 		]),
 	water: (flow: KitFlow): string[] =>

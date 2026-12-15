@@ -8,10 +8,9 @@
  */
 import type { ItemId } from "./saga";
 
-/** A part's cost as blocks.ts keeps it: the items in the order they are listed, and credits. */
+/** A part's cost as blocks.ts keeps it: the items in the order they are listed. */
 export interface Cost {
 	items: [ItemId, number][];
-	credits: number;
 }
 
 /**
@@ -72,17 +71,29 @@ export const machineOf = (id: string, tier: number): MachineTier | undefined => 
 
 /** What each upgrade costs against the part itself: to Mk II, to Mk III, and on (the old builds' levels' multipliers). */
 export const UPGRADE = [1.5, 3, 5, 8] as const;
-const times = (cost: Cost, by: number): Cost => ({ items: cost.items.map(([id, n]) => [id, Math.ceil(n * by)] as [ItemId, number]), credits: Math.round(cost.credits * by) });
+/**
+ * What each upgrade is paid in, the deeper the later (docs/loop.md): Mk II in scrap, Mk III in ore, Mk IV in ore and
+ * pearls, Mk V in pearls and what the dig gives up last, the aquamarine out of the ore rock over bedrock (`gem`,
+ * dig.ts `YIELD`). Each is the part's own count of things times the upgrade's multiplier, over the number given: the
+ * rarer, the fewer.
+ */
+export const MARK_PAID: readonly (readonly (readonly [ItemId, number])[])[] = [[["scrap", 1]], [["ore", 4]], [["ore", 8], ["pearl", 16]], [["pearl", 32], ["gem", 32]]];
+/** The upgrade to the mark after `from`, from what the part itself costs. */
+const step = (from: number, base: Cost): Cost => {
+	const things = base.items.reduce((sum, [, n]) => sum + n, 0);
+	const by = UPGRADE[from - 1] ?? 8;
+	return { items: (MARK_PAID[from - 1] ?? MARK_PAID[MARK_PAID.length - 1] ?? []).map(([id, over]) => [id, Math.max(1, Math.ceil((things * by) / over))] as [ItemId, number]) };
+};
 const add = (a: Cost, b: Cost): Cost => {
 	const items = new Map(a.items);
 	for (const [id, n] of b.items) items.set(id, (items.get(id) ?? 0) + n);
-	return { items: [...items], credits: a.credits + b.credits };
+	return { items: [...items] };
 };
 /** What raising a machine from mark `from` to the next costs, from what the part itself costs (`base`); null at its last mark or for a part that does not upgrade. */
-export const upgradeCost = (id: string, from: number, base: Cost): Cost | null => (markOf(id, from) >= marksOf(id) || !upgrades(id) ? null : times(base, UPGRADE[markOf(id, from) - 1] ?? 8));
+export const upgradeCost = (id: string, from: number, base: Cost): Cost | null => (markOf(id, from) >= marksOf(id) || !upgrades(id) ? null : step(markOf(id, from), base));
 /** All a machine at a mark has cost: the part and every upgrade to it. What is given back when it is taken down is blocks.ts `backOf` of this. */
 export const spentOn = (id: string, tier: number, base: Cost): Cost => {
-	let total: Cost = { items: base.items.map(([item, n]) => [item, n] as [ItemId, number]), credits: base.credits };
+	let total: Cost = { items: base.items.map(([item, n]) => [item, n] as [ItemId, number]) };
 	for (let n = 1; n < markOf(id, tier); n++) {
 		const step = upgradeCost(id, n, base);
 		if (step) total = add(total, step);

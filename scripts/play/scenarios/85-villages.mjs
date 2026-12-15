@@ -257,9 +257,9 @@ export default [
 		timeout: 90000,
 		async run(ctx) {
 			const game = await colonist(ctx);
-			// Settlers ask once the base is more than a Raft (or the first night is behind it), and only those who live on it:
-			// a new base is the castaway alone. Two have come, so the starter raft's bunk is full and nobody else asks for room.
-			await game.call(`[g.testTier(1), g.testSettle(2)]`);
+			// Settlers ask only those who live on the base: a new base is the castaway alone. Two have come, so the starter
+			// raft's bunk is full and nobody else asks for room.
+			await game.call(`g.testSettle(2)`);
 			// A little way into a sitting, standing at home with nothing going on, somebody comes up with something to ask.
 			// (Whatever the story of the wreck still has to say is heard out first.)
 			await until(
@@ -323,7 +323,7 @@ export default [
 	},
 	{
 		name: "board",
-		about: "A village's notice board has three small jobs; one is taken, done and handed in at the board for credits and a little Renown, and can be taken again another day",
+		about: "A village's notice board has three small jobs; one is taken, done and handed in at the board for a few goods and a little Renown, and can be taken again another day",
 		async run(ctx) {
 			const game = await colonist(ctx, null, "Easy");
 			const v = await arrive(game, "fishing");
@@ -354,13 +354,14 @@ export default [
 			const want = /Bring (\d+) (\w+)/.exec(job.objectives[0].label);
 			const item = { fish: "fish", wood: "wood", kelp: "kelp", scrap: "scrap", shell: "shell", stone: "stone", pearl: "pearl", pearls: "pearl" }[want[2]];
 			await game.call(`g.testGive(${JSON.stringify(item)}, ${Number(want[1])})`);
-			const [credits, renown] = [await game.g(`d.credits`), await game.g(`d.renown.total`)];
+			const goods = `Object.values(d.body.store).reduce((a, b) => a + b, 0) + Object.values(d.body.bag).reduce((a, b) => a + b, 0)`;
+			const [had, renown] = [await game.g(goods), await game.g(`d.renown.total`)];
 			// Back at the board: it says to hand it in.
 			await answer(game, 3);
 			await game.call(`g.act("use")`);
 			await cardUp(game, /Hand it in/i);
 			await answer(game, pick);
-			more(await game.g(`d.credits`), credits, "paid in credits");
+			more(await game.g(goods), had - Number(want[1]), "paid in goods");
 			more(await game.g(`d.renown.total`), renown, "and a little Renown");
 			equal((await game.g(`d.missions.active`)).length, 0, "the job is done");
 		},

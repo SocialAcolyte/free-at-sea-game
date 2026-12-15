@@ -10,8 +10,16 @@ import type { TessellateScene } from "@/lab/tessellate/scene";
 import { Batch, type FloraId, floe, flora, floraUsed, proto } from "./flora";
 import { type BiomeSpec, BIOMES, biomeOf } from "./biomes";
 import { buildKarst, KARST_FRAGMENT, KARST_SANDS, KARST_VERTEX, karstBlocked, karstFooting, karstWays, type Way } from "./karst";
-import { floorAt, rockAround } from "./seabed";
-import { beam, blob, box, cone, FRAGMENT, gable, LAMP, painted, post, type Rgb, rooted, shade, STILL, swaying, taper, tinted, tube, vertexMany, WINDOW, type Xyz } from "./shapes";
+import { Cover, type CoverId, createScatter, type Palette, type ScatterSource, seedOfWord } from "./scatter";
+import { floorAt, rockAround, ruleFloor } from "./seabed";
+import { paint } from "./terrain/paint";
+import { placeIn } from "./terrain/place";
+import { GEN_REACH, generatedSea, seaField, terrain } from "./terrain/sea";
+import type { Sample } from "./terrain/types";
+import { createFarLand, type Faces3 } from "./farland";
+import { BAND, bedrockAt, DIG, type DigField, layerTint, sliceFace } from "./dig";
+import { cutCaveMouths } from "./caveview";
+import { beam, blob, box, cone, FRAGMENT, gable, GROUND_FRAGMENT, LAMP, painted, post, type Rgb, rooted, shade, STILL, swaying, taper, tinted, tube, vertexMany, WINDOW, type Xyz } from "./shapes";
 
 export interface PlaceSpec {
 	id: string;
@@ -278,8 +286,16 @@ const CLIMATES: Record<string, Climate> = {
  * metres. `LAND` holds the land's own faces (never trees or houses); `SOLID` is each building, boulder and trunk as a
  * disc, [x, z, radius]; `EDGE` is where a walker can stand at the tree line; `FLOES` is ice afloat, [x, z, size, turn].
  */
-class Faces {
+export class Faces {
+	/**
+	 * Faces lower than this are not ground to stand on (`at`), but kept in `deep`, if there is one: the land's flank down
+	 * to the seabed, which a swimmer cannot pass into and nothing lives inside.
+	 */
+	constructor(private readonly lowest = -1.6) {}
+	deep: Faces | null = null;
 	private flat: number[] = [];
+	/** What each face's ground is, for what is scattered over it (`scatter.ts`): 0 for none, or a face of something built. */
+	private cover: number[] = [];
 	private filed = new Map<number, number[]>();
 	/** The first face that is something built over the land (a jetty's deck) rather than the land itself: those come last. */
 	private built = Infinity;
@@ -289,6 +305,7 @@ class Faces {
 	}
 	clear() {
 		this.flat = [];
+		this.cover = [];
 		this.filed = new Map();
 		this.built = Infinity;
 	}
@@ -297,12 +314,17 @@ class Faces {
 		this.built = Math.min(this.built, this.flat.length / 9);
 		this.add(a, b, c);
 	}
-	add(a: Xyz, b: Xyz, c: Xyz) {
+	add(a: Xyz, b: Xyz, c: Xyz, cover: CoverId = Cover.none) {
 		// Walls have no footprint, and nothing far under the water is ground: only faces that can be stood on are kept.
 		const area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
-		if (Math.abs(area) < 1e-4 || Math.max(a[1], b[1], c[1]) < -1.6) return;
+		if (Math.abs(area) < 1e-4) return;
+		if (Math.max(a[1], b[1], c[1]) < this.lowest) {
+			this.deep?.add(a, b, c, cover);
+			return;
+		}
 		const id = this.flat.length / 9;
 		this.flat.push(...a, ...b, ...c);
+		this.cover[id] = cover;
 		const cell = Faces.CELL;
 		const [x0, x1, z0, z1] = [Math.min(a[0], b[0], c[0]), Math.max(a[0], b[0], c[0]), Math.min(a[2], b[2], c[2]), Math.max(a[2], b[2], c[2])];
 		for (let x = Math.floor(x0 / cell); x <= Math.floor(x1 / cell); x++) {
@@ -346,6 +368,18 @@ class Faces {
 		const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
 		if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) return null;
 		return u * ay + v * by + (1 - u - v) * cy;
+	}
+	/** What the ground is at a point: that of the top face of the land itself there. */
+	coverAt(x: number, z: number): CoverId {
+		const list = this.filed.get((Math.floor(x / Faces.CELL) + 2048) * 4096 + Math.floor(z / Faces.CELL) + 2048);
+		if (!list) return Cover.none;
+		let [top, cover] = [-Infinity, 0];
+		for (const id of list) {
+			if (id >= this.built) continue;
+			const y = this.on(id, x, z);
+			if (y !== null && y > top) [top, cover] = [y, this.cover[id] ?? 0];
+		}
+		return cover as CoverId;
 	}
 	/** The top of the land at a point, or null where there is none; `bare` leaves out whatever is built over it. */
 	at(x: number, z: number, bare = false): number | null {
@@ -523,8 +557,9 @@ const sheet = (rings: readonly (readonly [number, number])[][], land: Land, clim
 		const [x, y, z] = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
 		const [nx, ny, nz] = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
 		const up = Math.abs(ny) / (Math.hypot(nx, ny, nz) || 1);
-		land.batch(x, z).tri(a, b, c, paintOf(land, clim, x, z, y, up, land.field(x, z)), true);
-		LAND.add(a, b, c);
+		const shore = land.field(x, z);
+		land.batch(x, z).tri(a, b, c, paintOf(land, clim, x, z, y, up, shore), true);
+		LAND.add(a, b, c, coverOf(land, clim, x, z, y, up, shore));
 	};
 	for (let k = 0; k + 1 < high.length; k++) {
 		const [A, B] = [high[k] as Xyz[], high[k + 1] as Xyz[]];
@@ -553,6 +588,15 @@ const sheet = (rings: readonly (readonly [number, number])[][], land: Land, clim
 	}
 };
 
+/** What the ground of one face of the land is, for what is scattered over it round the eye (`scatter.ts`): by the same rules it is painted and planted by. */
+const coverOf = (land: Land, clim: Climate, x: number, z: number, y: number, up: number, shore: Shore): CoverId => {
+	if (y < 0.02 || shore.gully > 0.5 || land.bare(x, z) || land.worn(x, z) || (land.lava?.(x, z) ?? 0) > 0.4) return Cover.none;
+	if (land.stack) return land.cap ? Cover.open : Cover.rock;
+	const sandy = shore.sand > 0.5 || shore.lagoon;
+	if (sandy && shore.s < shore.wide + 0.9) return y > clim.wash + 0.12 ? Cover.sand : Cover.none;
+	if ((!sandy && shore.s < 2.3) || up < 0.72 || y > land.treeTop + 0.6 || clim.snow) return Cover.rock;
+	return wooded(land, clim, x, z, shore) ? Cover.wood : Cover.open;
+};
 /** Stands trees, undergrowth and boulders on a stretch of land, strews its beaches, and notes where its tree line is. */
 const dress = (land: Land, clim: Climate) => {
 	const put = (id: FloraId, x: number, z: number, sink: number, turn: number, s: number, tall = s, tone: Rgb | number = 1, pick = hash2(x, z) * 97) => {
@@ -1471,7 +1515,10 @@ const gathered = (isles: readonly Isle[], clim: Climate, sectors = 6) => {
 	return chunks;
 };
 /** A plume: puffs standing one on another from `y`, growing and leaning downwind as they climb, darker at the foot. */
+/** Whether the land is being built for the far view (`farFaces`), which leaves out smoke and cloud: laid flat from above they would stand as solid towers and walls. */
+let FAR_BUILD = false;
 const plume = (batch: Batch, x: number, y: number, z: number, tall: number, wide: number, foot: Rgb, head: Rgb, seed = 0) => {
+	if (FAR_BUILD && tall > 6) return;
 	const count = Math.max(3, Math.round(tall / (wide * 0.9)));
 	for (let n = 0; n < count; n++) {
 		const t = n / (count - 1);
@@ -2247,7 +2294,8 @@ const maelstrom: Plan = {
 			}
 		}
 		heap.parts([p(tube([0, y, 0], [0.5, y + 6, 0.2], 0.16, 0.09, 6), TIMBER), p(tube([-1.2, y + 4.4, 0], [1.6, y + 4.9, 0.3], 0.07, 0.06, 5), TIMBER), p(box(0.9, 0.6, 0.02, 0.9, y + 5.4, 0.2), [0.7, 0.16, 0.12])]);
-		return { chunks: [...chunks, heap, foam, wall], marks: [{ kind: "landmark", label: "The eye", x: 0, z: 0, r: 40 }, { kind: "cache", label: "The eye's flotsam", x: 0, z: 0, r: 4 }, { kind: "gate", label: "The gap in the teeth", x: 62 * Math.cos((11 / 13) * TAU), z: 62 * Math.sin((11 / 13) * TAU), r: 10 }] };
+		// Seen from far off (and so from above) the cloud would be a solid wall: the far view leaves it to the haze.
+		return { chunks: [...chunks, heap, foam, ...(FAR_BUILD ? [] : [wall])], marks: [{ kind: "landmark", label: "The eye", x: 0, z: 0, r: 40 }, { kind: "cache", label: "The eye's flotsam", x: 0, z: 0, r: 4 }, { kind: "gate", label: "The gap in the teeth", x: 62 * Math.cos((11 / 13) * TAU), z: 62 * Math.sin((11 / 13) * TAU), r: 10 }] };
 	},
 };
 
@@ -2649,6 +2697,128 @@ const lake: Plan = {
 
 const PLANS: Record<string, Plan> = { isles, volcano: fire, mangrove: coast, lake, kelp, karst, ice, glow, drift, graveyard, maelstrom, drowned, cathedral };
 
+// ── Generated land (`?terrain=gen`, docs/terrain.md) ─────────────────────────────────────────────────────────
+/** The side of each batch of generated land, so one out of sight is not drawn. */
+const GEN_TILE = 32;
+/** What the land's own plants are of the rules' kinds (`terrain/place.ts`): the big ones, built into the land; the small are the scatter's. */
+const GEN_FLORA: Readonly<Record<string, { id: FloraId; s: number; solid: number; sink: number }>> = {
+	palm: { id: "palm", s: 1.8, solid: 0.06, sink: 0.02 },
+	jungle: { id: "jungle", s: 1.6, solid: 0.06, sink: 0.02 },
+	broadleaf: { id: "oak", s: 1.6, solid: 0.06, sink: 0.02 },
+	conifer: { id: "pine", s: 1.7, solid: 0.06, sink: 0.02 },
+	mangrove: { id: "mangrove", s: 1.4, solid: 0, sink: 0.02 },
+	outcrop: { id: "outcrop", s: 1, solid: 0.24, sink: 0.08 },
+	shrub: { id: "bush", s: 2.2, solid: 0, sink: 0.02 },
+	reeds: { id: "reeds", s: 1, solid: 0, sink: 0 },
+	wrack: { id: "wrack", s: 1, solid: 0, sink: 0 },
+};
+const GEN_KINDS = Object.keys(GEN_FLORA);
+/** What the scatter takes a generated face's ground for. */
+const genCover = (s: Sample, y: number, up: number): CoverId => {
+	if (y < 0.02) return Cover.none;
+	if (s.ground === "sand" || s.ground === "gravel") return y > 0.1 ? Cover.sand : Cover.none;
+	if (s.ground === "mud") return Cover.none;
+	if (up < 0.72 || s.ground === "rock" || s.ground === "cliff" || s.ground === "snow" || s.ground === "ice") return Cover.rock;
+	return s.wet > 0.55 && s.shelter > 0.4 ? Cover.wood : Cover.open;
+};
+/**
+ * A sea's land from the generator (`terrain/field.ts`) instead of its bespoke plan: one height field drawn as flat
+ * faces painted by their ground (`terrain/paint.ts`), stood on through the same `LAND` faces as any island (so
+ * walking, the camera, building and the scatter all agree), and its trees and outcrops laid by the rules
+ * (`terrain/place.ts`).
+ */
+const generated = (biome: BiomeSpec, palette: string): Plan => {
+	const field = () => seaField(biome);
+	return {
+		palette,
+		reach: GEN_REACH,
+		blocked: (x, z) => Math.hypot(x, z) < GEN_REACH && field().height(x, z) > -1.2,
+		build() {
+			const terrain = field();
+			const warmth = terrain.spec.warmth;
+			// Coarser for the far view, which is only ever seen from a long way off.
+			const step = FAR_BUILD ? 3 : 1.25;
+			const n = Math.ceil((GEN_REACH * 2) / step);
+			const x0 = -(n * step) / 2;
+			const heights = new Float32Array((n + 1) * (n + 1));
+			for (let k = 0; k <= n; k++) for (let i = 0; i <= n; i++) heights[k * (n + 1) + i] = terrain.height(x0 + i * step, x0 + k * step);
+			const tiles = new Map<number, Batch>();
+			const tileOf = (x: number, z: number) => {
+				const key = (Math.floor(x / GEN_TILE) + 512) * 1024 + Math.floor(z / GEN_TILE) + 512;
+				let batch = tiles.get(key);
+				if (!batch) tiles.set(key, (batch = new Batch()));
+				return batch;
+			};
+			const at = (i: number, k: number): Xyz => [x0 + i * step, heights[k * (n + 1) + i] as number, x0 + k * step];
+			const face = (a: Xyz, b: Xyz, c: Xyz) => {
+				const [x, y, z] = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+				const [nx, ny, nz] = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+				const up = Math.abs(ny) / (Math.hypot(nx, ny, nz) || 1);
+				const sample = terrain.sample(x, z);
+				tileOf(x, z).tri(a, b, c, paint(sample, y, warmth), true);
+				LAND.add(a, b, c, genCover(sample, y, up));
+			};
+			// Only the land and its shallows: the open floor beyond is the seabed's (seabed.ts, told the same field).
+			const lowest = FAR_BUILD ? -0.05 : -5;
+			for (let k = 0; k < n; k++) {
+				for (let i = 0; i < n; i++) {
+					const [a, b, c, d] = [at(i, k), at(i + 1, k), at(i, k + 1), at(i + 1, k + 1)];
+					if (Math.max(a[1], b[1], c[1], d[1]) < lowest) continue;
+					// The diagonal alternates, so the facets do not all lean one way.
+					if ((i + k) & 1) {
+						face(a, c, b);
+						face(b, c, d);
+					} else {
+						face(a, c, d);
+						face(a, d, b);
+					}
+				}
+			}
+			// The trees, outcrops, reeds and wrack, laid by rule on each stretch of land.
+			if (!FAR_BUILD) {
+				const tilesWithLand = new Set<number>();
+				for (let k = 0; k <= n; k += 4) {
+					for (let i = 0; i <= n; i += 4) {
+						if ((heights[k * (n + 1) + i] as number) > -0.3) tilesWithLand.add((Math.floor((x0 + i * step) / GEN_TILE) + 512) * 1024 + Math.floor((x0 + k * step) / GEN_TILE) + 512);
+					}
+				}
+				for (const key of tilesWithLand) {
+					const [tx, tz] = [Math.floor(key / 1024) - 512, (key % 1024) - 512];
+					for (const p of placeIn(terrain, tx * GEN_TILE, tz * GEN_TILE, GEN_TILE, GEN_KINDS)) {
+						const look = GEN_FLORA[p.kind];
+						if (!look) continue;
+						const y = LAND.at(p.x, p.z) ?? p.y;
+						const s = p.scale * look.s;
+						tileOf(p.x, p.z).put(flora(look.id, p.seed), p.x, y - look.sink * s, p.z, p.turn, s, s * (0.9 + 0.2 * ((p.seed >>> 3) % 100) / 100), 0.88 + 0.24 * ((p.seed % 97) / 97));
+						if (look.solid) SOLID.push([p.x, p.z, look.solid * s]);
+					}
+				}
+			}
+			// Sheltered water off each island big enough to shelter a village, on the side that faces the sea's middle.
+			const marks: Mark[] = terrain.islands
+				.filter((isle) => isle.radius >= 10)
+				.map((isle) => {
+					const toward = Math.atan2(-isle.z, -isle.x);
+					const d = isle.radius * 1.3 + 9;
+					return { kind: "village" as const, label: "Sheltered water", x: isle.x + d * Math.cos(toward + 0.5), z: isle.z + d * Math.sin(toward + 0.5), r: 6 };
+				});
+			return { chunks: [...tiles.values()], marks };
+		},
+	};
+};
+const genPlans = new WeakMap<BiomeSpec, Plan>();
+/**
+ * The plan a sea's land is built by: under `?terrain=gen` each natural sea with land of its own takes it from the
+ * generator, one plan for each place the sea lies (a world of one sea has its own land in each); else its bespoke plan.
+ */
+const planOf = (biome: BiomeSpec): Plan | undefined => {
+	const plan = PLANS[biome.id];
+	if (!plan || !generatedSea(biome.id)) return plan;
+	let made = genPlans.get(biome);
+	if (!made) genPlans.set(biome, (made = generated(biome, plan.palette)));
+	return made;
+};
+
 
 /** Follows the sea's own surface, so the shallows can be laid on it without a seam. */
 const SHALLOWS_VERTEX = `
@@ -2684,14 +2854,29 @@ void main() {
 	vec3 V = toEye / dist;
 	float lit = mix(sunlit(vWorld, vec3(0., 1., 0.)), 1., uNight);
 	vec3 light = uSunCol * max(uSunDir.y, 0.) * .62 * (.4 + .6 * lit) + mix(uHorizon, uZenith, .55) * .62;
-	// Thin water shows the sand; deeper, its own colour.
+	// Thin water shows the sand; deeper, its own colour. The water takes the red out of the light first and then the
+	// green, so the sand under it goes from its own colour through a clear green-blue to the shoal's.
 	float thin = 1. - smoothstep(0., .55, depth);
-	vec3 col = mix(uShoal, uBed, thin * .8) * light;
+	vec2 p = vWorld.xz;
+	float under = max(depth, 0.);
+	vec3 bed = uBed * .78 * exp(-under * vec3(2.2, .75, .5));
+	// Close to, the sand under the water is ribbed by the swell, and the sun comes down on it through the moving
+	// surface in a net of bright lines (caustics), sharpest in the thinnest water. Seen from far off it is even.
+	float near = (1. - smoothstep(20., 60., dist)) * smoothstep(.02, .12, under) * (1. - smoothstep(.9, 1.5, under));
+	if (near > 0.) {
+		float ribs = sin(dot(p, vec2(.8, .6)) * 4.2 + vnoise(p * .35) * 4.);
+		bed *= 1. + .1 * ribs * near;
+		vec2 cq = p * 1.9 + vec2(.6, .4) * under;
+		float web = 1. - abs(2. * vnoise(cq + uTime * vec2(.21, .13)) - 1.);
+		web = pow(web * (1. - abs(2. * vnoise(cq * 1.6 - uTime * vec2(.16, .23) + 4.1) - 1.)), 4.);
+		float day = max(uSunDir.y, 0.) * lit * (1. - uNight) * (1. - .8 * uOvercast);
+		bed += uSunCol * vec3(.85, 1., .95) * web * 1.1 * day * near * exp(-under * 1.2);
+	}
+	vec3 col = mix(uShoal, bed, max(thin * .8, .85 * exp(-under * 1.1))) * light;
 	// Looked across, the sea mirrors the sky and hides what is under it; looked down into, it shows.
 	float into = .35 + .65 * clamp(V.y * 2.6, 0., 1.);
 	float a = uClear * pow(smoothstep(-1.5, -.15, land), 1.5) * into;
 	// Surf: a bright line where the water meets the land, lace in the wash behind it, and small waves running in.
-	vec2 p = vWorld.xz;
 	float fine = clamp(1.4 - dist * .012, .25, 1.);
 	float lace = 1. - abs(2. * vnoise(p * 5.5 + uTime * vec2(.05, .08)) - 1.);
 	lace = mix(.6, lace, fine);
@@ -2850,7 +3035,7 @@ const DROP_AT = 380;
 /** Whether land (or water too near it for a pontoon) lies at a point of the atlas: every sea's, worked out without building any. */
 export const landAt = (x: number, z: number) => {
 	for (const biome of BIOMES) {
-		const plan = PLANS[biome.id];
+		const plan = planOf(biome);
 		if (!plan) continue;
 		const [lx, lz] = [x - biome.x, z - biome.z];
 		if (Math.hypot(lx, lz) < plan.reach + 20 && plan.blocked(lx, lz)) return true;
@@ -2858,7 +3043,34 @@ export const landAt = (x: number, z: number) => {
 	return false;
 };
 /** How far a sea's land reaches from its middle; 0 for open water. */
-export const landReach = (id: string) => PLANS[id]?.reach ?? 0;
+export const landReach = (id: string) => (PLANS[id] ? (planOf(biomeOf(id))?.reach ?? 0) : 0);
+/**
+ * A sea's land as it would be built, for the far view (farland.ts): every face of what stands on it above the water,
+ * in the sea's own metres, with its paint. Built as `raiseRegion` builds it, on a level seabed (only what is under the
+ * water would differ), drawing nothing and leaving whatever land is standing as it was.
+ */
+export const farFaces = (id: string): Faces3[] => {
+	const plan = PLANS[id] ? planOf(biomeOf(id)) : undefined;
+	if (!plan) return [];
+	const kept = { LAND, ROOF, SOLID, EDGE, FLOES, MEADOW, SIGNS, DECKS };
+	LAND = new Faces();
+	LAND.deep = new Faces(-Infinity);
+	ROOF = new Faces();
+	[SOLID, EDGE, FLOES, MEADOW, SIGNS, DECKS] = [[], [], [], [], [], []];
+	FAR_BUILD = true;
+	try {
+		const made = plan.build(PALETTES[plan.palette] as Climate, () => -20);
+		return made.chunks
+			.filter((batch) => batch.triangles && !made.under?.includes(batch))
+			.map((batch) => {
+				const g = batch.geometry();
+				return { position: g.getAttribute("position").array as Float32Array, tint: g.getAttribute("aTint").array as Float32Array };
+			});
+	} finally {
+		FAR_BUILD = false;
+		({ LAND, ROOF, SOLID, EDGE, FLOES, MEADOW, SIGNS, DECKS } = kept);
+	}
+};
 /**
  * Where on the atlas a world's own middle should lie so that none of `towns` (each [x, z, radius] in the world's metres)
  * is on a sea's land: the sea's middle if that is clear, else the nearest water to it that is.
@@ -2894,9 +3106,76 @@ interface Region {
 	tally: { triangles: number; calls: number; chunks: number[]; edges: number; solids: number; faces: number; ms: number; flora: Record<string, number>; signs: [string, number, number][] };
 }
 
-export const createScenery = (scene: TessellateScene) => {
-	const material = scene.shader(STILL, FRAGMENT);
-	const regions = new Map<string, Region>();
+/**
+ * A face of the land drawn again dug: cut into small faces (about half a metre across), each corner let down by what
+ * is dug under it (`dug`, zero or below). Where it is steep, a pit's side, it is cut again into level bands (dig.ts
+ * `sliceFace`), and each corner is painted for how far under the land as it was it lies: the ground's own paint at
+ * the lip, then the clay, the stone, the ore-bearing rock and the bedrock (dig.ts `layerTint`, bedrock as deep as
+ * `bed` says, by default its usual depth). Where nothing is dug the corners lie on the face as it was, so its edges
+ * meet the faces round it. `tri` and `tint` are its three corners (x, y, z) and their paints; what it makes is pushed
+ * onto `out`, faces wound to the sky.
+ */
+export const dugFace = (tri: ArrayLike<number>, tint: ArrayLike<number>, dug: (x: number, z: number) => number, out: { position: number[]; normal: number[]; tint: number[] }, bed: (x: number, z: number) => number = bedrockAt) => {
+	type P = [number, number, number];
+	const [ax, ay, az, bx, by, bz, cx, cy, cz] = Array.from({ length: 9 }, (_, n) => tri[n] ?? 0) as [number, number, number, number, number, number, number, number, number];
+	// The face as it was, by where a point lies across it: its height, and its paint there.
+	const area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+	const across = (x: number, z: number) => {
+		const u = area ? ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / area : 0;
+		const v = area ? ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / area : 0;
+		return [1 - u - v, u, v] as const;
+	};
+	const paintAt = (x: number, z: number, y: number): P => {
+		const [w, u, v] = across(x, z);
+		const was = ay * w + by * u + cy * v;
+		const top = [0, 1, 2].map((k) => (tint[k] ?? 0) * w + (tint[3 + k] ?? 0) * u + (tint[6 + k] ?? 0) * v) as unknown as P;
+		return layerTint(was - y, bed(x, z), top);
+	};
+	const corner = (u: number, v: number): P => {
+		const w = 1 - u - v;
+		const [x, z] = [ax * w + bx * u + cx * v, az * w + bz * u + cz * v];
+		return [x, ay * w + by * u + cy * v + Math.min(0, dug(x, z)), z];
+	};
+	const edge = Math.max(Math.hypot(ax - bx, az - bz), Math.hypot(ax - cx, az - cz), Math.hypot(bx - cx, bz - cz));
+	const k = Math.max(1, Math.min(40, Math.ceil(edge / 0.04)));
+	const grid: P[][] = [];
+	for (let i = 0; i <= k; i++) {
+		const row: P[] = [];
+		for (let j = 0; j <= k - i; j++) row.push(corner(i / k, j / k));
+		grid.push(row);
+	}
+	const piece = (p: P, q: P, r: P, flip: boolean) => {
+		let [nx, ny, nz] = [(q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]), (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]), (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])];
+		const length = Math.hypot(nx, ny, nz);
+		if (length < 1e-12) return;
+		[nx, ny, nz] = flip ? [-nx / length, -ny / length, -nz / length] : [nx / length, ny / length, nz / length];
+		for (const c of flip ? [p, r, q] : [p, q, r]) {
+			out.position.push(c[0], c[1], c[2]);
+			out.normal.push(nx, ny, nz);
+			out.tint.push(...paintAt(c[0], c[2], c[1]));
+		}
+	};
+	const face = (a: P, b: P, c: P) => {
+		// Wound to the sky by how it lies across the ground (its side of a pit too, though that is all but upright).
+		const flip = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) < 0;
+		sliceFace(a, b, c, BAND, (p, q, r) => piece(p, q, r, flip));
+	};
+	for (let i = 0; i < k; i++)
+		for (let j = 0; j < k - i; j++) {
+			const [a, b, c] = [grid[i]?.[j], grid[i + 1]?.[j], grid[i]?.[j + 1]];
+			if (a && b && c) face(a, b, c);
+			const d = grid[i + 1]?.[j + 1];
+			if (b && c && d && j < k - i - 1) face(b, d, c);
+		}
+};
+
+export const createScenery = (scene: TessellateScene, { lite = false }: { lite?: boolean } = {}) => {
+	// Caves (caveview.ts) hook: the land's faces are cut away where a tunnel opens, so it can be seen into.
+	const material = cutCaveMouths(scene.shader(STILL, GROUND_FRAGMENT));
+	// Grass, ferns, shrubs, stones and driftwood laid thick round the eye on the land of the sea in view.
+	const scatter = createScatter(scene, lite);
+	// Each sea's land by the sea itself: a world of one sea has the same sea in many places, each its own land.
+	const regions = new Map<BiomeSpec, Region>();
 	let floeLook: THREE.Material | null = null;
 	let rockLook: THREE.ShaderMaterial | null = null;
 	let mistLook: THREE.ShaderMaterial | null = null;
@@ -2929,6 +3208,160 @@ export const createScenery = (scene: TessellateScene) => {
 		for (const mesh of region.meshes) mesh.position.set(x - slid[0], 0, z - slid[1]);
 		region.floes?.position.set(x - slid[0], 0, z - slid[1]);
 		if (meadows?.of === region) for (const mesh of [meadows.grass, meadows.school]) mesh.position.set(x - slid[0], 0, z - slid[1]);
+		if (focus === region) scatter.place([x - slid[0], z - slid[1]]);
+	};
+	// ── The land dug (dig.ts): the field of what has been dug out, in the world, read by every question of the ground ──
+	let digged: DigField | null = null;
+	/** Caves hook: whether a point of the world lies in a cave's mouth, where the ground's faces are cut away (caveview.ts). */
+	let opened: ((x: number, z: number) => boolean) | null = null;
+	/** How far below its own height the land is dug at a point of a sea's own metres. */
+	const dugAt = (region: Region, lx: number, lz: number) => (digged?.size ? digged.at(...world(region, lx, lz)) : 0);
+	/** The faces of the land cut out of its meshes where it is dug, by mesh, and drawn again dug in a mesh of their own. */
+	const cuts = new Map<THREE.Mesh, { tris: number[]; tints: number[]; at: number[]; patch: THREE.Mesh | null; region: Region }>();
+	/** Whether any of a mesh's cut faces lies in a box of a sea's own metres. */
+	const cutIn = (tris: readonly number[], x0: number, z0: number, x1: number, z1: number) => {
+		for (let o = 0; o + 8 < tris.length; o += 9) {
+			const [ax, az, bx, bz, cx, cz] = [tris[o]!, tris[o + 2]!, tris[o + 3]!, tris[o + 5]!, tris[o + 6]!, tris[o + 8]!];
+			if (Math.max(ax, bx, cx) >= x0 && Math.min(ax, bx, cx) <= x1 && Math.max(az, bz, cz) >= z0 && Math.min(az, bz, cz) <= z1) return true;
+		}
+		return false;
+	};
+	/**
+	 * Undoes every cut: each cut face put back where it was in its mesh, and the dug patches taken away. For when the
+	 * field of what is dug goes (a game ends) or another takes its place: the land is as it was built.
+	 */
+	const undig = () => {
+		for (const [mesh, cut] of cuts) {
+			const pos = mesh.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+			if (pos) {
+				const p = pos.array as Float32Array;
+				cut.at.forEach((v, k) => {
+					for (let j = 0; j < 9; j++) p[v * 3 + j] = cut.tris[k * 9 + j]!;
+				});
+				pos.needsUpdate = true;
+			}
+			if (cut.patch) {
+				scene.drop(cut.patch);
+				cut.patch.geometry.dispose();
+				const n = cut.region.meshes.indexOf(cut.patch);
+				if (n >= 0) cut.region.meshes.splice(n, 1);
+			}
+		}
+		cuts.clear();
+	};
+	/** Draws the dug faces of one mesh again: each cut face in many small ones, let down by what is dug under them. */
+	const repatch = (source: THREE.Mesh) => {
+		const cut = cuts.get(source);
+		if (!cut) return;
+		const { tris, tints, region } = cut;
+		const position: number[] = [];
+		const normal: number[] = [];
+		const tint: number[] = [];
+		for (let t = 0; t < tris.length / 9; t++) dugFace(tris.slice(t * 9, t * 9 + 9), tints.slice(t * 9, t * 9 + 9), (x, z) => dugAt(region, x, z), { position, normal, tint }, (x, z) => bedrockAt(...world(region, x, z)));
+		const g = new THREE.BufferGeometry();
+		g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+		g.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
+		g.setAttribute("aTint", new THREE.Float32BufferAttribute(tint, 3));
+		g.computeBoundingSphere();
+		if (cut.patch) {
+			cut.patch.geometry.dispose();
+			cut.patch.geometry = g;
+		} else {
+			cut.patch = scene.adopt(new THREE.Mesh(g, source.material));
+			cut.patch.name = `${source.name}:dug`;
+			cut.patch.userData.dug = true;
+			cut.patch.frustumCulled = true;
+			cut.patch.position.copy(source.position);
+			region.meshes.push(cut.patch);
+		}
+	};
+	/**
+	 * Cuts the land's faces in a box of a sea's own metres out of its meshes (each made a point, so it is not drawn) and
+	 * draws them again dug, in a mesh of their own: only the land itself, not what grows or is built on it.
+	 */
+	const cutLand = (region: Region, x0: number, z0: number, x1: number, z1: number) => {
+		for (const mesh of region.meshes) {
+			if (mesh.userData.dug || !mesh.name.startsWith("land:")) continue;
+			const pos = mesh.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+			const norm = mesh.geometry.getAttribute("normal") as THREE.BufferAttribute | undefined;
+			const paint = mesh.geometry.getAttribute("aTint") as THREE.BufferAttribute | undefined;
+			if (!pos || !norm || !paint || mesh.geometry.index) continue;
+			const p = pos.array as Float32Array;
+			let cut = cuts.get(mesh);
+			let changed = false;
+			for (let v = 0; v + 2 < pos.count; v += 3) {
+				const o = v * 3;
+				const [ax, ay, az, bx, by, bz, cx, cy, cz] = [p[o]!, p[o + 1]!, p[o + 2]!, p[o + 3]!, p[o + 4]!, p[o + 5]!, p[o + 6]!, p[o + 7]!, p[o + 8]!];
+				if (Math.max(ax, bx, cx) < x0 || Math.min(ax, bx, cx) > x1 || Math.max(az, bz, cz) < z0 || Math.min(az, bz, cz) > z1) continue;
+				// Already cut (a point), a wall or a face of something standing on the land: left as it is.
+				if (ax === bx && bx === cx && az === bz && bz === cz) continue;
+				if (norm.getY(v) < 0.2) continue;
+				const [mx, my, mz] = [(ax + bx + cx) / 3, (ay + by + cy) / 3, (az + bz + cz) / 3];
+				const top = region.land.at(mx, mz, true) ?? region.land.deep?.at(mx, mz) ?? null;
+				if (top === null || Math.abs(top - my) > 0.02) continue;
+				cut ??= { tris: [], tints: [], at: [], patch: null, region };
+				cuts.set(mesh, cut);
+				cut.tris.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+				cut.at.push(v);
+				for (let k = 0; k < 3; k++) cut.tints.push(paint.getX(v + k), paint.getY(v + k), paint.getZ(v + k));
+				for (let k = 3; k < 9; k++) p[o + k] = p[o + (k % 3)]!;
+				changed = true;
+			}
+			if (changed) pos.needsUpdate = true;
+			// Drawn dug again only where this stroke reaches: a mesh cut long ago and elsewhere is left as it is.
+			if (cut && (changed || cutIn(cut.tris, x0, z0, x1, z1))) repatch(mesh);
+		}
+	};
+	/** The land dug again in a box of the world: its faces there cut and drawn dug, and what grows there laid again. */
+	const dugLand = (x0: number, z0: number, x1: number, z1: number) => {
+		for (const region of regions.values()) {
+			const [lx0, lz0] = local(region, x0, z0);
+			const [lx1, lz1] = local(region, x1, z1);
+			if (Math.hypot((lx0 + lx1) / 2, (lz0 + lz1) / 2) > region.plan.reach + 30) continue;
+			cutLand(region, lx0, lz0, lx1, lz1);
+			// Only what grows in the box is laid again: the rest of the scatter stays as it is, so nothing round it flickers.
+			if (focus === region) scatter.redo(Math.min(lx0, lx1), Math.min(lz0, lz1), Math.max(lx0, lx1), Math.max(lz0, lz1));
+		}
+	};
+	/** A sea's land just built cut and drawn dug wherever the field has anything dug on it. */
+	const redigRegion = (region: Region) => {
+		if (!digged?.size) return;
+		const span = DIG.chunk * DIG.cell;
+		for (const [cx, cz] of digged.keys()) {
+			const [lx, lz] = local(region, cx * span, cz * span);
+			if (Math.hypot(lx, lz) > region.plan.reach + 30) continue;
+			cutLand(region, lx - 0.1, lz - 0.1, lx + span + 0.1, lz + span + 0.1);
+		}
+	};
+	/** What a sea's land offers the scatter: its ground, by the rules it was painted by, and its colours. */
+	const scattered = (region: Region): ScatterSource => {
+		const { clim, land, filed } = region;
+		const palette: Palette = {
+			// Deeper and greener than the ground it stands on, so it reads against it.
+			grass: shade(mix(clim.grass[2], clim.scrub, 0.5), 0.92),
+			fern: shade(mix(clim.scrub, clim.floor, 0.35), 1.35),
+			pebbles: shade(clim.boulder, 1.05),
+			shrub: shade(mix(clim.scrub, clim.floor, 0.2), 1.1),
+			boulder: clim.boulder,
+			driftwood: [1, 1, 1],
+		};
+		return {
+			id: region.biome.id,
+			seed: seedOfWord(region.biome.id),
+			palette,
+			// Generated land is planted by the rules (`terrain/place.ts`).
+			...(generatedSea(region.biome.id) ? { terrain: seaField(region.biome) } : {}),
+			ground: {
+				height: (x, z) => {
+					if (opened?.(...world(region, x, z))) return null; // nothing grows on ground cut away at a cave's mouth
+					const top = land.at(x, z, true);
+					return top === null ? null : top + dugAt(region, x, z);
+				},
+				cover: (x, z) => land.coverAt(x, z),
+				// Nothing grows in ground fresh dug.
+				blocked: (x, z, room) => dugAt(region, x, z) < -0.004 || (filed.get((Math.floor(x / 4) + 2048) * 4096 + Math.floor(z / 4) + 2048)?.some(([dx, dz, r]) => Math.hypot(x - dx, z - dz) < r + room) ?? false),
+			},
+		};
 	};
 	/** Lays the shallows over a sea's land: its height over a square of the world, for the sea to read. */
 	const lay = (region: Region) => {
@@ -3051,6 +3484,7 @@ export const createScenery = (scene: TessellateScene) => {
 		place(region);
 	};
 	const drop = (region: Region) => {
+		for (const [mesh, cut] of cuts) if (cut.region === region) cuts.delete(mesh);
 		for (const mesh of region.meshes) {
 			scene.drop(mesh);
 			mesh.geometry.dispose();
@@ -3064,16 +3498,18 @@ export const createScenery = (scene: TessellateScene) => {
 		if (focus === region) {
 			focus = null;
 			if (shallows) shallows.visible = false;
+			scatter.show(null);
 		}
-		regions.delete(region.biome.id);
+		regions.delete(region.biome);
 	};
 	/** Builds a sea's land and stands it in the scene. */
 	const raiseRegion = (biome: BiomeSpec): Region | null => {
-		const plan = PLANS[biome.id];
+		const plan = planOf(biome);
 		if (!plan) return null;
 		const began = performance.now();
 		const clim = PALETTES[plan.palette] as Climate;
 		LAND = new Faces();
+		LAND.deep = new Faces(-Infinity);
 		ROOF = new Faces();
 		[SOLID, EDGE, FLOES, MEADOW, SIGNS, DECKS] = [[], [], [], [], [], []];
 		floraUsed();
@@ -3110,7 +3546,7 @@ export const createScenery = (scene: TessellateScene) => {
 		for (const batch of made.chunks) {
 			if (!batch.triangles) continue;
 			const rocky = made.rock?.includes(batch) ?? false;
-			if (rocky) rockLook ??= scene.shader(KARST_VERTEX, KARST_FRAGMENT);
+			if (rocky) rockLook ??= cutCaveMouths(scene.shader(KARST_VERTEX, KARST_FRAGMENT)); // Caves (caveview.ts): mouths cut from the rock, shadow too.
 			const mesh = scene.adopt(new THREE.Mesh(batch.geometry(), rocky && rockLook ? rockLook : material));
 			// Each stays where it is put, so one out of sight need not be drawn.
 			mesh.frustumCulled = true;
@@ -3162,7 +3598,8 @@ export const createScenery = (scene: TessellateScene) => {
 		}
 		[SOLID, EDGE, FLOES, MEADOW, SIGNS, DECKS] = [[], [], [], [], [], []];
 		ROOF = new Faces();
-		regions.set(biome.id, region);
+		regions.set(biome, region);
+		redigRegion(region);
 		place(region);
 		region.tally.ms = Math.round(performance.now() - began);
 		return region;
@@ -3178,12 +3615,45 @@ export const createScenery = (scene: TessellateScene) => {
 		focus = best;
 		lay(best);
 		sow(best);
+		scatter.show(scattered(best));
+		place(best);
 	};
+	// Under `?terrain=gen` the seabed of each generated sea lies as its terrain does: down under the land's own faces
+	// where those are drawn (so the coarser floor does not show through them), and back to the old floor past its reach.
+	if (terrain.gen) {
+		ruleFloor((x, z, base) => {
+			// The seas as laid out now (BIOMES changes with the world's atlas), so never a stale list.
+			for (const biome of BIOMES) {
+				if (!generatedSea(biome.id) || !PLANS[biome.id]) continue;
+				const [lx, lz] = [x + origin[0] - biome.x, z + origin[1] - biome.z];
+				const d = Math.hypot(lx, lz);
+				if (d > GEN_REACH + 40) continue;
+				const h = seaField(biome).height(lx, lz);
+				const bed = Math.min(-0.8, h - 1.2 * smoothstep(-5, -3, h));
+				return lerp(bed, base, smoothstep(GEN_REACH, GEN_REACH + 40, d));
+			}
+			return base;
+		});
+	}
 	// The floor round a karst tower's foot is rock, for the seabed and the reef's life.
 	rockAround((x, z) => {
 		const region = regionAt(x, z);
 		return region?.plan.footing ? region.plan.footing(...local(region, x, z)) : 0;
 	});
+	// Every sea's land far off, past where it is built, out to the horizon (farland.ts): put away where its own land stands.
+	const far = createFarLand(scene, {
+		lite,
+		seas: () => BIOMES.flatMap((biome) => {
+			const plan = planOf(biome);
+			return plan ? [{ key: biome, id: biome.id, x: biome.x, z: biome.z, reach: plan.reach }] : [];
+		}),
+		standing: (key) => (regions.get(key as BiomeSpec)?.meshes.length ?? 0) > 0,
+		atlas: () => [origin[0] + slid[0], origin[1] + slid[1]],
+		faces: farFaces,
+		open: (x, z) => !BIOMES.some((biome) => Math.hypot(x - biome.x, z - biome.z) < (planOf(biome)?.reach ?? -60) + 60),
+		near: () => [material, rockLook], // farland.ts: the land's materials, handed over to the far sheet by distance (seamless swap)
+	});
+	if (import.meta.env.DEV) Object.assign(globalThis, { __farland: far });
 	const emptyTally = () => ({ triangles: 0, calls: 0, chunks: [] as number[], edges: 0, solids: 0, faces: 0, ms: 0, flora: {} as Record<string, number>, signs: [] as [string, number, number][] });
 	const api = {
 		/**
@@ -3192,8 +3662,49 @@ export const createScenery = (scene: TessellateScene) => {
 		 */
 		ground(x: number, z: number): number | null {
 			const region = regionAt(x, z);
-			return region ? region.land.at(...local(region, x, z)) : null;
+			if (!region) return null;
+			const top = region.land.at(...local(region, x, z));
+			return top === null ? null : top + (digged?.size ? digged.at(x, z) : 0);
 		},
+		/**
+		 * The land's surface at a point of the world, down its flank under the water too (`ground` leaves out what is far
+		 * under it): what a swimmer cannot pass into, and nothing lives inside. Null off the land. `bare`: as it was,
+		 * before anything was dug out of it (solid.ts lays the dig over it itself).
+		 */
+		bottom(x: number, z: number, bare = false): number | null {
+			const region = regionAt(x, z);
+			if (!region) return null;
+			const [lx, lz] = local(region, x, z);
+			// The land itself: a jetty's deck stands over the water (or the land), it is not solid down to the seabed.
+			const top = region.land.at(lx, lz, true) ?? region.land.deep?.at(lx, lz) ?? null;
+			return top === null ? null : top + (!bare && digged?.size ? digged.at(x, z) : 0);
+		},
+		/** Whether something built to walk on (a jetty's deck) stands over the land or water at a point of the world: not dug through. */
+		decked(x: number, z: number): boolean {
+			const region = regionAt(x, z);
+			if (!region) return false;
+			const [lx, lz] = local(region, x, z);
+			return region.land.at(lx, lz) !== region.land.at(lx, lz, true);
+		},
+		/** What the land is at a point of the world (scatter.ts `Cover`): sand, open ground, wood or rock; none off it. */
+		cover(x: number, z: number): CoverId {
+			const region = regionAt(x, z);
+			return region ? region.land.coverAt(...local(region, x, z)) : Cover.none;
+		},
+		/** The field of what is dug out of the ground (dig.ts), read by the land from now on; null for none. */
+		digInto(field: DigField | null) {
+			// Another field (or none, as a game ends): what the last one dug is put back first.
+			if (field !== digged) undig();
+			digged = field;
+			if (!field) return;
+			for (const region of regions.values()) redigRegion(region);
+		},
+		/** Caves hook: the mouths, by a test on a point of the world; nothing is laid over them from now on. */
+		mouthsInto(test: ((x: number, z: number) => boolean) | null) {
+			opened = test;
+		},
+		/** The land dug in a box of the world: drawn dug, and what grows on it laid again. */
+		dug: (x0: number, z0: number, x1: number, z1: number) => dugLand(x0, z0, x1, z1),
 		/** The underside of the rock standing over a point of the world (a notch's roof, an arch's soffit), or null where the sky is overhead. */
 		roof(x: number, z: number): number | null {
 			const region = regionAt(x, z);
@@ -3267,6 +3778,8 @@ export const createScenery = (scene: TessellateScene) => {
 		},
 		/** Sets where the world's own middle lies on the atlas. Whatever land stood for another world is taken down. */
 		frame(at: readonly [number, number]) {
+			// Land raised for seas laid out another way (another world's seed) is taken down whether or not the middle moves.
+			for (const region of [...regions.values()]) if (!BIOMES.includes(region.biome)) drop(region);
 			if (at[0] === origin[0] && at[1] === origin[1]) return;
 			for (const region of [...regions.values()]) drop(region);
 			origin = [at[0], at[1]];
@@ -3279,10 +3792,10 @@ export const createScenery = (scene: TessellateScene) => {
 		near(x: number, z: number): string | null {
 			let built: string | null = null;
 			for (const biome of BIOMES) {
-				const plan = PLANS[biome.id];
+				const plan = planOf(biome);
 				if (!plan) continue;
 				const far = Math.hypot(x + origin[0] - biome.x, z + origin[1] - biome.z) - plan.reach;
-				const region = regions.get(biome.id);
+				const region = regions.get(biome);
 				// The sea the world was begun in is kept: the town is there, and what walks its land.
 				if (region && far > DROP_AT && regionAt(0, 0) !== region) drop(region);
 				else if (!region && far < BUILD_AT && !built) built = raiseRegion(biome)?.biome.id ?? null;
@@ -3298,7 +3811,7 @@ export const createScenery = (scene: TessellateScene) => {
 			const biome = biomeOf(id);
 			api.frame([biome.x, biome.z]);
 			for (const region of [...regions.values()]) if (region.biome !== biome) drop(region);
-			if (!regions.has(biome.id)) raiseRegion(biome);
+			if (!regions.has(biome)) raiseRegion(biome);
 			attend(0, 0);
 			return api.blocked;
 		},

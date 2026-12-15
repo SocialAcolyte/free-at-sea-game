@@ -130,6 +130,9 @@ if (!flags.has("--no-game")) {
 		<script>if ("serviceWorker" in navigator && location.protocol.startsWith("http")) addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));</script>`;
 	html = html.replace('<link rel="icon" href="data:," />', head);
 	if (!html.includes("manifest.webmanifest")) html = html.replace("</head>", `${head}\n\t</head>`);
+	// The game's own page already says it can be installed (from public/); the worker that keeps it offline is the site's.
+	const worker = head.slice(head.indexOf("<script>"));
+	if (!html.includes("serviceWorker")) html = html.replace("</head>", `${worker}\n\t</head>`);
 	writeFileSync(join(PLAY, "index.html"), html);
 	const files = walk(PLAY).filter((f) => f !== "sw.js").sort();
 	const version = createHash("sha1").update(files.map((f) => f + readFileSync(join(PLAY, f)).length).join("|")).digest("hex").slice(0, 10);

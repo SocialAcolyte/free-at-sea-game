@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -46,8 +47,11 @@ describe("who the relay takes a page to be", () => {
 
 /** The relay itself, run as it is played with, and pages that are only sockets. */
 describe("the relay, running", () => {
-	const PORT = 5380 + Math.floor(Math.random() * 400);
-	const GRACE = 700;
+	// A port nobody is using, asked of the system when the relay is started: other test runs may have relays of their own.
+	let PORT = 0;
+	// Long enough that a page coming back is back in time on a machine that is busy with other things; the checks that
+	// something happens "at once" wait well under it.
+	const GRACE = 3000;
 	let relay: ChildProcess;
 	let dir = "";
 	const open: WebSocket[] = [];
@@ -67,7 +71,7 @@ describe("the relay, running", () => {
 				one.done(m);
 			}
 		});
-		const next: Page["next"] = (want, ms = 3000) =>
+		const next: Page["next"] = (want, ms = 10000) =>
 			new Promise((resolve) => {
 				const had = heard.find(want);
 				if (had) return resolve(had);
@@ -85,15 +89,32 @@ describe("the relay, running", () => {
 	};
 	const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+	const freePort = () =>
+		new Promise<number>((resolve, reject) => {
+			const probe = createServer();
+			probe.once("error", reject);
+			probe.listen(0, "0.0.0.0", () => {
+				const { port } = probe.address() as AddressInfo;
+				probe.close(() => resolve(port));
+			});
+		});
+
 	beforeAll(async () => {
 		dir = mkdtempSync(join(tmpdir(), "free-at-sea-relay-"));
 		writeFileSync(join(dir, "index.html"), "<html><head></head><body></body></html>");
-		relay = spawn(process.execPath, ["scripts/net/serve.mjs", "--port", String(PORT), "--dir", dir, "--grace", String(GRACE), "--tick", "200"], { stdio: ["ignore", "pipe", "inherit"] });
-		await new Promise<void>((resolve, reject) => {
-			relay.stdout?.once("data", () => resolve());
-			relay.once("exit", (code) => reject(new Error(`the relay stopped: ${code}`)));
-		});
-	}, 15000);
+		// The port found free can be taken by somebody else before the relay listens on it: then it stops, and is
+		// started again on another.
+		for (let tries = 1; ; tries++) {
+			PORT = await freePort();
+			relay = spawn(process.execPath, ["scripts/net/serve.mjs", "--port", String(PORT), "--dir", dir, "--grace", String(GRACE), "--tick", "200"], { stdio: ["ignore", "pipe", "inherit"] });
+			const up = await new Promise<boolean>((resolve) => {
+				relay.stdout?.once("data", () => resolve(true));
+				relay.once("exit", () => resolve(false));
+			});
+			if (up) break;
+			if (tries === 5) throw new Error("the relay would not start");
+		}
+	}, 60000);
 	afterAll(() => {
 		for (const socket of open) socket.close();
 		relay.kill();
@@ -118,7 +139,7 @@ describe("the relay, running", () => {
 
 	it("says it is there, every so often", async () => {
 		const a = await page();
-		expect(await a.next((m) => m.t === "tick", 1500)).toEqual({ t: "tick" });
+		expect(await a.next((m) => m.t === "tick", 5000)).toEqual({ t: "tick" });
 	});
 
 	it("keeps a player whose connection dropped, and has them back as the same one", async () => {
@@ -142,14 +163,15 @@ describe("the relay, running", () => {
 		const one = await page("?id=tab00002&key=00112233445566778899aabb");
 		await killed(one, watcher);
 		expect(watcher.heard.some((m) => m.t === "gone" && m.id === "tab00002")).toBe(false);
-		expect(await watcher.next((m) => m.t === "gone" && m.id === "tab00002", GRACE + 1500)).toEqual({ t: "gone", id: "tab00002" });
+		expect(await watcher.next((m) => m.t === "gone" && m.id === "tab00002", GRACE + 5000)).toEqual({ t: "gone", id: "tab00002" });
 	});
 
 	it("says a player who closed the tab has gone at once", async () => {
 		const watcher = await page();
 		const one = await page("?id=tab00003&key=00112233445566778899aabb");
 		one.socket.close();
-		expect(await watcher.next((m) => (m.t === "gone" || m.t === "away") && m.id === "tab00003", 500)).toEqual({ t: "gone", id: "tab00003" });
+		// Whichever comes first: a relay that waited for the page to come back would say "away" now and "gone" only after GRACE.
+		expect(await watcher.next((m) => (m.t === "gone" || m.t === "away") && m.id === "tab00003", GRACE - 1000)).toEqual({ t: "gone", id: "tab00003" });
 	});
 
 	/**
@@ -158,6 +180,6 @@ describe("the relay, running", () => {
 	 */
 	const killed = async (one: Page, watcher: Page) => {
 		one.socket.send("x".repeat(70_000));
-		return watcher.next((m) => (m.t === "away" || m.t === "gone") && m.id === one.id, 2000);
+		return watcher.next((m) => (m.t === "away" || m.t === "gone") && m.id === one.id, 10000);
 	};
 });

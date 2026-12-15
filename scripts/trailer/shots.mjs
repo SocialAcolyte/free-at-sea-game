@@ -35,7 +35,7 @@ const steerTo = async (page, tx, tz, near, each, most = 600) => {
  * (a turning yellow diamond) over one as the runner goes by it, and in a shot from outside that is a stray marker.
  */
 const beachcomb = async (page, back) => {
-	await page.g(`(g.testNight(0.3), g.testTier(5))`);
+	await page.g(`g.testNight(0.3)`);
 	let taken = 0;
 	for (let n = 0; n < 10; n++) {
 		const find = await page.g(`g.testFind("shell", "land")`);
@@ -345,7 +345,7 @@ export const SHOTS = {
 		// Off the tug over the wreck, and down its buoy line to the bed.
 		const page = await player(opts);
 		await page.hud(false);
-		await page.g(`(g.setWeather("Clear"), g.testNight(0.16), g.testTier(5))`);
+		await page.g(`(g.setWeather("Clear"), g.testNight(0.16))`);
 		const wreck = (this.wreck = (await page.g(`g.testPlaces()`)).wreck);
 		await page.g(`g.testGo("wreck")`);
 		await page.run(0.6);
@@ -395,7 +395,7 @@ export const SHOTS = {
 	async oyster(opts, dir) {
 		const page = await player(opts);
 		await page.hud(false);
-		await page.g(`(g.testNight(0.12), g.testTier(5))`);
+		await page.g(`g.testNight(0.12)`);
 		await page.g(`g.testSwim(true, 4)`);
 		await page.run(0.5);
 		const find = await page.g(`g.testFind("pearl", "bed")`);
@@ -433,7 +433,7 @@ export const SHOTS = {
 	async fight(opts, dir) {
 		const page = await player(opts);
 		await page.hud(false, ["[data-cue]"]);
-		await page.g(`(g.testNight(0.2), g.testTech("knife"), g.holdTool("knife"), g.testTier(5))`);
+		await page.g(`(g.testNight(0.2), g.testTech("knife"), g.holdTool("knife"))`);
 		await page.g(`g.testSwim(true, 1.2)`);
 		await page.run(0.5);
 		await page.g(`g.testShark()`);
@@ -519,7 +519,7 @@ export const SHOTS = {
 	async bench(opts, dir) {
 		const page = await player(opts);
 		await page.hud(false);
-		await page.g(`(g.testNight(0.1), g.testTier(5), g.testGive("shell", 6), g.testGive("wood", 6), g.testGive("kelp", 6), g.testGive("scrap", 4), g.testGive("stone", 4))`);
+		await page.g(`(g.testNight(0.1), g.testGive("shell", 6), g.testGive("wood", 6), g.testGive("kelp", 6), g.testGive("scrap", 4), g.testGive("stone", 4))`);
 		await page.g(`g.testGo("bench")`);
 		await page.run(1.2);
 		await page.record(dir, 5, async (t, f) => {
@@ -534,7 +534,7 @@ export const SHOTS = {
 	 */
 	async tech(opts, dir) {
 		const page = await player(opts);
-		await page.g(`(g.testNight(0.1), g.testTier(5), ["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"].forEach((i) => g.testGive(i, 40, true)))`);
+		await page.g(`(g.testNight(0.1), ["shell", "pearl", "kelp", "scrap", "wood", "fish", "ore", "fruit", "stone"].forEach((i) => g.testGive(i, 40, true)))`);
 		for (const id of ["knife", "net", "mask", "spear", "torch", "fire", "boots", "smoke", "lamp", "locker", "boatNet", "bunks"]) await page.g(`g.testTech("${id}")`);
 		// Things are learnt at the workbench and nowhere else.
 		await page.g(`g.testGo("bench")`);
@@ -627,7 +627,7 @@ export const SHOTS = {
 		await page.begin({ picks: { modes: "Creative" } });
 		await page.run(0.5);
 		await clear(page);
-		await page.g(`(g.setWeather("Clear"), g.testCredits(1e6), g.testTier(5), g.testNight(0.2))`);
+		await page.g(`(g.setWeather("Clear"), g.testNight(0.2))`);
 		await clear(page);
 		await page.hud(false);
 		const state = (this.town = await base(page));
@@ -771,7 +771,8 @@ export const SHOTS = {
 	async squall(opts, dir) {
 		const page = await player(opts);
 		await page.hud(false);
-		await page.g(`(g.setWeather("Clear"), g.testNight(0.25), g.testCredits(1e6), g.testTech("locker"), g.testTech("boatLamp"))`);
+		// Plenty to build with, stowed: there is nothing to buy it with now.
+		await page.g(`(g.setWeather("Clear"), g.testNight(0.25), ["wood", "scrap", "stone", "kelp", "shell", "ore"].forEach((id) => g.testGive(id, 999, true)), g.testTech("locker"), g.testTech("boatLamp"))`);
 		const state = await base(page);
 		// Their own tug lies off out of the way while the town is built.
 		await page.g(`g.testGo("wreck")`);

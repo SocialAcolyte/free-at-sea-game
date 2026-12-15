@@ -4,12 +4,14 @@
  * anything. A number key, the wheel, a tap or a pad's bumper takes one in hand; over the bar, small drawn signs say
  * what else the hand can do (turn it, its next style, its next paint, solid or walked through, undo).
  *
- * One key opens the picker: every part there is, as pictures in their groups, its styles as variations and the paints
- * as a row of swatches. A click puts a part in the place of the bar that is chosen; a drag puts it in any place.
- * Nothing here is written out but the name of the part pointed at; every picture has its name for a screen reader.
+ * One key opens the picker: everything there is (catalog.ts), as pictures under five tabs drawn as signs, with a search
+ * across them all; a part's styles as variations and the paints as a row of swatches. A click puts a part in the place
+ * of the bar that is chosen; a drag puts it in any place. Nothing here is written out but what is typed and the name of
+ * the part the mouse points at; every picture has its name for a screen reader.
  */
-import { BAR_SLOTS, COLOURS, type PartId, partOf, PARTS, REFUSALS, stylesOf } from "../game/blocks";
-import { SEABED, type SeabedId } from "../game/seabed";
+import { BAR_SLOTS, COLOURS, type PartId, partOf, REFUSALS, stylesOf } from "../game/blocks";
+import { catalog, type CatalogItem, catalogVersion, inTab, itemOf, search, type Tab, TAB_IDS, TABS } from "../game/catalog";
+import type { SeabedId } from "../game/seabed";
 import { $, $$, app, audio, body, keys, prefs } from "./app";
 import { signOf } from "./glyphs";
 import { touchMode } from "./input";
@@ -32,13 +34,16 @@ const sign = (path: string, label = "") => {
 	return svg;
 };
 const ring = (x: number, y: number, r: number) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0Z`;
-/** What parts are made of, and credits: a baulk of driftwood, a nut off the wreck, a stone, a frond of kelp, a coin. */
+/** What parts are made of: a baulk of driftwood, a nut off the wreck, a stone, a frond of kelp, a shell, a lump of ore, a pearl, an aquamarine. */
 const MADE: Record<string, { path: string; label: string }> = {
 	wood: { path: "M-9 3.5L4.5-8L9-3.5L-4.5 8ZM-5.5 3.5L3-3.5M-2 5.5L5.5-.5", label: "Driftwood" },
 	scrap: { path: `M8.5 0L4.3 7.4H-4.3L-8.5 0L-4.3-7.4H4.3Z${ring(0, 0, 3.2)}`, label: "Scrap" },
 	stone: { path: "M-8.5 3.5L-5.5-4.5L1.5-8L8.5-2.5L6.5 5.5L-2.5 8ZM-5.5-4.5L-.5-1.5L1.5-8M-.5-1.5L6.5 5.5", label: "Stone" },
 	kelp: { path: "M0 9.5Q-6.5 4.5 0 0Q6.5-4.5 0-9.5M0 0Q5.5 1.5 7.5-3M0 4.5Q-5.5 4.5-7.5 .5", label: "Kelp" },
-	credits: { path: `${ring(0, 0, 8.5)}${ring(0, 0, 4.6)}`, label: "Credits" },
+	shell: { path: "M0 8.5L-8.5-1.5Q0-12 8.5-1.5ZM0 8.5L-4.5-6M0 8.5V-7.5M0 8.5L4.5-6", label: "Shell" },
+	ore: { path: `M-7.5 2L-4.5-6.5L3-7.5L8.5-1L5.5 6.5L-3 8.5Z${ring(-0.5, 0, 2.4)}`, label: "Ore" },
+	pearl: { path: `${ring(0, 0, 7)}M-3-3.5a4 4 0 0 1 3.5-1.5`, label: "Pearl" },
+	gem: { path: "M-4.5-9.5H4.5L9-3.5L0 9.5L-9-3.5ZM-9-3.5H9M-4.5-9.5L-2-3.5L0 9.5L2-3.5L4.5-9.5", label: "Aquamarine" },
 };
 const SIGNS = {
 	turn: "M7.5 1.5A7.5 7.5 0 1 1 3.5-6.6M3.5-10V-3.2L9-6.6Z",
@@ -137,7 +142,8 @@ const drawTool = (held: { id: string; name: string; up: boolean } | null | undef
 	tool.setAttribute("aria-label", held.id === "telescope" ? (held.up ? `${held.name}: lower it` : `${held.name}: raise it`) : held.name);
 	if (tool.dataset.barTool === held.id) return;
 	tool.dataset.barTool = held.id;
-	tool.replaceChildren(sign(signOf(held.id), held.id));
+	// A seed in hand (landbuild) is drawn as the picker draws it.
+	tool.replaceChildren(sign(itemOf(held.id)?.icon ?? signOf(held.id), held.id));
 };
 
 /**
@@ -317,15 +323,34 @@ for (const hear of ["pointerover", "focusin"] as const) {
 }
 
 // ── The picker ──────────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * Five tabs drawn as signs (construction, electrical, natural, tools, vehicles: catalog.ts), each a grid of pictures;
+ * a magnifier, or `/`, or any letter typed, opens a search across them all by name and the words each is found by.
+ * Nothing is written but what is typed and the name of the one pointed at. Tools and vehicles are Creative's.
+ */
 const sheet = $("[data-picker]");
-const GROUPS: { id: string; label: string; parts: readonly PartId[] }[] = [
-	{ id: "build", label: "Build", parts: PARTS.filter((part) => part.group === "build").map((part) => part.id) },
-	{ id: "fit", label: "Fit", parts: PARTS.filter((part) => part.group === "fit").map((part) => part.id) },
-	{ id: "live", label: "Live", parts: PARTS.filter((part) => part.group === "live").map((part) => part.id) },
-];
-/** What is built on the seabed: picked, the next tap on the bottom (or on a deck, for a foundation or an anchor) builds it. */
-const SEA: { id: SeabedId; label: string }[] = SEABED.map((one) => ({ id: one.id, label: one.label }));
-
+const tablist = document.createElement("div");
+tablist.className = "tabs";
+tablist.setAttribute("role", "tablist");
+tablist.setAttribute("aria-label", "Kinds");
+const find = document.createElement("label");
+find.className = "find";
+const findSign = document.createElement("button");
+findSign.type = "button";
+findSign.dataset.find = "";
+findSign.setAttribute("aria-label", "Search");
+findSign.title = "Search ( / )";
+findSign.append(sign(`${ring(-2, -2, 6)}M2.5 2.5L9 9`));
+const findText = document.createElement("input");
+findText.type = "search";
+findText.dataset.findText = "";
+findText.setAttribute("aria-label", "Search every kind");
+findText.autocomplete = "off";
+findText.spellcheck = false;
+find.append(findSign, findText);
+const head = document.createElement("div");
+head.className = "head";
+head.append(tablist, find);
 const groups = document.createElement("div");
 groups.className = "groups";
 const variants = document.createElement("div");
@@ -354,7 +379,12 @@ looks.append(variants, paints);
 const says = document.createElement("div");
 says.className = "says";
 says.append(told, figures);
-sheet.append(shut, groups, looks, says);
+sheet.append(shut, head, groups, looks, says);
+
+/** The tab that is out, kept while the page is; and what is typed in the search, "" for none. */
+let tab: Tab = "construction";
+let query = "";
+const creativeNow = () => app.game?.bar().free === true;
 
 /** Pictures are drawn a few to a frame, so that opening the picker does not hold the game up while sixty are made. */
 const waiting: { picture: HTMLImageElement; make: () => string }[] = [];
@@ -381,6 +411,7 @@ const tile = (label: string, data: Record<string, string>, make: () => string) =
 	button.className = "tile";
 	Object.assign(button.dataset, data);
 	button.setAttribute("aria-label", label);
+	button.title = label;
 	const picture = document.createElement("img");
 	picture.alt = "";
 	picture.draggable = false;
@@ -389,48 +420,169 @@ const tile = (label: string, data: Record<string, string>, make: () => string) =
 	later(picture, make);
 	return button;
 };
+/** A thing with no picture of its own (a tool, a vehicle), drawn as its sign. */
+const signTile = (label: string, data: Record<string, string>, path: string) => {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = "tile";
+	button.dataset.signed = "";
+	Object.assign(button.dataset, data);
+	button.setAttribute("aria-label", label);
+	button.title = label;
+	button.append(sign(path));
+	return button;
+};
+/** An item of the catalog as a picture to pick: a part or a seabed build drawn as itself, anything else as its sign. */
+const itemTile = (item: CatalogItem) => {
+	const data = { item: item.id, in: item.tab };
+	if (item.kind === "part") return tile(item.label, { ...data, part: item.ref }, () => app.game?.thumb(item.ref, 0, 0) ?? "");
+	if (item.kind === "sea") return tile(item.label, { ...data, sea: item.ref }, () => app.game?.seaThumb(item.ref as SeabedId) ?? "");
+	const picture = item.picture;
+	if (picture) return tile(item.label, { ...data, [item.kind]: item.ref }, picture);
+	return signTile(item.label, { ...data, [item.kind]: item.ref }, item.icon);
+};
 
 /** The part whose styles are out: the one last pointed at or picked. */
 let looked: PartId | null = null;
-let built = false;
+let builtFor = -1;
 const build = () => {
-	if (built) return;
-	built = true;
-	groups.replaceChildren(
-		...GROUPS.map((group) => {
-			const box = document.createElement("div");
-			box.className = "group";
-			box.dataset.group = group.id;
-			box.setAttribute("role", "group");
-			box.setAttribute("aria-label", group.label);
-			box.append(...group.parts.map((id) => tile(partOf(id)?.label ?? id, { part: id }, () => app.game?.thumb(id, 0, 0) ?? "")));
-			return box;
-		}),
-		(() => {
-			const box = document.createElement("div");
-			box.className = "group";
-			box.dataset.group = "sea";
-			box.setAttribute("role", "group");
-			box.setAttribute("aria-label", "Seabed");
-			box.append(
-				...SEA.map((one) => {
-					return tile(one.label, { sea: one.id }, () => app.game?.seaThumb(one.id) ?? "");
-				}),
-			);
-			return box;
-		})(),
-	);
-	paints.replaceChildren(
-		...COLOURS.map((colour, n) => {
+	if (builtFor === catalogVersion()) return;
+	builtFor = catalogVersion();
+	tablist.replaceChildren(
+		...TABS.map((one) => {
 			const button = document.createElement("button");
 			button.type = "button";
-			button.dataset.paint = String(n);
-			button.setAttribute("aria-label", colour.label);
-			button.setAttribute("aria-pressed", "false");
-			if (colour.tint) button.style.setProperty("--paint", `rgb(${colour.tint.map((v) => Math.round(v * 255)).join(" ")})`);
+			button.dataset.tab = one.id;
+			button.setAttribute("role", "tab");
+			button.setAttribute("aria-label", one.label);
+			button.title = one.label;
+			button.append(sign(one.icon, one.id));
 			return button;
 		}),
 	);
+	groups.replaceChildren(
+		...TABS.map((one) => {
+			const box = document.createElement("div");
+			box.className = "group";
+			box.dataset.group = one.id;
+			box.setAttribute("role", "tabpanel");
+			box.setAttribute("aria-label", one.label);
+			box.append(...inTab(one.id, true, catalog()).map(itemTile));
+			return box;
+		}),
+	);
+	if (!paints.childElementCount)
+		paints.replaceChildren(
+			...COLOURS.map((colour, n) => {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.dataset.paint = String(n);
+				button.setAttribute("aria-label", colour.label);
+				button.setAttribute("aria-pressed", "false");
+				if (colour.tint) button.style.setProperty("--paint", `rgb(${colour.tint.map((v) => Math.round(v * 255)).join(" ")})`);
+				return button;
+			}),
+		);
+};
+
+/** Shows the tab that is out, or what answers the search across every tab, best first. */
+const sift = () => {
+	const creative = creativeNow();
+	const found = query.trim() ? search(query, catalog(), creative) : null;
+	const rank = new Map((found ?? []).map((one, n) => [one.id, n]));
+	groups.toggleAttribute("data-searching", found !== null);
+	groups.toggleAttribute("data-none", found !== null && found.length === 0);
+	for (const box of $$<HTMLElement>(".group", groups)) {
+		let any = false;
+		for (const one of $$<HTMLElement>("[data-item]", box)) {
+			const item = itemOf(one.dataset.item ?? "");
+			const shown = !!item && (creative || !item.creative) && (found === null || rank.has(item.id));
+			one.hidden = !shown;
+			one.style.order = found ? String(rank.get(item?.id ?? "") ?? 0) : "";
+			any ||= shown;
+		}
+		box.hidden = found ? !any : box.dataset.group !== tab;
+		box.toggleAttribute("data-empty", !any);
+	}
+	for (const one of $$<HTMLButtonElement>("[data-tab]", tablist)) {
+		one.setAttribute("aria-selected", String(found === null && one.dataset.tab === tab));
+		one.tabIndex = one.dataset.tab === tab ? 0 : -1;
+		// A tab with nothing in it here (the vehicles, outside Creative) is not there.
+		one.hidden = inTab(one.dataset.tab as Tab, creative, catalog()).length === 0;
+	}
+	find.toggleAttribute("data-open", found !== null || document.activeElement === findText);
+};
+/** Brings a tab out, leaving any search, and the keyboard to its first picture. */
+export const pickerTab = (to: Tab | 1 | -1, focus = true) => {
+	const shown = TAB_IDS.filter((id) => !tablist.querySelector<HTMLElement>(`[data-tab="${id}"]`)?.hidden);
+	tab = to === 1 || to === -1 ? (shown[(shown.indexOf(tab) + to + shown.length) % shown.length] ?? tab) : to;
+	query = "";
+	findText.value = "";
+	sift();
+	hush();
+	audio.ui();
+	if (focus) firstShown()?.focus({ preventScroll: true });
+};
+const firstShown = () => $$<HTMLButtonElement>("button.tile", groups).filter((one) => !one.hidden && one.offsetParent !== null).sort((a, b) => Number(a.style.order || 0) - Number(b.style.order || 0))[0];
+/** Opens the search with the keyboard in it, and what was typed to open it. */
+const openFind = (typed = "") => {
+	find.toggleAttribute("data-open", true);
+	findText.focus({ preventScroll: true });
+	if (typed) {
+		findText.value += typed;
+		query = findText.value;
+		sift();
+	}
+};
+findSign.addEventListener("click", () => (find.hasAttribute("data-open") && !query ? (findText.blur(), find.removeAttribute("data-open")) : openFind()));
+findText.addEventListener("input", () => {
+	query = findText.value;
+	sift();
+	hush();
+});
+/** The name of what was pointed at is let go when what is shown changes under it (a finger's tap leaves the pointer where it was). */
+const hush = () => {
+	delete told.dataset.held;
+	told.dataset.key = "";
+	told.replaceChildren();
+	pickerKey = "";
+	drawPicker();
+};
+findText.addEventListener("blur", () => {
+	if (!query.trim()) find.removeAttribute("data-open");
+});
+findText.addEventListener("keydown", (event) => {
+	// Enter takes the best of what is found and puts the picker away, to build with it at once.
+	if (event.key === "Enter") {
+		event.preventDefault();
+		event.stopPropagation();
+		const best = firstShown();
+		if (!best) return audio.deny();
+		best.click();
+		if (best.dataset.part) picker(false);
+	}
+	if (event.key === "ArrowDown") {
+		event.preventDefault();
+		firstShown()?.focus({ preventScroll: true });
+	}
+});
+tablist.addEventListener("click", (event) => {
+	const on = (event.target as Element).closest<HTMLElement>("[data-tab]");
+	if (on?.dataset.tab) pickerTab(on.dataset.tab as Tab, event.detail === 0);
+});
+/** Whether the search has the keyboard: what is typed is a word, not a key of the game's. */
+export const pickerTyping = () => pickerOpen() && document.activeElement === findText;
+/** Escape: a search is let go first, then the picker is put away. */
+export const pickerBack = () => {
+	if (query || find.hasAttribute("data-open")) {
+		query = "";
+		findText.value = "";
+		findText.blur();
+		find.removeAttribute("data-open");
+		sift();
+		return;
+	}
+	picker(false);
 };
 
 /** What a part takes, drawn: each thing it is made of and how many, the ones short marked. */
@@ -449,13 +601,20 @@ const bill = (id: string, style: number) => {
 	);
 	return span;
 };
-const tell = (id: PartId | null, style = 0, words = "") => {
-	const key = `${id}|${style}|${words}`;
+/** Names the part pointed at, with its bill; `quiet`, the name is there for a screen reader only and the bill is all that shows. */
+const tell = (id: PartId | null, style = 0, words = "", quiet = false) => {
+	const key = `${id}|${style}|${words}|${quiet}`;
 	if (told.dataset.key === key) return;
 	told.dataset.key = key;
-	if (!id) return void told.replaceChildren(words);
+	if (!id) {
+		const said = document.createElement("span");
+		said.textContent = words;
+		if (quiet) said.className = "sr";
+		return void told.replaceChildren(said);
+	}
 	const name = document.createElement("b");
 	name.textContent = partName(id, style);
+	if (quiet) name.className = "sr";
 	told.replaceChildren(name, bill(id, style));
 };
 
@@ -485,7 +644,7 @@ const drawPicker = () => {
 	for (const one of $$<HTMLButtonElement>("[data-style]", variants)) one.setAttribute("aria-pressed", String(mine !== null && Number(one.dataset.style) === mine.style));
 	for (const one of $$<HTMLButtonElement>("[data-paint]", paints)) one.setAttribute("aria-pressed", String(held !== null && Number(one.dataset.paint) === held.colour));
 	paints.toggleAttribute("data-off", held === null);
-	if (!told.dataset.held) tell(looked, mine?.style ?? 0);
+	if (!told.dataset.held) tell(looked, mine?.style ?? 0, "", true);
 	// What has been built, counted: signs and figures, with the whole of it in words for whoever asks.
 	const said = game.builtSaid();
 	const f = said.figures;
@@ -524,6 +683,10 @@ export const picker = (open: boolean) => {
 		waiting.length = 0;
 		looked = null;
 		delete told.dataset.held;
+		query = "";
+		findText.value = "";
+		find.removeAttribute("data-open");
+		if (document.activeElement instanceof HTMLElement && sheet.contains(document.activeElement)) document.activeElement.blur();
 		// The view has the mouse back if it had it: the next click is then a part set down, not the mouse given over.
 		if (hadMouse) app.holdMouse();
 		return;
@@ -531,6 +694,13 @@ export const picker = (open: boolean) => {
 	hadMouse = document.pointerLockElement !== null;
 	app.dropMouse();
 	build();
+	// Pictures not drawn when it was last put away are asked for again.
+	for (const one of $$<HTMLImageElement>("button.tile img[hidden]", groups)) {
+		const button = one.closest<HTMLElement>("button");
+		const item = itemOf(button?.dataset.item ?? "");
+		if (item?.kind === "part") later(one, () => app.game?.thumb(item.ref, 0, 0) ?? "");
+		else if (item?.kind === "sea") later(one, () => app.game?.seaThumb(item.ref as SeabedId) ?? "");
+	}
 	const state = lastState;
 	// A phone shows the bar's first few places only: the place to fill is one of those.
 	const most = touchMode() ? PHONE_SLOTS : BAR_SLOTS;
@@ -538,10 +708,15 @@ export const picker = (open: boolean) => {
 		const empty = state.slots.slice(0, most).findIndex((slot) => slot === null);
 		game.barChoose(empty >= 0 ? empty : state.at < 0 ? 0 : most - 1);
 	}
+	// The tab of the part in hand is the one out.
+	const holding = state ? (state.slots[state.at] ?? null) : null;
+	const its = holding ? itemOf(`part:${holding.id}`) : undefined;
+	if (its) tab = its.tab;
+	sift();
 	pickerKey = "";
 	looked = null;
 	audio.ui();
-	sheet.querySelector<HTMLButtonElement>("[data-part]")?.focus({ preventScroll: true });
+	(groups.querySelector<HTMLButtonElement>(`[data-part="${holding?.id ?? ""}"]:not([hidden])`) ?? firstShown())?.focus({ preventScroll: true });
 };
 export const togglePicker = () => picker(!pickerOpen());
 more.addEventListener("click", togglePicker);
@@ -562,12 +737,33 @@ const sea = (id: SeabedId) => {
 	app.game?.barChoose(-1);
 	app.game?.setTool(id);
 };
+/** Anything else picked: a tool into the hand, a boat or an aircraft to be at the helm of (Creative), or what its own code does. */
+const take = (item: CatalogItem) => {
+	const game = app.game;
+	if (!game) return;
+	if (item.kind === "tool") {
+		picker(false);
+		game.barChoose(-1);
+		game.holdTool(item.ref);
+		return audio.choose();
+	}
+	if (item.kind === "vessel") {
+		picker(false);
+		if (!game.takeVessel(item.ref)) return audio.deny();
+		return audio.choose();
+	}
+	if (item.pick) {
+		picker(false);
+		item.pick();
+		audio.choose();
+	}
+};
 sheet.addEventListener("click", (event) => {
 	const game = app.game;
 	const target = event.target as Element;
 	if (!game || !lastState || dragged) return;
 	// A click on the dimmed scene, not on anything, shuts it.
-	if (target === sheet || target === groups || target === looks || target === says) return picker(false);
+	if (target === sheet || target === groups || target === looks || target === says || target === head) return picker(false);
 	const at = lastState.at;
 	const paint = target.closest<HTMLElement>("[data-paint]");
 	const held = lastState.slots[at] ?? null;
@@ -581,13 +777,19 @@ sheet.addEventListener("click", (event) => {
 		return give(at, pick.dataset.part, pick.dataset.style === undefined ? undefined : Number(pick.dataset.style));
 	}
 	const under = target.closest<HTMLElement>("[data-sea]");
-	if (under?.dataset.sea) sea(under.dataset.sea as SeabedId);
+	if (under?.dataset.sea) return sea(under.dataset.sea as SeabedId);
+	const other = itemOf(target.closest<HTMLElement>("[data-item]")?.dataset.item ?? "");
+	if (other) take(other);
 });
-// Pointing at a picture, or coming to it with the keyboard, names it and brings its styles out.
+/**
+ * Pointing at a picture names it, for as long as it is pointed at, and brings its styles out. Coming to it with the
+ * keyboard does the same but says the name only to a screen reader, and a tab is never named but so: the signs alone.
+ */
 const point = (event: Event) => {
-	const on = (event.target as Element).closest<HTMLElement>("[data-part], [data-sea], [data-paint], [data-figure]");
+	const on = (event.target as Element).closest<HTMLElement>("[data-part], [data-item], [data-paint], [data-figure], [data-tab]");
 	if (!on) return;
 	told.dataset.held = "1";
+	const quiet = event.type === "focusin" || on.dataset.tab !== undefined;
 	if (on.dataset.part) {
 		if (on.dataset.style === undefined && looked !== on.dataset.part) {
 			looked = on.dataset.part as PartId;
@@ -595,24 +797,68 @@ const point = (event: Event) => {
 			drawPicker();
 		}
 		const held = lastState?.slots[lastState.at] ?? null;
-		return tell(on.dataset.part as PartId, Number(on.dataset.style ?? (held?.id === on.dataset.part ? held.style : 0)));
+		return tell(on.dataset.part as PartId, Number(on.dataset.style ?? (held?.id === on.dataset.part ? held.style : 0)), "", quiet);
 	}
-	tell(null, 0, on.dataset.figure ? (figures.getAttribute("aria-label") ?? "") : (on.getAttribute("aria-label") ?? ""));
+	tell(null, 0, on.dataset.figure ? (figures.getAttribute("aria-label") ?? "") : (on.getAttribute("aria-label") ?? ""), quiet);
 };
 sheet.addEventListener("pointerover", point);
 sheet.addEventListener("focusin", point);
-/** The picker's own keys: the arrows walk the pictures, a number chooses the place to fill. True if the key was its. */
+/** The pictures the keyboard can come to, in the order they are seen: along each row, then down. */
+const walkable = () =>
+	$$<HTMLButtonElement>("button.tile, [data-paint]", sheet)
+		.filter((one) => !one.hidden && one.offsetParent !== null)
+		.map((one) => ({ one, box: one.getBoundingClientRect() }))
+		.sort((a, b) => (Math.abs(a.box.top - b.box.top) > a.box.height / 2 ? a.box.top - b.box.top : a.box.left - b.box.left));
+/**
+ * The picker's own keys: the arrows walk the pictures (up and down a row at a time), Q and E or Tab and Shift Tab
+ * change the tab, a number chooses the place to fill, and `/` or any letter starts a search. True if the key was its.
+ */
 export const pickerKeyDown = (event: KeyboardEvent) => {
 	if (!pickerOpen()) return false;
+	const typing = document.activeElement === findText;
+	if (event.key === "Tab") {
+		pickerTab(event.shiftKey ? -1 : 1);
+		return true;
+	}
+	if (typing) return false;
 	if (/^[1-9]$/.test(event.key)) {
 		app.game?.barChoose(Number(event.key) - 1);
 		return true;
 	}
-	const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-	if (!step) return false;
-	const all = $$<HTMLButtonElement>("button.tile, [data-paint]", sheet).filter((one) => !one.hidden && one.offsetParent !== null);
-	const at = all.indexOf(document.activeElement as HTMLButtonElement);
-	all[(at + step + all.length) % all.length]?.focus();
+	const letter = event.key.length === 1 ? event.key.toLowerCase() : "";
+	if (letter === "q" || letter === "e") {
+		pickerTab(letter === "e" ? 1 : -1);
+		return true;
+	}
+	if (letter === "/") {
+		openFind();
+		return true;
+	}
+	if (/^[a-z]$/.test(letter)) {
+		openFind(event.key);
+		return true;
+	}
+	const [dx, dy] = event.key === "ArrowRight" ? [1, 0] : event.key === "ArrowLeft" ? [-1, 0] : event.key === "ArrowDown" ? [0, 1] : event.key === "ArrowUp" ? [0, -1] : [0, 0];
+	if (!dx && !dy) return false;
+	const all = walkable();
+	const at = all.findIndex((one) => one.one === document.activeElement);
+	const from = all[at];
+	if (!from) {
+		all[0]?.one.focus();
+		return true;
+	}
+	if (dx) {
+		all[(at + dx + all.length) % all.length]?.one.focus();
+		return true;
+	}
+	// Up or down: the nearest picture in the next row that way.
+	const [x, y] = [from.box.left + from.box.width / 2, from.box.top + from.box.height / 2];
+	const next = all
+		.filter((one) => (one.box.top + one.box.height / 2 - y) * dy > from.box.height / 2)
+		.map((one) => ({ one: one.one, far: Math.abs(one.box.top + one.box.height / 2 - y) * 3 + Math.abs(one.box.left + one.box.width / 2 - x) }))
+		.sort((a, b) => a.far - b.far)[0];
+	if (next) next.one.focus();
+	else if (dy < 0) tablist.querySelector<HTMLButtonElement>(`[data-tab="${tab}"]`)?.focus();
 	return true;
 };
 

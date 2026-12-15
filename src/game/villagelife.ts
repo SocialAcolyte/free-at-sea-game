@@ -17,6 +17,7 @@ import { createMissions, type GoalLine, type Mission, type MissionSave, type Mis
 import { blob, box, cone, FRAGMENT, LAMP, painted, post, type Rgb, riding, shade, STILL, taper, turned, vertexRiding } from "./shapes";
 import type { ItemId } from "./survive";
 import { KIND_LABEL, type Village, type Ware } from "./villages";
+import { ITEMS } from "./saga";
 
 /** Somebody near enough to talk to, as `npcs.ts` says who they are. */
 export interface Person {
@@ -58,15 +59,17 @@ export interface LifeDeps {
 	has(item: ItemId): number;
 	give(item: ItemId, n: number): void;
 	take(item: ItemId, n: number): void;
-	/** The purse: what is in it (null where nothing is paid for), and paying into and out of it. */
-	credits(): number | null;
-	pay(amount: number): boolean;
-	earn(amount: number): void;
-	/** What one of something sells for in the ordinary way. */
+	/** What is in the bag alone, and taking from it: away from home a trade is paid from what is carried, not the store. */
+	carried?(item: ItemId): number;
+	takeCarried?(item: ItemId, n: number): void;
+	/** Whether things are had for nothing (Creative): no trade is asked for them. */
+	free(): boolean;
+	/** What one of something is worth in the ordinary way, for a trade. */
 	price(item: ItemId): number;
 	itemName(item: ItemId, n: number): string;
 	built(what: string): number;
-	tier(): number;
+	/** The size of what is built (size.ts). */
+	size(): number;
 	renown: { gain(amount: number, label: string): number; total(): number };
 	plan(id: string): void;
 	settler(name: string, trade: string): void;
@@ -166,14 +169,13 @@ export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 		}
 		return deps.place?.(key) ?? null;
 	};
-	const view = (): MissionView => ({ has: (item) => deps.has(item), built: (what) => deps.built(what), tier: () => deps.tier(), now: deps.now() });
+	const view = (): MissionView => ({ has: (item) => deps.has(item), built: (what) => deps.built(what), size: () => deps.size(), now: deps.now() });
 	const nameOf = (item: ItemId, n: number) => deps.itemName(item, n).toLowerCase();
 
 	const missions = createMissions(deps.save?.missions, {
 		renown: (amount, label) => void deps.renown.gain(amount, label),
 		give: (item, n) => deps.give(item, n),
 		take: (item, n) => deps.take(item, n),
-		credits: (amount) => deps.earn(amount),
 		plan: (id) => deps.plan(id),
 		settler(from, trade) {
 			const who = deps.people.roster(storyOf(from)?.id ?? "")?.find((one) => one.trade === trade);
@@ -263,7 +265,7 @@ export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 					close();
 				});
 			}
-			const offer = missions.offerFrom(v.kind, person.trade, view());
+			const offer = missions.offerFrom(v.kind, person.trade);
 			if (offer) {
 				return show({ who: who(), says: offer.ask, choices: [choice("I will do it", `${offer.title} · Pays ${rewardText(offer.reward, nameOf)}`), choice("Not now")] }, (n) => {
 					if (n === 0 && take(offer, v.id)) {
@@ -274,17 +276,16 @@ export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 				});
 			}
 		}
-		// Nothing to ask: what they have to say just now, and what there is to buy, to sell, or to hear of.
+		// Nothing to ask: what they have to say just now, and what there is to trade for, or to hear of.
 		const chain = v.story ? missions.chain(v.kind) : { done: 0, of: 0 };
-		const says = smallTalk(v.kind, { light: deps.light(), weather: deps.weather(), tier: deps.tier(), renown: deps.renown.total(), done: chain.done, of: chain.of, met: !first, turn: person.turn + hashOf(person.id) });
+		const says = smallTalk(v.kind, { light: deps.light(), weather: deps.weather(), size: deps.size(), renown: deps.renown.total(), done: chain.done, of: chain.of, met: !first, turn: person.turn + hashOf(person.id) });
 		const sells = wares(v);
 		const lead = v.story ? leadIn(v, person.trade) : null;
-		const choices = [choice("Good day"), ...(sells.length ? [choice("What do you sell?", sells.map((w) => w.label).join(" · "))] : []), ...(sellable(v).length ? [choice("I have things to sell", "They pay well here for some")] : []), ...(lead ? [choice("Is there work?")] : [])];
-		const acts = ["bye", ...(sells.length ? ["buy"] : []), ...(sellable(v).length ? ["sell"] : []), ...(lead ? ["work"] : [])];
+		const choices = [choice("Good day"), ...(sells.length ? [choice("What will you trade?", sells.map((w) => w.label).join(" · "))] : []), ...(lead ? [choice("Is there work?")] : [])];
+		const acts = ["bye", ...(sells.length ? ["buy"] : []), ...(lead ? ["work"] : [])];
 		return show({ who: who(deps.weather() === "Storm" ? "sad" : "fine"), says, choices }, (n) => {
 			const act = acts[n];
 			if (act === "buy") return shop(v, who(), 0);
-			if (act === "sell") return buyFrom(v, who());
 			if (act === "work" && lead) return show({ who: who(), says: lead, choices: [choice("I will ask")] }, close);
 			close();
 		});
@@ -293,66 +294,87 @@ export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 	const leadIn = (v: Village, but: string) => {
 		for (const role of v.roles) {
 			if (role.trade === but) continue;
-			if (missions.heldFrom(v.kind, role.trade) || missions.offerFrom(v.kind, role.trade, view())) return `Ask the ${role.trade.toLowerCase()}. There is something on their mind, and it is not mine to tell.`;
+			if (missions.heldFrom(v.kind, role.trade) || missions.offerFrom(v.kind, role.trade)) return `Ask the ${role.trade.toLowerCase()}. There is something on their mind, and it is not mine to tell.`;
 		}
 		return missions.chainDone(v.kind) ? null : "Not from me. Look at the board.";
 	};
 
-	// ---- Buying and selling -----------------------------------------------------------------------------------
+	// ---- Trading -----------------------------------------------------------------------------------------------
 
-	/** What a village has for sale just now: fuel only where there are tanks to put it in. */
+	/** What a village has to trade just now: fuel only where there are tanks to put it in. */
 	const wares = (v: Village): Ware[] => v.sells.filter((w) => w.fuel === undefined || !!deps.refuel);
-	/** What the player carries that a village pays over the odds for, and what it pays for all of it. */
-	const sellable = (v: Village) =>
-		(Object.entries(v.buys) as [ItemId, number][])
-			.map(([item, rate]) => ({ item, n: deps.has(item), pays: Math.max(1, Math.round(deps.price(item) * rate)) }))
-			.filter((one) => one.n > 0)
-			.sort((a, b) => b.n * b.pays - a.n * a.pays);
+	/** What one of something is worth to a village: over the odds for what it is short of. */
+	const worthTo = (v: Village, item: ItemId) => Math.max(1, Math.round(deps.price(item) * (v.buys[item] ?? 0.9)));
+	/** What can be paid with: at home the store as well, away from it only what is carried. */
+	const away = () => !deps.home().here && deps.carried !== undefined;
+	const holds = (item: ItemId) => (away() ? (deps.carried?.(item) ?? 0) : deps.has(item));
+	const payOut = (item: ItemId, n: number) => (away() && deps.takeCarried ? deps.takeCarried(item, n) : deps.take(item, n));
+	/** Pearls and aquamarines are kept back: they are given only when nothing commoner makes up a price. */
+	const PRECIOUS: ReadonlySet<ItemId> = new Set<ItemId>(["pearl", "gem"]);
+	/**
+	 * What the player would give for something worth `worth`, as little over it as can be: one kind of thing that makes
+	 * it up alone with the least to spare, or else the commonest things first. Pearls and aquamarines go only when the
+	 * rest is not enough. Null when all that can be paid with is not enough.
+	 */
+	const tradeFor = (v: Village, worth: number): [ItemId, number][] | null => {
+		const held = (Object.keys(ITEMS) as ItemId[]).filter((item) => holds(item) > 0);
+		const byWorth = (list: ItemId[]) => list.sort((a, b) => worthTo(v, a) - worthTo(v, b) || (v.buys[b] ?? 0) - (v.buys[a] ?? 0));
+		const common = byWorth(held.filter((item) => !PRECIOUS.has(item)));
+		// One kind alone, with the least to spare.
+		let best: { item: ItemId; n: number; over: number } | null = null;
+		for (const item of common) {
+			const each = worthTo(v, item);
+			const n = Math.ceil(worth / each);
+			if (n > holds(item)) continue;
+			const over = n * each - worth;
+			if (!best || over < best.over) best = { item, n, over };
+		}
+		if (best) return [[best.item, best.n]];
+		// Else the commonest first, and what is precious last.
+		const give: [ItemId, number][] = [];
+		let left = worth;
+		for (const item of [...common, ...byWorth(held.filter((item) => PRECIOUS.has(item)))]) {
+			if (left <= 0) break;
+			const each = worthTo(v, item);
+			const n = Math.min(holds(item), Math.ceil(left / each));
+			give.push([item, n]);
+			left -= n * each;
+		}
+		return left > 0 ? null : give;
+	};
+	const tradeText = (give: [ItemId, number][]) => give.map(([item, n]) => `${n} ${nameOf(item, n)}`).join(" · ");
 	const shop = (v: Village, who: Card["who"], from: number) => {
 		const all = wares(v);
 		const page = all.slice(from, from + 3);
-		const purse = deps.credits();
+		const free = deps.free();
 		const more = all.length > from + 3;
+		const asks = page.map((w) => (free ? [] : tradeFor(v, w.price)));
 		show(
 			{
 				who,
-				says: purse === null ? "Take what you need." : `What will it be? You have ${purse} credits.`,
-				choices: [...page.map((w) => choice(w.label, `${w.item ? `${w.n ?? 1} ${nameOf(w.item, w.n ?? 1)}` : `${w.fuel ?? 0} litres`} · ${w.price} credits`, purse !== null && purse < w.price)), choice(more ? "What else?" : "That is all")],
+				says: free ? "Take what you need." : "What will it be? I take things for things.",
+				choices: [...page.map((w, i) => choice(w.label, `${w.item ? `${w.n ?? 1} ${nameOf(w.item, w.n ?? 1)}` : `${w.fuel ?? 0} litres`}${asks[i]?.length ? ` · for ${tradeText(asks[i] ?? [])}` : asks[i] ? "" : " · you have not enough to trade"}`, !asks[i])), choice(more ? "What else?" : "That is all")],
 			},
 			(n) => {
 				const ware = page[n];
 				if (!ware) return more ? shop(v, who, from + 3) : close();
-				// The price is checked before anything goes into a tank: what is poured cannot be taken back.
-				const purse = deps.credits();
-				if (purse !== null && purse < ware.price) {
+				// What is asked is checked before anything goes into a tank: what is poured cannot be taken back.
+				const give = free ? [] : tradeFor(v, ware.price);
+				if (!give) {
 					deps.sound?.("deny");
-					deps.news("Not enough credits", "bad");
+					deps.news("Not enough to trade", "bad");
 				} else if (ware.fuel !== undefined && !deps.refuel?.(ware.fuel)) {
 					deps.sound?.("deny");
 					deps.news("The tanks are full");
-				} else if (!deps.pay(ware.price)) {
-					deps.sound?.("deny");
-					deps.news("Not enough credits", "bad");
 				} else {
+					for (const [item, count] of give) payOut(item, count);
 					if (ware.item) deps.give(ware.item, ware.n ?? 1);
 					deps.sound?.("coin");
-					deps.news(`Bought: ${ware.label}`, "good");
+					deps.news(`Traded: ${ware.label}${give.length ? ` for ${tradeText(give)}` : ""}`, "good");
 				}
 				shop(v, who, from);
 			},
 		);
-	};
-	const buyFrom = (v: Village, who: Card["who"]) => {
-		const lots = sellable(v).slice(0, 3);
-		if (!lots.length) return show({ who, says: "You have nothing I am short of. Come back when you have.", choices: [choice("I will")] }, close);
-		show({ who, says: "Let me see what you have.", choices: [...lots.map((lot) => choice(`Sell ${lot.n} ${nameOf(lot.item, lot.n)}`, `${lot.n * lot.pays} credits`)), choice("That is all")] }, (n) => {
-			const lot = lots[n];
-			if (!lot) return close();
-			deps.take(lot.item, lot.n);
-			deps.earn(lot.n * lot.pays);
-			deps.sound?.("coin");
-			buyFrom(v, who);
-		});
 	};
 
 	// ---- The notice board -------------------------------------------------------------------------------------
@@ -397,7 +419,7 @@ export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 
 	let askAt = 8;
 	const askAtHome = () => {
-		const offer = missions.offerAtBase(view());
+		const offer = missions.offerAtBase();
 		// One of theirs at a time; the rubbish can always be asked for again, but not while there is anything better to ask.
 		if (!offer || missions.active(view()).some((one) => one.mission.chain === "home")) return false;
 		const who = { ...deps.settlerFace(), mood: "fine" as Mood };
@@ -558,13 +580,6 @@ export const createVillageLife = (scene: TessellateScene, deps: LifeDeps) => {
 		/** Puts a card away without answering it: Escape, or walking off. */
 		leave() {
 			if (open) close();
-		},
-		/** The village whose market the player is standing in, if any: what it pays for one of something. */
-		market(): { village: Village; pays(item: ItemId): number } | null {
-			const me = deps.me();
-			if (!me.afoot) return null;
-			const v = deps.villages().find((one) => one.sells.length > 0 && Math.hypot(one.x - me.x, one.z - me.z) < one.extent);
-			return v ? { village: v, pays: (item) => Math.max(1, Math.round(deps.price(item) * (v.buys[item] ?? 0.9))) } : null;
 		},
 		/** Called every frame. */
 		tick(dt: number) {

@@ -93,7 +93,8 @@ export default [
 			const gone = rows.findIndex((r) => r[0] === 0) / 60;
 			const most = Math.max(...rows.map((r) => r[1]));
 			say(ctx, "a knock of 0.9", { secondsUntilGone: +gone.toFixed(2), mostRadians: +most.toFixed(4), degrees: +((most * 180) / Math.PI).toFixed(2) });
-			close(gone, 0.6, 0.05, "it dies away at 1.5 a second");
+			// A knock this heavy first holds the world for most of 80 ms (game/feel.ts `hitstop`), and the knock with it.
+			close(gone, 0.6 + 0.076, 0.05, "it dies away at 1.5 a second, after the hold a heavy knock gives");
 			more(most, 0.008, "it shows");
 			less(most, 0.06, "and is no more than a few degrees");
 			equal(new Set(rows.map((r) => r[2])).size, 1, "the heading aimed along is not moved by it");
@@ -656,6 +657,78 @@ export default [
 			await game.waitFor(`g.testBlocks().count === ${quick + 1}`, { timeout: 4000, what: "a click to set one part down, as before" });
 			await sleep(300);
 			equal((await game.call(`g.testBlocks()`)).count, quick + 1, "one part, and no more");
+		},
+	},
+	{
+		name: "grace",
+		about:
+			"Forgiving where it should be (game/feel.ts): Jump pressed a moment before the edge is reached is done when it is, and a moment after stepping back from it still goes over (both were refused); a heavy knock holds the world as a clean blow does; a code typed at the Menu is done and marks the world; the pilot's sequence brings a word from the sea; nobody is rubber-banded outside a race",
+		timeout: 180000,
+		async run(ctx) {
+			const game = await colonist(ctx);
+			// A deck wide enough that its middle is out of a vault's reach of any edge (the starter raft is all within it), clear of the raft to its west.
+			const at = (await game.call(`g.testBlocks()`)).at;
+			const O = -26;
+			await game.call(`(() => { for (let x = 0; x < 12; x++) for (let z = -6; z <= 6; z++) g.testBlock(${at[0] + O} + x, 0, ${at[2]} + z, "floor", 0, 0); })()`);
+			const home = await game.call(`(g.testStand(0, 0), { x: g.debug().me.x, z: g.debug().me.z })`);
+			const middle = (await game.call(`g.testCellAt([${at[0] + O + 6}, 0, ${at[2]}])`)).middle;
+			const stand = `g.testStand(${middle.x - home.x}, ${middle.z - home.z}); g.camera.face(0);`;
+			equal(await game.call(`(() => { ${stand} g.testRun(0.3); return g.testEdge().edge; })()`), null, "the deck's middle is no edge");
+			// Walking (not running) from the middle of the deck to its edge, Jump pressed at frame `press` (-1: never).
+			const walk = (press) =>
+				game.call(
+					`(() => { ${stand} g.testRun(0.4); g.testDrive(0, 0.5); let first = -1, went = -1; for (let k = 0; k < 600; k++) { if (k === ${press}) g.act("jump"); g.testRun(1 / 60, 1 / 60); const d = g.debug(); if (first < 0 && g.testEdge().edge) first = k; if (went < 0 && d.swimmer.moving) went = k; if (went >= 0 || (first >= 0 && k > first + 40)) break; } g.testDrive(null); g.testRun(1.2); return { first, went }; })()`,
+				);
+			const plain = await walk(-1);
+			more(plain.first, 10, "the edge is a walk away from the middle");
+			equal(plain.went, -1, "walking up to the edge does not go over it");
+			const early = await walk(plain.first - 6);
+			const tooEarly = await walk(Math.max(0, plain.first - 40));
+			say(ctx, "Jump pressed before the edge", { edgeAtFrame: plain.first, pressed6FramesEarlyWentAt: early.went, pressed40FramesEarlyWentAt: tooEarly.went, was: "refused both times" });
+			truthy(early.went >= plain.first - 6 && early.went <= plain.first + 2, "pressed a tenth of a second early, it is done as the edge is reached");
+			equal(tooEarly.went, -1, "pressed two thirds of a second early, it is refused");
+
+			// At the rail, then stepping back from it: Jump pressed `after` frames after the edge has gone from in front of them.
+			const back = (after) =>
+				game.call(
+					`(() => { ${stand} g.testRun(0.4); g.testDrive(0, 0.5); for (let k = 0; k < 600 && !g.testEdge().edge; k++) g.testRun(1 / 60, 1 / 60); g.testRun(0.2); g.testDrive(0, -0.5); let gone = -1, went = -1; for (let k = 0; k < 120; k++) { g.testRun(1 / 60, 1 / 60); if (gone < 0 && !g.testEdge().edge) gone = k; if (gone >= 0 && k === gone + ${after}) g.act("jump"); if (went < 0 && g.debug().swimmer.moving) went = k; if (went >= 0) break; } g.testDrive(null); g.testRun(1.2); return { gone, went }; })()`,
+				);
+			const soon = await back(4);
+			const late = await back(30);
+			say(ctx, "Jump pressed after stepping back", { fourFramesAfter: soon, thirtyFramesAfter: late, was: "refused both times" });
+			truthy(soon.gone >= 0 && soon.went >= 0, "a fifteenth of a second after stepping back, it still goes over");
+			equal(late.went, -1, "half a second after, it does not");
+
+			// A heavy knock holds the world for a moment; a light one does not.
+			// Read in the same call: the page's own frames would use the hold up before a second call.
+			const heavy = await game.call(`(() => { g.testRun(1); g.camera.kick(0.9); g.testRun(1 / 60, 1 / 60); return g.debug().feel.hitstop; })()`);
+			const light = await game.call(`(() => { g.testRun(1.5); g.camera.kick(0.2); g.testRun(1 / 60, 1 / 60); return g.debug().feel.hitstop; })()`);
+			say(ctx, "the hold after a knock", { heavy: +heavy.toFixed(3), light });
+			more(heavy, 0.03, "a heavy knock holds the world");
+			equal(light, 0, "a light one does not");
+
+			// No race: nobody is given more or less way.
+			equal(await game.call(`g.banded()`), 1, "outside a race the craft is given its own way");
+
+			// A code typed at the Menu, after ~.
+			await game.call(`g.testBody({ lives: 1 })`);
+			await game.page.press("~");
+			await game.waitDom(`document.activeElement === document.querySelector("[data-code]")`, { what: "the code line to take the keys" });
+			await game.dom(`(() => { const f = document.querySelector("[data-code]"); f.value = "mended"; f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
+			more(await game.g(`d.body.lives`), 1, "MENDED gives the lives back");
+			truthy(await game.call(`g.cheated()`), "and marks the world as one a code was used in");
+			truthy(/marked/i.test(await game.text("[data-code-said]")), "the Menu says so");
+			await game.dom(`(() => { const f = document.querySelector("[data-code]"); f.value = "no such thing"; f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
+			truthy(/no such code/i.test(await game.text("[data-code-said]")), "anything else is no code");
+			await game.dom(`(() => { const f = document.querySelector("[data-code]"); f.value = "midnight"; f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
+			more(await game.call(`g.testClock().cycle`), 0.72, "MIDNIGHT puts the hour in the night");
+			await game.dom(`document.querySelector("[data-code]").blur()`);
+			await game.page.press("Escape");
+
+			// The pilot's sequence, typed at play.
+			for (const key of ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"]) await game.page.press(key, 20);
+			await game.waitText("[data-news]", /fair winds/i);
+			truthy(true, "the pilot's sequence brings a word from the sea");
 		},
 	},
 ];

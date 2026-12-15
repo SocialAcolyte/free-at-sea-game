@@ -6,15 +6,15 @@ import "./hud.css";
 import { fmt } from "../game/economy";
 import { face, scribble } from "../game/faces";
 import { type Act, type Ui } from "../game/game";
-import { $, $$, again, body, calm, canvas, esc, keys, prefs } from "./app";
-import { feel, type FeelKind, hurt } from "./feel";
+import { $, $$, again, body, calm, canvas, esc, keys, prefs, remember } from "./app";
+import { feel, type FeelKind, hurt, pop } from "./feel";
 import { drawBar } from "./hotbar";
+import { engineSign, newsNumber, newsSign, pathOf, phaseSign, sign, signCorner, signEl, signReadouts } from "./icons";
 import { touchMode } from "./input";
+import "./purpose";
 import { tour } from "./tour";
 
 const el = {
-	credits: $("[data-credits]"),
-	creditsRow: $("[data-hud-credits]"),
 	cells: $("[data-cells]"),
 	residents: $("[data-residents]"),
 	residentsRow: $("[data-hud-residents]"),
@@ -36,6 +36,96 @@ const el = {
 	news: $("[data-news]"),
 	self: $("[data-self]"),
 	helm: $("[data-helm]"),
+};
+
+// The readouts and the corner are signs, each with its word kept beside it at no size (icons.ts).
+signReadouts(document);
+signCorner(document);
+// The helm's: a dial before the speed, a compass rose before the heading, the throttle's sign for the engine's word,
+// a pump or a battery before the tank's line, and a wheel before the mark steered for.
+(() => {
+	const before = (selector: string, name: string, mark = "") => {
+		const at = $(selector);
+		const svg = signEl(name);
+		if (mark) svg.dataset[mark] = "";
+		at.before(svg);
+		return svg;
+	};
+	before("[data-helm-knots]", "speed");
+	before("[data-helm-heading]", "heading");
+	const engine = $("[data-helm-engine]");
+	const box = document.createElement("span");
+	box.className = "throttle";
+	engine.replaceWith(box);
+	box.append(engine);
+	before("[data-helm-engine]", "ahead", "helmThrottle");
+	before("[data-helm-fuel-label]", "fuel", "helmFuelSign");
+	before("[data-helm-mark]", "steer");
+	// The tier's name is its sign, and the name its tip.
+	for (const tier of $$(".tier, .rank")) tier.prepend(signEl("tier"));
+})();
+
+/**
+ * The words of the prompts, the goal line and the hint line are drawn only while the hints are on: F1, the "?" at the
+ * foot of the view, or Settings. In a first game the "?" glows for its first half minute, to be found.
+ */
+const HINTS_FIRST_MS = 30000;
+let hintsFirst = 0;
+export const hintsOn = () => body.hasAttribute("data-hints");
+export const setHints = (on: boolean, keep = true) => {
+	body.toggleAttribute("data-hints", on);
+	$("[data-hints-toggle]").setAttribute("aria-pressed", String(on));
+	if (!keep) return;
+	$("[data-hints-toggle]").removeAttribute("data-new");
+	prefs.hints = on;
+	remember();
+};
+export const toggleHints = () => setHints(!hintsOn());
+$("[data-hints-toggle]").addEventListener("click", () => toggleHints());
+if (prefs.hints) setHints(true, false);
+
+/** What the news line has said, newest first: the line itself shows a sign and a number, and this keeps the words. */
+const NEWS_KEPT = 40;
+export const newsLog: { at: number; text: string; tone: string }[] = [];
+const logNews = (text: string, tone: string) => {
+	newsLog.unshift({ at: Date.now(), text, tone });
+	newsLog.length = Math.min(newsLog.length, NEWS_KEPT);
+	const into = document.querySelector("[data-news-log]");
+	if (!into) return;
+	const item = document.createElement("li");
+	item.dataset.tone = tone;
+	item.innerHTML = sign(newsSign(text, tone));
+	item.append(text);
+	into.prepend(item);
+	while (into.children.length > NEWS_KEPT) into.lastElementChild?.remove();
+};
+
+/** The time of day and the weather beside the day's number, as signs: the sun, a low sun, the moon; wind, a storm. */
+const whenSigns = (phase: string, weather: string) => {
+	for (const when of $$(".when")) {
+		const svg = when.querySelector<SVGSVGElement>(":scope > svg.sign");
+		const name = phaseSign(phase);
+		if (svg && svg.dataset.sign !== name) {
+			svg.dataset.sign = name;
+			svg.querySelector("path")?.setAttribute("d", pathOf(name));
+		}
+		let sky = when.querySelector<SVGSVGElement>(":scope > svg.sky");
+		const wet = weather === "Clear" ? "" : weather.toLowerCase();
+		if (!wet) {
+			sky?.remove();
+			continue;
+		}
+		if (!sky) {
+			sky = signEl(wet);
+			sky.classList.add("sky");
+			when.append(sky);
+		}
+		if (sky.dataset.sign !== wet) {
+			sky.dataset.sign = wet;
+			sky.querySelector("path")?.setAttribute("d", pathOf(wet));
+		}
+		when.title = phase + (wet ? ` · ${weather}` : "");
+	}
 };
 
 /**
@@ -73,7 +163,7 @@ const drift = (node: HTMLElement, x: number, y: number) => {
  * and the rest do here, then the bag, and the keys that walk and look at the foot, where they always are.
  */
 const KEY_ORDER = ["g", "h", "c", "space", "j", "f", "e"];
-const BAG_ACTS = new Set<Act>(["bag", "eat", "stow", "sell"]);
+const BAG_ACTS = new Set<Act>(["bag", "eat", "stow"]);
 const MOVE_KEYS = new Set(["w a s d", "w s", "a d", "w", "s", "drag", "scroll", "shift"]);
 const placeOf = ({ key, act }: { key?: string; act?: Act }) => {
 	const on = (key ?? "").toLowerCase();
@@ -118,9 +208,9 @@ interface Todo {
 	reward: string;
 }
 
-/** How long a tier reached has the view to itself: as long as its name stands (style.css, `.tierup[data-on]`). */
-const TIER_UP_MS = 7000;
-let tierUpTimer = 0;
+/** The thin meters' signs, by their ids, where the id is not itself the name of a sign. */
+const METER_SIGNS: Record<string, string> = { air: "breath", warmth: "fire", cold: "fire", heat: "day", wet: "water", fuel: "fuel", hull: "fleet" };
+
 
 /** What the tech tree asks of the readouts: whether the workbench is in reach just now. */
 export const selfNow = { bench: false };
@@ -257,7 +347,9 @@ export const ui: Ui & Extras = {
 		const box = at.getBoundingClientRect();
 		const span = document.createElement("span");
 		span.className = "good took";
-		span.textContent = `+${got.n} ${got.label}${got.stowed ? " · Stowed" : ""}`;
+		span.dataset.num = `+${got.n}`;
+		span.title = `+${got.n} ${got.label}${got.stowed ? " · Stowed" : ""}`;
+		span.innerHTML = `${sign(got.stowed ? "stow" : "bag")}<span class="word">${esc(span.title)}</span>`;
 		span.style.left = `${Math.round(box.left)}px`;
 		span.style.top = `${Math.round(box.bottom + 34)}px`;
 		span.addEventListener("animationend", () => span.remove());
@@ -267,6 +359,7 @@ export const ui: Ui & Extras = {
 		row?.classList.remove("bump");
 		void row?.offsetWidth;
 		row?.classList.add("bump");
+		pop("take");
 		tour.did("take");
 	},
 	// Work that takes a moment (cutting, prying): a thin line under the aim point fills as it is done.
@@ -285,7 +378,7 @@ export const ui: Ui & Extras = {
 		const key = list.map((each) => `${each.id}|${each.label}|${each.tone}`).join();
 		if (into.dataset.key !== key) {
 			into.dataset.key = key;
-			into.innerHTML = list.map((each) => `<span data-meter="${esc(each.id)}" data-tone="${each.tone}">${esc(each.label)} <span class="bar"><i></i></span><em>${each.tone === "bad" ? "Low" : ""}</em></span>`).join("");
+			into.innerHTML = list.map((each) => `<span data-meter="${esc(each.id)}" data-tone="${each.tone}" title="${esc(each.label)}">${sign(METER_SIGNS[each.id] ?? each.id)}<span class="word">${esc(each.label)} </span><span class="bar"><i></i></span><em class="word">${each.tone === "bad" ? "Low" : ""}</em></span>`).join("");
 		}
 		list.forEach((each, n) => {
 			const bar = into.children[n]?.querySelector<HTMLElement>("i");
@@ -295,9 +388,9 @@ export const ui: Ui & Extras = {
 		// The game's own air line stands in for the one kept here.
 		body.toggleAttribute("data-air-meter", list.some((each) => each.id === "air"));
 	},
-	hud({ credits, residents, waiting, cells, day, phase, weather, mood, sad, tier, renown, effects: hanging, power, food, water, collect, larder, drift, bases }) {
+	hud({ residents, waiting, cells, day, phase, weather, mood, sad, size, renown, effects: hanging, power, food, water, collect, larder, drift }) {
 		const pair = (of: { made: number; needed: number }) => `${fmt(of.made)} / ${fmt(of.needed)}`;
-		const key = `${drift.state}${Math.round(drift.knots * 100)}${drift.point}${drift.hold}/${drift.need}|${bases.count}/${bases.lanes}/${bases.name}|${credits}|${residents}|${waiting}|${cells}|${day}|${phase}|${weather}|${sad}|${tier}|${renown}|${hanging.join()}|${pair(power)}|${pair(food)}|${pair(water)}|${collect}|${Math.round(larder)}`;
+		const key = `${drift.state}${Math.round(drift.knots * 100)}${drift.point}${drift.hold}/${drift.need}|${residents}|${waiting}|${cells}|${day}|${phase}|${weather}|${sad}|${size}|${renown}|${hanging.join()}|${pair(power)}|${pair(food)}|${pair(water)}|${collect}|${Math.round(larder)}`;
 		if (mood !== mooded) {
 			mooded = mood;
 			el.mood.innerHTML = face(7, mood);
@@ -305,8 +398,6 @@ export const ui: Ui & Extras = {
 		}
 		if (key === last) return;
 		last = key;
-		el.creditsRow.hidden = credits === null;
-		el.credits.textContent = String(credits ?? "");
 		el.cells.textContent = String(cells);
 		el.residents.textContent = String(residents);
 		put("[data-waiting]", waiting ? `${waiting} waiting for a bunk` : "");
@@ -321,8 +412,8 @@ export const ui: Ui & Extras = {
 		put("[data-larder]", larder >= 0.5 ? `Larder ${Math.round(larder)}` : "");
 		$("[data-hud-collect]").hidden = collect === 0;
 		put("[data-collect]", String(collect));
-		put("[data-rank]", tier);
-		put("[data-self-tier]", tier);
+		put("[data-rank]", String(size));
+		put("[data-self-tier]", String(size));
 		put("[data-self-renown]", String(renown));
 		put("[data-effects]", hanging.join(" · "));
 		el.day.textContent = String(day);
@@ -332,20 +423,28 @@ export const ui: Ui & Extras = {
 		put("[data-self-phase]", when);
 		put("[data-fade-day]", String(day));
 		put("[data-fade-phase]", when);
+		whenSigns(phase, weather);
 		el.sad.textContent = sad ? `${sad} sad` : "";
 		// Drift: moving, the town shows its speed and heading and the hold it is short of. Held, the word is there to be read out and is not drawn. Pointing at it says the rest.
 		const moving = drift.state !== "Anchored" && drift.state !== "Aground";
 		const going = put("[data-drift]", moving ? `${drift.state} ${(Math.round(drift.knots * 100) / 100).toFixed(2)} kn ${drift.point} · Hold ${drift.hold} / ${drift.need}` : drift.state);
 		going.toggleAttribute("data-warn", drift.state !== "Anchored");
 		going.toggleAttribute("data-held", drift.state === "Anchored");
-		$("[data-hud-bases]").hidden = bases.count < 2;
-		put("[data-base]", `${bases.name} · 1 of ${bases.count}${bases.lanes ? ` · ${bases.lanes} lane${bases.lanes === 1 ? "" : "s"}` : ""}`);
 	},
 
+	// What rises from a thing is its sign and its number ("+3"), its words kept at no size; with no number, its words.
 	float(text, x, y, tone) {
 		const span = document.createElement("span");
-		span.textContent = text;
-		if (tone) span.className = tone;
+		const num = newsNumber(text);
+		if (num) {
+			span.className = `took ${tone ?? ""}`.trim();
+			span.dataset.num = num;
+			span.title = text;
+			span.innerHTML = `${sign(newsSign(text, tone))}<span class="word">${esc(text)}</span>`;
+		} else {
+			span.textContent = text;
+			if (tone) span.className = tone;
+		}
 		drift(span, x, y);
 	},
 	floatFace(id, mood, x, y) {
@@ -354,17 +453,30 @@ export const ui: Ui & Extras = {
 		span.innerHTML = face(id, mood);
 		drift(span, x, y);
 	},
-	goals(next) {
-		const key = next ? `${next.chapter}|${next.label}|${next.items.map((item) => `${item.label}${item.done}`).join()}` : "";
+	// purpose: the arc's line (game/purpose.ts) says its own short form, and is tapped for the why (ui/purpose.ts).
+	goals(next: (NonNullable<Parameters<Ui["goals"]>[0]> & { brief?: string; purpose?: boolean }) | null) {
+		const key = next ? `${next.chapter}|${next.label}|${next.brief ?? ""}|${next.items.map((item) => `${item.label}${item.done}`).join()}` : "";
 		if (key === goaled) return;
 		goaled = key;
 		const row = $("[data-goals]");
 		row.replaceChildren();
+		row.toggleAttribute("data-purpose", Boolean(next?.purpose));
+		if (next?.purpose) {
+			row.setAttribute("role", "button");
+			row.tabIndex = 0;
+		} else {
+			row.removeAttribute("role");
+			row.removeAttribute("tabindex");
+		}
 		if (!next) return;
 		const head = document.createElement("i");
 		head.textContent = [next.chapter, next.label ? `To ${next.label}` : ""].filter(Boolean).join(" · ");
 		row.append(head);
 		const met = next.items.filter((item) => item.done).length;
+		// Without the hints the line is a flag and how far along: the first step not yet met's count, else how many are.
+		const open = next.items.find((item) => !item.done);
+		row.dataset.brief = next.brief ?? /(\d+\s*\/\s*\d+)\s*$/.exec(open?.label ?? "")?.[1]?.replace(/\s+/g, "") ?? `${met}/${next.items.length}`;
+		row.title = [head.textContent, ...next.items.map((item) => `${item.done ? "✓ " : ""}${item.label}`), ...(next.purpose ? ["Tap for why"] : [])].join("\n");
 		// On a small screen the met ones fold into a count.
 		if (met) {
 			const tally = document.createElement("em");
@@ -408,8 +520,8 @@ export const ui: Ui & Extras = {
 		el.banner.textContent = text;
 		again(el.banner);
 	},
-	bump(which) {
-		const row = which === "credits" ? el.creditsRow : el.residentsRow;
+	bump() {
+		const row = el.residentsRow;
 		row.classList.remove("bump");
 		void row.offsetWidth;
 		row.classList.add("bump");
@@ -464,6 +576,11 @@ export const ui: Ui & Extras = {
 		if (into.dataset.key === key) return;
 		into.dataset.key = key;
 		if (actions?.some((action) => action.act)) tour.did("ready");
+		if (actions?.length && prefs.hints === undefined && !hintsFirst) {
+			const key = $("[data-hints-toggle]");
+			key.toggleAttribute("data-new", true);
+			hintsFirst = window.setTimeout(() => key.removeAttribute("data-new"), HINTS_FIRST_MS);
+		}
 		// Each is a key and a word to read; the ones a key acts on can be tapped instead.
 		into.replaceChildren(
 			...(actions ?? []).map((action) => {
@@ -479,8 +596,12 @@ export const ui: Ui & Extras = {
 				const name = document.createElement("i");
 				name.textContent = keys.text(on ?? "");
 				const word = document.createElement("span");
+				word.className = "say";
 				word.textContent = label;
-				item.append(name, word);
+				// Without the hints a key that acts is its key and its sign, and says its word as its name and its tip.
+				item.append(name, signEl(act ? (/^(take|gather|pick|grab)\b/i.test(label) ? "hold" : act) : kind === "move" ? "run" : "info"), word);
+				item.title = `${keys.text(on ?? "")} ${label}`.trim();
+				if (act) item.setAttribute("aria-label", item.title);
 				return item;
 			}),
 		);
@@ -512,7 +633,14 @@ export const ui: Ui & Extras = {
 		put("[data-helm-way]", state.astern ? "kn astern" : "kn");
 		put("[data-helm-heading]", `${String(state.degrees).padStart(3, "0")}°`);
 		put("[data-helm-point]", state.point);
-		put("[data-helm-engine]", state.engine);
+		const engine = put("[data-helm-engine]", state.engine);
+		const throttle = document.querySelector<SVGSVGElement>("[data-helm-throttle]");
+		const name = engineSign(state.engine);
+		if (throttle && throttle.dataset.sign !== name) {
+			throttle.dataset.sign = name;
+			throttle.querySelector("path")?.setAttribute("d", pathOf(name));
+		}
+		if (engine.parentElement) engine.parentElement.title = state.engine;
 		// The tank or the battery: a plain bar, how far it goes, and what is going into it. Low is amber, empty is red.
 		const fuel = state.fuel ?? null;
 		const gauge = $("[data-helm-fuel]");
@@ -526,6 +654,14 @@ export const ui: Ui & Extras = {
 			if (fill && fill.style.width !== width) fill.style.width = width;
 			bar?.setAttribute("aria-label", `${fuel.label} ${width}`);
 			put("[data-helm-range]", fuel.range);
+			$("[data-helm-range]").dataset.num = /(\d[\d.,]*\s*(?:km|nm|m|mi))\b/i.exec(fuel.range)?.[1] ?? "";
+			const kind = /batt/i.test(fuel.label) ? "battery" : "fuel";
+			const pump = document.querySelector<SVGSVGElement>("[data-helm-fuel-sign]");
+			if (pump && pump.dataset.sign !== kind) {
+				pump.dataset.sign = kind;
+				pump.querySelector("path")?.setAttribute("d", pathOf(kind));
+			}
+			gauge.title = [fuel.label, fuel.range, fuel.note].filter(Boolean).join(" · ");
 			put("[data-helm-sun]", fuel.note);
 		}
 		// The mark steered for, and the bearing to it.
@@ -578,11 +714,18 @@ export const ui: Ui & Extras = {
 		heardAt[sound] = now;
 		ui.news([SOUNDS[sound], way].filter(Boolean).join(" · "));
 		el.news.setAttribute("data-sound", sound);
+		el.news.dataset.num = "";
 	},
 	news(text, tone) {
 		newsAt = performance.now();
 		el.news.removeAttribute("data-sound");
-		el.news.textContent = touchMode() ? brief(text) : text;
+		// A sign and the number the news turns on; the words are kept, at no size, and in the Menu's log.
+		const word = document.createElement("span");
+		word.className = "word";
+		word.textContent = touchMode() ? brief(text) : text;
+		el.news.replaceChildren(signEl(newsSign(text, tone)), word);
+		el.news.dataset.num = newsNumber(text);
+		logNews(text, tone ?? "");
 		el.news.title = text;
 		el.news.dataset.tone = tone ?? "";
 		again(el.news);
@@ -628,25 +771,6 @@ export const ui: Ui & Extras = {
 		const into = $("[data-fade]");
 		into.toggleAttribute("data-on", text !== null);
 		if (text !== null) put("[data-fade-text]", text);
-	},
-	tier(reached) {
-		const into = $("[data-tierup]");
-		put("[data-tierup-name]", reached.name);
-		const opens = $("[data-tierup-opens]");
-		opens.replaceChildren(
-			...(reached.opens.length ? ["Opens", ...reached.opens] : []).map((word, n) => {
-				const part = document.createElement(n ? "span" : "i");
-				part.textContent = word;
-				return part;
-			}),
-		);
-		into.hidden = false;
-		again(into);
-		// The moment is the tier's own: for as long as its name stands, the lines that come and go round it (news,
-		// tips, a banner, the name of a part) are held back, and the game holds its cards.
-		body.setAttribute("data-tierup-on", "");
-		window.clearTimeout(tierUpTimer);
-		tierUpTimer = window.setTimeout(() => body.removeAttribute("data-tierup-on"), TIER_UP_MS);
 	},
 };
 

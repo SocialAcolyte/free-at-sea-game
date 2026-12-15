@@ -1,7 +1,7 @@
 /**
  * The player's own body in the one game: one person on a length of quay off a tropical island. The body's limits, the
  * water and what lives in it, the land and what comes out on it after dark, gathering, boats, the building kit, what
- * a tier gives the body, and what the builder's parts take in place of credits.
+ * the body starts with, and what the builder's parts are made of.
  */
 import { atLeast, atMost, close, equal, falsy, includes, less, matches, more, truthy } from "../lib/expect.mjs";
 import { sleep, until } from "../lib/game.mjs";
@@ -22,25 +22,24 @@ const WHERE = `({ wet: d.swimmer.wet, depth: d.swimmer.depth, ashore: d.swimmer.
 export default [
 	{
 		name: "start",
-		about: "A new world is playable at once: the Tropics, an island, ten credits, the name given, a Raft's body of three lives, a bag of sixteen and twenty-four seconds of breath, standing dry on the starter raft with nothing told first",
+		about: "A new world is playable at once: the Tropics, an island, the name given, a new body of three lives, a bag of sixteen and twenty-four seconds of breath, standing dry on the starter raft with nothing told first",
 		async run(ctx) {
 			const game = await newWorld(ctx);
-			const start = await game.g(`({ credits: d.credits, climate: g.town().climate, cells: d.kit.cells, y: d.me.y, name: d.body.name, land: d.shore.land, tier: g.tier(), card: d.story.telling, where: ${WHERE}, body: ${BODY} })`);
+			const start = await game.g(`({ climate: g.town().climate, cells: d.kit.cells, y: d.me.y, name: d.body.name, land: d.shore.land, size: g.size(), card: d.story.telling, where: ${WHERE}, body: ${BODY} })`);
 			equal(start.climate, "lagoon", "the Islands are in the Tropics");
 			equal(start.land, true, "there is an island");
-			equal(start.credits, 10, "credits a new world begins with");
 			equal(start.name, "Mara Voe", "the name given on the start screen");
-			equal(start.tier, { n: 0, name: "Raft" }, "a new base is a Raft");
-			equal([start.body.lives, start.body.kit], [3, { life: 3, carry: 16, breath: 24, pace: 1 }], "lives and what the body can do at Raft");
+			more(start.size, 20, "a new base's size: the starter raft's cells and its machines");
+			equal([start.body.lives, start.body.kit], [3, { life: 3, carry: 16, breath: 24, pace: 1 }], "lives and what the body can do at the start");
 			equal(start.body.carried, 0, "an empty bag at the start");
 			more(start.body.hunger, 99, "and a full stomach");
 			equal(start.cells, 20, "the starter raft's twenty cells, built with the kit");
 			// Nothing is told first: no card is up, and the player stands on the raft.
 			falsy(start.card, "no card to answer before playing");
 			equal([start.where.wet, start.where.ashore, start.where.aboard, start.y], [false, false, -1, -0.25], "standing dry on the starter raft's deck");
-			// The body's readouts, with the tier among them.
+			// The body's readouts, with the size among them.
 			matches(await game.waitText("[data-self]", /LIVES \| 3/i), /LIVES \| 3 .*BAG \| 0 \/ 16/i, "the body's readouts");
-			matches(await game.text("[data-self-tier]"), /RAFT/i, "the tier among them");
+			matches(await game.text("[data-self-tier]"), new RegExp(`^${start.size}$`), "the size among them");
 			matches(await game.text("[data-prompt]"), /FISH/i, "what can be done on the raft");
 		},
 	},
@@ -448,7 +447,7 @@ export default [
 			await game.begin({ mode: "Creative", name: "Mara Voe" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testRun(0.5)]`);
 			const names = await game.dom(`[...document.querySelectorAll("[data-boats] [data-boat]")].map((b) => b.textContent)`);
-			equal(names, ["Skiff", "Tug", "Sailboat", "Speedboat", "Jet ski", "Mini-sub", "Seaplane"], "every boat named over the instruments, the one they began with first");
+			equal(names, ["Skiff", "Tug", "Sailboat", "Speedboat", "Jet ski", "Mini-sub", "Hovercraft", "SR.N6", "Seaplane", "MBR-2", "Be-12 Chayka", "Be-200", "Lun", "Blimp", "SSSR-V6"], "every boat named over the instruments, the one they began with first");
 			falsy(await game.visible("[data-helm-fuel]"), "no fuel to mind in Creative: no readout");
 			const speeds = {};
 			for (const id of ["skiff", "speedboat", "jetski"]) {
@@ -471,8 +470,10 @@ export default [
 			await game.call(`[g.swim(0), g.testDrive(0.3, 1), g.testRun(1)]`);
 			await sleep(60);
 			await game.page.screenshot("test-results/shots/vessel-plane-flying.png");
-			await game.call(`[g.testDrive(0, 0.2), g.testRun(25)]`);
-			equal(await game.call(`g.testAir().alt`), 0, "let slow, she comes down on the water");
+			// Throttled right back she glides (aero.ts GLIDE), sinking a unit a second or so: a fifth of her power holds her up now.
+			await game.call(`g.testDrive(0, 0)`);
+			for (let n = 0; n < 45 && (await game.call(`[g.testRun(2), g.testAir().alt][1]`)) > 0; n++);
+			equal(await game.call(`g.testAir().alt`), 0, "throttled back, she glides down onto the water");
 			await game.call(`g.testDrive(null)`);
 		},
 	},
@@ -853,6 +854,7 @@ export default [
 						const id = (await game.call(`g.testBlocks()`)).bar[n - 1];
 						await game.click(`[data-hotbar] [data-picker-open]`);
 						await game.waitVisible("[data-picker]");
+						await game.click(`[data-picker] [data-tab="${await game.dom(`document.querySelector('[data-picker] .groups [data-part="${id}"]').dataset.in`)}"]`);
 						await game.click(`[data-picker] [data-part="${id}"]`);
 						await game.waitDom(`window.__game().testBlocks().building === ${JSON.stringify(id)}`, { what: `the ${id} to be in hand from the picker` });
 						await game.click(`[data-picker] [data-picker-close]`);
@@ -891,21 +893,17 @@ export default [
 					Array(9).fill(true),
 					"with nothing gathered, no part of the bar can be made",
 				);
-				equal([poor[0].lack, poor[3].lack, poor[5].lack, poor[7].lack], [["wood"], ["wood", "scrap"], ["wood", "stone"], ["credits"]], "a deck lacks driftwood, a door driftwood and scrap, a roof driftwood and stone, a foam pontoon credits");
+				equal([poor[0].lack, poor[3].lack, poor[5].lack, poor[7].lack], [["wood"], ["wood", "scrap"], ["wood", "stone"], ["kelp", "wood"]], "a deck lacks driftwood, a door driftwood and scrap, a roof driftwood and stone, a kelp float kelp and driftwood");
 				await take(1);
 				await game.call(`[g.testAimAt(${at[0] + 3}, 0, ${at[2]}), g.testRun(0.4)]`);
 				equal((await game.call(`g.testGhost()`)).why, "short", "the mark is red: not the stuff for a deck");
 				await sleep(200);
 				await shot("2-in-hand-short");
 				// Gathered: each place counts how many of its part can be made.
-				await game.call(`[g.testGive("wood", 60, true), g.testGive("stone", 12, true), g.testGive("scrap", 6, true), g.testCredits(40), g.testRun(0.2)]`);
+				await game.call(`[g.testGive("wood", 60, true), g.testGive("stone", 12, true), g.testGive("scrap", 6, true), g.testGive("shell", 12, true), g.testGive("kelp", 8, true), g.testRun(0.2)]`);
 				await game.waitDom(`document.querySelector('[data-hotbar] [data-slot="0"] b').textContent === "20"`, { what: "the deck's place to count twenty" });
 				const rich = await slots();
-				equal(
-					[rich[0].n, rich[1].n, rich[2].n, rich[3].n, rich[5].n, rich[7].n],
-					["20", "20", "8", "6", "6", "2"],
-					"sixty driftwood is twenty decks or walls; fifty credits eight windows; six scrap six doors; twelve stone six roofs; fifty credits two foam pontoons",
-				);
+				equal([rich[0].n, rich[1].n, rich[2].n, rich[3].n, rich[5].n, rich[7].n], ["20", "20", "6", "6", "6", "2"], "sixty driftwood is twenty decks or walls; twelve shells six windows; six scrap six doors; twelve stone six roofs; eight kelp two floats");
 				const marked = await game.call(`g.testGhost()`);
 				equal([marked.red, marked.part], [false, "floor:0:0"], "and the mark is no longer red: the deck itself is drawn where it will go, seen through");
 				// The same with the hand left to point where the eyes do, a little down at the planks ahead: the deck itself is drawn there, seen through.
@@ -948,11 +946,9 @@ export default [
 				await game.call(`[g.testAimAt(null), g.testRun(0.2)]`);
 				const built = await game.call(`g.testBlocks()`);
 				equal(built.count - atStart, 18, "eighteen parts: five decks, five walls, two windows, a door, four slopes of roof, a lamp");
-				const store = await game.g(`({ wood: d.body.store.wood ?? 0, stone: d.body.store.stone ?? 0, scrap: d.body.store.scrap ?? 0 })`);
-				equal(store, { wood: 60 - 15 - 15 - 4 - 3 - 8, stone: 12 - 8, scrap: 6 - 1 - 1 }, "paid for out of the store, part by part");
-				// Sixteen credits went on the windows' glazing and the lamp; a credit or two may have come in meanwhile.
-				const credits = await game.g(`d.credits`);
-				truthy(credits >= 50 - 12 - 4 && credits <= 50 - 12 - 4 + 3, `and in credits (${credits} left of 50)`);
+				const store = await game.g(`({ wood: d.body.store.wood ?? 0, stone: d.body.store.stone ?? 0, scrap: d.body.store.scrap ?? 0, shell: d.body.store.shell ?? 0 })`);
+				// The windows' glass is shell and stone, and the lamp's shell; nothing is paid in anything else.
+				equal(store, { wood: 60 - 15 - 15 - 4 - 3 - 8, stone: 12 - 8 - 2, scrap: 6 - 1 - 1, shell: 12 - 4 - 1 }, "paid for out of the store, part by part");
 				await sleep(300);
 				await shot("5-house-from-the-deck");
 				const drift = await game.g(`d.drift`);
@@ -998,20 +994,21 @@ export default [
 			const atStart = (await game.call(`g.testBlocks()`)).count;
 			const count = async () => (await game.call(`g.testBlocks()`)).count - atStart;
 			void [box, put, count];
-			// The wall in hand from the bar; the picker has every part as a picture, in its groups, with the wall's claddings and the paints.
+			// The wall in hand from the bar; the picker has every part as a picture, under its tabs, with the wall's claddings and the paints.
 			await game.page.press("2");
 			await game.waitVisible("[data-hotbar]");
 			await game.page.press("Backspace");
 			await game.waitVisible("[data-picker]");
 			await game.waitDom(`document.querySelectorAll("[data-picker] .variants [data-style]").length === 4`, { what: "the wall's styles to be out" });
 			const rows = await game.dom(
-				`[...["build", "fit", "live"].map((group) => document.querySelectorAll('[data-picker] [data-group="' + group + '"] [data-part]').length), document.querySelectorAll("[data-picker] .variants [data-style]").length, document.querySelectorAll("[data-picker] [data-paint]").length]`,
+				`[...["construction", "electrical", "natural", "tool"].map((group) => document.querySelectorAll('[data-picker] [data-group="' + group + '"] [data-part]').length), document.querySelectorAll("[data-picker] .variants [data-style]").length, document.querySelectorAll("[data-picker] [data-paint]").length]`,
 			);
-			equal(rows, [13, 13, 15, 4, 8], "parts to build with, fittings, parts to live by, the wall's four claddings, and paints");
+			equal(rows, [29, 12, 9, 2, 4, 8], "parts to build with, power (and the sump pump), plants and what grows, the crane and the bench among the tools, the wall's four claddings, and paints");
 			await game.waitDom(`[...document.querySelectorAll('[data-picker] [data-part] img')].every((img) => img.complete && img.naturalWidth > 0)`, { what: "every part's picture to be drawn" });
 			equal(await game.dom(`[...document.querySelectorAll('[data-picker] [data-part]')].filter((b) => !b.getAttribute("aria-label")).length`), 0, "every picture has its name for a screen reader");
 			equal(await game.dom(`[...document.querySelectorAll("[data-picker] .group")].map((g) => g.innerText.trim()).join("")`), "", "and none of them is written out");
-			// A solar panel picked into the place of the bar that is chosen, painted sky, and turned by its key.
+			// A solar panel picked from Electrical into the place of the bar that is chosen, painted sky, and turned by its key.
+			await game.click(`[data-picker] [data-tab="electrical"]`);
 			await game.click(`[data-picker] [data-part="solar"]`);
 			await game.click(`[data-picker] [data-paint="4"]`);
 			await game.page.press("Backspace");
@@ -1033,7 +1030,10 @@ export default [
 			for (const z of [0, 1]) await put(X + 2, Y, z, "hull", 1);
 			await put(X, Y, 0, "hull", 3);
 			await put(X, Y, 1, "lock", 3);
-			equal(await game.call(`g.testDry(${at[0] + X + 1}, ${Y}, ${at[2]})`), true, "the room is dry");
+			equal(await game.call(`g.testDry(${at[0] + X + 1}, ${Y}, ${at[2]})`), true, "the room is shut in from the sea");
+			// Shut in under the water it is full of the sea, and is pumped out (dig.ts): then it is dry.
+			equal((await game.call(`g.testWater(${at[0] + X + 1}, ${Y}, ${at[2]})`)).water, 1, "full of the sea as it is shut");
+			more(await game.call(`g.testDrain(${at[0] + X + 1}, ${Y}, ${at[2]})`), 5.9, "pumped out");
 			const b = await game.call(`g.testBlocks()`);
 			equal(b.rooms, 6, "the air in it, in cells");
 			more(b.spare, 0, "and that air carries the whole of it");
@@ -1947,6 +1947,52 @@ export default [
 		},
 	},
 	{
+		name: "games",
+		query: {},
+		about:
+			"Three players on one network (run against the relay with --url): one hosts a sea fight, the other two join it from the games line, all three count down to the same start, a soaking from one's water cannon is felt by its target and scored by the host, and when the host calls it off the others are told the host has gone",
+		timeout: 150000,
+		async run(ctx) {
+			const a = await ctx.open({ slot: "games-a" });
+			if (!(await a.dom(`!!document.querySelector('meta[name="free-at-sea-net"]')`))) return ctx.note("not served by the relay: run with --url against npm run lan");
+			const b = await ctx.open({ slot: "games-b" });
+			const c = await ctx.open({ slot: "games-c" });
+			for (const [game, name, site] of [
+				[a, "Ana Reef", 0],
+				[b, "Ben Shoal", 1],
+				[c, "Cy Tern", 2],
+			]) {
+				await game.begin({ mode: "Creative", name, site });
+				await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testGo("wreck"), g.testVessel("tug"), g.testRun(0.3)]`);
+			}
+			await a.waitDom(`window.__racing.near().length >= 2`, { what: "Ben and Cy near enough to ask", timeout: 20000 });
+			await a.click(`[data-games] [data-race-act="choose"]`);
+			await a.click(`[data-games] [data-race-act="host:fight"]`);
+			for (const [game, who] of [
+				[b, "Ben"],
+				[c, "Cy"],
+			]) {
+				await game.waitText("[data-games]", /opened sea fight/i, { what: `${who} asked` });
+				await game.page.press("o");
+			}
+			await a.waitDom(`window.__racing.match.state().players.length === 3`, { what: "three in" });
+			await a.page.screenshot("test-results/shots/games-lobby.png");
+			await a.click(`[data-games] [data-race-act="start"]`);
+			for (const game of [a, b, c]) await game.waitDom(`window.__racing.match.state().phase === "playing"`, { what: "the start", timeout: 10000 });
+			// Ben's cannon finds Cy: the host scores it, and Cy is soaked.
+			const cy = await c.dom(`window.__net.self()`);
+			await b.dom(`window.__racing.match.soaked(${JSON.stringify(cy)}, "jet", { dx: 1, dz: 0 })`);
+			await c.waitDom(`window.__game().testFreight().stalled > 0`, { what: "Cy's engine drowned by the soaking" });
+			const ben = await b.dom(`window.__net.self()`);
+			await a.waitDom(`window.__racing.match.state().table[0]?.id === ${JSON.stringify(ben)} && window.__racing.match.state().table[0]?.value === 1`, { what: "the host to score Ben's hit" });
+			await c.waitText("[data-games]", /Ben Shoal leads: 1 hit/i, { what: "Cy to see the score" });
+			await c.page.screenshot("test-results/shots/games-fight.png");
+			await a.click(`[data-games] [data-race-act="leave"]`);
+			for (const game of [b, c]) await game.waitText("[data-games]", /the host has gone/i, { what: "told the host has gone" });
+			equal(await b.dom(`window.__racing.match.state().phase`), "idle", "the game over for Ben");
+		},
+	},
+	{
 		name: "auto-view",
 		about: "Flat out in a boat the view lifts above, and comes down to the helm as the throttle eases; into the water it is back behind their own eyes, whatever it was; the corner marks the view in use",
 		async run(ctx) {
@@ -2059,65 +2105,9 @@ export default [
 		},
 	},
 	{
-		name: "tier",
-		about: "A tier brings the body what it says (a bigger bag and more breath at Outpost, a life at Hamlet) and opens plans at the workbench, a kit part's among them; the tier, the body and what was learned are all there after a reload",
-		async run(ctx) {
-			const game = await newWorld(ctx);
-			await game.call(`["scrap", "shell", "wood", "kelp", "stone", "ore", "fruit"].forEach((item) => g.testGive(item, 90, true)), g.testGive("pearl", 20, true)`);
-			// At Raft the turbine's plan waits for Outpost, however much is in the store.
-			const locked = (await game.call(`g.tech()`)).nodes.find((n) => n.id === "wind");
-			equal([locked.at, locked.state], [1, "locked"], "the turbine's plan is an Outpost's, and locked at Raft");
-			includes(locked.why, "Outpost", "and it says so");
-			// Outpost: six more to carry, six more seconds of breath, and more to learn at the workbench.
-			equal(await game.call(`g.testTier(1)`), "Outpost", "the base put at Outpost");
-			const outpost = await game.g(`({ tier: g.tier(), kit: d.body.kit, lives: d.body.lives })`);
-			equal(outpost.tier, { n: 1, name: "Outpost" }, "the tier");
-			equal([outpost.kit.life, outpost.kit.carry, outpost.kit.breath, outpost.lives], [3, 22, 30, 3], "lives, carry and breath at Outpost");
-			await game.waitText("[data-self]", /BAG \| 0 \/ 22/i);
-			await game.waitText("[data-self-tier]", /OUTPOST/i);
-			// Everything the turbine's plan needs, in order, then the plan: each is paid for from the store, and only at the bench on the starter raft.
-			const tree = (await game.call(`g.tech()`)).nodes;
-			const chain = [];
-			const need = (id) => {
-				const node = tree.find((n) => n.id === id);
-				truthy(node, `${id} is in the tree`);
-				for (const before of node.needs) need(before);
-				if (!chain.includes(id)) chain.push(id);
-			};
-			need("wind");
-			await game.call(`g.testAshore()`);
-			equal(await game.call(`g.learn("${chain[0]}")`), false, "learning away from the workbench");
-			await game.call(`g.testGo("bench")`);
-			const stored = async () => Object.values(await game.g(`d.body.store`)).reduce((a, b) => a + b, 0);
-			for (const id of chain) {
-				const before = await stored();
-				equal(await game.call(`g.learn("${id}")`), true, `${id} is learned at the bench`);
-				less(await stored(), before, `the store after paying for ${id}`);
-			}
-			equal((await game.call(`g.tech()`)).nodes.find((n) => n.id === "wind").state, "owned", "the turbine's plan in the tree");
-			ctx.note(`learned for the turbine: ${chain.join(" → ")}`);
-			// Hamlet: a life, added to those left, and more again to carry and to breathe.
-			await game.call(`g.testBody({ lives: 2 })`);
-			await game.call(`g.testTier(2)`);
-			const hamlet = await game.g(`({ tier: d.tier.n, kit: d.body.kit, lives: d.body.lives })`);
-			equal([hamlet.tier, hamlet.kit.life, hamlet.lives], [2, 4, 3], "most lives, and lives left, at Hamlet");
-			equal([hamlet.kit.carry, hamlet.kit.breath], [30, 38], "carry and breath at Hamlet");
-			// It is all saved: the tier, the kit and what was learned.
-			await game.reload();
-			await game.resume();
-			const back = await game.g(`({ tier: d.tier.n, kit: d.body.kit, lives: d.body.lives })`);
-			equal([back.tier, back.kit, back.lives], [hamlet.tier, hamlet.kit, hamlet.lives], "tier, kit and lives after Continue");
-			equal(
-				(await game.call(`g.tech()`)).nodes.filter((n) => chain.includes(n.id) && n.state !== "owned").map((n) => n.id),
-				[],
-				"what was learned, after Continue",
-			);
-		},
-	},
-	{
 		name: "builder-costs",
 		about:
-			"Outside Creative the builder's parts cost what they are made of: the bar shows how many of each part can be made and draws what a part is short of, the picker draws a deck's three driftwood, a click pays for it out of the store, Shift-click gives most of it back, undo gives back exactly, a fill is refused with how many could be paid for, and a foam pontoon wants credits",
+			"Outside Creative the builder's parts cost what they are made of: the bar shows how many of each part can be made and draws what a part is short of, the picker draws a deck's three driftwood, a click pays for it out of the store, Shift-click gives most of it back, undo gives back exactly, a fill is refused with how many could be paid for, and a foam pontoon wants kelp",
 		timeout: 120000,
 		async run(ctx) {
 			const game = await newWorld(ctx);
@@ -2202,32 +2192,30 @@ export default [
 			await game.call(`g.testAimAt(${at[0] + 9}, 0, ${at[2] + 9})`);
 			await game.call(`g.testFill()`);
 			equal([await count(), await wood()], [before + 3, 0], "with enough, the fill is laid and paid for");
-			// A foam pontoon is bought: ten credits are not enough; steel drums are welded from scrap instead.
+			// A foam pontoon is bound of kelp and timber, and none is held; steel drums are welded from scrap instead.
 			await game.page.press("8");
 			equal((await game.call(`g.testBlocks()`)).building, "float", "the eighth place of the bar is a pontoon");
-			equal(await game.g(`d.credits`), 10, "ten credits to start");
-			equal((await slot(7)).lack, ["credits"], "its place draws a coin: credits are what it lacks");
+			equal((await slot(7)).lack, ["kelp", "wood"], "its place draws kelp and driftwood: what it lacks");
 			await game.call(`g.testAimAt(${at[0] + 3}, -2, ${at[2] - 6})`);
 			await game.page.click(box.x, box.y);
 			await game.call(`g.testRun(0.2)`);
-			matches(await game.text("[data-news]"), /PONTOON: SHORT 14 CREDITS/i, "short of credits, said");
+			matches(await game.text("[data-news]"), /PONTOON: SHORT 4 [A-Z]+ · 1 /i, "short of four kelp and a driftwood, said");
 			equal(
 				[(await game.call(`g.testGhost()`)).why, await game.dom(`[...document.querySelectorAll(".why svg")].map((s) => s.dataset.sign)`), await game.words(".why .sr")],
-				["short", ["credits"], "Not enough to make it"],
-				"the mark is red for want of credits: a coin by the middle of the view, and the words for a screen reader",
+				["short", ["kelp", "wood"], "Not enough to make it"],
+				"the mark is red for want of kelp and driftwood: their signs by the middle of the view, and the words for a screen reader",
 			);
 			await game.page.screenshot("test-results/shots/builder-cost-short.png");
 			await game.call(`[g.builderPick("styles", 1), g.testGive("scrap", 4, true)]`);
 			const n = await count();
 			await game.page.click(box.x, box.y);
 			await game.call(`g.testRun(0.2)`);
-			equal([await count(), await game.g(`d.body.store.scrap ?? 0`), await game.g(`d.credits`)], [n + 1, 0, 10], "steel drums paid in scrap, credits untouched");
+			equal([await count(), await game.g(`d.body.store.scrap ?? 0`)], [n + 1, 0], "steel drums paid in scrap");
 		},
 	},
 	{
 		name: "last-life",
-		about:
-			"From the second day starving costs a life and leaves the player half fed; the last life lost ends nothing: they wake on the starter raft with every life back, the whole bag gone and a fifth of the credits paid, and the world is still there to continue",
+		about: "From the second day starving costs a life and leaves the player half fed; the last life lost ends nothing: they wake on the starter raft with every life back, the whole bag gone and nothing to pay, and the world is still there to continue",
 		async run(ctx) {
 			const game = await newWorld(ctx);
 			// Nobody starves on their first day: on to the second morning.
@@ -2239,25 +2227,21 @@ export default [
 			close(await game.g(`d.body.hunger`), 50, 3, "hunger after starving");
 			equal(await game.g(`d.body.bag.wood`), 3, "a life before the last costs half the bag");
 			await game.waitText("[data-self]", /LIVES \| 2/i);
-			// The last one: a hundred credits in the purse, and three driftwood still in the bag.
-			// (Whatever a day and a night have brought in, the purse is made up to a hundred.)
-			await game.call(`g.testCredits(${100 - (await game.g(`d.credits`))})`);
-			equal(await game.g(`d.credits`), 100, "credits before the last life goes");
+			// The last one, with three driftwood still in the bag.
 			await game.call(`g.testBody({ hunger: 0.3, lives: 1 })`);
-			await game.waitFor(`d.credits < 100`, { timeout: 30000, what: "the last life to be lost and the rescue paid for" });
+			await game.waitFor(`d.body.fading`, { timeout: 30000, what: "the last life to be lost" });
 			await game.waitFor(`!d.body.fading`, { timeout: 20000, what: "to come round on the raft" });
-			const woken = await game.g(`({ where: ${WHERE}, lives: d.body.lives, carried: d.body.carried, credits: d.credits, hunger: d.body.hunger })`);
+			const woken = await game.g(`({ where: ${WHERE}, lives: d.body.lives, carried: d.body.carried, hunger: d.body.hunger })`);
 			equal([woken.where.wet, woken.where.ashore, woken.where.aboard], [false, false, -1], "awake on the starter raft");
 			equal(woken.lives, 3, "every life back");
 			equal(woken.carried, 0, "the whole bag gone");
-			equal(woken.credits, 80, "a fifth of the credits paid");
 			close(woken.hunger, 50, 3, "half fed again");
 			falsy(await game.visible("[data-over]"), "nothing says the game is over");
 			await game.waitText("[data-self]", /LIVES \| 3/i);
 			// The world is still there: it can be continued, as it was left.
 			await game.reload();
 			await game.resume();
-			equal(await game.g(`[d.body.lives, d.credits]`), [3, 80], "lives and credits after Continue");
+			equal(await game.g(`d.body.lives`), 3, "lives after Continue");
 		},
 	},
 	{
@@ -2352,12 +2336,12 @@ export default [
 			await game.page.press("f");
 			await game.waitFor(`d.body.bag.shell === ${3 + find.gives}`, { what: "the shell to be taken" });
 			await clearCards(game);
-			const before = await game.g(`({ where: ${WHERE}, body: ${BODY}, taken: d.harvest.taken, tier: d.tier.n, name: d.body.name })`);
+			const before = await game.g(`({ where: ${WHERE}, body: ${BODY}, taken: d.harvest.taken, size: d.size.size, name: d.body.name })`);
 			more(before.where.depth, 0.5, "depth on the seabed");
 			await game.reload();
 			await game.resume();
-			const after = await game.g(`({ where: ${WHERE}, body: ${BODY}, taken: d.harvest.taken, tier: d.tier.n, name: d.body.name })`);
-			equal([after.tier, after.name], [before.tier, before.name], "the tier and the name after Continue");
+			const after = await game.g(`({ where: ${WHERE}, body: ${BODY}, taken: d.harvest.taken, size: d.size.size, name: d.body.name })`);
+			equal([after.size, after.name], [before.size, before.name], "the size and the name after Continue");
 			equal([after.where.wet, after.where.ashore], [true, false], "in the water after Continue");
 			close(after.where.x, before.where.x, 0.05, "east after Continue");
 			close(after.where.z, before.where.z, 0.05, "south after Continue");

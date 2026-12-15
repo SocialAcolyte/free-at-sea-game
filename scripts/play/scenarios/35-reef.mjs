@@ -1,12 +1,14 @@
 /**
- * Life on the bottom and round what is built under the water (reef.ts): the reef of warm water and the kelp and
- * boulders of cold water teem with fish and animals near a swimmer, and are entered in the field guide when swum
- * close to.
+ * Life on the bottom and round what is built under the water (reef.ts, and the living bottom's schools, ecology.ts):
+ * the reef of warm water and the kelp and boulders of cold water teem with fish and animals near a swimmer, and are
+ * entered in the field guide when swum close to. The open bottom's fish are the living bottom's schools.
  */
 import { equal, more } from "../lib/expect.mjs";
 import { sleep } from "../lib/game.mjs";
 
 const total = (counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
+/** The reef's counts round the eye, with the living bottom's fish drawn there as its fish. */
+const countsHere = async (game) => ({ ...(await game.call(`g.testReef()`)), fish: (await game.call(`g.testEcology()`)).drawn });
 
 /** Puts the player down near the bottom at the richest spot of a few round the town, looking along it; the counts there. */
 const toTheBottom = async (game) => {
@@ -24,7 +26,7 @@ const toTheBottom = async (game) => {
 		await game.call(`g.testSwimAt(${dx}, -30, ${dz})`);
 		await game.call(`g.testRun(0.4)`);
 		await sleep(250);
-		const counts = await game.call(`g.testReef()`);
+		const counts = await countsHere(game);
 		const score = total(counts.fish) + 4 * total(counts.critters);
 		if (!best || score > best.score) best = { dx, dz, score, counts };
 	}
@@ -52,7 +54,7 @@ const lookAlongTheBottom = async (game) => {
 		const floor = await game.call(`g.testFloor(${x}, ${z})`);
 		await game.call(`[g.testEye(${x}, ${floor + 0.32}, ${z}, ${x + 1.5}, ${floor + 0.1}, ${z + 0.6}), g.testRun(0.3)]`);
 		await sleep(250);
-		const counts = await game.call(`g.testReef()`);
+		const counts = await countsHere(game);
 		const score = total(counts.fish) + 4 * total(counts.critters);
 		if (!best || score > best.score) best = { x, z, floor, score, counts };
 	}
@@ -71,7 +73,7 @@ export default [
 			await game.begin({ mode: "Creative", name: "Mara Voe", map: "Tropics" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const counts = await toTheBottom(game);
-			more(counts.fish.chromis + counts.fish.tang + counts.fish.wrasse + counts.fish.sergeant, 20, "reef fish round the coral");
+			more(counts.fish.damsel + counts.fish.anthias, 20, "reef fish round the coral");
 			more(total(counts.critters), 2, "animals on the bottom");
 			await game.page.screenshot("test-results/shots/reef-warm.png");
 			ctx.note(`fish ${total(counts.fish)}, animals ${total(counts.critters)}`);
@@ -83,20 +85,20 @@ export default [
 			}
 			const entered = (await game.call(`g.testGuide()`)).entered;
 			ctx.note(`entered ${entered.join(", ")}`);
-			more(entered.filter((id) => ["tang", "parrotfish", "wrasse", "chromis", "sergeant", "clownfish", "butterflyfish", "snapper", "grouper"].includes(id)).length, 0, "a reef fish entered in the guide");
+			more(entered.filter((id) => ["tang", "parrotfish", "wrasse", "chromis", "anthias", "silverside", "sergeant", "clownfish", "butterflyfish", "snapper", "grouper"].includes(id)).length, 0, "a reef fish entered in the guide");
 		},
 	},
 	{
 		name: "cold",
-		about: "In the Arctic (the view, put down near the bottom) there are kelp and boulders with saithe, cod and wrasse among them, crabs and other animals on the bottom, and no coral fish",
+		about: "In the Arctic (the view, put down near the bottom) there are kelp and boulders with saithe and silversides among them, crabs and other animals on the bottom, and no coral fish",
 		timeout: 150000,
 		async run(ctx) {
 			const game = await ctx.open();
 			await game.begin({ mode: "Creative", map: "Arctic", place: "Open Ocean" });
 			await game.call(`[g.setWeather("Clear"), g.testNight(0.3), g.testRun(0.3)]`);
 			const counts = await lookAlongTheBottom(game);
-			more(counts.fish.pollock + counts.fish.cod + counts.fish.cuckoo + counts.fish.ballan + counts.fish.lump, 8, "cold-water fish");
-			equal(counts.fish.tang + counts.fish.chromis, 0, "no coral fish in cold water");
+			more(counts.fish.perch + counts.fish.silverside, 8, "cold-water fish");
+			equal(counts.fish.damsel + counts.fish.anthias, 0, "no coral fish in cold water");
 			more(total(counts.critters), 0, "animals on the bottom");
 			await game.page.screenshot("test-results/shots/reef-cold.png");
 			ctx.note(`fish ${total(counts.fish)}, animals ${total(counts.critters)}`);

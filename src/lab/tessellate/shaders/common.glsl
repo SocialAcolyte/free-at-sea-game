@@ -69,15 +69,102 @@ vec3 veil() {
 	return mix(uHorizon, vec3(dot(uHorizon, vec3(.3, .42, .28))) * .8, .55 * uOvercast) * (1. - .28 * uOvercast);
 }
 
+/* Game: what the air scatters toward the eye from round the sun: a wide warm glow about it, wider and warmer as it
+   gets low, put on the sky and on the haze alike so that the sea meets the sky under it without a line. Clear air
+   only, and by day. */
+vec3 glow(vec3 d) {
+#ifdef CINE
+	float s = max(dot(d, uSunDir), 0.);
+	float low = 1. - smoothstep(.05, .6, uSunDir.y);
+	return uSunCol * (pow(s, 5.) * (.02 + .07 * low) + pow(s, 28.) * (.035 + .1 * low)) * (1. - .85 * uOvercast) * (1. - uNight);
+#else
+	return vec3(0.);
+#endif
+}
+
+#ifdef POST
+/* Game, off a phone: fair-weather cloud, a deck of heaped cumulus some 1,800 m up (150 units), drifting with the
+   weather's wind. It is drawn on the sky from under it and over the sea from above it, and it shades what is under it
+   (`cloudShade`), so its shadows cross the sea and the islands. A clear day has a few, a windy one many, and a storm's
+   lid takes over from them. Only where the picture is finished after (`post.ts`): its edges are lit past white. */
+#define CLOUD_HIGH 150.
+vec2 cloudAt(vec2 xz) { return xz / 140. + uCloud * .6 + uTime * vec2(.0035, .0012); }
+float heap(vec2 q, int octaves) {
+	float n = 0.;
+	float a = .5;
+	float total = 0.;
+	for (int i = 0; i < 5; i++) {
+		if (i >= octaves) break;
+		n += vnoise(q) * a;
+		total += a;
+		q = q * 2.03 + vec2(1.7, -3.1);
+		a *= .5;
+	}
+	return n / total;
+}
+/* Where the heap's noise starts to be cloud: high (few) on a clear day, lower as the weather comes on. */
+float cloudEdge() { return mix(.53, .34, smoothstep(0., .7, uOvercast)); }
+/* How much of the sun a point gets past the cloud deck over it, 0 to 1. */
+float cloudShade(vec3 w) {
+	if (uSunDir.y < .02 || w.y > CLOUD_HIGH) return 1.;
+	float n = heap(cloudAt(w.xz + uSunDir.xz / uSunDir.y * (CLOUD_HIGH - w.y)), 3);
+	float edge = cloudEdge();
+	return 1. - .75 * smoothstep(edge - .03, edge + .16, n) * (1. - smoothstep(.55, .95, uOvercast));
+}
+/* The deck where a look along `d` crosses it, `t` away: its colour (rgb, as light) and how much of it there is (a).
+   `below`: seen from under it (its belly, lit through) or from over it (its tops, in the sun). */
+vec4 cloudLit(vec2 xz, vec3 d, float t, bool below) {
+	vec2 q = cloudAt(xz);
+	float n = heap(q, 5);
+	float edge = cloudEdge();
+	float a = smoothstep(edge, edge + .13, n);
+	if (a <= 0.) return vec4(0.);
+	// Lit where the cloud thins toward the sun: those are the edges the sun is on.
+	vec2 toSun = normalize(uSunDir.xz + 1e-4);
+	float ahead = heap(q + toSun * .22, 3);
+	float facing = clamp((n - ahead) * 6. + .5, 0., 1.);
+	float thick = smoothstep(edge, edge + .4, n);
+	float up = smoothstep(-.06, .12, uSunDir.y);
+	vec3 shade = (mix(veil(), uZenith * 1.6 + uHorizon * .3, .45) * (.5 + .25 * (1. - thick)) + uSunCol * .05 * up) * (1. - .5 * uNight);
+	vec3 sunny = uSunCol * (below ? .3 + .35 * facing : .55 + .3 * facing) + uHorizon * .25;
+	vec3 col = mix(shade, sunny, up * (below ? (.2 + .8 * facing) * (1. - .6 * thick) : .5 + .5 * facing));
+	// Looked at toward the sun, its thin edges glow: light scattered forward through them (a silver lining).
+	float mu = max(dot(d, uSunDir), 0.);
+	col += uSunCol * (pow(mu, 12.) * 2.2 + pow(mu, 3.) * .25) * (1. - thick) * up * (below ? 1. : .3);
+	// Far off it goes into the haze, and thins to nothing at the horizon.
+	float far = 1. - exp(-t * .0007);
+	col = mix(col, veil() + glow(d), far * .9);
+	return vec4(col, a * (1. - far * far * .6) * (1. - smoothstep(.55, .9, uOvercast)));
+}
+/* The deck seen on the sky from under it. */
+vec4 cloudAbove(vec3 d) {
+	if (d.y < .004 || cameraPosition.y > CLOUD_HIGH) return vec4(0.);
+	float t = (CLOUD_HIGH - cameraPosition.y) / d.y;
+	vec4 k = cloudLit(cameraPosition.xz + d.xz * t, d, t, true);
+	k.a *= smoothstep(.004, .05, d.y);
+	return k;
+}
+#endif
+
 vec3 sky(vec3 d) {
 	float t = pow(clamp(d.y, 0., 1.), .5);
 	vec3 c = mix(uHorizon, uZenith, t);
+	// Game: climbing, there is less air above to scatter the light: the sky overhead deepens toward a dark blue, a few
+	// thousand metres up (cameraPosition is the eye in every shader the scene makes).
+	c = mix(c, uZenith * vec3(.35, .45, .75), smoothstep(80., 600., cameraPosition.y) * t);
+	// Game: and higher still, where the air is nearly all below, it goes on toward the black of space.
+	c = mix(c, c * vec3(.1, .14, .3), smoothstep(600., 2500., cameraPosition.y) * t);
 	// Game: a low sun warms its own side of the horizon, so dusk has a west and an east.
 	float low = (1. - smoothstep(.12, .5, uSunDir.y)) * (1. - uNight);
 	if (low > 0.) c += uSunCol * .11 * low * pow(max(dot(normalize(d.xz + 1e-4), normalize(uSunDir.xz + 1e-4)), 0.), 3.) * exp(-max(d.y, 0.) * 4.5);
 	float s = max(dot(d, uSunDir), 0.);
+#ifdef POST
+	// Game: the disc is the sky dome's own (`dome`, in sky.frag): reflected, the sea draws it as its glitter.
+	vec3 sun = uSunCol * (pow(s, 1500.) * .8 + pow(s, 90.) * .1 + pow(s, 8.) * .035);
+#else
 	vec3 sun = uSunCol * (smoothstep(.99988, .99996, s) * 6. + pow(s, 1500.) * .8 + pow(s, 90.) * .1 + pow(s, 8.) * .035);
-	if (uOvercast < .004) return c + sun;
+#endif
+	if (uOvercast < .004) return c + sun + glow(d);
 	// Game: cloud. Broken and bright-edged on a windy day, a low dark lid with paler rents in a storm.
 	vec2 k = cloud(d);
 	vec3 grey = vec3(dot(uHorizon, vec3(.3, .42, .28)));
@@ -88,15 +175,32 @@ vec3 sky(vec3 d) {
 	// Game: at the horizon the lid is seen through the same weather as the sea under it, so the two meet without a line.
 	lid = mix(veil(), lid, smoothstep(0., .1 + .1 * uOvercast, d.y));
 	lid += vec3(.6, .72, 1.) * uFlash * (pow(max(dot(normalize(d.xz + 1e-4), uFlashDir), 0.), 3.) * exp(-max(d.y, 0.) * 3.) * 1.3 + .07) * (.35 + 1.3 * k.y);
-	return mix(c + sun, lid, k.x);
+	return mix(c + sun, lid, k.x) + glow(d);
 }
 
 /* Haze toward the horizon only: looking straight down stays clear. Game: weather brings it in closer and greyer. */
 vec3 haze(vec3 col, vec3 eye, vec3 world) {
 	vec3 v = world - eye;
 	float d = length(v);
+#ifdef POST
+	// Game, off a phone: from over the cloud deck, it lies between the eye and whatever is under it, tops in the sun.
+	if (eye.y > CLOUD_HIGH && world.y < CLOUD_HIGH) {
+		float t = (eye.y - CLOUD_HIGH) / max(-v.y / d, 1e-3);
+		vec4 k = cloudLit(eye.xz + v.xz / d * t, v / d, t, false);
+		col = mix(col, k.rgb, k.a);
+	}
+#endif
 	float level = pow(1. - abs(v.y / d), mix(6., 2.6, uOvercast));
-	return mix(col, veil(), 1. - exp(-d * (.0036 * (1. + 3. * uOvercast * uOvercast + 2. * uRain) * level + .028 * uMist * uMist * exp(-max(world.y, 0.) * .05))));
+#ifdef CINE
+	// Desktop: a clear day sees further, the islands standing out of the haze; weather brings it back in as before.
+	float thick = mix(.0022, .0036, clamp(uOvercast + uRain, 0., 1.));
+#else
+	float thick = .0036;
+#endif
+	// Game: the air thins with height, as it does, over some 2,600 m (220 units): from an aircraft high up the sea below
+	// is seen through less of it, and the far horizon is clear and sharp.
+	thick *= exp(-max(0., .5 * (eye.y + world.y)) / 220.);
+	return mix(col, veil() + glow(v / d), 1. - exp(-d * (thick * (1. + 3. * uOvercast * uOvercast + 2. * uRain) * level + .028 * uMist * uMist * exp(-max(world.y, 0.) * .05))));
 }
 
 vec3 grade(vec3 c) {

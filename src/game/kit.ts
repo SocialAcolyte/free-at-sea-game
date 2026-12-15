@@ -8,7 +8,7 @@
  * white, to be multiplied by that paint), `fixed`, which keeps its own colours, and `glass`, which is seen through.
  */
 import * as THREE from "three";
-import { beam, blob, box, LAMP, painted as p, post, type Rgb, ring, shade, wheel, WINDOW } from "./shapes";
+import { beam, blob, box, faces, LAMP, painted as p, post, type Rgb, ring, shade, wheel, WINDOW, type Xyz } from "./shapes";
 import { BLOCK as U, type PartId, RISE as STOREY } from "./blocks";
 
 type Part = THREE.BufferGeometry;
@@ -42,10 +42,75 @@ const SOIL: Rgb = [0.24, 0.17, 0.11];
 const CONCRETE: Rgb = [0.68, 0.67, 0.64];
 const PV: Rgb = [0.1, 0.16, 0.34];
 const SEA_GLASS: Rgb = [0.62, 0.9, 0.95];
+/** Float glass above the water: nearly clear, with the faint green of its edge. */
+const CLEAR: Rgb = [0.84, 0.94, 0.93];
+/** A palm's ringed trunk. */
+const TRUNK: Rgb = [0.5, 0.4, 0.28];
 /** What is in a lab bench's test tubes. */
 const TUBES: Rgb[] = [[0.3, 0.8, 0.4], [0.9, 0.3, 0.3], [0.3, 0.5, 0.95], [0.95, 0.85, 0.3]];
 /** What each cladding is when it is not painted: cream boards, weathered cedar, white render, galvanised steel. */
 const CLAD_OWN: Rgb[] = [[0.93, 0.9, 0.82], [0.62, 0.55, 0.47], [0.95, 0.93, 0.88], [0.6, 0.64, 0.66]];
+
+/**
+ * A board, post or block `w` by `h` by `d` about its middle at `x`, `y`, `z`, with every edge taken off by `c`: the
+ * chamfers catch the light along each edge as worn timber and moulded plastic do, which a plain box never does. Its
+ * faces are painted `tint` and its chamfers `worn`, paler, where hands and weather have rubbed it. 44 triangles.
+ */
+const chamfered = (w: number, h: number, d: number, x: number, y: number, z: number, c: number, tint: Rgb, worn: Rgb = shade(tint, 1.14)): Part[] => {
+	const [a, b, e] = [w / 2, h / 2, d / 2];
+	// Three points at each corner, one on each face it touches: [x face, y face, z face].
+	const points: Xyz[] = [];
+	const corner = (sx: number, sy: number, sz: number) => ((sx > 0 ? 4 : 0) + (sy > 0 ? 2 : 0) + (sz > 0 ? 1 : 0)) * 3;
+	for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) points.push([sx * a, sy * (b - c), sz * (e - c)], [sx * (a - c), sy * b, sz * (e - c)], [sx * (a - c), sy * (b - c), sz * e]);
+	const round = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
+	const main = [
+		...[-1, 1].map((sx) => round.map(([sy, sz]) => corner(sx, sy, sz))),
+		...[-1, 1].map((sy) => round.map(([sx, sz]) => corner(sx, sy, sz) + 1)),
+		...[-1, 1].map((sz) => round.map(([sx, sy]) => corner(sx, sy, sz) + 2)),
+	];
+	const edges: number[][] = [];
+	for (const [s1, s2] of round) {
+		edges.push([corner(-1, s1, s2) + 1, corner(1, s1, s2) + 1, corner(1, s1, s2) + 2, corner(-1, s1, s2) + 2]);
+		edges.push([corner(s1, -1, s2), corner(s1, 1, s2), corner(s1, 1, s2) + 2, corner(s1, -1, s2) + 2]);
+		edges.push([corner(s1, s2, -1), corner(s1, s2, 1), corner(s1, s2, 1) + 1, corner(s1, s2, -1) + 1]);
+	}
+	for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) edges.push([corner(sx, sy, sz), corner(sx, sy, sz) + 1, corner(sx, sy, sz) + 2]);
+	return [p(faces(points, main, [0, 0, 0]).translate(x, y, z), tint), p(faces(points, edges, [0, 0, 0]).translate(x, y, z), worn)];
+};
+/**
+ * A board lying along x, `w` long, with only its long edges taken off by `c` and its ends left square, as boards butt
+ * end to end along a deck: an eight-sided bar, its four chamfers painted `worn`. 28 triangles.
+ */
+const board = (w: number, h: number, d: number, x: number, y: number, z: number, c: number, tint: Rgb, worn: Rgb = shade(tint, 1.14)): Part[] => {
+	const [b, e] = [h / 2, d / 2];
+	const round: [number, number][] = [[-b, -e + c], [-b + c, -e], [b - c, -e], [b, -e + c], [b, e - c], [b - c, e], [-b + c, e], [-b, e - c]].map(([py, pz]) => [py as number, pz as number]);
+	const points: Xyz[] = [...round.map(([py, pz]) => [-w / 2, py, pz] as Xyz), ...round.map(([py, pz]) => [w / 2, py, pz] as Xyz)];
+	const side = (k: number) => [k, (k + 1) % 8, 8 + ((k + 1) % 8), 8 + k];
+	const ends = [[0, 1, 2, 3, 4, 5, 6, 7], [8, 9, 10, 11, 12, 13, 14, 15]];
+	return [p(faces(points, [...ends, side(1), side(3), side(5), side(7)], [0, 0, 0]).translate(x, y, z), tint), p(faces(points, [side(0), side(2), side(4), side(6)], [0, 0, 0]).translate(x, y, z), worn)];
+};
+/** A shade of white for the `n`th board of a run, so that no two boards side by side are quite alike. */
+const grain = (n: number, from = 0.84, to = 0.97) => from + (to - from) * (0.5 + 0.5 * Math.sin(n * 2.7 + 1.3));
+/** Timber gone silver in the sun and salt, a little cooler than the rest: what a board taken off a wreck looks like. */
+const SILVER: Rgb = [0.9, 0.93, 0.97];
+/** Rust run down from a fixing. */
+const RUST: Rgb = [0.5, 0.3, 0.17];
+/** Weathered timber that keeps its own colour: pallet wood and offcuts, pale and dry. */
+const DRIFT: Rgb = [0.66, 0.58, 0.47];
+/**
+ * Rope lashed round a joint: two turns, each a band a little proud of the member `w` by `d` it binds, about `x`, `y`,
+ * `z`. Round a post (the bands lie flat) or, `along`, round a rail lying along x. 24 triangles.
+ */
+const lashing = (w: number, d: number, x: number, y: number, z: number, along = false): Part[] =>
+	[-1, 1].map((s) => (along ? p(box(0.0032, w + 0.003, d + 0.003, x + s * 0.0022, y, z), shade(ROPE, s > 0 ? 0.86 : 1)) : p(box(w + 0.003, 0.0032, d + 0.003, x, y + s * 0.0022, z), shade(ROPE, s > 0 ? 0.86 : 1))));
+/**
+ * A pallet: three boards across two bearers, what a machine was delivered on and is still stood on. Its top is where
+ * the skid's was, 1.25 cm up. Weathered pallet wood, each board its own shade.
+ */
+const pallet = (wide = U * 0.86, deep = U * 0.86): Part[] => [
+	...[-1, 1].map((s) => p(box(wide * 0.92, 0.006, 0.012, 0, 0.003, s * deep * 0.36), shade(DRIFT, 0.72))),
+	...[-1, 0, 1].flatMap((k) => board(wide, 0.004, deep / 3 - 0.004, 0, 0.008, (k * deep) / 3, 0.0012, shade(DRIFT, grain(k + 4, 0.86, 1.04)), shade(DRIFT, 1.16)).map((g) => g.rotateY(Math.PI / 2))),
+];
 
 /** Pieces covering a wall's face from `y0` to `y1`, `thick` deep, except an opening `gap.w` wide from the floor to `gap.h`. */
 const around = (y0: number, y1: number, thick: number, z: number, tint: Rgb, gap?: { w: number; h: number }): Part[] => {
@@ -88,25 +153,38 @@ const clad = (style: number, gap?: { w: number; h: number }): KitPart => {
 	if (style === 2) {
 		// Render: a smooth face, a plinth and a string course.
 		paint.push(...around(y0, y1, T * 0.8, EDGE, W, gap));
+		// Patched where it cracked, the new render not the old one's colour, and darker for the splash along its foot.
+		paint.push(p(box(U * 0.28, STOREY * 0.18, 0.002, -U * 0.27, STOREY * 0.7, EDGE + T * 0.4 + 0.0008), shade(W, 1.05)), p(box(U * 0.2, STOREY * 0.12, 0.002, U * 0.3, STOREY * 0.42, EDGE + T * 0.4 + 0.0008), shade(W, 0.9)));
+		if (!gap) paint.push(p(box(U, 0.012, 0.002, 0, y0 + 0.006, EDGE + T * 0.4 + 0.0008), shade(W, 0.8)));
 		fixed.push(...around(STOREY - 0.04, STOREY - 0.032, T + 0.006, EDGE, shade(TRIM, 0.95), gap && gap.h > STOREY - 0.04 ? gap : undefined));
 		return { paint, fixed, own: CLAD_OWN[2] as Rgb };
 	}
 	if (style === 3) {
-		// Corrugated steel: a thin sheet and its ribs, every eighth of a metre or so.
+		// Corrugated steel: a thin sheet and its ribs, every eighth of a metre or so. Two sheets off two roofs, one duller,
+		// lapped over a rib; rust run down from the fixings along the plate.
 		paint.push(...around(y0, y1, T * 0.35, EDGE, shade(W, 0.9), gap));
+		const lap = U * 0.08;
 		for (let n = 0; n <= 12; n++) {
 			const x = -U / 2 + 0.004 + ((U - 0.008) * n) / 12;
 			const from = gap && Math.abs(x) < gap.w / 2 + 0.002 ? gap.h : y0;
-			paint.push(p(box(0.0045, y1 - from, 0.006, x, (from + y1) / 2, EDGE + 0.004), W));
+			paint.push(p(box(0.0045, y1 - from, 0.006, x, (from + y1) / 2, EDGE + 0.004), shade(W, x > lap ? 0.8 : 1)));
 		}
+		if (!gap) paint.push(p(box(U / 2 - lap, y1 - y0, 0.002, (U / 2 + lap) / 2, (y0 + y1) / 2, EDGE + T * 0.175 + 0.0008), shade(W, 0.76)));
+		fixed.push(...[-0.36, 0.06, 0.3].map((k, n) => p(box(0.004, STOREY * (0.1 + 0.06 * n), 0.007, k * U, y1 - STOREY * (0.05 + 0.03 * n), EDGE + 0.0042), RUST)));
 		return { paint, fixed, own: CLAD_OWN[3] as Rgb };
 	}
-	// Lapped boards: each leans out a little at its foot, over the one below.
+	// Lapped boards: each leans out a little at its foot, over the one below. Darker low down where the spray reaches,
+	// paler up under the eave; the fourth a board off something else, gone silver, and one end of the sixth patched.
 	const count = 9;
 	const each = (STOREY - 0.032) / count;
 	for (let n = 0; n < count; n++) {
 		const y = y0 + each * (n + 0.5);
-		for (const [a, b] of spans(y - each / 2)) paint.push(p(new THREE.BoxGeometry(b - a, each + 0.003, T * 0.7).rotateX(-0.12).translate((a + b) / 2, y, EDGE + 0.002), shade(W, n % 2 ? 0.93 : 1)));
+		const tone = grain(n, 0.9, 1) * (0.86 + (0.14 * n) / (count - 1));
+		for (const [a, b] of spans(y - each / 2)) {
+			const lapped = (l: number, r: number, tint: Rgb) => p(new THREE.BoxGeometry(r - l, each + 0.003, T * 0.7).rotateX(-0.12).translate((l + r) / 2, y, EDGE + 0.002), tint);
+			if (n === 5 && b - a > U * 0.6) paint.push(lapped(a, a + (b - a) * 0.3, shade(SILVER, tone * 0.92)), lapped(a + (b - a) * 0.3 + 0.001, b, shade(W, tone)));
+			else paint.push(lapped(a, b, shade(n === 3 ? SILVER : W, tone)));
+		}
 	}
 	return { paint, fixed, own: CLAD_OWN[0] as Rgb };
 };
@@ -117,8 +195,8 @@ const plate = (hole: Part[], ribs = false): KitPart => ({
 	own: PLATE,
 });
 const disc = (r: number, y: number, z: number, tint: Rgb, sides = 12) => p(post(r, 0.006, 0, 0, 0, sides).rotateX(Math.PI / 2).translate(0, y, z), tint);
-/** A machine's skid: what it stands on, on a floor. */
-const skid = (): Part[] => [p(box(U * 0.86, 0.01, U * 0.86, 0, 0.005, 0), STEEL)];
+/** A machine's skid: what it stands on, on a floor. Whatever it came on: a pallet. */
+const skid = (): Part[] => pallet();
 const machine = (fixed: Part[], own: Rgb = STEEL, paint: Part[] = []): KitPart => ({ paint, fixed, own });
 /** A triangle or four-sided face from corners [x, y, z], seen from both sides. */
 const face = (tint: Rgb, ...corners: [number, number, number][]) => {
@@ -172,7 +250,9 @@ const roof = (style: number, step: number, cap: boolean): KitPart => {
 		if (!step) for (let n = 0; n < 9; n++) paint.push(p(box(U / 9 - 0.002, 0.016 + 0.006 * (n % 3), 0.006, -U / 2 + (U / 9) * (n + 0.5), -0.004 - 0.003 * (n % 3), U / 2 + over), shade(W, 0.85 + 0.05 * (n % 2))));
 	} else {
 		const courses = 5;
-		for (let n = 0; n < courses; n++) paint.push(p(along(U, 0.012, -run / 2 + (run / courses) * n, -run / 2 + (run / courses) * (n + 1) + 0.008, n % 2 ? 0 : 0.002), shade(W, n % 2 ? 0.88 : 1)));
+		for (let n = 0; n < courses; n++) paint.push(p(along(U, 0.012, -run / 2 + (run / courses) * n, -run / 2 + (run / courses) * (n + 1) + 0.008, n % 2 ? 0 : 0.002), shade(W, grain(n + step * courses, 0.84, 1))));
+		// The eave's lowest course thicker, its edge seen end on, and a darker drip line under it.
+		if (!step) paint.push(p(along(U + 0.004, 0.016, run / 2 - 0.012, run / 2 + 0.002, -0.002), shade(W, 0.76)));
 	}
 	return { paint, fixed, own: own[style] ?? (own[0] as Rgb) };
 };
@@ -184,14 +264,16 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean, 
 		if (style === 1) {
 			// Steel grating: a frame and bearing bars, the sea seen between them.
 			return {
-				paint: [...Array.from({ length: 11 }, (_, n) => p(box(U - 0.01, 0.01, 0.003, 0, -0.005, -U / 2 + 0.005 + ((U - 0.01) * n) / 10), W)), ...[-0.25, 0.25].map((k) => p(box(0.003, 0.008, U - 0.01, k * U, -0.006, 0), shade(W, 0.85)))],
-				fixed: [...[-1, 1].flatMap((s) => [p(box(U, 0.012, 0.005, 0, -0.006, s * (U / 2 - 0.0025)), DARK), p(box(0.005, 0.012, U, s * (U / 2 - 0.0025), -0.006, 0), DARK)])],
+				// The bars not all of a shade, some newer, some dulled; the frame with rust come out along one side.
+				paint: [...Array.from({ length: 11 }, (_, n) => p(box(U - 0.01, 0.01, 0.003, 0, -0.005, -U / 2 + 0.005 + ((U - 0.01) * n) / 10), shade(W, grain(n * 3, 0.86, 1)))), ...[-0.25, 0.25].map((k) => p(box(0.003, 0.008, U - 0.01, k * U, -0.006, 0), shade(W, 0.85)))],
+				fixed: [...[-1, 1].flatMap((s) => [p(box(U, 0.012, 0.005, 0, -0.006, s * (U / 2 - 0.0025)), DARK), p(box(0.005, 0.012, U, s * (U / 2 - 0.0025), -0.006, 0), DARK)]), p(box(U * 0.22, 0.0125, 0.0055, -U * 0.36, -0.006, U / 2 - 0.0025), RUST)],
 				own: [0.5, 0.54, 0.58],
 			};
 		}
 		if (style === 2) {
 			return {
-				paint: [p(box(U - 0.002, 0.016, U - 0.002, 0, -0.008, 0), W)],
+				// A cast slab, its arrises taken off, stained where water has stood on it and patched where it spalled.
+				paint: [...chamfered(U - 0.002, 0.016, U - 0.002, 0, -0.008, 0, 0.002, shade(W, 0.96), W), p(box(U * 0.3, 0.001, U * 0.22, -U * 0.18, 0.0005, U * 0.14), shade(W, 0.84)), p(box(U * 0.16, 0.0012, U * 0.12, U * 0.24, 0.0006, -U * 0.26), shade(W, 1.06))],
 				fixed: [...[-1, 1].map((s) => p(box(U, 0.0165, 0.002, 0, -0.008, s * (U / 2 - 0.001)), shade(CONCRETE, 0.7))), ...[-1, 1].map((s) => p(box(0.002, 0.0165, U, s * (U / 2 - 0.001), -0.008, 0), shade(CONCRETE, 0.7)))],
 				own: CONCRETE,
 			};
@@ -200,12 +282,23 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean, 
 			const n = 4;
 			const t = U / n;
 			return {
-				paint: Array.from({ length: n * n }, (_, i) => p(box(t - 0.002, 0.008, t - 0.002, -U / 2 + t * ((i % n) + 0.5), -0.004, -U / 2 + t * (Math.floor(i / n) + 0.5)), shade(W, (i + Math.floor(i / n)) % 2 ? 0.84 : 1))),
+				// Laid in two colours, and no two tiles fired quite alike; one a replacement, paler than the rest.
+				paint: Array.from({ length: n * n }, (_, i) => p(box(t - 0.002, 0.008, t - 0.002, -U / 2 + t * ((i % n) + 0.5), -0.004, -U / 2 + t * (Math.floor(i / n) + 0.5)), shade(i === 6 ? SILVER : W, ((i + Math.floor(i / n)) % 2 ? 0.84 : 1) * grain(i * 5, 0.9, 1.02)))),
 				fixed: [p(box(U, 0.006, U, 0, -0.011, 0), shade(CONCRETE, 0.85)), ...joists],
 				own: [0.86, 0.6, 0.45],
 			};
 		}
-		return { paint: [0, 1, 2, 3].map((n) => p(box(U, 0.012, U / 4 - 0.003, 0, -0.004, -U / 2 + U / 8 + (n * U) / 4), shade(W, n % 2 ? 0.9 : 1))), fixed: joists, own: [0.66, 0.5, 0.31] };
+		// Four boards, each its own shade, their edges eased and paler where feet have worn them. The second came up short
+		// and is made up with an offcut off a wreck, silvered, butted to it over the middle joist.
+		const plank = (n: number, x0: number, x1: number, tint: Rgb) => board(x1 - x0 - 0.001, 0.012, U / 4 - 0.003, (x0 + x1) / 2, -0.004, -U / 2 + U / 8 + (n * U) / 4, 0.0018, tint, shade(tint, 1.1));
+		return {
+			paint: [0, 1, 2, 3].flatMap((n) => {
+				const tint = shade(W, grain(n, 0.86, 0.96));
+				return n === 1 ? [...plank(n, -U / 2, U * 0.06, tint), ...plank(n, U * 0.06, U / 2, shade(SILVER, 0.94))] : plank(n, -U / 2, U / 2, tint);
+			}),
+			fixed: [...joists.slice(0, 2), p(box(0.012, 0.016, U, U * 0.06, -0.018, 0), shade(PLANK, 0.62))],
+			own: [0.66, 0.5, 0.31],
+		};
 	},
 	wall: (style = 0) => clad(style),
 	/** A window in the wall, of a kind that suits its cladding: a sash with shutters, a wide picture window, or a steel strip window. */
@@ -227,9 +320,10 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean, 
 			const [w, h, y] = [0.058, 0.1, 0.15];
 			wall.fixed.push(
 				...pane(w, h, y, TRIM, { across: 1, down: 1 }),
-				p(box(w + 0.03, 0.01, 0.022, 0, y - h / 2 - 0.011, z + 0.008), TRIM),
-				...[-1, 1].map((side) => p(box(0.02, h, 0.006, side * (w / 2 + 0.019), y, z + 0.004), SHUTTER)),
-				...[-1, 1].flatMap((side) => [0.3, 0.7].map((k) => p(box(0.016, 0.004, 0.003, side * (w / 2 + 0.019), y - h / 2 + h * k, z + 0.008), shade(SHUTTER, 0.7)))),
+				// The sill a board with its edges eased; the shutters not a pair, one painted again since, each on two ledges.
+				...board(w + 0.03, 0.01, 0.022, 0, y - h / 2 - 0.011, z + 0.008, 0.0022, shade(TRIM, 0.94), TRIM),
+				...[-1, 1].map((side) => p(box(0.02, h, 0.006, side * (w / 2 + 0.019), y, z + 0.004), side > 0 ? shade(SHUTTER, 1.18) : SHUTTER)),
+				...[-1, 1].flatMap((side) => [0.3, 0.7].map((k) => p(box(0.016, 0.004, 0.003, side * (w / 2 + 0.019), y - h / 2 + h * k, z + 0.008), shade(SHUTTER, side > 0 ? 0.82 : 0.7)))),
 			);
 		}
 		return wall;
@@ -244,13 +338,22 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean, 
 			p(box(w + 0.02, 0.012, T + 0.006, 0, h + 0.006, EDGE), frame),
 			...[-1, 1].map((side) => p(box(0.01, h, T + 0.006, side * (w / 2 + 0.005), h / 2, EDGE), frame)),
 			// The leaf stands open, back against the wall outside, so the way through is seen to be one.
-			p(box(0.008, h, w, w / 2 + 0.012, h / 2, z + w / 2), leaf),
+			...(style >= 2 ? [p(box(0.008, h, w, w / 2 + 0.012, h / 2, z + w / 2), leaf)] : []),
 			p(box(0.008, 0.008, 0.008, w / 2 + 0.006, h * 0.48, z + w * 0.82), style === 3 ? DARK : BRASS),
 			p(box(w + 0.04, 0.012, 0.04, 0, 0.006, z + 0.02), STONE),
 		);
 		if (style === 2) wall.fixed.push(p(box(0.004, h * 0.62, w - 0.016, w / 2 + 0.007, h * 0.58, z + w / 2), WINDOW));
 		else if (style === 3) wall.fixed.push(p(box(0.004, 0.03, w - 0.01, w / 2 + 0.007, 0.02, z + w / 2), shade(STEEL, 0.7)), p(box(0.004, 0.006, w * 0.6, w / 2 + 0.007, h * 0.5, z + w / 2), DARK));
-		else wall.fixed.push(...[0.27, 0.72].map((k) => p(box(0.004, h * 0.3, w - 0.02, w / 2 + 0.007, h * k, z + w / 2), shade(DOOR, 1.25))));
+		else {
+			// Boarded and braced, as a door is made from what there is: three boards of three shades, two ledges across them
+			// and a brace between, on the face seen through the doorway.
+			const x = w / 2 + 0.012;
+			wall.fixed.push(
+				...[0, 1, 2].map((n) => p(box(0.0084, h - 0.002 * n, w / 3 - 0.0012, x, (h - 0.002 * n) / 2, z + (w * (n + 0.5)) / 3), shade(n === 1 ? DRIFT : DOOR, n === 1 ? 0.8 : grain(n, 0.95, 1.2)))),
+				...[0.2, 0.8].map((k) => p(box(0.004, 0.012, w - 0.008, x - 0.006, h * k, z + w / 2), shade(DOOR, 1.25))),
+				p(beam([x - 0.006, h * 0.22, z + w - 0.008], [x - 0.006, h * 0.78, z + 0.008], 0.004, 0.009), shade(DOOR, 1.15)),
+			);
+		}
 		return wall;
 	},
 	/** A rail along the edge: turned timber, steel tube, rope between posts, or a half wall. */
@@ -271,9 +374,11 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean, 
 			return { paint: [-1, 1].map((s) => p(box(0.012, 0.085, 0.012, s * (U / 2 - 0.006), 0.0425, EDGE), W)), fixed: [...sag(0.078, 0.012), ...sag(0.045, 0.008)], own: PLANK };
 		}
 		if (style === 3) return { paint: [p(box(U, 0.08, T * 0.8, 0, 0.04, EDGE), W)], fixed: [p(box(U, 0.008, T + 0.008, 0, 0.083, EDGE), TRIM)], own: CLAD_OWN[0] as Rgb };
+		// Posts with their edges eased and a cap on each, a capping rail of oiled timber over them, rounded on top.
 		return {
-			paint: [...[-1, 1].map((side) => p(box(0.012, 0.075, 0.012, side * (U / 2 - 0.006), 0.0375, EDGE), W)), p(box(U, 0.006, 0.006, 0, 0.04, EDGE), W), ...[-0.5, 0.5].map((k) => p(box(0.005, 0.07, 0.005, (k * U) / 2, 0.037, EDGE), W))],
-			fixed: [p(box(U, 0.01, 0.016, 0, 0.078, EDGE), shade(PLANK, 0.8))],
+			paint: [...[-1, 1].flatMap((side) => [...chamfered(0.012, 0.075, 0.012, side * (U / 2 - 0.006), 0.0375, EDGE, 0.0018, shade(W, 0.94), W), p(box(0.015, 0.004, 0.015, side * (U / 2 - 0.006), 0.0715, EDGE), W)]), p(box(U, 0.006, 0.006, 0, 0.04, EDGE), W), ...[-0.5, 0.5].map((k) => p(box(0.005, 0.07, 0.005, (k * U) / 2, 0.037, EDGE), shade(W, 0.96)))],
+			// The middle rail lashed to each post with rope.
+			fixed: [...board(U, 0.01, 0.016, 0, 0.078, EDGE, 0.0025, shade(PLANK, 0.8), shade(PLANK, 0.98)), ...[-1, 1].flatMap((side) => lashing(0.012, 0.012, side * (U / 2 - 0.006), 0.04, EDGE))],
 			own: TRIM,
 		};
 	},
@@ -314,8 +419,8 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean, 
 		// A rotomoulded float: rounded off top and bottom, ribbed down its sides, bolted to the next through its lugs.
 		return {
 			paint: [
-				p(box(U * 0.92, h - 0.03, U * 0.92, 0, h / 2, 0), W),
-				...[0.0075, h - 0.0075].map((y) => p(box(U * 0.86, 0.015, U * 0.86, 0, y, 0), W)),
+				// The body, its edges and corners well rounded off as a moulding's are, catching the light along them.
+				...chamfered(U * 0.92, h - 0.004, U * 0.92, 0, h / 2, 0, 0.014, shade(W, 0.93), W),
 				...[-1, 1].flatMap((s) => [-0.22, 0.22].flatMap((k) => [p(box(U * 0.94, h * 0.7, 0.012, k * U, h / 2, s * U * 0.46), shade(W, 0.86)), p(box(0.012, h * 0.7, U * 0.94, s * U * 0.46, h / 2, k * U), shade(W, 0.86))])),
 			],
 			fixed: [...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => p(post(0.008, 0.006, sx * U * 0.44, h - 0.003, sz * U * 0.44, 8), DARK)))],
@@ -809,6 +914,143 @@ export const KIT: Record<PartId, (style?: number, step?: number, cap?: boolean, 
 			[p(new THREE.CylinderGeometry(hop * 0.5, hop * 0.3, 0.08, 4, 1).rotateY(Math.PI / 4).translate(0, top - 0.04, 0), W)],
 		);
 	},
+	/** A storey of clear glass along the edge: in a slim frame with a transom, or butt-jointed sheets with only a foot and a head. */
+	pane: (style = 0) => {
+		const framed = style !== 1;
+		return {
+			paint: framed ? [...[-1, 1].map((side) => p(box(0.008, STOREY, 0.01, side * (U / 2 - 0.004), STOREY / 2, EDGE), W)), p(box(U, 0.006, 0.01, 0, STOREY * 0.72, EDGE), W)] : [],
+			glass: [p(box(U - (framed ? 0.016 : 0.002), STOREY - 0.022, 0.004, 0, STOREY / 2, EDGE), CLEAR)],
+			fixed: [p(box(U, 0.012, 0.012, 0, 0.006, EDGE), framed ? DARK : STONE), p(box(U, 0.01, 0.012, 0, STOREY - 0.005, EDGE), framed ? DARK : STEEL)],
+			own: [0.92, 0.92, 0.9],
+		};
+	},
+	/** A cell of glass blocks in courses, each a square of pressed glass with a mortar joint round it. */
+	glassblock: () => {
+		const [across, up] = [4, 8];
+		const [w, h] = [(U * 0.92) / across, (STOREY - 0.02) / up];
+		return {
+			paint: [p(box(U * 0.92, 0.02, U * 0.92, 0, 0.01, 0), W), p(box(U * 0.92, 0.006, U * 0.92, 0, STOREY - 0.003, 0), W)],
+			glass: Array.from({ length: across * up }, (_, n) => p(box(w - 0.003, h - 0.003, U * 0.9, -U * 0.46 + w * ((n % across) + 0.5), 0.02 + h * (Math.floor(n / across) + 0.5), 0), shade(CLEAR, n % 3 ? 1 : 0.9))),
+			fixed: [],
+			own: [0.86, 0.85, 0.8],
+		};
+	},
+	/** A floor of laminated glass: four sheets on a steel frame, or one sheet with only its edge. */
+	glassfloor: (style = 0) => ({
+		paint: [...[-1, 1].flatMap((s) => [p(box(U, 0.012, 0.006, 0, -0.008, s * (U / 2 - 0.003)), W), p(box(0.006, 0.012, U, s * (U / 2 - 0.003), -0.008, 0), W)]), ...(style === 1 ? [] : [p(box(U, 0.01, 0.005, 0, -0.008, 0), W), p(box(0.005, 0.01, U, 0, -0.008, 0), W)])],
+		glass: [p(box(U - 0.006, 0.006, U - 0.006, 0, -0.004, 0), CLEAR)],
+		fixed: [],
+		own: STEEL,
+	}),
+	/** A steep ladder up a storey, rising toward +z: timber rails and rungs, or steel with a hoop at the top. */
+	ladder: (style = 0) => {
+		const steel = style === 1;
+		const [foot, top] = [-U * 0.2, U * 0.36];
+		const rungs = 9;
+		return {
+			paint: [...[-1, 1].map((s) => p(beam([s * U * 0.2, 0, foot], [s * U * 0.2, STOREY + 0.03, top], steel ? 0.006 : 0.01), W)), ...Array.from({ length: rungs }, (_, n) => { const k = (n + 0.7) / (rungs + 0.4); return p(box(U * 0.4, steel ? 0.004 : 0.006, steel ? 0.004 : 0.008, 0, STOREY * k, foot + (top - foot) * k), shade(W, steel ? 0.9 : grain(n, 0.8, 0.95))); })],
+			fixed: steel ? [p(ring(U * 0.22, 0.003, 0, 0, 0, 12).rotateX(Math.PI / 2).translate(0, STOREY + 0.01, top - U * 0.18), STEEL)] : [],
+			own: steel ? [0.5, 0.54, 0.58] : PLANK,
+		};
+	},
+	/** A rail with a gate in it, swung open: timber with a cross brace, or a steel tube frame. */
+	gate: (style = 0) => {
+		const steel = style === 1;
+		const [w, h] = [U * 0.56, 0.075];
+		const end = (U - w) / 2;
+		const leaf = steel
+			? [p(box(0.004, h, w, w / 2 + 0.004, h / 2 + 0.004, EDGE + w / 2), W), p(box(0.004, 0.004, w, w / 2 + 0.004, h * 0.55, EDGE + w / 2), W)]
+			: [...[0.2, 0.8].map((k) => p(box(0.004, 0.008, w, w / 2 + 0.004, h * k, EDGE + w / 2), W)), p(beam([w / 2 + 0.004, h * 0.2, EDGE + 0.004], [w / 2 + 0.004, h * 0.8, EDGE + w - 0.004], 0.006, 0.004), W)];
+		return {
+			paint: [...[-1, 1].flatMap((s) => [p(box(0.012, 0.085, 0.012, s * (U / 2 - 0.006), 0.0425, EDGE), W), p(box(0.012, 0.085, 0.012, s * (w / 2 + 0.006), 0.0425, EDGE), W), p(box(end, 0.008, 0.01, s * (U / 2 - end / 2), 0.078, EDGE), W)]), ...leaf],
+			fixed: [p(box(0.006, 0.006, 0.006, w / 2 + 0.006, h * 0.5, EDGE + w - 0.006), steel ? DARK : BRASS)],
+			own: steel ? [0.72, 0.75, 0.78] : TRIM,
+		};
+	},
+	/** A slatted bench on two iron ends, facing +z. */
+	bench: () => ({
+		paint: [...[0, 1, 2].map((n) => p(box(U * 0.8, 0.004, 0.009, 0, 0.038, -0.012 + n * 0.011), shade(W, n % 2 ? 0.9 : 1))), ...[0, 1].map((n) => p(new THREE.BoxGeometry(U * 0.8, 0.008, 0.004).rotateX(0.2).translate(0, 0.055 + n * 0.012, -0.022), W))],
+		fixed: [...[-1, 1].flatMap((s) => [p(box(0.004, 0.038, 0.036, s * U * 0.36, 0.019, -0.002), DARK), p(beam([s * U * 0.36, 0.038, -0.02], [s * U * 0.36, 0.075, -0.026], 0.004), DARK)])],
+		own: [0.66, 0.5, 0.31],
+	}),
+	/** A young palm in a glazed pot: a ringed trunk leaning a little, and fronds that arch out and droop. */
+	palm: () => {
+		const crown: [number, number, number] = [0.012, 0.19, 0.006];
+		const fronds = 7;
+		return {
+			paint: [p(new THREE.CylinderGeometry(0.026, 0.019, 0.045, 10).translate(0, 0.0225, 0), W), p(ring(0.026, 0.003, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0, 0.045, 0), shade(W, 0.85))],
+			fixed: [
+				p(post(0.023, 0.004, 0, 0.043, 0, 10), SOIL),
+				...Array.from({ length: 6 }, (_, n) => p(beam([crown[0] * (n / 6), 0.045 + (crown[1] - 0.045) * (n / 6), crown[2] * (n / 6)], [crown[0] * ((n + 1) / 6), 0.045 + (crown[1] - 0.045) * ((n + 1) / 6), crown[2] * ((n + 1) / 6)], 0.008 - n * 0.0006), shade(TRUNK, n % 2 ? 0.85 : 1))),
+				...Array.from({ length: fronds }, (_, n) => {
+					const a = (n / fronds) * Math.PI * 2;
+					const [c, s] = [Math.cos(a), Math.sin(a)];
+					const mid: [number, number, number] = [crown[0] + c * 0.045, crown[1] + 0.018, crown[2] + s * 0.045];
+					const tip: [number, number, number] = [crown[0] + c * 0.085, crown[1] - 0.025, crown[2] + s * 0.085];
+					return [p(beam(crown, mid, 0.016, 0.003), n % 2 ? LEAF : shade(LEAF, 0.82)), p(beam(mid, tip, 0.012, 0.003), n % 2 ? shade(LEAF, 0.9) : shade(LEAF, 0.74))];
+				}).flat(),
+				...[0, 1, 2].map((n) => p(blob(0.006, crown[0] + Math.cos(n * 2.1) * 0.008, crown[1] - 0.006, crown[2] + Math.sin(n * 2.1) * 0.008), [0.45, 0.32, 0.16])),
+			],
+			own: [0.82, 0.42, 0.26],
+		};
+	},
+	/** A timber box along the edge, full of flowers: red geraniums, orange marigolds, or lavender. */
+	flowers: (style = 0) => {
+		const bloom: Rgb = style === 1 ? [1, 0.62, 0.12] : style === 2 ? [0.62, 0.48, 0.9] : [0.95, 0.2, 0.22];
+		const n = 9;
+		return {
+			paint: [p(box(U * 0.94, 0.028, 0.03, 0, 0.014, EDGE - 0.008), W)],
+			fixed: [
+				p(box(U * 0.9, 0.003, 0.026, 0, 0.0285, EDGE - 0.008), SOIL),
+				...Array.from({ length: n }, (_, k) => p(blob(0.011, -U * 0.42 + ((U * 0.84) / (n - 1)) * k, 0.036 + (k % 2) * 0.004, EDGE - 0.008 + (k % 3 === 1 ? 0.005 : -0.004), [1, 0.8, 1]), k % 2 ? LEAF : shade(LEAF, 0.8))),
+				...Array.from({ length: n + 2 }, (_, k) =>
+					style === 2
+						? p(box(0.003, 0.022, 0.003, -U * 0.43 + ((U * 0.86) / (n + 1)) * k, 0.052 + (k % 2) * 0.004, EDGE - 0.008 + (k % 2 ? 0.004 : -0.005)), shade(bloom, k % 2 ? 1 : 0.85))
+						: p(blob(0.005, -U * 0.43 + ((U * 0.86) / (n + 1)) * k, 0.046 + (k % 3) * 0.003, EDGE - 0.008 + (k % 2 ? 0.006 : -0.006)), shade(bloom, k % 2 ? 1 : 0.85)),
+				),
+			],
+			own: [0.52, 0.38, 0.24],
+		};
+	},
+	/** Three clay pots of herbs on a low stand: basil, mint and thyme. */
+	herbs: () => ({
+		paint: [p(box(U * 0.7, 0.006, U * 0.3, 0, 0.012, 0), W), ...[-1, 1].map((s) => p(box(0.006, 0.012, U * 0.28, s * U * 0.32, 0.006, 0), W))],
+		fixed: [
+			...[-1, 0, 1].flatMap((k) => [
+				p(new THREE.CylinderGeometry(0.014, 0.01, 0.022, 8).translate(k * U * 0.22, 0.026, 0), [0.74, 0.4, 0.26]),
+				p(post(0.012, 0.002, k * U * 0.22, 0.037, 0, 8), SOIL),
+				...[0, 1, 2, 3].map((n) => p(blob(0.007, k * U * 0.22 + Math.cos(n * 1.7 + k) * 0.006, 0.045 + (n % 2) * 0.006, Math.sin(n * 1.7 + k) * 0.006), k === 0 ? shade(LEAF, 1.15) : k === 1 ? shade(LEAF, 0.85) : [0.42, 0.52, 0.34])),
+			]),
+		],
+		own: [0.6, 0.46, 0.3],
+	}),
+	/** A beam along the top of the edge with vines trailing down from it: ivy, or bougainvillea in flower. */
+	vines: (style = 0) => {
+		const strands = 7;
+		const flower: Rgb = [0.9, 0.22, 0.56];
+		return {
+			paint: [p(box(U, 0.012, 0.012, 0, STOREY - 0.006, EDGE), W)],
+			fixed: Array.from({ length: strands }, (_, k) => {
+				const x = -U * 0.44 + ((U * 0.88) / (strands - 1)) * k;
+				const long = STOREY * (0.35 + 0.35 * Math.abs(Math.sin(k * 2.3)));
+				const leaves = Math.max(3, Math.round(long / 0.016));
+				return [
+					p(box(0.002, long, 0.002, x, STOREY - long / 2, EDGE + 0.008), shade(LEAF, 0.6)),
+					...Array.from({ length: leaves }, (_, n) => p(blob(0.006, x + (n % 2 ? 0.004 : -0.004), STOREY - 0.01 - (long * (n + 0.5)) / leaves, EDGE + 0.009, [1, 0.8, 0.5]), style === 1 && n % 3 === 1 ? flower : (n + k) % 2 ? LEAF : shade(LEAF, 0.72))),
+				];
+			}).flat(),
+			own: PLANK,
+		};
+	},
+	/** A sump pump: a motor on a skid, its pump below it, and the hose run off to the wall. */
+	pump: () =>
+		machine([
+			...skid(),
+			p(post(0.03, 0.05, 0, 0.035, 0, 10), [0.2, 0.4, 0.62]),
+			p(post(0.022, 0.03, 0, 0.075, 0, 10), DARK),
+			p(box(0.06, 0.012, 0.03, 0, 0.012, 0), STEEL),
+			p(beam([0, 0.05, 0], [U * 0.46, 0.09, 0], 0.008), DARK),
+		]),
 };
 /**
  * What a machine gains at each mark past Mk I, over the part as KIT draws it (the solar panel draws its own marks):

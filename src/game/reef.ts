@@ -12,7 +12,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TessellateScene } from "@/lab/tessellate/scene";
-import { FRAGMENT, mix, type Rgb, shade, smooth, swaying, tube, turned, type Xyz } from "./shapes";
+import { LIVING, mix, type Rgb, shade, smooth, swaying, tube, turned, type Xyz } from "./shapes";
 
 type Geo = THREE.BufferGeometry;
 type Paint = Rgb | ((x: number, y: number, z: number) => Rgb);
@@ -930,7 +930,7 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 		delete material.userData.depth;
 		return material;
 	};
-	const swimming = unshadowed(scene.shader(SWIM, FRAGMENT));
+	const swimming = unshadowed(scene.shader(SWIM, LIVING));
 	const makeFish = (kind: FishKind, room: number) => {
 		const shape = fishGeometry(FISH[kind].form as FishForm);
 		const geometry = new THREE.InstancedBufferGeometry();
@@ -973,8 +973,8 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 	};
 
 	// The bottom's animals: an instanced mesh each, walked here frame by frame.
-	const crawl = unshadowed(scene.shader(CRAWL, FRAGMENT));
-	const dens = { x: unshadowed(scene.shader(`#define DEN_X\n${CRAWL}`, FRAGMENT)), y: unshadowed(scene.shader(`#define DEN_Y\n${CRAWL}`, FRAGMENT)) };
+	const crawl = unshadowed(scene.shader(CRAWL, LIVING));
+	const dens = { x: unshadowed(scene.shader(`#define DEN_X\n${CRAWL}`, LIVING)), y: unshadowed(scene.shader(`#define DEN_Y\n${CRAWL}`, LIVING)) };
 	const CRITTER_ROOM: Record<CritterKind, number> = { reefCrab: 24, kingCrab: 16, spiny: 12, lobster: 10, dayOctopus: 3, curledOctopus: 3, stingray: 5, thornback: 5, moray: 8, wolffish: 6, gardenEel: 60, seahorse: 18, leopardCucumber: 14, orangeCucumber: 14 };
 	const critterMeshes = Object.fromEntries(
 		(Object.keys(CRITTERS) as CritterKind[]).map((kind) => {
@@ -1008,7 +1008,7 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 			const geometry = mergeGeometries(GROWTH[kind].make());
 			const room = 1400;
 			geometry.setAttribute("iMid", new THREE.InstancedBufferAttribute(new Float32Array(room * 2), 2));
-			const mesh = scene.adopt(new THREE.InstancedMesh(geometry, unshadowed(scene.shader(GROW, FRAGMENT, swaying(GROWTH[kind].sway))), room));
+			const mesh = scene.adopt(new THREE.InstancedMesh(geometry, unshadowed(scene.shader(GROW, LIVING, swaying(GROWTH[kind].sway))), room));
 			mesh.count = 0;
 			mesh.visible = false;
 			return [kind, mesh];
@@ -1035,7 +1035,11 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 		peck: [1, a, tilt, mid ? 1 : 0],
 		mid: mid ?? [0, 0],
 	});
+	/** Whether the fish of the open bottom are laid round its homes: off where the living bottom's schools swim (ecology.ts). */
+	let wild = true;
+	const FISH_GUIDES = new Set<string>(Object.values(FISH).map((f) => f.guide));
 	const add = (set: Partial<Record<FishKind, School>>, kind: FishKind, fish: Fish) => {
+		if (!wild && set === bottomFish) return;
 		const school = set[kind];
 		if (school && school.list.length < school.room) school.list.push(fish);
 	};
@@ -1064,7 +1068,7 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 		for (const school of Object.values(bottomFish)) school.list.length = 0;
 		critters = [];
 		const sightsHere: typeof sights = [];
-		const seen = (guide: string, x: number, y: number, z: number) => sightsHere.push({ guide, x, y, z, frame: "world" });
+		const seen = (guide: string, x: number, y: number, z: number) => void (wild || !FISH_GUIDES.has(guide) ? sightsHere.push({ guide, x, y, z, frame: "world" }) : 0);
 		let eelColonies = 0;
 		// Nearest first: what there is room for is filled from the eye outward.
 		const near = homes.map((h) => ({ h, far: Math.hypot(h.x - cx, h.z - cz) })).filter((one) => one.far < 10 || one.h.kind === "build").sort((a, b) => a.far - b.far);
@@ -1539,6 +1543,10 @@ export const createReef = (scene: TessellateScene, floorAt: (x: number, z: numbe
 			for (const [kind, mesh] of Object.entries(critterMeshes) as [CritterKind, THREE.InstancedMesh][]) mesh.count = critters.filter((c) => c.kind === kind).length;
 		},
 		/** For tests and the probe: how many of each are laid. */
+		/** Lays the open bottom's fish round its homes, or leaves them to the living bottom's schools (ecology.ts). */
+		wildFish(on: boolean) {
+			wild = on;
+		},
 		counts: () => ({
 			fish: Object.fromEntries(kinds.map((k) => [k, bottomFish[k].geometry.instanceCount])),
 			built: Object.fromEntries(kinds.map((k) => [k, builtFish[k]?.geometry.instanceCount ?? 0])),

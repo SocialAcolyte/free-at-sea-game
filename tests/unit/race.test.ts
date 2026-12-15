@@ -1,7 +1,34 @@
 import { describe, expect, it } from "vitest";
 import type * as THREE from "three";
 import { createNet, type Presence, type RaceMessage, readMessage } from "@/game/net";
-import { CLEAR_OF_START, BEND_LEAST, BEND_MOST, type Course, courseFrom, createRace, fair, GATE, gateOf, JUMP, LAPSE, LEAD, LEG_LONG, LEG_SHORT, type Mark, NOTE, passed, type RaceNet, type Racer, REACH, SHOW, START_WAIT, WAIT_FINISH } from "@/game/race";
+import {
+	BAND,
+	bandOf,
+	CLEAR_OF_START,
+	BEND_LEAST,
+	BEND_MOST,
+	type Course,
+	courseFrom,
+	createRace,
+	fair,
+	GATE,
+	gateOf,
+	JUMP,
+	LAPSE,
+	LEAD,
+	LEG_LONG,
+	LEG_SHORT,
+	type Mark,
+	NOTE,
+	passed,
+	progressOf,
+	type RaceNet,
+	type Racer,
+	REACH,
+	SHOW,
+	START_WAIT,
+	WAIT_FINISH,
+} from "@/game/race";
 import type { TessellateScene } from "@/lab/tessellate/scene";
 
 // A real net is what the game hands a race.
@@ -597,5 +624,60 @@ describe("a course on open water", () => {
 		expect(onWater(ahead, start, island)).toBe(false);
 		// Laid the other way, it is clear of it.
 		expect(onWater(courseFrom({ ...start, heading: Math.PI }, 42), start, island)).toBe(true);
+	});
+});
+
+describe("rubber banding", () => {
+	it("measures how far along a course a racer is, in legs", () => {
+		const course = courseFrom({ x: 0, z: 0, heading: 0 }, 42);
+		const [b0, b1] = course.buoys;
+		expect(progressOf(course, 0, b0!)).toBeCloseTo(1);
+		expect(progressOf(course, 1, b0!)).toBeCloseTo(1);
+		expect(progressOf(course, 1, b1!)).toBeCloseTo(2);
+		expect(progressOf(course, 1, { x: (b0!.x + b1!.x) / 2, z: (b0!.z + b1!.z) / 2 })).toBeCloseTo(1.5);
+		// Never less than the marks passed, and every leg once over the line.
+		expect(progressOf(course, 2, { x: 9999, z: 9999 })).toBe(2);
+		expect(progressOf(course, course.buoys.length + 1, { x: 0, z: 0 })).toBe(course.buoys.length + 1);
+	});
+
+	it("gives whoever is behind a little more way, the leader a little less, and nothing to two side by side", () => {
+		expect(bandOf(2, [2.05])).toBe(1);
+		expect(bandOf(2.05, [2])).toBe(1);
+		expect(bandOf(1, [1.8])).toBeGreaterThan(1);
+		expect(bandOf(1.8, [1])).toBeLessThan(1);
+		// More the further behind, up to the most there is.
+		expect(bandOf(1, [1.6])).toBeLessThan(bandOf(1, [2]));
+		expect(bandOf(0, [5])).toBeCloseTo(1 + BAND.boost);
+		expect(bandOf(5, [0])).toBeCloseTo(1 - BAND.drag);
+		// Behind the leader of many: the one in between is given way, as the last is.
+		expect(bandOf(2, [1, 3.5])).toBeCloseTo(1 + BAND.boost);
+		expect(bandOf(1, [])).toBe(1);
+	});
+
+	it("is kept to a few percent either way", () => {
+		for (let mine = 0; mine <= 6; mine += 0.25)
+			for (let theirs = 0; theirs <= 6; theirs += 0.25) {
+				const band = bandOf(mine, [theirs]);
+				expect(band).toBeLessThanOrEqual(1 + BAND.boost + 1e-9);
+				expect(band).toBeGreaterThanOrEqual(1 - BAND.drag - 1e-9);
+			}
+		expect(BAND.boost).toBeLessThanOrEqual(0.1);
+		expect(BAND.drag).toBeLessThanOrEqual(0.05);
+	});
+
+	it("works only while the race is run, for the one behind and the one ahead", () => {
+		const { clock, a, b, both } = agreed();
+		expect(a.race.band()).toBe(1);
+		tickAll(both, LEAD + 200, clock);
+		expect(a.race.state().phase).toBe("racing");
+		const course = a.race.debug().course!;
+		// B through the first two buoys; A still at the start.
+		for (const mark of course.buoys.slice(0, 2)) through(b, mark, both, clock, 200);
+		expect(a.race.state().theirBuoy).toBe(2);
+		expect(a.race.band()).toBeGreaterThan(1);
+		expect(b.race.band()).toBeLessThan(1);
+		b.race.quit();
+		tickAll(both, 200, clock);
+		expect(a.race.band()).toBe(1);
 	});
 });

@@ -266,9 +266,9 @@ export const createWorks = (saved?: unknown) => {
 				const st = byId.get(s);
 				return st ? pick(st).at(x, y, z, slot) : null;
 			},
-			put: (s: number, x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0, style = 0, pass = false, tier = 1) => {
+			put: (s: number, x: number, y: number, z: number, id: string, turn = 0, colour = 0, born = 0, style = 0, pass = false, tier = 1, before = 0) => {
 				const st = byId.get(s);
-				return !!st && pick(st).put(x, y, z, id, turn, colour, born, style, pass, tier);
+				return !!st && pick(st).put(x, y, z, id, turn, colour, born, style, pass, tier, before);
 			},
 			/** Raises a machine where it stands to a mark (blocks.ts `mark`). */
 			mark: (s: number, x: number, y: number, z: number, slot: Slot, tier: number) => {
@@ -331,6 +331,12 @@ export const createWorks = (saved?: unknown) => {
 				return null;
 			},
 			dryAt: (x: number, y: number, z: number, origin: { x: number; z: number } = ZERO) => api.roomAt(x, y, z, origin) !== null,
+			/** The room a point is in, if it is in one, and how full of the sea its cell there is (blocks.ts `water`): 0 pumped dry, 1 full. */
+			wetAt(x: number, y: number, z: number, origin: { x: number; z: number } = ZERO): { s: number; at: Cell; water: number } | null {
+				const room = api.roomAt(x, y, z, origin);
+				const st = room ? byId.get(room.s) : undefined;
+				return room && st ? { ...room, water: pick(st).water(room.at[0], room.at[1], room.at[2]) } : null;
+			},
 			/** The storeys with anything in them in the column of every structure a point is over. */
 			stackAt(x: number, z: number, origin: { x: number; z: number } = ZERO): number[] {
 				const out = new Set<number>();
