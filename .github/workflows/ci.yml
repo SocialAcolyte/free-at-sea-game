@@ -61,7 +61,7 @@ jobs:
           CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
       - name: Keep the screenshots of what failed
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: test-results
